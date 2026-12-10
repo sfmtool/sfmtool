@@ -15,27 +15,9 @@ from .._cli_utils import shown_path
 from .._workspace_init_options import (
     check_workspace_init_options,
     create_workspace,
-    describe_mipmap_options,
     workspace_init_options,
 )
-from ..workspace import (
-    enable_mipmap_options,
-    find_workspace_for_path,
-    new_workspace_mipmap_options,
-    upgrade_workspace,
-)
-
-
-class _NewWorkspaceDefault(click.Option):
-    """A value of ``sfm ws mipmaps --enable``, whose help ends with the value
-    a new workspace records under the option's name, the one ``--enable``
-    writes when the option is not given. The value is read when the help is
-    shown, so importing the module calls nothing."""
-
-    def get_help_record(self, ctx):
-        names, text = super().get_help_record(ctx)
-        default = new_workspace_mipmap_options()[self.name]
-        return names, f"{text} (default {default})."
+from ..workspace import find_workspace_for_path, upgrade_workspace
 
 
 @click.group("ws")
@@ -202,50 +184,16 @@ def upgrade(path, dry_run):
     help="Delete the orphan files of the mipmap directory under the paths, "
     "and make no mipmap.",
 )
-@click.option(
-    "--enable",
-    is_flag=True,
-    help="Add mipmap_options to the .sfm-workspace.json of the workspace at "
-    "or above PATH, which has none, and make no mipmap.",
-)
-@click.option(
-    "--out-of-core-long-side",
-    type=int,
-    cls=_NewWorkspaceDefault,
-    help="With --enable: a photograph with a side over this many pixels is "
-    "read from mipmaps",
-)
-@click.option(
-    "--jpeg-quality",
-    type=int,
-    cls=_NewWorkspaceDefault,
-    help="With --enable: the JPEG quality, 1 to 100, of the reduced mip level files",
-)
-@click.option(
-    "--full-resolution-jpeg-quality",
-    type=int,
-    cls=_NewWorkspaceDefault,
-    help="With --enable: the JPEG quality, 1 to 100, of the full-resolution "
-    "copy of a photograph that cannot be read by region",
-)
-def mipmaps(
-    paths,
-    check,
-    prune,
-    enable,
-    out_of_core_long_side,
-    jpeg_quality,
-    full_resolution_jpeg_quality,
-):
+def mipmaps(paths, check, prune):
     """Make the mipmaps of the large photographs under the paths.
 
-    In a workspace whose .sfm-workspace.json has mipmap_options, a photograph
-    with a side over its out_of_core_long_side is out of core, and its reduced
-    levels are read from mip level files under .sfm-mipmaps/ at the workspace
-    root. The command makes the mipmap of each out-of-core photograph among
-    the images under PATHS (the .png, .jpg and .jpeg files sfm sift takes)
-    whose mip level files are missing or stale. A photograph in core, or in a
-    workspace without the object, is read no further than its header.
+    In a workspace, a photograph with a side over 1536 px is out of core, and
+    its reduced levels are read from mip level files under .sfm-mipmaps/ at
+    the workspace root, encoded at the JPEG qualities of the workspace's
+    mipmap_options. The command makes the mipmap of each out-of-core
+    photograph among the images under PATHS (the .png, .jpg and .jpeg files
+    sfm sift takes) whose mip level files are missing or stale. A photograph
+    in core is read no further than its header.
 
     --check reports instead, writing nothing: the out-of-core photographs
     whose mipmaps are missing or stale, and the files --prune would delete.
@@ -254,14 +202,7 @@ def mipmaps(
     mipmap directory that mirrors PATHS: mip level files whose photograph no
     longer exists, is in core or has changed, those of a quality the
     workspace no longer sets, and temporary files a build left over an hour
-    ago. In a workspace without mipmap_options it deletes every mip level
-    file. It deletes nothing else, and enters no link.
-
-    --enable instead adds mipmap_options to the .sfm-workspace.json of the
-    workspace at or above PATH, a file that has none, with the values the
-    three options after it give, which default to those sfm ws init writes.
-    It makes no mipmap: sfm ws mipmaps PATH makes them, and every reader of
-    the photographs makes those it needs.
+    ago. It deletes nothing else, and enters no link.
 
     Example usage:
 
@@ -270,31 +211,12 @@ def mipmaps(
         sfm ws mipmaps --check .
 
         sfm ws mipmaps --prune .
-
-        sfm ws mipmaps --enable .
     """
     from .._filenames import SIFT_IMAGE_EXTENSIONS, expand_paths
     from ..photographs import PhotographCache, check_mipmaps, prune_mipmaps
 
     if check and prune:
         raise click.UsageError("Give --check or --prune, not both.")
-    values = {
-        "out_of_core_long_side": out_of_core_long_side,
-        "jpeg_quality": jpeg_quality,
-        "full_resolution_jpeg_quality": full_resolution_jpeg_quality,
-    }
-    if enable:
-        if check or prune:
-            raise click.UsageError("Give --enable without --check or --prune.")
-        if len(paths) != 1:
-            raise click.UsageError("Give --enable one PATH.")
-        _enable(paths[0], values)
-        return
-    given = [k for k, v in values.items() if v is not None]
-    if given:
-        raise click.UsageError(
-            f"--{given[0].replace('_', '-')} is given with --enable only."
-        )
     to_do = False
     try:
         if prune:
@@ -331,37 +253,6 @@ def mipmaps(
         # A mipmap is missing or stale, or a file is an orphan: the lines say
         # which.
         raise click.exceptions.Exit(1)
-
-
-def _enable(path: str, values: dict) -> None:
-    """Add ``mipmap_options`` with ``values``, those not ``None``, to the
-    workspace at or above ``path``, and print what was written."""
-    root = find_workspace_for_path(Path(path))
-    if root is None:
-        raise click.ClickException(
-            f"No workspace file .sfm-workspace.json was found in {path} or any "
-            "directory above it."
-        )
-    given = {k: v for k, v in values.items() if v is not None}
-    for name, value in given.items():
-        # The binding takes 64-bit integers, and Python's own OverflowError
-        # for one past that range is worded differently on each platform.
-        if not -(2**63) <= value < 2**63:
-            raise click.ClickException(
-                f"--{name.replace('_', '-')} {value} is outside the 64-bit range."
-            )
-    try:
-        written = enable_mipmap_options(root, **given)
-    except (ValueError, OSError) as e:
-        raise click.ClickException(str(e))
-    click.echo(
-        f"Added mipmap_options to {shown_path(root / '.sfm-workspace.json')}: "
-        f"{describe_mipmap_options(written)}."
-    )
-    click.echo(
-        f"No mipmap was made. 'sfm ws mipmaps {shown_path(root)}' makes them now, "
-        "and every reader of the photographs makes those it needs."
-    )
 
 
 def _images_line(report: dict) -> str:

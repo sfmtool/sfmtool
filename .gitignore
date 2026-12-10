@@ -52,3 +52,7 @@ site/
 # Workspaces
 /*_ws/
 /tmp/
+
+# Mipmaps a workspace's photograph reads write beside its images, such as
+# those of the checked-in datasets under test-data/
+.sfm-mipmaps/

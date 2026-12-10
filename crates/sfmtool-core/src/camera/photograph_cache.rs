@@ -36,16 +36,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use rayon::prelude::*;
 
 use crate::camera::image::{image_dimensions, ImageU8};
-use crate::camera::mipmap::{
-    MipmapOptions, PyramidLayout, DEFAULT_OUT_OF_CORE_LONG_SIDE, MAX_JPEG_SIDE,
-    PHOTOGRAPH_TILE_SIZE,
-};
+use crate::camera::mipmap::{MipmapOptions, PyramidLayout, MAX_JPEG_SIDE, PHOTOGRAPH_TILE_SIZE};
 use crate::camera::photograph_read_totals::{Decoded, PhotographReadTotals};
 use crate::camera::tiled_photograph::{
     cut_image, tile_count, CutImage, PhotographReadError, PhotographTile, TileKey, TiledPhotograph,
@@ -367,9 +364,10 @@ pub struct PhotographCacheStats {
 }
 
 /// How a [`PhotographCache::get_many`] call's photographs were found. The five
-/// counts add up to the number of paths asked for. In a workspace without
-/// `mipmap_options` every photograph is in core, and `from_mipmaps` and
-/// `mipmaps_made` are 0.
+/// counts add up to the number of paths asked for. For photographs outside
+/// every workspace, or with no side over
+/// [`OUT_OF_CORE_LONG_SIDE`](crate::camera::mipmap::OUT_OF_CORE_LONG_SIDE),
+/// `from_mipmaps` and `mipmaps_made` are 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GetManyTally {
     /// Decoded whole by this call: in-core photographs none of whose tiles
@@ -400,9 +398,8 @@ pub struct MipmapBuildReport {
     /// Out-of-core photographs whose mipmap was current, or was made by
     /// another caller the call waited on.
     pub current: Vec<PathBuf>,
-    /// Photographs in core, which have no mipmap: in a workspace without
-    /// `mipmap_options`, outside every workspace, not over the threshold, or
-    /// too thin to store a level.
+    /// Photographs in core, which have no mipmap: outside every workspace,
+    /// not over the threshold, or too thin to store a level.
     pub in_core: Vec<PathBuf>,
     /// Paths that could not be read, or whose mipmap could not be made, with
     /// why.
@@ -443,15 +440,15 @@ fn unreadable(path: &Path, e: ::image::ImageError) -> GetError {
 }
 
 /// The workspace setting a photograph is read under: its workspace root and
-/// that root's `mipmap_options`, which decide how each of its photographs is
-/// read. A slot records the setting it was made under and is made again when
+/// that root's `mipmap_options`, which give the qualities of its mip level
+/// files. A slot records the setting it was made under and is made again when
 /// the setting changes, as it is when the photograph's file changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorkspaceSetting {
     /// The photograph's workspace root, found when the slot was made; `None`
     /// outside every workspace, where no setting applies.
     root: Option<PathBuf>,
-    /// The root's `mipmap_options` (`None` when its file has none), or why
+    /// The root's `mipmap_options` (`None` outside every workspace), or why
     /// its workspace file could not be read or the object is invalid.
     options: Result<Option<MipmapOptions>, WorkspaceConfigError>,
 }
@@ -1047,11 +1044,6 @@ struct Shared {
     /// current, which a check of the coarsest file alone does not show
     /// ([`files::Stale`]). Its lock is taken with no other lock held.
     stale: Mutex<HashMap<PathBuf, files::Stale>>,
-    /// The first photograph whose header a layout read, decode or build of
-    /// this cache read with a side over [`DEFAULT_OUT_OF_CORE_LONG_SIDE`] in
-    /// a workspace whose file has no `mipmap_options`, kept for the cache's
-    /// life.
-    large_in_core: OnceLock<PathBuf>,
     /// How many times a workspace file has been read for its
     /// `mipmap_options`.
     #[cfg(test)]
@@ -1158,7 +1150,6 @@ impl PhotographCache {
                 sources: Mutex::new(HashMap::new()),
                 not_written: Mutex::new(HashMap::new()),
                 stale: Mutex::new(HashMap::new()),
-                large_in_core: OnceLock::new(),
                 #[cfg(test)]
                 workspace_reads: AtomicU64::new(0),
                 #[cfg(test)]
@@ -1627,33 +1618,14 @@ impl PhotographCache {
         lock_ignoring_poison(&self.shared.not_written).clear();
     }
 
-    /// The first photograph a read of this cache found, from its header,
-    /// with a side over [`DEFAULT_OUT_OF_CORE_LONG_SIDE`] in a workspace whose file has
-    /// no `mipmap_options`, so that it is decoded whole where a new
-    /// workspace would read it a tile at a time; `None` until a read finds
-    /// one. The header of every layout read ([`Self::request_layout`],
-    /// [`Self::read_layout`]) and of every decode or build of [`Self::get`],
-    /// [`Self::get_many`], the tile requests and [`Self::build_mipmaps`] is
-    /// looked at, so a photograph decoded before any layout is asked for is
-    /// found too. A photograph in no workspace is not one, since there is no
-    /// workspace file to add the object to. Reads nothing and takes no lock,
-    /// so the viewer asks every frame; neither [`Self::forget`] nor
-    /// [`Self::clear`] drops it.
-    pub fn large_photograph_without_mipmap_options(&self) -> Option<&Path> {
-        self.shared.large_in_core.get().map(PathBuf::as_path)
-    }
-
     /// The photograph's size from its header, refused as [`GetError::Workspace`]
     /// while `setting`, its workspace's, cannot be read, and as
     /// [`GetError::TooLarge`] with a side over [`MAX_JPEG_SIDE`]: the header and
     /// the setting decide the refusal, so a photograph is never decoded only to
     /// be refused. Every layout read, decode and build in the cache reads its
-    /// header here, so it is where
-    /// [`Self::large_photograph_without_mipmap_options`]' note is taken,
-    /// whichever of them first meets the photograph. The header reads that
-    /// only size a decode ([`Self::builds_that_fit`], a miss of
-    /// [`Self::get_many`]) or check the mipmap of a photograph in a workspace
-    /// with the object read it directly and take no note.
+    /// header here. The header reads that only size a decode
+    /// ([`Self::builds_that_fit`], a miss of [`Self::get_many`]) or check the
+    /// mipmap of a photograph in a workspace read it directly.
     fn header(&self, path: &Path, setting: &WorkspaceSetting) -> Result<(u32, u32), GetError> {
         let (width, height) = image_dimensions(path).map_err(|e| unreadable(path, e))?;
         if let Err(e) = &setting.options {
@@ -1666,21 +1638,7 @@ impl PhotographCache {
                 height,
             });
         }
-        self.note_large_in_core(path, setting, width, height);
         Ok((width, height))
-    }
-
-    /// Keep `path` as [`Self::large_photograph_without_mipmap_options`]'
-    /// answer when it is the first such photograph: `width` x `height` read
-    /// under `setting`.
-    fn note_large_in_core(&self, path: &Path, setting: &WorkspaceSetting, width: u32, height: u32) {
-        if setting.root.is_some()
-            && matches!(setting.options, Ok(None))
-            && width.max(height) > DEFAULT_OUT_OF_CORE_LONG_SIDE
-            && self.shared.large_in_core.get().is_none()
-        {
-            let _ = self.shared.large_in_core.set(path.to_path_buf());
-        }
     }
 
     /// Tiles, file entries and bytes kept, the budget, the hit, miss and
@@ -1763,7 +1721,7 @@ impl PhotographCache {
         }
         #[cfg(test)]
         self.shared.workspace_reads.fetch_add(1, Ordering::Relaxed);
-        let options = read_mipmap_options(root);
+        let options = read_mipmap_options(root).map(Some);
         workspaces.insert(root.to_path_buf(), (stamp, options.clone()));
         options
     }

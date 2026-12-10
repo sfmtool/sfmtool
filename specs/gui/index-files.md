@@ -234,9 +234,8 @@ skipped, so the entry is live when every file is already there: running it
 then writes nothing. The files are `.sift` version 2, with each image's
 sharpness and gradient structure tensor, and the build never writes one from
 version 1 settings
-([workspace.md § Versions](../workspace/workspace.md#versions)). In a
-workspace whose `.sfm-workspace.json` has `mipmap_options`, the build also
-makes the mipmap of each out-of-core photograph it decodes whose mipmap is
+([workspace.md § Versions](../workspace/workspace.md#versions)). The build
+also makes the mipmap of each out-of-core photograph it decodes whose mipmap is
 not current, from that decode, rather than leave *Build mipmaps* to decode
 the photograph again; a mipmap it cannot make is a warning through the task's
 progress, and the `.sift` file is still written.
@@ -439,9 +438,9 @@ same index and photographs** -- the self-join and clustering as the binding ran
 them, the detections read from the `.sift` files, the photographs read through
 a cache of their own as `sfm cluster-patches` reads them, the refinement in one
 call with the options it passes -- with photographs whose patches pin a
-position, so members are measured, both in core and out of core (a workspace
-whose `mipmap_options` threshold is 64 px, the two reading the same stored
-levels); each staleness cause with its
+position, so members are measured, both in core and out of core (the
+demo's 1920 x 1080 photographs in no workspace and in one, the two reading
+the same stored levels); each staleness cause with its
 own sentence -- a stale index, another index open, no index open, a version
 that removes an image, a file over other images, a clusters file with no
 patches section; the look at an absent file being silent and remembered, and a

@@ -5,11 +5,11 @@
 //! read by region its full-resolution copy, stored as JPEG mip level files
 //! under the workspace's mipmap directory, `.sfm-mipmaps/`.
 //!
-//! A photograph of a workspace whose `.sfm-workspace.json` has a
-//! `mipmap_options` object ([`MipmapOptions`], read by
-//! [`crate::workspace::read_mipmap_options`]) is out of core when a side is
-//! over the object's `out_of_core_long_side`; [`PyramidLayout`] says so and
-//! gives every level's size and how many levels are stored.
+//! A photograph in a workspace is out of core when a side is over
+//! [`OUT_OF_CORE_LONG_SIDE`]; [`PyramidLayout`] says so and gives every
+//! level's size and how many levels are stored. The JPEG qualities of its mip
+//! level files are the workspace's [`MipmapOptions`], read by
+//! [`crate::workspace::read_mipmap_options`].
 //! [`photograph_layout`] reads both from a photograph's path. A photograph's
 //! mip level files are named by [`mipmap_location`]; [`build_mipmaps`] makes
 //! them from one decode of the original, [`check_mipmap`] says whether those
@@ -57,10 +57,11 @@ pub use tile::OriginalRegions;
 /// name, since the mip level files are JPEGs named after the photographs.
 pub const MIPMAP_DIR_NAME: &str = ".sfm-mipmaps";
 
-/// The `out_of_core_long_side` that `sfm ws init` writes, in
-/// `NEW_WORKSPACE_MIPMAP_OPTIONS`: a photograph with a side over this is out
-/// of core.
-pub const DEFAULT_OUT_OF_CORE_LONG_SIDE: u32 = 1536;
+/// A photograph in a workspace with a side over this many pixels is out of
+/// core, read from its mipmap; one with both sides at most this is in core
+/// and decoded whole. The reasons are in `specs/core/camera/mipmaps.md` §
+/// "Which photographs are out of core".
+pub const OUT_OF_CORE_LONG_SIDE: u32 = 1536;
 
 /// The largest side of a photograph any pyramid reader accepts, the largest
 /// side a JPEG frame can hold. The photograph cache refuses a photograph with
@@ -80,13 +81,11 @@ pub const MIPMAP_RESTART_INTERVAL_MCUS: u16 = 16;
 /// region: two tiles. An original with wider intervals gets a `-mip0`.
 pub const MAX_REGION_INTERVAL_WIDTH: u32 = 1024;
 
-/// A workspace's `mipmap_options` object. Every field is required in the
-/// file; there are no defaults inside it.
+/// A workspace's `mipmap_options` object: the JPEG qualities of its mip level
+/// files. Both fields are required in the object, and a workspace file
+/// without the object has `NEW_WORKSPACE_MIPMAP_OPTIONS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MipmapOptions {
-    /// A photograph whose width or height is greater than this is out of
-    /// core. At least 1.
-    pub out_of_core_long_side: u32,
     /// The JPEG quality, 1 to 100, of the reduced mip level files, `-mip1`
     /// and coarser.
     pub jpeg_quality: u8,
@@ -132,8 +131,8 @@ pub enum MipmapError {
         width: u32,
         height: u32,
     },
-    /// The photograph has no mipmap: it is in no workspace, its workspace
-    /// has no `mipmap_options`, or it is in core under them.
+    /// The photograph has no mipmap: it is in no workspace, or neither side
+    /// is over [`OUT_OF_CORE_LONG_SIDE`].
     NotOutOfCore { path: PathBuf },
     /// A rectangle asked of a mip level file is empty or not inside its
     /// level; `why` says which. The path is empty for bytes that were not

@@ -78,9 +78,9 @@ pub struct MipmapPruneReport {
 /// mipmap directory that mirrors each path, and the whole mipmap directory of
 /// each workspace nested below a path that is a directory.
 ///
-/// A file there is an **orphan** when its name is a mip level file's and the
-/// workspace's file has no `mipmap_options`, its quality is not the one the
-/// object gives its level, its photograph no longer exists, is in core or is
+/// A file there is an **orphan** when its name is a mip level file's and its
+/// quality is not the one the workspace's `mipmap_options` give its level,
+/// its photograph no longer exists, is in core or is
 /// too large, the photograph's mipmap is kept elsewhere (in a nested
 /// workspace), the mipmap stores no such level, or the file is not current
 /// for the photograph; or when its name is a build's temporary file's and it
@@ -112,7 +112,7 @@ pub struct MipmapPruneReport {
 /// let stray = dir.path().join(".sfm-mipmaps").join("gone.jpg-mip1-q95.jpg");
 /// std::fs::create_dir_all(stray.parent().unwrap())?;
 /// std::fs::write(&stray, b"")?;
-/// // A workspace without `mipmap_options` keeps no mip level file.
+/// // The photograph `gone.jpg` does not exist, so its file is an orphan.
 /// let report = prune_mipmaps(&[dir.path()], &PruneMipmapsOptions::default(), &Progress::none())?;
 /// assert_eq!(report.orphans.len(), 1);
 /// assert!(!stray.exists());
@@ -132,7 +132,7 @@ pub fn prune_mipmaps(
         find_scopes(path, &mut scopes, &mut report, progress)?;
     }
 
-    let mut candidates: Vec<(PathBuf, Option<MipmapOptions>, PathBuf)> = Vec::new();
+    let mut candidates: Vec<(PathBuf, MipmapOptions, PathBuf)> = Vec::new();
     for (root, parts) in &scopes {
         let options = match read_mipmap_options(root) {
             Ok(options) => options,
@@ -168,7 +168,7 @@ pub fn prune_mipmaps(
     for (done, (root, workspace_options, file)) in candidates.into_iter().enumerate() {
         progress.check_cancel()?;
         let mipmap_dir = root.join(MIPMAP_DIR_NAME);
-        match judge.file(&root, &mipmap_dir, workspace_options.as_ref(), &file) {
+        match judge.file(&root, &mipmap_dir, &workspace_options, &file) {
             Verdict::Orphan(why) => {
                 if options.dry_run {
                     report.orphans.push((file, why));
@@ -521,7 +521,7 @@ impl Judge {
         &mut self,
         root: &Path,
         mipmap_dir: &Path,
-        options: Option<&MipmapOptions>,
+        options: &MipmapOptions,
         file: &Path,
     ) -> Verdict {
         let Some(name) = file.file_name().and_then(OsStr::to_str) else {
@@ -535,9 +535,6 @@ impl Judge {
                 level,
                 quality,
             } => (photograph, level, quality),
-        };
-        let Some(options) = options else {
-            return Verdict::Orphan("the workspace's file has no mipmap_options".to_string());
         };
         let wanted = options.quality_for_level(level);
         if quality != wanted {

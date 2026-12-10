@@ -512,48 +512,12 @@ def test_cluster_patches_through_the_photograph_cache_writes_the_file_the_arrays
     ).read_bytes()
 
 
-def test_cluster_patches_reads_out_of_core_photographs_from_their_mipmaps(
-    seoul_bull_workspace: Path,
-):
-    """With `mipmap_options` in the workspace, the command makes each
-    photograph's mipmap and reads it, as the viewer's cluster-patches build
-    does."""
-    import json
-
-    from sfmtool.fileio import read_matches
-
-    workspace_dir = seoul_bull_workspace.parent
-    marker = workspace_dir / ".sfm-workspace.json"
-    config = json.loads(marker.read_text())
-    # Every 270 x 480 photograph has a side over 64 px.
-    config["mipmap_options"] = {
-        "out_of_core_long_side": 64,
-        "jpeg_quality": 95,
-        "full_resolution_jpeg_quality": 95,
-    }
-    marker.write_text(json.dumps(config))
-    clusters = _clusters_of(seoul_bull_workspace)
-    out = workspace_dir / "out-of-core.matches"
-
-    result = CliRunner().invoke(
-        main,
-        ["cluster-patches", "-i", str(clusters), "--resolution", "16", "-o", str(out)],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
-    assert "The cache decoded" not in result.output
-    data = read_matches(out)
-    assert (data["member_status"] == STATUS_KEPT).any()
-
-
-def test_cluster_patches_recommends_mipmaps_when_it_decodes_photographs_again(
+def test_cluster_patches_says_when_it_decodes_photographs_again(
     seoul_bull_workspace: Path, monkeypatch
 ):
     """A cache budget smaller than the photographs' tiles decodes them whole
-    again. The workspace has the `mipmap_options` a new workspace records,
-    whose threshold of 1536 keeps the 270 x 480 photographs in core, so the
-    command recommends a threshold under their 480 px in its file."""
+    again, and the command says how many times. The 270 x 480 photographs
+    are in core, under the 1536 px threshold."""
     workspace_dir = seoul_bull_workspace.parent
     # 4 MB holds about half of the tiles of the 17 270 x 480 photographs.
     monkeypatch.setenv("SFM_EXPLORER_PHOTOGRAPH_CACHE_MB", "4")
@@ -577,9 +541,28 @@ def test_cluster_patches_recommends_mipmaps_when_it_decodes_photographs_again(
     assert decodes > 17
     hint = f"The cache decoded 17 photographs whole {decodes} times"
     assert hint in result.output
-    marker = (workspace_dir / ".sfm-workspace.json").as_posix()
-    assert (
-        "To read them from mipmaps instead, a tile at a time, set "
-        f'"out_of_core_long_side" in {marker} to 479 or less (it is 1536).'
-        in result.output
+    assert "a tile at a time" not in result.output
+
+
+def test_cluster_patches_reads_out_of_core_photographs_from_their_mipmaps(
+    seoul_bull_out_of_core: Path,
+):
+    """Photographs over 1536 px in a workspace are out of core: the command
+    makes each one's mipmap and reads it, decoding none whole, as the viewer's
+    cluster-patches build does. The workspace's 17 photographs are enlarged
+    to 1080 x 1920 for it."""
+    from sfmtool.fileio import read_matches
+
+    clusters = _clusters_of(seoul_bull_out_of_core)
+    out = seoul_bull_out_of_core.parent / "out-of-core.matches"
+
+    result = CliRunner().invoke(
+        main,
+        ["cluster-patches", "-i", str(clusters), "--resolution", "16", "-o", str(out)],
     )
+
+    assert result.exit_code == 0, result.output
+    assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
+    assert "The cache decoded" not in result.output
+    data = read_matches(out)
+    assert (data["member_status"] == STATUS_KEPT).any()

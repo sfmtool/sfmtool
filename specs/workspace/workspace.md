@@ -129,32 +129,38 @@ carry the `image_to_gray` object
 | `feature_prefix_dir` | string | Relative path to the features subdirectory, including a content hash of the tool configuration |
 
 The file `sfm ws init` writes has one more key, after `feature_prefix_dir`: a
-`mipmap_options` object, which turns on stored reduced copies of large
-photographs, their mipmaps, and holds their size threshold and JPEG
-qualities, read and validated by `read_mipmap_options`
+`mipmap_options` object, the JPEG qualities of the workspace's mipmaps, the
+stored reduced copies of its photographs with a side over 1536 px, read and
+validated by `read_mipmap_options`
 ([mipmaps.md](../core/camera/mipmaps.md#the-workspace-setting)):
 
 ```json
 "mipmap_options": {
-  "out_of_core_long_side": 1536,
   "jpeg_quality": 95,
   "full_resolution_jpeg_quality": 95
 }
 ```
 
-`sfm ws init` writes it with these values for every feature tool. The key is
-optional: a file without it, such as one made before `sfm ws init` wrote it,
-decodes every photograph whole, and `sfm ws upgrade` leaves it absent, since
-adding it changes which pixels the kernels read for every photograph over
-the threshold. `sfm ws mipmaps --enable` adds it to an existing workspace,
-as the file's last key, keeping the rest of the file
-([ws-mipmaps-command.md § Turning the tier on](../cli/workspace/ws-mipmaps-command.md#turning-the-tier-on)),
-and `sfm undistort` copies the source workspace's object, when it has one,
-into the workspace it writes
+`sfm ws init` writes it with these values for every feature tool, so the
+qualities a workspace's mip level files are made at are stated in its file.
+The key is optional: a file without it, such as one made before `sfm ws init`
+wrote it, has these same qualities, and its photographs over 1536 px are read
+from mipmaps as every workspace's are; `sfm ws upgrade` leaves it absent.
+`sfm undistort` writes the source workspace's qualities, the default ones when
+the source has no object, into the workspace it writes
 ([undistort-command.md](../cli/image-processing/undistort-command.md#workspace-config-sfm-workspacejson)).
-The key needs no new version of the file: version 2 readers read it, and a
-reader that does not know it, as sfmtool 0.4.1's does not, reads every
-photograph whole, which misreads nothing the file holds.
+
+A file written by a development build may also hold `out_of_core_long_side`
+in the object, the out-of-core threshold that development builds wrote
+(always 1536 when `sfm ws init` wrote it). The key is read without error and
+has no effect, whatever its value: the threshold is the constant 1536, so a
+workspace whose file holds another value has its photographs read under 1536
+([mipmaps.md § Which photographs are out of core](../core/camera/mipmaps.md#which-photographs-are-out-of-core)).
+Nothing writes the key, and `sfm ws upgrade` leaves a file that holds it as it
+is.
+
+The object and its retired key are part of version 2
+([Versions](#versions)).
 `sfm ws mipmaps` makes, checks and prunes the files under the workspace's
 `.sfm-mipmaps/`
 ([ws-mipmaps-command.md](../cli/workspace/ws-mipmaps-command.md)).
@@ -226,6 +232,13 @@ the same section lists them.
   `sfmtool` tool records its grey conversion as a `gray_formula` string in
   `feature_options`, and `colmap` and `opencv` do not state theirs. sfmtool
   0.4.1 is the last release that reads it.
+
+`mipmap_options` needs no version of its own: no release reads or writes
+it. sfmtool 0.4.1 ignores the whole object, so it reads a version 2 file this
+build writes, and one holding the retired `out_of_core_long_side`, as any
+other; this build reads every version 2 file a release or a development build
+wrote, the retired key with no effect
+([`mipmap_options`](#file-format)).
 
 The version says which spelling a file uses without guessing from its keys, and
 keeps one spelling per version rather than carrying `gray_formula` forward
@@ -480,8 +493,8 @@ A workspace has no mandatory internal structure beyond the `.sfm-workspace.json`
 live in any subdirectory. The one directory that holds files derived from its
 images as a cache is `.sfm-mipmaps/` at the root, the
 [mipmap directory](../core/camera/mipmaps.md#the-mipmap-directory): reduced
-copies of large photographs and a full-resolution copy of those whose originals
-cannot be read by region, made only in a workspace with `mipmap_options`. It
+copies of its photographs with a side over 1536 px and a full-resolution copy
+of those whose originals cannot be read by region. It
 holds a `CACHEDIR.TAG`, can be deleted at any time, and every search for the
 workspace's images skips it.
 A typical workspace looks like this:

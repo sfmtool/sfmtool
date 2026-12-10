@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `read_layout` and the reads of levels, tiles and regions, on 300 x 200
-//! synthetic photographs in a temporary workspace whose `mipmap_options` sets
-//! a threshold of 64, read with tiles of 32.
+//! `read_layout` and the reads of levels, tiles and regions, on 1600 x 200
+//! synthetic photographs, over the 1536 px threshold, in a temporary
+//! workspace, read with tiles of 128.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -14,7 +14,9 @@ use crate::camera::sampler::{render_source_tile, test_regions, Sampler};
 use crate::camera::{TiledPhotograph, WarpMap};
 use crate::progress::Event;
 
-use super::super::mipmap_tests::{cache_of, readable_jpeg, restartless_jpeg, Workspace, TILE};
+use super::super::mipmap_tests::{
+    cache_of, readable_jpeg, restartless_jpeg, Workspace, HEIGHT, TILE, WIDTH,
+};
 use super::super::GIB;
 use super::*;
 
@@ -57,7 +59,7 @@ fn read_layout_answers_the_layout_get_reads_under_and_makes_no_mipmap() {
     let layout = cache.read_layout(&path).unwrap();
     assert_eq!(layout.region_readable, None);
     assert!(!layout.layout.is_out_of_core());
-    assert_eq!(layout.layout.level_size(0), (300, 200));
+    assert_eq!(layout.layout.level_size(0), (WIDTH, HEIGHT));
 }
 
 /// A level `l` rendered by a kernel, a map whose texel `(c, r)` samples the
@@ -217,7 +219,7 @@ fn reads_refuse_what_the_photograph_does_not_have() {
     let levels = cache.read_layout(&path).unwrap().layout.levels();
     let out_of_range = [
         cache.read_level(&path, levels, none),
-        cache.read_region(&path, 0, rect(0, 0, 301, 10), none),
+        cache.read_region(&path, 0, rect(0, 0, WIDTH + 1, 10), none),
         cache.read_region(&path, 1, rect(0, 0, 10, 101), none),
         cache.read_region(&path, 0, rect(5, 5, 5, 10), none),
         cache.read_region(&path, levels, rect(0, 0, 1, 1), none),
@@ -225,7 +227,7 @@ fn reads_refuse_what_the_photograph_does_not_have() {
             &path,
             TileKey {
                 level: 0,
-                col: 10,
+                col: WIDTH.div_ceil(TILE),
                 row: 0,
             },
             none,
@@ -270,7 +272,8 @@ fn reads_refuse_what_the_photograph_does_not_have() {
     let broken = tempfile::tempdir().unwrap();
     std::fs::write(
         broken.path().join(crate::workspace::WORKSPACE_FILE_NAME),
-        r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": "big"}}"#,
+        r#"{"version": 2, "mipmap_options": {"jpeg_quality": "big",
+        "full_resolution_jpeg_quality": 95}}"#,
     )
     .unwrap();
     let path = broken.path().join("a.jpg");

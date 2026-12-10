@@ -119,8 +119,8 @@ consumer reads the cells.
    ([index-files.md](../../gui/index-files.md)): the set holds no pixel, and
    the cache keeps the photographs' tiles under its budget, decoding an
    in-core photograph again for a tile it has evicted. A photograph out of
-   core, in a workspace whose `.sfm-workspace.json` has `mipmap_options`, is
-   read from its mipmap, which is made first when it is missing or stale
+   core, one in a workspace with a side over 1536 px, is read from its
+   mipmap, which is made first when it is missing or stale
    ([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are
    those of `sfmtool.fileio.read_image_rgb`, RGB, as the kernel takes them.
    After the refinement the command prints the cache's count of whole decodes
@@ -131,35 +131,17 @@ consumer reads the cells.
    cache evicted a photograph's tiles while the refinement still read it and
    decoded it again, which can make the command several times slower; it
    then prints a line saying how many photographs were decoded how many
-   times, and what puts them out of core, so they are read from their
-   mipmaps a tile at a time, in each workspace the in-core photographs are
-   in. A photograph is out of core when a side is over the workspace's
-   `out_of_core_long_side`, so the threshold that puts a workspace's
-   photographs out of core is one less than the shortest of their longer
-   sides. For a workspace without `mipmap_options` the line names
-   [`sfm ws mipmaps --enable`](../workspace/ws-mipmaps-command.md#turning-the-tier-on)
-   with the workspace, adding `--out-of-core-long-side` with that threshold
-   when it is under the 1536 `--enable` writes by default. For a workspace
-   whose object has a higher threshold, which `--enable` refuses since the
-   file has the object, the line names the threshold to set in its
-   `.sfm-workspace.json` and the one the file holds. A photograph in no
-   workspace has no threshold to change and is named in no step, so when
-   none of them is in a workspace the line ends after the decodes. A
-   workspace is shown
-   as the `sfm ws` commands show a path, relative to the current directory
-   when it is under it. The Seoul bull's 17 photographs of 270 x 480 px, in
-   a workspace `ws` that `sfm ws init` made, read with a 4 MB budget
-   (`SFM_EXPLORER_PHOTOGRAPH_CACHE_MB=4`), give a line such as (the count
-   of decodes differs from run to run)
+   times. The Seoul bull's 17 photographs of 270 x 480 px, read with a 4 MB
+   budget (`SFM_EXPLORER_PHOTOGRAPH_CACHE_MB=4`), give a line such as (the
+   count of decodes differs from run to run)
    `The cache decoded 17 photographs whole 1161 times, since their tiles are
-   more than its budget. To read them from mipmaps instead, a tile at a
-   time, set "out_of_core_long_side" in ws/.sfm-workspace.json to 479 or
-   less (it is 1536).`, and in a workspace without the object the line ends
-   `run 'sfm ws mipmaps --enable --out-of-core-long-side 479 ws'.` instead.
-   The line points at the tier because the budget alone does not bound the
-   cost: on 8 photographs of 16320 x 12240 with the 24,805 clusters among
-   them, the refinement in core decoded each photograph once in 5.3 s under
-   the default budget of 15.9 GiB, 65 times in 36 s under 3.3 GiB and 408
+   more than its budget.` A larger budget is the remedy for such
+   photographs, which are in core in every workspace.
+   For photographs over the threshold the budget alone does not bound the
+   cost, which is why they are out of core: on 8 photographs of 16320 x
+   12240 with the 24,805 clusters among them, the refinement in core
+   decoded each photograph once in 5.3 s under the default budget of
+   15.9 GiB, 65 times in 36 s under 3.3 GiB and 408
    times in 188 s under 0.9 GiB, its peak working set about 9 GB at every
    budget, since the build budget, not the cache's, bounds the decodes in
    progress; from current mipmaps it decoded none, in 4.4 s and 2.3 GB under

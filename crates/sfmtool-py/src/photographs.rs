@@ -104,8 +104,8 @@ impl PyPhotographLayout {
         self.inner.layout.level_size(0).1
     }
 
-    /// Whether the photograph is read from its mipmap: its workspace has
-    /// ``mipmap_options`` and a side is over their ``out_of_core_long_side``.
+    /// Whether the photograph is read from its mipmap: it is in a workspace
+    /// and a side is over 1536 px.
     #[getter]
     fn out_of_core(&self) -> bool {
         self.inner.layout.is_out_of_core()

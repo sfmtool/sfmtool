@@ -94,9 +94,11 @@ fn opening_builds_every_thumbnail_from_the_sift_first_then_the_photographs() {
     );
 }
 
-/// A photograph whose file is removed after the open's read phase decoded it,
-/// and whose tiles the cache has evicted since, fails the open with the read's
-/// error, naming the file, rather than being left out of the render.
+/// A photograph whose file is removed after the open's read phase read it,
+/// with its mipmap, and whose tiles the cache has evicted since, fails the
+/// open with the read's error, naming the file, rather than being left out of
+/// the render. The 1920 x 1080 photographs are out of core, so the read phase
+/// made their mipmaps, which are removed with them.
 #[test]
 fn an_open_whose_photograph_is_removed_after_its_tiles_were_evicted_fails() {
     let tmp = tempfile::tempdir().unwrap();
@@ -116,13 +118,26 @@ fn an_open_whose_photograph_is_removed_after_its_tiles_were_evicted_fails() {
 
     let mut state = AppState::new();
     state.photographs = crate::test_support::one_photograph_cache();
-    let job = crate::test_support::removing_on_render(
+    let open = crate::test_support::removing_on_render(
         crate::state::open::open_job(
             vec![path.clone()],
             std::sync::Arc::clone(&state.photographs),
         ),
         photographs.clone(),
     );
+    let mipmaps = dir.join(sfmtool_core::camera::mipmap::MIPMAP_DIR_NAME);
+    let job: crate::background::Job = Box::new(move |progress| {
+        let remove = |event: sfmtool_core::progress::Event<'_>| {
+            if let sfmtool_core::progress::Event::Enter {
+                phase: "render", ..
+            } = event
+            {
+                let _ = std::fs::remove_dir_all(&mipmaps);
+            }
+            progress.forward(event);
+        };
+        open(&progress.tapped(&remove))
+    });
     let task = state
         .start_task(
             crate::background::Operation::OPEN,
@@ -143,10 +158,12 @@ fn an_open_whose_photograph_is_removed_after_its_tiles_were_evicted_fails() {
     assert!(
         error.starts_with("Failed to render the patch bitmaps of ")
             && error.contains("a photograph could not be read: ")
-            && error.ends_with(": no such file")
-            && photographs
-                .iter()
-                .any(|photo| error.contains(&*photo.to_string_lossy())),
+            && error.ends_with(" changed while it was being read; run it again")
+            // The photograph, or one of its mip level files, which is named
+            // after it.
+            && photographs.iter().any(|photo| {
+                error.contains(&*photo.file_name().unwrap().to_string_lossy())
+            }),
         "{error}"
     );
 }
@@ -328,8 +345,9 @@ fn opening_renders_display_bitmaps_from_the_file_s_references() {
     );
 }
 
-/// The open reads the photographs through the viewer's cache, so opening the
-/// file again, or anything else that reads them afterwards, decodes nothing.
+/// The open reads the photographs through the viewer's cache, making the
+/// mipmaps of the out-of-core 1920 x 1080 photographs, so opening the file
+/// again, or anything else that reads them afterwards, reads nothing again.
 #[test]
 fn a_second_open_reads_the_photographs_from_the_cache() {
     let tmp = tempfile::tempdir().unwrap();
@@ -341,16 +359,15 @@ fn a_second_open_reads_the_photographs_from_the_cache() {
     let n = state.node(first).unwrap().recon().image_count();
     assert_eq!(
         phase_note(&newest(&state).detail, "decode photographs"),
-        Some(format!("{n} of {n} read")),
+        Some(format!("{n} of {n} read, {n} mipmaps made")),
     );
     let decoded = state.photographs.stats();
     let recon = state.node(first).unwrap().recon();
     assert!(
         (0..n).all(|i| state
             .photographs
-            .peek(&crate::state::photograph_path(recon, i).unwrap())
-            .is_some()),
-        "every photograph stays decoded"
+            .reads_without_waiting(&crate::state::photograph_path(recon, i).unwrap())),
+        "every photograph stays readable from the cache"
     );
 
     let second = state.open_now(&path).expect("the file opens again");

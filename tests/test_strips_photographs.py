@@ -142,37 +142,12 @@ def test_inspect_strips_read_the_photographs_as_the_arrays_render(
         assert (tmp_path / "cache" / f"{name}.png").read_bytes() == out.read_bytes()
 
 
-def test_inspect_strips_read_out_of_core_photographs_from_their_mipmaps(
-    seoul_bull_workspace, tmp_path
-):
-    """With ``mipmap_options`` in the workspace, the strips make each
-    photograph's mipmap and read it, decoding none whole."""
-    marker = seoul_bull_workspace.parent / ".sfm-workspace.json"
-    config = json.loads(marker.read_text())
-    # Every 270 x 480 photograph has a side over 64 px.
-    config["mipmap_options"] = {
-        "out_of_core_long_side": 64,
-        "jpeg_quality": 95,
-        "full_resolution_jpeg_quality": 95,
-    }
-    marker.write_text(json.dumps(config))
-    out = tmp_path / "strips.png"
-
-    output = _invoke(
-        ["inspect", "--strips", str(seoul_bull_workspace), "0", "-o", str(out)]
-    )
-
-    assert "--strips: Photographs: 0 whole decodes, 17 mipmaps made" in output
-    assert out.is_file()
-
-
-def test_compare_strips_recommend_mipmaps_in_each_reconstructions_workspace(
+def test_compare_strips_say_when_they_decode_photographs_again(
     seoul_bull_workspace, tmp_path, monkeypatch
 ):
     """Two reconstructions in two workspaces, with a cache too small for their
-    photographs: the recommendation names each workspace, the threshold to set
-    in the one whose `mipmap_options` keeps the photographs in core, and
-    `sfm ws mipmaps --enable` for the one without the object."""
+    photographs: the line counts the decodes of both workspaces' in-core
+    photographs, one with `mipmap_options` and one without."""
     import shutil
 
     other_workspace = tmp_path / "other"
@@ -198,14 +173,20 @@ def test_compare_strips_recommend_mipmaps_in_each_reconstructions_workspace(
     )
 
     assert "--strips: The cache decoded 34 photographs whole" in output
-    first = (seoul_bull_workspace.parent / ".sfm-workspace.json").as_posix()
-    set_first = f'set "out_of_core_long_side" in {first} to 479 or less (it is 1536)'
-    enable_other = (
-        "run 'sfm ws mipmaps --enable --out-of-core-long-side 479 "
-        f"{other_workspace.as_posix()}'"
+    assert "a tile at a time" not in output
+
+
+def test_inspect_strips_read_out_of_core_photographs_from_their_mipmaps(
+    seoul_bull_out_of_core, tmp_path
+):
+    """Photographs over 1536 px in a workspace are out of core: the strips
+    make each one's mipmap and read it, decoding none whole. The workspace's
+    17 photographs are enlarged to 1080 x 1920 for it."""
+    out = tmp_path / "strips.png"
+
+    output = _invoke(
+        ["inspect", "--strips", str(seoul_bull_out_of_core), "0", "-o", str(out)]
     )
-    # The workspaces are named in sorted order.
-    pair = sorted(
-        [(seoul_bull_workspace.parent, set_first), (other_workspace, enable_other)]
-    )
-    assert f"a tile at a time, {pair[0][1]} and {pair[1][1]}." in output
+
+    assert "--strips: Photographs: 0 whole decodes, 17 mipmaps made" in output
+    assert out.is_file()

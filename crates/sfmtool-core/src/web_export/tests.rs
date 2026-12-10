@@ -900,12 +900,13 @@ fn patch_tiles_are_the_stored_bitmaps_and_a_file_without_them_renders_the_same()
     }
 }
 
-/// In a workspace whose `mipmap_options` put its 300 x 200 photographs out of
-/// core and that has no mipmap yet: the export makes each photograph's
-/// mipmap through the cache it is given and reads its thumbnail row from the
-/// coarsest mip level file, so a second export through the same cache, which
-/// finds those files current, makes none and writes the same files; and the
-/// rows are not the whole decodes' an export writes once the object is gone.
+/// In a workspace whose 1600 x 200 photographs are out of core, over the 1536
+/// px threshold, and that has no mipmap yet: the export makes each
+/// photograph's mipmap through the cache it is given and reads its thumbnail
+/// row from the coarsest mip level file, so a second export through the same
+/// cache, which finds those files current, makes none and writes the same
+/// files; and the rows are not the whole decodes' an export writes once the
+/// workspace file is gone, which leaves the photographs in no workspace.
 #[test]
 fn an_export_makes_a_missing_mipmap_and_reads_the_thumbnail_from_it() {
     use crate::camera::mipmap::mipmap_location;
@@ -916,8 +917,8 @@ fn an_export_makes_a_missing_mipmap_and_reads_the_thumbnail_from_it() {
     let marker = tmp.path().join(WORKSPACE_FILE_NAME);
     std::fs::write(
         &marker,
-        r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": 64,
-        "jpeg_quality": 95, "full_resolution_jpeg_quality": 95}}"#,
+        r#"{"version": 2, "mipmap_options": {"jpeg_quality": 95,
+        "full_resolution_jpeg_quality": 95}}"#,
     )
     .unwrap();
     let mut recon = SfmrReconstruction::demo(4);
@@ -930,7 +931,7 @@ fn an_export_makes_a_missing_mipmap_and_reads_the_thumbnail_from_it() {
         .map(|(i, image)| {
             image.name = format!("{i}.png");
             let path = tmp.path().join(&image.name);
-            std::fs::write(&path, encode_png(&synthetic_rgb(300, 200 + i as u32))).unwrap();
+            std::fs::write(&path, encode_png(&synthetic_rgb(1600, 200 + i as u32))).unwrap();
             path
         })
         .collect();
@@ -960,7 +961,7 @@ fn an_export_makes_a_missing_mipmap_and_reads_the_thumbnail_from_it() {
     assert_eq!(photographs.stats().mipmaps_made, paths.len() as u64);
     assert!(thumbs(&read) == thumbs(&made));
 
-    std::fs::write(&marker, r#"{"version": 2}"#).unwrap();
+    std::fs::remove_file(&marker).unwrap();
     let whole = build_export(&recon, &options).unwrap();
     assert_eq!(whole.report.thumbnails.photographs, paths.len());
     assert!(thumbs(&whole) != thumbs(&made));

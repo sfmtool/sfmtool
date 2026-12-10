@@ -8,10 +8,10 @@ its stored chain of reduced levels, each a JPEG file under the workspace's
 original; when the original cannot be read a rectangle at a time, the mipmap
 also holds a full-resolution copy that can. One stored level is a **mip
 level**, numbered as the pyramid's levels are (level 0 full resolution, level
-`l` reduced by `2^l`), and the file holding it is a **mip level file**. A
-workspace turns this on with a `mipmap_options` object in its
-`.sfm-workspace.json`, which also sets the size above which a photograph is
-**out of core** and the JPEG qualities.
+`l` reduced by `2^l`), and the file holding it is a **mip level file**. Every
+photograph in a workspace with a side over 1536 px is **out of core** and has
+one; the `mipmap_options` object of the workspace's `.sfm-workspace.json`
+sets the JPEG qualities of its files.
 
 This spec describes the files: which photographs have them, their names and
 contents, how they are made, when they are current, and how a rectangle of
@@ -31,11 +31,9 @@ way, and with `--check` reports which are missing or stale through
 `check_mipmaps`, and with `--prune` deletes a mipmap directory's orphan files
 through `prune_mipmaps`
 ([ws-mipmaps-command.md](../../cli/workspace/ws-mipmaps-command.md)).
-`sfm ws init` writes `mipmap_options` into every new workspace
-([§ "The workspace setting"](#the-workspace-setting)). A workspace made
-before it has no object until its owner adds one with `sfm ws mipmaps
---enable`
-([ws-mipmaps-command.md § Turning the tier on](../../cli/workspace/ws-mipmaps-command.md#turning-the-tier-on)).
+`sfm ws init` writes `mipmap_options` into every new workspace, and a
+workspace whose file has none uses the same qualities
+([§ "The workspace setting"](#the-workspace-setting)).
 § "Measurements" has the measurements behind the choices below.
 
 ## Rust API
@@ -47,33 +45,29 @@ names, `sfmtool_core::camera`; the workspace object's reader is
 
 ```rust
 pub const MIPMAP_DIR_NAME: &str = ".sfm-mipmaps";
-pub const DEFAULT_OUT_OF_CORE_LONG_SIDE: u32 = 1536; // what `sfm ws init` writes
+pub const OUT_OF_CORE_LONG_SIDE: u32 = 1536;
 pub const MAX_JPEG_SIDE: u32 = 65535;
 pub const PHOTOGRAPH_TILE_SIZE: u32 = 512;
 pub const MIPMAP_RESTART_INTERVAL_MCUS: u16 = 16;
 pub const MAX_REGION_INTERVAL_WIDTH: u32 = 1024;
 
-/// A workspace's `mipmap_options`; every field is required in the file.
-pub struct MipmapOptions { pub out_of_core_long_side: u32, pub jpeg_quality: u8,
-                           pub full_resolution_jpeg_quality: u8 }
+/// A workspace's `mipmap_options`; both fields are required in the object.
+pub struct MipmapOptions { pub jpeg_quality: u8, pub full_resolution_jpeg_quality: u8 }
 
 /// `sfmtool_core::workspace`: the object in `<root>/.sfm-workspace.json`,
-/// `None` when the file has none, an error naming file, key and value.
-pub fn read_mipmap_options(root: &Path) -> Result<Option<MipmapOptions>, WorkspaceConfigError>;
+/// `NEW_WORKSPACE_MIPMAP_OPTIONS` when the file has none, an error naming
+/// file, key and value.
+pub fn read_mipmap_options(root: &Path) -> Result<MipmapOptions, WorkspaceConfigError>;
 
-/// `sfmtool_core::workspace`: the object a new workspace records (1536, 95
-/// and 95), and an object as the file holds it, which `read_mipmap_options`
-/// reads back.
+/// `sfmtool_core::workspace`: the object a new workspace records (95 and
+/// 95), which a workspace without the object also has, and an object as the
+/// file holds it, which `read_mipmap_options` reads back.
 pub const NEW_WORKSPACE_MIPMAP_OPTIONS: MipmapOptions;
 pub fn mipmap_options_json(options: &MipmapOptions) -> serde_json::Value;
 
-/// `sfmtool_core::workspace`: an object's options, checked as the file's
-/// are, and the writer that adds the object to a file that has none
-/// (`sfm ws mipmaps --enable`).
+/// `sfmtool_core::workspace`: an object's options, checked as the file's are.
 pub fn parse_mipmap_options(value: &serde_json::Value)
     -> Result<MipmapOptions, InvalidMipmapOptions>;
-pub fn enable_mipmap_options(root: &Path, options: &MipmapOptions)
-    -> Result<(), WorkspaceConfigError>;
 
 /// Level sizes, the tier, and `K`, the coarsest stored level. `None` for a
 /// side over `MAX_JPEG_SIDE`.
@@ -194,11 +188,39 @@ let tile = file.decode_region(0, 0, 513.min(width), 513.min(height))?;
 
 ## Which photographs are out of core
 
-A photograph is out of core when its workspace's file has `mipmap_options` and
-its width or height, read from its header with `image_dimensions`, is greater
-than the object's `out_of_core_long_side`. Any other photograph is in core, and
-always in a workspace without the object or with no workspace at all: it has no
-mip level files, and nothing is written for it.
+A photograph is out of core when it is in a workspace and its width or height,
+read from its header with `image_dimensions`, is greater than
+`OUT_OF_CORE_LONG_SIDE`, 1536 px. Any other photograph is in core, and always
+one in no workspace, which has no mipmap directory: it has no mip level files,
+and nothing is written for it. The threshold is a constant, the same for every
+workspace, whatever its file holds; a workspace file that holds the retired
+`out_of_core_long_side` key, which development builds wrote, has its
+photographs read under 1536 px whatever the key's value
+([§ "The workspace setting"](#the-workspace-setting)).
+
+The threshold of 1536 px keeps memory bounded for a job that reads many
+photographs of a few megapixels, such as those of a 24-megapixel camera or a
+phone: an in-core photograph is decoded whole, all its pixels at once, when a
+tile of it is needed and the cache holds none, and decoded whole again once
+its tiles are evicted, while an out-of-core one decodes only the tiles a read
+needs, about 3 ms each, at the cost of one encode of its levels. The reads
+cost about what whole decodes cost even just over the threshold: a refinement
+of 300 points of `dino_dog_toy`, whose photographs are 2040 x 1536, took
+about 3% longer reading its tiles from mip level files than decoding the
+photographs whole, and the same once every tile was cached. Its price is in
+the pixels:
+a reader of an out-of-core photograph whose original is not region-readable
+gets level 0 from `-mip0` and the reduced levels from lossy files, a few grey
+levels off on average for the photographs of the test datasets
+([§ "Measurements"](#measurements), "What a reader of the files gets"), where
+the same photograph in core reads the decode's exact pixels. The threshold is
+separate from `double_image_below_long_side`, which a new workspace sets to
+4096: a photograph whose longer side is 1537 to 4095 px is out of core and is
+doubled for SIFT. SIFT decodes the original whole in either tier, and the
+mipmap is made from the photograph, not the doubled image: the Rust `.sift`
+build makes it from its decode before the extraction
+([sift.md § "Building `.sift` files"](../features/sift.md#building-sift-files)),
+and `sfm sift` decodes the original again once the files are written.
 
 **A photograph with a side of 65536 px or more is refused** by the photograph
 cache in every workspace and with none, decided from the header before any
@@ -330,7 +352,7 @@ zero byte, and a JSON object:
 | `source_size`, `source_modified_ns`, `source_xxh128` | the original's length, modification time (ns since the Unix epoch, `null` where there is none) and XXH128 as 32 hex digits, as a `.sift` file records an image's |
 | `source_width`, `source_height` | the original's size |
 | `level`, `width`, `height` | the level the file holds and its size |
-| `out_of_core_long_side` | the threshold it was made under, for diagnosis only |
+| `out_of_core_long_side` | the threshold it was made under, `OUT_OF_CORE_LONG_SIDE`, for diagnosis only |
 | `region_readable_original` | the region test's answer |
 | `stored_levels` | `K` |
 | `jpeg_quality` | the quality it is encoded at, equal to the one in its name |
@@ -348,52 +370,40 @@ nothing outside sfmtool reads the record, so it has no format crate and no
 
 ```json
 "mipmap_options": {
-  "out_of_core_long_side": 1536,
   "jpeg_quality": 95,
   "full_resolution_jpeg_quality": 95
 }
 ```
 
-When the object is present it holds exactly these three keys, each a JSON
-integer: the threshold at least 1, the qualities 1 to 100. A missing key, an
-unknown key, a value that is not a JSON integer (`95.0`, `"95"`, `true`) or
-one out of range is a `WorkspaceConfigError` from `read_mipmap_options` that
-names the file, the key and the value. There are no defaults inside the
-object, so what a workspace's mipmaps were made with is always in its file.
-Without the object there are no mipmaps. The photograph cache reads the object
-once per workspace root and again when the file changes, and refuses every
-photograph of a workspace whose object is invalid until the file is fixed
+The object sets the JPEG qualities of a workspace's mip level files; it does
+not decide whether the workspace has mipmaps, which every workspace has. When
+the object is present it holds both keys, each a JSON integer from 1 to 100.
+A missing key, an unknown key, a value that is not a JSON integer (`95.0`,
+`"95"`, `true`) or one out of range is a `WorkspaceConfigError` from
+`read_mipmap_options` that names the file, the key and the value. The one
+other key it may hold is the retired `out_of_core_long_side`, the threshold
+that development builds wrote into the object; it is read without error and
+with no effect, whatever its value, and nothing writes it. A workspace whose
+file has no object has the qualities `NEW_WORKSPACE_MIPMAP_OPTIONS` holds,
+those above. The photograph cache reads the object once per workspace root
+and again when the file changes, and refuses every photograph of a workspace
+whose object is invalid until the file is fixed
 ([photograph-cache.md § "A changed file and remembered failures"](photograph-cache.md#a-changed-file-and-remembered-failures)).
 
 `sfm ws init` writes the object above, `NEW_WORKSPACE_MIPMAP_OPTIONS`, into
 every new workspace, after `feature_prefix_dir`, for each feature tool
 ([ws-init-command.md](../../cli/workspace/ws-init-command.md#persisted-settings)),
-and `sfm ws mipmaps --enable` adds it, with these values unless its options
-give others, to a workspace that has none. The viewer names that command the
-first time in a session it shows a photograph with a side over 1536 px in a
-workspace without the object
-([action-log.md § "What gets logged"](../../gui/action-log.md#what-gets-logged)).
-The threshold of 1536 px keeps memory bounded for a job that reads many
-photographs of a few megapixels, such as those of a 24-megapixel camera or a
-phone: an in-core photograph is decoded whole, all its pixels at once, when a
-tile of it is needed and the cache holds none, and decoded whole again once
-its tiles are evicted, while an out-of-core one decodes only the tiles a read
-needs, about 3 ms each, at the cost of one encode of its levels. The
-threshold is separate from `double_image_below_long_side`, which a new
-workspace sets to 4096: a photograph whose longer side is 1537 to 4095 px is
-out of core and is doubled for SIFT. SIFT decodes the original whole in either
-tier, and the mipmap is made from the photograph, not the doubled image: the
-Rust `.sift` build makes it from its decode before the extraction
-([sift.md § "Building `.sift` files"](../features/sift.md#building-sift-files)),
-and `sfm sift` decodes the original again once the files are written. Quality
-95 re-encoded the full-resolution copies of two 200-megapixel JPEG originals
-closest to the originals among the qualities measured (0.07 to 0.09 grey
-levels on average; other originals come out further, § "Measurements"), and
-no quality
-depends on the original's format; a workspace of PNG or TIFF photographs can
-set `full_resolution_jpeg_quality` higher itself. Each workspace keeps the
-values in its own file, so a later change of these defaults does not change
-which pixels an existing workspace's kernels read.
+and `sfm undistort` writes its source workspace's qualities into the workspace
+it writes, so the qualities a workspace's mip level files are made at are
+stated in its file. Quality 95 re-encoded the full-resolution copies of two
+200-megapixel JPEG originals closest to the originals among the qualities
+measured (0.07 to 0.09 grey levels on average; other originals come out
+further, § "Measurements"), and no quality depends on the original's format;
+a workspace of PNG or TIFF photographs can set `full_resolution_jpeg_quality`
+higher itself, after which `sfm ws mipmaps --prune` deletes the files made at
+the old quality. A workspace that keeps the values in its own file keeps them
+when these defaults change, so its kernels read the same pixels; one without
+the object takes the defaults of the build that reads it.
 
 ## How a mipmap is made
 
@@ -757,14 +767,18 @@ decoding a strip many tiles wide.
 ## Testing
 
 [mipmap/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/tests.rs)
-runs on 300 x 200 synthetic photographs in a temporary workspace with a
-threshold of 64 and tiles of 32: the files and `CACHEDIR.TAG` of a first build
+runs on 1600 x 200 synthetic photographs, over the 1536 px threshold, in a
+temporary workspace with tiles of 128: the files and `CACHEDIR.TAG` of a first build
 and no `.gitignore`; `-mip0` for a PNG, a progressive JPEG, one without `DRI`
 and one with an interval wider than 1024 px, and none for a region-readable
 JPEG; two builds giving the same bytes; each staleness case, made by writing
 the record directly so it runs on any file system, including the three
 case-only `source` cases, and the remake; a quality change and back; a record
-of another threshold; in-core photographs writing nothing; a build over
+of another threshold, rewritten to 64, still current; the tier decided by
+the threshold and the workspace, a 1536 x 8 photograph in core and an 8 x
+1537 one out of core at qualities 95 in a workspace without the object, and
+a photograph in no workspace in core, in-core photographs writing nothing; a
+build over
 a file of an original whose path differs only in case warning once, naming
 both; the 65535 / 65536
 header-only refusal in every workspace kind; the in-memory equivalent behind a
@@ -793,6 +807,8 @@ region of an original with 112 px intervals decoded in one frame; out-of-range
 rectangles refused; and every
 cut and many single-byte changes of both kinds of file an error, never a
 panic. [layout.rs](../../../crates/sfmtool-core/src/camera/mipmap/layout.rs) the
-levels by size, and
+levels by size and the tier at 1536 and 1537 px on each side, and
 [mipmap_options.rs](../../../crates/sfmtool-core/src/workspace/mipmap_options.rs)
-each invalid `mipmap_options`.
+each invalid `mipmap_options`, a file without the object read as qualities
+95, and the retired `out_of_core_long_side` read with no effect whatever its
+value.

@@ -258,9 +258,10 @@ fn an_unreadable_crop_is_drawn_once_its_photograph_arrives() {
     assert_eq!(queue.len(), 0, "nothing more asked for");
 }
 
-/// The measurement fixture as [`on_disk`] makes it, but with its workspace
-/// file's `mipmap_options` putting its photographs of images 0 and 1, 300 x
-/// 200 PNGs with no mipmap, out of core; and those photographs' paths.
+/// The measurement fixture as [`on_disk`] makes it, but with its photographs
+/// of images 0 and 1 1600 x 480 PNGs with no mipmap, out of core since a side
+/// is over 1536 px, and as tall as the 640 x 480 camera, so every endpoint is
+/// on its photograph; and those photographs' paths.
 fn out_of_core_on_disk(
     dir: &std::path::Path,
     budget_bytes: u64,
@@ -268,6 +269,13 @@ fn out_of_core_on_disk(
     use crate::state::build_mipmaps::tests::out_of_core_photographs_of;
     let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
     let paths = out_of_core_photographs_of(&mut recon, dir, &[0, 1]);
+    for (i, path) in paths.iter().enumerate() {
+        image::RgbImage::from_fn(1600, 480, |x, y| {
+            image::Rgb([(x * 7) as u8, (y * 5 + i as u32) as u8, (x ^ y) as u8])
+        })
+        .save(path)
+        .unwrap();
+    }
     let measurements = recon.image_set.measurements.distance.as_mut().unwrap();
     measurements.endpoints_xy[[TWO_PHOTOGRAPHS, 1, 0]] = B_PIXEL[0];
     measurements.endpoints_xy[[TWO_PHOTOGRAPHS, 1, 1]] = B_PIXEL[1];
@@ -298,7 +306,7 @@ fn out_of_core_on_disk(
 fn endpoint_crops_whose_photographs_wait_for_their_mipmaps_draw_a_spinner() {
     use crate::state::build_mipmaps::tests::run_until_empty;
     use crate::state::BUILDING_MIPMAP_LABEL;
-    for budget in [20_000, 0] {
+    for budget in [1_000_000, 0] {
         let dir = tempfile::tempdir().unwrap();
         let (state, queue, mut paths) = out_of_core_on_disk(dir.path(), budget);
         let mut panel = MeasurementView::new();

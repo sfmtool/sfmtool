@@ -6,9 +6,8 @@
 //! the rules of the feature options its `.sfm-workspace.json` records, the
 //! upward search that finds the workspace a path is in, the number of a
 //! numbered image file and the image name order, the `mipmap_options`
-//! a new workspace records, the reader of a workspace's `mipmap_options` and
-//! the writer that adds one to an existing workspace, and the upgrade that brings a workspace's files
-//! to the current versions.
+//! a new workspace records and the reader of a workspace's `mipmap_options`,
+//! and the upgrade that brings a workspace's files to the current versions.
 
 use std::path::PathBuf;
 
@@ -16,10 +15,10 @@ use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use sfmtool_core::camera::mipmap::MipmapOptions;
 use sfmtool_core::workspace::{
-    enable_mipmap_options, is_named_image_list_name, parse_mipmap_options, read_mipmap_options,
-    sfmtool_workspace_marker, split_named_image_list_value, write_sfmtool_workspace_marker,
-    NamedImageList, NamedImageListEntry, NamedImageListMember, NamedImageListSlice,
-    NamedImageLists, NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError,
+    is_named_image_list_name, read_mipmap_options, sfmtool_workspace_marker,
+    split_named_image_list_value, write_sfmtool_workspace_marker, NamedImageList,
+    NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageLists,
+    NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError,
     NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS, WORKSPACE_VERSION,
 };
 
@@ -614,8 +613,9 @@ fn write_sfmtool_workspace_marker_py(
 }
 
 /// The ``mipmap_options`` object a new workspace records, as a dict with its
-/// keys in the order they are written: ``out_of_core_long_side`` 1536,
-/// ``jpeg_quality`` 95 and ``full_resolution_jpeg_quality`` 95.
+/// keys in the order they are written: ``jpeg_quality`` 95 and
+/// ``full_resolution_jpeg_quality`` 95. A workspace whose file has no
+/// ``mipmap_options`` has these qualities too.
 ///
 /// ``sfmtool_workspace_marker`` writes it for the ``sfmtool`` tool, and
 /// ``init_workspace`` writes it for the ``colmap`` and ``opencv`` tools. A new
@@ -632,7 +632,6 @@ fn mipmap_options_dict<'py>(
     options: &MipmapOptions,
 ) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
     let dict = pyo3::types::PyDict::new(py);
-    dict.set_item("out_of_core_long_side", options.out_of_core_long_side)?;
     dict.set_item("jpeg_quality", options.jpeg_quality)?;
     dict.set_item(
         "full_resolution_jpeg_quality",
@@ -652,12 +651,13 @@ fn workspace_config_err(e: WorkspaceConfigError) -> PyErr {
 
 /// The ``mipmap_options`` object of ``workspace_dir``'s
 /// ``.sfm-workspace.json``, as a dict with its keys in the order they are
-/// written, or ``None`` when the file has none.
+/// written: ``new_workspace_mipmap_options``' when the file has none.
 ///
-/// The object is checked as every reader checks it: exactly the keys
-/// ``out_of_core_long_side``, at least 1, and ``jpeg_quality`` and
-/// ``full_resolution_jpeg_quality``, 1 to 100, each a JSON integer. See
-/// ``specs/core/camera/mipmaps.md`` § "The workspace setting".
+/// The object is checked as every reader checks it: the keys
+/// ``jpeg_quality`` and ``full_resolution_jpeg_quality``, each a JSON integer
+/// from 1 to 100, and no other but the retired ``out_of_core_long_side``,
+/// which is ignored whatever its value. See ``specs/core/camera/mipmaps.md``
+/// § "The workspace setting".
 ///
 /// Raises:
 ///     OSError: when the file cannot be read.
@@ -667,60 +667,8 @@ fn workspace_config_err(e: WorkspaceConfigError) -> PyErr {
 fn read_mipmap_options_py(
     py: Python<'_>,
     workspace_dir: PathBuf,
-) -> PyResult<Option<Bound<'_, pyo3::types::PyDict>>> {
-    read_mipmap_options(&workspace_dir)
-        .map_err(workspace_config_err)?
-        .map(|options| mipmap_options_dict(py, &options))
-        .transpose()
-}
-
-/// Add a ``mipmap_options`` object to ``workspace_dir``'s
-/// ``.sfm-workspace.json``, which turns the out-of-core tier on for the
-/// workspace, and return the object written as a dict. No mipmap is made.
-///
-/// Each value left ``None`` is ``new_workspace_mipmap_options``'. The object
-/// is added as the file's last key, written as ``json.dump(..., indent=2)``
-/// writes it, and the rest of the file is kept as it is, its keys in their
-/// order. The file is replaced through a temporary file beside it, so a
-/// failure leaves it as it was. See
-/// ``specs/cli/workspace/ws-mipmaps-command.md`` § "Turning the tier on".
-///
-/// Raises:
-///     ValueError: for a value out of range (a threshold below 1, a quality
-///         outside 1 to 100), naming the key and the value; or, naming the
-///         file, for a file that already has the object, whatever it holds,
-///         one whose ``version`` is not 2, or one that is not a JSON object.
-///         The file is left as it is.
-///     OSError: when the file cannot be read or replaced.
-#[pyfunction(name = "enable_mipmap_options")]
-#[pyo3(signature = (
-    workspace_dir,
-    *,
-    out_of_core_long_side=None,
-    jpeg_quality=None,
-    full_resolution_jpeg_quality=None,
-))]
-fn enable_mipmap_options_py(
-    py: Python<'_>,
-    workspace_dir: PathBuf,
-    out_of_core_long_side: Option<i64>,
-    jpeg_quality: Option<i64>,
-    full_resolution_jpeg_quality: Option<i64>,
 ) -> PyResult<Bound<'_, pyo3::types::PyDict>> {
-    let new = NEW_WORKSPACE_MIPMAP_OPTIONS;
-    // Checked as the file's object is, so a value out of range is refused
-    // with the reader's words before a narrower integer type could change it.
-    let object = serde_json::json!({
-        "out_of_core_long_side":
-            out_of_core_long_side.unwrap_or(i64::from(new.out_of_core_long_side)),
-        "jpeg_quality": jpeg_quality.unwrap_or(i64::from(new.jpeg_quality)),
-        "full_resolution_jpeg_quality": full_resolution_jpeg_quality
-            .unwrap_or(i64::from(new.full_resolution_jpeg_quality)),
-    });
-    let options =
-        parse_mipmap_options(&object).map_err(|e| PyValueError::new_err(e.to_string()))?;
-    py.detach(|| enable_mipmap_options(&workspace_dir, &options))
-        .map_err(workspace_config_err)?;
+    let options = read_mipmap_options(&workspace_dir).map_err(workspace_config_err)?;
     mipmap_options_dict(py, &options)
 }
 
@@ -901,7 +849,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write_sfmtool_workspace_marker_py, m)?)?;
     m.add_function(wrap_pyfunction!(new_workspace_mipmap_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(read_mipmap_options_py, m)?)?;
-    m.add_function(wrap_pyfunction!(enable_mipmap_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(upgrade_workspace_py, m)?)?;
     m.add("NAMED_IMAGE_LISTS_FILE_NAME", NAMED_IMAGE_LISTS_FILE_NAME)?;
     m.add("WORKSPACE_VERSION", WORKSPACE_VERSION)?;

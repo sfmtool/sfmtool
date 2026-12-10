@@ -856,10 +856,10 @@ comparing the content hashes of the files the two write for the same images:
   `SIFT_ZSTD_LEVEL`, 5, the level the format crate declares and the Python
   bindings default to.
 
-**Mipmaps.** In a workspace whose file has `mipmap_options`, each image it
-decodes that is out of core under the object and whose mipmap is not current
-gets its mipmap made from that decode (`build_mipmaps` with the decode as its
-`decoded` argument, [mipmaps.md](../camera/mipmaps.md#how-a-mipmap-is-made)),
+**Mipmaps.** In a workspace, each image it decodes that is out of core (a
+side over 1536 px) and whose mipmap is not current gets its mipmap made, at
+the qualities of the workspace's `mipmap_options`, from that decode
+(`build_mipmaps` with the decode as its `decoded` argument, [mipmaps.md](../camera/mipmaps.md#how-a-mipmap-is-made)),
 so the viewer's *Build SIFT Files* and `pick-images` leave a workspace whose
 photographs the viewer reads a tile at a time from the start. The build runs
 after the decode, the hash and the thumbnail and before the gray conversion,
@@ -871,10 +871,10 @@ it needs one, so a build that fails, or an invalid `mipmap_options`, is a
 warning through the caller's `Progress` naming the image, and the `.sift` file
 is still written; a build cancelled by the caller is the run's cancellation.
 The build reports only its messages through the caller's `Progress`, not its
-phases and counts, which would replace the image count. In a workspace
-without the object nothing is read for mipmaps but the workspace file, which
-is read for each image decoded, and nothing is written for them; with no
-workspace nothing is read or written for them; and the files are as before.
+phases and counts, which would replace the image count. For an image in core
+nothing is read for mipmaps but the workspace file, which is read for each
+image decoded, and nothing is written for it; with no workspace nothing is
+read or written for them; and the `.sift` files are the same either way.
 
 It runs images concurrently in the way the Python backend does (see
 [`sfm sift` § Extraction-orchestration
@@ -975,9 +975,10 @@ byte-for-byte test above is what keeps the two writers in agreement.
 - **`.sift` building:** Rust tests in `features/sift/files/tests.rs` build files
   for seoul_bull images copied into a temporary workspace and check their
   contents, the up-to-date skip, progress, cancellation and error order, and
-  on synthetic photographs in temporary workspaces the mipmaps: made for an
-  out-of-core photograph and not an in-core one under a threshold of 64, with
-  no phase of the build reported; none without `mipmap_options`; and a warning
+  on synthetic photographs in temporary workspaces the mipmaps: made for a
+  photograph over 1536 px and not for one at it, with no phase of the build
+  reported, at the default qualities in a workspace without
+  `mipmap_options`; and a warning
   naming each image, with its `.sift` still written, for an invalid object; the
   PyO3 test `tests/rust_bindings/sift/test_build_sift_files_rust_bindings.py`
   checks that `build_sift_files` and the Python `sfmtool` backend write files

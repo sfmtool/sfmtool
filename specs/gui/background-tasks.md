@@ -370,8 +370,9 @@ once while it is there, and draws its waiting state; the code is in
 [build_mipmaps.rs](../../crates/sfm-explorer/src/state/build_mipmaps.rs).
 
 - **Filled at open.** When a reconstruction opens, its open job reads the
-  layout of each of its photographs in a workspace whose file has
-  `mipmap_options` into the photograph cache (`request_layout`: a header
+  layout of each of its photographs that is in a workspace, one whose
+  workspace file can be read, into the photograph cache (`request_layout`: a
+  header
   read, the region test and the coarsest mip level file's record each, on
   the rayon pool, in the phase `mipmaps` of § "Opening a file"), and the GUI
   thread puts the out-of-core ones whose mipmaps are missing or stale on the
@@ -382,7 +383,7 @@ once while it is there, and draws its waiting state; the code is in
   puts the strip's images first; a panel that shows one of the open's
   photographs, as Image Detail does an image selected later, moves it to the
   front, and the next run takes it, the running one left to finish. A
-  workspace without `mipmap_options` reads no photograph for it and queues
+  reconstruction in no workspace reads no photograph for it and queues
   nothing.
 - **Emptied on close.** Closing a node, or Close All, takes every photograph
   that no node left in the scene has off the list
@@ -992,7 +993,7 @@ of the bar. Each file's stages sit under a phase `open` of its own:
 | `patch bitmaps` > `decode photographs` | the file has patch frames and inline keypoints but no bitmaps | a count of `images`; note `{k} of {n} read`, with `, {r} reused from the cache` when the cache already held any and `, {m} mipmaps made` when the call made any |
 | `patch bitmaps` > `render` | the same | a count of `patches`; note `{P} patches at {R} px` |
 | `patch bitmaps` > `read regions` | the same | note `{a} region pyramids assembled, {u} reused, {t} reads on tiles`, the counts of the render's region pool |
-| `mipmaps` | an image's photograph is in a workspace whose file has `mipmap_options` | a count of `photographs`; note `{k} of {n} photographs need their mipmaps made`, the out-of-core ones whose mipmaps are not current, which go on *Build mipmaps*' list (§ "Build mipmaps") |
+| `mipmaps` | an image's photograph is in a workspace whose file can be read | a count of `photographs`; note `{k} of {n} photographs need their mipmaps made`, the out-of-core ones whose mipmaps are not current, which go on *Build mipmaps*' list (§ "Build mipmaps") |
 
 The file's share of the bar splits 1 : 9 between the read and the rest, and the
 rest 1 : 8 : 0.5 between thumbnails, bitmaps and mipmaps, a stage the file does

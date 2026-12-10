@@ -4,7 +4,7 @@
 //! Every level's size for a photograph's size, its tier and how many of its
 //! levels its mipmap stores.
 
-use super::{MipmapOptions, MAX_JPEG_SIDE};
+use super::{MipmapOptions, MAX_JPEG_SIDE, OUT_OF_CORE_LONG_SIDE};
 use crate::camera::image::ImageU8Pyramid;
 
 /// Every level's size for a photograph's size, whether it is out of core, and
@@ -28,10 +28,11 @@ pub struct PyramidLayout {
 }
 
 impl PyramidLayout {
-    /// The layout of a `width` x `height` photograph under `options`, the
-    /// workspace's `mipmap_options` (`None` for a workspace without the object
-    /// or no workspace, where every photograph is in core), with tiles of
-    /// `tile_size` px (a size of 0 is taken as 1).
+    /// The layout of a `width` x `height` photograph under `options`, its
+    /// workspace's `mipmap_options` (`None` for a photograph in no workspace,
+    /// which is in core), with tiles of `tile_size` px (a size of 0 is taken
+    /// as 1). A photograph in a workspace is out of core when a side is over
+    /// [`OUT_OF_CORE_LONG_SIDE`].
     ///
     /// `None` when a side is over [`MAX_JPEG_SIDE`]: such a photograph has no
     /// layout, since every pyramid reader refuses it.
@@ -46,7 +47,7 @@ impl PyramidLayout {
         }
         let tile_size = tile_size.max(1);
         let levels = ImageU8Pyramid::full_levels(width, height);
-        let out_of_core = options.is_some_and(|o| width.max(height) > o.out_of_core_long_side);
+        let out_of_core = options.is_some() && width.max(height) > OUT_OF_CORE_LONG_SIDE;
         let stored_levels = if out_of_core {
             // The last level with both sides at least 1 px.
             let last = (0..levels)
@@ -106,14 +107,14 @@ impl PyramidLayout {
         self.stored_levels
     }
 
-    /// Whether the photograph is out of core: its workspace has
-    /// `mipmap_options` and a side is over its `out_of_core_long_side`.
+    /// Whether the photograph is out of core: it is in a workspace and a
+    /// side is over [`OUT_OF_CORE_LONG_SIDE`].
     pub fn is_out_of_core(&self) -> bool {
-        self.options
-            .is_some_and(|o| self.width.max(self.height) > o.out_of_core_long_side)
+        self.options.is_some() && self.width.max(self.height) > OUT_OF_CORE_LONG_SIDE
     }
 
-    /// The workspace's `mipmap_options` the layout was made under.
+    /// The workspace's `mipmap_options` the layout was made under, `None`
+    /// for a photograph in no workspace.
     pub fn options(&self) -> Option<&MipmapOptions> {
         self.options.as_ref()
     }
@@ -135,16 +136,13 @@ impl PyramidLayout {
 mod tests {
     use super::*;
 
-    fn options(threshold: u32) -> MipmapOptions {
-        MipmapOptions {
-            out_of_core_long_side: threshold,
-            jpeg_quality: 95,
-            full_resolution_jpeg_quality: 95,
-        }
-    }
+    const OPTIONS: MipmapOptions = MipmapOptions {
+        jpeg_quality: 95,
+        full_resolution_jpeg_quality: 95,
+    };
 
     fn layout(width: u32, height: u32) -> PyramidLayout {
-        PyramidLayout::for_size(width, height, Some(&options(4096)), 512).unwrap()
+        PyramidLayout::for_size(width, height, Some(&OPTIONS), 512).unwrap()
     }
 
     #[test]
@@ -167,11 +165,17 @@ mod tests {
     }
 
     #[test]
-    fn the_threshold_and_the_object_decide_the_tier() {
-        let at = PyramidLayout::for_size(4096, 3000, Some(&options(4096)), 512).unwrap();
-        assert!(!at.is_out_of_core());
-        assert_eq!(at.stored_levels(), 0);
-        assert!(layout(4097, 10).is_out_of_core());
+    fn the_threshold_and_the_workspace_decide_the_tier() {
+        assert_eq!(OUT_OF_CORE_LONG_SIDE, 1536);
+        for (w, h) in [(1536, 1536), (1536, 10), (10, 1536)] {
+            let at = layout(w, h);
+            assert!(!at.is_out_of_core(), "{w} x {h}");
+            assert_eq!(at.stored_levels(), 0);
+        }
+        for (w, h) in [(1537, 10), (10, 1537)] {
+            assert!(layout(w, h).is_out_of_core(), "{w} x {h}");
+        }
+        // A photograph in no workspace is in core whatever its size.
         let none = PyramidLayout::for_size(16320, 12240, None, 512).unwrap();
         assert!(!none.is_out_of_core());
         assert_eq!(none.stored_levels(), 0);
@@ -180,15 +184,15 @@ mod tests {
 
     #[test]
     fn the_test_photograph_has_several_levels_and_many_tiles() {
-        // The 300 x 200 synthetic photograph of the tests, with a threshold of
-        // 64 and tiles of 32: level 3 is 37 x 25, so level 4 (18 x 12) is
-        // the first whose longer side is at most 32 px, and is K.
-        let l = PyramidLayout::for_size(300, 200, Some(&options(64)), 32).unwrap();
+        // The 1600 x 200 synthetic photograph of the tests, with tiles of
+        // 128: level 3 is 200 x 25, so level 4 (100 x 12) is the first whose
+        // longer side is at most 128 px, and is K.
+        let l = PyramidLayout::for_size(1600, 200, Some(&OPTIONS), 128).unwrap();
         assert!(l.is_out_of_core());
         assert_eq!(l.levels(), 8);
         assert_eq!(l.stored_levels(), 4);
-        assert_eq!(l.level_size(4), (18, 12));
-        assert_eq!(l.tiles(0), (10, 7));
+        assert_eq!(l.level_size(4), (100, 12));
+        assert_eq!(l.tiles(0), (13, 2));
         assert_eq!(l.tiles(4), (1, 1));
         assert_eq!(l.level_size(8), (0, 0));
         assert_eq!(l.tiles(8), (0, 0));
@@ -196,18 +200,18 @@ mod tests {
 
     #[test]
     fn a_one_pixel_high_photograph_stores_no_reduced_level() {
-        // Level 1 of a 70 x 1 photograph is 0 px high, so its coarsest level
+        // Level 1 of a 1600 x 1 photograph is 0 px high, so its coarsest level
         // with both sides at least 1 px is level 0.
-        let l = PyramidLayout::for_size(70, 1, Some(&options(64)), 32).unwrap();
+        let l = PyramidLayout::for_size(1600, 1, Some(&OPTIONS), 32).unwrap();
         assert!(l.is_out_of_core());
         assert_eq!(l.stored_levels(), 0);
     }
 
     #[test]
     fn a_side_over_the_jpeg_limit_has_no_layout() {
-        let l = PyramidLayout::for_size(65535, 100, Some(&options(64)), 32).unwrap();
+        let l = PyramidLayout::for_size(65535, 100, Some(&OPTIONS), 32).unwrap();
         assert!(l.is_out_of_core());
-        assert!(PyramidLayout::for_size(65536, 100, Some(&options(64)), 32).is_none());
+        assert!(PyramidLayout::for_size(65536, 100, Some(&OPTIONS), 32).is_none());
         assert!(PyramidLayout::for_size(100, 65536, None, 32).is_none());
     }
 }

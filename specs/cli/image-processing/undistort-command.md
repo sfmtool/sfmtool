@@ -94,7 +94,6 @@ written as a 3-channel image
   },
   "feature_prefix_dir": "features/sift-sfmtool-undistort-{hash}",
   "mipmap_options": {
-    "out_of_core_long_side": 1536,
     "jpeg_quality": 95,
     "full_resolution_jpeg_quality": 95
   }
@@ -115,10 +114,12 @@ the source's own top-level object, else its `gray_formula` as
 folder is named over the whole `feature_options`, so undistorting again writes a
 new folder beside any older output.
 
-`mipmap_options` is the source workspace's object, unchanged, when the
-source's `.sfm-workspace.json` has one, and is left out when it has none, so
-the output reads large photographs as the source's owner chose
+`mipmap_options` holds the source workspace's two qualities, those of its
+object when the source's `.sfm-workspace.json` has one and the default 95 and
+95 when it has none, so the output's mip level files are made at the
+source's qualities and the output's file states them
 ([mipmaps.md § "The workspace setting"](../../core/camera/mipmaps.md#the-workspace-setting)).
+A retired `out_of_core_long_side` in the source's object is not copied.
 The source's object is read, and checked, through `read_mipmap_options`
 before any image is undistorted, so an invalid one stops the command first.
 

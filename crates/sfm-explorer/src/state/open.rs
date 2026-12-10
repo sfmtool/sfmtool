@@ -33,7 +33,7 @@
 //!   writes the bitmaps or the display picks (a save writes the file's `-1`
 //!   for those) and no content hash covers them;
 //! - **`mipmaps`**, for a file with a photograph in a workspace whose file
-//!   has `mipmap_options`: each such photograph's layout read into the
+//!   reads: each such photograph's layout read into the
 //!   photograph cache ([`not_current`]), keeping the out-of-core ones whose
 //!   mipmaps are not current.
 //!
@@ -84,7 +84,7 @@ pub(crate) struct Loaded {
     pub(crate) display_thumbnails: Option<Arc<DisplayThumbnails>>,
     /// The out-of-core photographs whose mipmaps are not current, in image
     /// order, which *Build mipmaps* is to make once the node is appended.
-    /// Empty in a workspace without `mipmap_options`.
+    /// Empty when no photograph is out of core.
     pub(crate) mipmaps: Vec<PathBuf>,
 }
 
@@ -280,8 +280,8 @@ pub(crate) fn load_for_display(
     let wants_bitmaps = recon.point_set.patch_u_halfvec_xyz.is_some()
         && recon.point_set.patch_bitmaps_y_x_rgba.is_none()
         && recon.keypoints_xy().is_some();
-    // Only a photograph in a workspace with `mipmap_options` can be out of
-    // core, so an open in any other reads no photograph's header for it.
+    // Only a photograph in a workspace can be out of core, so an open of a
+    // reconstruction in none reads no photograph's header for it.
     let mipmap_candidates = in_mipmap_workspaces(&recon);
     // Weighed by what each costs: a thumbnail is mostly a `.sift` read, a
     // bitmap column is a decode of every photograph and a render per point,

@@ -13,7 +13,6 @@ end-to-end cost reasonable. See ``specs/cli/reconstruction/embed-patches-command
 from __future__ import annotations
 
 import inspect
-import json
 import re
 import zipfile
 from pathlib import Path
@@ -151,32 +150,6 @@ def test_embed_patches_through_the_photograph_cache_writes_the_file_the_arrays_g
     assert "Photographs: 0 whole decodes" in from_arrays.output
 
     assert _entries(tmp_path / "cache.sfmr") == _entries(tmp_path / "arrays.sfmr")
-
-
-def test_embed_patches_reads_out_of_core_photographs_from_their_mipmaps(
-    monkeypatch, seoul_bull_workspace
-):
-    """With `mipmap_options` in the workspace, the command makes each
-    photograph's mipmap once and reads it in every kernel call."""
-    workspace_dir = seoul_bull_workspace.parent
-    marker = workspace_dir / ".sfm-workspace.json"
-    config = json.loads(marker.read_text())
-    # Every 270 x 480 photograph has a side over 64 px.
-    config["mipmap_options"] = {
-        "out_of_core_long_side": 64,
-        "jpeg_quality": 95,
-        "full_resolution_jpeg_quality": 95,
-    }
-    marker.write_text(json.dumps(config))
-    src = _subset_at_resolution_12(monkeypatch, seoul_bull_workspace)
-    out = workspace_dir / "out-of-core.sfmr"
-
-    result = CliRunner().invoke(main, ["embed-patches", str(src), str(out)])
-
-    assert result.exit_code == 0, result.output
-    assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
-    assert "The cache decoded" not in result.output
-    assert SfmrReconstruction.load(out).patch_bitmaps is not None
 
 
 def test_embed_patches_default_output_path(monkeypatch, seoul_bull_workspace):
@@ -712,3 +685,21 @@ def test_embed_patches_self_similarity_cull_drops_flat_and_edge_points():
     for bar in (0.0, 3.0):
         kept, culled = ep._cull_by_zncc_self_similarity_radius(bitmaps, locs, bar)
         assert len(kept) == 4 and culled == 0, bar
+
+
+def test_embed_patches_reads_out_of_core_photographs_from_their_mipmaps(
+    monkeypatch, seoul_bull_out_of_core
+):
+    """Photographs over 1536 px in a workspace are out of core: the command
+    makes each one's mipmap once and reads it in every kernel call, decoding
+    none whole. The workspace's 17 photographs are enlarged to 1080 x 1920
+    for it."""
+    src = _subset_at_resolution_12(monkeypatch, seoul_bull_out_of_core)
+    out = seoul_bull_out_of_core.parent / "out-of-core.sfmr"
+
+    result = CliRunner().invoke(main, ["embed-patches", str(src), str(out)])
+
+    assert result.exit_code == 0, result.output
+    assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
+    assert "The cache decoded" not in result.output
+    assert SfmrReconstruction.load(out).patch_bitmaps is not None

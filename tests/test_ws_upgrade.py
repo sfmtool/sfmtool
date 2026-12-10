@@ -99,8 +99,9 @@ def test_the_upgrade_leaves_mipmap_options_as_it_finds_them(
     tmp_path: Path, with_the_object: bool
 ):
     """A workspace file without `mipmap_options` is left without it, since
-    adding it changes which pixels are read, and one with it keeps it: the
-    file is not written."""
+    such a workspace reads the default qualities, and one with it keeps it,
+    the retired `out_of_core_long_side` included: the file is not
+    written."""
     config = {"version": 2, "feature_tool": "sfmtool"}
     if with_the_object:
         config["mipmap_options"] = {

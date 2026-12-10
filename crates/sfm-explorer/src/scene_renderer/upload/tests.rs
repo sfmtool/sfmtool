@@ -2003,8 +2003,8 @@ fn a_photograph_is_read_off_the_calling_thread_and_drawn_once_it_lands() {
 
 /// While *Build mipmaps* makes an out-of-core photograph's mipmap, held once
 /// the build has published the coarsest level, the background draws that
-/// level: level 4 of the 300 x 200 photograph read with tiles of 32 px,
-/// 18 x 12, with its texture coordinates scaled for it, copied into a
+/// level: level 4 of the 1600 x 200 photograph read with tiles of 128 px,
+/// 100 x 12, with its texture coordinates scaled for it, copied into a
 /// texture once however many frames ask, with no task started. Before it is
 /// published nothing is drawn; once the run has ended the photograph's own
 /// level is asked for, the coarsest level kept while it loads. With a budget
@@ -2022,7 +2022,7 @@ fn a_photograph_whose_mipmap_is_being_made_draws_its_coarsest_level_as_the_backg
         recon.image_set.images[0].name = "0.png".to_string();
         let cache = cache_for(budget, 1);
         let (requests, tasks) = PhotographRequests::queued();
-        let mut r = renderer_at(64, 64);
+        let mut r = renderer_at(256, 256);
         let gpu = (&device, &queue);
         bg_frame_from_cache(&mut r, gpu, &recon, 0, (&cache, &requests));
         assert_eq!(tasks.run_off_this_thread(), 1, "{budget}: the header read");
@@ -2035,11 +2035,11 @@ fn a_photograph_whose_mipmap_is_being_made_draws_its_coarsest_level_as_the_backg
         let run = run_held_once_published(&cache, &requests);
         run.wait_published();
         bg_frame_from_cache(&mut r, gpu, &recon, 0, (&cache, &requests));
-        assert_eq!(bg_texture_size(&r), Some((18, 12)), "{budget}");
+        assert_eq!(bg_texture_size(&r), Some((100, 12)), "{budget}");
         assert_eq!(r.bg_image_loaded.as_ref().map(|l| l.level), Some(4));
         assert_eq!(
             r.bg_image_mesh_key.as_ref().map(|key| key.uv_scale),
-            Some(level_uv_scale((300, 200), (18, 12), 4)),
+            Some(level_uv_scale((1600, 200), (100, 12), 4)),
             "{budget}"
         );
         let texture = r.bg_image_texture.clone();
@@ -2053,12 +2053,12 @@ fn a_photograph_whose_mipmap_is_being_made_draws_its_coarsest_level_as_the_backg
         }
 
         run.finish();
-        // A 64 px viewport needs level 2, 75 x 50, read by one task.
+        // A 256 px viewport needs level 2, 400 x 50, read by one task.
         bg_frame_from_cache(&mut r, gpu, &recon, 0, (&cache, &requests));
-        assert_eq!(bg_texture_size(&r), Some((18, 12)), "{budget}: kept");
+        assert_eq!(bg_texture_size(&r), Some((100, 12)), "{budget}: kept");
         assert_eq!(tasks.run_off_this_thread(), 1, "{budget}: the level read");
         bg_frame_from_cache(&mut r, gpu, &recon, 0, (&cache, &requests));
-        assert_eq!(bg_texture_size(&r), Some((75, 50)), "{budget}");
+        assert_eq!(bg_texture_size(&r), Some((400, 50)), "{budget}");
     }
 }
 

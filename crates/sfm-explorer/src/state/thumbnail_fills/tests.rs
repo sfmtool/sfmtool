@@ -3,9 +3,8 @@
 
 //! The display thumbnail rows an open leaves awaiting a mipmap, filled in once
 //! *Build mipmaps* has answered their photographs. The reconstruction is
-//! `saved_out_of_core_recon`'s: images 0 to 4 are 300 x 200 PNGs with no
-//! mipmap in a workspace whose `mipmap_options` puts a photograph with a side
-//! over 64 px out of core, image 5 is in core, image 6 has a current mipmap
+//! `saved_out_of_core_recon`'s: images 0 to 4 are 1600 x 200 PNGs with no
+//! mipmap, out of core since a side is over 1536 px, image 5 is in core, image 6 has a current mipmap
 //! and image 7 has no file. The reads of the rows run on a queue the test
 //! runs by hand.
 

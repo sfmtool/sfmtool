@@ -45,7 +45,7 @@ fn mip_level_bytes(
         source_width: image.width() * 2,
         source_height: image.height() * 2,
         level: 1,
-        out_of_core_long_side: 64,
+        out_of_core_long_side: 1536,
         region_readable_original: true,
         width: image.width(),
         height: image.height(),

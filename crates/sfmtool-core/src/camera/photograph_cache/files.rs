@@ -29,7 +29,7 @@ use super::{
 use crate::camera::image::{image_dimensions, ImageU8};
 use crate::camera::mipmap::{
     mipmap_location, ExpectedMipLevel, MipLevelFile, MipLevelRecord, MipmapLocation, MipmapSource,
-    OriginalRegions, PyramidLayout,
+    OriginalRegions, PyramidLayout, OUT_OF_CORE_LONG_SIDE,
 };
 use crate::camera::photograph_read_totals::{Decoded, PhotographReadTotals};
 use crate::camera::tiled_photograph::{cut_level, tile_from_region, PhotographTile, TileKey};
@@ -164,9 +164,9 @@ impl LevelSource {
 
 /// What [`PhotographCache::check_files`] found for a photograph.
 pub(super) enum Checked {
-    /// Read in core: in a workspace without `mipmap_options`, under the
-    /// threshold, too thin to store a reduced level, or with a header that
-    /// cannot be read (whose decode then reports it).
+    /// Read in core: outside every workspace, under the threshold, too thin
+    /// to store a reduced level, or with a header that cannot be read (whose
+    /// decode then reports it).
     InCore,
     /// Out of core, and its coarsest mip level file missing or stale, or a
     /// file of its mipmap found not current by a read ([`Stale`]).
@@ -265,7 +265,7 @@ impl From<Cancelled> for Failure {
 /// Whether a photograph of `width` x `height` read under `setting` is out of
 /// core, so its tier is decided from its files.
 pub(super) fn is_out_of_core(setting: &WorkspaceSetting, width: u32, height: u32) -> bool {
-    matches!(&setting.options, Ok(Some(o)) if width.max(height) > o.out_of_core_long_side)
+    matches!(&setting.options, Ok(Some(_))) && width.max(height) > OUT_OF_CORE_LONG_SIDE
 }
 
 /// Every tile key of `layout`.
@@ -619,8 +619,8 @@ impl PhotographCache {
     /// from the files as they are. Files found current make the layout
     /// [`Self::request_layout`] kept for `path`, if any, theirs.
     pub(super) fn unmapped_files_slot(&self, path: &Path, setting: &WorkspaceSetting) -> Unmapped {
-        // A workspace without `mipmap_options` has no out-of-core
-        // photograph: nothing is read for it, not even the stamp.
+        // A photograph outside every workspace is in core: nothing is read
+        // for it, not even the stamp.
         if !matches!(setting.options, Ok(Some(_))) {
             return Unmapped::InCore;
         }

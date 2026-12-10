@@ -7,7 +7,6 @@ them. See ``specs/cli/reconstruction/xform/xform-command.md``."""
 
 from __future__ import annotations
 
-import json
 import zipfile
 from pathlib import Path
 
@@ -96,23 +95,14 @@ def test_xform_through_the_photograph_cache_writes_the_file_the_arrays_gave(
 
 
 def test_xform_reads_out_of_core_photographs_from_their_mipmaps(
-    seoul_bull_workspace: Path,
+    seoul_bull_out_of_core: Path,
 ):
-    """With `mipmap_options` in the workspace, the run makes each photograph's
-    mipmap once, for its first step that reads photographs, and every step
-    reads it."""
-    workspace_dir = seoul_bull_workspace.parent
-    marker = workspace_dir / ".sfm-workspace.json"
-    config = json.loads(marker.read_text())
-    # Every 270 x 480 photograph has a side over 64 px.
-    config["mipmap_options"] = {
-        "out_of_core_long_side": 64,
-        "jpeg_quality": 95,
-        "full_resolution_jpeg_quality": 95,
-    }
-    marker.write_text(json.dumps(config))
-    src = _subset(seoul_bull_workspace)
-    out = workspace_dir / "out-of-core.sfmr"
+    """Photographs over 1536 px in a workspace are out of core: the run makes
+    each one's mipmap once, for its first step that reads photographs, every
+    step reads it, and none is decoded whole. The workspace's 17 photographs
+    are enlarged to 1080 x 1920 for it."""
+    src = _subset(seoul_bull_out_of_core)
+    out = seoul_bull_out_of_core.parent / "out-of-core.sfmr"
 
     result = CliRunner().invoke(main, ["xform", str(src), str(out), *_STEPS])
 

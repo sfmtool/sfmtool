@@ -185,14 +185,13 @@ mipmap made, once. A strip reads a photograph when it first renders a view of it
 `ImagePyramidSet.read([path], cache=…)`, and samples it with
 `OrientedPatch.render_view_tile(…, set, image_index=…)`; the normal refinement reads every photograph of its reconstruction with
 `ImagePyramidSet.read(recon, cache=…)` and hands the set to `refine_normals`, and the strips
-then read that set. A photograph out of core, in a workspace whose `.sfm-workspace.json` has
-`mipmap_options`, is read from its mipmap, made first when it is missing or stale
+then read that set. A photograph out of core, one in a workspace with a side over 1536 px, is
+read from its mipmap, made first when it is missing or stale
 ([mipmaps.md](../../core/camera/mipmaps.md)). In core the pixels are those of
 `sfmtool.fileio.read_image_rgb`, so the montage is the one rendered from whole decoded arrays,
 byte for byte. Once the strips are rendered the command prints the cache's whole decodes,
 mipmaps made and budget, and, when it decoded the in-core photographs more times than there are
-of them, the line saying how to read them out of core in each workspace the photographs are in
-(one when both reconstructions are in one workspace), both as [`sfm cluster-patches`](../image-feature/cluster-patches-command.md#process)
+of them, the line saying so, both as [`sfm cluster-patches`](../image-feature/cluster-patches-command.md#process)
 prints them, after `--strips: ` (`--strips: Photographs: 17 whole decodes, 0 mipmaps made,
 cache budget 15.9 GiB`).
 

@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The mip level files on 300 x 200 synthetic photographs, in a temporary
-//! workspace whose `mipmap_options` sets a threshold of 64, with tiles of 32,
-//! so each photograph is out of core with levels 1 to 4 stored.
+//! The mip level files on 1600 x 200 synthetic photographs, in a temporary
+//! workspace, with tiles of 128: each photograph has a side over the 1536 px
+//! threshold, so it is out of core, with levels 1 to 4 stored.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -19,17 +19,17 @@ use crate::camera::photograph_cache::{GetError, PhotographCache, PhotographCache
 use crate::progress::Progress;
 use crate::workspace::WORKSPACE_FILE_NAME;
 
-const TILE: u32 = 32;
+const TILE: u32 = 128;
 
 fn options(quality: u8) -> MipmapOptions {
     MipmapOptions {
-        out_of_core_long_side: 64,
         jpeg_quality: quality,
         full_resolution_jpeg_quality: quality,
     }
 }
 
-/// A temporary workspace whose file has `options`, or no `mipmap_options`.
+/// A temporary workspace whose file has `options`, or no `mipmap_options`,
+/// which reads as quality 95 for both.
 struct Workspace {
     dir: tempfile::TempDir,
 }
@@ -49,9 +49,9 @@ impl Workspace {
     fn set_options(&self, options: Option<MipmapOptions>) {
         let object = options.map_or(String::new(), |o| {
             format!(
-                r#", "mipmap_options": {{"out_of_core_long_side": {}, "jpeg_quality": {},
+                r#", "mipmap_options": {{"jpeg_quality": {},
                     "full_resolution_jpeg_quality": {}}}"#,
-                o.out_of_core_long_side, o.jpeg_quality, o.full_resolution_jpeg_quality
+                o.jpeg_quality, o.full_resolution_jpeg_quality
             )
         });
         std::fs::write(
@@ -74,13 +74,14 @@ impl Workspace {
     }
 }
 
-/// A region-readable JPEG: 4:2:0 with an interval of the 19 MCUs of a row.
+/// A region-readable JPEG: 4:2:0 with an interval of 50 of the 100 MCUs of
+/// a row, 800 px.
 fn readable_jpeg() -> Vec<u8> {
     encode_jpeg(
-        &synthetic_rgb(300, 200),
+        &synthetic_rgb(1600, 200),
         JpegOptions {
             sampling: SamplingFactor::F_2_2,
-            restart_interval: 19,
+            restart_interval: 50,
             ..JpegOptions::default()
         },
     )
@@ -226,18 +227,19 @@ fn a_first_build_writes_the_named_levels_and_a_cachedir_tag() {
 #[test]
 fn originals_that_cannot_be_read_by_region_get_a_mip0() {
     let ws = Workspace::new(Some(options(95)));
-    let image = synthetic_rgb(300, 200);
+    let image = synthetic_rgb(1600, 200);
     let progressive = JpegOptions {
         progressive: true,
-        restart_interval: 19,
+        restart_interval: 50,
         ..JpegOptions::default()
     };
-    // 1040 px at 4:4:4 with one interval per row: 1040 px wide.
+    // 1600 px at 4:4:4 with one interval per row: 1600 px wide, over the
+    // 1024 px a region read allows.
     let wide = encode_jpeg(
-        &synthetic_rgb(1040, 16),
+        &synthetic_rgb(1600, 16),
         JpegOptions {
             sampling: SamplingFactor::F_1_1,
-            restart_interval: 130,
+            restart_interval: 200,
             ..JpegOptions::default()
         },
     );
@@ -276,7 +278,7 @@ fn originals_that_cannot_be_read_by_region_get_a_mip0() {
 #[test]
 fn two_builds_give_the_same_bytes() {
     let ws = Workspace::new(Some(options(95)));
-    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(300, 200)));
+    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(1600, 200)));
     build(&photograph, &options(95));
     let first = files_under(&ws.mipmaps());
     // A build keeps a current file, so the files go first.
@@ -292,7 +294,7 @@ fn two_builds_give_the_same_bytes() {
 #[test]
 fn a_build_tells_each_level_coarsest_first_before_it_is_written() {
     let ws = Workspace::new(Some(options(95)));
-    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(300, 200)));
+    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(1600, 200)));
     let coarsest = location(&photograph).level_path(4, 95);
     for pass in ["first", "files current"] {
         let mut told = Vec::new();
@@ -377,7 +379,7 @@ fn each_staleness_case_is_found_and_made_again() {
     fresh(&ws);
 
     // No record: a plain JPEG at the name.
-    ImageU8::new(150, 100, 3, vec![128; 150 * 100 * 3])
+    ImageU8::new(800, 100, 3, vec![128; 800 * 100 * 3])
         .unwrap()
         .write(
             &mip(1),
@@ -485,37 +487,48 @@ fn a_quality_change_makes_new_names_and_leaves_the_old_ones_current() {
     }
 }
 
+/// The threshold a record names is for diagnosis: files whose records name
+/// another, as a build under a workspace's retired `out_of_core_long_side`
+/// wrote them, are current.
 #[test]
 fn a_record_of_another_threshold_is_still_current() {
     let ws = Workspace::new(Some(options(95)));
     let photograph = ws.photograph("images/a.jpg", &readable_jpeg());
-    build(&photograph, &options(95));
-    ws.set_options(Some(MipmapOptions {
-        out_of_core_long_side: 100,
-        ..options(95)
-    }));
+    let built = build(&photograph, &options(95));
+    assert_eq!(built.files[0].record().out_of_core_long_side, 1536);
+    for level in 1..=4 {
+        rewrite_record(&location(&photograph).level_path(level, 95), |r| {
+            r.out_of_core_long_side = 64
+        });
+    }
     assert!(check(&photograph).unwrap());
 }
 
 #[test]
-fn a_photograph_in_core_writes_nothing() {
-    let jpeg = readable_jpeg();
-    // A workspace without the object.
+fn the_threshold_and_the_workspace_decide_the_tier() {
+    // In a workspace without `mipmap_options`, a photograph with a side of
+    // 1536 px is in core and one of 1537 px out of core, at quality 95.
     let ws = Workspace::new(None);
-    let photograph = ws.photograph("images/a.jpg", &jpeg);
-    let (layout, location) = photograph_layout(&photograph, TILE).unwrap();
+    let at = ws.photograph("images/at.png", &encode_png(&synthetic_rgb(1536, 8)));
+    let (layout, location) = photograph_layout(&at, TILE).unwrap();
     assert!(!layout.is_out_of_core());
     assert_eq!(location, None);
-    // A photograph with no workspace.
+    let over = ws.photograph("images/over.png", &encode_png(&synthetic_rgb(8, 1537)));
+    let (layout, location) = photograph_layout(&over, TILE).unwrap();
+    assert!(layout.is_out_of_core());
+    assert_eq!(layout.options(), Some(&options(95)));
+    assert!(location.is_some());
+
+    // A photograph in no workspace is in core whatever its size.
     let bare = tempfile::tempdir().unwrap();
     let alone = bare.path().join("a.jpg");
-    std::fs::write(&alone, &jpeg).unwrap();
+    std::fs::write(&alone, readable_jpeg()).unwrap();
     let (layout, location) = photograph_layout(&alone, TILE).unwrap();
     assert!(!layout.is_out_of_core());
     assert_eq!(location, None);
 
     // With no workspace there is nowhere to write, whatever options a caller
-    // passes.
+    // passes, and the in-core photographs are read with nothing written.
     assert!(matches!(
         build_mipmaps(
             &alone,
@@ -527,7 +540,7 @@ fn a_photograph_in_core_writes_nothing() {
         ),
         Err(MipmapError::NotOutOfCore { .. })
     ));
-    for path in [&photograph, &alone] {
+    for path in [&at, &alone] {
         let cache = PhotographCache::new(PhotographCacheOptions {
             budget_bytes: 1 << 30,
             ..Default::default()
@@ -665,7 +678,7 @@ fn a_build_answers_in_core_or_too_large_from_the_header_without_decoding() {
         })
     ));
     assert!(matches!(
-        build("images/out.png", 300, 200),
+        build("images/out.png", 1600, 200),
         Err(MipmapError::Source { .. })
     ));
     assert!(!ws.mipmaps().exists());
@@ -673,7 +686,7 @@ fn a_build_answers_in_core_or_too_large_from_the_header_without_decoding() {
 
 #[test]
 fn an_unwritable_mipmap_directory_gives_the_in_memory_equivalent() {
-    let bytes = encode_png(&synthetic_rgb(300, 200));
+    let bytes = encode_png(&synthetic_rgb(1600, 200));
     let writable = Workspace::new(Some(options(95)));
     let on_disk = writable.photograph("images/a.png", &bytes);
     let written = build(&on_disk, &options(95));
@@ -715,8 +728,8 @@ fn a_cancelled_build_writes_nothing() {
 #[test]
 fn a_grey_photograph_has_grey_mip_level_files() {
     let ws = Workspace::new(Some(options(95)));
-    let grey = ImageU8::new(300, 200, 3, {
-        let rgb = synthetic_rgb(300, 200);
+    let grey = ImageU8::new(1600, 200, 3, {
+        let rgb = synthetic_rgb(1600, 200);
         rgb.data()
             .as_chunks::<3>()
             .0
@@ -743,7 +756,7 @@ fn decoding_bytes_equals_reading_the_file() {
     let dir = tempfile::tempdir().unwrap();
     for (name, bytes) in [
         ("a.jpg", readable_jpeg()),
-        ("a.png", encode_png(&synthetic_rgb(300, 200))),
+        ("a.png", encode_png(&synthetic_rgb(1600, 200))),
     ] {
         let path = dir.path().join(name);
         std::fs::write(&path, &bytes).unwrap();
@@ -757,7 +770,7 @@ fn decoding_bytes_equals_reading_the_file() {
 #[test]
 fn two_threads_building_at_once_leave_current_files() {
     let ws = Workspace::new(Some(options(95)));
-    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(300, 200)));
+    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(1600, 200)));
     let builds: Vec<BuiltMipmap> = std::thread::scope(|s| {
         let a = s.spawn(|| build(&photograph, &options(95)));
         let b = s.spawn(|| build(&photograph, &options(95)));
@@ -804,7 +817,7 @@ fn child_build() {
 #[test]
 fn two_processes_building_at_once_leave_current_files() {
     let ws = Workspace::new(Some(options(95)));
-    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(300, 200)));
+    let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(1600, 200)));
     let built = build(&photograph, &options(95));
     // Hold a file open while the children rename over it: a reader keeps an
     // open file, and that must not block another process's write. The held

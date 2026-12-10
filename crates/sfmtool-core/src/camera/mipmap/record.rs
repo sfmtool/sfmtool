@@ -45,8 +45,9 @@ pub struct MipLevelRecord {
     pub source_height: u32,
     /// The pyramid level the file holds: 0 for `-mip0`.
     pub level: u32,
-    /// The workspace's `out_of_core_long_side` when the file was made, for
-    /// diagnosis; no reader compares it.
+    /// The out-of-core threshold when the file was made,
+    /// [`OUT_OF_CORE_LONG_SIDE`](super::OUT_OF_CORE_LONG_SIDE) in this build,
+    /// for diagnosis; no reader compares it.
     pub out_of_core_long_side: u32,
     /// The region test's answer for the original.
     pub region_readable_original: bool,

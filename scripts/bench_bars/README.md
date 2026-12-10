@@ -79,6 +79,6 @@ the leave-one-out ZNCC while the localizer still congealed, set the plain
 (`sfmtool.fileio.read_image_rgb` at `workspace_dir / image_name`) and builds
 every `ImagePyramidSet` from those arrays with the constructor: the plain set
 and each set with rows planted into a copy of an array. It does not use
-`ImagePyramidSet.read`, which reads only files and, in a workspace with
-`mipmap_options`, the stored mip levels: a track would then be scored on other
+`ImagePyramidSet.read`, which reads only files and, for a photograph over
+1536 px in a workspace, the stored mip levels: a track would then be scored on other
 pixels before a plant than after it.

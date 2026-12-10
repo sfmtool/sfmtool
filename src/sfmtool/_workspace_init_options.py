@@ -208,12 +208,10 @@ def create_workspace(workspace_dir: Path, **options) -> None:
 
 
 def describe_mipmap_options(mipmap_options: dict) -> str:
-    """The ``mipmap_options`` object as the clause ``sfm ws init`` and
-    ``sfm ws mipmaps --enable`` print: the threshold and the two qualities."""
+    """The ``mipmap_options`` object as the clause ``sfm ws init`` prints:
+    the two qualities of the mip level files."""
     return (
-        f"photographs with a side over "
-        f"{mipmap_options['out_of_core_long_side']} px are read from mipmaps, "
-        f"JPEG quality {mipmap_options['jpeg_quality']} "
+        f"mip level files at JPEG quality {mipmap_options['jpeg_quality']} "
         f"({mipmap_options['full_resolution_jpeg_quality']} at full resolution)"
     )
 

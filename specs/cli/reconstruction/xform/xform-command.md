@@ -48,10 +48,9 @@ budgets for the run and passes to each such step (a step marks itself with
 photographs as the viewer reads them: the set holds no pixel, and the cache
 keeps the photographs' tiles under its budget, so a photograph one step read
 is there for the next while the budget holds it, and an in-core photograph
-whose tiles were evicted is decoded again. A photograph out of core, in a
-workspace whose `.sfm-workspace.json` has `mipmap_options`, is read from its
-mipmap, made once, by the first step that reads it, when it is missing or
-stale ([mipmaps.md](../../../core/camera/mipmaps.md)). In core the pixels are
+whose tiles were evicted is decoded again. A photograph out of core, one
+in a workspace with a side over 1536 px, is read from its mipmap, made once,
+by the first step that reads it, when it is missing or stale ([mipmaps.md](../../../core/camera/mipmaps.md)). In core the pixels are
 those of `sfmtool.fileio.read_image_rgb`, so the steps write the file they
 wrote when they read whole arrays, byte for byte. A missing photograph is a
 `FileNotFoundError`, and a photograph not its camera's size a `ValueError`.
@@ -62,7 +61,7 @@ photograph however the workspace stores its mipmaps.
 
 After the steps, a run that read photographs prints the cache's whole decodes,
 mipmaps made and budget, and, when it decoded the in-core photographs more
-times than there are of them, the line saying how to read them out of core, both as
+times than there are of them, the line saying so, both as
 [`sfm cluster-patches`](../../image-feature/cluster-patches-command.md#process)
 prints them:
 

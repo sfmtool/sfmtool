@@ -58,17 +58,17 @@ def test_a_photograph_out_of_core_is_sampled_from_its_full_resolution_level(
             {
                 "version": 2,
                 "mipmap_options": {
-                    "out_of_core_long_side": 64,
                     "jpeg_quality": 95,
                     "full_resolution_jpeg_quality": 95,
                 },
             }
         )
     )
-    path = _photograph(tmp_path / "big.png", 300, 200)
+    # Over the threshold of 1536 px.
+    path = _photograph(tmp_path / "big.png", 1600, 100)
     cache = PhotographCache()
     pyramids = ImagePyramidSet.read([path], cache=cache)
-    warp = _map(300, 200)
+    warp = _map(1600, 100)
 
     sampled = warp.remap_bilinear(pyramids, image_index=0)
 

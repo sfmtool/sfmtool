@@ -14,9 +14,8 @@
 //! readings ([`image_readings_from_rgb`](super::image_readings_from_rgb)),
 //! taken from the decode the thumbnail is made from. It refuses version 1
 //! settings, options with no `image_to_gray`, from which no `.sift` file is
-//! written (see `specs/workspace/workspace.md`). In a workspace whose file has
-//! `mipmap_options`, it also makes the mipmap of each out-of-core photograph it
-//! decodes, from that decode (see `specs/core/features/sift.md` § "Building
+//! written (see `specs/workspace/workspace.md`). In a workspace, it also makes
+//! the mipmap of each out-of-core photograph it decodes, from that decode (see `specs/core/features/sift.md` § "Building
 //! `.sift` files").
 //!
 //! It runs several images at once in the way that extractor does (see
@@ -263,9 +262,9 @@ impl From<Cancelled> for BuildSiftFilesError {
 /// decode, which equals OpenCV's for any photograph at least
 /// [`THUMBNAIL_SIZE`] on each side.
 ///
-/// In a workspace whose file has `mipmap_options`, each image it decodes that
-/// is out of core under the object and whose mipmap is not current gets its
-/// mipmap made from that decode ([`build_mipmaps`]), before the extraction.
+/// In a workspace, each image it decodes that is out of core and whose
+/// mipmap is not current gets its mipmap made from that decode
+/// ([`build_mipmaps`]), before the extraction.
 /// A mipmap that cannot be made is a warning through `progress` naming the
 /// image, and the `.sift` file is still written.
 ///
@@ -519,9 +518,9 @@ pub(crate) fn build_sift_file(
 }
 
 /// Make the mipmap of the photograph at `image_path` from `image`, its
-/// decode, when the photograph is out of core under its workspace's
-/// `mipmap_options` and its mipmap is not current. In a workspace without the
-/// object, or with no workspace, it does nothing.
+/// decode, at the qualities of its workspace's `mipmap_options`, when the
+/// photograph is out of core and its mipmap is not current. With no
+/// workspace, it does nothing.
 ///
 /// It runs before the extraction, while the decode is held anyway, so a build
 /// adds no decode and raises no image's peak memory: the decode, the reduced
@@ -543,8 +542,7 @@ fn make_mipmap(image_path: &Path, image: &ImageU8, progress: &Progress) -> Resul
         return Ok(());
     };
     let options = match crate::workspace::read_mipmap_options(location.root()) {
-        Ok(Some(options)) => options,
-        Ok(None) => return Ok(()),
+        Ok(options) => options,
         Err(error) => {
             progress_warn!(
                 progress,
