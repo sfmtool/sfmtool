@@ -370,7 +370,10 @@ empty-handed". Name the thing and say what it does.
   (`SFMTOOL_TEST_SHARD=k/3`, read by a hook in `tests/conftest.py`;
   `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally); each of the
   four uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
-  waits for all four;
+  waits for all four. On pushes to main only, `viewer-coverage` runs
+  `scripts/coverage.sh viewer` for `sfm-explorer` (instrumented lib tests and `ui_basic`,
+  about 20-35 min) and uploads a fifth report under the `viewer` flag, which
+  pull requests carry forward;
   Windows and macOS run the same suites without instrumentation, split across
   two matrix jobs that share nothing and so run in parallel — `test-os-rust`
   (`cargo test --workspace` without the doctests, which run only in
@@ -483,10 +486,14 @@ backlog and keep them honest as findings get addressed:
   `ui_basic` has to name the feature — which is why the `lint` job's clippy
   invocation carries `--features sfm-explorer/ui-tests` (not `--all-features`,
   which would drag in the Windows-only `directmanipulation` examples). In CI the
-  lib tests execute in the `test-os-rust` (Windows/macOS) jobs; Linux compiles
-  them, and `ui_basic` with them, in `lint`, but does not run them, to keep
-  uninstrumented artifacts out of the coverage job's target dir. `ui_basic` has
-  a job per platform instead (`ui-test-{windows,macos,linux}`).
+  lib tests execute uninstrumented in the `test-os-rust` (Windows/macOS) jobs;
+  `ui_basic` has a job per platform (`ui-test-{windows,macos,linux}`). On
+  pushes to main only, `viewer-coverage` also runs both on Linux,
+  instrumented, through `scripts/coverage.sh viewer`, for the viewer's
+  coverage; it takes about 20-35 min, too long for every pull request. That
+  mode builds in `target/llvm-cov-viewer` with llvm-cov's continuous mode,
+  because `ui_basic` kills each viewer it starts and a killed process writes
+  no counters otherwise.
 - **`pixi run ui-test` on Linux needs a display and a Vulkan driver.** The
   Linux `ui-test` task routes through `scripts/display_env.sh`, which starts
   Xvfb when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set and is a

@@ -37,6 +37,7 @@ __pycache__/
 lcov.info
 python-lcov.info
 pyext-lcov.info
+viewer-lcov.info
 **/*.profraw
 
 # Build artifacts

@@ -720,15 +720,12 @@ jobs:
       # sfmtool-core's 141. sfm-explorer's only doctest is an `ignore` block,
       # which no job runs.
       #
-      # The Linux coverage job excludes sfm-explorer, for an unrelated
-      # reason: adding an uninstrumented `cargo test` beside the instrumented
-      # one would write non-instrumented artifacts into the same target dir
-      # (cargo does not fingerprint llvm-cov's RUSTC_WRAPPER), silently
-      # degrading the next run's coverage via the shared cache. So these jobs
-      # are the only ones that *execute* sfm-explorer's lib tests. Linux still
-      # *compiles* them, and `ui_basic` with them, through `clippy --workspace
-      # --all-targets --features sfm-explorer/ui-tests -D warnings` in the lint
-      # job, so a broken test still fails fast there.
+      # test-linux-rust excludes sfm-explorer (see scripts/coverage.sh), so on
+      # a pull request these jobs are the only ones that *execute* its lib
+      # tests. On a push to main viewer-coverage also runs them, instrumented,
+      # beside `ui_basic`. The lint job's `clippy --workspace --all-targets
+      # --features sfm-explorer/ui-tests -D warnings` compiles them, and
+      # `ui_basic` with them, on every run, so a broken test fails fast there.
       #
       # `--timings` writes target/cargo-timings/cargo-timing.html, a report of
       # when each crate's build started and finished, so the step's compile
@@ -1204,6 +1201,135 @@ jobs:
           KEY: ${{ steps.target-cache.outputs.cache-primary-key }}
         run: bash scripts/ci_prune_caches.sh "${KEY##*-}" "${KEY%-*}"
 
+  # The viewer's coverage, on pushes to main only. `scripts/coverage.sh viewer`
+  # runs sfm-explorer's lib tests and then the `ui_basic` suite under `cargo
+  # llvm-cov`, on Xvfb and lavapipe as ui-test-linux does, and writes
+  # viewer-lcov.info, which this job uploads to Codecov under the `viewer`
+  # flag. The script's viewer section says why the run uses llvm-cov's
+  # continuous mode (the suite kills each viewer it starts) and a target dir
+  # of its own.
+  #
+  # Not on pull requests, because it is slow: instrumented, the two suites
+  # take far longer than ui-test-linux's uninstrumented `ui_basic` run (about
+  # 3.5 min). Pinned to 4 CPUs of a desktop machine under WSL, over two runs,
+  # the lib tests took 12.4 and 13.4 min and `ui_basic` 2.4 and 3.7 min,
+  # against 1.7 min for the lib tests uninstrumented on 32 CPUs; this runner's
+  # cores are slower, so the job is expected to take about 20-35 min. A pull
+  # request instead carries the `viewer` flag's coverage forward from its base
+  # commit (`flag_management` in codecov.yml). Under instrumentation the
+  # `sift_files` lib tests each ran for more than 60 s, against the 120 s for
+  # which their background operation may go without a report.
+  #
+  # `github.event_name == 'push'` as well as the ref: a pull request's ref is
+  # `refs/pull/<n>/merge`, so the ref test alone already excludes it, and the
+  # event test says so.
+  viewer-coverage:
+    needs: changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Let codecov authenticate via the GitHub OIDC token (use_oidc below).
+      # See test-linux-rust.
+      id-token: write
+      # `gh cache delete` in the prune step.
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      # `test-ci` for cargo-llvm-cov, which the `ui` environment does not
+      # carry. Without the editable self-install, installing it compiles
+      # nothing.
+      - uses: prefix-dev/setup-pixi@v0.11.2
+        with:
+          environments: test-ci
+          # No env cache: installing test-ci takes about 19s and restoring it
+          # 21s. See the lint job.
+          cache: false
+      - name: Restore cargo home
+        id: home-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          # Registry index + downloads and git checkouts are fully determined by
+          # Cargo.lock, so key on it alone. Restore-only: the one job per OS that
+          # fetches every crate saves it. This job runs on main only, which
+          # restores the exact key or nothing. See "Rust caches" above
+          # prune-caches.
+          key: ${{ runner.os }}-cargo-home-${{ hashFiles('Cargo.lock') }}
+      - name: Restore Rust target
+        id: target-cache
+        uses: actions/cache/restore@v6
+        with:
+          # The viewer's .profraw files are left out: the script deletes them
+          # before the next run reads anything.
+          path: |
+            target
+            !target/**/incremental/**
+            !target/llvm-cov-viewer/*.profraw
+          # Content-addressed on the lockfile *and* the manifests -- see "Rust
+          # caches" above prune-caches for why the manifests belong in it. It
+          # hits outright whenever neither has moved, and the Save step below
+          # then leaves the existing entry alone. No prefix fallback: this job
+          # runs on main only, and main does without one, so each generation
+          # it saves holds only what that key builds.
+          #
+          # Its own prefix, not ui-test-linux's `cargo-ui-target`: everything
+          # in it is built instrumented, with continuous-mode counters, and a
+          # plain build must never share it.
+          key: ${{ runner.os }}-cargo-ui-coverage-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+
+      - name: Install display and Vulkan driver
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            xvfb mesa-vulkan-drivers \
+            libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxrandr2 libxi6
+
+      - name: Lib and UI tests with coverage
+        run: pixi run -e test-ci bash scripts/coverage.sh viewer
+
+      - name: Upload coverage
+        # Its own flag, so the viewer's coverage can be read apart from the
+        # rest, and so a pull request can carry it forward; not
+        # `ubuntu-latest` as well, which stays the flag of the coverage.sh rust
+        # and python runs. Codecov's total for a commit counts every upload
+        # whatever its flags.
+        if: always()
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: viewer-lcov.info
+          flags: viewer
+
+      - name: Save Rust target
+        # Only a new generation (the cache-hit guard). The job runs on main
+        # only; the ref test is kept so the save stays main-only if that
+        # changes. The key is the one the restore step computed, not a fresh
+        # hashFiles, so what is saved is always what was asked for.
+        if: ${{ always() && github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            target
+            !target/**/incremental/**
+            !target/llvm-cov-viewer/*.profraw
+          key: ${{ steps.target-cache.outputs.cache-primary-key }}
+
+      - name: Prune superseded Rust caches
+        # Delete the previous generation of what this job just saved, now,
+        # rather than when the slowest job finishes. See "Rust caches".
+        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KEY: ${{ steps.target-cache.outputs.cache-primary-key }}
+        run: bash scripts/ci_prune_caches.sh "${KEY##*-}" "${KEY%-*}"
+
   # Rust caches. Every job restores a cargo home (`<OS>-cargo-home-<gen>`) and,
   # except msrv, a target dir (`<OS>-cargo-<job>-target-<gen>`) -- one
   # *generation* per key. Only main saves, and only when its exact key missed,
@@ -1235,10 +1361,10 @@ jobs:
   # Cargo.lock.
   #
   # The patterns are enumerated rather than written `**/Cargo.toml`, for two
-  # reasons that both end in a silently wrong hash. `lint` and the three
-  # `ui-test-*` jobs run setup-pixi *before* their restore steps, so `.pixi/` is
-  # in the workspace when their keys are computed while the other jobs' keys are
-  # computed without it; and the prune-caches job below sparse-checks out only
+  # reasons that both end in a silently wrong hash. `lint`, the three
+  # `ui-test-*` jobs and viewer-coverage run setup-pixi *before* their restore
+  # steps, so `.pixi/` is in the workspace when their keys are computed while
+  # the other jobs' keys are computed without it; and the prune-caches job below sparse-checks out only
   # what it needs, so a pattern matching files it does not fetch would give it a
   # KEEP_HASH matching nothing any job ever wrote -- which reads as "no current
   # generation for this prefix" and silently prunes nothing, for ever. Adding a
@@ -1289,6 +1415,12 @@ jobs:
   # entry at a new generation, so the script keeps its last entry; nothing
   # restores it any more, and GitHub deletes it once it has gone 7 days
   # unused.
+  #
+  # viewer-coverage builds sfm-explorer instrumented, so it caches under a
+  # prefix of its own, `Linux-cargo-ui-coverage-target`, beside ui-test-linux's
+  # uninstrumented `Linux-cargo-ui-target`; the two must never share a target
+  # dir (see scripts/coverage.sh). It runs, and so saves, on main only, which
+  # is the only place a target cache is saved anyway.
   prune-caches:
     needs:
       [
@@ -1300,6 +1432,7 @@ jobs:
         ui-test-windows,
         ui-test-macos,
         ui-test-linux,
+        viewer-coverage,
       ]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
@@ -1355,7 +1488,9 @@ jobs:
   # over from the earlier attempt with their results, so it is judged on all of
   # them. It leaves out this job and `prune-caches`, which runs on main only
   # and may still be running. Every other job must be in `needs`, so that it
-  # has finished by the time the step reads the list.
+  # has finished by the time the step reads the list. On a push to main that
+  # includes viewer-coverage, so main's ci-ok reports about 20-35 min after a
+  # pull request's would, and a failure there turns main's ci-ok red.
   ci-ok:
     needs:
       [
@@ -1369,6 +1504,7 @@ jobs:
         ui-test-windows,
         ui-test-macos,
         ui-test-linux,
+        viewer-coverage,
       ]
     if: always()
     runs-on: ubuntu-latest
