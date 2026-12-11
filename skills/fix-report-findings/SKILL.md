@@ -50,12 +50,13 @@ addendum sections, which earlier changes recorded there
 (`skills/implement-change/SKILL.md` § "Findings outside the change").
 Skip findings marked `Superseded`, `Declined` (an earlier round judged
 them wrong or not worth the cost, and the status line says why) or
-`Needs decision` (waiting on a maintainer) unless the user asks for them. For each, record where it is (report, section heading,
-item) and one line on what is still open. Order the queue so the findings that
-fix wrong statements or wrong code come first, then shape and wording, then
-refactors. Leave out items that only a maintainer can decide (naming a public
-API, a format change, moving a spec to another area) unless the user asks for
-them; the implementer would mark them `Needs decision` anyway.
+`Needs decision` (waiting on a maintainer) unless the user asks for them. For
+each, record where it is (report, section heading, item) and one line on what
+is still open. Order the queue so the findings that fix wrong statements or
+wrong code come first, then shape and wording, then refactors. Leave out items
+that only a maintainer can decide (naming a public API, a format change, moving
+a spec to another area) unless the user asks for them; the implementer would
+mark them `Needs decision` anyway.
 
 Write the queue and a ledger to the scratchpad. The ledger gets one line per
 branch: its name, the outcome, and anything worth telling the user that falls

@@ -218,8 +218,9 @@ is part of the change, not an edit outside its scope:
 - **Where in it.** In a section headed
   `## Addendum (YYYY-MM-DD): found during <fix round or branch>`, dated the
   day the section is added, after the report's findings and before its
-  summary list and tables. A change adds to the addendum section of its own fix round or branch when the report has
-  one, rather than a section per finding.
+  summary list and tables. A change adds to the addendum section of its own
+  fix round or branch when the report has one, rather than a section per
+  finding.
 - **What it says.** The report's usual finding form: a bold title, then
   Location, Problem (naming the standard it breaks, with a link into
   `specs/STANDARDS.md` as the report's other findings link), Proposed fix,
