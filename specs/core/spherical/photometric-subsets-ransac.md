@@ -101,6 +101,26 @@ The production consumer is the tile-batched consensus atlas
 `sfm panorama` drives via
 [rig/panorama.py](../../../src/sfmtool/rig/panorama.py).
 
+```rust
+pub fn refine_photometric_ransac<T: PatchPixel>(
+    stack: &PerSphericalTileSourceStack<T>,
+    params: &RansacPhotometricParams,
+    progress: &Progress<'_>,
+) -> Result<RansacPhotometricOutput, RansacPhotometricError>;
+```
+
+`progress` receives a `primary RANSAC` phase for Step 2 and then a
+`secondary RANSAC` phase for Step 3, each with a count of `tiles` done about
+every hundredth of the way through, and is polled for cancellation every
+4096 rows of Step 1 and before each tile of Steps 2 and 3. A cancelled run
+returns `RansacPhotometricError::Cancelled`. The Python binding takes it as
+`progress=None`, a `sfmtool.progress.Progress` it runs the call under
+through `progress::run` on a thread of its own, and raises
+`InterruptedError` for a cancelled run
+([python-progress.md](../../python-progress.md)). The lower-level
+`refine_photometric_ransac_flat`, which the unit tests call on flat buffers,
+takes the same `progress`.
+
 The algorithm consumes a flat row-major view over the stack at the
 chosen pyramid level. The bindings extract this from a
 [`PerSphericalTileSourceStack`] under the hood.

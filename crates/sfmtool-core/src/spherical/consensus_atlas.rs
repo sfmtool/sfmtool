@@ -23,6 +23,7 @@
 use crate::camera::image::ImageU8;
 use crate::camera::CameraIntrinsics;
 use crate::geometry::RotQuaternion;
+use crate::progress::{Cancelled, Progress};
 use crate::spherical::per_tile_source_stack::{
     BuildError, BuildParams, ConsensusAtlasError, PatchPixel, PerSphericalTileSourceStack,
 };
@@ -84,6 +85,8 @@ pub struct ConsensusAtlasReport {
 /// Errors from [`render_consensus_atlas`].
 #[derive(Debug)]
 pub enum ConsensusAtlasBatchError {
+    /// The caller asked the render to stop, and it did.
+    Cancelled,
     /// `params.batch_size == 0`.
     BatchSizeZero,
     /// `rig.patch_size()` is not a power of two.
@@ -106,6 +109,7 @@ pub enum ConsensusAtlasBatchError {
 impl std::fmt::Display for ConsensusAtlasBatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Cancelled => f.write_str("the render was asked to stop before it finished"),
             Self::BatchSizeZero => write!(f, "batch_size must be >= 1"),
             Self::PatchSizeNotPowerOfTwo(p) => write!(
                 f,
@@ -130,6 +134,12 @@ impl std::fmt::Display for ConsensusAtlasBatchError {
 
 impl std::error::Error for ConsensusAtlasBatchError {}
 
+impl From<Cancelled> for ConsensusAtlasBatchError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
 /// Composite a consensus atlas for `rig` over `sources` in tile batches, never
 /// holding more than one batch's stack live.
 ///
@@ -143,10 +153,24 @@ impl std::error::Error for ConsensusAtlasBatchError {}
 /// build). `u8`-backed batches are accepted by the generic signature
 /// (`as_f32` range-promotes); the Python wrapper rejects `dtype="uint8"` for
 /// parity with the existing surface.
+///
+/// `progress` receives a count of `tiles` done after each batch and is polled
+/// for cancellation before each batch and, through the batch's
+/// [`PerSphericalTileSourceStack::build_rotation_only`] and
+/// [`refine_photometric_ransac`], which report nothing of their own here,
+/// before each source of the build and each tile of the RANSAC passes.
+///
+/// # Errors
+///
+/// [`ConsensusAtlasBatchError::Cancelled`] when `progress` was cancelled
+/// before every batch was composited; [`ConsensusAtlasBatchError::BatchSizeZero`]
+/// and [`ConsensusAtlasBatchError::PatchSizeNotPowerOfTwo`] before any batch;
+/// the other variants when a batch's build, RANSAC or consensus failed.
 pub fn render_consensus_atlas<T: PatchPixel>(
     rig: &SphericalTileRig,
     sources: &[(CameraIntrinsics, RotQuaternion, ImageU8)],
     params: &ConsensusAtlasBatchParams,
+    progress: &Progress<'_>,
 ) -> Result<ConsensusAtlasReport, ConsensusAtlasBatchError> {
     if params.batch_size == 0 {
         return Err(ConsensusAtlasBatchError::BatchSizeZero);
@@ -177,17 +201,32 @@ pub fn render_consensus_atlas<T: PatchPixel>(
     for b in 0..n_batches {
         let start = b * params.batch_size;
         let end = ((b + 1) * params.batch_size).min(n_tiles);
+        progress.check_cancel()?;
 
         // Only this batch's stack is live at a time — the whole point.
         let sub_rig = rig.tiles_subset(start..end);
-        let sub_stack =
-            PerSphericalTileSourceStack::<T>::build_rotation_only(&sub_rig, sources, &params.build)
-                .map_err(|source| ConsensusAtlasBatchError::Build { batch: b, source })?;
+        // The build and the RANSAC are silenced: their counts and phases would
+        // repeat once per batch, and the count below already says how far the
+        // render is. They still poll the cancel flag.
+        let sub_stack = PerSphericalTileSourceStack::<T>::build_rotation_only(
+            &sub_rig,
+            sources,
+            &params.build,
+            &progress.silenced(),
+        )
+        .map_err(|source| match source {
+            BuildError::Cancelled => ConsensusAtlasBatchError::Cancelled,
+            source => ConsensusAtlasBatchError::Build { batch: b, source },
+        })?;
 
         let mut ransac = params.ransac.clone();
         ransac.tile_index_base = start;
-        let out = refine_photometric_ransac(&sub_stack, &ransac)
-            .map_err(|source| ConsensusAtlasBatchError::Ransac { batch: b, source })?;
+        let out = refine_photometric_ransac(&sub_stack, &ransac, &progress.silenced()).map_err(
+            |source| match source {
+                RansacPhotometricError::Cancelled => ConsensusAtlasBatchError::Cancelled,
+                source => ConsensusAtlasBatchError::Ransac { batch: b, source },
+            },
+        )?;
 
         let patches = sub_stack
             .consensus_patches_per_tile(&out.primary_mask)
@@ -216,6 +255,7 @@ pub fn render_consensus_atlas<T: PatchPixel>(
             tile_primary_lum_mad[g] = out.tile_primary_lum_mad[local_t];
             tile_secondary_lum_mad[g] = out.tile_secondary_lum_mad[local_t];
         }
+        progress.count(end as u64, Some(n_tiles as u64), "tiles");
         // `sub_stack` (and `sub_rig`, `patches`) drop here before the next batch.
     }
 

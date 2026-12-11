@@ -168,3 +168,33 @@ class TestRenderConsensusAtlasAPI:
         rig, sources = seoul_bull_rig_and_sources
         with pytest.raises(ValueError, match="batch_size"):
             render_consensus_atlas(rig, sources, batch_size=0, dtype="float32")
+
+
+class TestRenderConsensusAtlasProgress:
+    """The ``progress`` keyword, on a rig with no sources (no images)."""
+
+    @staticmethod
+    def _rig():
+        rig = SphericalTileRig(n=10, arc_per_pixel=2 * np.pi / 256, seed=1)
+        rig.set_patch_size(_next_pow2(rig.patch_size))
+        return rig
+
+    def test_counts_the_tiles_done(self):
+        from sfmtool.progress import Progress
+
+        progress = Progress()
+        render_consensus_atlas(
+            self._rig(), [], batch_size=4, dtype="float32", progress=progress
+        )
+        count = progress.collected().count()
+        assert (count.done, count.total, count.unit) == (10, 10, "tiles")
+
+    def test_a_cancelled_progress_raises_interrupted_error(self):
+        from sfmtool.progress import Progress
+
+        progress = Progress()
+        progress.cancel()
+        with pytest.raises(InterruptedError):
+            render_consensus_atlas(
+                self._rig(), [], batch_size=4, dtype="float32", progress=progress
+            )

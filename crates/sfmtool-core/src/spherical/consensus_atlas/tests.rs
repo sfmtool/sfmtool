@@ -120,6 +120,7 @@ fn batch_size_invariance_f32() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap();
     assert!(
@@ -127,9 +128,12 @@ fn batch_size_invariance_f32() {
         "fixture must have an over-cap tile to exercise seed-dependent RANSAC"
     );
 
-    let single = render_consensus_atlas::<f32>(&rig, &sources, &params(rig.len())).unwrap();
+    let single =
+        render_consensus_atlas::<f32>(&rig, &sources, &params(rig.len()), &Progress::none())
+            .unwrap();
     for bs in [1usize, 3, 7] {
-        let r = render_consensus_atlas::<f32>(&rig, &sources, &params(bs)).unwrap();
+        let r =
+            render_consensus_atlas::<f32>(&rig, &sources, &params(bs), &Progress::none()).unwrap();
         assert_bits_eq(&r.atlas, &single.atlas, &format!("atlas bs={bs}"));
         assert_eq!(
             r.tile_primary_count, single.tile_primary_count,
@@ -152,7 +156,12 @@ fn batch_size_invariance_f32() {
     }
 
     // ... and identical to the explicit monolithic path.
-    let out = refine_photometric_ransac(&mono_stack, &RansacPhotometricParams::default()).unwrap();
+    let out = refine_photometric_ransac(
+        &mono_stack,
+        &RansacPhotometricParams::default(),
+        &Progress::none(),
+    )
+    .unwrap();
     let mono_atlas = mono_stack
         .primary_consensus_atlas(&rig, &out.primary_mask)
         .unwrap();
@@ -180,9 +189,12 @@ fn batch_size_invariance_f32() {
 fn batch_size_invariance_f16() {
     let rig = make_pow2_rig(20, 256, 4);
     let sources = synthetic_sources(16);
-    let single = render_consensus_atlas::<half::f16>(&rig, &sources, &params(rig.len())).unwrap();
+    let single =
+        render_consensus_atlas::<half::f16>(&rig, &sources, &params(rig.len()), &Progress::none())
+            .unwrap();
     for bs in [1usize, 3, 7] {
-        let r = render_consensus_atlas::<half::f16>(&rig, &sources, &params(bs)).unwrap();
+        let r = render_consensus_atlas::<half::f16>(&rig, &sources, &params(bs), &Progress::none())
+            .unwrap();
         assert_bits_eq(&r.atlas, &single.atlas, &format!("f16 atlas bs={bs}"));
         assert_eq!(r.tile_primary_count, single.tile_primary_count);
         assert_eq!(r.tile_secondary_count, single.tile_secondary_count);
@@ -199,6 +211,7 @@ fn batch_partition_is_exact() {
         &rig,
         &sources,
         &BuildParams::default(),
+        &Progress::none(),
     )
     .unwrap()
     .total_contrib_rows();
@@ -213,6 +226,7 @@ fn batch_partition_is_exact() {
                 &sub_rig,
                 &sources,
                 &BuildParams::default(),
+                &Progress::none(),
             )
             .unwrap();
             sum += sub.total_contrib_rows();
@@ -232,7 +246,9 @@ fn empty_sources_yield_nan_atlas_no_panic() {
     let rig = make_pow2_rig(18, 256, 4);
     let empty: SourceList = Vec::new();
     for batch_size in [1usize, 4, 18, 50] {
-        let report = render_consensus_atlas::<f32>(&rig, &empty, &params(batch_size)).unwrap();
+        let report =
+            render_consensus_atlas::<f32>(&rig, &empty, &params(batch_size), &Progress::none())
+                .unwrap();
         assert!(
             report.atlas.iter().all(|v| v.is_nan()),
             "bs={batch_size}: atlas not all NaN"
@@ -250,7 +266,7 @@ fn empty_sources_yield_nan_atlas_no_panic() {
 #[test]
 fn rejects_zero_batch_size() {
     let rig = make_pow2_rig(20, 256, 4);
-    let err = render_consensus_atlas::<f32>(&rig, &[], &params(0)).unwrap_err();
+    let err = render_consensus_atlas::<f32>(&rig, &[], &params(0), &Progress::none()).unwrap_err();
     assert!(matches!(err, ConsensusAtlasBatchError::BatchSizeZero));
 }
 
@@ -270,10 +286,53 @@ fn rejects_non_power_of_two_patch_size() {
     .unwrap();
     assert!(!rig.patch_size().is_power_of_two());
     let raw = rig.patch_size();
-    let err = render_consensus_atlas::<f32>(&rig, &[], &ConsensusAtlasBatchParams::default())
-        .unwrap_err();
+    let err = render_consensus_atlas::<f32>(
+        &rig,
+        &[],
+        &ConsensusAtlasBatchParams::default(),
+        &Progress::none(),
+    )
+    .unwrap_err();
     assert!(matches!(
         err,
         ConsensusAtlasBatchError::PatchSizeNotPowerOfTwo(p) if p == raw
     ));
+}
+
+/// A cancelled `Progress` stops the render with its cancel error.
+#[test]
+fn a_cancelled_progress_stops_the_render() {
+    let rig = make_pow2_rig(20, 256, 4);
+    let sources = synthetic_sources(4);
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let sink = |_: crate::progress::Event<'_>| {};
+    let progress = Progress::to(&sink).cancelled_by(&flag);
+    let err = render_consensus_atlas::<f32>(&rig, &sources, &params(7), &progress).unwrap_err();
+    assert!(
+        matches!(err, ConsensusAtlasBatchError::Cancelled),
+        "{err:?}"
+    );
+}
+
+/// The render counts the tiles done after each batch, and reports nothing of
+/// the batches' RANSAC passes.
+#[test]
+fn the_render_counts_tiles_after_each_batch() {
+    use crate::progress::Event;
+    let rig = make_pow2_rig(20, 256, 4);
+    let sources = synthetic_sources(4);
+    let seen = std::sync::Mutex::new(Vec::new());
+    // Every event but the fractions a count also moves the bar by, so a
+    // phase of a batch's RANSAC would show here.
+    let sink = |event: Event<'_>| {
+        if !matches!(event, Event::Fraction { .. }) {
+            seen.lock().unwrap().push(format!("{event:?}"));
+        }
+    };
+    render_consensus_atlas::<f32>(&rig, &sources, &params(7), &Progress::to(&sink)).unwrap();
+    let counts: Vec<String> = [7, 14, 20]
+        .iter()
+        .map(|done| format!("Count {{ done: {done}, total: Some(20), unit: \"tiles\" }}"))
+        .collect();
+    assert_eq!(seen.into_inner().unwrap(), counts);
 }

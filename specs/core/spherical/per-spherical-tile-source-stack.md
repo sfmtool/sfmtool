@@ -93,7 +93,7 @@ construction:
 ```rust
 let mut rig = SphericalTileRig::new(&rig_params)?;
 rig.set_patch_size(rig.patch_size().next_power_of_two());
-let stack = PerSphericalTileSourceStack::<u8>::build_rotation_only(&rig, &sources, &params);
+let stack = PerSphericalTileSourceStack::<u8>::build_rotation_only(&rig, &sources, &params, &progress);
 ```
 
 `set_patch_size` keeps the rig's tile directions, bases, and half-FOV
@@ -225,10 +225,15 @@ impl<T: PatchPixel> PerSphericalTileSourceStack<T> {
     /// `rig.patch_size` is not a power of two; the caller is expected
     /// to round up via `rig.set_patch_size(rig.patch_size()
     /// .next_power_of_two())` first.
+    ///
+    /// `progress` receives a count of `sources` warped after each
+    /// source, and is polled for cancellation before each source; a
+    /// cancelled build returns `BuildError::Cancelled`.
     pub fn build_rotation_only(
         rig: &SphericalTileRig,
         sources: &[(CameraIntrinsics, RotQuaternion, ImageU8)],
         params: &BuildParams,
+        progress: &Progress<'_>,
     ) -> Result<Self, BuildError>;
 
     pub fn n_tiles(&self) -> usize;
@@ -290,6 +295,7 @@ pub struct BuildParams {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum BuildError {
+    Cancelled,
     PatchSizeNotPowerOfTwo(u32),
     MixedSourceChannels { first: u32, offending: u32 },
     UnsupportedChannelCount(u32),
@@ -298,8 +304,11 @@ pub enum BuildError {
 
 The Python wrapper exposes the same shape behind a single class
 `sfmtool.spherical.PerSphericalTileSourceStack`, with pixel storage
-selected via a `dtype="uint8" | "float32"` kwarg on
-`build_rotation_only`. Per-tile and whole-level accessors return numpy
+selected via a `dtype="uint8" | "float16" | "float32"` kwarg on
+`build_rotation_only`. Its `progress=None` keyword takes a
+`sfmtool.progress.Progress`, which the binding runs the build under
+through `progress::run` on a thread of its own; a cancelled build raises
+`InterruptedError` ([python-progress.md](../../python-progress.md)). Per-tile and whole-level accessors return numpy
 arrays of the appropriate dtype; `tile_offsets()`, `tile_id()`, and
 `src_id()` return `np.uint32` arrays, and `valid_for_tile` /
 `level_valid` return `np.bool_` views over the underlying `{0, 1}` u8
@@ -314,7 +323,7 @@ assignment, optimised under L-BFGS with autodiff. The natural sketch:
 ```rust
 // Once, at problem setup:
 let stack: PerSphericalTileSourceStack<f32> =
-    PerSphericalTileSourceStack::build_rotation_only(&rig, &sources, &params)?;
+    PerSphericalTileSourceStack::build_rotation_only(&rig, &sources, &params, &progress)?;
 let level = stack.level(level_idx);
 let patches: Tensor<B, 4> = Tensor::from_data(
     TensorData::new(level.patches.clone(), [

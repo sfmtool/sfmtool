@@ -508,7 +508,15 @@ says, with or without a `Progress`:
   or patch, `sfmtool.patches.spawn_candidate_tracks`
   ([candidate-track-spawning.md](core/patch/candidate-track-spawning.md)),
   which reports nothing and checks for cancellation before each candidate
-  of its localization and its refinement, and a read of the photograph
+  of its localization and its refinement, `sfmtool.patches.refine_photometric_ransac`
+  ([photometric-subsets-ransac.md](core/spherical/photometric-subsets-ransac.md))
+  and `render_consensus_atlas`
+  ([tile-batched-consensus-atlas.md](core/spherical/tile-batched-consensus-atlas.md)),
+  which count the `tiles` they have finished and check for cancellation
+  before each tile or batch, `PerSphericalTileSourceStack.build_rotation_only`
+  ([per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md)),
+  which counts the `sources` it has warped and checks for cancellation
+  before each source, and a read of the photograph
   cache, `read_level`, `read_tile` or `read_region`, that the cache cannot
   answer from what it holds: one that may make a mipmap, decode the
   photograph whole, or wait while another thread does either in the same
@@ -701,8 +709,8 @@ Paths in the *Source* column are relative to
 | [patches/self_similarity.rs](../crates/sfmtool-py/src/patches/self_similarity.rs), [mod.rs](../crates/sfmtool-py/src/patches/mod.rs) | `zncc_self_similarity_parts`, `zncc_self_similarity_parts_stack`, `DEFAULT_MAX_MEMBER_ZNCC_SELF_SIMILARITY_RADIUS` | [zncc-self-similarity-radius.md](core/patch/zncc-self-similarity-radius.md) |
 | [patches/blur_matched.rs](../crates/sfmtool-py/src/patches/blur_matched.rs) | `assess_blur`, `blur_sigma_to_reach`, `blur_to_length`, `score_against_bitmap` | [blur-matched-zncc.md](core/patch/blur-matched-zncc.md) |
 | [patches/mod.rs](../crates/sfmtool-py/src/patches/mod.rs) | `DEFAULT_ANISOTROPIC_THRESHOLD` | [image-warping.md](core/camera/image-warping.md) § "Choosing the sampler per view" |
-| [patches/photometric_ransac.rs](../crates/sfmtool-py/src/patches/photometric_ransac.rs) | `refine_photometric_ransac`, `RansacPhotometricOutput` | [photometric-subsets-ransac.md](core/spherical/photometric-subsets-ransac.md) |
-| [patches/consensus_atlas.rs](../crates/sfmtool-py/src/patches/consensus_atlas.rs) | `render_consensus_atlas` | [tile-batched-consensus-atlas.md](core/spherical/tile-batched-consensus-atlas.md) |
+| [patches/photometric_ransac.rs](../crates/sfmtool-py/src/patches/photometric_ransac.rs) | `refine_photometric_ransac`, whose `progress=None`, a `sfmtool.progress.Progress`, receives its `primary RANSAC` and `secondary RANSAC` phases and stops it when cancelled (§ "Signal handlers during a run"), `RansacPhotometricOutput` | [photometric-subsets-ransac.md](core/spherical/photometric-subsets-ransac.md) |
+| [patches/consensus_atlas.rs](../crates/sfmtool-py/src/patches/consensus_atlas.rs) | `render_consensus_atlas`, whose `progress=None`, a `sfmtool.progress.Progress`, receives its count of `tiles` and stops it when cancelled (§ "Signal handlers during a run") | [tile-batched-consensus-atlas.md](core/spherical/tile-batched-consensus-atlas.md) |
 
 ### `bench`
 
@@ -778,7 +786,7 @@ Paths in the *Source* column are relative to
 | Source | Exposes | Spec |
 |--------|---------|------|
 | [spherical/tile_rig.rs](../crates/sfmtool-py/src/spherical/tile_rig.rs), [sphere_points.rs](../crates/sfmtool-py/src/spherical/sphere_points.rs) | `SphericalTileRig`, `evenly_distributed_sphere_points` | [spherical-tiles-rig.md](core/spherical/spherical-tiles-rig.md) |
-| [spherical/tile_source_stack.rs](../crates/sfmtool-py/src/spherical/tile_source_stack.rs) | `PerSphericalTileSourceStack` | [per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md) |
+| [spherical/tile_source_stack.rs](../crates/sfmtool-py/src/spherical/tile_source_stack.rs) | `PerSphericalTileSourceStack`, whose `build_rotation_only` takes `progress=None`, a `sfmtool.progress.Progress`, which receives its count of `sources` and stops it when cancelled (§ "Signal handlers during a run") | [per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md) |
 
 ### `explorer`
 

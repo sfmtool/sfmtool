@@ -14,7 +14,8 @@ use pyo3::prelude::*;
 use sfmtool_core::spherical::consensus_atlas::{render_consensus_atlas, ConsensusAtlasBatchParams};
 use sfmtool_core::spherical::photometric_ransac::RansacPhotometricParams;
 
-use crate::helpers::value_err;
+use crate::helpers::kernel_err;
+use crate::progress::{run, PyProgress, Watch};
 use crate::spherical::tile_rig::PySphericalTileRig;
 use crate::spherical::tile_source_stack::parse_sources;
 
@@ -42,6 +43,12 @@ type ConsensusAtlasPyTuple = (Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyA
 ///         ``>= 1``; a value above ``n_tiles`` acts as a single batch.
 ///     dtype: Per-batch stack storage — ``"float16"`` (default) or
 ///         ``"float32"``. ``"uint8"`` is rejected.
+///     progress: A ``sfmtool.progress.Progress`` the call reports through:
+///         the count of ``tiles`` done, after each batch. Cancelling it stops
+///         the call with ``InterruptedError``. The work runs with the GIL
+///         released on a thread of its own, so Ctrl+C stops it within about
+///         50 ms, raising the signal handler's exception
+///         (``KeyboardInterrupt``), with or without a ``progress``.
 ///     The remaining keyword arguments mirror :func:`refine_photometric_ransac`.
 ///
 /// Returns:
@@ -66,6 +73,7 @@ type ConsensusAtlasPyTuple = (Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyA
     min_inliers = 2,
     saturation_threshold = 254,
     seed = 0,
+    progress = None,
 ))]
 pub fn render_consensus_atlas_py(
     py: Python<'_>,
@@ -82,6 +90,7 @@ pub fn render_consensus_atlas_py(
     min_inliers: u32,
     saturation_threshold: u8,
     seed: u64,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<ConsensusAtlasPyTuple> {
     let parsed = parse_sources(sources)?;
     // Same channel-fallback rule as the orchestrator / `build_rotation_only`.
@@ -106,12 +115,14 @@ pub fn render_consensus_atlas_py(
     };
 
     let report = match dtype {
-        "float16" | "f16" | "half" => py
-            .detach(|| render_consensus_atlas::<half::f16>(&rig.inner, &parsed, &params))
-            .map_err(value_err)?,
-        "float32" | "f32" => py
-            .detach(|| render_consensus_atlas::<f32>(&rig.inner, &parsed, &params))
-            .map_err(value_err)?,
+        "float16" | "f16" | "half" => run(py, progress.as_deref(), Watch::Polled, |progress| {
+            render_consensus_atlas::<half::f16>(&rig.inner, &parsed, &params, progress)
+        })?
+        .map_err(kernel_err)?,
+        "float32" | "f32" => run(py, progress.as_deref(), Watch::Polled, |progress| {
+            render_consensus_atlas::<f32>(&rig.inner, &parsed, &params, progress)
+        })?
+        .map_err(kernel_err)?,
         "uint8" | "u8" => {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "render_consensus_atlas requires dtype \"float16\" or \"float32\"; \

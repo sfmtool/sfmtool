@@ -240,3 +240,33 @@ class TestRefinePhotometricRansacAPISmoke:
         u8_stack = PerSphericalTileSourceStack.build_rotation_only(rig, [])
         with pytest.raises(ValueError, match="float16"):
             refine_photometric_ransac(u8_stack)
+
+
+class TestRefinePhotometricRansacProgress:
+    """The ``progress`` keyword, on an empty float32 stack (no images)."""
+
+    @staticmethod
+    def _empty_stack():
+        rig = SphericalTileRig(n=10, arc_per_pixel=2 * np.pi / 256, seed=1)
+        rig.set_patch_size(_next_pow2(rig.patch_size))
+        return PerSphericalTileSourceStack.build_rotation_only(rig, [], dtype="float32")
+
+    def test_reports_each_pass_as_a_phase(self):
+        from sfmtool.progress import Progress
+
+        stack = self._empty_stack()
+        progress = Progress()
+        refine_photometric_ransac(stack, progress=progress)
+        names = [p.name for p in progress.collected().phases()]
+        assert names == ["primary RANSAC", "secondary RANSAC"]
+        count = progress.collected().count()
+        assert (count.done, count.total, count.unit) == (10, 10, "tiles")
+
+    def test_a_cancelled_progress_raises_interrupted_error(self):
+        from sfmtool.progress import Progress
+
+        stack = self._empty_stack()
+        progress = Progress()
+        progress.cancel()
+        with pytest.raises(InterruptedError):
+            refine_photometric_ransac(stack, progress=progress)

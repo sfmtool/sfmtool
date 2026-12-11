@@ -100,9 +100,9 @@ for batch in 0 .. ceil(n_tiles / B):
     tile_range := [batch·B .. min((batch+1)·B, n_tiles))   # global tile indices
     sub_rig    := full_rig.tiles_subset(tile_range)
     sub_stack  := PerSphericalTileSourceStack::<T>::build_rotation_only(
-                      &sub_rig, &sources, &build_params)   # only this batch's buffers live
+                      &sub_rig, &sources, &build_params, &progress.silenced())   # only this batch's buffers live
     ransac_b   := ransac_params.clone(); ransac_b.tile_index_base := tile_range.start
-    ransac_out := refine_photometric_ransac(&sub_stack, &ransac_b)
+    ransac_out := refine_photometric_ransac(&sub_stack, &ransac_b, &progress.silenced())
     patches    := sub_stack.consensus_patches_per_tile(&ransac_out.primary_mask)  # Vec<Vec<f32>>, one per local tile
     for (local_t, patch) in patches.enumerate():
         blit patch into `atlas` at full_rig.tile_atlas_origin(tile_range.start + local_t)
@@ -244,7 +244,8 @@ invites exactly the "which rig's origin?" confusion the doc comment
 above warns about.)
 
 `build_rotation_only` and `refine_photometric_ransac` need **no** changes
-beyond the `tile_index_base` param in [Determinism](#determinism) — they
+beyond the `tile_index_base` param in [Determinism](#determinism) and the
+`progress` the render passes to both — they
 run on the sub-rig / sub-stack as-is. (`build_rotation_only` could
 instead grow a `tile_range` parameter; the sub-rig route is preferred
 because it keeps the builder's contract narrow.)
@@ -498,6 +499,8 @@ pub struct ConsensusAtlasReport {
 /// that produced it, for diagnostics); the first two are raised before
 /// any batch work.
 pub enum ConsensusAtlasBatchError {
+    /// The caller asked the render to stop, and it did.
+    Cancelled,
     /// `params.batch_size == 0`.
     BatchSizeZero,
     /// `rig.patch_size()` is not a power of two. (Could equally be folded
@@ -533,11 +536,24 @@ pub fn render_consensus_atlas<T: PatchPixel>(
     rig: &SphericalTileRig,
     sources: &[(CameraIntrinsics, RotQuaternion, ImageU8)],
     params: &ConsensusAtlasBatchParams,
+    progress: &Progress<'_>,
 ) -> Result<ConsensusAtlasReport, ConsensusAtlasBatchError>;
 ```
 
+`progress` receives a count of `tiles` done after each batch, and is polled
+for cancellation before each batch. Each batch's `build_rotation_only` and
+`refine_photometric_ransac` are passed `progress.silenced()`: they poll the
+same cancel flag, the build before each source and the RANSAC before each
+tile, but the build's `sources` count and the RANSAC's `primary RANSAC` and
+`secondary RANSAC` phases would repeat once per batch, so they are not
+reported. A cancelled render, including one whose build or RANSAC stopped,
+returns `ConsensusAtlasBatchError::Cancelled`.
+
 **PyO3 surface:** a `render_consensus_atlas(rig, sources, batch_size=...,
-dtype="float16", **ransac_kwargs)` free function. The binding does the
+dtype="float16", **ransac_kwargs, progress=None)` free function, which runs
+the render under its `sfmtool.progress.Progress` through `progress::run` on a
+thread of its own and raises `InterruptedError` for a cancelled render
+([python-progress.md](../../python-progress.md)). The binding does the
 `match dtype { "float16" => render_consensus_atlas::<half::f16>, "float32"
 => render_consensus_atlas::<f32>, "uint8" => Err(...) }` dispatch — the
 same pattern as `build_rotation_only`'s binding — and returns

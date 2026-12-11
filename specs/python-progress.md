@@ -37,9 +37,17 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 ([core/geometry/rotation-only-start.md](core/geometry/rotation-only-start.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
 `pairwise_flow_normal` and `masked_plane_normal`,
-`sfmtool.matching.refine_cluster_patches`, and `PatchCloud`'s
-`select_views`, `localize_keypoints`, `refine_keypoints`,
-`validate_member_coherence`, `render_bitmaps` and `read_observations`;
+`sfmtool.matching.refine_cluster_patches`, `PatchCloud`'s
+`from_reconstruction`, `from_tracks`, `select_views`, `localize_keypoints`,
+`refine_keypoints`, `validate_member_coherence`, `render_bitmaps` and
+`read_observations`, `sfmtool.patches.spawn_candidate_tracks`
+([core/patch/candidate-track-spawning.md](core/patch/candidate-track-spawning.md)),
+`sfmtool.spherical.PerSphericalTileSourceStack.build_rotation_only`
+([core/spherical/per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md)),
+and `sfmtool.patches.refine_photometric_ransac`
+([core/spherical/photometric-subsets-ransac.md](core/spherical/photometric-subsets-ransac.md))
+and `render_consensus_atlas`
+([core/spherical/tile-batched-consensus-atlas.md](core/spherical/tile-batched-consensus-atlas.md));
 § "How a binding takes it" says which run on a thread of their own. A
 binding takes no other counter or phase record: a caller reads the counts
 and the phases from the `Progress` it passed, as `grown_plane_normal`'s
@@ -448,7 +456,10 @@ The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks
 `ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,
 `validate_member_coherence`, `render_bitmaps` and `read_observations`,
-`DemoScene.render`, `reconstruction` and `write_workspace`, and
+`spawn_candidate_tracks`, `PerSphericalTileSourceStack.build_rotation_only`,
+`refine_photometric_ransac`,
+`render_consensus_atlas`, `DemoScene.render`, `reconstruction` and
+`write_workspace`, and
 `SfmrReconstruction`'s `read_texel_agreement`, `render_patch_surfaces`,
 `drop_patch_surfaces` and `save`: their work runs on the rayon pool, or, for
 `prune_mipmaps`, walks directories for long stretches with nothing to report,
