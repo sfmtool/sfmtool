@@ -471,8 +471,8 @@ def cpu_seconds_per_cluster():
     """The CPU time, over all the process's threads, that a run of 2000 of
     :func:`_many_clusters`' clusters takes per cluster, in this process. A run
     this small has more overhead per cluster than a long one (1.5 to 2.1 ms
-    against about 1 ms on the development machine), so it overstates what a
-    long run takes, by up to two times."""
+    against 0.8 to 1 ms on the development machine), so it overstates what a
+    long run takes, by up to about three times."""
     import time
 
     n = 2000
