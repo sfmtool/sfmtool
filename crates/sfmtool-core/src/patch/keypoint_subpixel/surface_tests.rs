@@ -299,6 +299,23 @@ fn a_view_on_the_flat_square_is_refined_as_before() {
     assert_ne!(flat[2], mixed[2]);
 }
 
+/// A view on the flat square of a point whose reference is rendered through
+/// its surface is refined over the texels the reference shows with the round
+/// window, since one of the two renders is flat: its supports are those of
+/// flat renders, which the readers of its flat renders check in a debug
+/// build. It is refined to its true keypoint, and differs from the view with
+/// a surface beside it.
+#[test]
+fn a_flat_view_of_a_measured_reference_is_refined_with_the_round_window() {
+    let scene = Scene::new();
+    let measured = surface(|_, _| false);
+    let nudge = [0.4, -0.3];
+    let mixed = errors(&scene, nudge, |k| (k != 1).then_some(&measured));
+    assert!(mixed[1] < 0.6, "{mixed:?}");
+    let through = errors(&scene, nudge, |_| Some(&measured));
+    assert_ne!(mixed[1], through[1]);
+}
+
 /// The value core through the surface at an offset is the render the stored
 /// tile machinery makes of the frame slid there: at offset zero, the view's
 /// tile through the surface at the seed keypoint.

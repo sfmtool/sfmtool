@@ -539,32 +539,37 @@ after the localization takes 0.06 to 1.2 s, 18% to 43% more than the
 re-scoring adds. Neither places keypoints much nearer the truth than the
 other on the synthetic relief below.
 
-**Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
-Seattle backyard ground truths converted with `--add-patch-bitmaps
---to-patch-surfaces --refine-normals method=masked_plane`, the localization
-`--localize-keypoints` runs (each view seeded at its stored keypoint and
-aligned to its stored reference) moves the non-reference keypoints of
-measured points by a median of 0.02 to 0.06 px from where the flat step puts
-them (90th percentile 0.08 to 0.27 px, at most 2.0 px), and raises their
-blur-matched score, read through the surfaces, in 64% to 73% of them (median
-+0.001 to +0.005). That score is read through the surface the step was
-fitted to, so it is not independent evidence. The localization keeps 2 to 5
-views the flat step drops and drops 0 to 3 it keeps, on each dataset, and
-the bench evaluation's seed shifts of measured points change by a median of
-0.005 to 0.025 grid px. Points left unmeasured, and the unconverted files,
-are localized, read, fitted and refitted exactly as on the flat square. The
-localization of the measured copies costs 2.7 to 3.1 times the flat step's
-(minimum of five runs). On a synthetic relief from a ray-caster (pink-noise
-albedo, heights of RMS 0.05 half-extents) with the masked-plane surface,
-keypoints localized from 0.5 px off their exact projections end a median of
-0.231 px from them through the surface and 0.236 px with the flat step, the
-mean 0.308 px either way, and running the refiner after either brings the
-mean to 0.300 px; so with the masked-plane heights the step through the
-surface places keypoints no nearer the truth. A unit test with the true
-heights
+**Measured.** On copies of the dino and Seoul bull (v02) ground truths
+converted with `--add-patch-bitmaps --to-patch-surfaces --refine-normals`
+(1237 of 1243 points measured on dino, 245 of 275 on the bull), a refit of
+every point (`refit_points`), with each measured view placed by the step
+through the surface alone, was compared with the refit of an earlier build
+that searched every view on the flat square and read every score with the
+round window:
+
+| | dino | bull |
+|---|---|---|
+| leave-one-out reprojection, median / p90 px, searched first | 0.1191 / 0.299 | 0.1560 / 0.438 |
+| leave-one-out reprojection, median / p90 px, step alone | 0.1119 / 0.287 | 0.1483 / 0.417 |
+| measured rows nearer their leave-one-out reprojection | 56.4% | 55.9% |
+| measured rows more than 2 px from where the search put them | 7 | 1 |
+| measured rows kept at their seeds, past the step's reach | 33 of 22,168 | 25 of 882 |
+| refit → masked plane → refit: patches flagged inconsistent | 8.8% (11.4% searched first) | 19.1% (19.8%) |
+
+The leave-one-out reprojection of a row is its point triangulated from the
+same refit's other keypoints, projected into its image. Six of dino's seven
+rows more than 2 px apart are rows the search carried 5 to 11 px from the
+ground truth's keypoints, to 3.8 to 9.8 px from their leave-one-out
+reprojection; the step alone leaves them within 0.6 px of it, five of them
+kept at their seeds past its reach. The seventh is kept at its seed 2.9 px
+from its leave-one-out reprojection, where the search put it 1.1 px from
+it. Of the 33 rows kept at their seeds, the search moved 6 more than 2 px. The inconsistency is the share of measured
+patches the surface-consistency check of a refit, a masked-plane run and a
+second refit flags.
+A unit test with the true heights
 ([surface_tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_localize/surface_tests.rs))
-places them within 0.02 to 0.04 px of the truth through the surface where
-the flat step leaves 0.34 to 0.54 px.
+places keypoints within 0.02 to 0.04 px of the truth through the surface
+where the flat step leaves 0.34 to 0.54 px.
 
 ## Outputs
 
