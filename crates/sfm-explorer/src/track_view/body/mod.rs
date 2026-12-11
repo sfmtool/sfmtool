@@ -3304,6 +3304,12 @@ fn measured(observation: &Observation, stage: StageKind) -> [String; 5] {
                             _ => String::new(),
                         }
                     ),
+                    // A row the step through the surface held at its reach
+                    // is placed and read there; the status says it moved no
+                    // further than the reach.
+                    Some(m) if m.clamped_at_reach && m.reason.is_none() => {
+                        "moved to the reach of the step through its surface".to_string()
+                    }
                     Some(m) => match m.reason {
                         Some(reason) => reason.to_string(),
                         None if m.seed_shift_px.is_some() || m.blur_matched_zncc.is_some() => {

@@ -55,12 +55,13 @@ use crate::PySfmrReconstruction;
 /// points whose record agreed with the stored one, so they were not
 /// rewritten), ``crossed`` (refit points that went from a position to a
 /// direction or back), ``kept`` (points left as they were), ``held``,
-/// ``ranged``, ``released`` and ``kept_at_seed`` (sightings, summed over the
-/// refit points), ``median_shift`` (in the reconstruction's units, over the
+/// ``ranged``, ``released``, ``kept_at_seed`` and ``clamped_at_reach``
+/// (sightings, summed over the refit points), ``median_shift`` (in the reconstruction's units, over the
 /// points that were positions before and after; ``nan`` where there are none)
 /// and ``points``, a list with one dict per point in index order. Each has
 /// ``index`` and ``outcome``: ``"refit"``, ``"held"``, ``"not_fitted"`` or
 /// ``"no_bitmap"``. A refit point adds ``placed``, ``kept_at_seed``,
+/// ``clamped_at_reach``,
 /// ``crossed``, ``shift`` (``None`` for a direction or a crossing),
 /// ``classification`` (as :func:`fit` reports it; ``None`` where the distance
 /// rule decided the coordinate), ``range`` (``"free"``, ``"applied"`` or
@@ -133,6 +134,7 @@ fn report_dict<'py>(py: Python<'py>, report: &RefitPointsReport) -> PyResult<Bou
     d.set_item("ranged", report.ranged())?;
     d.set_item("released", report.released())?;
     d.set_item("kept_at_seed", report.kept_at_seed())?;
+    d.set_item("clamped_at_reach", report.clamped_at_reach())?;
     d.set_item("median_shift", report.median_shift())?;
     let points = PyList::empty(py);
     for point in &report.points {
@@ -142,6 +144,7 @@ fn report_dict<'py>(py: Python<'py>, report: &RefitPointsReport) -> PyResult<Bou
             RefitOutcome::Refit {
                 placed,
                 kept_at_seed,
+                clamped_at_reach,
                 crossed,
                 shift,
                 classification,
@@ -151,6 +154,7 @@ fn report_dict<'py>(py: Python<'py>, report: &RefitPointsReport) -> PyResult<Bou
                 p.set_item("outcome", "refit")?;
                 p.set_item("placed", placed)?;
                 p.set_item("kept_at_seed", kept_at_seed)?;
+                p.set_item("clamped_at_reach", clamped_at_reach)?;
                 p.set_item("crossed", crossed)?;
                 p.set_item("shift", shift)?;
                 match classification {

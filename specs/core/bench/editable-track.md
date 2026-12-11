@@ -159,7 +159,6 @@ pub enum Unmeasured {
     SeedTooFar { offset_px: f64, bound_px: f64 },
     NoReference,                     // no reference render to align it to
     Unscorable,
-    PastSurfaceReach,                // the step through a measured surface would move it a grid px or more
     NoBitmap,                        // no bitmap on the tile's grid to score against
     BitmapPending,                   // the bitmap kept waits for the next render
 }
@@ -1863,7 +1862,7 @@ render replaces it (`TrackPayload::bitmap_pending`, below): no row is scored
 against that bitmap, not even by an `evaluate` that renders nothing, and its
 `reason` is `BitmapPending`. A
 row the localizer could not read (`SeedTooFar`, `Grazing`, `NoReference`,
-`Unscorable`, `PastSurfaceReach`) has no `seed_shift_px`, and the bars leave its verdict where it is too, even where it has
+`Unscorable`) has no `seed_shift_px`, and the bars leave its verdict where it is too, even where it has
 a score against the bitmap: `bar_checks` judges a track-stage row only when it
 has both readings, and `EvaluateReport::scored` counts those rows. A
 step that moves verdicts afterwards leaves the scores, since they are read
@@ -2965,10 +2964,7 @@ further from the projection than the reading will widen its window for, with the
 offset and the bound), `NoReference` (its round had no reference render to
 align it to: no other observation of the round could be read, or the reference
 observation's own tile left its photograph or carried no texture), `Unscorable` (its tile could not be scored: it runs
-off the photograph, or no channel of it carries texture), `PastSurfaceReach`
-(the track's patch surface is measured and not flat, and the step through it,
-the only step that places such a sighting, would move it a grid px or more
-from its seed), `NoBitmap` (the
+off the photograph, or no channel of it carries texture), `NoBitmap` (the
 localizer read it, but the track has no bitmap on the tile's grid to score it
 against) and `BitmapPending` (the localizer read it, but the bitmap the track
 holds waits for the next render to replace it, so no row is scored against

@@ -261,9 +261,9 @@ fn grid_nudge(scene: &Scene, grid: f64) -> [f64; 2] {
 
 /// A view of a surface that is not flat is placed by the step through the
 /// surface alone, about its start: three grid px from its true keypoint, the
-/// lock is past the step's reach, so the view is not placed and is listed as
-/// past it. The same views on the flat square, and through a flat surface,
-/// are searched first, and found.
+/// lock is past the step's reach, so the view moves one grid px toward it,
+/// is held there and is listed as clamped. The same views on the flat square,
+/// and through a flat surface, are searched first, and found.
 #[test]
 fn a_measured_view_is_placed_by_the_surface_step_alone() {
     let scene = Scene::new();
@@ -277,26 +277,107 @@ fn a_measured_view_is_placed_by_the_surface_step_alone() {
     for (name, surface_of) in [("flat square", None), ("flat surface", Some(&level))] {
         let out = localize_views(&scene, nudge, |_| surface_of, &params());
         assert_eq!(out.views, vec![0, 1, 2, 3], "{name}");
-        assert!(out.past_reach.is_empty(), "{name}");
+        assert!(out.clamped_at_reach.is_empty(), "{name}");
         // Found from 3.25 px off, within the flat square's bias on the relief.
         let err = errors(&scene, &out);
         assert!(err.iter().all(|&e| e < 1.2), "{name}: {err:?}");
     }
     let out = localize_views(&scene, nudge, |_| Some(&measured), &params());
-    assert_eq!(out.views, vec![0], "only the reference is placed");
-    assert_eq!(out.past_reach, vec![1, 2, 3]);
+    assert_eq!(out.views, vec![0, 1, 2, 3]);
+    assert_eq!(out.clamped_at_reach, vec![1, 2, 3]);
+    let views = scene.views();
+    let truth = truth(&views);
+    let grid = grid_nudge(&scene, 1.0);
+    let grid_px = grid[0].hypot(grid[1]);
+    let err = errors(&scene, &out);
+    for k in 1..4 {
+        let start = [truth[k][0] + nudge[0], truth[k][1] + nudge[1]];
+        let kp = out.keypoints[k];
+        let moved = (kp[0] - start[0]).hypot(kp[1] - start[1]);
+        assert!(
+            moved > 0.8 * grid_px && moved < 1.5 * grid_px,
+            "view {k} moved {moved} px, a grid px {grid_px}"
+        );
+        assert!(
+            err[k] < nudge[0].hypot(nudge[1]) - 0.5 * grid_px,
+            "view {k}: {err:?}"
+        );
+    }
 }
 
 /// Within its reach, the step through a surface that is not flat places the
-/// view, and the view is not listed as past it.
+/// view at the vertex of its fit, and the view is not listed as clamped.
 #[test]
 fn a_measured_view_within_reach_is_placed() {
     let scene = Scene::new();
     let measured = surface(|_, _| false);
-    let nudge = grid_nudge(&scene, 0.6);
+    let nudge = grid_nudge(&scene, 0.4);
     let out = localize_views(&scene, nudge, |_| Some(&measured), &params());
     assert_eq!(out.views, vec![0, 1, 2, 3]);
-    assert!(out.past_reach.is_empty());
+    assert!(out.clamped_at_reach.is_empty());
     let err = errors(&scene, &out);
     assert!(err.iter().all(|&e| e < 0.1), "{err:?}");
+}
+
+/// The scores of a 3×3 neighbourhood laid out `[row][col]` from the top-left
+/// cell, `(dx, dy) = (-1, -1)`.
+fn cells(rows: [[f64; 3]; 3]) -> super::surface::CellScores {
+    rows.map(|row| row.map(Some))
+}
+
+/// On an axis whose scores curve upward about the start, a parabola's
+/// vertex is a minimum and points away from the better neighbour; the step
+/// goes to the better neighbour instead, held at the reach.
+#[test]
+fn a_convex_axis_moves_to_the_better_neighbour() {
+    let step = super::surface::step_from_scores(&cells([
+        [0.2, 0.3, 0.2],
+        [0.45, 0.5, 0.9],
+        [0.2, 0.3, 0.2],
+    ]))
+    .expect("the start is scored");
+    assert_eq!(step.offset, [1.0, 0.0]);
+    assert!(step.at_reach);
+    assert_eq!(step.score, 0.9);
+}
+
+/// A start that is not the maximum of the cells read moves to the best cell.
+#[test]
+fn a_start_that_is_not_the_maximum_moves_to_the_best_cell() {
+    let step = super::surface::step_from_scores(&cells([
+        [0.4, 0.4, 0.8],
+        [0.4, 0.6, 0.4],
+        [0.4, 0.4, 0.4],
+    ]))
+    .expect("the start is scored");
+    assert_eq!(step.offset, [1.0, -1.0]);
+    assert!(step.at_reach);
+    assert_eq!(step.score, 0.8);
+}
+
+/// A peak to second order about the start whose vertex lies past the reach
+/// is held at the reach on each axis it passes.
+#[test]
+fn a_concave_fit_past_the_reach_is_held_at_the_reach() {
+    let step = super::surface::step_from_scores(&cells([
+        [0.627, 0.808, 0.231],
+        [0.693, 0.842, 0.235],
+        [0.071, 0.815, 0.528],
+    ]))
+    .expect("the start is scored");
+    assert_eq!(step.offset, [-1.0, -1.0]);
+    assert!(step.at_reach);
+    assert_eq!(step.score, 0.842);
+}
+
+/// A peak to second order about the start whose vertex lies inside the reach
+/// gives the vertex, a sub-pixel position.
+#[test]
+fn a_concave_fit_inside_the_reach_gives_its_vertex() {
+    let f = |dx: f64, dy: f64| 1.0 - (dx - 0.3).powi(2) - (dy + 0.2).powi(2);
+    let rows = [-1.0, 0.0, 1.0].map(|dy| [-1.0, 0.0, 1.0].map(|dx| f(dx, dy)));
+    let step = super::surface::step_from_scores(&cells(rows)).expect("the start is scored");
+    assert!((step.offset[0] - 0.3).abs() < 1e-9, "{step:?}");
+    assert!((step.offset[1] + 0.2).abs() < 1e-9, "{step:?}");
+    assert!(!step.at_reach);
 }

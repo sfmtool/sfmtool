@@ -91,8 +91,8 @@ pub static N_DROP_ABS_ZNCC: AtomicU64 = AtomicU64::new(0);
 /// ([`min_relative_zncc`](super::KeypointLocalizeParams::min_relative_zncc)).
 pub static N_DROP_REL_ZNCC: AtomicU64 = AtomicU64::new(0);
 /// Views of a non-flat measured surface the step through the surface, run
-/// alone, would have moved past its reach.
-pub static N_PAST_REACH: AtomicU64 = AtomicU64::new(0);
+/// alone, held at its reach.
+pub static N_CLAMPED_AT_REACH: AtomicU64 = AtomicU64::new(0);
 
 const PHASES: [&Phase; 13] = [
     &TOTAL,
@@ -122,7 +122,7 @@ pub fn reset() {
             &N_DROP_SHIFT,
             &N_DROP_ABS_ZNCC,
             &N_DROP_REL_ZNCC,
-            &N_PAST_REACH,
+            &N_CLAMPED_AT_REACH,
         ],
     );
     crate::camera::remap::prof::reset();
@@ -146,7 +146,7 @@ pub fn report(patches: usize, wall_secs: f64) {
     let n_cells = N_CELLS.load(Ordering::Relaxed);
     eprintln!(
         "[sfmtool-profile]   renders {}  searches {}  cells {} ({:.2}/search)  \
-         dropped: unlocalizable {}, shift {}, abs-zncc {}, rel-zncc {}, past reach {}",
+         dropped: unlocalizable {}, shift {}, abs-zncc {}, rel-zncc {}; clamped at reach {}",
         N_RENDER.load(Ordering::Relaxed),
         n_search,
         n_cells,
@@ -159,7 +159,7 @@ pub fn report(patches: usize, wall_secs: f64) {
         N_DROP_SHIFT.load(Ordering::Relaxed),
         N_DROP_ABS_ZNCC.load(Ordering::Relaxed),
         N_DROP_REL_ZNCC.load(Ordering::Relaxed),
-        N_PAST_REACH.load(Ordering::Relaxed),
+        N_CLAMPED_AT_REACH.load(Ordering::Relaxed),
     );
     crate::camera::remap::prof::report();
 }

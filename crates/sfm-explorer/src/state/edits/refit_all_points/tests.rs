@@ -190,6 +190,7 @@ fn the_entry_counts_what_happened_to_each_point() {
     let refit = |crossed, shift, range, unchanged, kept_at_seed| RefitOutcome::Refit {
         placed: 3,
         kept_at_seed,
+        clamped_at_reach: 0,
         crossed,
         shift,
         classification: None,

@@ -17,7 +17,9 @@
 use super::search::{
     search_shift, search_shift_plus_descent, window_reading, SearchScratch, ShiftResult,
 };
-use super::surface::{surface_subpixel, SurfaceTemplate, SurfaceView};
+use super::surface::{
+    step_from_scores, surface_scores, surface_subpixel, SurfaceTemplate, SurfaceView,
+};
 use super::{
     below_absolute_floor, extract_core, member_self_similarity_radius, prof, project,
     render_context, seed_frame, shifted_center, ContextTile, KeypointLocalization,
@@ -162,8 +164,8 @@ struct AlignedView<'r, 's> {
     /// Whether the view passed the member self-similarity gate.
     localizable: bool,
     /// Whether the step through the surface, run alone for a view of a
-    /// non-flat measured surface, would have moved the view past its reach.
-    past_reach: bool,
+    /// non-flat measured surface, held the view at its reach.
+    clamped_at_reach: bool,
 }
 
 /// The template the views are aligned to: z-normalized, `kept · n` long with
@@ -303,7 +305,7 @@ pub(super) fn align_to_reference<'r, 's>(
             zncc: f64::NAN,
             placed: false,
             localizable: true,
-            past_reach: false,
+            clamped_at_reach: false,
         });
     }
 
@@ -603,9 +605,9 @@ pub(super) fn align_to_reference<'r, 's>(
         None => None,
     };
     states.retain(|st| st.localizable);
-    let past_reach: Vec<u32> = states
+    let clamped_at_reach: Vec<u32> = states
         .iter()
-        .filter(|st| st.past_reach)
+        .filter(|st| st.clamped_at_reach)
         .map(|st| st.idx)
         .collect();
     // The gates read the reference's bitmap and every kept view's tile under
@@ -629,23 +631,22 @@ pub(super) fn align_to_reference<'r, 's>(
         progress,
     )?;
     out.reference = reference.filter(|idx| out.views.contains(idx));
-    out.past_reach = past_reach;
+    out.clamped_at_reach = clamped_at_reach
+        .into_iter()
+        .filter(|idx| out.views.contains(idx))
+        .collect();
     Ok(out)
 }
 
-/// How far, in grid px on either axis, the step through the surface may move
-/// a view from where it starts when it is the view's only step: the cells it
-/// scores are the start and its eight neighbours, so a peak at or past one
-/// grid px lies outside what it read.
-pub(super) const SURFACE_STEP_REACH: f64 = 1.0;
-
 /// Place `st`, a view of a point whose measured surface is not flat, by the
-/// step through the surface alone ([`surface_subpixel`] about its start, the
-/// cell `(0, 0)` of its frame), with no search on the flat square. The member
-/// self-similarity gate reads the view's own core on the flat square at its
-/// start, as for every view. Where the step's offset reaches
-/// [`SURFACE_STEP_REACH`] on either axis the view is not placed and is marked
-/// past its reach; where its score cannot be read it is not placed.
+/// step through the surface alone, with no search on the flat square: the
+/// start, the cell `(0, 0)` of its frame, and its eight neighbours are scored
+/// through the surface ([`surface_scores`]) and the view is placed where
+/// [`step_from_scores`] puts it, held at the step's reach where its answer
+/// lies at or past it, which marks it clamped. The member self-similarity
+/// gate reads the view's own core on the flat square at its start, as for
+/// every view. Where the start's score cannot be read the view is not
+/// placed.
 #[allow(clippy::too_many_arguments)]
 fn surface_step_alone<'r>(
     st: &mut AlignedView<'r, '_>,
@@ -690,7 +691,7 @@ fn surface_step_alone<'r>(
         surface: st.surface,
         sampler: st.surface_sampler,
     };
-    let found = surface_subpixel(
+    let scores = surface_scores(
         template,
         target,
         [0, 0],
@@ -700,18 +701,15 @@ fn surface_step_alone<'r>(
         resolution,
         progress,
     )?;
-    match found {
-        Some((off, _)) if off.iter().any(|o| o.abs() >= SURFACE_STEP_REACH) => {
-            prof::count(&prof::N_PAST_REACH, 1);
-            st.past_reach = true;
+    if let Some(step) = scores.as_ref().and_then(step_from_scores) {
+        if step.at_reach {
+            prof::count(&prof::N_CLAMPED_AT_REACH, 1);
         }
-        Some((off, score)) => {
-            st.off = off;
-            st.zncc = score;
-            st.peak = Some(([0, 0], 1));
-            st.placed = true;
-        }
-        None => {}
+        st.off = step.offset;
+        st.zncc = step.score;
+        st.peak = Some(([0, 0], 1));
+        st.placed = true;
+        st.clamped_at_reach = step.at_reach;
     }
     Ok(())
 }

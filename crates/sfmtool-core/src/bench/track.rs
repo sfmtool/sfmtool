@@ -261,12 +261,6 @@ pub enum Unmeasured {
     /// The correlation could not be scored: the tile around the observation
     /// runs off the photograph, or no channel of it carries texture.
     Unscorable,
-    /// The track's patch surface is measured and not flat, and the step
-    /// through it, the only step that places a view of such a surface, would
-    /// move the observation a grid px or more from its seed, past what the
-    /// step reads
-    /// ([`KeypointLocalization::past_reach`](crate::patch::keypoint_localize::KeypointLocalization::past_reach)).
-    PastSurfaceReach,
     /// The track has no patch bitmap to score the observation against, as
     /// before its first render, or one on another grid than the tile's.
     NoBitmap,
@@ -293,10 +287,6 @@ impl std::fmt::Display for Unmeasured {
             ),
             Unmeasured::NoReference => write!(f, "there is no reference render to align it to"),
             Unmeasured::Unscorable => write!(f, "its tile could not be scored"),
-            Unmeasured::PastSurfaceReach => write!(
-                f,
-                "the step through its surface would move it a grid px or more"
-            ),
             Unmeasured::NoBitmap => write!(f, "there is no bitmap to score it against"),
             Unmeasured::BitmapPending => write!(
                 f,
@@ -586,6 +576,17 @@ pub struct TrackMeasurement {
     /// The grid beside [`Self::walked_blur_matched_zncc`], read the way
     /// [`Self::blur_matched_zncc_grid`] is.
     pub walked_blur_matched_zncc_grid: Option<[[f64; 3]; 3]>,
+    /// Whether the last fit took this sighting's keypoint from the
+    /// localizer's step through the track's measured surface held at its
+    /// reach: the step's answer lay a grid px or more from the seed on some
+    /// axis, or a neighbour of the seed scored higher than the seed, and the
+    /// keypoint moved one grid px on that axis and no further
+    /// ([`KeypointLocalization::clamped_at_reach`](crate::patch::keypoint_localize::KeypointLocalization::clamped_at_reach)).
+    /// The row is placed and read there like any other; this says its surface
+    /// may no longer be near the lock its seed was found at.
+    ///
+    /// Only a fit sets and clears it, as [`Self::walked_px`].
+    pub clamped_at_reach: bool,
     /// Why a reading is missing, when an evaluation has read the row: where
     /// the localizer could not read the observation ([`Self::seed_shift_px`]
     /// is `None`), which of its refusals it was, whether or not the row has a

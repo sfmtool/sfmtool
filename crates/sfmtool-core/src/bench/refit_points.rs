@@ -99,6 +99,10 @@ pub enum RefitOutcome {
         /// [`RefitPointsOptions::max_shift_px`] and so kept their keypoints
         /// ([`FitReport::kept_at_seed`](super::fit::FitReport::kept_at_seed)).
         kept_at_seed: usize,
+        /// How many sightings took the keypoint the localizer's step through
+        /// the point's measured surface held at its reach
+        /// ([`FitReport::clamped_at_reach`](super::fit::FitReport::clamped_at_reach)).
+        clamped_at_reach: usize,
         /// Whether the point went from a position to a direction or back.
         crossed: bool,
         /// How far a point that stayed a position moved, in the value's own
@@ -228,6 +232,20 @@ impl RefitPointsReport {
             .iter()
             .map(|p| match p.outcome {
                 RefitOutcome::Refit { kept_at_seed, .. } => kept_at_seed,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Sightings that took the keypoint the step through their point's
+    /// measured surface held at its reach, summed over the refit points.
+    pub fn clamped_at_reach(&self) -> usize {
+        self.points
+            .iter()
+            .map(|p| match p.outcome {
+                RefitOutcome::Refit {
+                    clamped_at_reach, ..
+                } => clamped_at_reach,
                 _ => 0,
             })
             .sum()
@@ -782,6 +800,7 @@ fn refit_one(
         status(RefitOutcome::Refit {
             placed: report.placed,
             kept_at_seed: report.kept_at_seed,
+            clamped_at_reach: report.clamped_at_reach,
             crossed,
             shift,
             classification: report.classification,

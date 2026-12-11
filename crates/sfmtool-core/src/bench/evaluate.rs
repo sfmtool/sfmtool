@@ -2033,11 +2033,6 @@ fn read_round(
         };
         readings.insert(i, Reading { seed_shift_px });
     }
-    for image in &localized.past_reach {
-        if let Some(&i) = of_image.get(image) {
-            reasons.entry(i).or_insert(Unmeasured::PastSurfaceReach);
-        }
-    }
     for &i in round {
         if !readings.contains_key(&i) {
             reasons.entry(i).or_insert(Unmeasured::Unscorable);

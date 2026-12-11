@@ -2008,6 +2008,9 @@ fn track_measurement(observation: &Observation, world_unit: Option<&str>) -> Val
         "walked_blur_matched_zncc": finite(measured.walked_blur_matched_zncc),
         "walked_blur_matched_zncc_middle": finite(measured.walked_blur_matched_zncc_middle),
         "walked_blur_matched_zncc_grid": grid(measured.walked_blur_matched_zncc_grid),
+        // True when the last fit took the keypoint the step through the
+        // track's measured surface held at its reach.
+        "clamped_at_reach": measured.clamped_at_reach,
         "reason": measured.reason.map(|reason| reason.to_string()),
     })
 }
