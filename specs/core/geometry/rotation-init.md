@@ -149,7 +149,7 @@ anything:
 - `ClusterIndexTooLarge { cluster }`: a cluster index is at or above
   `MAX_ROTATION_ONLY_CLUSTERS` (2²⁷), the cap the rotation-only start puts on
   its own per-cluster table. The kernel sizes its point table, 24 bytes a
-  row, by the largest cluster index, so the cap keeps that table under three
+  row, by the largest cluster index, so the cap keeps that table at most three
   GiB, and it allocates the table with `try_reserve_exact`, refusing with
   `OutOfMemory { what, count }` when the allocation fails.
 
