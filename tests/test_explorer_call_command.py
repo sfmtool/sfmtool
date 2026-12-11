@@ -140,14 +140,58 @@ def test_schema_prints_the_tool_s_advertised_entry_then_its_examples():
     advertised, examples = result.output.split("\n\nExamples:\n", 1)
     assert json.loads(advertised) == entry["advertised"]
     assert len(entry["examples"]) > 1
-    lines = [line for line in examples.splitlines() if line]
-    assert len(lines) == 2 * len(entry["examples"])
-    for example, caption, command in zip(entry["examples"], lines[::2], lines[1::2]):
+    blocks = examples.strip("\n").split("\n\n")
+    assert len(blocks) == len(entry["examples"])
+    for example, block in zip(entry["examples"], blocks):
+        caption, command = block.split("\n", 1)
         assert caption == f"  # {example['caption']}"
+        assert all(line.startswith("  ") for line in command.splitlines())
         words = shlex.split(command)
-        assert words[:2] == ["sfm", "explorer-call"]
-        assert words[2] == "clear_selection"
-        assert json.loads(words[3]) == example["arguments"]
+        assert words[:3] == ["sfm", "explorer-call", "clear_selection"]
+        assert (json.loads(words[3]) if len(words) > 3 else {}) == example["arguments"]
+
+
+def test_schema_prints_each_example_s_arguments_indented_in_written_order():
+    """An example's arguments are printed as JSON indented by two spaces,
+    keys in the order the catalog writes them, inside one single-quoted
+    argument whose lines after the first are indented under the call; one
+    with no arguments prints the call alone."""
+    result = _run(["--schema", "set_view"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "  # Look through camera image `images/dino_dog_toy_03.jpg`\n"
+        "  sfm explorer-call set_view '{\n"
+        '    "look_through": {\n'
+        '      "reconstruction_label": "20261115-00-solve-dino_dog_toy_1-85",\n'
+        '      "camera_image": "images/dino_dog_toy_03.jpg"\n'
+        "    }\n"
+        "  }'\n"
+    ) in result.output
+    assert (
+        "  sfm explorer-call set_view '{\n"
+        '    "point": 42,\n'
+        '    "animate": true\n'
+        "  }'\n"
+    ) in result.output
+    result = _run(["--schema", "get_scene"])
+    assert result.exit_code == 0, result.output
+    assert result.output.endswith("\n  sfm explorer-call get_scene\n")
+
+
+def test_every_example_call_reads_back_as_its_arguments_in_a_posix_shell():
+    """Every example of every tool, printed by --schema, splits as a POSIX
+    shell splits it into the tool and one argument that is its arguments,
+    with their keys in the written order."""
+    for entry in tool_catalog():
+        result = _run(["--schema", entry["name"]])
+        assert result.exit_code == 0, result.output
+        blocks = result.output.split("\n\nExamples:\n", 1)[1].strip("\n").split("\n\n")
+        for example, block in zip(entry["examples"], blocks, strict=True):
+            words = shlex.split(block.split("\n", 1)[1])
+            assert words[:3] == ["sfm", "explorer-call", entry["name"]]
+            arguments = json.loads(words[3]) if len(words) > 3 else {}
+            assert len(words) <= 4
+            assert json.dumps(arguments) == json.dumps(example["arguments"])
 
 
 def test_an_unknown_tool_is_refused_with_the_nearest_names():

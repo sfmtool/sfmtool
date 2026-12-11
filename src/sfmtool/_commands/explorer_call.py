@@ -191,10 +191,9 @@ def explorer_call(
         click.echo()
         click.echo("Examples:")
         for example in entry["examples"]:
-            arguments = json.dumps(example["arguments"], ensure_ascii=False)
             click.echo()
             click.echo(f"  # {example['caption']}")
-            click.echo(f"  sfm explorer-call {tool} {shlex.quote(arguments)}")
+            click.echo(_example_call(tool, example["arguments"]))
         return
 
     if wait_until_finished and tool != "get_background_tasks":
@@ -297,6 +296,22 @@ def explorer_call(
     click.echo(
         value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     )
+
+
+def _example_call(tool, arguments):
+    """The call of `tool` with `arguments` as `--schema` prints it: indented
+    by two spaces, the arguments as JSON indented by two spaces in the order
+    they are written, quoted for a POSIX shell and spanning lines, or no
+    arguments at all for an empty dict."""
+    command = f"  sfm explorer-call {tool}"
+    if not arguments:
+        return command
+    # JSON writes a line break inside a string as `\n`, so every line break
+    # here falls between tokens; indenting the lines after the first adds only
+    # whitespace between tokens to the quoted argument, which shlex.quote
+    # keeps inside single quotes even when a string holds one.
+    text = shlex.quote(json.dumps(arguments, indent=2, ensure_ascii=False))
+    return f"{command} " + text.replace("\n", "\n  ")
 
 
 # ── Reading the call ─────────────────────────────────────────────────────
