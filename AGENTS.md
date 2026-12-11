@@ -443,10 +443,12 @@ backlog and keep them honest as findings get addressed:
   `Needs decision` naming the choice when it waits on a maintainer). Name the
   PR, or the branch when no PR exists yet, rather than a commit SHA: PRs are
   squash-merged, so a branch commit's SHA is not on `main`. The body of a
-  finding stays as the original snapshot; status accretes below it.
+  finding stays as the original snapshot; status accretes under its title or
+  after its body.
   This is how the existing reports already track progress.
 - **A status line goes only under the finding it resolves**, never on a
-  summary list: a Top priorities list, a list of recommended next steps, a
+  summary list, one that repeats findings the report holds in their own
+  sections: a Top priorities list, a list of recommended next steps, a
   summary table or an executive summary. A summary list carries no status.
   Each of its items names a finding briefly and links the section that holds
   it, or names that section, rather than restating the finding, and a reader

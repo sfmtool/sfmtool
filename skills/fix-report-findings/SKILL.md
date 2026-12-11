@@ -104,7 +104,8 @@ Do not open pull requests unless the user asks.
 - **Status lines name the branch, not a commit.** The repository squash-merges,
   so a commit SHA in a status line stops pointing at anything after the merge.
   Write `> _Status (YYYY-MM-DD): **Done** — <what changed>, branch
-  \`<branch>\`._`.- **Status words** are listed in `AGENTS.md` under "Quality reports". The
+  \`<branch>\`._`.
+- **Status words** are listed in `AGENTS.md` under "Quality reports". The
   implementer uses `Done`, `Partially done`, `Declined` (the finding is wrong,
   or not worth its cost) and `Needs decision` (it waits on a maintainer's
   choice). Step 1 skips `Declined`, `Needs decision` and `Superseded`.
@@ -115,7 +116,7 @@ Do not open pull requests unless the user asks.
 > verify that it still holds against the current code and specs before
 > deciding.
 >
-> A status line, for a decline or a fix, goes below the finding, after any
+> A status line, for a decline or a fix, goes under the finding, after any
 > status line already there and separated from it by a line containing only
 > `>`. It never goes on a summary list such as Top priorities, whose items
 > only point at findings (`AGENTS.md` § "Quality reports").
