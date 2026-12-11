@@ -719,6 +719,25 @@ the job still read the cache only for the version at the cursor.
   `TrackTablePanel::take_point_open`, which `app.rs` drains once the dock is
   back in the state and applies through `app::apply_point_open`. A Ctrl
   double-click is two Ctrl-clicks (G1) and opens nothing.
+- **Right-clicking a row**: G3. It opens the point context menu, the one a
+  right-click on the point in the 3D view opens
+  ([viewport-navigation.md](viewport-navigation.md#the-point-context-menu)),
+  laid out by the same function, `point_menu::show` (G8), on the point's
+  centre. It offers *Edit on Bench*, *Retriangulate Point* and, after a
+  separator, *Save Patch...*. It leaves out the 3D view's *New Measurement
+  from Here*, *Set Endpoint A Here* and *Set Endpoint B Here*, with or without
+  a measurement item focused: they act at the pixel a right-click lands on,
+  and a row has no pixel, so they do not fit its target (G3; the row passes
+  `at_pixel: false`). Whether an entry is greyed, and why, comes from
+  `AppState::edit_refusal` for the row's node, read while the menu is up, and
+  from the point's patch for *Save Patch...*, as in the 3D view. While it is
+  up the row is drawn with the hover fill, the selected point's row keeping
+  the selection colour. The chosen entry is kept for
+  `TrackTablePanel::take_point_gesture`, which `app.rs` drains once the dock
+  is back in the state and applies through `AppState::apply_point_gesture`, as
+  it applies the 3D view's and Image Detail's. An out-of-date row takes no
+  right-click, and a menu whose row goes out of date or scrolls out of view
+  closes.
 - **The selected point's row** is drawn in the selection colour. When the
   selection moves elsewhere, the table scrolls the selected point's row into
   view, near the middle, if it is among the matched rows. It does not change the
@@ -996,7 +1015,17 @@ with one point at infinity:
   to open its point for `take_point_open`, once, and a single click or a Ctrl
   double-click keeps none (what the request does is tested in
   [app/tests.rs](../../crates/sfm-explorer/src/app/tests.rs), as for the Scene
-  tree's `selected:` row); hovering a row hovers its point and
+  tree's `selected:` row); a right-click on a row opens the point menu with
+  *Edit on Bench*, *Retriangulate Point* and *Save Patch...*, selects
+  nothing, writes no Action Log row and reports no gesture, the row is drawn
+  with the hover fill while the menu is up and no panel hovers it and not
+  once Escape closes it, and *Edit on Bench* reports that gesture on the
+  row's point, which selects it and puts its track on the bench; the menu
+  offers none of *New Measurement from Here*, *Set Endpoint A Here* and *Set
+  Endpoint B Here*, with or without a measurement item focused, on a point
+  where the 3D view's menu offers them; an out-of-date row opens no menu on
+  a right-click, and a menu open on a row closes when the row goes out of
+  date; hovering a row hovers its point and
   clears the hovered image, and leaving clears it; a selection made elsewhere
   scrolls its row into view, and a new sort scrolls back to the top;
 - after an edit the old rows, count and headings stay on show marked

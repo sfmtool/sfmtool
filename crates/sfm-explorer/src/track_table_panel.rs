@@ -52,6 +52,7 @@ use crate::filter_3d::{Filter3dMode, KeptPoints};
 use crate::patch_pictures::crop;
 use crate::patch_pictures::marks::ProjectionOf;
 use crate::scene::{PointRef, ReconId, SceneNode};
+use crate::state::edits::PointGesture;
 use crate::state::{AppState, PeekedRead, PhotographSource};
 use crate::table_sort::{paint_sort_triangle, SortRule, TableSort, SORT_TRIANGLE_HALF_WIDTH};
 use pictures::{
@@ -835,6 +836,17 @@ pub(crate) struct TrackTablePanel {
     /// A row's double-click, kept for `app.rs` to apply after the dock is back
     /// in the state. See [`Self::take_point_open`].
     point_open: Option<PointRef>,
+    /// The entry chosen in a row's point menu, kept for `app.rs` to apply
+    /// after the dock is back in the state. See [`Self::take_point_gesture`].
+    point_gesture: Option<PointGesture>,
+    /// The point the row's point menu stood on in the last frame, `None` with
+    /// no menu up.
+    #[cfg(test)]
+    menu_point: Option<PointRef>,
+    /// The point menu's entries the last frame laid out, each with its
+    /// rectangle; empty with no menu up.
+    #[cfg(test)]
+    menu_entries: Vec<(&'static str, egui::Rect)>,
     /// The rows the last frame drew, each with its rectangle.
     #[cfg(test)]
     drawn: Vec<(u32, egui::Rect)>,
@@ -868,6 +880,14 @@ struct Asked {
     select: Option<(PointRef, Click)>,
     /// A row was double-clicked without Ctrl held: its point.
     open: Option<PointRef>,
+    /// The entry chosen in a row's point menu.
+    gesture: Option<PointGesture>,
+    /// The point the row's point menu stands on.
+    #[cfg(test)]
+    menu_point: Option<PointRef>,
+    /// The point menu's entries laid out, each with its rectangle.
+    #[cfg(test)]
+    menu_entries: Vec<(&'static str, egui::Rect)>,
     /// `Some` while the panel owns the hover: the row under the pointer, or
     /// `None` over no row.
     hover: Option<Option<PointRef>>,
@@ -901,6 +921,27 @@ impl TrackTablePanel {
     /// would land on the placeholder dock and be thrown away with it.
     pub(crate) fn take_point_open(&mut self) -> Option<PointRef> {
         self.point_open.take()
+    }
+
+    /// Take the entry the last frame's row point menu chose, if any, for
+    /// `app.rs` to apply through `AppState::apply_point_gesture`, as it applies
+    /// the 3D view's and Image Detail's, once the dock is back in the state
+    /// for the reason [`Self::take_point_open`] gives.
+    pub(crate) fn take_point_gesture(&mut self) -> Option<PointGesture> {
+        self.point_gesture.take()
+    }
+
+    /// The point the row's point menu stood on in the last frame.
+    #[cfg(test)]
+    fn menu_point(&self) -> Option<PointRef> {
+        self.menu_point
+    }
+
+    /// The point menu's entries the last frame laid out, each with its
+    /// rectangle.
+    #[cfg(test)]
+    fn menu_entries(&self) -> &[(&'static str, egui::Rect)] {
+        &self.menu_entries
     }
 
     /// The matched point indexes, in order, as of the last frame drawn.
@@ -1044,6 +1085,8 @@ impl TrackTablePanel {
             self.drawn = std::mem::take(&mut asked.drawn);
             self.drawn_pictures = std::mem::take(&mut asked.pictures);
             self.requested_photographs.append(&mut asked.requested);
+            self.menu_point = asked.menu_point;
+            self.menu_entries = std::mem::take(&mut asked.menu_entries);
         }
         if let Some((node, document, points)) = asked.picks.take() {
             state.want_reference_picks(node, document, points);
@@ -1055,6 +1098,9 @@ impl TrackTablePanel {
         }
         if let Some(point) = asked.open {
             self.point_open = Some(point);
+        }
+        if let Some(gesture) = asked.gesture {
+            self.point_gesture = Some(gesture);
         }
         // The table owns the hover while the pointer is over its live rows,
         // and produces no hovered image.
@@ -1864,20 +1910,40 @@ impl RowsView<'_> {
                     .request_repaint_after(std::time::Duration::from_secs_f64(wait));
             }
             let mut hovered_row = None;
-            for (k, position) in range.clone().enumerate() {
-                let point = self.rows[position];
-                let rect = egui::Rect::from_min_size(
-                    egui::pos2(left, top + k as f32 * row_height),
-                    egui::vec2(self.layout.width, row_height),
-                );
-                // The whole row, the pinned cells with it: they lie inside the
-                // row's rectangle wherever it is scrolled to.
-                let sense = if self.stale {
-                    egui::Sense::hover()
-                } else {
-                    egui::Sense::click()
-                };
-                let response = ui.interact(rect, ui.id().with(("track_table_row", point)), sense);
+            // Every row's response before any row is painted, so the row a
+            // menu is open on, or opens on with this frame's right-click, is
+            // known when the rows are painted, and is drawn as the menu's
+            // target from the frame the menu opens.
+            let responses: Vec<(usize, u32, egui::Rect, egui::Response)> = range
+                .clone()
+                .enumerate()
+                .map(|(k, position)| {
+                    let point = self.rows[position];
+                    let rect = egui::Rect::from_min_size(
+                        egui::pos2(left, top + k as f32 * row_height),
+                        egui::vec2(self.layout.width, row_height),
+                    );
+                    // The whole row, the pinned cells with it: they lie inside
+                    // the row's rectangle wherever it is scrolled to.
+                    let sense = if self.stale {
+                        egui::Sense::hover()
+                    } else {
+                        egui::Sense::click()
+                    };
+                    let response =
+                        ui.interact(rect, ui.id().with(("track_table_row", point)), sense);
+                    (position, point, rect, response)
+                })
+                .collect();
+            let menu_point = self.menu_row(ui.ctx(), &responses).map(|point| PointRef {
+                recon: self.node.id,
+                point,
+            });
+            #[cfg(test)]
+            {
+                asked.menu_point = menu_point;
+            }
+            for (position, point, rect, response) in responses {
                 let reference = PointRef {
                     recon: self.node.id,
                     point,
@@ -1889,6 +1955,7 @@ impl RowsView<'_> {
                     pinned_left,
                     position,
                     reference,
+                    menu_point == Some(reference),
                     pictures,
                     settled,
                 );
@@ -1916,6 +1983,12 @@ impl RowsView<'_> {
                 // nothing.
                 if response.double_clicked() && !Click::now(ui).toggles() {
                     asked.open = Some(reference);
+                }
+                // A row out of date takes no right-click, and the menu of a
+                // row that went out of date while it was up is not shown,
+                // which closes it.
+                if !self.stale {
+                    self.show_point_menu(&response, reference, asked);
                 }
                 if response.hovered() && !self.stale {
                     hovered_row = Some(reference);
@@ -2184,10 +2257,92 @@ impl RowsView<'_> {
         ui.label(format!("{id}. {ROW_HOVER}"));
     }
 
+    /// The point of the row the point menu stands on in this frame, among
+    /// `rows`, each drawn row's position, point, rectangle and response, read
+    /// before the rows are painted: the live row right-clicked in this frame,
+    /// unless its own menu was up, which that click closes; else, with no
+    /// click and no Escape in this frame, either of which closes the menu that
+    /// is up, the row whose menu is up. `None` while the rows are out of date.
+    ///
+    /// The menu's open state is egui's, read here as the menu itself reads it
+    /// when [`Self::show_point_menu`] shows it later in the frame, so the
+    /// row is marked from the frame its menu opens to the frame it closes.
+    fn menu_row(
+        &self,
+        ctx: &egui::Context,
+        rows: &[(usize, u32, egui::Rect, egui::Response)],
+    ) -> Option<u32> {
+        if self.stale {
+            return None;
+        }
+        let open = |response: &egui::Response| {
+            egui::Popup::is_id_open(ctx, egui::Popup::default_response_id(response))
+        };
+        if let Some((_, point, _, response)) = rows
+            .iter()
+            .find(|(.., response)| response.clicked_by(egui::PointerButton::Secondary))
+        {
+            return (!open(response)).then_some(*point);
+        }
+        if ctx.input(|i| i.pointer.any_click() || i.key_pressed(egui::Key::Escape)) {
+            return None;
+        }
+        rows.iter()
+            .find(|(.., response)| open(response))
+            .map(|&(_, point, ..)| point)
+    }
+
+    /// The point menu on the row of `point`, laid out by
+    /// [`crate::point_menu::show`], the function the 3D view's point menu
+    /// calls, so the two places offer one menu (G8). A right-click opens it
+    /// and selects nothing (G3); the entry chosen goes into `asked`, for
+    /// `app.rs` to apply through `AppState::apply_point_gesture`.
+    ///
+    /// The menu stands on the point's centre: a row names no texel of the
+    /// point's patch. A row has no pixel either, so the menu leaves out *New
+    /// Measurement from Here*, *Set Endpoint A Here* and *Set Endpoint B
+    /// Here*, which act at the spot pointed at, and reads neither the focused
+    /// measurement item nor where a measurement could start.
+    fn show_point_menu(&self, response: &egui::Response, point: PointRef, asked: &mut Asked) {
+        #[cfg(test)]
+        let mut entries = Vec::new();
+        let shown = crate::context_menu::on_secondary_click(response).show(|ui| {
+            // Read only while the menu is up, rather than for every row drawn.
+            let busy = self.state.edit_refusal(point.recon);
+            let inputs = crate::point_menu::PointMenuInputs {
+                at_pixel: false,
+                busy: busy.as_deref(),
+                endpoint_target: None,
+                measurement_start: &crate::bench::measurement::MeasurementStart::default(),
+            };
+            let spot = crate::measurements::PointSpot { point, texel: None };
+            crate::point_menu::show(ui, spot, &self.state.scene, &inputs, &mut |_text, _rect| {
+                #[cfg(test)]
+                entries.push((_text, _rect));
+            })
+        });
+        let Some(shown) = shown else {
+            return;
+        };
+        #[cfg(test)]
+        {
+            asked.menu_entries = entries;
+        }
+        if let Some(gesture) = shown.inner {
+            asked.gesture = Some(gesture);
+        }
+    }
+
     /// Paint one row: its fill, then each cell. The pinned cells, the Point
     /// cell and the pictures, are at `pinned_left`, the viewport's left edge,
     /// and the value cells are clipped to the right of them. Answers each
     /// picture cell drawn.
+    ///
+    /// The row is drawn with the hover highlight while it is hovered, and
+    /// while the point menu stands on it (`menu_target`): a right-click
+    /// selects nothing (G3 of the interaction rules), so the highlight is what
+    /// shows which row the entries act on. A selected row keeps the selection
+    /// highlight.
     #[allow(clippy::too_many_arguments)]
     fn paint_row(
         &self,
@@ -2196,12 +2351,13 @@ impl RowsView<'_> {
         pinned_left: f32,
         position: usize,
         reference: PointRef,
+        menu_target: bool,
         pictures: &mut PictureTextures,
         settled: bool,
     ) -> Vec<DrawnPicture> {
         let point = reference.point;
         let selected = self.selected == Some(reference);
-        let hovered = self.hovered == Some(reference);
+        let hovered = menu_target || self.hovered == Some(reference);
         let visuals = ui.visuals();
         let fill = if selected {
             Some(visuals.selection.bg_fill)

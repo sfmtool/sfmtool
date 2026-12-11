@@ -914,12 +914,15 @@ pub(crate) mod tests;
 ///
 /// Reported rather than done, for the reason every panel reports its gestures:
 /// the panel holds the node borrowed out of [`AppState`] while it draws, and
-/// each of these needs that state mutably. Two panels report it -- the 3D
+/// each of these needs that state mutably. Three panels report it -- the 3D
 /// viewport's point context menu and its double-click
-/// ([`crate::viewer_3d::Viewer3D`]), and the Image Detail panel's feature menu
-/// and its double-click ([`crate::image_detail::ImageDetail`]) -- so one
-/// gesture is one code path wherever it was made. A double-click on a row that
-/// names a point, in the Track Table or the Scene tree, is applied as
+/// ([`crate::viewer_3d::Viewer3D`]), the Image Detail panel's feature menu
+/// and its double-click ([`crate::image_detail::ImageDetail`]), and the
+/// Track Table's row point menu
+/// ([`crate::track_table_panel::TrackTablePanel`]), which lays out the 3D
+/// view's entries but those that act at a pixel ([`crate::point_menu`]) -- so
+/// one gesture is one code path wherever it was made. A double-click on a row
+/// that names a point, in the Track Table or the Scene tree, is applied as
 /// [`PointGesture::EditOnBench`] too (`app::apply_point_open`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum PointGesture {

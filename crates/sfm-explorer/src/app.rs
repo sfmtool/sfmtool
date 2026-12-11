@@ -1185,7 +1185,7 @@ impl App {
                 let table_open = app_state.is_panel_open(dock::Tab::TrackTable);
                 track_table.after_dock(app_state, table_open);
                 // The tab responses that end in a layout operation are applied
-                // here, with the dock back in the state: the two panels' point
+                // here, with the dock back in the state: the three panels' point
                 // gestures (Edit on Bench raises Track View), Image Detail's
                 // *Start cluster on the bench here*, the Scene tree's
                 // double-click on a Bench row, and a double-click on a row
@@ -1202,6 +1202,9 @@ impl App {
                 }
                 if let Some(request) = image_detail.take_point_gesture() {
                     app_state.apply_point_gesture(request, dock::Tab::ImageDetail);
+                }
+                if let Some(request) = track_table.take_point_gesture() {
+                    app_state.apply_point_gesture(request, dock::Tab::TrackTable);
                 }
                 // Either panel's Save Patch..., once the gesture has selected
                 // the point, and Track View's Save/Load Patch...: the native

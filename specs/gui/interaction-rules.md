@@ -93,8 +93,9 @@ is open, so the selection stays as it was, no Action Log row is written and a
 focused bench item stays focused. A point is one of many small things close
 together, so while a point's menu is open, the panel it was opened in draws
 that point with its hover highlight, the dot in the 3D view
-(`Viewer3D::menu_point`) and the feature in Image Detail
-(`ImageDetailResponse::menu_point`), and stops when the menu closes. The
+(`Viewer3D::menu_point`), the feature in Image Detail
+(`ImageDetailResponse::menu_point`) and the row in the Track Table, drawn with
+the hover fill (`RowsView::menu_row`), and stops when the menu closes. The
 menu's entries are the ones that fit
 the target as it stands, and an entry that needs something the target lacks,
 or that cannot run for another reason, is drawn greyed with hover text that
@@ -137,7 +138,8 @@ it selects or moves what the mark stands for, never what lies underneath.
 
 **G8. One gesture is one code path.** The same gesture on the same kind of
 target, in two panels, calls the same function, so the two cannot drift
-apart. A menu offered in two places is one menu (the image menu).
+apart. A menu offered in two places is one menu (the image menu, the point
+menu).
 
 **G9. A gesture that raises a panel never covers the panel it was made in.**
 
@@ -217,3 +219,9 @@ rule stays one code path (G8):
   the one image menu (G8), which a Scene tree image row, an Image Browser
   thumbnail and a frustum in the 3D view open; [scene-graph.md](scene-graph.md)
   § "Tree rows" describes it.
+- [point_menu.rs](../../crates/sfm-explorer/src/point_menu.rs):
+  `point_menu::show`, the one point menu (G8), which a point in the 3D view
+  and a Track Table row open, the row's without the entries that act at the
+  pixel right-clicked, which do not fit a row (G3);
+  [viewport-navigation.md](viewport-navigation.md) § "The point context menu"
+  describes it.
