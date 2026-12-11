@@ -34,6 +34,9 @@ use sfmtool_core::patch::spawn::SpawnError;
 use sfmtool_core::patch::stored_bitmap::CloudRenderError;
 use sfmtool_core::patch::{PatchInputError, PatchKernelError};
 use sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError;
+use sfmtool_core::spherical::consensus_atlas::ConsensusAtlasBatchError;
+use sfmtool_core::spherical::per_tile_source_stack::BuildError;
+use sfmtool_core::spherical::photometric_ransac::RansacPhotometricError;
 
 use crate::helpers::kernel_err;
 
@@ -279,6 +282,31 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         "input",
         PatchKernelError::Input(view_out_of_range())
     );
+
+    case!(
+        RansacPhotometricError,
+        "cancelled",
+        RansacPhotometricError::Cancelled
+    );
+    case!(
+        RansacPhotometricError,
+        "input",
+        RansacPhotometricError::SubsetSizeOutOfRange { subset_size: 0 }
+    );
+
+    case!(
+        ConsensusAtlasBatchError,
+        "cancelled",
+        ConsensusAtlasBatchError::Cancelled
+    );
+    case!(
+        ConsensusAtlasBatchError,
+        "input",
+        ConsensusAtlasBatchError::BatchSizeZero
+    );
+
+    case!(BuildError, "cancelled", BuildError::Cancelled);
+    case!(BuildError, "input", BuildError::PatchSizeNotPowerOfTwo(3));
 
     case!(
         AddImageToTracksError,
