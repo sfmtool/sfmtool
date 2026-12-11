@@ -13,6 +13,7 @@ canned results. A live call to a real viewer is described in
 
 import base64
 import copy
+import importlib
 import json
 import re
 import shlex
@@ -176,6 +177,88 @@ def test_schema_prints_each_example_s_arguments_indented_in_written_order():
     result = _run(["--schema", "get_scene"])
     assert result.exit_code == 0, result.output
     assert result.output.endswith("\n  sfm explorer-call get_scene\n")
+
+
+def _examples_section(tool):
+    result = _run(["--schema", tool])
+    assert result.exit_code == 0, result.output
+    return result.output.split("\n\nExamples:\n", 1)[1]
+
+
+def test_schema_prints_a_short_array_on_one_line():
+    """An array of scalars, or of arrays of scalars, that fits in 80 columns
+    prints on one line; the arrays of objects in `find_points` print one
+    element per line, and so do their objects."""
+    assert (
+        "  sfm explorer-call set_view '{\n"
+        '    "position": [0.0, -4.0, 2.0],\n'
+        '    "target": [0.0, 0.0, 0.0]\n'
+        "  }'\n"
+    ) in _examples_section("set_view")
+    assert (
+        '    "path_px": [[300, 300], [340, 300], [380, 300], [420, 300]]\n'
+    ) in _examples_section("drag")
+    assert '    "shape": [[7.1, -0.4], [0.4, 7.1]]\n' in _examples_section(
+        "shape_bench_observation"
+    )
+    assert (
+        '    "bounds": [\n'
+        "      {\n"
+        '        "column": "track_length",\n'
+        '        "min": 5\n'
+        "      }\n"
+        "    ],\n"
+    ) in _examples_section("find_points")
+
+
+def test_schema_breaks_an_array_wider_than_80_columns(monkeypatch):
+    """The one-line form is kept up to a line of 80 columns, counting the
+    call's indentation, the key and a following comma; one column more puts
+    each element on a line of its own, and each element that fits stays on
+    one line."""
+    explorer_call = importlib.import_module("sfmtool._commands.explorer_call")
+    # 17 numbers of 2 digits make a one-line array of 2 + 17 * 2 + 16 * 2
+    # = 68 columns, so with the indentation, the key and the comma after
+    # it the line of "a" is 4 + 5 + 68 + 1 = 78 columns, that of "abc" 80
+    # and that of "abcd" 81.
+    fits = list(range(10, 27))
+    examples = [
+        {"caption": "fits", "arguments": {"a": fits, "b": 0}},
+        {"caption": "fits exactly", "arguments": {"abc": fits, "b": 0}},
+        {"caption": "one column over", "arguments": {"abcd": fits, "b": 0}},
+        {"caption": "nested", "arguments": {"a": [fits, [1, 2]]}},
+        {"caption": "deeper", "arguments": {"a": [[[1, 2]]]}},
+    ]
+    catalog = [dict(entry) for entry in tool_catalog()]
+    catalog[0]["examples"] = examples
+    monkeypatch.setattr(explorer_call, "tool_catalog", lambda: catalog)
+    blocks = _examples_section(catalog[0]["name"]).strip("\n").split("\n\n")
+    one_line = json.dumps(fits)
+    lines = blocks[1].splitlines()
+    assert lines[2] == f'    "abc": {one_line},'
+    assert len(lines[2]) == 80
+    assert f'    "a": {one_line},' in blocks[0].splitlines()
+    assert blocks[2].splitlines()[2:6] == [
+        '    "abcd": [',
+        "      10,",
+        "      11,",
+        "      12,",
+    ]
+    assert blocks[3].splitlines()[2:6] == [
+        '    "a": [',
+        f"      {one_line},",
+        "      [1, 2]",
+        "    ]",
+    ]
+    assert blocks[4].splitlines()[2:6] == [
+        '    "a": [',
+        "      [[1, 2]]",
+        "    ]",
+        "  }'",
+    ]
+    for example, block in zip(examples, blocks, strict=True):
+        words = shlex.split(block.split("\n", 1)[1])
+        assert json.loads(words[3]) == example["arguments"]
 
 
 def test_every_example_call_reads_back_as_its_arguments_in_a_posix_shell():
