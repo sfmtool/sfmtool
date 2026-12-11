@@ -207,16 +207,18 @@ finding the change adds.
 When the implementer or the auditor finds something outside the change (a
 bug, a breach of `specs/STANDARDS.md`, a gap the change does not cover), the
 change records it as a finding in the newest report of its kind under
-`reports/`, in the same PR, so that a later fix round picks it up:
+`reports/`, in the same PR, so that a later fix round picks it up. This entry
+is part of the change, not an edit outside its scope:
 
 - **Which report.** A code-standards breach goes in the newest
   `*-hygiene-audit.md`, spec and code or format-rule drift in the newest
-  `*-spec-audit.md`, viewer behaviour in the newest GUI report. Otherwise
-  pick the closest kind.
+  `*-spec-audit.md`, viewer behaviour in the newest GUI report. When no
+  report of that kind remains, or the finding is of none of these kinds, use
+  the newest report of the closest kind.
 - **Where in it.** In a section headed
-  `## Addendum (YYYY-MM-DD): found during <fix round or branch>`, after the
-  report's findings and before its summary list and tables. A change adds to
-  the addendum section of its own fix round or branch when the report has
+  `## Addendum (YYYY-MM-DD): found during <fix round or branch>`, dated the
+  day the section is added, after the report's findings and before its
+  summary list and tables. A change adds to the addendum section of its own fix round or branch when the report has
   one, rather than a section per finding.
 - **What it says.** The report's usual finding form: a bold title, then
   Location, Problem (naming the standard it breaks, with a link into
@@ -508,8 +510,9 @@ PR's earlier texture.
 > 5. Classify each issue:
 >    - **SIMPLE**: a wrong count or number, a wording or style slip, a broken
 >      link, a wrap, a small factual correction in a sentence, a missing
->      trivial test assertion, a missing addendum finding. Fix these yourself and commit, signed off
->      (`git commit -s`), with a message starting "Audit fix:".
+>      trivial test assertion, a missing addendum finding. Fix these
+>      yourself and commit, signed off (`git commit -s`), with a message
+>      starting "Audit fix:".
 >    - **SUBSTANTIVE**: the change is wrong in a way that needs rework (a claim
 >      that misdescribes behaviour across a section, a code bug, a missing test
 >      for changed behaviour, scope creep, a change that does not do what was

@@ -930,13 +930,6 @@ Found by the implementers and auditors of the fix round of 2026-12-08 to 2026-12
 - Effort: low.
 - Risk: low.
 
-**Read the 27 remaining 1-D binding arguments through `to_contiguous!`**
-- Location: the 27 bare `as_slice()` reads in `crates/sfmtool-py/src/` listed, with lines, in the 2026-11-14 item "The array-layout rule for bindings is in no spec" in [`2026-12-08-spec-audit.md` § "Carried from the 2026-11-14 audit"](2026-12-08-spec-audit.md#carried-from-the-2026-11-14-audit) (in `fileio/colmap_binary.rs`, `fileio/colmap_db.rs`, `geometry/se3_transform.rs`, `matching/descriptor.rs`, `reconstruction/clone.rs`, `reconstruction/point_subset.rs` and `reconstruction/sfmr_reconstruction.rs`); all 27 are at the lines that item gives.
-- Problem: each refuses a strided or reversed array rather than misreading it, but [python-bindings.md § "Array arguments"](../specs/python-bindings.md#array-arguments) says a binding gives the same result for any layout of the same values. Probed: `clone_with_changes(rms_reprojection_errors=errors[::-1])` raises "'rms_reprojection_errors' must be C-contiguous", `subset_by_image_indices(idx[::-1])` and `subset_by_image_indices(idx[::2])` raise "image_indices must be a contiguous array", `filter_points_by_mask(mask[::2])` raises "mask must be a contiguous array", and `write_colmap_db` with a reversed `camera_indexes` raises `TypeError`.
-- Proposed fix: read each through `to_contiguous!`, and extend `tests/rust_bindings/test_fortran_order_bindings.py` with a reversed and a strided argument for each binding.
-- Effort: low.
-- Risk: low.
-
 **Validate `clusters_to_pair_matches`'s clusters in core**
 - Location: `crates/sfmtool-core/src/features/cluster_match/mod.rs:491-500` (the function, with `.as_slice().unwrap()` on the three `Clusters` fields) and `:508-514` (unchecked indexing of `starts`, `image_starts` and `descriptors`); the binding's checks at `crates/sfmtool-py/src/matching/cluster.rs:293-330`.
 - Problem: `Clusters` has public `Array1` fields, so a Rust caller that builds one with a reversed or strided array panics at the `unwrap`, and one whose `cluster_starts`, member images or member features are out of range panics on the indexing; the function returns `PairMatches`, not a `Result`. The binding checks the CSR offsets, the lengths and every member's range itself and passes standard-layout arrays, so Python cannot reach either panic; the checks are in the binding only. [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics) (validation done only in the binding).
@@ -953,7 +946,7 @@ Found by the implementers and auditors of the fix round of 2026-12-08 to 2026-12
 
 **Pass the reversed array itself in `test_reversed_1d_field_round_trips`**
 - Location: `tests/rust_bindings/test_fortran_order_bindings.py:312-327`, the argument at `:322`.
-- Problem: the test exists to send `clone_with_changes` a reversed 1-D array, and asserts `reversed_view` is not C-contiguous, but it passes `np.ascontiguousarray(reversed_view)`, so the binding only ever sees a C-ordered array and the test passes whatever the binding does with a reversed one. Passed as it is, the array raises "'rms_reprojection_errors' must be C-contiguous" (`reconstruction/clone.rs:302`, one of the 27 reads in "Read the 27 remaining 1-D binding arguments through `to_contiguous!`"). [Tests assert something that can fail](../specs/STANDARDS.md#tests-assert-something-that-can-fail).
+- Problem: the test exists to send `clone_with_changes` a reversed 1-D array, and asserts `reversed_view` is not C-contiguous, but it passes `np.ascontiguousarray(reversed_view)`, so the binding only ever sees a C-ordered array and the test passes whatever the binding does with a reversed one. Passed as it is, the array raises "'rms_reprojection_errors' must be C-contiguous" (`reconstruction/clone.rs:302`, one of the 27 bare `as_slice()` reads left open in the item "The array-layout rule for bindings is in no spec" in [`2026-12-08-spec-audit.md` § "Carried from the 2026-11-14 audit"](2026-12-08-spec-audit.md#carried-from-the-2026-11-14-audit)). [Tests assert something that can fail](../specs/STANDARDS.md#tests-assert-something-that-can-fail).
 - Proposed fix: pass `reversed_view`, with the fix to `clone.rs:302` that makes it pass, as `test_reversed_2d_thumbnails_round_trip` beside it already does for a 2-D field.
 - Effort: low.
 - Risk: low.
