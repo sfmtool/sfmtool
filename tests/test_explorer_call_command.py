@@ -213,7 +213,8 @@ def test_schema_prints_a_short_array_on_one_line():
 
 def test_schema_breaks_an_array_wider_than_80_columns(monkeypatch):
     """The one-line form is kept up to a line of 80 columns, counting the
-    call's indentation, the key and a following comma; one column more puts
+    call's indentation, the key and a following comma, for a value of an
+    object and for an element of a broken array alike; one column more puts
     each element on a line of its own, and each element that fits stays on
     one line."""
     explorer_call = importlib.import_module("sfmtool._commands.explorer_call")
@@ -228,6 +229,18 @@ def test_schema_breaks_an_array_wider_than_80_columns(monkeypatch):
         {"caption": "one column over", "arguments": {"abcd": fits, "b": 0}},
         {"caption": "nested", "arguments": {"a": [fits, [1, 2]]}},
         {"caption": "deeper", "arguments": {"a": [[[1, 2]]]}},
+        # A last value has no comma after it: "abcd" makes 4 + 8 + 68 = 80
+        # columns and "abcde" 81.
+        {"caption": "last, fits", "arguments": {"b": 0, "abcd": fits}},
+        {"caption": "last, over", "arguments": {"b": 0, "abcde": fits}},
+        # An element of a broken array starts after 6 columns: [100, ...]
+        # is 73 columns, 80 with its comma, and [1000, ...] 74, 80 as the
+        # last element, 81 with a comma.
+        {"caption": "elements fit", "arguments": {"a": [[100, *fits], [1000, *fits]]}},
+        {
+            "caption": "elements over",
+            "arguments": {"a": [[1000, *fits], [10000, *fits]]},
+        },
     ]
     catalog = [dict(entry) for entry in tool_catalog()]
     catalog[0]["examples"] = examples
@@ -256,6 +269,16 @@ def test_schema_breaks_an_array_wider_than_80_columns(monkeypatch):
         "    ]",
         "  }'",
     ]
+    assert blocks[5].splitlines()[3] == f'    "abcd": {one_line}'
+    assert blocks[6].splitlines()[3] == '    "abcde": ['
+    assert blocks[7].splitlines()[2:6] == [
+        '    "a": [',
+        f"      {json.dumps([100, *fits])},",
+        f"      {json.dumps([1000, *fits])}",
+        "    ]",
+    ]
+    assert blocks[8].splitlines()[2:5] == ['    "a": [', "      [", "        1000,"]
+    assert "      [\n        10000,\n" in blocks[8]
     for example, block in zip(examples, blocks, strict=True):
         words = shlex.split(block.split("\n", 1)[1])
         assert json.loads(words[3]) == example["arguments"]
