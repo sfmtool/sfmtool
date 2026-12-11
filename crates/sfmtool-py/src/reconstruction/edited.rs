@@ -136,7 +136,12 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
     // about the patch surface, and the edit keeps the point's own rows where
     // its patch frame is unchanged.
     let visibility: Option<Array2<u8>> = match get(d, "patch_visibility_y_x_bits")? {
-        Some(v) => Some(v.extract::<PyReadonlyArray2<u8>>()?.as_array().to_owned()),
+        Some(v) => Some(
+            v.extract::<PyReadonlyArray2<u8>>()?
+                .as_array()
+                .as_standard_layout()
+                .into_owned(),
+        ),
         None => None,
     };
     if let Some(bits) = &visibility {
@@ -180,11 +185,21 @@ fn record_from_dict(d: &Bound<'_, PyDict>) -> PyResult<PointRecord> {
         .collect::<PyResult<Vec<_>>>()?;
 
     let patch_bitmap = match get(d, "patch_bitmap")? {
-        Some(b) => Some(b.extract::<PyReadonlyArray3<u8>>()?.as_array().to_owned()),
+        Some(b) => Some(
+            b.extract::<PyReadonlyArray3<u8>>()?
+                .as_array()
+                .as_standard_layout()
+                .into_owned(),
+        ),
         None => None,
     };
     let patch_height_codes_y_x = match get(d, "patch_height_codes_y_x")? {
-        Some(h) => Some(h.extract::<PyReadonlyArray2<i8>>()?.as_array().to_owned()),
+        Some(h) => Some(
+            h.extract::<PyReadonlyArray2<i8>>()?
+                .as_array()
+                .as_standard_layout()
+                .into_owned(),
+        ),
         None => None,
     };
     let patch_surface_status = match get(d, "patch_surface_status")? {

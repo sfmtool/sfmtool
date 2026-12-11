@@ -219,6 +219,84 @@ name. A Python wrapper of the same name in `src/sfmtool/` imports the binding
 under an alias, for example `match_image_pair as _rust_match_image_pair` in
 [`feature_match/_core.py`](../src/sfmtool/feature_match/_core.py).
 
+## Array arguments
+
+A NumPy array passed to a binding may have any memory layout: C order, Fortran
+order (`np.asfortranarray(a)`, `a.T`), a stride (`a[::2]`, the column
+`a[:, 0]`), a negative stride (`a[::-1]`) or a broadcast
+(`np.broadcast_to(a, shape)`). A binding reads the values in row-major
+order of their indexes, whatever the layout, so it gives the same result for
+each layout of the same values:
+
+```python
+import numpy as np
+from sfmtool.spatial import KdTree2d
+
+positions = np.random.default_rng(0).random((16, 2))
+queries = np.random.default_rng(1).random((5, 2))
+a = KdTree2d(positions).nearest(queries)
+b = KdTree2d(np.asfortranarray(positions)).nearest(np.asfortranarray(queries))
+assert (a == b).all()
+```
+
+The binding takes the array as a `PyReadonlyArray`, which also accepts a
+read-only array such as a reconstruction getter returns, and reads its buffer
+in one of three ways:
+
+- **As a flat slice, through `to_contiguous!`.** The macro in
+  [`lib.rs`](../crates/sfmtool-py/src/lib.rs) expands to a
+  `std::borrow::Cow<[T]>`: it borrows the NumPy buffer when the array is in
+  ndarray's standard layout (C order, with positive strides) and otherwise
+  copies the elements into a `Vec` in row-major order. A C-ordered argument,
+  the usual case, costs no copy.
+
+  ```rust
+  let descriptors = to_contiguous!(descriptors); // descriptors: PyReadonlyArray2<u8>
+  let flat: &[u8] = &descriptors; // row i is flat[i * cols..(i + 1) * cols]
+  ```
+
+- **As an owned array, through `.as_array().as_standard_layout().into_owned()`**,
+  when the binding keeps an ndarray `Array` (to store in a reconstruction or
+  pass to a core function that takes one). `as_standard_layout` borrows a
+  standard-layout array and copies any other into row-major order, so the
+  owned array is always in standard layout, and a C-ordered argument is
+  copied once, as `to_owned()` would copy it.
+- **By index, through the view.** `arr.as_array()[[i, j]]`, `.row(i)` and
+  `.iter()` follow the strides, so a binding that reads only through the view
+  needs neither of the two above.
+
+Two other ways to reach the buffer go wrong without an error.
+`PyReadonlyArray::as_slice()` succeeds for a Fortran-contiguous array as well
+as a C-contiguous one and returns the memory in Fortran order, so a slice
+indexed as `s[i * cols + j]` reads the transpose; an error message such as
+"must be C-contiguous" on its failure does not catch this, since a Fortran
+array never fails. ndarray's `to_owned()` keeps the strides of any array whose
+elements are contiguous in memory, which includes a Fortran array and a
+reversed one: ndarray's `Dimension::is_contiguous` counts a stride of `-1` as
+contiguous, and compares the absolute values of the strides in more than one
+dimension. The owned array is then not in standard layout, so a later
+`as_slice()` on it returns `None`, and a reconstruction column built from it
+is returned by its getter as a view that is not C-contiguous. This spelling
+can be split across statements (`let v = arr.as_array();` and later
+`v.to_owned()`), so a search for the literal `as_array().to_owned()` misses
+some sites; a review checks every `to_owned` on an array view.
+
+The rule is about how a buffer is read, not about the array's rank. A 1-D
+NumPy array need not be contiguous (`a[::2]`, `a[::-1]` and
+`np.broadcast_to(...)` are 1-D and neither C- nor Fortran-contiguous), and
+`as_slice()` returns an error for each, so a binding that read a 1-D argument
+through it would refuse an argument it can read. A reversed 1-D array keeps
+its `-1` stride through `to_owned()`.
+
+[`test_fortran_order_bindings.py`](../tests/rust_bindings/test_fortran_order_bindings.py)
+passes Fortran-ordered and reversed arrays to bindings of these
+families: the spatial indexes, optical flow, SIFT extraction,
+`Se3Transform`, `clone_with_changes`, descriptor matching and the spherical
+atlas. It checks each result against the same call with the C-ordered array.
+The writers of the file formats read a Rust caller's arrays in any layout too,
+through `sfmtool-archive-io`'s `row_major_bytes` and `row_major_elements`
+([formats/archive-io-crate.md § "Rust API"](formats/archive-io-crate.md#rust-api)).
+
 ## Reconstruction array getters
 
 Every numpy array a getter of `SfmrReconstruction`

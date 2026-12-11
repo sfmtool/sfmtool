@@ -12,12 +12,7 @@ use pyo3::prelude::*;
 pub(crate) fn extract_f64_vec(obj: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
     // Try numpy array first
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray1<f64>>() {
-        // Use as_slice for contiguous arrays, fall back to element-wise copy
-        if let Ok(slice) = arr.as_slice() {
-            return Ok(slice.to_vec());
-        }
-        // Non-contiguous array (e.g. column slice from 2D array): copy element-wise
-        return Ok((0..arr.len()).map(|i| *arr.get(i).unwrap()).collect());
+        return Ok(to_contiguous!(arr).into_owned());
     }
     // Fall back to Python sequence (list, tuple, etc.)
     let seq: Vec<f64> = obj.extract().map_err(|_| {

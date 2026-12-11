@@ -12,21 +12,19 @@ because F-contiguous arrays pass that check too.
 
 There is a second spelling of the same bug: ``as_array().to_owned()`` preserves
 strides whenever the source is contiguous in memory order (which F-contiguous
-input is), producing a non-standard-layout ``Array``. The format writers then
-call ``.as_slice().unwrap()`` on it, so that one surfaces as a
-``PanicException`` from inside ``sfmtool-sfmr-format`` rather than as silently wrong
-numbers. The fix there is ``.as_array().as_standard_layout().into_owned()``.
+and reversed input is), producing a non-standard-layout ``Array``. The fix
+there is ``.as_array().as_standard_layout().into_owned()``.
 
 The crate-wide ``to_contiguous!`` macro guards the first spelling with
 ``is_standard_layout()``. This module pins the property at the Python boundary
 for the binding families that were carrying either bug, so a future hand-rolled
 ``as_slice()`` or stride-preserving ``to_owned()`` gets caught here rather than
-in someone's reconstruction.
+in someone's reconstruction. The rule is ``specs/python-bindings.md`` § "Array
+arguments".
 
 Coverage is not exhaustive over the whole PyO3 surface — it covers the
 subsystems that were actually broken, plus the round-trip paths that would
-panic. 1-D inputs are deliberately not covered: a 1-D array is always both C-
-and F-contiguous, so neither hazard can arise.
+panic.
 """
 
 import numpy as np
@@ -243,15 +241,72 @@ class TestReconstructionCloneRoundTrip:
                 np.testing.assert_array_equal(from_c, source, err_msg=name)
 
 
+class TestPatchSurfaceColumns:
+    """``clone_with_changes`` stores the patch surface's three arrays as blocks
+    its getters return views of, so an argument kept with its own strides came
+    back from the getter in Fortran order or with a negative stride."""
+
+    @staticmethod
+    def _surface():
+        from sfmtool.fileio import read_sfmr
+        from sfmtool.reconstruction import SfmrReconstruction
+        from tests.conftest import SEOUL_BULL_DIR, points_with_a_patch_surface
+
+        path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+        recon = SfmrReconstruction.load(path)
+        measured = points_with_a_patch_surface(read_sfmr(path)) & ~np.asarray(
+            recon.point_is_at_infinity
+        )
+        r = 4
+        heights = np.random.default_rng(0).integers(
+            -100, 100, size=(recon.point_count, r, r), dtype=np.int8
+        )
+        heights[~measured] = 0
+        observed = measured[np.asarray(recon.track_point_indexes)]
+        bits = np.packbits(
+            np.ones((len(observed), r * r), dtype=bool), axis=1, bitorder="little"
+        )
+        bits[observed, 0] = 0xFE
+        status = measured.astype(np.uint8)
+        return recon, heights, bits, status
+
+    def _check(self, out, heights, bits, status):
+        for name, expected in [
+            ("patch_height_codes_y_x", heights),
+            ("patch_visibility_y_x_bits", bits),
+            ("patch_surface_status", status),
+        ]:
+            got = getattr(out, name)
+            np.testing.assert_array_equal(got, expected, err_msg=name)
+            assert got.flags["C_CONTIGUOUS"], name
+
+    def test_fortran_heights_and_bits(self):
+        recon, heights, bits, status = self._surface()
+        out = recon.clone_with_changes(
+            patch_height_codes_y_x=np.asfortranarray(heights),
+            patch_visibility_y_x_bits=np.asfortranarray(bits),
+            patch_surface_status=status,
+        )
+        self._check(out, heights, bits, status)
+
+    def test_reversed_columns(self):
+        recon, heights, bits, status = self._surface()
+        out = recon.clone_with_changes(
+            patch_height_codes_y_x=heights[::-1].copy()[::-1],
+            patch_visibility_y_x_bits=bits[::-1].copy()[::-1],
+            patch_surface_status=status[::-1].copy()[::-1],
+        )
+        self._check(out, heights, bits, status)
+
+
 class TestNegativeStride:
     """Reversed views: the case the "1-D is exempt" rule got wrong.
 
     ndarray's `Dimension::is_contiguous` treats a negative stride as contiguous
     (`dim[0] <= 1 || strides[0] == -1`, and the N-D branch compares
     `unsigned_abs()`). So `a[::-1]` survives `to_owned()` with its `-1` stride
-    intact and is *not* standard-layout — reaching the format writer's
-    `as_slice().unwrap()` with no Fortran order involved at any point, and at
-    1-D as readily as at 2-D.
+    intact and is *not* standard-layout, with no Fortran order involved at any
+    point, and at 1-D as readily as at 2-D.
     """
 
     def test_reversed_1d_field_round_trips(self, seoul_bull_workspace, tmp_path):

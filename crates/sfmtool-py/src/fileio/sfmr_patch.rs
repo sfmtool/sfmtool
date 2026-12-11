@@ -194,8 +194,11 @@ fn sfmr_patch_from_py(data: &Bound<'_, PyDict>) -> PyResult<SfmrPatchData> {
             camera_center_xyz: [centers[[k, 0]], centers[[k, 1]], centers[[k, 2]]],
             patch_visibility_y_x: visibility
                 .as_ref()
-                .map(|v| v.index_axis(Axis(0), k).to_owned()),
-            texel_pixels_y_x_xy: pixels.index_axis(Axis(0), k).to_owned(),
+                .map(|v| v.index_axis(Axis(0), k).as_standard_layout().into_owned()),
+            texel_pixels_y_x_xy: pixels
+                .index_axis(Axis(0), k)
+                .as_standard_layout()
+                .into_owned(),
         })
         .collect();
     let status: Option<String> = get_optional_item(data, "patch_surface_status")?
@@ -213,7 +216,7 @@ fn sfmr_patch_from_py(data: &Bound<'_, PyDict>) -> PyResult<SfmrPatchData> {
                         PatchSurfaceStatus::NAMES
                     ))
                 })?,
-                height_codes_y_x: heights.as_array().to_owned(),
+                height_codes_y_x: heights.as_array().as_standard_layout().into_owned(),
             }),
             (None, None) => None,
             _ => return Err(PyValueError::new_err(
@@ -241,7 +244,7 @@ fn sfmr_patch_from_py(data: &Bound<'_, PyDict>) -> PyResult<SfmrPatchData> {
         )?,
         resolution,
         patch_surface,
-        patch_bitmap_y_x_rgba: bitmap.map(|b| b.as_array().to_owned()),
+        patch_bitmap_y_x_rgba: bitmap.map(|b| b.as_array().as_standard_layout().into_owned()),
         reference_observation: get_optional_item(data, "reference_observation")?
             .map(|v| v.extract())
             .transpose()?,

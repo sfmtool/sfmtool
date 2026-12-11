@@ -375,10 +375,7 @@ impl PyPerSphericalTileSourceStack {
         rig: &PySphericalTileRig,
         primary_mask: PyReadonlyArray1<'_, bool>,
     ) -> PyResult<Py<PyAny>> {
-        let mask_vec: Vec<bool> = match primary_mask.as_slice() {
-            Ok(s) => s.to_vec(),
-            Err(_) => primary_mask.as_array().iter().copied().collect(),
-        };
+        let mask_vec: Vec<bool> = to_contiguous!(primary_mask).into_owned();
         let (atlas, channels) = match &self.inner {
             Inner::F16(stack) => {
                 let atlas = py
