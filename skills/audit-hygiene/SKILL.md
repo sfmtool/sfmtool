@@ -347,8 +347,8 @@ awk -F'\t' -v t="$(date +%F)" -v h="$(git rev-parse --short=8 HEAD)" \
 A run that finds no hygiene report with a coverage table, in the tree or in
 git history, treats every unit as `never` read and no slow test or
 test-coverage gap as examined, and selects by the same order and budget:
-pools 1 and 2 and the dives as usual, then a draw from all the units. `current.tsv` already lists every
-unit as `never` in that case.
+pools 1 and 2 and the dives as usual, then a draw from all the units.
+`current.tsv` already lists every unit as `never` in that case.
 
 ## What to look for
 
@@ -645,8 +645,9 @@ slow-tests table, one row per file examined that is still in the tree:
 | `crates/sfmtool-core/src/patch/cluster_refine/prof.rs` | 0.00 | 70 | 557161f4 | 2026-12-10 | not flagged |
 ```
 
-Keep this format exactly, as for the other two tables. Coverage and Missed
-lines are the script's figures, so the next run compares like with like; the
+The first row shows the form of a finding's outcome only: no run has judged
+that file. Keep this format exactly, as for the other two tables. Coverage
+and Missed lines are the script's figures, so the next run compares like with like; the
 commit is the one the script read, which can differ from the commit audited;
 Outcome is `finding "<title>"`, `not flagged` or `miscounted`. Copy every row
 forward, replace the rows of the files examined this run, and drop the rows
