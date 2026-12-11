@@ -30,9 +30,9 @@ use sfmtool_core::bench::{
 use sfmtool_core::camera::PhotographReadError;
 use sfmtool_core::patch::cloud::PatchCloudError;
 use sfmtool_core::patch::keypoint_localize::LocalizeError;
-use sfmtool_core::patch::{PatchInputError, PatchKernelError};
 use sfmtool_core::patch::spawn::SpawnError;
 use sfmtool_core::patch::stored_bitmap::CloudRenderError;
+use sfmtool_core::patch::{PatchInputError, PatchKernelError};
 use sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError;
 
 use crate::helpers::kernel_err;
