@@ -25,10 +25,12 @@ on:
 permissions:
   contents: read
 
+# Every job sets `timeout-minutes`: see the comment above `jobs:` in ci.yml.
 jobs:
   rerun:
     if: github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       # `gh run rerun` needs this.
