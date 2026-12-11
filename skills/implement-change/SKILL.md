@@ -183,7 +183,9 @@ Report to the user, or return to the calling skill:
 - whether the change is visible, as the implementer and auditor agreed, and
   the links to the screenshots and renders once they are taken;
 - the checks run and their results;
-- anything the agents noticed outside the change.
+- anything the agents noticed outside the change, and the report addendum
+  each new finding went into ([§ "Findings outside the
+  change"](#findings-outside-the-change)).
 
 Do not open a pull request unless the user asks. When asked, write the body
 from `.github/PULL_REQUEST_TEMPLATE.md` as `AGENTS.md` § "Opening a pull
@@ -197,7 +199,38 @@ encodes an image, such as a renderer, a texture, a thumbnail or patch bitmap
 builder, or an image encoder), however small: a new menu entry or a renamed
 label counts. The Screenshots and Renders section says `n/a` only when the
 implementer and auditor agree nothing visible and no rendered image changes,
-and then says what was checked.
+and then says what was checked. The Summary names each report addendum
+finding the change adds.
+
+## Findings outside the change
+
+When the implementer or the auditor finds something outside the change (a
+bug, a breach of `specs/STANDARDS.md`, a gap the change does not cover), the
+change records it as a finding in the newest report of its kind under
+`reports/`, in the same PR, so that a later fix round picks it up. This entry
+is part of the change, not an edit outside its scope:
+
+- **Which report.** A code-standards breach goes in the newest
+  `*-hygiene-audit.md`, spec and code or format-rule drift in the newest
+  `*-spec-audit.md`, viewer behaviour in the newest GUI report. When no
+  report of that kind remains, or the finding is of none of these kinds, use
+  the newest report of the closest kind.
+- **Where in it.** In a section headed
+  `## Addendum (YYYY-MM-DD): found during <fix round or branch>`, dated the
+  day the section is added, after the report's findings and before its
+  summary list and tables. A change adds to the addendum section of its own
+  fix round or branch when the report has one, rather than a section per
+  finding.
+- **What it says.** The report's usual finding form: a bold title, then
+  Location, Problem (naming the standard it breaks, with a link into
+  `specs/STANDARDS.md` as the report's other findings link), Proposed fix,
+  Effort and Risk.
+- **Verified first.** Check the finding against the code before writing it:
+  its locations, counts and claims are true on the branch. A suspicion not
+  confirmed is written as one, for example "not confirmed by running".
+- **Not a status line**, and nothing is added to the report's summary list.
+- **No duplicates.** A finding the report, or another report, already holds
+  gets no second entry; one that the change itself fixes needs no finding.
 
 ## Screenshots and renders
 
@@ -357,7 +390,9 @@ PR's earlier texture.
 > timeout, as that section says, and run every long test command under a
 > time limit (in the Bash shell, `timeout`) so a hang ends as a failure
 > instead of stalling you. Check every writer and checked-in file before
-> making a reader stricter. Commit with a
+> making a reader stricter. Record each new finding you make outside the
+> change in a report addendum, as `skills/implement-change/SKILL.md`
+> § "Findings outside the change" says. Commit with a
 > plain-language message, signed off (`git commit -s`), with no attribution
 > lines. Do not push.
 >
@@ -405,7 +440,8 @@ PR's earlier texture.
 > you checked), files
 > changed, commits
 > (`git log --oneline <base>/main..HEAD`), checks run and their results, and
-> anything you noticed outside the change.
+> anything you noticed outside the change, with the report addendum each new
+> finding went into or the report that already holds it.
 
 ## Auditor brief
 
@@ -449,7 +485,11 @@ PR's earlier texture.
 >    a change to anything the viewer draws, a docs page, or an image the code
 >    renders or writes (the output image of a CLI command, or the output of a
 >    helper or library function that renders or encodes an image) is visible
->    however small, such as a new menu entry or a renamed label.
+>    however small, such as a new menu entry or a renamed label. Check that
+>    each finding outside the change, the implementer's or your own, has an
+>    addendum entry or is already in a report, as
+>    `skills/implement-change/SKILL.md` § "Findings outside the change" says;
+>    a missing entry is SIMPLE, and you add it.
 > 4. Run the checks that the **Checks** list in the implementer brief
 >    (`skills/implement-change/SKILL.md`) requires for what the diff touches,
 >    in full, on the branch's last commit, after any "Audit fix:" commits of
@@ -471,8 +511,9 @@ PR's earlier texture.
 > 5. Classify each issue:
 >    - **SIMPLE**: a wrong count or number, a wording or style slip, a broken
 >      link, a wrap, a small factual correction in a sentence, a missing
->      trivial test assertion. Fix these yourself and commit, signed off
->      (`git commit -s`), with a message starting "Audit fix:".
+>      trivial test assertion, a missing addendum finding. Fix these
+>      yourself and commit, signed off (`git commit -s`), with a message
+>      starting "Audit fix:".
 >    - **SUBSTANTIVE**: the change is wrong in a way that needs rework (a claim
 >      that misdescribes behaviour across a section, a code bug, a missing test
 >      for changed behaviour, scope creep, a change that does not do what was
