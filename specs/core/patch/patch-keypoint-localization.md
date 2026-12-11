@@ -570,22 +570,21 @@ round window:
 | | dino | bull |
 |---|---|---|
 | leave-one-out reprojection, median / p90 px, searched first | 0.1191 / 0.299 | 0.1560 / 0.438 |
-| leave-one-out reprojection, median / p90 px, step alone | 0.1119 / 0.287 | 0.1483 / 0.417 |
-| measured rows nearer their leave-one-out reprojection | 56.4% | 55.9% |
-| measured rows more than 2 px from where the search put them | 7 | 1 |
-| measured rows kept at their seeds, past the step's reach | 33 of 22,168 | 25 of 882 |
-| refit → masked plane → refit: patches flagged inconsistent | 8.8% (11.4% searched first) | 19.1% (19.8%) |
+| leave-one-out reprojection, median / p90 px, step alone | 0.1123 / 0.290 | 0.1521 / 0.425 |
+| measured rows nearer their leave-one-out reprojection | 56.0% | 53.9% |
+| measured rows more than 2 px from where the search put them | 12 | 0 |
+| measured rows held at the step's reach | 136 of 22,168 | 81 of 882 |
+| refit → masked plane → refit: patches flagged inconsistent | 9.0% (11.4% searched first) | 19.0% (19.8%) |
 
 The leave-one-out reprojection of a row is its point triangulated from the
-same refit's other keypoints, projected into its image. Six of dino's seven
+same refit's other keypoints, projected into its image. Six of dino's twelve
 rows more than 2 px apart are rows the search carried 5 to 11 px from the
 ground truth's keypoints, to 3.8 to 9.8 px from their leave-one-out
-reprojection; the step alone leaves them within 0.6 px of it, five of them
-kept at their seeds past its reach. The seventh is kept at its seed 2.9 px
-from its leave-one-out reprojection, where the search put it 1.1 px from
-it. Of the 33 rows kept at their seeds, the search moved 6 more than 2 px. The inconsistency is the share of measured
-patches the surface-consistency check of a refit, a masked-plane run and a
-second refit flags.
+reprojection; the step alone, held at its reach, leaves them 0.5 to 2.7 px
+from it. The other six end 1.1 to 3.4 px from their leave-one-out
+reprojection, where the search put them 0.1 to 0.9 px from it. The
+inconsistency is the share of measured patches the surface-consistency check
+of a refit, a masked-plane run and a second refit flags.
 A unit test with the true heights
 ([surface_tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_localize/surface_tests.rs))
 places keypoints within 0.02 to 0.04 px of the truth through the surface
