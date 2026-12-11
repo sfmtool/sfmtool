@@ -534,6 +534,8 @@ says, with or without a `Progress`:
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
   `homography_rotation_edges`, `average_rotations` and `fit_rotation_only`
   ([rotation-only-start.md](core/geometry/rotation-only-start.md)),
+  `rotation_init`
+  ([rotation-init.md](core/geometry/rotation-init.md)),
   `NamedImageLists.resolve`
   ([named-image-lists.md](workspace/named-image-lists.md)), the normal steps
   `sfmtool.bench.grown_plane_normal`, `pairwise_flow_normal` and
@@ -629,7 +631,7 @@ Paths in the *Source* column are relative to
 | [geometry/reprojection.rs](../crates/sfmtool-py/src/geometry/reprojection.rs) | `reprojection_residuals`, `inlier_fraction` | [reprojection-residuals.md](core/geometry/reprojection-residuals.md) |
 | [geometry/resect_pose.rs](../crates/sfmtool-py/src/geometry/resect_pose.rs) | `resect_pose` | [absolute-pose.md](core/geometry/absolute-pose.md) § "Resect a pose" |
 | [geometry/resect_translation.rs](../crates/sfmtool-py/src/geometry/resect_translation.rs) | `resect_translation` | [rotation-locked-resection.md](core/geometry/rotation-locked-resection.md) |
-| [geometry/rotation_init.rs](../crates/sfmtool-py/src/geometry/rotation_init.rs) | `rotation_init` | [rotation-init.md](core/geometry/rotation-init.md) |
+| [geometry/rotation_init.rs](../crates/sfmtool-py/src/geometry/rotation_init.rs) | `rotation_init`, with `progress`, returning a dict whose `"outcome"` is `"posed"` with the core or names why none was posed, with a `"reason"` | [rotation-init.md](core/geometry/rotation-init.md) |
 | [geometry/rotation_only.rs](../crates/sfmtool-py/src/geometry/rotation_only.rs) | `homography_rotation_edges`, `average_rotations` (with optional per-edge `weights`) and `fit_rotation_only`, each with `progress` | [rotation-only-start.md](core/geometry/rotation-only-start.md) |
 | [geometry/bundle_adjust.rs](../crates/sfmtool-py/src/geometry/bundle_adjust.rs) | `bundle_adjust` | [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [geometry/baseline_direction.rs](../crates/sfmtool-py/src/geometry/baseline_direction.rs) | `baseline_directions` | [baseline-direction.md](core/geometry/baseline-direction.md) |

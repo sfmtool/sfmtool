@@ -77,7 +77,10 @@ pub use resect_pose::{resect_pose, PoseResection, ResectPoseError, ResectPoseOpt
 pub use resect_translation::{resect_translation, TranslationResection};
 pub use rigid_transform::RigidTransform;
 pub use rot_quaternion::RotQuaternion;
-pub use rotation_init::{rotation_init, RotationInit, RotationInitOptions};
+pub use rotation_init::{
+    rotation_init, RotationInit, RotationInitError, RotationInitNotPosed, RotationInitOptions,
+    RotationInitOutcome,
+};
 pub use rotation_only::{
     average_rotations, fit_rotation_only, homography_rotation_edges, AveragedRotations,
     EdgeCorrespondences, HomographyRotationEdges, HomographyRotationEdgesOptions, RotationEdge,
