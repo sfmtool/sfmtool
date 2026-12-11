@@ -161,6 +161,77 @@ def _without_readings(path: Path) -> dict:
     return data
 
 
+def _interrupt_the_gather(recon: SfmrReconstruction, out: Path) -> dict:
+    """Save ``recon`` to ``out`` without its readings, raising SIGINT from
+    another thread once four images are counted, under a handler that raises
+    ``_Interrupted``, and return what happened: how the save answered
+    (``"interrupted"`` or ``"saved"``), when the signal was raised, when the
+    handler ran and when the gather ended, in seconds from just before the
+    save's ``Progress`` was made, whether the handler ran before the gather
+    ended, whether ``out`` was written, whether the ``Progress`` was
+    cancelled, and the names of its phases."""
+    handled = []
+    sent = []
+    answered = threading.Event()
+    raising = threading.Lock()
+
+    def handler(signum, frame):
+        handled.append(time.perf_counter())
+        raise _Interrupted
+
+    def fire_once_the_small_ones_are_read():
+        while not answered.wait(0.001):
+            count = progress.collected().count()
+            if count is not None and count.done >= 4:
+                # Under the lock, so the signal is never raised once the
+                # save has answered.
+                with raising:
+                    if not answered.is_set():
+                        sent.append(time.perf_counter())
+                        signal.raise_signal(signal.SIGINT)
+                return
+
+    previous = signal.signal(signal.SIGINT, handler)
+    started = time.perf_counter()
+    progress = Progress()
+    watcher = threading.Thread(target=fire_once_the_small_ones_are_read)
+    try:
+        watcher.start()
+        try:
+            try:
+                recon.save(str(out), progress=progress)
+                answer = "saved"
+            finally:
+                with raising:
+                    answered.set()
+        except _Interrupted:
+            answer = "interrupted"
+    finally:
+        # The signal is raised under the test's handler, however late.
+        answered.set()
+        watcher.join(timeout=10)
+        signal.signal(signal.SIGINT, previous)
+    assert not watcher.is_alive()
+    phases = progress.collected().phases()
+    gather_end = next(
+        (p.start_s + p.duration_s for p in phases if p.name == "image readings"),
+        None,
+    )
+    handled_at = handled[0] - started if handled else None
+    return {
+        "answer": answer,
+        "sent_s": round(sent[0] - started, 3) if sent else None,
+        "handled_s": None if handled_at is None else round(handled_at, 3),
+        "gather_ended_s": None if gather_end is None else round(gather_end, 3),
+        "handled_before_the_gather_ended": handled_at is not None
+        and gather_end is not None
+        and handled_at < gather_end,
+        "written": out.exists(),
+        "cancelled": progress.is_cancelled,
+        "phases": [p.name for p in phases],
+    }
+
+
 class TestWithoutReadings:
     """On the demo scene's workspace: an embedded_patches reconstruction whose
     five photographs are the scene's, so the readings a save gathers from them
@@ -253,14 +324,28 @@ class TestWithoutReadings:
 
     def test_ctrl_c_during_the_gather_is_answered_before_it_ends(self, demo_workspace):
         """A SIGINT raised while the gather decodes a large photograph has its
-        handler run within about 50 ms, before the gather ends, and nothing
-        is written. The save runs on a thread of its own while the calling
-        thread runs the handlers, since the gather's events come from the
-        rayon pool, where no handler runs. The last of the five photographs is
-        replaced by a 6000 x 4500 one, which takes about 0.3 s to read on
+        handler run before the gather ends, and then nothing is written. The
+        save runs on a thread of its own while the calling thread runs the
+        handlers every 50 ms, since the gather's events come from the rayon
+        pool, where no handler runs. The last of the five photographs is
+        replaced by a 6000 x 4500 one, which takes about 0.4 s to read on
         the development machine against a few milliseconds for each of the
-        others; the signal is raised once those four are counted. The
-        handler is the test's own, so a late signal cannot stop the test
+        others; each trial raises the signal once those four are counted.
+
+        A trial whose handler ran only after the gather ended says nothing
+        about the gather, and is repeated, up to five trials in all, until a
+        handler runs before the gather ends. On the development machine the
+        handler runs about 50 ms after the signal, with the gather 0.4 s
+        from its end, but nothing bounds when a busy machine runs the thread
+        that raises the signal or the calling thread's next look at the
+        handlers: on three cores shared with other work the save has written
+        its file before the handler ran. A binding that ran the handlers only
+        once the save returned would have every trial's handler run after the
+        gather ended, and fail the test.
+
+        The handler is the test's own, the signal is raised only while the
+        save has not answered, and the thread that raises it is joined before
+        the handler is restored, so a late signal cannot stop the test
         session."""
         workspace = demo_workspace.parent
         data = _without_readings(demo_workspace)
@@ -269,46 +354,25 @@ class TestWithoutReadings:
         write_image_rgb(str(large), noise)
         data["image_file_hashes"][-1] = bytes.fromhex(xxh128_of_file(large))
         recon = SfmrReconstruction.from_data(workspace, data)
-        out = workspace / "resaved.sfmr"
 
-        handled = []
-
-        def handler(signum, frame):
-            handled.append(time.perf_counter())
-            raise _Interrupted
-
-        def fire_once_the_small_ones_are_read():
-            deadline = time.perf_counter() + 10
-            while time.perf_counter() < deadline:
-                count = progress.collected().count()
-                if count is not None and count.done >= 4:
-                    sent.append(time.perf_counter())
-                    signal.raise_signal(signal.SIGINT)
-                    return
-                time.sleep(0.001)
-
-        sent = []
-        previous = signal.signal(signal.SIGINT, handler)
-        started = time.perf_counter()
-        progress = Progress()
-        watcher = threading.Thread(target=fire_once_the_small_ones_are_read)
-        try:
-            watcher.start()
-            with pytest.raises(_Interrupted):
-                recon.save(str(out), progress=progress)
-        finally:
-            watcher.join(timeout=10)
-            signal.signal(signal.SIGINT, previous)
-        assert not watcher.is_alive()
-        assert sent and handled
-        assert not out.exists()
-        assert progress.is_cancelled
-        (gather,) = progress.collected().phases()
-        assert gather.name == "image readings"
-        # The handler ran before the gather ended, and so before the save
-        # could have written the file.
-        assert handled[0] - started < gather.start_s + gather.duration_s
-        assert handled[0] - sent[0] < 0.25
+        trials = []
+        for trial in range(5):
+            out = workspace / f"resaved_{trial}.sfmr"
+            outcome = _interrupt_the_gather(recon, out)
+            trials.append(outcome)
+            if outcome["handled_before_the_gather_ended"]:
+                break
+        last = trials[-1]
+        assert last["handled_before_the_gather_ended"], (
+            "no trial's handler ran before the gather ended; each trial's "
+            f"outcome, with times in seconds from the save's start: {trials}"
+        )
+        # The handler raised its exception from the save, which set the
+        # cancel, and the save, cancelled before its write, wrote nothing.
+        assert last["answer"] == "interrupted"
+        assert not last["written"]
+        assert last["cancelled"]
+        assert last["phases"] == ["image readings"]
 
     def test_a_reconstruction_without_its_images_is_not_saved(self, demo_workspace):
         workspace = demo_workspace.parent
