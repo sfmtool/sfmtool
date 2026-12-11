@@ -10,7 +10,7 @@ import pytest
 from sfmtool.explorer import tool_catalog, validate_tool_call
 
 
-def test_the_catalog_lists_each_tool_with_its_kind_and_advertised_entry():
+def test_the_catalog_lists_each_tool_with_its_kind_category_and_advertised_entry():
     catalog = tool_catalog()
     names = [tool["name"] for tool in catalog]
     assert len(names) == len(set(names))
@@ -27,6 +27,11 @@ def test_the_catalog_lists_each_tool_with_its_kind_and_advertised_entry():
         if tool["advertised"]["annotations"].get("destructiveHint") is True
     }
     assert "quit" in destructive
+    categories = {tool["name"]: tool["category"] for tool in catalog}
+    assert categories["get_scene"] == "Scene and selection"
+    assert categories["undo"] == "Files and versions"
+    assert categories["get_bench"] == "The bench"
+    assert categories["click"] == "Screenshots and input"
     for tool in catalog:
         advertised = tool["advertised"]
         assert advertised["name"] == tool["name"]
@@ -34,6 +39,16 @@ def test_the_catalog_lists_each_tool_with_its_kind_and_advertised_entry():
         assert advertised["inputSchema"]["type"] == "object"
         assert advertised["annotations"]["openWorldHint"] is False
         assert advertised["annotations"]["readOnlyHint"] is (tool["kind"] == "read")
+
+
+def test_the_catalog_groups_its_tools_by_category():
+    """Each category's tools are one run of the list, so the order the
+    categories first appear in is the order they are listed in."""
+    runs = [tool["category"] for tool in tool_catalog()]
+    runs = [c for i, c in enumerate(runs) if i == 0 or runs[i - 1] != c]
+    assert len(runs) == len(set(runs))
+    assert runs[0] == "Scene and selection"
+    assert runs[-1] == "Screenshots and input"
 
 
 def test_arguments_that_parse_validate_to_none():

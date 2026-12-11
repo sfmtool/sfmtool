@@ -22,11 +22,13 @@ fn to_python<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound<
 }
 
 /// Every tool the viewer advertises, in the order its `tools/list` reports
-/// them, as a list of dicts.
+/// them, as a list of dicts. That order groups the tools by category, the
+/// groups in the order they are listed under their headings.
 ///
 /// Each dict has `name`; `kind`, which is `"read"`, `"write"`, `"save"` (the
 /// tool writes a file), `"input"` (it presses what a person could press) or
-/// `"quit"` (it ends the viewer);
+/// `"quit"` (it ends the viewer); `category`, the heading the tool is listed
+/// under, such as `"Scene and selection"`;
 /// and `advertised`, the tool's entry in a `tools/list` reply as this build of
 /// the viewer serves it, with `name`, `description`, `inputSchema` and
 /// `annotations`.
@@ -38,6 +40,7 @@ fn tool_catalog(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
             let entry = PyDict::new(py);
             entry.set_item("name", tool.name)?;
             entry.set_item("kind", tool.kind)?;
+            entry.set_item("category", tool.category)?;
             entry.set_item("advertised", to_python(py, &tool.advertised)?)?;
             Ok(entry)
         })

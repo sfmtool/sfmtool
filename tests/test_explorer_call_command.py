@@ -106,15 +106,30 @@ class _FakeViewer:
 # ── Offline ──────────────────────────────────────────────────────────────
 
 
-def test_list_tools_prints_every_tool_with_its_kind():
+def test_list_tools_prints_every_tool_with_its_kind_under_its_category():
     result = _run(["--list-tools"])
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     catalog = tool_catalog()
     assert lines[-1] == f"({len(catalog)} tools)"
-    assert len(lines) == len(catalog) + 1
-    assert lines[0].startswith(f"{catalog[0]['name']} ({catalog[0]['kind']}): ")
-    assert any(line.startswith("save_reconstruction (save): ") for line in lines)
+    # One heading per category, a blank line after each group, and a line per
+    # tool under its own category's heading.
+    categories = list(dict.fromkeys(entry["category"] for entry in catalog))
+    assert len(lines) == len(catalog) + 2 * len(categories) + 1
+    assert [
+        line for line in lines if line.endswith(":") and not line.startswith(" ")
+    ] == [f"{category}:" for category in categories]
+    heading = None
+    for line in lines[:-2]:
+        if line and not line.startswith(" "):
+            heading = line[:-1]
+        elif line:
+            name = line.split()[0]
+            entry = next(t for t in catalog if t["name"] == name)
+            assert line.startswith(f"  {name} ({entry['kind']}): ")
+            assert entry["category"] == heading, line
+    assert lines[0] == f"{catalog[0]['category']}:"
+    assert "  save_reconstruction (save): " in "\n".join(lines)
 
 
 def test_schema_prints_the_tool_s_advertised_entry():

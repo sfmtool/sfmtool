@@ -24,6 +24,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           Read the returned `label` back rather than assuming it: a colliding \
                           file stem is disambiguated as \"name (2)\".",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(
                 &[],
                 &[(
@@ -40,6 +41,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Unload one reconstruction, or all of them. This removes it from the \
                           viewer; it does not delete or modify any file.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: json!({
                 "type": "object",
                 "description":
@@ -64,6 +66,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           which is the invariant that stops two panels showing two different \
                           files' selections.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[],
                 &[(
@@ -78,6 +81,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           through, and the reconstruction that owns it. The selected image's \
                           frustum is drawn in cyan, so this is visible in a screenshot.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[("reconstruction_label", reconstruction_label_schema())],
                 &[("camera_image", camera_image_schema())],
@@ -88,6 +92,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Select a camera intrinsics record. Clears the selected camera image \
                           unless that image uses these intrinsics.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[("reconstruction_label", reconstruction_label_schema())],
                 &[(
@@ -109,6 +114,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           origin unfocuses that item (no version); bench calls can name their \
                           track instead.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(&[], &[("point", point_schema())]),
         },
         ToolSpec {
@@ -121,6 +127,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           Image Detail pans (never zooms) to show the endpoint's pixel when \
                           its view does not; the selected point is left alone.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
@@ -146,6 +153,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the camera image keeps its intrinsics selected: dismissing a photograph \
                           says nothing about the lens.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[(
                     "scope",
@@ -165,6 +173,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           tint. Every field is optional and every omitted one is left alone. \
                           None of this touches the reconstruction's data.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[
                     ("visible", flag("Master eye. Off draws nothing of it.")),
@@ -231,6 +240,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           bake_reconstruction_transform writes the transform into the data and a \
                           save writes that.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[],
                 &[
@@ -278,6 +288,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the bench is focused, the focused item is a cluster, the track has no \
                           patch frame, or the track is at infinity.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[],
                 &[
@@ -307,6 +318,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and the transform back. Refused on a reconstruction whose transform is \
                           the identity.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -326,6 +338,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           stored distance measurement, one none of whose measurements gives a \
                           factor, and while a background task holds it.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("unit", scale_unit_schema())],
                 &[("reconstruction_label", edited_label_schema())],
@@ -338,6 +351,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           selection and never writes the per-reconstruction eyes, so ending it \
                           restores exactly the visibility that was set by hand.",
             kind: Write,
+            category: ToolCategory::SceneAndSelection,
             schema: object(
                 &[(
                     "reconstruction_label",
@@ -363,6 +377,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           feature_size_px whose min exceeds its max are refused whole, leaving \
                           the call's other fields unapplied.",
             kind: Write,
+            category: ToolCategory::DisplayAndView,
             schema: object(
                 &[
                     (
@@ -427,6 +442,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           before it has drawn a photograph is answered once it has. The reply \
                           is get_image_detail_view's document for the view the panel applies.",
             kind: Write,
+            category: ToolCategory::DisplayAndView,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
@@ -545,6 +561,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           sets it. Each changed field writes one Action Log entry in the words \
                           the HUD's own control records.",
             kind: Write,
+            category: ToolCategory::DisplayAndView,
             schema: object(&crate::mcp::viewer_3d_display::properties(), &[]),
         },
         ToolSpec {
@@ -570,6 +587,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           it takes the query on its next frame. Each changed control writes one \
                           Action Log entry in the panel's words.",
             kind: Write,
+            category: ToolCategory::DisplayAndView,
             schema: object(
                 &[
                     (
@@ -634,6 +652,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the same Action Log entry ticking that checkbox does, so the human at \
                           the window can see that an agent raised the level.",
             kind: Write,
+            category: ToolCategory::BackgroundTasksAndActionLog,
             schema: object(
                 &[],
                 &[(
@@ -671,6 +690,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           there as the viewer's own gestures do, which helps a person watching \
                           the window follow the move; wait for the ease before a screenshot.",
             kind: Write,
+            category: ToolCategory::DisplayAndView,
             schema: set_view_schema(),
         },
         ToolSpec {
@@ -688,6 +708,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           every panel open. A document that does not validate is refused whole, \
                           naming what was wrong and where, and nothing is applied.",
             kind: Write,
+            category: ToolCategory::WindowAndPanels,
             schema: object(
                 &[
                     (
@@ -723,6 +744,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           an opened panel lands is the viewer's own home rule; send a layout \
                           document through set_window_layout to put one somewhere specific.",
             kind: Write,
+            category: ToolCategory::WindowAndPanels,
             schema: object(&[], &[("panel_name", panel_name_schema())]),
         },
         ToolSpec {
@@ -731,6 +753,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           nothing. The panel keeps its state while it is closed, and show_panel \
                           brings it back.",
             kind: Write,
+            category: ToolCategory::WindowAndPanels,
             schema: object(&[], &[("panel_name", panel_name_schema())]),
         },
         ToolSpec {
@@ -742,6 +765,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           made after it is refused, not applied, and once the viewer has ended \
                           finds no endpoint.",
             kind: Quit,
+            category: ToolCategory::WindowAndPanels,
             schema: object(
                 &[(
                     "force_quit_no_confirmation_no_save",

@@ -133,33 +133,21 @@ and keyboard do (§ "`get_widgets`", § "`click` / `hover`", § "`drag`",
 § "`scroll`", § "`press_key` / `type_text`"). `quit` ends the viewer, as File ▸
 Quit does (§ "`quit`").
 
+Every tool has exactly one category, a heading it is listed under, so a
+reader can take the tools a group at a time. The categories are the variants of
+`ToolCategory` in [tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs), each
+with its title, and `tools/list` reports the tools grouped by category, in the
+order of the tables below; within a category they keep the order of the catalog
+families. A category is not a field of the advertised tool, since MCP has none
+for it: it reaches a reader outside the viewer as `category` in
+`sfmtool.explorer.tool_catalog` and as the headings of `sfm explorer-call
+--list-tools` ([explorer-call-command.md](../cli/automation/explorer-call-command.md)).
+
+**Scene and selection**
+
 | Tool | Kind | What it does |
 |------|------|--------------|
 | `get_scene` | read | The whole scene graph, the selection, and the view state |
-| `list_camera_images` | read | One reconstruction's camera images, paginated |
-| `get_camera_image` | read | One camera image: pose, intrinsics, observation stats |
-| `get_camera_intrinsics` | read | One intrinsics record, the camera images that use it, and the statistics of their per-image values |
-| `get_intrinsic_adjustments` | read | Every camera image of one intrinsics record with its intrinsic adjustment |
-| `get_point` | read | One 3D point: position, colour, RMS reprojection error (`rms_error_px`), patch frame, full track, and the viewed track's evaluation for the viewed point |
-| `find_points` | read | The points of one reconstruction that pass bounds on the track table's columns, optionally only those one camera image sees, sorted by a column, a page at a time with the values asked for; computes the columns it lacks with *Find points*, on a worker thread |
-| `list_measurements` | read | Every measurement one reconstruction stores, each with the reading its Scene tree row shows |
-| `get_measurement_scale` | read | The scale one reconstruction's distance measurements give it in a physical unit, as the Scale to Median Measurement dialog shows it: the median factor, its statistics, each measurement's factor, and the ones that give none |
-| `get_measurement` | read | One measurement whole, as Measurement View shows it: each endpoint's resolution with every candidate or its refusal, the result, and the median line; or a measurement item on the bench, read live |
-| `get_measurement_endpoint_views` | read | The other images that show the place one endpoint of a measurement item names, as Measurement View's *Switch image…* popup lists them |
-| `get_point_reference_pixel` | read | A 3D point's reference pixel, the image and keypoint of its reference observation, which the 3D view's *New Measurement from Here* starts a measurement at and its *Set Endpoint A Here* and *Set Endpoint B Here* set a measurement endpoint to where the right-click was not on the point's drawn patch |
-| `get_action_log` | read | What has happened in the viewer, from a revision onward, filtered by who did it, optionally with each row's stages |
-| `get_timing_detail` | read | Whether the detailed stages of an operation are being recorded |
-| `set_timing_detail` | write | Record the detailed stages of an operation, or stop |
-| `get_window_layout` | read | The window's placement and the panel arrangement as one document, the live window block, and each panel's open state |
-| `get_image_detail_display` | read | The Image Detail panel's controls — the feature overlay and its filters, and the intrinsics layer — as one document |
-| `get_image_detail_view` | read | Where that panel is looking: the photograph, the zoom, the rectangle of it on screen, the pyramid level drawn and the tiles still to draw |
-| `get_viewer_3d_display` | read | The 3D viewport's display controls — the HUD's layer toggles, sizes, Maintain Z-up and the rest of its checkboxes and sliders — as one flat document |
-| `get_track_table_query` | read | The Track Table panel's query — its bounds, sort, columns shown, *Seen in selected image* box and *Filter the 3D view* — as one document, with the reconstruction it applies to |
-| `get_reconstruction_history` | read | One reconstruction's versions, its cursor, and what a save would find |
-| `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
-| `get_background_tasks` | read | What each background queue is running, how far along it is and what it has spent its time on, what waits in each queue, and what each queue's last task cost; or one task by its id |
-| `open_reconstruction` | write | Load an `.sfmr` into the scene as a new node, always appending, filling in the thumbnails and patch bitmaps the file lacks, on a worker thread |
-| `close_reconstruction` | write | Close one reconstruction, or all of them |
 | `select_reconstruction` | write | Make one the reconstruction the file- and sequence-shaped panels follow |
 | `select_camera_image` | write | Select a camera image — and with it the intrinsics it was shot through |
 | `select_camera_intrinsics` | write | Select an intrinsics record |
@@ -170,27 +158,67 @@ Quit does (§ "`quit`").
 | `set_reconstruction_transform` | write | Set one reconstruction's display transform outright, the identity included |
 | `set_reconstruction_transform_from_patch` | write | Set it from the focused item's patch, in one of the four ways the viewport's patch menu offers |
 | `bake_reconstruction_transform` | write | Write the display transform into the reconstruction and return it to its own frame, as one version |
-| `scale_reconstruction_to_median_measurement` | write | Scale the reconstruction to a physical unit by the median of its distance measurements' factors, as one version, leaving the 3D view where it is |
 | `solo_reconstruction` | write | Draw only one reconstruction, or end the solo |
-| `set_image_detail_display` | write | Change any of the Image Detail panel's controls, leaving the rest alone |
-| `set_image_detail_view` | write | Point that panel at a pixel, a rectangle, a point's observation, a feature, a bench observation, or the whole photograph |
-| `set_viewer_3d_display` | write | Change any of the 3D viewport's display controls, leaving the rest alone |
-| `set_track_table_query` | write | Change any field of the Track Table panel's query, leaving the rest alone, and open the panel when it is closed |
-| `set_view` | write | Frame the scene, look through a camera image, bring a point or a bench observation to the middle of the view, set the viewport camera outright, or move, turn and orbit it from where it stands |
-| `set_window_layout` | write | Apply a window layout document: the window portion, the panel portion, or both |
-| `show_panel` | write | Open a panel at its home position, or raise it if it is open |
-| `hide_panel` | write | Close a panel |
-| `quit` | quit | Close the window and end the viewer, as File ▸ Quit does; refused while a reconstruction has changes that are not on disk, unless forced |
+
+**Files and versions**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `open_reconstruction` | write | Load an `.sfmr` into the scene as a new node, always appending, filling in the thumbnails and patch bitmaps the file lacks, on a worker thread |
+| `close_reconstruction` | write | Close one reconstruction, or all of them |
+| `get_reconstruction_history` | read | One reconstruction's versions, its cursor, and what a save would find |
 | `undo` / `redo` | write | Step one reconstruction's history back or forward a version |
 | `jump_to_version` | write | Move its cursor straight to a version |
-| `delete_point` | write | Delete one 3D point and its track |
+| `save_reconstruction` | write file | Write the version at the cursor to disk, or with `minimal` a minimal copy of it, with `workspace_path` stating the workspace path it records |
+| `save_point_patch` | write file | Write one point of the version at the cursor as a patch file (`.sfmr-patch.json`) at a path, as the point menus' *Save Patch...* does |
+| `open_index_files` | write | Open one reconstruction's index files, its SIFT index and its cluster patches, from its own paths or from files the caller names |
+| `build_sift_files` | write | Build the `.sift` file of every image of one reconstruction in its workspace with the sfmtool feature tool, after switching its recorded feature tool to sfmtool in the viewer only when it names another, on a worker thread |
+| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, beside its `.sfmr`, and open both, on a worker thread |
+| `close_index_files` | write | Let go of the index files open beside one reconstruction |
+
+**Camera images, intrinsics and points**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `list_camera_images` | read | One reconstruction's camera images, paginated |
+| `get_camera_image` | read | One camera image: pose, intrinsics, observation stats |
+| `get_camera_intrinsics` | read | One intrinsics record, the camera images that use it, and the statistics of their per-image values |
+| `get_intrinsic_adjustments` | read | Every camera image of one intrinsics record with its intrinsic adjustment |
+| `get_point` | read | One 3D point: position, colour, RMS reprojection error (`rms_error_px`), patch frame, full track, and the viewed track's evaluation for the viewed point |
+| `find_points` | read | The points of one reconstruction that pass bounds on the track table's columns, optionally only those one camera image sees, sorted by a column, a page at a time with the values asked for; computes the columns it lacks with *Find points*, on a worker thread |
+| `get_point_reference_pixel` | read | A 3D point's reference pixel, the image and keypoint of its reference observation, which the 3D view's *New Measurement from Here* starts a measurement at and its *Set Endpoint A Here* and *Set Endpoint B Here* set a measurement endpoint to where the right-click was not on the point's drawn patch |
+
+**Measurements**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `list_measurements` | read | Every measurement one reconstruction stores, each with the reading its Scene tree row shows |
+| `get_measurement_scale` | read | The scale one reconstruction's distance measurements give it in a physical unit, as the Scale to Median Measurement dialog shows it: the median factor, its statistics, each measurement's factor, and the ones that give none |
+| `get_measurement` | read | One measurement whole, as Measurement View shows it: each endpoint's resolution with every candidate or its refusal, the result, and the median line; or a measurement item on the bench, read live |
+| `get_measurement_endpoint_views` | read | The other images that show the place one endpoint of a measurement item names, as Measurement View's *Switch image…* popup lists them |
+| `scale_reconstruction_to_median_measurement` | write | Scale the reconstruction to a physical unit by the median of its distance measurements' factors, as one version, leaving the 3D view where it is |
 | `delete_measurement` | write | Delete one stored measurement, the rows after it renumbered |
+| `put_measurement_on_bench` | write | Put a stored measurement on the bench and focus it, or focus the item already there |
+| `create_bench_measurement` | write | Start a new measurement item on the bench with endpoint A at a pixel of a camera image, and focus it, appending it as a new row in the same version while Auto-Commit is ticked |
+| `get_measurement_auto_commit` | read | Whether Measurement View's Auto-Commit is ticked, which commits each step on a measurement item with it |
+| `set_measurement_auto_commit` | write | Tick or clear Measurement View's Auto-Commit; a tick commits what the focused measurement item holds uncommitted |
+| `commit_bench_measurement` | write | Write a measurement item into the reconstruction, replacing its row or appending one |
+| `set_bench_measurement_label` | write | Set a measurement item's own label, as a bench step, committed with it while Auto-Commit is ticked |
+| `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
+| `set_bench_measurement_endpoint` | write | Move one endpoint of a measurement item to a pixel of a camera image, as a bench step, committed with it while Auto-Commit is ticked |
+
+**Editing a reconstruction**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `delete_point` | write | Delete one 3D point and its track |
 | `delete_points` | write | Delete many 3D points of one reconstruction and their tracks, as one version |
 | `retriangulate_point` | write | Re-solve one 3D point from its own observations at the poses and lenses the reconstruction holds |
 | `retriangulate_all_points` | write | Re-solve every 3D point the same way, on a worker thread |
 | `refit_all_points` | write | Fit every 3D point to the render of its reference observation and commit it, as Track View's Fit and Commit do for one track, on a worker thread |
 | `refine_all_normals` | write | Turn every finite 3D point's patch to its masked-plane, grown-plane or pairwise-flow normal (`method`, masked-plane by default) and commit it, as Track View's Masked Plane Normal, Grown Plane Normal or Pairwise Flow Normal and Commit do for one track, on a worker thread |
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
+| `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `prune_covered_observations` | write | Retire every observation a finer tracked one covers, and drop the points left with fewer than two, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -203,7 +231,11 @@ Quit does (§ "`quit`").
 | `convert_to_embedded_patches` | write | Change one reconstruction's observations from `.sift` feature indexes to inline keypoints against a patch frame, on a worker thread |
 | `convert_to_patch_surfaces` | write | Give every point of one reconstruction an unmeasured patch surface, on a worker thread |
 | `drop_patch_surfaces` | write | Discard one reconstruction's patch surfaces, measured ones included, rendering those points again on the flat square, on a worker thread |
-| `cancel_background_tasks` | write | Stop the tasks named, or every task running on a worker or waiting for one, when they can be stopped |
+
+**The bench**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
 | `get_bench` | read | One reconstruction's bench: every item on it, and the focused item when it is on that bench |
 | `get_bench_track` | read | One track on the bench: its stage, thresholds and every observation |
 | `create_bench_cluster` | write | Start a cluster-stage track from a place in one camera image |
@@ -216,6 +248,14 @@ Quit does (§ "`quit`").
 | `rename_bench_item` | write | Give one item a label of your own |
 | `discard_bench_item` | write | Take one item off the bench |
 | `duplicate_bench_item` | write | Put a copy of one item on the bench beside it |
+| `split_bench_track` | write | Move some observations onto a second track beside this one |
+| `commit_bench_track` | write | Write a bench track into the reconstruction |
+| `set_bench_track_stage` | write | Move a track between its cluster and track representations, on a worker thread |
+
+**Bench track observations and patches**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
 | `add_bench_track_observation` | write | Add an observation of a bench track, in one camera image, unpinned and `out` until its first evaluation takes it in; on a track-stage track the pixel is its keypoint, so it commits without a fit |
 | `translate_bench_patch` | write | Move the patch, on its own axes or to a pixel; every sighting follows |
 | `sight_bench_observation` | write | Put one observation's own sighting at a pixel, by hand; the Image Detail dot with Track View's Lock cleared |
@@ -230,28 +270,50 @@ Quit does (§ "`quit`").
 | `unpin_bench_observations` | write | Clear the pins on one observation, a list of them or `"all"` and hand their verdicts back to the thresholds, as one version |
 | `set_bench_track_reference` | write | Make one observation the track's reference, the row its patch bitmap is rendered from, and pin it: Track View's *Set as reference* |
 | `apply_bench_track_thresholds` | write | Set a track's bars and paint the verdicts they propose; Track View's threshold boxes are this step on their release |
-| `split_bench_track` | write | Move some observations onto a second track beside this one |
 | `select_bench_observations` | write | Replace the selected observations of the focused item: Track View's highlighted rows |
-| `commit_bench_track` | write | Write a bench track into the reconstruction |
-| `put_measurement_on_bench` | write | Put a stored measurement on the bench and focus it, or focus the item already there |
-| `create_bench_measurement` | write | Start a new measurement item on the bench with endpoint A at a pixel of a camera image, and focus it, appending it as a new row in the same version while Auto-Commit is ticked |
-| `get_measurement_auto_commit` | read | Whether Measurement View's Auto-Commit is ticked, which commits each step on a measurement item with it |
-| `set_measurement_auto_commit` | write | Tick or clear Measurement View's Auto-Commit; a tick commits what the focused measurement item holds uncommitted |
-| `commit_bench_measurement` | write | Write a measurement item into the reconstruction, replacing its row or appending one |
-| `set_bench_measurement_label` | write | Set a measurement item's own label, as a bench step, committed with it while Auto-Commit is ticked |
-| `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
-| `set_bench_measurement_endpoint` | write | Move one endpoint of a measurement item to a pixel of a camera image, as a bench step, committed with it while Auto-Commit is ticked |
 | `fit_bench_track` | write | Localize, re-triangulate and re-render the bitmap of a bench track, then read it back, on a worker thread |
 | `fit_bench_track_normal` | write | Turn a track-stage bench track's patch to a normal estimated from a row of fitted pieces along each axis, from the plane through a grid of fitted pieces, from one plane grown and fitted to the photographs, from the optical flow between pairs of its views, or from the cells of a wider square that lie on the grown plane, keeping its centre, then read it back, on a worker thread |
-| `set_bench_track_stage` | write | Move a track between its cluster and track representations, on a worker thread |
 | `search_bench_track_descriptors` | write | Find the photographs holding the patch around one observation, and add each, unpinned and `out`, on a worker thread |
 | `search_bench_track_geometry` | write | Project a track's surfel into every camera, and add each photograph that matches it, unpinned and `out`, on a worker thread |
-| `open_index_files` | write | Open one reconstruction's index files, its SIFT index and its cluster patches, from its own paths or from files the caller names |
-| `build_sift_files` | write | Build the `.sift` file of every image of one reconstruction in its workspace with the sfmtool feature tool, after switching its recorded feature tool to sfmtool in the viewer only when it names another, on a worker thread |
-| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, beside its `.sfmr`, and open both, on a worker thread |
-| `close_index_files` | write | Let go of the index files open beside one reconstruction |
-| `save_reconstruction` | write file | Write the version at the cursor to disk, or with `minimal` a minimal copy of it, with `workspace_path` stating the workspace path it records |
-| `save_point_patch` | write file | Write one point of the version at the cursor as a patch file (`.sfmr-patch.json`) at a path, as the point menus' *Save Patch...* does |
+
+**Display and view**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `get_image_detail_display` | read | The Image Detail panel's controls — the feature overlay and its filters, and the intrinsics layer — as one document |
+| `get_image_detail_view` | read | Where that panel is looking: the photograph, the zoom, the rectangle of it on screen, the pyramid level drawn and the tiles still to draw |
+| `get_viewer_3d_display` | read | The 3D viewport's display controls — the HUD's layer toggles, sizes, Maintain Z-up and the rest of its checkboxes and sliders — as one flat document |
+| `get_track_table_query` | read | The Track Table panel's query — its bounds, sort, columns shown, *Seen in selected image* box and *Filter the 3D view* — as one document, with the reconstruction it applies to |
+| `set_image_detail_display` | write | Change any of the Image Detail panel's controls, leaving the rest alone |
+| `set_image_detail_view` | write | Point that panel at a pixel, a rectangle, a point's observation, a feature, a bench observation, or the whole photograph |
+| `set_viewer_3d_display` | write | Change any of the 3D viewport's display controls, leaving the rest alone |
+| `set_track_table_query` | write | Change any field of the Track Table panel's query, leaving the rest alone, and open the panel when it is closed |
+| `set_view` | write | Frame the scene, look through a camera image, bring a point or a bench observation to the middle of the view, set the viewport camera outright, or move, turn and orbit it from where it stands |
+
+**Window and panels**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `get_window_layout` | read | The window's placement and the panel arrangement as one document, the live window block, and each panel's open state |
+| `set_window_layout` | write | Apply a window layout document: the window portion, the panel portion, or both |
+| `show_panel` | write | Open a panel at its home position, or raise it if it is open |
+| `hide_panel` | write | Close a panel |
+| `quit` | quit | Close the window and end the viewer, as File ▸ Quit does; refused while a reconstruction has changes that are not on disk, unless forced |
+
+**Background tasks and the Action Log**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `get_action_log` | read | What has happened in the viewer, from a revision onward, filtered by who did it, optionally with each row's stages |
+| `get_timing_detail` | read | Whether the detailed stages of an operation are being recorded |
+| `set_timing_detail` | write | Record the detailed stages of an operation, or stop |
+| `get_background_tasks` | read | What each background queue is running, how far along it is and what it has spent its time on, what waits in each queue, and what each queue's last task cost; or one task by its id |
+| `cancel_background_tasks` | write | Stop the tasks named, or every task running on a worker or waiting for one, when they can be stopped |
+
+**Screenshots and input**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
 | `screenshot` | observe | PNG of the window, or of one panel, optionally cropped and with its widget listing |
 | `get_widgets` | read | Every widget drawn in the window or one panel, with its rectangle, role, name and state, and the dialogs and menus open above the dock |
 | `click` | input | Press and release a mouse button at a point of the window or a panel, or on a widget from a listing, as a person's mouse does, and report what was under the pointer and the dialogs and menus open after it |
@@ -6808,7 +6870,7 @@ testable without a window:
 
 | Module | What it owns |
 |--------|--------------|
-| `tools` | The wire parse from JSON arguments to a `Command`; its `catalog` child groups tool names, descriptions, and `inputSchema` by reads, viewer controls, edits, bench, and background/screenshot tools while preserving `tools/list` order |
+| `tools` | The wire parse from JSON arguments to a `Command`; its `catalog` child declares each tool's name, description, category and `inputSchema` in families (reads, viewer controls, edits, bench, background/screenshot and input tools), and sorts them by category into `tools/list` order |
 | `mod` + `read` / `write` / `view` / `render` | The command vocabulary, applied to `(&mut AppState, &mut Viewer3D)` |
 | `layout` | The four layout tools and their shared reply, over `AppState`'s own document and panel operations |
 | `display` | The `image_detail_display` document: its render, the parse of a change into `ImageDetailDisplayChange`, and the apply — over the two settings structs and the diff-and-record function in `crate::state` that the toolbar shares, unconditional because the human's changes are logged in every build |

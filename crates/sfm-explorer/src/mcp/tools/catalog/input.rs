@@ -26,6 +26,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           would a person's. The pointer stays where it was left; hover with \
                           leave: true takes it out of the window.",
             kind: Input,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[
                     ("panel_name", panel_name_schema("at_px is a point of")),
@@ -66,6 +67,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           label and no panel highlights what was under the pointer, which is the \
                           state to take a screenshot in; the reply's at_px and hit are null.",
             kind: Input,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[
                     ("panel_name", panel_name_schema("at_px is a point of")),
@@ -100,6 +102,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           at_px (the last point, where the pointer stays), hit (the widget \
                           under the press, or null) and the dialogs and menus open afterwards.",
             kind: Input,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[
                     ("panel_name", panel_name_schema("path_px is a path in")),
@@ -157,6 +160,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           widget under the pointer, or null) and the dialogs and menus open \
                           afterwards.",
             kind: Input,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[
                     ("panel_name", panel_name_schema("at_px is a point of")),
@@ -194,6 +198,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           gives the dialogs and menus open afterwards and focused, the widget \
                           with keyboard focus, or null.",
             kind: Input,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[
                     ("modifiers", modifiers_schema("while the key is down")),
@@ -240,6 +245,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           0.85. The reply gives the dialogs and menus open afterwards and \
                           focused, the widget with keyboard focus. The Action Log records how many characters were typed, never the text.",
             kind: Input,
+            category: ToolCategory::ScreenshotsAndInput,
             schema: object(
                 &[("widget", widget_schema())],
                 &[(

@@ -18,6 +18,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           which carries its own position and shape. The reply names the item the \
                           rest of the bench tools take.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[seed_properties(), vec![("label", new_item_label_schema())]].concat(),
                 &[
@@ -44,6 +45,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           defaults, the new track takes those bars, and the version label \
                           and report name them. The reply names the item.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[("label", new_item_label_schema())],
                 &[
@@ -74,6 +76,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           A call that puts nothing on pushes no version and replies changed: \
                           false.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[],
                 &[
@@ -118,6 +121,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           still going after 200 ms replies with running: true and an \
                           operation_id to poll with get_background_tasks.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[("label", new_item_label_schema())],
                 &[
@@ -162,6 +166,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           after 200 ms replies with running: true and an operation_id to poll \
                           with get_background_tasks.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[
                     (
@@ -203,6 +208,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           measurement instead and leaves the point selection alone. The reply \
                           names the item, with changed: false when it was focused already.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[],
                 &[
@@ -223,6 +229,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           nothing focused, both are null and changed is false. get_bench then \
                           reports focused_item as null.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -232,6 +239,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reply carries the new label. A label another item already holds is \
                           refused.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[],
                 &[
@@ -258,6 +266,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the reconstruction is touched, since nothing on the bench is part of \
                           it.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[],
                 &[
@@ -280,6 +289,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           other; what it cannot do is be turned in while the other is. The reply \
                           names the index it took.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &{
                     let mut optional = seed_properties();
@@ -306,6 +316,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           original's with \" copy\" after it. Omit item for the focused item. \
                           The reply names the copy, which is the handle every later call uses.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[("reconstruction_label", edited_label_schema())],
@@ -346,6 +357,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           cluster-stage track has no shared geometry -- use \
                           sight_bench_observation there.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             // The two forms exclude each other, so every argument that names
             // where the patch goes is optional here, and the parser
             // (`translate_target`) enforces exactly one form with a sentence
@@ -393,6 +405,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           get_bench_track) is put there by passing walked_to as the pixel, which \
                           is what Track View's Accept walk does.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -416,6 +429,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           belongs. A track-stage track is refused: there the square is the \
                           patch's.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -447,6 +461,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           A patch is square, so a resize is one scale and not two. Nothing \
                           is pinned. A cluster-stage track is refused: use resize_bench_shape.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             // Optional for the reason translate_bench_patch's are: the parser
             // (`resize_target`) enforces exactly one form.
             schema: object(
@@ -484,6 +499,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the far edge still. Only that observation is touched. A track-stage \
                           track is refused: its square is the patch's, so use resize_bench_patch.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -517,6 +533,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           faces; once get_bench_track's evaluation reads current, the track \
                           can be committed without a fit.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -549,6 +566,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           has no patch to turn, only one affine shape per sighting, so use \
                           spin_bench_shape.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -575,6 +593,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           was run at. A track-stage track is refused: there one patch turns \
                           about its own normal, so use spin_bench_patch.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[
                     ("track", bench_track_schema()),
@@ -606,6 +625,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           has, pushes no version. The reply carries the verdict \
                           and the pin the observation has afterwards.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -637,6 +657,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reply carries the verdict and the pin the observation has \
                           afterwards, or for observations one entry per named row.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[
                     ("track", bench_track_schema()),
@@ -667,6 +688,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           The reply carries the verdict and the pin the observation has \
                           afterwards, or for observations one entry per named row.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[
                     ("track", bench_track_schema()),
@@ -699,6 +721,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           get_bench_track reported reference_observation null while the \
                           render was pending.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -717,6 +740,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           unmeasured. Track View's threshold boxes are this step: releasing \
                           one applies the eight bars as one version.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[
                     ("track", bench_track_schema()),
@@ -814,6 +838,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           onto the new half would state it as fact. Splitting off every \
                           observation, or none, is refused.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -842,6 +867,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           version; an undo, a redo or a change of focused item clears them, and \
                           a rename keeps them.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -873,6 +899,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           writes nothing: it pushes no version and answers changed: false with \
                           that point named as usual.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[("reconstruction_label", edited_label_schema())],
@@ -891,6 +918,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           is view-only: the item can be viewed and every step that edits it is \
                           refused. The reply names the item.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("measurement_kind", measurement_kind_schema())],
                 &[
@@ -927,6 +955,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           null) and, where the commit was refused, commit_refused with the \
                           sentence.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[],
                 &[
@@ -944,6 +973,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           version as the step. On by default, and it lives only as long as the \
                           session.",
             kind: ToolKind::Read,
+            category: ToolCategory::Measurements,
             schema: object(&[], &[]),
         },
         ToolSpec {
@@ -959,6 +989,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           get_measurement_auto_commit returns, with committed naming the row \
                           that commit wrote, or null.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[],
                 &[(
@@ -988,6 +1019,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           item that holds what its row does not: one whose step's commit was \
                           refused, or whose row was deleted or undone.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[("reconstruction_label", edited_label_schema())],
@@ -1014,6 +1046,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           task holds the node. Naming no item sets the focused one's. The reply \
                           names the item and carries measurement_label.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[
@@ -1052,6 +1085,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           pushes no version (changed: false). Naming no item sets the focused \
                           one's. The reply names the item and carries stated_distance and unit.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[
@@ -1094,6 +1128,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           one's. The reply names the item and carries endpoint, camera_image \
                           and pixel.",
             kind: Write,
+            category: ToolCategory::Measurements,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[
@@ -1124,6 +1159,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the point-or-bearing test at the reconstruction's measured \
                           reprojection noise, or at sigma_px when it is given.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[
                     ("track", bench_track_schema()),
@@ -1190,6 +1226,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           than two in observations. Runs on a worker thread and answers as \
                           fit_bench_track does.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[
                     ("track", bench_track_schema()),
@@ -1239,6 +1276,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           on a worker thread and answers as fit_bench_track does. Setting \
                           the stage a track is already at changes nothing.",
             kind: Write,
+            category: ToolCategory::Bench,
             schema: object(
                 &[("track", bench_track_schema()), ("sigma_px", bench_sigma_px_schema())],
                 &[
@@ -1273,6 +1311,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           its state under index_files.sift_index. Runs on a worker thread and \
                           answers as fit_bench_track does.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[
                     ("track", bench_track_schema()),
@@ -1329,6 +1368,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           search_bench_track_descriptors. Runs on a worker thread and answers \
                           as fit_bench_track does.",
             kind: Write,
+            category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
                 &[("track", bench_track_schema())],
                 &[
@@ -1358,6 +1398,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           for files somewhere else, or for asking again about files that \
                           changed on disk.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(
                 &[
                     (
@@ -1403,6 +1444,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           every photograph, so it runs on a worker thread and answers as \
                           fit_bench_track does.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -1423,6 +1465,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           descriptor and photograph of the capture, so it runs on a worker \
                           thread and answers as fit_bench_track does.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
         ToolSpec {
@@ -1432,6 +1475,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and a search is refused until they are built or opened again. \
                           Refused when neither is open.",
             kind: Write,
+            category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
         },
     ]
