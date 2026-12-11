@@ -351,8 +351,9 @@ empty-handed". Name the thing and say what it does.
   abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift` or a solve in any of these
   four directories: the marker would put their output in `test-data`.
 - `reports/` — dated snapshots from the audit skills (`audit-hygiene`,
-  `audit-specs`, `gui-bug-bash`, `suggest-next-steps`). See "Quality reports"
-  below.
+  `audit-specs`, `gui-bug-bash`, `suggest-next-steps`), and findings files
+  that changes write for what they find outside their scope. See "Quality
+  reports" below.
 - `skills/` — the seven project skills (`audit-hygiene`, `audit-specs`,
   `fix-report-findings`, `gui-bug-bash`, `implement-change`,
   `implement-random-idea`, `suggest-next-steps`), checked in here and
@@ -430,8 +431,8 @@ pixi run sfm solve -g images     # global SfM
 ## Quality reports
 
 `reports/` holds dated read-only snapshots produced by the audit skills
-(`audit-hygiene`, `audit-specs`, `gui-bug-bash`, `suggest-next-steps`). Treat
-them as a living
+(`audit-hygiene`, `audit-specs`, `gui-bug-bash`, `suggest-next-steps`), and
+the findings files described below. Treat them as a living
 backlog and keep them honest as findings get addressed:
 
 - **Mark off findings in place.** Whenever you act on a recommendation from a
@@ -459,10 +460,17 @@ backlog and keep them honest as findings get addressed:
   only `>`**, so each is its own blockquote paragraph. A new status line goes
   after the last status line of its finding, so adding it edits no line
   already there.
-- **A finding discovered during a change goes in an addendum** of the
-  newest report of its kind, in the same PR as the change, as
-  `skills/implement-change/SKILL.md` § "Findings outside the change" says,
-  so a later fix round picks it up.
+- **A finding discovered during a change goes in a findings file** of its
+  own, `reports/YYYY-MM-DD-findings-<branch>.md`, in the same PR as the
+  change, as `skills/implement-change/SKILL.md` § "Findings outside the
+  change" says, so a later fix round picks it up. The next audit of each
+  kind folds that kind's open findings into its snapshot and removes them
+  from the file, and the file is deleted when no finding is left in it; that
+  is how a findings file is retired. Its resolved findings are removed with
+  their section rather than marked in place, as a retired report's are, and
+  git keeps them. A findings file left with no findings section, as when two
+  audits removed theirs on parallel branches, or whose findings are all
+  resolved, is deleted by whoever finds it.
 - **A hygiene report also holds three tables**: a coverage table, the date and
   commit at which each audit unit was last read in full, a table of the
   slow tests examined, with their times and outcomes, and a table of the
@@ -490,6 +498,8 @@ backlog and keep them honest as findings get addressed:
   superseded / stale-and-regenerated) and where any unfinished items went. Don't
   leave fully-actioned or clearly-stale reports lying around, but don't force a
   retirement while a report is still doing useful work tracking real open items.
+  A findings file is retired by the audits that fold its findings in, as the
+  findings-file point above says.
 
 ## Things that can surprise you
 

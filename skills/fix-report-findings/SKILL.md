@@ -45,9 +45,10 @@ the round is cut from `<fork>/main`. Record both names in the ledger.
 ## 1. Build the queue
 
 Read the reports and list every finding that has no status line, or is marked
-`Partially done` or `Not done`, including the findings in a report's
-addendum sections, which earlier changes recorded there
-(`skills/implement-change/SKILL.md` § "Findings outside the change").
+`Partially done` or `Not done`, including the findings in the
+`reports/*-findings-*.md` files, where earlier changes recorded what they
+found outside their scope (`skills/implement-change/SKILL.md` § "Findings
+outside the change").
 Skip findings marked `Superseded`, `Declined` (an earlier round judged
 them wrong or not worth the cost, and the status line says why) or
 `Needs decision` (waiting on a maintainer) unless the user asks for them. For
@@ -97,10 +98,10 @@ Switch back to the session's own branch. Report to the user:
   implementer clarified for each finding that was wrong;
 - the behaviour changes, separately from the spec and doc edits;
 - the out-of-scope issues the agents noticed (the ledger notes), and the
-  report addendum each went into;
+  findings file each went into. Each branch writes its own findings file, so
+  these do not conflict;
 - which branches will conflict when merged. Almost all of them add a status
-  line to the same report, several add to the same addendum section, and some
-  touch the same spec.
+  line to the same report, and some touch the same spec.
 
 Do not open pull requests unless the user asks.
 

@@ -294,6 +294,17 @@ cb88b98a:reports/2026-09-29-gui-bugbash.md`. Sections:
 
 Status annotations and retirement follow AGENTS.md "Quality reports".
 
+Fold in the findings files. The findings under `## GUI` in each
+`reports/*-findings-*.md` file, which changes wrote for what they found
+outside their scope (`skills/implement-change/SKILL.md` § "Findings outside
+the change"), go into the new report: each still-open one (no status line,
+or `Partially done`, `Not done` or `Needs decision`), with its status lines,
+in a section headed **Carried from findings files** after the bug sections.
+They are not counted toward the run's 10–20 bugs. Then remove the `## GUI`
+section from the findings file, open and resolved findings alike, and delete
+the file when it holds no other findings section. Both edits go in the
+commit that adds the new report.
+
 ## 8. Parallel runs
 
 A viewer's selection, bench and history are shared by everyone calling it, so
