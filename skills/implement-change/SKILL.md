@@ -183,7 +183,7 @@ Report to the user, or return to the calling skill:
 - whether the change is visible, as the implementer and auditor agreed, and
   the links to the screenshots and renders once they are taken;
 - the checks run and their results;
-- anything the agents noticed outside the change, and the report addendum
+- anything the agents noticed outside the change, and the findings file
   each new finding went into ([§ "Findings outside the
   change"](#findings-outside-the-change)).
 
@@ -199,38 +199,46 @@ encodes an image, such as a renderer, a texture, a thumbnail or patch bitmap
 builder, or an image encoder), however small: a new menu entry or a renamed
 label counts. The Screenshots and Renders section says `n/a` only when the
 implementer and auditor agree nothing visible and no rendered image changes,
-and then says what was checked. The Summary names each report addendum
-finding the change adds.
+and then says what was checked. The Summary names the findings file the
+change adds, if any, and each finding in it.
 
 ## Findings outside the change
 
 When the implementer or the auditor finds something outside the change (a
 bug, a breach of `specs/STANDARDS.md`, a gap the change does not cover), the
-change records it as a finding in the newest report of its kind under
-`reports/`, in the same PR, so that a later fix round picks it up. This entry
-is part of the change, not an edit outside its scope:
+change records it as a finding in a findings file of its own,
+`reports/YYYY-MM-DD-findings-<branch>.md`, in the same PR, so that a later
+fix round picks it up and the next audit of its kind folds it into its
+snapshot. The date is the day the file is created and `<branch>` is the
+branch name. Each branch writes only its own file, so the branches of a fix
+round do not conflict over these findings. This entry is part of the change,
+not an edit outside its scope:
 
-- **Which report.** A code-standards breach goes in the newest
-  `*-hygiene-audit.md`, spec and code or format-rule drift in the newest
-  `*-spec-audit.md`, viewer behaviour in the newest GUI report. When no
-  report of that kind remains, or the finding is of none of these kinds, use
-  the newest report of the closest kind.
-- **Where in it.** In a section headed
-  `## Addendum (YYYY-MM-DD): found during <fix round or branch>`, dated the
-  day the section is added, after the report's findings and before its
-  summary list and tables. A change adds to the addendum section of its own
-  fix round or branch when the report has one, rather than a section per
-  finding.
-- **What it says.** The report's usual finding form: a bold title, then
+- **The file.** One file per branch, holding findings of every kind. It
+  opens with a short paragraph saying it holds findings found while making
+  the change on that branch, naming the branch and, once there is one, the
+  PR. The findings follow under a heading per kind: `## Hygiene` for a
+  code-standards breach, `## Spec` for spec and code or format-rule drift,
+  `## GUI` for viewer behaviour, each the kind of finding that `audit-hygiene`,
+  `audit-specs` or `gui-bug-bash` reports. A finding of none of these kinds
+  goes under the closest. One file per branch rather than per kind keeps the
+  file name fixed by the branch, and each audit reads only its own heading.
+  A branch that finds nothing writes no file.
+- **What it says.** The reports' usual finding form: a bold title, then
   Location, Problem (naming the standard it breaks, with a link into
-  `specs/STANDARDS.md` as the report's other findings link), Proposed fix,
+  `specs/STANDARDS.md` as the reports' other findings link), Proposed fix,
   Effort and Risk.
 - **Verified first.** Check the finding against the code before writing it:
   its locations, counts and claims are true on the branch. A suspicion not
   confirmed is written as one, for example "not confirmed by running".
-- **Not a status line**, and nothing is added to the report's summary list.
-- **No duplicates.** A finding the report, or another report, already holds
-  gets no second entry; one that the change itself fixes needs no finding.
+- **Not a status line**, and nothing is added to any report's summary list.
+  A later status line for one of these findings goes under it in the
+  findings file (`AGENTS.md` § "Quality reports").
+- **No duplicates.** A finding a report or findings file already holds gets
+  no second entry; one that the change itself fixes needs no finding.
+
+Older reports may hold addendum sections, written before findings files
+were used; their findings count like any other.
 
 ## Screenshots and renders
 
@@ -391,7 +399,7 @@ PR's earlier texture.
 > time limit (in the Bash shell, `timeout`) so a hang ends as a failure
 > instead of stalling you. Check every writer and checked-in file before
 > making a reader stricter. Record each new finding you make outside the
-> change in a report addendum, as `skills/implement-change/SKILL.md`
+> change in the branch's findings file, as `skills/implement-change/SKILL.md`
 > § "Findings outside the change" says. Commit with a
 > plain-language message, signed off (`git commit -s`), with no attribution
 > lines. Do not push.
@@ -440,7 +448,7 @@ PR's earlier texture.
 > you checked), files
 > changed, commits
 > (`git log --oneline <base>/main..HEAD`), checks run and their results, and
-> anything you noticed outside the change, with the report addendum each new
+> anything you noticed outside the change, with the findings file each new
 > finding went into or the report that already holds it.
 
 ## Auditor brief
@@ -487,7 +495,7 @@ PR's earlier texture.
 >    helper or library function that renders or encodes an image) is visible
 >    however small, such as a new menu entry or a renamed label. Check that
 >    each finding outside the change, the implementer's or your own, has an
->    addendum entry or is already in a report, as
+>    entry in the branch's findings file or is already in a report, as
 >    `skills/implement-change/SKILL.md` § "Findings outside the change" says;
 >    a missing entry is SIMPLE, and you add it.
 > 4. Run the checks that the **Checks** list in the implementer brief
@@ -511,7 +519,7 @@ PR's earlier texture.
 > 5. Classify each issue:
 >    - **SIMPLE**: a wrong count or number, a wording or style slip, a broken
 >      link, a wrap, a small factual correction in a sentence, a missing
->      trivial test assertion, a missing addendum finding. Fix these
+>      trivial test assertion, a missing findings-file entry. Fix these
 >      yourself and commit, signed off (`git commit -s`), with a message
 >      starting "Audit fix:".
 >    - **SUBSTANTIVE**: the change is wrong in a way that needs rework (a claim

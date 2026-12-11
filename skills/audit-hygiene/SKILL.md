@@ -697,8 +697,8 @@ awk -F'\t' -v t="$(date +%F)" -v c="$c" \
    Location lies in its unit, so it re-measures them. Give each
    `sfm-explorer` unit's subagent `specs/gui/interaction-rules.md` too, and
    ask it for the unit's list of gestures under E above.
-6. Carry the previous report's findings forward, per "Carried findings"
-   under Output.
+6. Carry the previous report's findings forward, and fold in the findings
+   files, per "Carried findings" under Output.
 7. Consolidate findings, removing duplicates and ranking.
 
 ### Mechanical checks
@@ -1001,6 +1001,15 @@ files of its Location, found with the `--files` output.
   giving the number that closed it, `> _Status (<today>): **Done** — <the
   number>._`, so `fix-report-findings` does not pick it up.
 
+The findings under `## Hygiene` in each `reports/*-findings-*.md` file,
+which changes wrote for what they found outside their scope
+(`skills/implement-change/SKILL.md` § "Findings outside the change"), are
+folded in the same way: each still-open one appears in the new report with
+its status lines, placed in its units like a finding of the previous report.
+Then remove the `## Hygiene` section from the findings file, open and
+resolved findings alike, and delete the file when it holds no other findings
+section. Both edits go in the commit that adds the new report.
+
 Never write that a unit is clean because it was not read. A unit not read this
 run is acquitted only by the mechanical numbers, and the report says which
 ones.
@@ -1027,7 +1036,8 @@ Write the full report to `reports/<date>-hygiene-audit.md`, where `<date>` is
 today's date in `YYYY-MM-DD` form (get it with `date +%F`). Create the
 `reports/` directory if it doesn't exist. Each run is a dated snapshot — do not
 overwrite a prior day's report. Carry forward every still-open finding from the
-report being superseded, per "Carried findings" above, and its coverage,
+report being superseded and from the findings files, per "Carried findings"
+above, and its coverage,
 slow-tests and test-coverage gaps tables, per "Coverage", "Slow tests
 examined" and "Test-coverage gaps examined". The new report
 then holds everything the old one tracked, so it supersedes it: retire the

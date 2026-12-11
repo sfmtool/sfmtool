@@ -392,6 +392,18 @@ only when its findings are resolved or its specs have since been re-read, per th
 retirement rules in `AGENTS.md`. Keep the `### <spec path>` heading format
 exactly: the sampler greps prior reports for it to know what has been covered.
 
+Fold in the findings files. The findings under `## Spec` in each
+`reports/*-findings-*.md` file, which changes wrote for what they found
+outside their scope (`skills/implement-change/SKILL.md` § "Findings outside
+the change"), go into the new report: each still-open one (no status line,
+or `Partially done`, `Not done` or `Needs decision`), with its status lines,
+in a section headed `## Carried from findings files`, before Top priorities,
+under its bold title and not under a `### <spec path>` heading, since its
+spec was not read this run. Then remove the `## Spec` section from the
+findings file, open and resolved findings alike, and delete the file when it
+holds no other findings section. Both edits go in the commit that adds the
+new report.
+
 ## Guidelines
 
 - Inconsistencies must be concrete — cite line numbers or symbol names, not vague "the spec is out of date."
