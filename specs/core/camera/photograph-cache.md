@@ -48,7 +48,7 @@ leave out the ones they will not read.
 
 Photographs of 200 megapixels are why it keeps tiles rather than whole
 pyramids. One of 16320×12240 is 571 MiB as RGB and 762 MiB as a pyramid of
-six levels, so a Track View of a 17-image track of them asked for 13.6 GB of
+its 14 levels, so a Track View of a 17-image track of them asked for 13.6 GB of
 pyramids on every frame, and under a smaller budget each decode evicted a
 photograph the next frame asked for again. Read as tiles, a kernel holds the
 regions its renders read and a panel the tiles it draws, so neither the size
@@ -169,7 +169,7 @@ impl PhotographCache {
     /// Make the mipmaps of the out-of-core photographs among `paths` whose
     /// files are missing or stale, and report what was done for each path.
     /// Each header is read first, on the rayon pool, so an in-core
-    /// photograph, or one too thin to store a level, is decoded by nothing;
+    /// photograph is decoded by nothing;
     /// the out-of-core ones go to one `get_many`, whose `Progress` reports
     /// `progress` hears. A path that cannot be read, whose workspace file is
     /// invalid, or whose build fails is in `failed` and does not stop the
@@ -323,10 +323,12 @@ Why it is shaped this way:
   A caller with nothing to cancel passes `&Progress::none()`. `get` reports
   nothing through it but a mipmap's build, which is part of the call that
   makes it (§ "Making a mipmap"). The GUI thread must not wait on a decode,
-  so it asks whether they are there. `peek_state` adds the one thing a
-  caller that starts a decode on a miss needs: whether a decode was already
-  tried and failed, so it does not start another for a file that cannot be
-  read.
+  so it asks whether they are there: a panel asks for the tiles it draws
+  with `peek_tile`, and for those not kept starts a decode with
+  `try_decode_tiles`, which never waits (§ "Layouts and tiles"). `peek` and
+  `peek_state`, which ask the same of a whole photograph, `peek_state`
+  telling a remembered failure apart from no answer yet, have no caller
+  outside tests.
 - **Tiles, not pyramids.** A decode is cut into photograph tiles of
   `tile_size`, each with its one-pixel border, one level at a time, and only
   the tiles are kept: the tiles a request asked for (`try_decode_tiles`'
@@ -539,7 +541,8 @@ and 16 GiB, or 4 GiB where physical memory cannot be read (it is read by
 environment variable `SFM_EXPLORER_PHOTOGRAPH_CACHE_MB` overrides it with a
 whole number of megabytes of 10^6 bytes; `0` gives a cache that keeps nothing,
 and a value that does not parse is ignored. On the 64 GB test machine the
-default is 16 GiB, the tiles of about 490 photographs at 3840×2160.
+default is 16 GiB, the tiles of about 510 photographs at 3840×2160, of
+about 33.5 MB each.
 
 ## The build budget
 
@@ -748,9 +751,12 @@ build's time in `tile misses` and no file entry.
 ## Layouts and tiles
 
 The panels draw photograph tiles (`TileKey`, `PhotographTile` in
-[tiled_photograph.rs](../../../crates/sfmtool-core/src/camera/tiled_photograph.rs)),
-and a kernel can read a tile, a view-region pyramid or a level whole. The
-cache answers each from the tiles it keeps, decoding the photograph when a
+[tiled_photograph.rs](../../../crates/sfmtool-core/src/camera/tiled_photograph.rs)).
+A kernel reads through the photograph `get` or `get_many` answered, whose
+tiles come through `CachedTiles::read` (§ "Reads through the cache");
+`get_tile`, `view_region_pyramid` and `get_level` read a tile, a view-region
+pyramid or a level whole as such a read does, and have no caller outside
+tests. The cache answers each from the tiles it keeps, decoding the photograph when a
 tile asked for is not kept, in
 [photograph_cache/tiles.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/tiles.rs).
 A tile is `tile_size` px a side (512 by default), clipped to its level, with a
@@ -819,8 +825,8 @@ level's edge, so tiles drawn side by side with linear filtering show no seam.
   memory that the slot no longer keeps, and, under a budget of 0, a
   photograph whose last build could not write its files (§ "Out-of-core
   photographs").
-- **`get_tile`, `view_region_pyramid` and `get_level`** are a kernel's
-  reads. `get_tile` answers a tile the cache keeps, marking it used, and
+- **`get_tile`, `view_region_pyramid` and `get_level`** read as a kernel's
+  reads do, though only tests call them. `get_tile` answers a tile the cache keeps, marking it used, and
   otherwise decodes as `get` does, reserving with `reserve_builds` and
   waiting while another caller decodes the photograph, and keeps the tile as
   used; `view_region_pyramid` and `get_level` read the photograph as `get`
@@ -841,10 +847,10 @@ level's edge, so tiles drawn side by side with linear filtering show no seam.
   level file as `get_level` reads a level, decoding nothing else. It
   answers `None`, reading no more than the workspace file and the header,
   for a photograph its caller decodes itself: one outside every workspace
-  (no header is read then), in core, too thin to have a level 1, or whose header cannot be read or is refused. Asked to
-  make, it makes a missing or stale mipmap first as a `get_many` member
-  makes it, passing on only the build's messages; otherwise such a
-  photograph is `TileError::Changed`, as `get_level` answers it.
+  (no header is read then), in core, or whose header cannot be read or is
+  refused. Asked to make, it makes a missing or stale mipmap first as a
+  `get_many` member makes it, passing on only the build's messages; otherwise
+  such a photograph is `TileError::Changed`, as `get_level` answers it.
 - **Cancellation.** A whole decode can take over a second, so the four
   calls that can make one, `try_decode_tiles`, `get_tile`,
   `view_region_pyramid` and `get_level`, take the caller's `&Progress`,
@@ -929,8 +935,8 @@ photograph outside every workspace has no setting, and is in core.
 
 ## Out-of-core photographs
 
-A photograph in a workspace whose width or height is over 1536 px is out of
-core
+A photograph in a workspace whose width or height is over 1536 px, and
+neither 1 px, is out of core
 ([mipmaps.md § "Which photographs are out of core"](mipmaps.md#which-photographs-are-out-of-core)),
 and when its mipmap is current the cache reads it from its mip level files,
 a tile at a time, and never decodes it whole. The code is in
@@ -949,8 +955,7 @@ photograph's layout the out-of-core one and its region answer the one that
 file records; the slot keeps the answer, so a session's start costs one small
 file per out-of-core photograph. A photograph whose coarsest file is missing
 or stale has its mipmap made by the next `get` or `get_many` (§ "Making a
-mipmap"); one so thin it stores no reduced level is read whole in core, as
-an in-core photograph is. Under a budget of 0, where no slot is kept, each
+mipmap"). Under a budget of 0, where no slot is kept, each
 request decides so from the files as they are.
 
 **Where its tiles come from.**
@@ -977,8 +982,8 @@ entries from the files, and `layout` answers `Building`. The readers then
 answer in three ways, and none reads the files of two versions or reads the
 photograph in core:
 
-- **A kernel's read** (`get_tile`, a read through a photograph `get`
-  answered, `view_region_pyramid` and `get_level`) fails with
+- **A kernel's read** (a read through a photograph `get` answered), and
+  `get_tile`, `view_region_pyramid` and `get_level`, fail with
   `TileError::Changed` or `PhotographReadError::Changed` naming the file, so
   a kernel never goes on with levels of two versions. Its other reads of
   that photograph, and every kernel read of an out-of-core photograph whose
@@ -1133,7 +1138,10 @@ reconstruction's photographs goes through it except the ones under
 "Non-goals":
 
 - **Background steps** (the bench's fits, stage changes, evaluations and
-  searches, *Create Track Here*, *Find Nearby Tracks*, *Add image to tracks*)
+  searches, *Create Track Here*, *Find Nearby Tracks*, *Add image to tracks*,
+  and the whole-reconstruction edits *Refine All Normals*, *Refit All
+  Points*, *Convert to Patch Surfaces* and *Fill Surface Gaps* in
+  [state/edits/](../../../crates/sfm-explorer/src/state/edits/))
   build a `ViewSources` on the GUI thread, which holds per image the path to
   read or nothing, and a clone of the cache. The worker calls `get_many` inside
   the `decode images` phase, whose note gives how many were read from disk and

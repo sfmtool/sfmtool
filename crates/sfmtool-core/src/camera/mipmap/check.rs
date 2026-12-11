@@ -29,8 +29,9 @@ pub struct MipmapCheckReport {
     /// alone.
     pub stale: Vec<(PathBuf, String)>,
     /// Photographs in core, which have no mipmap: outside every workspace,
-    /// or with no side over
-    /// [`OUT_OF_CORE_LONG_SIDE`](super::OUT_OF_CORE_LONG_SIDE).
+    /// with no side over
+    /// [`OUT_OF_CORE_LONG_SIDE`](super::OUT_OF_CORE_LONG_SIDE), or 1 px high
+    /// or wide.
     pub in_core: Vec<PathBuf>,
     /// Photographs that could not be read, or whose workspace file is
     /// invalid, with why.
@@ -55,9 +56,11 @@ enum Found {
 /// there is no file at its coarsest mip level's name, and otherwise
 /// **current** or **stale** by [`check_mipmap`], which reads each stored
 /// level's file and hashes the original only when its length matches a
-/// record and its modification time does not. The photographs are checked
-/// on the rayon pool, `progress` counting them as `images`, in order whichever
-/// worker checked one, and asked between them whether to stop.
+/// record and the record's modification time is not the original's or is
+/// `None`, or the record's `source` is the photograph's relative path only up
+/// to letter case. The photographs are checked on the rayon pool, `progress`
+/// counting them as `images`, in order whichever worker checked one, and
+/// asked between them whether to stop.
 ///
 /// # Errors
 ///

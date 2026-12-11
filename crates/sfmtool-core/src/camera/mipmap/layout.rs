@@ -7,6 +7,14 @@
 use super::{MipmapOptions, MAX_JPEG_SIDE, OUT_OF_CORE_LONG_SIDE};
 use crate::camera::image::ImageU8Pyramid;
 
+/// Whether a photograph of `width` x `height` in a workspace is out of core:
+/// a side is over [`OUT_OF_CORE_LONG_SIDE`] and both sides are at least 2 px,
+/// so it has a level 1 for its mipmap to store. One 1 px high or wide is in
+/// core, decoded whole, whatever its other side.
+pub(crate) fn is_out_of_core_size(width: u32, height: u32) -> bool {
+    width.max(height) > OUT_OF_CORE_LONG_SIDE && width.min(height) >= 2
+}
+
 /// Every level's size for a photograph's size, whether it is out of core, and
 /// how many levels its mipmap stores.
 ///
@@ -32,7 +40,7 @@ impl PyramidLayout {
     /// workspace's `mipmap_options` (`None` for a photograph in no workspace,
     /// which is in core), with tiles of `tile_size` px (a size of 0 is taken
     /// as 1). A photograph in a workspace is out of core when a side is over
-    /// [`OUT_OF_CORE_LONG_SIDE`].
+    /// [`OUT_OF_CORE_LONG_SIDE`] and both sides are at least 2 px.
     ///
     /// `None` when a side is over [`MAX_JPEG_SIDE`]: such a photograph has no
     /// layout, since every pyramid reader refuses it.
@@ -47,9 +55,9 @@ impl PyramidLayout {
         }
         let tile_size = tile_size.max(1);
         let levels = ImageU8Pyramid::full_levels(width, height);
-        let out_of_core = options.is_some() && width.max(height) > OUT_OF_CORE_LONG_SIDE;
+        let out_of_core = options.is_some() && is_out_of_core_size(width, height);
         let stored_levels = if out_of_core {
-            // The last level with both sides at least 1 px.
+            // The last level with both sides at least 1 px, at least level 1.
             let last = (0..levels)
                 .take_while(|&l| (width >> l) >= 1 && (height >> l) >= 1)
                 .last()
@@ -100,17 +108,17 @@ impl PyramidLayout {
         (self.width >> level, self.height >> level)
     }
 
-    /// `K`, the coarsest level the mipmap stores: 0 for an in-core
-    /// photograph, which has no mip level files, and for an out-of-core one
-    /// too thin to have a level 1.
+    /// `K`, the coarsest level the mipmap stores: at least 1 for an
+    /// out-of-core photograph, and 0 for an in-core one, which has no mip
+    /// level files.
     pub fn stored_levels(&self) -> usize {
         self.stored_levels
     }
 
-    /// Whether the photograph is out of core: it is in a workspace and a
-    /// side is over [`OUT_OF_CORE_LONG_SIDE`].
+    /// Whether the photograph is out of core: it is in a workspace, a side
+    /// is over [`OUT_OF_CORE_LONG_SIDE`] and both sides are at least 2 px.
     pub fn is_out_of_core(&self) -> bool {
-        self.options.is_some() && self.width.max(self.height) > OUT_OF_CORE_LONG_SIDE
+        self.options.is_some() && is_out_of_core_size(self.width, self.height)
     }
 
     /// The workspace's `mipmap_options` the layout was made under, `None`
@@ -199,12 +207,19 @@ mod tests {
     }
 
     #[test]
-    fn a_one_pixel_high_photograph_stores_no_reduced_level() {
-        // Level 1 of a 1600 x 1 photograph is 0 px high, so its coarsest level
-        // with both sides at least 1 px is level 0.
-        let l = PyramidLayout::for_size(1600, 1, Some(&OPTIONS), 32).unwrap();
-        assert!(l.is_out_of_core());
-        assert_eq!(l.stored_levels(), 0);
+    fn a_photograph_one_pixel_high_or_wide_is_in_core() {
+        // Level 1 of a 1600 x 1 photograph is 0 px high, so it has no level
+        // for a mipmap to store, and is in core; one 2 px high has a level 1.
+        for (w, h) in [(1600, 1), (1, 1600)] {
+            let l = PyramidLayout::for_size(w, h, Some(&OPTIONS), 32).unwrap();
+            assert!(!l.is_out_of_core(), "{w} x {h}");
+            assert_eq!(l.stored_levels(), 0, "{w} x {h}");
+        }
+        for (w, h) in [(1600, 2), (2, 1600)] {
+            let l = PyramidLayout::for_size(w, h, Some(&OPTIONS), 32).unwrap();
+            assert!(l.is_out_of_core(), "{w} x {h}");
+            assert_eq!(l.stored_levels(), 1, "{w} x {h}");
+        }
     }
 
     #[test]

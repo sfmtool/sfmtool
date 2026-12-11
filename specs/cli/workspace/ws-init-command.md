@@ -76,10 +76,10 @@ keeps the name of the options `sfm ws init` wrote.
 Every tool's file ends with the `mipmap_options` object of
 [mipmaps.md § "The workspace setting"](../../core/camera/mipmaps.md#the-workspace-setting),
 both qualities 95, the JPEG qualities of the mip level files under
-`.sfm-mipmaps/` that each photograph with a side over 1536 px is read from, a
-tile at a time, so the qualities the workspace's mipmaps are made at are
-stated in its file. It holds no threshold: the 1536 px threshold is the same
-for every workspace. No flag sets the object; a workspace changes the
+`.sfm-mipmaps/` that each photograph with a side over 1536 px and no side of 1
+px is read from, a tile at a time, so the qualities the workspace's mipmaps are
+made at are stated in its file. It holds no threshold: the 1536 px threshold is
+the same for every workspace. No flag sets the object; a workspace changes the
 values by editing the object, and `sfm ws mipmaps --prune` then deletes the files made at an old quality
 ([ws-mipmaps-command.md](ws-mipmaps-command.md)). `--force` writes the
 object too, as part of the fresh file.

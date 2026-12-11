@@ -28,8 +28,8 @@ use super::{
 };
 use crate::camera::image::{image_dimensions, ImageU8};
 use crate::camera::mipmap::{
-    mipmap_location, ExpectedMipLevel, MipLevelFile, MipLevelRecord, MipmapLocation, MipmapSource,
-    OriginalRegions, PyramidLayout, OUT_OF_CORE_LONG_SIDE,
+    is_out_of_core_size, mipmap_location, ExpectedMipLevel, MipLevelFile, MipLevelRecord,
+    MipmapLocation, MipmapSource, OriginalRegions, PyramidLayout,
 };
 use crate::camera::photograph_read_totals::{Decoded, PhotographReadTotals};
 use crate::camera::tiled_photograph::{cut_level, tile_from_region, PhotographTile, TileKey};
@@ -41,8 +41,7 @@ pub(super) enum Tier {
     /// Not decided yet: no request has needed the photograph.
     #[default]
     Unchecked,
-    /// Whole, from a decode of the original: an in-core photograph, or an
-    /// out-of-core one too thin to store a reduced level.
+    /// Whole, from a decode of the original: an in-core photograph.
     InCore,
     /// Out of core, its mipmap missing or stale when the slot checked it, or
     /// found not current since. `get` makes the mipmap in the slot; until it
@@ -179,9 +178,8 @@ impl LevelSource {
 
 /// What [`PhotographCache::check_files`] found for a photograph.
 pub(super) enum Checked {
-    /// Read in core: outside every workspace, under the threshold, too thin
-    /// to store a reduced level, or with a header that cannot be read (whose
-    /// decode then reports it).
+    /// Read in core: in core by its size and workspace, or with a header that
+    /// cannot be read (whose decode then reports it).
     InCore,
     /// Out of core, and its coarsest mip level file missing or stale, or a
     /// file of its mipmap found not current by a read ([`Stale`]).
@@ -315,9 +313,10 @@ impl From<Cancelled> for Failure {
 }
 
 /// Whether a photograph of `width` x `height` read under `setting` is out of
-/// core, so its tier is decided from its files.
+/// core, as [`PyramidLayout::is_out_of_core`] decides it, so its tier is
+/// decided from its files.
 pub(super) fn is_out_of_core(setting: &WorkspaceSetting, width: u32, height: u32) -> bool {
-    matches!(&setting.options, Ok(Some(_))) && width.max(height) > OUT_OF_CORE_LONG_SIDE
+    matches!(&setting.options, Ok(Some(_))) && is_out_of_core_size(width, height)
 }
 
 /// Every tile key of `layout`.
@@ -504,7 +503,9 @@ impl PhotographCache {
     /// and whether its coarsest mip level file is current, with the mipmap
     /// and that file when it is. Reads the header, and for an out-of-core
     /// photograph the coarsest file and the original's length and time,
-    /// hashing the original only when its time is not the record's.
+    /// hashing the original only when its length is the record's and its
+    /// time is not the record's or the record's is `None`, or the record's
+    /// `source` is the photograph's relative path only up to letter case.
     pub(super) fn check_files(&self, path: &Path, setting: &WorkspaceSetting) -> Checked {
         let Ok(Some(options)) = &setting.options else {
             return Checked::InCore;
@@ -519,10 +520,8 @@ impl PhotographCache {
         let Some(layout) = PyramidLayout::for_size(width, height, Some(options), tile_size) else {
             return Checked::InCore;
         };
-        // A photograph a pixel thin stores no reduced level, and is read in
-        // core.
         let k = layout.stored_levels();
-        let Some(location) = mipmap_location(path).filter(|_| k > 0) else {
+        let Some(location) = mipmap_location(path) else {
             return Checked::InCore;
         };
         if self.found_stale(path) {

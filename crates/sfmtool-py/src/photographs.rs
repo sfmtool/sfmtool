@@ -104,8 +104,8 @@ impl PyPhotographLayout {
         self.inner.layout.level_size(0).1
     }
 
-    /// Whether the photograph is read from its mipmap: it is in a workspace
-    /// and a side is over 1536 px.
+    /// Whether the photograph is read from its mipmap: it is in a workspace,
+    /// a side is over 1536 px and no side is 1 px.
     #[getter]
     fn out_of_core(&self) -> bool {
         self.inner.layout.is_out_of_core()
@@ -522,7 +522,9 @@ fn pairs<'py, M: ToString>(
 /// out-of-core photograph's mipmap is missing when there is no file at its
 /// coarsest mip level's name, and otherwise current or stale as the files'
 /// records say, the original hashed only when its length matches a record
-/// and its modification time does not. The GIL is released while it runs.
+/// and the record's modification time is not the original's or is ``None``,
+/// or the record's ``source`` is the photograph's relative path only up to
+/// letter case. The GIL is released while it runs.
 ///
 /// Args:
 ///     paths: The photographs' paths; a directory is not expanded.

@@ -13,40 +13,7 @@ otherwise reads every tap straight out of the photograph's tiles, so the
 memory a read holds grows with the patch it renders rather than with the
 photograph. This spec covers the regions, the two ways a read reaches its
 pixels, the reuse of kept regions across renders, and the entry points,
-`source_clipped_share` among them. The entry points read
-photographs made in memory, and the photographs the photograph cache's `get` and
-`get_many` answer, which read their tiles through the cache and decode a
-photograph again for a tile it evicted. Track View, the Track Table's crops and
-Measurement View's endpoint crops read a photograph made of the photograph
-tiles they peeked in the photograph cache, through
-`TiledPhotograph::from_tiles`, and draw every tile, crop and hover view
-through the entry points
-([gui/track-view.md](../../gui/track-view.md),
-[gui/track-table.md](../../gui/track-table.md),
-[gui/measurement-view.md](../../gui/measurement-view.md)). Every patch
-kernel reads a `TiledPhotograph` through its `ProjectedImage`, and the
-bench's own reads go through the entry points: the cluster stage's member
-grids, the grid-plane
-normal's context renders, the pairwise-flow crops and the grown plane's value
-and Sobel reads, each bench step making the region pool for its kernel call
-([core/bench/editable-track.md](../bench/editable-track.md) § "Each step reads
-through the region pool its caller made"). So do the patch kernels beneath
-them, with the pool their caller passes down: the cluster refinement, its
-grids through `sample_source_grid` and its evaluation tiles through
-`read_source_rect`
-([patch/cluster-patch-refinement.md](../patch/cluster-patch-refinement.md));
-the view selection, its affine fast path through `render_source_affine` and
-its exact renders through `render_source_tile`
-([patch/patch-view-selection.md](../patch/patch-view-selection.md)); and the
-reference view and every kernel that reads through it, the tile through
-`render_source_tile` and its clipped share through `source_clipped_share`
-([patch/reference-view.md](../patch/reference-view.md)): member coherence,
-the stored bitmap, the observation readings, the keypoint localizer and
-sub-pixel refiner, the candidate spawn and *Add image to tracks*. The grey
-reads of the nearby-track search read the rectangle each samples through
-`read_source_rect`
-([bench/far-field-sweep.md](../bench/far-field-sweep.md)), so no kernel reads
-the whole pyramid a tiled photograph holds.
+`source_clipped_share` among them.
 
 ## Rust API
 
@@ -68,6 +35,10 @@ and `sample_source_member_grid` beside `sample_member_grid` in
 ```rust
 /// One level of a pyramid that may hold only a rectangle of the full level.
 pub struct PyramidLevel { pub image: ImageU8, pub origin: [u32; 2], pub full_size: [u32; 2] }
+pub enum PyramidRegionsError {
+    NoLevels, Empty { level: usize }, OutsideLevel { level: usize },
+    Channels { level: usize }, FullSize { level: usize },
+}
 impl ImageU8Pyramid {
     /// `None` for a level the read does not take; refuses no held level, an
     /// empty level, a rectangle past its level, mixed channel counts and full
@@ -84,6 +55,10 @@ impl ImageU8Pyramid {
 /// of its own (`ImagePyramidSet.read`) without holding their tiles.
 #[derive(Clone)]
 pub struct TiledPhotograph { /* … */ }
+pub struct TileKey { pub level: u8, pub col: u32, pub row: u32 }
+/// One photograph tile: its core at `origin`, `size` level pixels, and
+/// `pixels`, the core with a one-pixel border.
+pub struct PhotographTile { pub key: TileKey, pub origin: [u32; 2], pub size: [u32; 2], pub pixels: ImageU8 }
 impl TiledPhotograph {
     pub fn from_image(image: ImageU8) -> Self;              // every tile of its full-depth pyramid
     /// The photograph tiles `tiles` of `layout`'s photograph, held, and no
@@ -122,9 +97,11 @@ pub struct RegionPool { /* … */ }
 impl RegionPool {
     pub fn for_kernel_call() -> Self;        // REGION_POOL_BYTES_PER_THREAD per rayon thread
     pub fn with_capacity(bytes: u64) -> Self;
+    pub fn capacity(&self) -> u64;           // the bytes the pool holds at most
     pub fn held_bytes(&self) -> u64;
-    pub fn stats(&self) -> RegionPoolStats;  // the most bytes held at once; reads copied, reused and on tiles
+    pub fn stats(&self) -> RegionPoolStats;
 }
+pub struct RegionPoolStats { pub peak_bytes: u64, pub copied_reads: u64, pub reused_reads: u64, pub tiled_reads: u64 }
 
 /// One view of the patch a kernel is working on: its photograph, the kernel
 /// call's pool, and the view-region pyramid kept from its last copied read.
@@ -137,6 +114,11 @@ impl<'a> ViewRegions<'a> {
     pub fn kept_bytes(&self) -> u64;
 }
 
+/// A rectangle of one level's pixels: columns `x0..x1` and rows `y0..y1`.
+pub struct LevelRect { pub x0: u32, pub y0: u32, pub x1: u32, pub y1: u32 }
+/// The rectangle of each level a read takes its taps from; `None` for a level
+/// it does not read.
+pub struct LevelRegions { /* … */ }
 pub fn required_regions(map: &mut WarpMap, sampler: Sampler, layout: &PyramidLayout) -> LevelRegions;
 impl LevelRegions {
     pub fn for_samples(layout: &PyramidLayout, level: usize, positions: &[[f32; 2]], border: u32) -> Self;
@@ -160,14 +142,39 @@ pub fn source_clipped_share(source: &TiledPhotograph,
     outline: &[[f64; 2]], progress) -> Result<Option<f64>, PhotographReadError>;
 pub fn sample_source_member_grid(view, position: [f64; 2], affine_shape: [[f64; 2]; 2],
     params: &ClusterRefineParams, progress) -> Result<Option<Vec<f32>>, PhotographReadError>;
+
+pub enum GridEdge { Clamp, Missing, InFrame }
+pub enum GridPoints<'a> {
+    Window { first: i64, size: usize },                   // size x size grid indices from first
+    Pixels { pixels: &'a [usize], resolution: usize },    // row-major in a grid of resolution columns
+}
+/// The `side` x `side` window of each position of a `read_source_samples`
+/// read (`side` = 2 + 2 · border), and its bilinear in-cell fractions.
+pub struct SourceSamples { /* … */ }
+impl SourceSamples {
+    pub fn side(&self) -> usize;
+    pub fn channels(&self) -> usize;
+    pub fn len(&self) -> usize;
+    pub fn window(&self, k: usize) -> &[u8];
+    pub fn fractions(&self, k: usize) -> [f32; 2];
+}
+/// A rectangle `read_source_rect` read, holding its reservation until dropped.
+pub struct SourceRect<'p> { /* … */ }
+impl SourceRect<'_> { pub fn image(&self) -> &ImageU8; }
 ```
+
+`PyramidLayout` is in [mipmaps.md](mipmaps.md#rust-api); `GetError` and
+`TileError` in [photograph-cache.md](photograph-cache.md#rust-api);
+`WarpMap`, `Sampler` and `ImageF32WithGrad` in
+[image-warping.md](image-warping.md); and `ClusterRefineParams` in
+[patch/cluster-patch-refinement.md](../patch/cluster-patch-refinement.md).
 
 | Entry point | Reads as | Returns |
 |-------------|----------|---------|
 | `render_source_tile`, `render_source_tile_with_grad_into` | [`render_tile`](image-warping.md#choosing-the-sampler-per-view) and `render_tile_with_grad_into` | the tile, or the tile and its gradients |
 | `render_source_affine` | the view selection's affine fast path: one bilinear sample of a level per support pixel with `u8` rounding, or under `Anisotropic` the anisotropic sample of the map's constant SVD at level-0 positions | the support's raw samples, planar |
-| `sample_source_grid` | the cluster refinement's grid samplers (`sample_grid_window`, `build_template`): an `f64` map, one level, and an edge rule (`GridEdge::Clamp`, `Missing` or `InFrame`) over a window of the grid or a list of its pixels | the raw samples, interleaved, or `None` where the rule refuses the grid |
-| `read_source_samples` | for each position, the `(2 + 2 · border)²` pixels from `floor(x − 0.5) − border` and `floor(y − 0.5) − border`, each address clamped to the level, and the bilinear in-cell fractions | the windows, from which the grown plane's value and Sobel gradient blend as `sample_bilinear_u8` and `sobel_gradient` do |
+| `sample_source_grid` | the cluster refinement's grid samplers (`sample_grid_window`, `build_template`): an `f64` map, one level, and an edge rule (`GridEdge::Clamp`, `Missing` or `InFrame`) over a window of the grid or a list of its pixels | the raw samples, interleaved, or `None` where the rule refuses the grid; `OutOfRange` for a window whose `size²` overflows `usize` and for `GridPoints::Pixels` with `resolution` 0 |
+| `read_source_samples` | for a `border` of 0 or 1, each position's `(2 + 2 · border)²` pixels from `floor(x − 0.5) − border` and `floor(y − 0.5) − border`, each address clamped to the level, and the bilinear in-cell fractions | the windows, or `OutOfRange` for a `border` over 1; from the windows the grown plane's value and Sobel gradient blend as `sample_bilinear_u8` and `sobel_gradient` do |
 | `read_source_rect` | a rectangle the kernel's own arithmetic defines | its pixels, copied whether or not the reservation succeeds |
 | `source_clipped_share` | [`clipped_share`](../patch/reference-view.md): the share of level-0 pixel centres inside a tile's outline that are clipped | the same share as over the whole level 0, or `None` for an outline of fewer than three points |
 | `sample_source_member_grid` | `sample_member_grid`: a cluster member's `R x R` grid at its position and shape, its level and map by the cluster refinement's own rules, read through `sample_source_grid` with `GridEdge::Clamp` | the raw samples, interleaved, or `None` where `sample_member_grid` gives `None` |
@@ -277,6 +284,43 @@ let tile = render_source_tile(&mut view, &mut map, Sampler::Anisotropic, progres
 let next = render_source_tile(&mut view, &mut moved_map, Sampler::Anisotropic, progress)?;
 ```
 
+### Callers
+
+- The entry points read photographs made in memory, and the photographs the
+  photograph cache's `get` and `get_many` answer, which read their tiles
+  through the cache and decode a photograph again for a tile it evicted.
+- Track View, the Track Table's crops and Measurement View's endpoint crops
+  read a photograph made of the photograph tiles they peeked in the
+  photograph cache, through `TiledPhotograph::from_tiles`, and draw every
+  tile, crop and hover view through the entry points
+  ([gui/track-view.md](../../gui/track-view.md),
+  [gui/track-table.md](../../gui/track-table.md),
+  [gui/measurement-view.md](../../gui/measurement-view.md)).
+- Every patch kernel reads a `TiledPhotograph` through its `ProjectedImage`.
+- The bench's own reads go through the entry points: the cluster stage's
+  member grids, the grid-plane normal's context renders, the pairwise-flow
+  crops and the grown plane's value and Sobel reads, each bench step making
+  the region pool for its kernel call
+  ([core/bench/editable-track.md](../bench/editable-track.md) § "Each step
+  reads through the region pool its caller made").
+- The patch kernels beneath them read the same way, with the pool their
+  caller passes down: the cluster refinement, its grids through
+  `sample_source_grid` and its evaluation tiles through `read_source_rect`
+  ([patch/cluster-patch-refinement.md](../patch/cluster-patch-refinement.md));
+  the view selection, its affine fast path through `render_source_affine` and
+  its exact renders through `render_source_tile`
+  ([patch/patch-view-selection.md](../patch/patch-view-selection.md)); and the
+  reference view and every kernel that reads through it, the tile through
+  `render_source_tile` and its clipped share through `source_clipped_share`
+  ([patch/reference-view.md](../patch/reference-view.md)): member coherence,
+  the stored bitmap, the observation readings, the keypoint localizer and
+  sub-pixel refiner, the candidate spawn and *Add image to tracks*.
+- The grey reads of the nearby-track search read the rectangle each samples
+  through `read_source_rect`
+  ([bench/far-field-sweep.md](../bench/far-field-sweep.md)).
+
+So no kernel reads the whole pyramid a tiled photograph holds.
+
 ## Theory
 
 **Why a region gives the whole level's values.** Every sampler reads level `l`
@@ -359,17 +403,17 @@ call rather than per patch because a kernel's patches do not map one to a
 worker: *Refine all normals* runs a parallel loop over points whose normal
 kernels run parallel loops over views, and a worker waiting in an inner loop
 takes other points from the outer one. The copied regions of one call, all its
-patches together, are bounded by its pool, 3.1 MB per rayon thread, 99 MB on
+patches together, are bounded by its pool, 3.1 MB per rayon thread, 101 MB on
 32 threads. The pinned tiles are bounded per thread that renders, 16 tiles,
 12.7 MB: a thread runs one read at a time, since a read's rows run serially on
 a rayon worker (`parallelize_rows` in `camera/warp_map.rs` checks
 `current_thread_index`), the tile path keeps its rows serial on every thread,
 and a tile read decodes on the calling thread without rayon. One kernel call
 on the command line, with the 32 rayon threads and the calling thread, holds
-at most 99 MB + 33 x 12.7 MB, about 520 MB, on top of the photograph cache's
+at most 101 MB + 33 x 12.7 MB, about 520 MB, on top of the photograph cache's
 budget; the viewer, with at most two kernel calls at once (one per background
 queue), its other job thread and the GUI thread, and each panel's 3.1 MB pool,
-about 650 MB. The cluster refinement's evaluation tiles add to that, since
+about 670 MB. The cluster refinement's evaluation tiles add to that, since
 `read_source_rect` copies them past a full pool, each request at most 8.4 MB at
 the default resolution
 ([patch/cluster-patch-refinement.md](../patch/cluster-patch-refinement.md)
@@ -535,6 +579,14 @@ and that kept regions are counted in the pool, given back before a reassembly
 reserves, and released when their view is dropped, and that a view whose
 render finds the pool full of another view's kept regions takes the tile path
 and copies again once they are released.
+[source/held_tiles_tests.rs](../../../crates/sfmtool-core/src/camera/sampler/source/held_tiles_tests.rs)
+checks that a read of a photograph `from_tiles` makes, by
+`render_source_tile`, `sample_source_grid`, `read_source_samples`,
+`read_source_rect` or `source_clipped_share`, is refused with `NeedsTiles`,
+naming the same tiles, while the photograph lacks any tile it needs, and once
+it holds them equals the read of the whole pyramid bit for bit, through a pool
+every read fits in and through one none does; and that `from_tiles` refuses
+tiles the layout does not have or place as the tile says.
 [tiled_photograph/tests.rs](../../../crates/sfmtool-core/src/camera/tiled_photograph/tests.rs)
 checks that a photograph `from_image` makes holds every tile of the image's
 pyramid, each tile, with its border, the pyramid's pixels bit for bit, and

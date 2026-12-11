@@ -1,11 +1,11 @@
 # `sfm ws mipmaps` Command
 
 `sfm ws mipmaps` prepares, checks and cleans the mipmaps of a workspace's
-large photographs. A photograph in a workspace with a side over 1536 px is
-**out of core**: its reduced levels, and its full-resolution copy when the
-original cannot be read a rectangle at a time, are JPEG **mip level files**
-under the workspace's **mipmap directory**, `.sfm-mipmaps/`, encoded at the
-JPEG qualities of the workspace's `mipmap_options`
+large photographs. A photograph in a workspace with a side over 1536 px and
+no side of 1 px is **out of core**: its reduced levels, and its full-resolution
+copy when the original cannot be read a rectangle at a time, are JPEG **mip
+level files** under the workspace's **mipmap directory**, `.sfm-mipmaps/`,
+encoded at the JPEG qualities of the workspace's `mipmap_options`
 ([mipmaps.md](../../core/camera/mipmaps.md)). `sfm sift --extract`, the
 viewer and every reader of the photograph cache make the mipmaps they need;
 this command makes them for the photographs under its paths at once, which is
@@ -51,10 +51,10 @@ nested workspace's own mipmap directory.
 
 Each photograph's header and its workspace's `mipmap_options` are read
 first, and a photograph in core is read no further: one outside every
-workspace, or with no side over 1536 px. A photograph with a side over 65535
-px, one whose file cannot be read, and every photograph of a workspace whose
-`mipmap_options` is invalid is a failure, named in a warning; it does not stop
-the others.
+workspace, with no side over 1536 px, or 1 px high or wide. A photograph
+with a side over 65535 px, one whose file cannot be read, and every
+photograph of a workspace whose `mipmap_options` is invalid is a failure,
+named in a warning; it does not stop the others.
 
 ## Making the mipmaps
 
@@ -76,7 +76,9 @@ files say the original is not region-readable. A photograph is **missing**
 with no coarsest file (no mipmap was made, or it was made at another
 quality), **stale** when a file fails a test, the first such file and why
 given, and **current** otherwise. The original is hashed only when its length
-matches a record and its modification time does not. It then lists the files
+matches a record and the record's modification time is not the original's or
+is `null`, or the record's `source` is the photograph's relative path only up
+to letter case. It then lists the files
 a prune of the same paths would delete, from a dry run of the prune. Nothing
 is written: no mip level file, no mipmap directory and no `CACHEDIR.TAG`.
 
@@ -277,7 +279,7 @@ is, so the check lists exactly what a prune of the same paths would delete.
 checks a current, a missing, a stale and an in-core photograph and a deleted one in
 one call, writing nothing; a mipmap made at quality 90 in a workspace
 without the object as missing, and made again at quality 95 as current; a
-cancelled check; and the counts
+1600 x 1 photograph as in core after a build; a cancelled check; and the counts
 of `images` arriving in order from four workers through a sink that holds an
 earlier count longer than a later one.
 [prune/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/prune/tests.rs)
@@ -287,7 +289,8 @@ files, a changed photograph's, another quality, a level past the coarsest, a
 temporary file) beside current files, a stopped build's current finer files,
 a new temporary file, files whose names are not a mip level file's, and a file
 named like one outside the mipmap directory; a prune deletes exactly the
-orphans and a dry run deletes nothing. Further tests: in a workspace without
+orphans and a dry run deletes nothing. A current `-mip0` of a 1600 x 1
+photograph, which is in core, is an orphan. Further tests: in a workspace without
 the object the files at quality 90 are orphans and those at 95 kept; a path
 searches only its mirror, a directory's and a deleted photograph's; a path in no workspace; an invalid
 object searches nothing; a nested workspace's files; a junction (Windows) or

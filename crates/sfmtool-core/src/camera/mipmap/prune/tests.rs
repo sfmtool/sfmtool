@@ -10,10 +10,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::camera::mipmap::check_mipmaps;
 use crate::camera::mipmap::test_support::{
     encode_jpeg, encode_png, make_mipmap, synthetic_rgb, write_workspace_file, JpegOptions,
     TestWorkspace,
+};
+use crate::camera::mipmap::{
+    check_mipmaps, mipmap_location, MipLevelRecord, MIPMAP_RESTART_INTERVAL_MCUS,
+    MIP_LEVEL_RECORD_VERSION, OUT_OF_CORE_LONG_SIDE,
 };
 
 const TILE: u32 = 128;
@@ -159,6 +162,48 @@ fn scene() -> Scene {
         other_files,
         outside,
     }
+}
+
+/// A current `-mip0` of a photograph 1 px high, as a build that took such a
+/// photograph for out of core would have written it, is an orphan: the
+/// photograph is in core, and nothing reads the file.
+#[test]
+fn the_mip0_of_a_photograph_one_pixel_high_is_an_orphan() {
+    let ws = TestWorkspace::new(Some(95));
+    let image = synthetic_rgb(1600, 1);
+    let photograph = ws.write("images/thin.png", &encode_png(&image));
+    let location = mipmap_location(&photograph).unwrap();
+    let source = MipmapSource::read(&photograph, &location).unwrap();
+    let (relative, source_size, source_modified_ns, source_xxh128) =
+        source.record_fields().unwrap();
+    let record = MipLevelRecord {
+        version: MIP_LEVEL_RECORD_VERSION,
+        source: relative,
+        source_size,
+        source_modified_ns,
+        source_xxh128,
+        source_width: 1600,
+        source_height: 1,
+        level: 0,
+        out_of_core_long_side: OUT_OF_CORE_LONG_SIDE,
+        region_readable_original: false,
+        width: 1600,
+        height: 1,
+        stored_levels: 0,
+        jpeg_quality: 95,
+        components: 3,
+        restart_interval_mcus: MIPMAP_RESTART_INTERVAL_MCUS,
+        encoder: super::super::record::ENCODER.to_string(),
+        sfmtool_version: env!("CARGO_PKG_VERSION").to_string(),
+    };
+    let mip0 = location.level_path(0, 95);
+    std::fs::create_dir_all(location.dir()).unwrap();
+    let encoded = super::super::file::encode_mip_level(&image, false, 95, &record).unwrap();
+    std::fs::write(&mip0, encoded).unwrap();
+
+    let report = prune(&[photograph.as_path()], false);
+    assert_eq!(paths(&report.orphans), BTreeSet::from([mip0.clone()]));
+    assert!(!mip0.exists());
 }
 
 fn paths(report: &[(PathBuf, String)]) -> BTreeSet<PathBuf> {

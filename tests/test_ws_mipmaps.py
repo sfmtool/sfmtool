@@ -127,6 +127,31 @@ def test_check_build_check_and_prune(tmp_path, monkeypatch):
     assert (root / ".sfm-mipmaps" / "CACHEDIR.TAG").is_file()
 
 
+def test_the_check_s_dry_run_prune_reports_through_the_check_s_progress(
+    tmp_path, monkeypatch
+):
+    """`--check` hands its one `Progress` to both the check and the dry run of
+    the prune, so the prune's counts and a Ctrl-C reach it too."""
+    import sfmtool.photographs as photographs
+
+    root = tmp_path / "ws"
+    _workspace(root)
+    monkeypatch.chdir(root)
+    given = {}
+    for name in ("check_mipmaps", "prune_mipmaps"):
+
+        def recording(*args, _call=getattr(photographs, name), _name=name, **kwargs):
+            given[_name] = kwargs.get("progress")
+            return _call(*args, **kwargs)
+
+        monkeypatch.setattr(photographs, name, recording)
+
+    result = _mipmaps("--check", "images")
+    assert result.exit_code == 1, result.output
+    assert given["check_mipmaps"] is not None
+    assert given["prune_mipmaps"] is given["check_mipmaps"]
+
+
 @pytest.mark.parametrize(
     "mipmap_options, level_quality, full_quality",
     [

@@ -857,7 +857,7 @@ comparing the content hashes of the files the two write for the same images:
   bindings default to.
 
 **Mipmaps.** In a workspace, each image it decodes that is out of core (a
-side over 1536 px) and whose mipmap is not current gets its mipmap made, at
+side over 1536 px and no side of 1 px) and whose mipmap is not current gets its mipmap made, at
 the qualities of the workspace's `mipmap_options`, from that decode
 (`build_mipmaps` with the decode as its `decoded` argument, [mipmaps.md](../camera/mipmaps.md#how-a-mipmap-is-made)),
 so the viewer's *Build SIFT Files* and `pick-images` leave a workspace whose
