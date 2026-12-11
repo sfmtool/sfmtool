@@ -159,7 +159,7 @@ fn refit_summary(report: &RefitPointsReport) -> String {
     let clamped = report.clamped_at_reach();
     if clamped > 0 {
         text.push_str(&format!(
-            ", {} to the reach of the step through its surface",
+            ", {} to the reach of the step through the measured surface",
             counted(clamped, "observation moved", "observations moved")
         ));
     }

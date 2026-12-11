@@ -173,7 +173,8 @@ statuses, a count of zero left out:
 Refit seoul_bull: 4 of 8 points refit, 1 of them as stored, 1 of them ranged at
 their distance, 1 ranged point released: its reference image has no pose and it
 became a direction, 1 crossed to or from infinity, 3 observations kept their
-keypoint past the shift bound, 4 left as they were (2 with too few observations,
+keypoint past the shift bound, 2 observations moved to the reach of the step
+through the measured surface, 4 left as they were (2 with too few observations,
 1 with too few rays, 1 with no bitmap to render), 1 held, median shift 1.0000
 (v3 → v4)
 ```
@@ -184,7 +185,9 @@ stored`); how many ranged points had their direction read at their distance; how
 many ranged points were released, a sentence naming why, so a reviewer sees
 which statement of theirs the run ended; the points that crossed to or from
 infinity; the observations that kept their keypoint because the fit would have
-moved them past the shift bound; the points left as they were, with the reason
+moved them past the shift bound; the observations whose keypoint the fit's step
+through the point's measured surface held at its one grid px reach
+(`clamped_at_reach`); the points left as they were, with the reason
 for each group; the held points; and the median distance a point that stayed
 finite moved. The words for each reason a point is left as it was come from one
 exhaustive match over `FitError` in `refit_all_points.rs`, so a refusal added to

@@ -5436,7 +5436,8 @@ Its `report` is the Action Log sentence, which counts the per-point statuses:
 the points refit out of those read, how many of them agree with what was stored,
 how many ranged points were read at their distance and how many ranged points
 were released, the points that crossed to or from infinity, the observations
-that kept their keypoint past the shift bound, the points left as they were
+that kept their keypoint past the shift bound, the observations the step
+through a measured surface moved to its reach, the points left as they were
 with the reason for each, the held points, and the median shift.
 
 It refuses in `AppState`'s own words, which are the words the greyed `Refit All

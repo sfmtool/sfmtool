@@ -1380,12 +1380,6 @@ fn fit_round(
         progress_note!(phase, "{} views", localized.views.len());
         localized
     };
-    clamped.extend(
-        localized
-            .clamped_at_reach
-            .iter()
-            .filter_map(|image| of_image.get(image).copied()),
-    );
     let refined = {
         let mut phase = progress.phase("refine");
         let views_surfaces: Vec<Option<BitmapSurface>> = localized
@@ -1430,13 +1424,22 @@ fn fit_round(
         };
         // A view the step through the surface held at its reach keeps that
         // keypoint: the refine pass does not carry it further than the reach.
+        let held = localized.clamped_at_reach.contains(&image);
         let at = refined
             .views
             .iter()
             .position(|&v| v == image)
-            .filter(|_| !localized.clamped_at_reach.contains(&image));
+            .filter(|_| !held);
         let keypoint = at.map_or(localized.keypoints[slot], |k| refined.keypoints[k]);
         fits.insert(i, Fit { keypoint });
+        // The mark follows the fit kept: a later round that places the row
+        // again replaces both, so a row held in one round and not in the
+        // round whose keypoint it keeps is not marked.
+        if held {
+            clamped.insert(i);
+        } else {
+            clamped.remove(&i);
+        }
     }
     Ok(())
 }
