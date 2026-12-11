@@ -5,11 +5,28 @@
 //! (``sfmtool._sfmtool.geometry.rotation_init``; see
 //! ``specs/core/geometry/rotation-init.md``).
 
-use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
+use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
+use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use sfmtool_core::geometry::{rotation_init as core_rotation_init, RotationInitOptions};
+use sfmtool_core::geometry::{
+    rotation_init as core_rotation_init, RotationInitError, RotationInitOptions,
+    RotationInitOutcome,
+};
+
+use crate::geometry::reconstruction_growth::{read_rows, rows_to_py};
+use crate::progress::{run, PyProgress, Watch};
+
+/// The Python exception for a refused call: `InterruptedError` for a
+/// cancellation, `ValueError` for refused input.
+fn rotation_init_err(e: RotationInitError) -> PyErr {
+    let message = e.to_string();
+    match e {
+        RotationInitError::Cancelled => PyInterruptedError::new_err(message),
+        _ => PyValueError::new_err(message),
+    }
+}
 
 /// Build an initial multi-camera reconstruction from cluster tracks by
 /// far-field rotation initialization (see ``specs/core/geometry/rotation-init.md``).
@@ -26,8 +43,10 @@ use sfmtool_core::geometry::{rotation_init as core_rotation_init, RotationInitOp
 ///
 /// Args:
 ///     cluster_indexes: (n_obs,) uint32 cluster id per observation,
-///         nondecreasing (each distinct cluster is a contiguous run).
-///     image_indexes: (n_obs,) uint32 image id per observation.
+///         nondecreasing (each distinct cluster is a contiguous run), each
+///         below 2**27.
+///     image_indexes: (n_obs,) uint32 image id per observation, each below
+///         2**27.
 ///     positions_xy: (n_obs, 2) float64 full-pixel keypoint positions of a
 ///         distortion-free pinhole camera; distorted input gives wrong poses
 ///         with no error.
@@ -36,25 +55,50 @@ use sfmtool_core::geometry::{rotation_init as core_rotation_init, RotationInitOp
 ///     f0: Shared focal in pixels (typically a focal-vote consensus).
 ///     seed: SplitMix64 seed for the homography RANSAC; same inputs + seed
 ///         => bit-identical output (default 0).
-///     min_images: Fail when the largest rotation component has fewer images
-///         than this (default 8).
-///     max_images: Core size budget for the translation growth (default 14).
+///     min_images: Pose nothing when the largest rotation component has
+///         fewer images than this, or 2 (default 8).
+///     max_images: Core size budget for the translation growth, at least 2
+///         (default 14).
+///     progress: A ``sfmtool.progress.Progress`` that receives the phases
+///         ``Rotation edges`` (a count of candidate pairs, unit ``pair``),
+///         ``Rotation averaging`` (a count of sweeps, unit ``sweep``),
+///         ``Seed baseline``, ``Translation growth`` (a count of posed
+///         images, unit ``image``) and ``Finishing adjustment``. Cancelling
+///         it stops the call before the next pair, sweep or resection, or
+///         inside the adjustment. The GIL is released while it runs.
 ///
 /// Returns:
-///     A dict ``{"image_indexes" (n_posed,) uint32, "quaternions_wxyz"
-///     (n_posed, 4), "translations" (n_posed, 3), "points" (n_clusters, 3)
-///     with NaN where absent, "point_at_infinity" (n_clusters,) bool,
-///     "inlier_fractions" (n_posed,)}``, or ``None`` when the arrays are
-///     empty, ``f0`` is not finite and positive, ``max_images < 2``, no
-///     rotation edge validates, the component is too small, or the seed
-///     baseline fails (too few near-field rows, no usable translation
-///     direction, or too few points in front of both cameras). A row of ``points`` that ``point_at_infinity`` marks
-///     is a unit world-frame direction; other finite rows are positions. The
+///     A dict whose ``"outcome"`` says what the call did. ``"posed"``: the
+///     dict also holds ``"image_indexes"`` (n_posed,) uint32,
+///     ``"quaternions_wxyz"`` (n_posed, 4), ``"translations"`` (n_posed, 3),
+///     ``"points"`` (n_clusters, 3) with NaN where absent,
+///     ``"point_at_infinity"`` (n_clusters,) bool and ``"inlier_fractions"``
+///     (n_posed,). A row of ``points`` that ``point_at_infinity`` marks is a
+///     unit world-frame direction; other finite rows are positions. The
 ///     far-field clusters enter the finishing adjustment as directions, and
 ///     its storage decision stores every point by what its rays support.
+///     Otherwise the data gave no core, the outcome names why
+///     (``"no_rotation_edge"``, ``"component_too_small"``,
+///     ``"seed_too_few_near_rows"``, ``"seed_no_direction"`` or
+///     ``"seed_too_few_in_front"``) and ``"reason"`` says it in a sentence.
+///
+/// Raises:
+///     ValueError: When ``positions_xy`` is not (n, 2), the arrays are empty
+///         or differ in length, ``cluster_indexes`` decreases, a position is
+///         not finite, ``f0`` is not finite and positive, ``max_images`` is
+///         below 2, or a cluster or image index is at or above 2**27.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran.
+///     InterruptedError: When ``progress`` was cancelled.
+// A Python docstring, not Rust prose: rustdoc would parse the indented
+// continuation lines of ``Args:`` as Rust code blocks.
+#[allow(rustdoc::invalid_rust_codeblocks)]
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (cluster_indexes, image_indexes, positions_xy, width, height, f0, *, seed=0, min_images=8, max_images=14))]
+#[pyo3(signature = (
+    cluster_indexes, image_indexes, positions_xy, width, height, f0, *, seed=0, min_images=8,
+    max_images=14, progress=None
+))]
 pub fn rotation_init<'py>(
     py: Python<'py>,
     cluster_indexes: PyReadonlyArray1<'py, u32>,
@@ -66,69 +110,37 @@ pub fn rotation_init<'py>(
     seed: u64,
     min_images: usize,
     max_images: usize,
-) -> PyResult<Option<Bound<'py, PyDict>>> {
-    if positions_xy.shape()[1] != 2 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "positions_xy must have shape (n_obs, 2)",
-        ));
-    }
-    let n_obs = cluster_indexes.shape()[0];
-    if image_indexes.shape()[0] != n_obs || positions_xy.shape()[0] != n_obs {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "cluster_indexes, image_indexes, and positions_xy must share n_obs",
-        ));
-    }
-
-    let clusters = to_contiguous!(cluster_indexes);
-    let images = to_contiguous!(image_indexes);
-    let pos_flat = to_contiguous!(positions_xy);
-    let positions: Vec<[f64; 2]> = pos_flat
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| [c[0], c[1]])
-        .collect();
-
-    // Cluster ids must be nondecreasing (contiguous runs).
-    if clusters.windows(2).any(|w| w[1] < w[0]) {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "cluster_indexes must be nondecreasing",
-        ));
-    }
-
+    progress: Option<PyRef<'py, PyProgress>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let clusters = to_contiguous!(cluster_indexes).into_owned();
+    let images = to_contiguous!(image_indexes).into_owned();
+    let positions = read_rows::<2>(&positions_xy, "positions_xy")?;
     let options = RotationInitOptions {
         seed,
         min_images,
         max_images,
     };
-    let result = py.detach(move || {
-        core_rotation_init(&clusters, &images, &positions, width, height, f0, &options)
-    });
-    let Some(out) = result else {
-        return Ok(None);
-    };
-
-    let q_rows: Vec<Vec<f64>> = out.quaternions_wxyz.iter().map(|q| q.to_vec()).collect();
-    let t_rows: Vec<Vec<f64>> = out.translations.iter().map(|t| t.to_vec()).collect();
-    let p_rows: Vec<Vec<f64>> = out.points.iter().map(|p| p.to_vec()).collect();
+    let outcome = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_rotation_init(
+            &clusters, &images, &positions, width, height, f0, &options, progress,
+        )
+    })?
+    .map_err(rotation_init_err)?;
 
     let d = PyDict::new(py);
+    let out = match outcome {
+        RotationInitOutcome::Posed(out) => out,
+        RotationInitOutcome::NotPosed(reason) => {
+            d.set_item("outcome", reason.name())?;
+            d.set_item("reason", reason.to_string())?;
+            return Ok(d);
+        }
+    };
+    d.set_item("outcome", "posed")?;
     d.set_item("image_indexes", PyArray1::from_vec(py, out.image_indexes))?;
-    d.set_item(
-        "quaternions_wxyz",
-        PyArray2::from_vec2(py, &q_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
-    )?;
-    d.set_item(
-        "translations",
-        PyArray2::from_vec2(py, &t_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
-    )?;
-    d.set_item(
-        "points",
-        PyArray2::from_vec2(py, &p_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
-    )?;
+    d.set_item("quaternions_wxyz", rows_to_py(py, &out.quaternions_wxyz)?)?;
+    d.set_item("translations", rows_to_py(py, &out.translations)?)?;
+    d.set_item("points", rows_to_py(py, &out.points)?)?;
     d.set_item(
         "point_at_infinity",
         PyArray1::from_vec(py, out.point_at_infinity),
@@ -137,7 +149,7 @@ pub fn rotation_init<'py>(
         "inlier_fractions",
         PyArray1::from_vec(py, out.inlier_fractions),
     )?;
-    Ok(Some(d))
+    Ok(d)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -33,9 +33,10 @@ use crate::geometry::bundle_adjust::{
 use crate::geometry::resect_translation::resect_translation;
 use crate::geometry::rotation_only::{
     average_rotations_by_image, homography_rotation_edges_and_clusters, HomographyRotationEdges,
-    HomographyRotationEdgesOptions, ImageClusters,
+    HomographyRotationEdgesOptions, ImageClusters, RotationOnlyError, MAX_ROTATION_ONLY_CLUSTERS,
 };
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Progress};
+use crate::progress_note;
 use crate::reconstruction::triangulation::{triangulate_batch, Triangulation};
 use crate::CameraIntrinsics;
 
@@ -62,6 +63,13 @@ pub const DEFAULT_MIN_IMAGES: usize = 8;
 /// Default of [`RotationInitOptions::max_images`].
 pub const DEFAULT_MAX_IMAGES: usize = 14;
 
+/// How [`rotation_init`] shares its `Progress`'s range among its five
+/// stages, in order: the rotation edges, the averaging, the seed baseline,
+/// the translation growth and the finishing adjustment. The shares are their
+/// times on a synthetic far-field capture of 24 images
+/// (`specs/core/geometry/rotation-init.md` § "Progress").
+const STAGE_WEIGHTS: [f32; 5] = [0.15, 0.01, 0.01, 0.01, 0.82];
+
 /// Settings of [`rotation_init`].
 #[derive(Clone, Debug)]
 pub struct RotationInitOptions {
@@ -69,10 +77,11 @@ pub struct RotationInitOptions {
     /// bit-identical output.
     pub seed: u64,
     /// The largest connected component of the rotation edge graph must hold
-    /// at least this many images (and at least 2), or the call returns `None`.
+    /// at least this many images (and at least 2), or the call poses nothing
+    /// ([`RotationInitNotPosed::ComponentTooSmall`]).
     pub min_images: usize,
     /// Core size budget: the translation growth stops once this many images
-    /// are posed. Below 2 the call returns `None`.
+    /// are posed. At least 2.
     pub max_images: usize,
 }
 
@@ -85,6 +94,192 @@ impl Default for RotationInitOptions {
         }
     }
 }
+
+/// What [`rotation_init`] returns for input it accepts: a posed core, or the
+/// reason the data gave none.
+#[derive(Clone, Debug)]
+pub enum RotationInitOutcome {
+    /// The core was posed.
+    Posed(RotationInit),
+    /// The data gave no core, for this reason.
+    NotPosed(RotationInitNotPosed),
+}
+
+impl RotationInitOutcome {
+    /// The posed core, or `None` when the call posed nothing.
+    pub fn posed(self) -> Option<RotationInit> {
+        match self {
+            Self::Posed(core) => Some(core),
+            Self::NotPosed(_) => None,
+        }
+    }
+}
+
+/// Why [`rotation_init`] posed no core from input it accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RotationInitNotPosed {
+    /// No candidate image pair validated as a rotation edge.
+    NoRotationEdge,
+    /// The largest connected component of the rotation edge graph has fewer
+    /// images than `min_images` (or 2).
+    ComponentTooSmall {
+        /// The images in the component.
+        images: usize,
+        /// The floor it was held to: `options.min_images`, at least 2.
+        min_images: usize,
+    },
+    /// The seed edge, the component edge with the most near-field
+    /// correspondences, has fewer than 10 of them.
+    SeedTooFewNearRows {
+        /// Its near-field correspondences.
+        rows: usize,
+    },
+    /// The seed edge's near-field rows give no usable translation direction.
+    SeedNoDirection,
+    /// Fewer than 10 of the seed edge's near-field
+    /// correspondences triangulate in front of both cameras under either sign
+    /// of the translation.
+    SeedTooFewInFront {
+        /// The most in front under either sign.
+        in_front: usize,
+    },
+}
+
+impl RotationInitNotPosed {
+    /// The reason's name in snake case, as the binding's `"outcome"` key
+    /// gives it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::NoRotationEdge => "no_rotation_edge",
+            Self::ComponentTooSmall { .. } => "component_too_small",
+            Self::SeedTooFewNearRows { .. } => "seed_too_few_near_rows",
+            Self::SeedNoDirection => "seed_no_direction",
+            Self::SeedTooFewInFront { .. } => "seed_too_few_in_front",
+        }
+    }
+}
+
+impl std::fmt::Display for RotationInitNotPosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoRotationEdge => write!(f, "no image pair validated as a rotation edge"),
+            Self::ComponentTooSmall { images, min_images } => write!(
+                f,
+                "the largest connected component of the rotation edges has {images} images, \
+                 fewer than {min_images}"
+            ),
+            Self::SeedTooFewNearRows { rows } => write!(
+                f,
+                "the seed edge has {rows} near-field correspondences, fewer than \
+                 {SEED_MIN_CHEIRALITY}"
+            ),
+            Self::SeedNoDirection => write!(
+                f,
+                "the seed edge's near-field correspondences give no translation direction"
+            ),
+            Self::SeedTooFewInFront { in_front } => write!(
+                f,
+                "{in_front} of the seed edge's near-field correspondences triangulate in front \
+                 of both cameras, fewer than {SEED_MIN_CHEIRALITY}"
+            ),
+        }
+    }
+}
+
+/// What [`rotation_init`] refuses: input that does not fit, a table it cannot
+/// allocate, or a cancellation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RotationInitError {
+    /// There are no observations.
+    NoObservations,
+    /// An array's length differs from that of `cluster_indexes`.
+    Length {
+        /// The array whose length is wrong.
+        array: &'static str,
+        /// Its length.
+        len: usize,
+        /// The length of `cluster_indexes`.
+        expected: usize,
+    },
+    /// `f0` is not finite and positive.
+    Focal {
+        /// Its value.
+        value: f64,
+    },
+    /// `options.max_images` is below 2.
+    MaxImages {
+        /// Its value.
+        value: usize,
+    },
+    /// A cluster index is at or above [`MAX_ROTATION_ONLY_CLUSTERS`].
+    ClusterIndexTooLarge {
+        /// The cluster index.
+        cluster: u32,
+    },
+    /// The rotation edge builder refused the observations: `cluster_indexes`
+    /// decreases, a position is not finite, an image index is at or above
+    /// [`MAX_ROTATION_IMAGES`](crate::geometry::rotation_only::MAX_ROTATION_IMAGES),
+    /// or its per-image tables could not be allocated.
+    Observations(RotationOnlyError),
+    /// A table of `count` entries could not be allocated.
+    OutOfMemory {
+        /// What the table holds.
+        what: &'static str,
+        /// The entries asked for.
+        count: usize,
+    },
+    /// The caller cancelled the `Progress`.
+    Cancelled,
+}
+
+impl From<Cancelled> for RotationInitError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
+impl From<RotationOnlyError> for RotationInitError {
+    fn from(e: RotationOnlyError) -> Self {
+        match e {
+            RotationOnlyError::Cancelled => Self::Cancelled,
+            e => Self::Observations(e),
+        }
+    }
+}
+
+impl std::fmt::Display for RotationInitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoObservations => {
+                write!(f, "cluster_indexes is empty: there are no observations")
+            }
+            Self::Length {
+                array,
+                len,
+                expected,
+            } => write!(
+                f,
+                "{array} has {len} entries but cluster_indexes has {expected}"
+            ),
+            Self::Focal { value } => write!(f, "f0 is {value}, and must be finite and positive"),
+            Self::MaxImages { value } => {
+                write!(f, "max_images is {value}, and must be at least 2")
+            }
+            Self::ClusterIndexTooLarge { cluster } => write!(
+                f,
+                "cluster index {cluster} is too large: at most {MAX_ROTATION_ONLY_CLUSTERS} \
+                 clusters are supported"
+            ),
+            Self::Observations(e) => e.fmt(f),
+            Self::OutOfMemory { what, count } => {
+                write!(f, "could not allocate {what} for {count} entries")
+            }
+            Self::Cancelled => write!(f, "the call was cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for RotationInitError {}
 
 /// Result of [`rotation_init`]: a posed core for a caller's refinement
 /// machinery.
@@ -145,14 +340,17 @@ fn triangulate_two_view(
 /// correspondences: linear translation direction over the near rows, sign by
 /// triangulation cheirality, near clusters triangulated into `points` (world
 /// = the rotations' gauge, camera `a` at the origin). Returns the seed images
-/// and the second camera's translation (unit scale).
+/// and the second camera's translation (unit scale), or why the seed failed.
+///
+/// The component holds at least two images, which an edge joins, so a seed
+/// edge exists and both its images have rotations.
 fn seed_baseline(
     cam: &CameraIntrinsics,
     edges: &HomographyRotationEdges,
     in_comp: &[bool],
     rot: &[Option<Matrix3<f64>>],
     points: &mut [[f64; 3]],
-) -> Option<(usize, usize, Vector3<f64>)> {
+) -> Result<(usize, usize, Vector3<f64>), RotationInitNotPosed> {
     let mut best: Option<(usize, usize)> = None; // (near count, edge index)
     for (idx, (e, c)) in edges.edges.iter().zip(&edges.correspondences).enumerate() {
         if !in_comp[e.image_a as usize] || !in_comp[e.image_b as usize] {
@@ -163,13 +361,14 @@ fn seed_baseline(
             best = Some((nc, idx));
         }
     }
-    let (_, eidx) = best?;
+    let (_, eidx) = best.expect("a component of two or more images holds an edge");
     let (a, b) = (
         edges.edges[eidx].image_a as usize,
         edges.edges[eidx].image_b as usize,
     );
     let c = &edges.correspondences[eidx];
-    let (rw_a, rw_b) = (rot[a]?, rot[b]?);
+    let rotation = |i: usize| rot[i].expect("every image of the component has a rotation");
+    let (rw_a, rw_b) = (rotation(a), rotation(b));
     let r_rel = rw_b * rw_a.transpose();
 
     // Near-field unit rays and cluster ids.
@@ -187,7 +386,7 @@ fn seed_baseline(
         cids.push(c.cluster_indexes[k]);
     }
     if r1.len() < SEED_MIN_CHEIRALITY {
-        return None;
+        return Err(RotationInitNotPosed::SeedTooFewNearRows { rows: r1.len() });
     }
 
     // The epipolar constraint is linear in the translation direction:
@@ -210,12 +409,12 @@ fn seed_baseline(
         }
     }
     if eig.eigenvalues[kmax] <= 0.0 {
-        return None;
+        return Err(RotationInitNotPosed::SeedNoDirection);
     }
     let t_dir = eig.eigenvectors.column(kmin).into_owned();
     let norm = t_dir.norm();
     if !norm.is_finite() || norm < 1e-12 {
-        return None;
+        return Err(RotationInitNotPosed::SeedNoDirection);
     }
     let t_dir = t_dir / norm;
 
@@ -229,7 +428,7 @@ fn seed_baseline(
         (t_dir, tris_p, front_p)
     };
     if front < SEED_MIN_CHEIRALITY {
-        return None;
+        return Err(RotationInitNotPosed::SeedTooFewInFront { in_front: front });
     }
 
     // Seed structure: in-front near clusters, camera-a frame → world
@@ -240,7 +439,7 @@ fn seed_baseline(
             points[cids[k] as usize] = [xw.x, xw.y, xw.z];
         }
     }
-    Some((a, b, t))
+    Ok((a, b, t))
 }
 
 // ── Stage 4: translation growth ──────────────────────────────────────────────
@@ -315,15 +514,32 @@ fn retriangulate_posed(
 /// the positions must be pinhole pixels: distorted input gives wrong poses
 /// with no error.
 ///
-/// Returns `None` when the arrays are empty or their lengths differ, `f0` is
-/// not finite and positive, `options.max_images < 2`, the edge builder
-/// refuses the observations (`cluster_indexes` decreases, a position is not
-/// finite, or an image index is at or above
-/// [`MAX_ROTATION_IMAGES`](crate::geometry::rotation_only::MAX_ROTATION_IMAGES)), no rotation edge
-/// validates, the largest connected component has fewer than
-/// `options.min_images` (or 2) images, or the seed baseline fails: fewer than
+/// Returns [`RotationInitOutcome::Posed`] with the core, or
+/// [`RotationInitOutcome::NotPosed`] with the reason the data gave none: no
+/// rotation edge validates, the largest connected component has fewer than
+/// `options.min_images` (or 2) images, or the seed baseline fails (fewer than
 /// 10 near-field rows, no usable translation direction, or fewer than 10
-/// points in front under either sign.
+/// points in front under either sign).
+///
+/// `progress` reports five phases, `Rotation edges` (a count of candidate
+/// pairs tried, unit `pair`), `Rotation averaging` (a count of sweeps, unit
+/// `sweep`), `Seed baseline`, `Translation growth` (a count of posed images,
+/// unit `image`) and `Finishing adjustment` (the adjustment's rounds and
+/// iterations). It is also how the call is asked to stop, which it is before
+/// each pair, each sweep, each resection and inside the adjustment.
+///
+/// # Errors
+///
+/// A [`RotationInitError`], before anything is computed, when
+/// `cluster_indexes` is empty, `image_indexes` or `positions_xy` is not as
+/// long as it, `f0` is not finite and positive, `options.max_images < 2`, or
+/// a cluster index is at or above [`MAX_ROTATION_ONLY_CLUSTERS`];
+/// [`RotationInitError::Observations`] when `cluster_indexes` decreases, a
+/// position is not finite, or an image index is at or above
+/// [`MAX_ROTATION_IMAGES`](crate::geometry::rotation_only::MAX_ROTATION_IMAGES);
+/// [`RotationInitError::OutOfMemory`] when the point table cannot be
+/// allocated; [`RotationInitError::Cancelled`] when `progress` was cancelled.
+#[allow(clippy::too_many_arguments)]
 pub fn rotation_init(
     cluster_indexes: &[u32],
     image_indexes: &[u32],
@@ -332,26 +548,50 @@ pub fn rotation_init(
     height: u32,
     f0: f64,
     options: &RotationInitOptions,
-) -> Option<RotationInit> {
+    progress: &Progress<'_>,
+) -> Result<RotationInitOutcome, RotationInitError> {
     let RotationInitOptions {
         seed,
         min_images,
         max_images,
     } = *options;
     let n_obs = cluster_indexes.len();
-    if n_obs == 0 || image_indexes.len() != n_obs || positions_xy.len() != n_obs {
-        return None;
+    for (array, len) in [
+        ("image_indexes", image_indexes.len()),
+        ("positions_xy", positions_xy.len()),
+    ] {
+        if len != n_obs {
+            return Err(RotationInitError::Length {
+                array,
+                len,
+                expected: n_obs,
+            });
+        }
     }
-    if !(f0.is_finite() && f0 > 0.0) || max_images < 2 {
-        return None;
+    let Some(&max_cluster) = cluster_indexes.iter().max() else {
+        return Err(RotationInitError::NoObservations);
+    };
+    if !(f0.is_finite() && f0 > 0.0) {
+        return Err(RotationInitError::Focal { value: f0 });
     }
-    let n_pts = *cluster_indexes.iter().max()? as usize + 1;
+    if max_images < 2 {
+        return Err(RotationInitError::MaxImages { value: max_images });
+    }
+    if max_cluster as usize >= MAX_ROTATION_ONLY_CLUSTERS {
+        return Err(RotationInitError::ClusterIndexTooLarge {
+            cluster: max_cluster,
+        });
+    }
+    let n_pts = max_cluster as usize + 1;
+    progress.check_cancel()?;
     let pp = [width as f64 / 2.0, height as f64 / 2.0];
+    let [edges_progress, averaging_progress, seed_progress, growth_progress, finish_progress] =
+        progress.split(STAGE_WEIGHTS);
 
-    // Stage 1: rotation edge graph. The builder refuses what this function
-    // reports as `None`: unsorted clusters, non-finite positions, an image
-    // index past its table limit.
-    let (edges, image_clusters): (HomographyRotationEdges, ImageClusters) =
+    // Stage 1: rotation edge graph. The builder refuses decreasing clusters,
+    // non-finite positions and an image index past its table limit.
+    let (edges, image_clusters): (HomographyRotationEdges, ImageClusters) = {
+        let phase = edges_progress.phase("Rotation edges");
         homography_rotation_edges_and_clusters(
             cluster_indexes,
             image_indexes,
@@ -360,20 +600,29 @@ pub fn rotation_init(
             height,
             f0,
             &HomographyRotationEdgesOptions { seed },
-            &Progress::none(),
-        )
-        .ok()?;
+            &phase,
+        )?
+    };
     if edges.edges.is_empty() {
-        return None;
+        return Ok(RotationInitOutcome::NotPosed(
+            RotationInitNotPosed::NoRotationEdge,
+        ));
     }
     let n_img = image_clusters.len();
 
     // Stage 2: global rotations over the largest connected component.
     let unit_weights = vec![1.0; edges.edges.len()];
-    let (comp, rot, _root, _sweeps) =
-        average_rotations_by_image(&edges.edges, &unit_weights, n_img, &Progress::none()).ok()?;
+    let (comp, rot, _root, _sweeps) = {
+        let phase = averaging_progress.phase("Rotation averaging");
+        average_rotations_by_image(&edges.edges, &unit_weights, n_img, &phase)?
+    };
     if comp.len() < min_images.max(2) {
-        return None;
+        return Ok(RotationInitOutcome::NotPosed(
+            RotationInitNotPosed::ComponentTooSmall {
+                images: comp.len(),
+                min_images: min_images.max(2),
+            },
+        ));
     }
 
     // Stage 3: seed baseline and structure.
@@ -391,8 +640,22 @@ pub fn rotation_init(
     for &i in &comp {
         in_comp[i] = true;
     }
-    let mut points = vec![[f64::NAN; 3]; n_pts];
-    let (seed_a, seed_b, t_seed) = seed_baseline(&cam, &edges, &in_comp, &rot, &mut points)?;
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    points
+        .try_reserve_exact(n_pts)
+        .map_err(|_| RotationInitError::OutOfMemory {
+            what: "points",
+            count: n_pts,
+        })?;
+    points.resize(n_pts, [f64::NAN; 3]);
+    let seeded = {
+        let _phase = seed_progress.phase("Seed baseline");
+        seed_baseline(&cam, &edges, &in_comp, &rot, &mut points)
+    };
+    let (seed_a, seed_b, t_seed) = match seeded {
+        Ok(seed) => seed,
+        Err(reason) => return Ok(RotationInitOutcome::NotPosed(reason)),
+    };
 
     let mut quats: Vec<UnitQuaternion<f64>> = (0..n_img)
         .map(|i| match rot[i] {
@@ -410,6 +673,9 @@ pub fn rotation_init(
     // Stage 4: translation growth by rotation-locked resection, most
     // triangulated observations first, retriangulating over the posed set
     // after each round.
+    let mut growth_phase = growth_progress.phase("Translation growth");
+    let growth_total = Some(max_images.min(comp.len()) as u64);
+    growth_phase.count(n_posed as u64, growth_total, "image");
     loop {
         let mut cands: Vec<(usize, usize)> = Vec::new(); // (finite obs count, image)
         for &i in &comp {
@@ -431,6 +697,7 @@ pub fn rotation_init(
             if n_posed >= max_images {
                 break;
             }
+            growth_phase.check_cancel()?;
             let mut world = Vec::new();
             let mut uv = Vec::new();
             for &(cid, pos) in &image_clusters[i] {
@@ -451,6 +718,7 @@ pub fn rotation_init(
                 trans[i] = res.translation;
                 posed[i] = true;
                 n_posed += 1;
+                growth_phase.count(n_posed as u64, growth_total, "image");
                 added = true;
             }
         }
@@ -461,6 +729,8 @@ pub fn rotation_init(
             break;
         }
     }
+    progress_note!(growth_phase, "{n_posed} images posed");
+    drop(growth_phase);
 
     // Far-field clusters: union over the component's validated edges, and the
     // representation they enter the finishing adjustment in —
@@ -496,6 +766,7 @@ pub fn rotation_init(
             uv.push(pos);
         }
     }
+    let finish_phase = finish_progress.phase("Finishing adjustment");
     let ba = bundle_adjust(
         &BaCameras::shared(&cam, quats.len()),
         &mut quats,
@@ -522,11 +793,15 @@ pub fn rotation_init(
         BA_MAX_ITERS,
         BA_MIN_TRACK,
         BA_MIN_OBS,
-        &Progress::none(),
+        &finish_phase,
     )
     // One `SimplePinhole` built above, and observations gathered from the
     // posed images over `points`, so the kernel has nothing to refuse.
     .expect("the gathered kernel input is consistent");
+    drop(finish_phase);
+    // A cancelled adjustment returns the state it reached; the call reports
+    // the cancel rather than that state.
+    progress.check_cancel()?;
 
     // The scale gauge is flat under the adjustment (it can wander); pin it
     // back to the contract: the seed pair's baseline is unit. Directions stay
@@ -588,14 +863,14 @@ pub fn rotation_init(
         })
         .collect();
 
-    Some(RotationInit {
+    Ok(RotationInitOutcome::Posed(RotationInit {
         image_indexes: image_indexes_out,
         quaternions_wxyz,
         translations,
         points,
         point_at_infinity,
         inlier_fractions,
-    })
+    }))
 }
 
 #[cfg(test)]

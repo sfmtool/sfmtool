@@ -25,6 +25,7 @@ F0 = 800.0
 S = np.diag([1.0, -1.0, -1.0])
 
 EXPECTED_KEYS = {
+    "outcome",
     "image_indexes",
     "quaternions_wxyz",
     "translations",
@@ -132,7 +133,7 @@ def _aligned_rotation_errors_deg(gt, est):
 def test_dict_layout_and_rotations():
     sc = _far_field_scene(11)
     res = rotation_init(sc["cluster"], sc["image"], sc["pos"], W, H, F0, seed=0)
-    assert res is not None
+    assert res["outcome"] == "posed"
     assert set(res) == EXPECTED_KEYS
     n_posed = res["image_indexes"].shape[0]
     assert n_posed >= 8
@@ -155,7 +156,7 @@ def test_dict_layout_and_rotations():
 def test_translations_match_up_to_similarity():
     sc = _far_field_scene(11)
     res = rotation_init(sc["cluster"], sc["image"], sc["pos"], W, H, F0, seed=0)
-    assert res is not None
+    assert res["outcome"] == "posed"
     est_c = np.array(
         [
             -(_quat_to_mat(q).T @ t)
@@ -187,34 +188,19 @@ def test_translations_match_up_to_similarity():
 # ── Failure modes and budgets ──────────────────────────────────────────────
 
 
-def test_min_images_returns_none():
-    sc = _far_field_scene(11)
-    assert (
-        rotation_init(
-            sc["cluster"], sc["image"], sc["pos"], W, H, F0, seed=0, min_images=20
-        )
-        is None
-    )
-
-
-def test_max_images_caps_growth():
+def test_min_images_poses_nothing_and_says_why():
     sc = _far_field_scene(11)
     res = rotation_init(
-        sc["cluster"],
-        sc["image"],
-        sc["pos"],
-        W,
-        H,
-        F0,
-        seed=0,
-        min_images=6,
-        max_images=6,
+        sc["cluster"], sc["image"], sc["pos"], W, H, F0, seed=0, min_images=20
     )
-    assert res is not None
-    assert res["image_indexes"].shape[0] == 6
+    assert res == {
+        "outcome": "component_too_small",
+        "reason": "the largest connected component of the rotation edges has 10 "
+        "images, fewer than 20",
+    }
 
 
-def test_all_parallax_scene_returns_none():
+def test_all_parallax_scene_has_no_rotation_edge():
     rng = np.random.default_rng(5)
     n_img = 10
     mid = (n_img - 1) / 2.0
@@ -238,18 +224,19 @@ def test_all_parallax_scene_returns_none():
             image.append(i)
             pos.append(p + 0.2 * rng.standard_normal(2))
         cid += 1
-    assert (
-        rotation_init(
-            np.asarray(cluster, np.uint32),
-            np.asarray(image, np.uint32),
-            np.asarray(pos, np.float64),
-            W,
-            H,
-            F0,
-            seed=0,
-        )
-        is None
+    res = rotation_init(
+        np.asarray(cluster, np.uint32),
+        np.asarray(image, np.uint32),
+        np.asarray(pos, np.float64),
+        W,
+        H,
+        F0,
+        seed=0,
     )
+    assert res == {
+        "outcome": "no_rotation_edge",
+        "reason": "no image pair validated as a rotation edge",
+    }
 
 
 # ── Determinism, layout guards, validation ─────────────────────────────────
@@ -259,7 +246,7 @@ def test_determinism_same_seed():
     sc = _far_field_scene(11)
     a = rotation_init(sc["cluster"], sc["image"], sc["pos"], W, H, F0, seed=42)
     b = rotation_init(sc["cluster"], sc["image"], sc["pos"], W, H, F0, seed=42)
-    assert a is not None and b is not None
+    assert a["outcome"] == b["outcome"] == "posed"
     npt.assert_array_equal(a["image_indexes"], b["image_indexes"])
     npt.assert_array_equal(a["quaternions_wxyz"], b["quaternions_wxyz"])
     npt.assert_array_equal(a["translations"], b["translations"])
@@ -275,34 +262,136 @@ def test_fortran_order_positions_match_c_order():
     b = rotation_init(
         sc["cluster"], sc["image"], np.ascontiguousarray(sc["pos"]), W, H, F0, seed=0
     )
-    assert a is not None and b is not None
+    assert a["outcome"] == b["outcome"] == "posed"
     npt.assert_array_equal(a["image_indexes"], b["image_indexes"])
     npt.assert_array_equal(a["quaternions_wxyz"], b["quaternions_wxyz"])
     npt.assert_array_equal(a["translations"], b["translations"])
     npt.assert_array_equal(a["points"], b["points"])
 
 
-def test_shape_validation():
-    with pytest.raises(ValueError):
+def _call(cluster, image, pos, f0=F0, **kwargs):
+    return rotation_init(
+        np.asarray(cluster, np.uint32),
+        np.asarray(image, np.uint32),
+        np.asarray(pos, np.float64),
+        W,
+        H,
+        f0,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    "args, kwargs, message",
+    [
+        (([0] * 10, [0] * 10, np.zeros((10, 3))), {}, "positions_xy must have shape"),
+        (([], [], np.zeros((0, 2))), {}, "cluster_indexes is empty"),
+        (
+            ([0] * 10, [0] * 9, np.zeros((10, 2))),
+            {},
+            "image_indexes has 9 entries but cluster_indexes has 10",
+        ),
+        (
+            ([0] * 10, [0] * 10, np.zeros((11, 2))),
+            {},
+            "positions_xy has 11 entries but cluster_indexes has 10",
+        ),
+        (([0, 0], [0, 1], np.zeros((2, 2))), {"f0": 0.0}, "f0 is 0"),
+        (([0, 0], [0, 1], np.zeros((2, 2))), {"f0": float("nan")}, "f0 is NaN"),
+        (
+            ([0, 0], [0, 1], np.zeros((2, 2))),
+            {"max_images": 1},
+            "max_images is 1, and must be at least 2",
+        ),
+        (
+            ([0, 1 << 27], [0, 1], np.zeros((2, 2))),
+            {},
+            "cluster index 134217728 is too large",
+        ),
+        (
+            ([0, 2, 1], [0, 1, 2], np.zeros((3, 2))),
+            {},
+            r"cluster_indexes\[2\] is less than the entry before it",
+        ),
+        (
+            ([0, 0], [0, 1], [[0.0, 0.0], [np.inf, 0.0]]),
+            {},
+            r"positions_xy\[1\] is not finite",
+        ),
+        (
+            ([0, 0], [0, 1 << 27], np.zeros((2, 2))),
+            {},
+            "image index 134217728 is too large",
+        ),
+    ],
+)
+def test_refused_input_raises_value_error(args, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        _call(*args, **kwargs)
+
+
+# ── Progress and cancellation ──────────────────────────────────────────────
+
+
+def test_reports_its_stages_and_stops_growth_at_max_images():
+    from sfmtool.progress import Event, Progress
+
+    sc = _far_field_scene(11)
+    images = []
+
+    def on_event(event):
+        if isinstance(event, Event.Count) and event.unit == "image":
+            images.append((event.done, event.total))
+
+    progress = Progress(on_event=on_event)
+    res = rotation_init(
+        sc["cluster"],
+        sc["image"],
+        sc["pos"],
+        W,
+        H,
+        F0,
+        min_images=6,
+        max_images=7,
+        progress=progress,
+    )
+    assert res["outcome"] == "posed"
+    top = [p.name for p in progress.collected().phases() if p.depth == 0]
+    assert top == [
+        "Rotation edges",
+        "Rotation averaging",
+        "Seed baseline",
+        "Translation growth",
+        "Finishing adjustment",
+    ]
+    assert images[0] == (2, 7)
+    assert images[-1] == (len(res["image_indexes"]), 7) == (7, 7)
+
+
+def test_a_cancelled_progress_raises_interrupted_error():
+    from sfmtool.progress import Progress
+
+    sc = _far_field_scene(11)
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
         rotation_init(
-            np.zeros(10, np.uint32),
-            np.zeros(10, np.uint32),
-            np.zeros((10, 3)),
-            W,
-            H,
-            F0,
+            sc["cluster"], sc["image"], sc["pos"], W, H, F0, progress=cancelled
         )
-    with pytest.raises(ValueError):
+
+
+def test_a_cancel_during_the_adjustment_raises_interrupted_error():
+    from sfmtool.progress import Event, Progress
+
+    sc = _far_field_scene(11)
+    progress = None
+
+    def on_event(event):
+        if isinstance(event, Event.Enter) and event.phase == "Finishing adjustment":
+            progress.cancel()
+
+    progress = Progress(on_event=on_event)
+    with pytest.raises(InterruptedError):
         rotation_init(
-            np.zeros(10, np.uint32), np.zeros(9, np.uint32), np.zeros((10, 2)), W, H, F0
-        )
-    # Non-monotone cluster ids are rejected.
-    with pytest.raises(ValueError):
-        rotation_init(
-            np.array([0, 2, 1], np.uint32),
-            np.array([0, 1, 2], np.uint32),
-            np.zeros((3, 2)),
-            W,
-            H,
-            F0,
+            sc["cluster"], sc["image"], sc["pos"], W, H, F0, progress=progress
         )

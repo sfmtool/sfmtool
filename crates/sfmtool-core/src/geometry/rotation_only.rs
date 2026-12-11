@@ -73,7 +73,8 @@ pub const MAX_ROTATION_IMAGES: usize = 1 << 27;
 /// How many observations [`fit_rotation_only`] processes between two reports
 /// to its `Progress`, and two checks for cancellation: about 20 ms of work.
 pub const FIT_PROGRESS_CHUNK: usize = 1 << 16;
-/// The most clusters [`fit_rotation_only`] returns bearings for: 2²⁷ rows of
+/// The most clusters [`fit_rotation_only`] returns bearings for, and
+/// [`rotation_init`](super::rotation_init()) returns points for: 2²⁷ rows of
 /// 24 bytes, three GiB. A cluster index at or above it is refused rather than
 /// allocated for.
 pub const MAX_ROTATION_ONLY_CLUSTERS: usize = 1 << 27;

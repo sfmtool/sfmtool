@@ -35,6 +35,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 ([core/geometry/point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
 `homography_rotation_edges`, `average_rotations` and `fit_rotation_only`
 ([core/geometry/rotation-only-start.md](core/geometry/rotation-only-start.md)),
+`rotation_init`
+([core/geometry/rotation-init.md](core/geometry/rotation-init.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
 `pairwise_flow_normal` and `masked_plane_normal`,
 `sfmtool.matching.refine_cluster_patches`, `PatchCloud`'s
