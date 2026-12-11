@@ -28,7 +28,10 @@ env:
 # cancellation broke, a stuck COLMAP child process) fails in bounded time rather
 # than at GitHub's default of 6 hours. Each limit is about twice the slowest
 # successful run seen for that job, cold caches and slow runners included,
-# rounded to a plain number. Give a new job one too, chosen the same way, and
+# rounded to a plain number. A job that takes a minute or less gets 5 to 15
+# minutes, and the matrix legs that test-linux-python and test-os-rust were
+# split into kept the limit of the job before the split, which leaves them
+# more room than twice. Give a new job one too, chosen the same way, and
 # raise a limit when a job's normal runs come near it. The other workflows
 # follow the same rule. GitHub cancels a job that reaches its limit, with an
 # annotation saying it exceeded the maximum execution time; ci-ok fails on it,
