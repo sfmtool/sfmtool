@@ -32,9 +32,14 @@ reference render too poorly — absolutely (`min_absolute_zncc`) or relative to
 the other views (`min_relative_zncc`), by the blur-matched score at the place
 the alignment put them — are **dropped**.
 
-In a reconstruction that holds patch surfaces, the search still reads each
-view of a measured point on the flat square, and its sub-pixel step reads the
-point's surface: the scores of the integer peak and its eight neighbours that
+In a reconstruction that holds patch surfaces, a view of a measured point
+whose surface is not flat is not searched: its stored keypoint is where an
+earlier localization found its lock, and only the sub-pixel step through the
+surface refines it, about that keypoint. A view that step would move a grid
+px or more from its stored keypoint is **dropped** with the views above. A
+view of a measured point whose surface is flat is searched on the flat
+square, as any other view, and its sub-pixel step reads the
+point's surface. Either way the scores of the step's peak and its eight neighbours that
 the step's quadratic is fitted to are read through the surface, each view as
 its own visibility bits say that observation sees it, over the texels both it
 and the reference observation see, and the agreement gates read each view and

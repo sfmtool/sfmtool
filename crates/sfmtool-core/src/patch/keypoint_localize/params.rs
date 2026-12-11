@@ -222,7 +222,7 @@ pub struct KeypointLocalization {
     /// found no eligible view, or nothing rendered to align to (see above).
     pub reference: Option<u32>,
     /// The image indices of the views of a point with a measured surface
-    /// that are not kept because the step through the surface, the only step
+    /// that is not flat that are not kept because the step through the surface, the only step
     /// such a view gets, would move its keypoint one grid px or more from
     /// where it started on either axis, past the step's reach. Such a view's
     /// surface is no longer near the lock its keypoint was found at, as after

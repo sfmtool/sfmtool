@@ -317,7 +317,13 @@ is written with. Every step above is the same step through the surface:
   leaves the photograph or the surface, or shows fewer than eight texels, is
   left out, as one whose core leaves the frame is.
 - **The integer search** reads the new view's flat context tile, as on the
-  flat square, against the template over the texels it shows. Its sub-pixel
+  flat square, against the template over the texels it shows, with the round
+  window, since the tile is a render on the flat square. The localizer gives a
+  view of a measured surface no integer search because that view's keypoint
+  was already found by a search on the flat square
+  ([../patch/patch-keypoint-localization.md § Through a measured patch surface](../patch/patch-keypoint-localization.md#through-a-measured-patch-surface));
+  a new view has no keypoint yet, so the search on the flat square is what
+  finds its lock. Its sub-pixel
   step is the localizer's through the surface
   ([../patch/patch-keypoint-localization.md § Through a measured patch surface](../patch/patch-keypoint-localization.md#through-a-measured-patch-surface)):
   the integer peak and its eight neighbours rendered through the new view's

@@ -261,9 +261,10 @@ pub enum Unmeasured {
     /// The correlation could not be scored: the tile around the observation
     /// runs off the photograph, or no channel of it carries texture.
     Unscorable,
-    /// The track's patch surface is measured, and the step through it, the
-    /// only step that places a view of a measured surface, would move the
-    /// observation a grid px or more from its seed, past what the step reads
+    /// The track's patch surface is measured and not flat, and the step
+    /// through it, the only step that places a view of such a surface, would
+    /// move the observation a grid px or more from its seed, past what the
+    /// step reads
     /// ([`KeypointLocalization::past_reach`](crate::patch::keypoint_localize::KeypointLocalization::past_reach)).
     PastSurfaceReach,
     /// The track has no patch bitmap to score the observation against, as
