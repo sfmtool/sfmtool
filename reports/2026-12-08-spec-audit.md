@@ -38,6 +38,8 @@ All 57 candidates were false positives once both sides were opened (wrong owner;
 
 One defect found on the way: in four parameter tables a blank line after the `sampler` row ends the Markdown table, so the rows after it render as plain text: `core/patch/keypoint-subpixel-refinement.md:335`, `core/patch/patch-keypoint-localization.md:573`, `cli/reconstruction/xform/localize-keypoints-command.md:175`, `cli/reconstruction/xform/refine-keypoints-command.md:105`. The hidden values are right. Delete the blank lines.
 
+> _Status (2026-12-10): **Done** — the four blank lines are deleted, so each table is one table; a scan of `specs/` finds no other table split this way, branch `fix-1208-22-broken-param-tables`._
+
 Not checked: the 322 pairs with no owner the script could key (dotted sub-fields, UPPER_CASE constant rows, viewer settings, prose-only defaults).
 
 ### 2. Duplicate prose between spec and code
