@@ -156,7 +156,7 @@ const R: usize = 4;
 /// observation of a measured point has the default row for its point except
 /// that observation `j` hides texel `(0, 1 + j % 3)` where that texel is
 /// included, so a row that moved would show it.
-fn surfaced_test_data() -> SfmrData {
+pub(super) fn surfaced_test_data() -> SfmrData {
     let mut data = make_test_data();
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
     data.patch_v_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.0, 0.1, 0.0][c]));

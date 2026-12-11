@@ -16,6 +16,7 @@ mod patch_normals;
 mod patch_surface;
 mod per_image_adjustments;
 mod sift_files_keypoints;
+mod stored_json;
 
 /// Image readings for `image_count` images: image `i` has sharpness
 /// `(i + 1) / 64` and tensor `[0.002 · (i + 1), 0.001 · (i + 1), -0.0005]`,
@@ -834,12 +835,10 @@ pub(crate) fn section_digest(entries: &[(String, Vec<u8>)], prefix: &str) -> Opt
     Some(hasher.digest128())
 }
 
-/// Write `entries` (decompressed) to `dst` with every hash in
-/// `content_hash.json` recomputed from them by the format's rule, so the
-/// verifier judges the archive by its structure alone.
-pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Path) {
+/// The `content_hash.json` of `entries` (decompressed): every hash
+/// recomputed from them by the format's rule.
+pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHash {
     use sfmtool_archive_io::{format_hash, SectionDigests};
-    use std::io::Write;
     let digest = |prefix: &str| section_digest(entries, prefix);
     let hex = |h: Option<u128>| h.map(format_hash);
     let metadata = digest("metadata.json.zst").unwrap();
@@ -857,7 +856,7 @@ pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Pa
     {
         digests.push(h);
     }
-    let hashes = ContentHash {
+    ContentHash {
         metadata_xxh128: format_hash(metadata),
         cameras_xxh128: format_hash(cameras),
         rigs_xxh128: hex(rigs),
@@ -868,7 +867,15 @@ pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Pa
         measurements_xxh128: hex(measurements),
         derived_xxh128: format_hash(digest("derived/").unwrap()),
         content_xxh128: format_hash(digests.finish()),
-    };
+    }
+}
+
+/// Write `entries` (decompressed) to `dst` with every hash in
+/// `content_hash.json` recomputed from them by the format's rule, so the
+/// verifier judges the archive by its structure alone.
+pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Path) {
+    use std::io::Write;
+    let hashes = restamped_content_hash(entries);
     let hash_bytes = serde_json::to_vec(&hashes).unwrap();
     let mut zip = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
     let stored =

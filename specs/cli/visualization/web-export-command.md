@@ -156,6 +156,10 @@ third more bytes before compression and little after it, and saves a fetch.
 
 ### `scene.json`
 
+Compact JSON with the keys of every object sorted, written through
+`sfmtool_archive_io::canonical_json_bytes` as a format's JSON entries are, so
+the same reconstruction and options give the same bytes.
+
 | Key | Holds |
 |-----|-------|
 | `format` | `1`, the layout described here |

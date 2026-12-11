@@ -134,6 +134,8 @@ pub fn row_major_bytes<A: bytemuck::NoUninit, S: Data<Elem = A>, D: Dimension>(
 
 // Writing
 pub fn zstd_compress(data: &[u8], level: i32) -> Result<Vec<u8>, ArchiveIoError>;
+pub fn canonical_json_bytes<T: Serialize + ?Sized>(value: &T)
+    -> serde_json::Result<Vec<u8>>;                       // stored JSON: every map's keys sorted
 pub fn json_entry_bytes(value: &impl Serialize) -> Result<Vec<u8>, ArchiveIoError>;
                                                               // the bytes write_json_entry stores
 pub fn write_json_entry<W: Write + Seek>(
@@ -456,10 +458,39 @@ shared conversion helpers behind `binary_array` and `uint128_array` are what
 keeps the rest identical too.
 
 **JSON bytes have one spelling.** `write_json_entry` stores exactly what
-`json_entry_bytes` returns, which is `serde_json::to_vec`: compact, with no
-trailing newline. A caller that needs a JSON entry's digest without writing an
-archive (`sfmtool-sfmr-format`'s hash-only write path does) calls `json_entry_bytes`, so the
-digest it computes is the one a written file would carry.
+`json_entry_bytes` returns, which is `canonical_json_bytes`: compact, with no
+trailing newline, the keys of every map sorted by their UTF-8 bytes (the order
+of a `BTreeMap<String, _>`) and the fields of every struct in declaration
+order. A caller that needs a JSON entry's digest without writing an archive
+(`sfmtool-sfmr-format`'s hash-only write path does) calls `json_entry_bytes`,
+so the digest it computes is the one a written file would carry.
+
+The keys are sorted by the writer, not by the map, because the order a map
+holds its keys in depends on the build: with `serde_json`'s `preserve_order`
+feature, which Cargo turns on for every crate in the build once one crate asks
+for it, a `serde_json::Value` object keeps its keys in the order they were
+inserted. Without the sort, a `json!` object, an object converted with
+`serde_json::to_value` from a struct, or one built from a Python dict would be
+written in the order the code or the caller happened to build it, and the bytes
+and every digest over them would change with that order and with the build's
+features. `canonical_json_bytes` wraps the serializer and collects each map's
+entries, sorts them and hands them on; a struct reaches a serializer through
+`serialize_struct` rather than `serialize_map`, so its fields keep their
+order. Those are the bytes `serde_json::to_vec` writes in a build without
+`preserve_order` for every value a format stores, since each map such a value
+holds is a `Value` object or a `BTreeMap<String, _>`. A struct with a `#[serde(flatten)]` field is
+serialized as a map and so is sorted; no stored type has one.
+
+So every JSON a format stores, and any other JSON sfmtool keeps on disk or
+hashes (`sfm web-export`'s `scene.json`, a mip level's record), is written
+through `write_json_entry`, `json_entry_bytes` or `canonical_json_bytes`,
+never with `serde_json::to_vec` or `to_string` directly. JSON written by hand
+in an order of its own (the workspace marker, the layout file, a patch file)
+does not take its order from a map either. The tests
+`stored_json` in `sfmtool-sfmr-format` and `sfmtool-matches-format` check the
+stored bytes: every entry of the checked-in `.sfmr` files written again, the
+version and the keys an older file lacks edited out as text, and fixed values
+whose JSON entries must stay what this writer has always written.
 
 **Neither the hasher nor the compressor is re-exported.** Format crates depend
 on `xxhash-rust` themselves, because `write_binary_entry_hashed` takes an `Xxh3`
