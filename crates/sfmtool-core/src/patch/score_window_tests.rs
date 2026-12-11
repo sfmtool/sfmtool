@@ -559,9 +559,8 @@ fn the_integer_search_reads_a_measured_point_on_the_round_window() {
         .expect("localized");
         assert_eq!(out.views, vec![0, 1, 2], "{name}");
         let bound = if surface.is_some() { 1.5 } else { 0.5 };
-        for v in 1..3 {
-            let [x, y] = out.keypoints[v];
-            let off = (x - truth[v][0]).hypot(y - truth[v][1]);
+        for (v, ([x, y], t)) in out.keypoints.iter().zip(&truth).enumerate().skip(1) {
+            let off = (x - t[0]).hypot(y - t[1]);
             assert!(
                 off < bound * px,
                 "{name}: view {v} at {off} source px from its true keypoint, {px} a grid px"
