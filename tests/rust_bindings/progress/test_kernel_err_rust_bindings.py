@@ -1,0 +1,66 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""The exception a kernel's error becomes in Python: `InterruptedError` for
+every way a kernel reports that its `Progress` was cancelled, `RuntimeError`
+for a photograph it could not read, and `ValueError` for the caller's input.
+
+A binding given an already-cancelled `Progress` refuses before its kernel
+runs, and a cancel during a run races the kernel's own end, so the mapping is
+checked through `_kernel_err_cases`, the test-support binding that builds each
+error value in Rust and returns the exception the bindings raise for it.
+"""
+
+from sfmtool.progress import _kernel_err_cases
+
+# Every core error type the bindings map through `kernel_err`.
+_ERROR_TYPES = {
+    "PhotographReadError",
+    "DepthLayerError",
+    "EvaluateError",
+    "FitError",
+    "GeometrySearchError",
+    "FarFieldError",
+    "FillSurfaceGapsError",
+    "NearbyTracksError",
+    "PatchReadError",
+    "RefineNormalsError",
+    "RefitPointsError",
+    "TrackAtPixelError",
+    "LocalizeError",
+    "AddImageToTracksError",
+    "SpawnError",
+    "PatchCloudError",
+    "CloudRenderError",
+    "NormalError",
+    "StageError",
+}
+
+_EXCEPTIONS = {
+    "cancelled": InterruptedError,
+    "photograph": RuntimeError,
+    "input": ValueError,
+}
+
+
+def test_every_error_type_has_a_cancel_case():
+    """Each error type is listed, with at least one value reporting a
+    cancel."""
+    cases = _kernel_err_cases()
+    assert {type_name for type_name, _, _, _ in cases} == _ERROR_TYPES
+    cancelled = {
+        type_name for type_name, _, expected, _ in cases if expected == "cancelled"
+    }
+    assert cancelled == _ERROR_TYPES
+
+
+def test_each_error_raises_the_exception_for_its_failure():
+    """A cancel, whether the error's own `Cancelled`, a cancelled photograph
+    read or a cancel in a wrapped error, is `InterruptedError`; a failed read is
+    `RuntimeError`; a refusal of the input is `ValueError`."""
+    wrong = [
+        f"{error}: {type(exception).__name__}, expected {_EXCEPTIONS[expected].__name__}"
+        for _, error, expected, exception in _kernel_err_cases()
+        if type(exception) is not _EXCEPTIONS[expected]
+    ]
+    assert wrong == []

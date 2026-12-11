@@ -495,6 +495,18 @@ It is internal and exists for the tests below: it is what lets them drive `run`
 without a real binding, and it lives in this module rather than a module of its
 own because it is part of nothing else.
 
+`sfmtool.progress._kernel_err_cases()` returns, for each core error type the
+bindings turn into an exception through `kernel_err`
+([helpers.rs](../crates/sfmtool-py/src/helpers.rs)), each way that type
+reports a cancel (its own `Cancelled` variant, a cancelled photograph read, or
+a cancel in an error it wraps), a failed photograph read and a refusal of the
+input, with the exception the bindings raise for it: `InterruptedError`,
+`RuntimeError` and `ValueError`
+([kernel_err_cases.rs](../crates/sfmtool-py/src/progress/kernel_err_cases.rs)).
+It is internal, and exists because no binding call reaches its kernel's cancel
+deterministically: one given a cancelled `Progress` refuses before the kernel
+runs, and a cancel during a run races the kernel's own end.
+
 ## Cost
 
 Measured by the two timing tests below on the development machine (Windows,

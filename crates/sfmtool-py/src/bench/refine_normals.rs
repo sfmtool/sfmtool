@@ -6,14 +6,14 @@
 //! or the grown-plane or pairwise-flow normal, and *Commit* of each point,
 //! written back as one new value.
 
-use pyo3::exceptions::{PyInterruptedError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
 use sfmtool_core::bench::{
     refine_normals as core_refine_normals, MaskedPlaneNormalOptions, MaskedPlaneSurface,
-    NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOptions,
-    RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
+    NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsOptions, RefineNormalsOutcome,
+    RefineNormalsReport, RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 
@@ -429,10 +429,7 @@ fn refine_normals(
         let pool = RegionPool::for_kernel_call();
         core_refine_normals(recon, &views, &pool, &options, progress)
     })?;
-    let (next, report) = result.map_err(|e| match e {
-        RefineNormalsError::Cancelled => PyInterruptedError::new_err(e.to_string()),
-        other => kernel_err(other),
-    })?;
+    let (next, report) = result.map_err(kernel_err)?;
     let d = report_dict(py, &report)?;
     Ok((PySfmrReconstruction::new(next), d.unbind()))
 }

@@ -5,13 +5,12 @@
 //! photographs between each pair of neighbouring measured patches that look
 //! like one surface and overlap little, added to a new value.
 
-use pyo3::exceptions::PyInterruptedError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
-    fill_surface_gaps as core_fill_surface_gaps, FillInDrop, FillOutcome, FillSurfaceGapsError,
-    FillSurfaceGapsOptions, FillSurfaceGapsReport,
+    fill_surface_gaps as core_fill_surface_gaps, FillInDrop, FillOutcome, FillSurfaceGapsOptions,
+    FillSurfaceGapsReport,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 
@@ -166,10 +165,7 @@ fn fill_surface_gaps(
         let pool = RegionPool::for_kernel_call();
         core_fill_surface_gaps(recon, &views, &pool, &options, progress)
     })?;
-    let (next, report) = result.map_err(|e| match e {
-        FillSurfaceGapsError::Cancelled => PyInterruptedError::new_err(e.to_string()),
-        other => kernel_err(other),
-    })?;
+    let (next, report) = result.map_err(kernel_err)?;
     let d = report_dict(py, &report)?;
     Ok((PySfmrReconstruction::new(next), d.unbind()))
 }

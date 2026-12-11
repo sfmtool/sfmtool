@@ -20,15 +20,21 @@ pub(crate) fn value_err(e: impl std::fmt::Display) -> PyErr {
 }
 
 /// An error a kernel that reads photographs returns, with the read that
-/// failed where that is why it stopped.
+/// failed where that is why it stopped, and whether its `Progress` was
+/// cancelled.
+///
+/// Both methods are required, so an error type added to [`kernel_err`] states
+/// how it reports a cancel rather than inheriting "never".
 pub(crate) trait PhotographFailure {
-    /// The read of a photograph that failed, where that is the error.
+    /// The read of a photograph that failed, where that is the error. `None`
+    /// for a cancelled read, which [`cancelled`](Self::cancelled) reports.
     fn photograph(&self) -> Option<&PhotographReadError>;
 
-    /// Whether the kernel stopped because its `Progress` was cancelled.
-    fn cancelled(&self) -> bool {
-        false
-    }
+    /// Whether the kernel stopped because its `Progress` was cancelled, in
+    /// any of the ways the error can say so: its own `Cancelled` variant, a
+    /// [`PhotographReadError::Cancelled`] read, or a wrapped error that was
+    /// cancelled.
+    fn cancelled(&self) -> bool;
 }
 
 impl PhotographFailure for PhotographReadError {
@@ -41,100 +47,104 @@ impl PhotographFailure for PhotographReadError {
     }
 }
 
-/// [`PhotographFailure`] for error enums whose `Photograph` variant holds the
-/// read that failed.
-macro_rules! photograph_variant {
-    ($($error:ty),* $(,)?) => {$(
+/// [`PhotographFailure`] for core error enums, one row per type naming each
+/// way it reports a cancel or a failed read:
+///
+/// - `cancelled`: its own `Cancelled` variant, or none;
+/// - `photograph`: its variant holding a [`PhotographReadError`], or none; a
+///   cancelled read there is a cancel, any other a failed read;
+/// - `wraps`: its variants holding another error of this trait, whose cancel
+///   or failed read is the outer error's.
+macro_rules! photograph_failure {
+    ($(
+        $error:ty {
+            cancelled: [$($cancel:ident)?],
+            photograph: [$($photo:ident)?],
+            wraps: [$($wrap:ident),*] $(,)?
+        }
+    ),* $(,)?) => {$(
         impl PhotographFailure for $error {
             fn photograph(&self) -> Option<&PhotographReadError> {
-                match self {
-                    Self::Photograph(e) => Some(e),
-                    _ => None,
-                }
+                $(if let Self::$photo(e) = self {
+                    return e.photograph();
+                })?
+                $(if let Self::$wrap(e) = self {
+                    return e.photograph();
+                })*
+                None
+            }
+
+            fn cancelled(&self) -> bool {
+                $(if let Self::$cancel = self {
+                    return true;
+                })?
+                $(if let Self::$photo(e) = self {
+                    return e.cancelled();
+                })?
+                $(if let Self::$wrap(e) = self {
+                    return e.cancelled();
+                })*
+                false
             }
         }
     )*};
 }
 
-photograph_variant!(
-    sfmtool_core::bench::DepthLayerError,
-    sfmtool_core::bench::EvaluateError,
-    sfmtool_core::bench::FitError,
-    sfmtool_core::bench::geometry_search::GeometrySearchError,
-    sfmtool_core::bench::FarFieldError,
-    sfmtool_core::bench::FillSurfaceGapsError,
-    sfmtool_core::bench::NearbyTracksError,
-    sfmtool_core::bench::PatchReadError,
-    sfmtool_core::bench::refine_normals::RefineNormalsError,
-    sfmtool_core::bench::refit_points::RefitPointsError,
-    sfmtool_core::bench::track_at_pixel::TrackAtPixelError,
-    sfmtool_core::patch::keypoint_localize::LocalizeError,
-    sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError,
-);
-
-impl PhotographFailure for sfmtool_core::patch::spawn::SpawnError {
-    fn photograph(&self) -> Option<&PhotographReadError> {
-        match self {
-            Self::Photograph(e) => e.photograph(),
-            _ => None,
-        }
-    }
-
-    fn cancelled(&self) -> bool {
-        matches!(self, Self::Photograph(PhotographReadError::Cancelled))
-    }
-}
-
-impl PhotographFailure for sfmtool_core::patch::cloud::PatchCloudError {
-    fn photograph(&self) -> Option<&PhotographReadError> {
-        None
-    }
-
-    fn cancelled(&self) -> bool {
-        matches!(self, Self::Cancelled)
-    }
-}
-
-impl PhotographFailure for sfmtool_core::patch::stored_bitmap::CloudRenderError {
-    fn photograph(&self) -> Option<&PhotographReadError> {
-        match self {
-            Self::Photograph(e) => e.photograph(),
-            _ => None,
-        }
-    }
-
-    fn cancelled(&self) -> bool {
-        matches!(
-            self,
-            Self::Cancelled | Self::Photograph(PhotographReadError::Cancelled)
-        )
-    }
-}
-
-impl PhotographFailure for sfmtool_core::bench::normal::NormalError {
-    fn photograph(&self) -> Option<&PhotographReadError> {
-        match self {
-            Self::Photograph(e) => Some(e),
-            Self::Evaluate(e) => e.photograph(),
-            _ => None,
-        }
-    }
-
-    fn cancelled(&self) -> bool {
-        matches!(
-            self,
-            Self::Cancelled | Self::Photograph(PhotographReadError::Cancelled)
-        )
-    }
-}
-
-impl PhotographFailure for sfmtool_core::bench::StageError {
-    fn photograph(&self) -> Option<&PhotographReadError> {
-        match self {
-            Self::Fit(e) => e.photograph(),
-            _ => None,
-        }
-    }
+photograph_failure! {
+    sfmtool_core::bench::DepthLayerError {
+        cancelled: [], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::EvaluateError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::FitError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::geometry_search::GeometrySearchError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::FarFieldError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::FillSurfaceGapsError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [BadMaskedPlaneOption],
+    },
+    sfmtool_core::bench::NearbyTracksError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [Layers],
+    },
+    sfmtool_core::bench::PatchReadError {
+        cancelled: [], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::refine_normals::RefineNormalsError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [BadOption],
+    },
+    sfmtool_core::bench::refit_points::RefitPointsError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::track_at_pixel::TrackAtPixelError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::patch::keypoint_localize::LocalizeError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::patch::spawn::SpawnError {
+        cancelled: [], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::patch::cloud::PatchCloudError {
+        cancelled: [Cancelled], photograph: [], wraps: [],
+    },
+    sfmtool_core::patch::stored_bitmap::CloudRenderError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
+    sfmtool_core::bench::normal::NormalError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [Evaluate],
+    },
+    sfmtool_core::bench::StageError {
+        cancelled: [], photograph: [], wraps: [Fit],
+    },
 }
 
 /// A kernel's error as Python raises it: a run its `Progress` cancelled is an

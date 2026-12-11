@@ -10,14 +10,14 @@
 
 use std::sync::Arc;
 
-use pyo3::exceptions::{PyInterruptedError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
     commit as core_commit, find_nearby_tracks as core_find_nearby_tracks, FarFieldTrigger,
     FarFieldWhen, LayerRankBy, NearbyFinding, NearbySource, NearbyTrackOptions, NearbyTrackSources,
-    NearbyTracks, NearbyTracksError, SiftIndexSource, SourceReport, StopRule,
+    NearbyTracks, SiftIndexSource, SourceReport, StopRule,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 
@@ -259,10 +259,7 @@ pub(super) fn find_nearby_tracks(
             progress,
         )
     })?
-    .map_err(|e| match e {
-        NearbyTracksError::Cancelled => PyInterruptedError::new_err(e.to_string()),
-        other => kernel_err(other),
-    })?;
+    .map_err(kernel_err)?;
 
     let out = result_dict(py, &found, options.layers.evidence)?;
     if !commit {
