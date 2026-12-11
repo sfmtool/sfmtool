@@ -169,9 +169,9 @@ impl BitmapSurface {
     /// `point_set` holds no patch surface, the point is unmeasured, or its row
     /// is not one of the surface's. A measured point whose field is flat
     /// (every texel included at height `0`) and whose observation sees every
-    /// texel still has its surface: its render is the flat render, but the
-    /// surface says the point is measured, which decides the window its
-    /// scores read with ([`PatchWindow::for_point`]). A render at another
+    /// texel still has its surface: its render through it places every sample
+    /// as the flat render does, and is a render through the surface, whose
+    /// scores read the surface's weights ([`PatchWindow::for_render`]). A render at another
     /// resolution than the surface's reads it as [`render_observation_tile`]
     /// says.
     pub fn of_observation(point_set: &PointSet, p: usize, observation: usize) -> Option<Self> {

@@ -1821,8 +1821,9 @@ judge and the painting ranks rows by:
 
 - `plain_zncc`: the row's tile's windowed ZNCC with the bitmap as stored, over
   the samples with data in both, weighted by member coherence's window, or
-  each weighted equally where the track carries a measured surface
-  (`RenderSurface::of_track`; `PatchWindow::for_point`,
+  each weighted equally where the track carries a measured surface and the
+  tile and bitmap are its renders through it (`RenderSurface::of_track`;
+  the window follows the render, `PatchWindow::for_render`,
   [patch-view-selection.md](../patch/patch-view-selection.md#the-shared-render-and-score-helpers));
 - `plain_zncc_middle` and `plain_zncc_grid`: the same tile and bitmap over the
   middle square and over each ninth (§ "The middle ZNCC", "The ZNCC grid");

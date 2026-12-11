@@ -3340,15 +3340,19 @@ patch square, which spans `[−1, 1]²`:
 `σ` is `score_window_sigma`, in the units of `s` and `t`, so a `σ` of `1` is
 half the side of the patch square.
 
-The window weights the scores of a point whose patch surface is not
-measured, and of every point of a file without the patch surface. A
-**measured** point's scores weight every sample `1`: which of its samples
-carry data, the included texels each observation sees and the reference
-sees, is what its surface measured, and that mask takes the window's place,
-so a corner the surface includes counts as much as the centre. Every score
-of a point weights its samples the same way, whichever operation reads it,
-so the stored scores are those a writer's localization and member
-coherence of the same point read.
+**The window follows the render.** A score of renders on the flat square
+weights its samples by the window. A score of renders through a measured
+point's surface weights every sample `1`: which of its samples carry data,
+the included texels each observation sees and the reference sees, is what
+the surface measured, and that mask takes the window's place, so a corner
+the surface includes counts as much as the centre. A score that compares a
+render through the surface with one on the flat square weights its samples
+by the window, since the mask does not say which samples of the flat render
+to read. A measured point's stored bitmap and its observations' renders are
+all through its surface, so its stored scores weight every sample `1`; an
+unmeasured point's, and every point's of a file without the patch surface,
+are on the flat square and take the window. A writer's own scores of a
+point follow the same rule, render by render.
 
 A score is the windowed ZNCC of the render and the bitmap over the samples
 with weight above `0` that carry data in both ([The samples a reading

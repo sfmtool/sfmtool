@@ -29,9 +29,14 @@
 //! patch's surface, and a template texel with no colour (excluded, unseen by
 //! the reference, or with alpha `0` in a stored bitmap) takes no part: the
 //! search's integer peak is found on the new view's flat context tile against
-//! the template over the texels it shows, and the sub-pixel step about that
+//! the template over the texels it shows, with the round window, since the
+//! tile is a render on the flat square, and the sub-pixel step about that
 //! peak and every score are read through the surface, over the texels both
-//! renders show. See `specs/core/reconstruction/add-image-to-tracks.md` §
+//! renders show, each weighing the same. A score that reads a render on the
+//! flat square reads the round window
+//! ([`PatchWindow::for_render`](crate::patch::normal_refine::PatchWindow::for_render)).
+//! A new view has no keypoint of its own yet to refine, so it is searched on
+//! the flat square even where the point's surface is measured. See `specs/core/reconstruction/add-image-to-tracks.md` §
 //! "Through a measured patch surface".
 //!
 //! A stored bitmap's texels whose alpha is `0` carry no colour and take no
@@ -726,7 +731,8 @@ impl TrackReferences {
     /// `surface` is the point's measured surface as the view sees it
     /// ([`BitmapSurface::of_new_observation`] for a view the point does not
     /// have), or `None` for the flat square. The integer search reads the flat
-    /// context tile either way, against the template over the texels it shows.
+    /// context tile either way, against the template over the texels it shows
+    /// with the round window.
     /// Where the view has a surface, or the references were read through
     /// theirs, the sub-pixel step about the integer peak is the localizer's
     /// through the surface: the peak and its eight neighbours rendered through

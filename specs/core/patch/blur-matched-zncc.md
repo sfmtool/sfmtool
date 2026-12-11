@@ -403,8 +403,9 @@ is scored against the bitmap twice (`BitmapScorer`, `score_against_bitmap`):
 
 - **plain**: the windowed ZNCC of the observation's tile and the bitmap as
   stored, over the samples with data in both (`windowed_zncc`), weighted by
-  member coherence's Gaussian disk window for an unmeasured point and each
-  weighted equally for a measured one (`PatchWindow::for_point`,
+  member coherence's Gaussian disk window for renders on the flat square and
+  each weighted equally for a measured point's renders through its surface
+  (the window follows the render, `PatchWindow::for_render`,
   [patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers));
 - **blur-matched**: where the bitmap is the sharper of the pair by the ratio of
   1.25 (`bitmap_blur`: its semi-major axis shorter than the observation's

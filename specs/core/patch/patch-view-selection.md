@@ -483,32 +483,58 @@ specified in [image-warping.md](../camera/image-warping.md) § "Choosing the
 sampler per view"; `viewing_angle` and `surface_to_camera` in
 [reference-view.md](reference-view.md).
 
-**A measured point's scores take no window.** The window is for a point read
-on its flat square. A point whose patch surface is measured has a mask of its
-own, the included texels each view sees, and that mask takes the window's
-place: every sample that carries data weighs `1`, the corners of the square
-as much as its centre. One function decides it,
+**The window follows the render.** The window weights a score of renders on
+the flat square. A render through a measured point's surface carries data
+only at the included texels its view sees, and that mask takes the window's
+place: a score of renders through the surface weighs every sample that
+carries data `1`, the corners of the square as much as its centre. A render
+on the flat square has data at every sample on the photograph, including the
+corners where it departs most from the surface, so a score that reads one
+keeps the round window, whether or not the point is measured, and so does a
+score that compares a render through the surface with one on the flat
+square. Two functions decide it,
 
 ```rust
+pub enum TileRender { FlatSquare, ThroughSurface }
+
+impl TileRender {
+    /// Through the surface only where both renders are.
+    pub fn pair(self, other: TileRender) -> TileRender;
+    /// Through the surface only where there is at least one render and each is.
+    pub fn all(renders: impl IntoIterator<Item = TileRender>) -> TileRender;
+}
+
 impl PatchWindow {
-    /// `self` for a point read on its flat square, `Uniform` for a measured one.
-    pub fn for_point(self, measured: bool) -> PatchWindow;
+    /// `self` for renders on the flat square, `Uniform` through the surface.
+    pub fn for_render(self, render: TileRender) -> PatchWindow;
 }
 ```
 
-and every operation that scores a point builds its weights from it: the
-stored observation readings
+and every operation that scores a point builds its weights from them, from
+how the renders it compares were made: the stored observation readings
 ([sfmr-file-format.md § The score window](../../formats/sfmr-file-format.md#the-score-window)),
-keypoint localization, the sub-pixel refiner, member coherence (and so the
-reference-view rule's pair ZNCCs) and view selection, so a point's readings,
-its localization and its coherence read the same samples with the same
-weights. Inside a kernel, a point is measured where the caller gives it a
-surface (`BitmapSurface::of_observation` and `RenderSurface::of_image` give
-one for every observation of a measured point, a flat field every view sees
-whole included); where the point is known by its status, as the readings
-writer knows it, `PointSet::patch_surface_is_measured` says. A kernel run
-with no surfaces, as `select_patch_cloud_views`, `PatchCloud.select_views`
-and cluster refinement are, scores with the window it is given.
+keypoint localization, the one-view search Add Image to Tracks runs, the
+sub-pixel refiner, member coherence (and so the reference-view rule's pair
+ZNCCs), view selection and the bench's scores. A score that weighs a set of
+renders under one set of weights, as member coherence's table, view
+selection's reference and its candidates, and the localizer's agreement
+gates do, reads the surface's weights only where every render of the set is
+through the surface (`TileRender::all`). A render is through the surface
+where the kernel's caller gives its view a surface
+(`BitmapSurface::of_observation` and `RenderSurface::of_image` give one for
+every observation of a measured point, a flat field every view sees whole
+included); a measured point's stored bitmap is its reference's render
+through its surface, and where the point is known by its status, as the
+readings writer knows it, `PointSet::patch_surface_is_measured` says. The
+localizer's and Add Image to Tracks' integer search reads a view's context
+tile, which is on the flat square, so it reads the round window
+([patch-keypoint-localization.md § Through a measured patch surface](patch-keypoint-localization.md#through-a-measured-patch-surface)).
+The supports the keypoint kernels score over record the render their
+weights are for, and each reader of a render on the flat square checks, in a
+debug build, that its support is not one built for renders through the
+surface (`Support::debug_assert_scores_flat`). A kernel run with no
+surfaces, as `select_patch_cloud_views`, `PatchCloud.select_views` and
+cluster refinement are, scores with the window it is given.
 
 **The frozen common support.** `build_level_context` culls the views the patch
 faces away from, keeps each view whose window-weighted share of valid pixels

@@ -138,7 +138,8 @@ struct AlignedView<'r, 's> {
     /// The sampler every render of the view on the flat square uses.
     sampler: Sampler,
     /// The patch's measured surface as this view sees it, or `None` for the
-    /// flat square. The integer search reads the flat square either way.
+    /// flat square. A view whose surface is not flat gets no integer search;
+    /// any other view's integer search reads the flat square.
     surface: Option<&'s BitmapSurface>,
     /// The sampler every render of the view through `surface` uses, chosen
     /// from the map through it; `sampler` where `surface` is `None`.

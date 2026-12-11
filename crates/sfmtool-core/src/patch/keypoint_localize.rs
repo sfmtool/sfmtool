@@ -790,8 +790,16 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// texels both the view and the reference show, and fits its quadratic to
 /// those scores; that view's `zncc` is the score at the integer peak through
 /// the surface, and the agreement gates read each view's tile and the
-/// reference's bitmap through their surfaces. Where neither the reference nor
-/// a view has a surface, the view is localized exactly as on the flat square.
+/// reference's bitmap through their surfaces. A view whose surface is not
+/// flat gets that step alone, about its starting keypoint, with no integer
+/// search: the flat square's search found its keypoint's lock, and the
+/// surface refines it. Where the step's peak lies a grid px or more from the
+/// start, the view is not placed and is listed in
+/// [`KeypointLocalization::past_reach`]. Each score's weights follow the
+/// renders it reads
+/// ([`PatchWindow::for_render`](crate::patch::normal_refine::PatchWindow::for_render)).
+/// Where neither the reference nor a view has a surface, the view is
+/// localized exactly as on the flat square.
 /// See `specs/core/patch/patch-keypoint-localization.md` § "Through a measured
 /// patch surface".
 ///
