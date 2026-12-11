@@ -243,12 +243,11 @@ so every reading the rule takes of a view is of the render that view's bitmap
 and readings are: the rule picks among the tiles the bitmap can be, and the
 bitmap is its pick's tile as the rule read it. The bench's evaluation, a
 bench fit's bitmap, the writers' render of a point at `-1` and Track Table's
-picks all pass the surfaces, so they pick alike on a measured track. With
+picks all pass the surfaces, and so does the keypoint kernels' reference
+(`resolve_reference`, which the localizer and the sub-pixel refiner share),
+so they pick alike on a measured track. With
 `|_| None` the rule reads the flat tiles and pair
-ZNCCs exactly as without surfaces. The keypoint kernels' reference
-(`resolve_reference`, which the localizer and the sub-pixel refiner share)
-passes none, so there the rule ranks flat tiles
-([../../drafts/sfmr-v18-patch-surface.md](../../drafts/sfmr-v18-patch-surface.md)).
+ZNCCs exactly as without surfaces.
 
 `render_view_tile` returns the tile and its readings together because they
 share the render's patch frame and warp map: the outline the clipped share reads
@@ -339,7 +338,11 @@ reads the photograph's own pixels under the tile.
   views, from member coherence's `k×k` matrix
   ([member-coherence-validation.md](member-coherence-validation.md)), rendered
   at the same resolution and sampler, anchored at each view's keypoint, over the
-  views' common support with member coherence's Gaussian disk window. The
+  views' common support with member coherence's Gaussian disk window, or,
+  for a measured point whose tiles all follow its surface, every sample of the
+  support weighted equally (the window follows the render,
+  `PatchWindow::for_render`,
+  [patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)). The
   tiles are correlated as rendered; none is blurred.
 - **Pair ZNCC grid**: for each cell of the ZNCC grid's three-by-three split
   (rows and columns cut at `R/3` and `R − R/3`), the median over the other views
@@ -1690,7 +1693,9 @@ restatement of the rule after a verdict moves) with the `Default`, which
 The bench renders the tiles at the reconstruction's patch resolution with the
 localizer's sampler choice (`EvaluateOptions::localize.sampler`, the sampler
 rule by default), and runs member coherence with its default window
-(`GaussianDisk { sigma: 0.6 }`) at the same resolution and sampler. The stored
+(`GaussianDisk { sigma: 0.6 }`) at the same resolution and sampler, every
+sample weighted equally instead where the tiles follow a measured surface
+(`PatchWindow::for_render`). The stored
 bitmap renders at the caller's `KeypointSubpixelParams::resolution` (the
 reconstruction's patch resolution) with its `sampler` (the sampler rule by
 default).

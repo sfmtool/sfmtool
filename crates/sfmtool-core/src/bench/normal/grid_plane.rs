@@ -748,6 +748,7 @@ impl<'a, 'v> Cells<'a, 'v> {
                 images,
                 &mut refs,
                 &seeds,
+                |_| None,
                 track_reference(track, &rows),
                 options.fit.localize.min_grazing_cos,
                 base,

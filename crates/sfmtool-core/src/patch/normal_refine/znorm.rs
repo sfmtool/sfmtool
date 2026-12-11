@@ -17,7 +17,7 @@ use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 
 use super::level::LevelContext;
-use super::params::{ProjectedImage, FLAT_NORM_SQ_EPS};
+use super::params::{ProjectedImage, TileRender, FLAT_NORM_SQ_EPS};
 use super::support::{view_render_patch, ViewSamplers};
 
 /// Render the kept views of `patch` over the frozen support `ctx`, view `vi`
@@ -63,6 +63,13 @@ pub(in crate::patch) fn normalized_source_stack<'r>(
     progress: &Progress<'_>,
 ) -> Result<Option<(Vec<f32>, usize)>, PhotographReadError> {
     assert_eq!(regions.len(), views.len(), "one view's regions per view");
+    // Each kept view is rendered through its surface where it has one, on
+    // the flat square otherwise, and read with the context's weights.
+    for &i in &ctx.kept {
+        ctx.render.debug_assert_weights(TileRender::through(
+            view_surfaces.is_some_and(|s| s[i].is_some()),
+        ));
+    }
     let Some((mut maps, chosen, channels)) = stack_maps(
         patch,
         ctx,

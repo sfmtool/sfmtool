@@ -15,13 +15,15 @@ defined geometrically in [sfmr-file-format.md](../../formats/sfmr-file-format.md
 ("Observation source"); this spec is one way to obtain them, not part of their
 definition.
 
-Its integer search renders the flat square of the patch frame, for a
-point whose patch surface is measured as for any other: the search only has
-to land each view within a grid px of its peak, and its widened context tile,
-read at every shift as a window of one render, cannot slide a surface, whose
-texels move at their own heights. For a measured point its sub-pixel step
-reads the surface: the integer peak and its eight neighbours are rendered
-through it and scored there, and the quadratic is fitted to those scores
+Its integer search renders the flat square of the patch frame: its widened
+context tile, read at every shift as a window of one render, cannot slide a
+surface, whose texels move at their own heights. A point whose patch surface
+is measured and not flat is localized by its sub-pixel step alone, through
+the surface about each view's keypoint, with no integer search: the flat
+square's search finds the lock, and the surface refines it. The view's start
+and its eight neighbours are rendered through the surface and scored there,
+and the quadratic is fitted to those scores; a view whose peak lies a grid px
+or more away is moved one grid px toward it and held there
 ([Through a measured patch surface](#through-a-measured-patch-surface)). The
 [sub-pixel refiner](keypoint-subpixel-refinement.md), which a fit runs after
 it, renders a measured point's views through the surface too
@@ -424,10 +426,63 @@ two grid px inside it, under the same floor
 A measured point's patch is its included texels, each displaced along the
 frame's normal by its height
 ([patch-surface.md](../reconstruction/patch-surface.md)), and each
-observation sees only the texels its visibility bits mark. The integer search
-reads the flat square, as above. The sub-pixel step reads the patch itself
-for a view the caller gives a surface, and for every view of a point whose
-reference has one:
+observation sees only the texels its visibility bits mark.
+
+**The window follows the render.** A score of renders through the surface
+weighs every sample that carries data equally, since the surface's mask
+already says which samples carry data; a score that reads a render on the
+flat square weighs its samples by `window`, the round window, whether or not
+the point is measured, since the flat square has data in the corners where
+it departs most from the surface; and a score that compares a render through
+the surface with one on the flat square reads the round window
+(`PatchWindow::for_render`, `TileRender::pair`,
+[patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)).
+Every support a render on the flat square is read over is built for flat
+renders, which each reader of one checks in a debug build
+(`Support::debug_assert_scores_flat`). The reference-view rule that picks a
+reference where the caller names none reads each view's tile through the
+surface the caller gives it, as the stored bitmap's writer does.
+
+**A view of a measured surface that is not flat gets the step through the
+surface alone.** Its starting keypoint is where an earlier localization on
+the flat square, or the step that placed it before, found its lock; the step
+through the surface refines it. So the localizer renders no context tile for
+it and runs no integer search: the step below scores the view's start and
+its eight neighbours, the cell `(0, 0)` of the frame slid onto its start
+standing as the integer peak. The step's reach is one grid px on each axis
+(`SURFACE_STEP_REACH`), the cells it reads, and the step places the view by
+this rule (`step_from_scores`):
+
+- where a neighbour of the start scores higher than the start, the start is
+  not the maximum of the cells read, and the view moves to the best-scoring
+  cell, one grid px on each axis it differs on;
+- otherwise the start is the maximum, and the offset is the vertex of the
+  quadratic through the scores, by the rule of the flat step (§ "Sub-pixel
+  hand-off" of
+  [keypoint-localization-search-cache.md](keypoint-localization-search-cache.md#sub-pixel-hand-off)):
+  the 3×3 fit where the scores are a peak to second order, else a parabola
+  on each axis, which about a maximum is concave or has no curvature, an
+  axis with no curvature or a missing neighbour staying at the start. A
+  vertex one grid px or more from the start on an axis is held at one grid
+  px on that axis.
+
+A view moved to the best cell, or held at the reach, is placed there and
+listed in `KeypointLocalization::clamped_at_reach`: its answer lay at or past
+the step's reach, a sign its surface may no longer be near the lock its
+keypoint was found at, as after a change of pose. It is not searched on the
+flat square. Only a fit about the maximum whose vertex lies inside the reach
+gives a sub-pixel position. Without the search, a parabola through an axis
+whose scores curve upward about the start would have its vertex at a minimum
+and point away from the better neighbour; the start being the maximum is
+what makes the fit's vertex a peak. The member self-similarity gate reads
+the view's own core on the flat square at its start. A view of a point whose surface is
+flat, every texel included at height `0`, has the same renders on the flat
+square as through the surface, and gets both steps, the integer search and
+then the step through the surface, as an unmeasured point gets the search and
+its flat step.
+
+The sub-pixel step reads the patch itself for a view the caller gives a
+surface, and for every view of a point whose reference has one:
 
 - **The template** is the reference's render through its surface at its
   keypoint, over the window's texels it shows (`BitmapSurface::shows_sample`:
@@ -471,7 +526,7 @@ reference has one:
   (`render_observation_tile`), over the samples both show: the score the
   bench reads a measured track's rows by. The `max_shift_px` gate reads the
   keypoint the step placed. The member self-similarity gate reads the view's
-  flat core: it guards the integer search, which is flat.
+  flat core.
 - **A view with no surface of a point whose reference has none** is
   localized exactly as on the flat square, its scores and its gate readings
   included, even where other views of the point have surfaces.
@@ -504,32 +559,36 @@ after the localization takes 0.06 to 1.2 s, 18% to 43% more than the
 re-scoring adds. Neither places keypoints much nearer the truth than the
 other on the synthetic relief below.
 
-**Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
-Seattle backyard ground truths converted with `--add-patch-bitmaps
---to-patch-surfaces --refine-normals method=masked_plane`, the localization
-`--localize-keypoints` runs (each view seeded at its stored keypoint and
-aligned to its stored reference) moves the non-reference keypoints of
-measured points by a median of 0.02 to 0.06 px from where the flat step puts
-them (90th percentile 0.08 to 0.27 px, at most 2.0 px), and raises their
-blur-matched score, read through the surfaces, in 64% to 73% of them (median
-+0.001 to +0.005). That score is read through the surface the step was
-fitted to, so it is not independent evidence. The localization keeps 2 to 5
-views the flat step drops and drops 0 to 3 it keeps, on each dataset, and
-the bench evaluation's seed shifts of measured points change by a median of
-0.005 to 0.025 grid px. Points left unmeasured, and the unconverted files,
-are localized, read, fitted and refitted exactly as on the flat square. The
-localization of the measured copies costs 2.7 to 3.1 times the flat step's
-(minimum of five runs). On a synthetic relief from a ray-caster (pink-noise
-albedo, heights of RMS 0.05 half-extents) with the masked-plane surface,
-keypoints localized from 0.5 px off their exact projections end a median of
-0.231 px from them through the surface and 0.236 px with the flat step, the
-mean 0.308 px either way, and running the refiner after either brings the
-mean to 0.300 px; so with the masked-plane heights the step through the
-surface places keypoints no nearer the truth. A unit test with the true
-heights
+**Measured.** On copies of the dino and Seoul bull (v02) ground truths
+converted with `--add-patch-bitmaps --to-patch-surfaces --refine-normals`
+(1237 of 1243 points measured on dino, 245 of 275 on the bull), a refit of
+every point (`refit_points`), with each measured view placed by the step
+through the surface alone, was compared with the refit of an earlier build
+that searched every view on the flat square and read every score with the
+round window:
+
+| | dino | bull |
+|---|---|---|
+| leave-one-out reprojection, median / p90 px, searched first | 0.1191 / 0.299 | 0.1560 / 0.438 |
+| leave-one-out reprojection, median / p90 px, step alone | 0.1123 / 0.290 | 0.1521 / 0.425 |
+| measured rows nearer their leave-one-out reprojection | 56.0% | 53.9% |
+| measured rows more than 2 px from where the search put them | 12 | 0 |
+| measured rows held at the step's reach | 136 of 22,168 | 81 of 882 |
+| refit → masked plane → refit: patches flagged inconsistent | 9.0% (11.4% searched first) | 19.0% (19.8%) |
+
+The leave-one-out reprojection of a row is its point triangulated from the
+same refit's other keypoints, projected into its image. Six of dino's twelve
+rows more than 2 px apart are rows the search carried 5 to 11 px from the
+ground truth's keypoints, to 3.8 to 9.8 px from their leave-one-out
+reprojection; the step alone, held at its reach, leaves them 0.5 to 2.7 px
+from it. The other six end 1.1 to 3.4 px from their leave-one-out
+reprojection, where the search put them 0.1 to 0.9 px from it. The
+inconsistency is the share of measured patches the surface-consistency check
+of a refit, a masked-plane run and a second refit flags.
+A unit test with the true heights
 ([surface_tests.rs](../../../crates/sfmtool-core/src/patch/keypoint_localize/surface_tests.rs))
-places them within 0.02 to 0.04 px of the truth through the surface where
-the flat step leaves 0.34 to 0.54 px.
+places keypoints within 0.02 to 0.04 px of the truth through the surface
+where the flat step leaves 0.34 to 0.54 px.
 
 ## Outputs
 
@@ -553,7 +612,10 @@ input order:
   `NaN` for a view that was not searched, and for every view when both gates
   are off;
 - `reference`: the image index of the reference observation the views were
-  aligned to, or `None` where they were aligned to nothing.
+  aligned to, or `None` where they were aligned to nothing;
+- `clamped_at_reach`: the image indices of the kept views of a measured
+  surface that is not flat that the step through the surface held at its
+  reach (§ "Through a measured patch surface"), in the order of `views`.
 
 ## Parameters (defaults)
 
@@ -566,7 +628,7 @@ input order:
 | `max_member_zncc_self_similarity_radius` | 2.5 | drop a view whose own core's [ZNCC self-similarity radius](zncc-self-similarity-radius.md) is above this (patch-grid px); `0` disables, and `3` or more rejects nothing; see [The member gate's default](#the-member-gates-default) |
 | `min_grazing_cos` | 0.1 | pre-filter a view whose ray is near-parallel to the plane (`|d̂·n̂|` below this) |
 | `resolution` | 24 | the `R×R` patch grid the template and the ZNCC are scored on |
-| `window` | `GaussianDisk { sigma: 0.6 }` | per-pixel scoring weight and support, as the other patch kernels take it ([patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)) |
+| `window` | `GaussianDisk { sigma: 0.6 }` | per-pixel scoring weight and support, as the other patch kernels take it, of every score that reads a render on the flat square; a score of renders through a measured surface weighs each sample with data equally (§ "Through a measured patch surface") |
 | `sampler` | the sampler rule | which sampler renders each view's tiles, chosen once per view at its starting keypoint ([image-warping.md](../camera/image-warping.md) § "Choosing the sampler per view"), so the localizer reads a view through the sampler the bench and the stored bitmap read it through |
 | `search_strategy` | `Exhaustive` | how each view's shift grid is traversed: `Exhaustive` or `PlusDescent`; see [How the alignment was measured](#how-the-alignment-was-measured) |
 

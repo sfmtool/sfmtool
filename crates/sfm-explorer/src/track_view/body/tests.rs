@@ -2793,6 +2793,40 @@ fn a_sighting_kept_at_its_seed_says_so_in_the_status_cell() {
     );
 }
 
+/// A sighting the step through the track's measured surface held at its
+/// reach says so in the Status cell while it has a score; a reason, or a
+/// walk past the shift bound, still comes first.
+#[test]
+fn a_sighting_held_at_the_surface_step_s_reach_says_so_in_the_status_cell() {
+    use sfmtool_core::bench::{Observation, Provenance, TrackMeasurement, Unmeasured};
+
+    let held = Observation {
+        image: 0,
+        provenance: Provenance::Origin,
+        verdict: Verdict::In,
+        pinned: false,
+        cluster: None,
+        track: Some(TrackMeasurement {
+            keypoint: Some([10.0, 12.0]),
+            blur_matched_zncc: Some(0.8),
+            clamped_at_reach: true,
+            ..TrackMeasurement::default()
+        }),
+    };
+    let current = crate::bench::live::Evaluation::Current;
+    let status = |o: &Observation| super::measurements(o, StageKind::Track, &current)[4].clone();
+    assert_eq!(
+        status(&held),
+        "moved to the reach of the step through its surface"
+    );
+    let mut unscored = held.clone();
+    unscored.track.as_mut().expect("a track slot").reason = Some(Unmeasured::NoBitmap);
+    assert_eq!(status(&unscored), Unmeasured::NoBitmap.to_string());
+    let mut plain = held.clone();
+    plain.track.as_mut().expect("a track slot").clamped_at_reach = false;
+    assert_eq!(status(&plain), "localized");
+}
+
 /// The ZNCC cell prints the whole-patch reading, then the middle one, at both
 /// stages; a row with no middle reading beside its ZNCC says so with `-`.
 #[test]

@@ -22,7 +22,7 @@ use crate::camera::warp_map::singular_values_2x2;
 use crate::camera::PhotographReadError;
 use crate::patch::cloud::PatchCloud;
 use crate::patch::member_coherence::MemberCoherenceParams;
-use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::normal_refine::{ProjectedImage, TileRender};
 use crate::patch::reference_view::ViewTile;
 use crate::patch::self_similarity::{
     zncc_self_similarity_radius, PatchTile, SelfSimilarityEllipse, SelfSimilarityParams,
@@ -156,7 +156,7 @@ pub fn read_view_tile(
         _ if !measured => None,
         Some(_) if is_reference => Some((1.0, 1.0)),
         Some(scorer) => {
-            let score = scorer.score(&tile.planes(), Some(ellipse.matrix));
+            let score = scorer.score_tile(tile, Some(ellipse.matrix));
             Some((score.plain_zncc, score.blur_matched_zncc))
         }
         None => None,
@@ -188,7 +188,10 @@ pub fn read_view_tile(
 /// through the patch re-anchored on the keypoint at `resolution` with the
 /// sampler `sampler` picks ([`render_view_tile`](crate::patch::reference_view::render_view_tile)),
 /// and scored by [`BitmapScorer`] over member coherence's window, as the bench
-/// scores a row. Where `recon` holds a patch surface and the point is
+/// scores a row. The weights follow the render
+/// ([`PatchWindow::for_render`](crate::patch::normal_refine::PatchWindow::for_render)):
+/// a measured point's tiles and stored bitmap are renders through its surface,
+/// so its scores weight every sample with data equally. Where `recon` holds a patch surface and the point is
 /// measured, the tile follows the surface and carries data only at the
 /// included texels the observation's visibility bits mark seen
 /// ([`BitmapSurface::of_observation`], [`render_observation_tile`]), so every
@@ -238,9 +241,14 @@ pub fn read_cloud_observations(
             let planes = bitmaps
                 .filter(|b| b.shape()[1] == resolution)
                 .and_then(|b| stored_bitmap_planes(b.index_axis(ndarray::Axis(0), p)));
+            // The window follows the render: a measured point's stored
+            // bitmap and each of its observations' tiles are rendered
+            // through its surface (`BitmapSurface::of_observation`), and an
+            // unmeasured point's on the flat square.
+            let render = TileRender::through(set.patch_surface_is_measured(p));
             let mut scorer = planes
                 .as_ref()
-                .map(|planes| BitmapScorer::new(planes, window));
+                .map(|planes| BitmapScorer::for_render(planes, window, render));
             let reference = references
                 .and_then(|r| r.get(p))
                 .and_then(|&r| usize::try_from(r).ok());

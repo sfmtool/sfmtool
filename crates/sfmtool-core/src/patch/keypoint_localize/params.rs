@@ -221,4 +221,13 @@ pub struct KeypointLocalization {
     /// to. `None` where there was none to align to: the reference-view rule
     /// found no eligible view, or nothing rendered to align to (see above).
     pub reference: Option<u32>,
+    /// The image indices of the kept views of a point whose measured surface
+    /// is not flat that the step through the surface, the only step such a
+    /// view gets, held at its reach: its answer lay one grid px or more from
+    /// where the view started on some axis, or a neighbour of the start
+    /// scored higher than the start, and the keypoint was moved one grid px
+    /// on that axis and no further. Such a view's surface may no longer be
+    /// near the lock its keypoint was found at, as after a change of pose. A
+    /// subset of [`views`](Self::views), in its order.
+    pub clamped_at_reach: Vec<u32>,
 }

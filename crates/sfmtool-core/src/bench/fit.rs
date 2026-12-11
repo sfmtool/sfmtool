@@ -342,6 +342,10 @@ pub struct FitReport {
     /// [`Thresholds::max_shift_px`](super::track::Thresholds::max_shift_px) and
     /// were therefore left at their seeds.
     pub kept_at_seed: usize,
+    /// How many `in` sightings took the keypoint the localizer's step through
+    /// the track's measured surface held at its reach
+    /// ([`TrackMeasurement::clamped_at_reach`](super::track::TrackMeasurement::clamped_at_reach)).
+    pub clamped_at_reach: usize,
     /// At the track stage, the coordinate the `in` observations resolved to: a
     /// world point, or a unit bearing when the classification put the track at
     /// infinity. Read [`Self::classification`] to tell which.
@@ -361,6 +365,9 @@ impl std::fmt::Display for FitReport {
                 write!(f, "placed {}", self.placed)?;
                 if self.kept_at_seed > 0 {
                     write!(f, ", {} kept at seed", self.kept_at_seed)?;
+                }
+                if self.clamped_at_reach > 0 {
+                    write!(f, ", {} clamped at reach", self.clamped_at_reach)?;
                 }
                 if let Some(call) = &self.classification {
                     write!(f, ", {call}")?;
@@ -475,6 +482,7 @@ pub fn fit(
                 FitReport {
                     placed: report.measured,
                     kept_at_seed: 0,
+                    clamped_at_reach: 0,
                     position: None,
                     condition_number: None,
                     classification: None,
@@ -1037,6 +1045,8 @@ pub(super) fn fit_track(
         refine: surface.as_ref(),
     };
     let mut fits: HashMap<usize, Fit> = HashMap::new();
+    // The rows whose step through a measured surface was held at its reach.
+    let mut clamped: std::collections::HashSet<usize> = std::collections::HashSet::new();
     fit_round(
         track,
         images,
@@ -1047,6 +1057,7 @@ pub(super) fn fit_track(
         options,
         progress,
         &mut fits,
+        &mut clamped,
     )?;
     for &i in &plan.contested {
         progress.check_cancel()?;
@@ -1061,6 +1072,7 @@ pub(super) fn fit_track(
             options,
             progress,
             &mut fits,
+            &mut clamped,
         )?;
     }
 
@@ -1075,11 +1087,13 @@ pub(super) fn fit_track(
     let bound = track.thresholds.max_shift_px;
     let mut next = track.clone();
     let mut kept_at_seed = 0usize;
+    let mut clamped_at_reach = 0usize;
     for i in evaluated(track) {
         let mut measurement = next.observations[i].track.clone().unwrap_or_default();
         let seed = seed_of(&track.observations[i]);
         measurement.walked_px = None;
         measurement.walked_to = None;
+        measurement.clamped_at_reach = false;
         measurement.clear_walked_scores();
         measurement.keypoint = match fits.get(&i) {
             Some(fit) => {
@@ -1097,7 +1111,13 @@ pub(super) fn fit_track(
                         kept_at_seed += 1;
                         Some([seed[0] as f32, seed[1] as f32])
                     }
-                    _ => Some([fit.keypoint[0] as f32, fit.keypoint[1] as f32]),
+                    _ => {
+                        if clamped.contains(&i) {
+                            measurement.clamped_at_reach = true;
+                            clamped_at_reach += 1;
+                        }
+                        Some([fit.keypoint[0] as f32, fit.keypoint[1] as f32])
+                    }
                 }
             }
             // The kernels did not place it: out of frame, or in no round at
@@ -1211,6 +1231,7 @@ pub(super) fn fit_track(
             evaluate: report,
             placed: fits.len(),
             kept_at_seed,
+            clamped_at_reach,
             position: Some(position),
             condition_number: finite(triangulation.condition_number),
             classification,
@@ -1319,6 +1340,7 @@ fn fit_round(
     options: &FitOptions,
     progress: &Progress<'_>,
     fits: &mut HashMap<usize, Fit>,
+    clamped: &mut std::collections::HashSet<usize>,
 ) -> Result<(), FitError> {
     if round.len() < 2 {
         return Ok(());
@@ -1400,9 +1422,24 @@ fn fit_round(
         let Some(&i) = of_image.get(&image) else {
             continue;
         };
-        let at = refined.views.iter().position(|&v| v == image);
+        // A view the step through the surface held at its reach keeps that
+        // keypoint: the refine pass does not carry it further than the reach.
+        let held = localized.clamped_at_reach.contains(&image);
+        let at = refined
+            .views
+            .iter()
+            .position(|&v| v == image)
+            .filter(|_| !held);
         let keypoint = at.map_or(localized.keypoints[slot], |k| refined.keypoints[k]);
         fits.insert(i, Fit { keypoint });
+        // The mark follows the fit kept: a later round that places the row
+        // again replaces both, so a row held in one round and not in the
+        // round whose keypoint it keeps is not marked.
+        if held {
+            clamped.insert(i);
+        } else {
+            clamped.remove(&i);
+        }
     }
     Ok(())
 }

@@ -53,7 +53,8 @@ use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::normal_refine::{
     build_level_context, irls_view_weights, normalized_source_stack, view_render_patch,
     weighted_moments_pub, window_weights, znormalize_into_kept, ConsensusScratch, LevelContext,
-    PatchWindow, ProjectedImage, Sampler, SamplerChoice, ViewSamplers, FLAT_NORM_SQ_EPS,
+    PatchWindow, ProjectedImage, Sampler, SamplerChoice, TileRender, ViewSamplers,
+    FLAT_NORM_SQ_EPS,
 };
 use crate::patch::stored_bitmap::BitmapSurface;
 use crate::patch::PatchCounter;
@@ -187,6 +188,7 @@ fn build_reference(
     track_keypoints: Option<&[Option<[f64; 2]>]>,
     track_surfaces: &[Option<&BitmapSurface>],
     w_full: &[f64],
+    render: TileRender,
     params: &ViewSelectParams,
     renders: &Progress<'_>,
 ) -> Result<Option<(Reference, f64)>, PhotographReadError> {
@@ -201,6 +203,7 @@ fn build_reference(
             &track_proj,
             params.resolution,
             w_full,
+            render,
             params.min_valid_fraction,
             track_keypoints,
             Some(track_surfaces),
@@ -744,6 +747,13 @@ fn candidate_zncc(
     // fast path never decides rejection on its own. A view rendered through
     // a surface whose heights are not all 0 skips it: the heights move the
     // samples off the square's affine image.
+    // The candidate is rendered through its surface where it has one (the
+    // affine fast path renders a flat field's samples where the surface
+    // puts them), on the flat square otherwise, and read with the
+    // reference's weights.
+    single_ctx
+        .render
+        .debug_assert_weights(TileRender::through(surface.is_some()));
     let follows_heights = surface.is_some_and(|s| !s.heights.is_flat());
     let fit = if follows_heights {
         None
@@ -1043,7 +1053,6 @@ fn select_patch_views_impl(
         resolution,
         ..params.clone()
     };
-    let w_full = window_weights(params.window, resolution);
 
     if let Some(kps) = track_keypoints {
         assert_eq!(
@@ -1069,6 +1078,25 @@ fn select_patch_views_impl(
         track_views.iter().map(|&i| view_surface(i)).collect();
     let track_surface_refs: Vec<Option<&BitmapSurface>> =
         track_surfaces.iter().map(Option::as_ref).collect();
+    // The window follows the render. The reference and every candidate are
+    // read under one set of weights, so the mask replaces the window only
+    // where each of them is rendered through the surface: every track view,
+    // and every image a candidate can be.
+    let render = TileRender::all(
+        track_surfaces
+            .iter()
+            .map(|s| TileRender::through(s.is_some())),
+    );
+    let render = if render == TileRender::ThroughSurface
+        && (0..views.len() as u32)
+            .filter(|i| !is_track.contains(i))
+            .any(|i| view_surface(i).is_none())
+    {
+        TileRender::FlatSquare
+    } else {
+        render
+    };
+    let w_full = window_weights(params.window.for_render(render), resolution);
 
     // One view's regions per track view, which its reference render and its
     // own score share.
@@ -1089,6 +1117,7 @@ fn select_patch_views_impl(
                 track_kps.as_deref(),
                 &track_surface_refs,
                 &w_full,
+                render,
                 &params,
                 renders,
             )
@@ -1115,6 +1144,7 @@ fn select_patch_views_impl(
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights

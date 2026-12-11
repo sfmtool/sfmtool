@@ -851,10 +851,12 @@ texels, sample for sample, but for a sample off the photograph, which is
 black and opaque as on a flat tile, and the *Visibility* overlay's tint and hatch lie
 over exactly the texels the tile leaves without colour. A track whose surface
 is unmeasured in its frame, one that carries none, a node with no patch
-surfaces or one that holds them at another resolution than `R`, and a view
-whose render is the flat render (a field included everywhere at height `0`
-that the view sees whole) draw the flat square's tile, `WarpMap::from_patch`,
-opaque throughout, as the tile of a track with no surface.
+surfaces or one that holds them at another resolution than `R` draw the flat
+square's tile, `WarpMap::from_patch`, opaque throughout, as the tile of a
+track with no surface. A view of a measured surface whose render is the flat
+render (a field included everywhere at height `0` that the view sees whole)
+draws the same picture, but its tile still follows the measured surface, as
+its readings do, so its hover view says the box shows the patch surface.
 
 #### The toolbar
 
@@ -1624,7 +1626,7 @@ that is not there prints a bare `-`, with no unit.
 | Shift | how far the refinement moved the member off its seed, in patch-grid px: `1.20 px` | how far the correlation peak against the render of the track's reference, looked for within the shift bar, sits from the observation's own keypoint, in patch-grid px on the patch's plane; `0` on the reference's own row |
 | Zoom | `-` | patch-grid px, at the reconstruction's patch resolution `R`, per photograph pixel at the patch's centre, the reciprocals of the two singular values of the Jacobian there of the warp from the patch grid to the photograph, least over most, each to two significant digits: `0.71/1.3×`, and both numbers even where the two print the same, `0.19/0.19×`; `-` for a track with no patch yet, an observation with nothing saying where it sits, a patch whose centre is behind the camera or outside the camera model's domain, and a patch seen edge on |
 | Reference | `-` | `reference` over the viewing angle and pair ZNCC (`24°, 87%`) on the reference in use, on a green cell where the reference-view rule picks it too, a red one where the rule picks another row, and a cell with no fill where the rule picks no row; `pick` on a grey cell for the rule's pick where it is not the reference; on any other row its cost over the pick's and the word for its costliest term, `×1.25 oblique`, the word one of `less sharp`, `capped radius`, `oblique`, `agrees less`, `ninth differs`, `partial` or `clipped`, or for a row the rule left out `partial`, `no tile` or `back facing`; an `out` row, which the rule does not consider, prints `-` over its angle; hovering the cell says what the mark means and how to accept the pick, then the decision, the cost's terms beside their bands and scales, and every reading |
-| Status | the kernel's `member_status` | `walked 19 grid px (ZNCC 87% / 41% there), kept at seed` where the last fit refused to move it, the ZNCC being the blur-matched score against the stored bitmap of the tile at the walked peak (left out where there is none); the reason's own sentence where the localizer could not read the row or the row has no score against the bitmap (`there is no bitmap to score it against`, or `the bitmap is to be rendered again before the row is scored` while an unpin leaves it pending its render); `localized` where the evaluation read it; `not evaluated` where nothing has been read |
+| Status | the kernel's `member_status` | `walked 19 grid px (ZNCC 87% / 41% there), kept at seed` where the last fit refused to move it, the ZNCC being the blur-matched score against the stored bitmap of the tile at the walked peak (left out where there is none); `moved to the reach of the step through its surface` where the last fit took the keypoint the step through the track's measured surface held at its reach (`clamped_at_reach`) and the row has a score; the reason's own sentence where the localizer could not read the row or the row has no score against the bitmap (`there is no bitmap to score it against`, or `the bitmap is to be rendered again before the row is scored` while an unpin leaves it pending its render); `localized` where the evaluation read it; `not evaluated` where nothing has been read |
 | From (Edited) | the provenance | the provenance |
 | Name | the image's file name elided in its middle to fit, the start of the path and the end of the file name both kept; hovering the name shows it whole | the same |
 

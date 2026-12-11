@@ -31,6 +31,16 @@ fn errors<'s>(
     nudge: [f64; 2],
     surface_of: impl Fn(usize) -> Option<&'s BitmapSurface>,
 ) -> Vec<f64> {
+    errors_with(scene, nudge, surface_of, &params())
+}
+
+/// [`errors`] under `params`.
+fn errors_with<'s>(
+    scene: &Scene,
+    nudge: [f64; 2],
+    surface_of: impl Fn(usize) -> Option<&'s BitmapSurface>,
+    params: &KeypointSubpixelParams,
+) -> Vec<f64> {
     let views = scene.views();
     let truth = truth(&views);
     let seeds: Vec<Option<[f64; 2]>> = truth
@@ -52,7 +62,7 @@ fn errors<'s>(
         Some(&seeds),
         Some(0),
         surface_of,
-        &params(),
+        params,
         &Progress::none(),
     )
     .unwrap();
@@ -275,7 +285,8 @@ fn texels_a_view_does_not_see_take_no_part_in_its_fit() {
 
 /// A view with no surface beside views with one is refined exactly as it is
 /// when no view has one, so long as the reference has none: its template is
-/// the reference's over the whole window, and its renders the flat square's.
+/// the reference's over the whole window and its renders the flat square's,
+/// both read with the round window.
 #[test]
 fn a_view_on_the_flat_square_is_refined_as_before() {
     let scene = Scene::new();
@@ -286,6 +297,23 @@ fn a_view_on_the_flat_square_is_refined_as_before() {
     assert_eq!(flat[1], mixed[1]);
     assert_eq!(flat[3], mixed[3]);
     assert_ne!(flat[2], mixed[2]);
+}
+
+/// A view on the flat square of a point whose reference is rendered through
+/// its surface is refined over the texels the reference shows with the round
+/// window, since one of the two renders is flat: its supports are those of
+/// flat renders, which the readers of its flat renders check in a debug
+/// build. It is refined to its true keypoint, and differs from the view with
+/// a surface beside it.
+#[test]
+fn a_flat_view_of_a_measured_reference_is_refined_with_the_round_window() {
+    let scene = Scene::new();
+    let measured = surface(|_, _| false);
+    let nudge = [0.4, -0.3];
+    let mixed = errors(&scene, nudge, |k| (k != 1).then_some(&measured));
+    assert!(mixed[1] < 0.6, "{mixed:?}");
+    let through = errors(&scene, nudge, |_| Some(&measured));
+    assert_ne!(mixed[1], through[1]);
 }
 
 /// The value core through the surface at an offset is the render the stored

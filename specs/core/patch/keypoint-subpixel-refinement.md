@@ -338,7 +338,7 @@ over the same pixels, and the solve made again at the reached keypoint
 | parameter | default | meaning |
 |---|---|---|
 | `resolution` | 24 | the `R×R` grid the template and the per-view ECC are scored on |
-| `window` | `GaussianDisk { sigma: 0.6 }` | per-pixel scoring weight and support |
+| `window` | `GaussianDisk { sigma: 0.6 }` | per-pixel scoring weight and support where the reference or the view is rendered on the flat square; where both are rendered through the surface each sample with data weighs the same (the window follows the render, `PatchWindow::for_render`, [patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)) |
 | `sampler` | the sampler rule | which sampler renders each view, chosen once per view at its seed keypoint ("Sampling") |
 | `max_gn_steps` | 10 | Gauss–Newton steps per view |
 | `convergence_px` | 0.01 | stop once an accepted step is below this, patch-grid px |
@@ -492,9 +492,13 @@ where one side is off the photograph. This is chosen over an analytic
   sampler.
 
 **Which texels take part.** A view with a surface, or any view of a point
-whose reference has one, is scored over the window's texels that both the
+whose reference has one, is scored over the texels that both the
 reference's surface and its own show (`BitmapSurface::shows_sample`: the
-texel is included and that observation's bit marks it seen). The reference
+texel is included and that observation's bit marks it seen). The weights
+follow the two renders: each texel weighs the same where the reference and
+the view are both rendered through their surfaces, and the round window
+applies where either is on the flat square
+([patch-view-selection.md](patch-view-selection.md#the-shared-render-and-score-helpers)). The reference
 is rendered once over the texels its surface shows, and for each view the
 template is z-normalized again over the texels that view shares with it, so
 an excluded texel, or one either observation does not see, is no part of the
@@ -508,9 +512,9 @@ tile; this holds even where other views of the point have surfaces.
 sampler from the map through it (`SamplerChoice::for_observation_on_surface`),
 as every render through a surface does
 ([image-warping.md](../camera/image-warping.md#choosing-the-sampler-per-view)).
-With no reference given, the reference-view rule still picks among flat
-tiles (`resolve_reference`, shared with the localizer, which passes it no
-surface either). With `render_bitmaps`, the stored bitmap is the reference's tile
+With no reference given, the reference-view rule picks among the views'
+tiles through their surfaces (`resolve_reference`, shared with the
+localizer, which passes it the same surfaces). With `render_bitmaps`, the stored bitmap is the reference's tile
 through its surface (`render_observation_tile`).
 
 **Who passes surfaces.** `PatchCloud.refine_keypoints` (and so `sfm xform

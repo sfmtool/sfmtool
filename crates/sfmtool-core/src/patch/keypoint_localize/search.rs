@@ -271,6 +271,9 @@ pub(super) fn window_reading(total: [f64; 2], margin: i64) -> Option<bool> {
 /// `zncc = (Σkern·I − mean·Σ√w·tmpl) / √(Σw·I² − mean·Σw·I)`, averaged over
 /// channels — algebraically identical to the per-candidate z-normalize-then-dot
 /// path (see `search_shift_ref`).
+///
+/// The context tile is a render on the flat square, so `support` is one for
+/// flat renders ([`Support::debug_assert_scores_flat`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn search_shift(
     tile: &ContextTile,
@@ -283,6 +286,7 @@ pub(super) fn search_shift(
     base_y: usize,
     base_x: usize,
 ) -> Option<ShiftResult> {
+    support.debug_assert_scores_flat();
     let n = support.pixels.len();
     let istride = tile.istride;
     // The search grid's origin (`gy = gx = 0`) reads the window at `base − margin`.
@@ -515,6 +519,8 @@ pub(super) fn search_shift(
 /// count), so `N_CELLS / N_SEARCH` is the average cells-per-call directly out
 /// of the profile output. `N_CELLS` is `0` under `Exhaustive` — its whole-
 /// grid SAXPY has no per-cell event.
+///
+/// As [`search_shift`], `support` is one for flat renders.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn search_shift_plus_descent(
     tile: &ContextTile,
@@ -527,6 +533,7 @@ pub(super) fn search_shift_plus_descent(
     base_y: usize,
     base_x: usize,
 ) -> Option<ShiftResult> {
+    support.debug_assert_scores_flat();
     let n = support.pixels.len();
     let istride = tile.istride;
     debug_assert_eq!(keep_mask.iter().filter(|&&k| k).count(), channels);

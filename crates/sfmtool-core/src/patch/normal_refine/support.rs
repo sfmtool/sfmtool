@@ -8,7 +8,9 @@
 use crate::patch::cloud::OrientedPatch;
 use crate::reconstruction::PatchSurfaceHeights;
 
-use super::params::{PatchWindow, ProjectedImage, Sampler, SamplerChoice, FLAT_NORM_SQ_EPS};
+use super::params::{
+    PatchWindow, ProjectedImage, Sampler, SamplerChoice, TileRender, FLAT_NORM_SQ_EPS,
+};
 
 /// Per-pixel window weight over the `R×R` patch grid, in row-major order.
 pub(crate) fn window_weights(window: PatchWindow, resolution: u32) -> Vec<f64> {
@@ -43,17 +45,34 @@ pub(crate) fn window_weights(window: PatchWindow, resolution: u32) -> Vec<f64> {
 /// windowed inner product), and the total weight (the windowed mean's
 /// denominator). Shared by the per-point patch operations (keypoint localize,
 /// keypoint subpixel refine) that score on a fixed `R×R` core.
+///
+/// `render` is the render the weights are for ([`PatchWindow::for_render`]):
+/// a reader of a render on the flat square checks that it is not
+/// [`TileRender::ThroughSurface`], so a flat render is never scored with a
+/// measured surface's weights.
 pub(in crate::patch) struct Support {
     pub pixels: Vec<usize>,
     pub weights: Vec<f64>,
     pub sqrt_weights: Vec<f32>,
     pub total_weight: f64,
+    pub render: TileRender,
 }
 
 /// Build the frozen [`Support`] for the `R×R` core from the window kernel — keep
-/// only pixels whose window weight is positive, in row-major order.
+/// only pixels whose window weight is positive, in row-major order — for
+/// renders on the flat square.
 pub(in crate::patch) fn build_support(window: PatchWindow, resolution: u32) -> Support {
-    let w_full = window_weights(window, resolution);
+    build_render_support(window, TileRender::FlatSquare, resolution)
+}
+
+/// [`build_support`] for renders made as `render`: the weights of
+/// `window.for_render(render)`.
+pub(in crate::patch) fn build_render_support(
+    window: PatchWindow,
+    render: TileRender,
+    resolution: u32,
+) -> Support {
+    let w_full = window_weights(window.for_render(render), resolution);
     let mut pixels = Vec::new();
     let mut weights = Vec::new();
     for (p, &w) in w_full.iter().enumerate() {
@@ -69,6 +88,7 @@ pub(in crate::patch) fn build_support(window: PatchWindow, resolution: u32) -> S
         weights,
         sqrt_weights,
         total_weight,
+        render,
     }
 }
 
@@ -96,6 +116,47 @@ impl Support {
             sqrt_weights: positions.iter().map(|&k| self.sqrt_weights[k]).collect(),
             total_weight: weights.iter().sum(),
             weights,
+            render: self.render,
+        };
+        (support, positions)
+    }
+
+    /// Check, in a debug build, that this support may weight a render on the
+    /// flat square: it is not built for renders through a measured surface.
+    /// Every reader that scores a flat render with a support calls it, so a
+    /// flat render scored with a measured surface's weights fails there.
+    #[track_caller]
+    pub(in crate::patch) fn debug_assert_scores_flat(&self) {
+        self.render.debug_assert_weights(TileRender::FlatSquare);
+    }
+
+    /// This support for a score that pairs its render with a render made as
+    /// `other` ([`TileRender::pair`]): the support itself where the pair is
+    /// its own render, and otherwise its pixels weighted by
+    /// `window.for_render(pair)` on the `resolution` grid, those that weight
+    /// leaves positive, with the position in `pixels` of each. `window` is
+    /// the window of renders on the flat square.
+    pub(in crate::patch) fn paired_with(
+        &self,
+        other: TileRender,
+        window: PatchWindow,
+        resolution: u32,
+    ) -> (Support, Vec<usize>) {
+        let render = self.render.pair(other);
+        if render == self.render {
+            return self.subset(|_| true);
+        }
+        let w_full = window_weights(window.for_render(render), resolution);
+        let positions: Vec<usize> = (0..self.pixels.len())
+            .filter(|&k| w_full[self.pixels[k]] > 0.0)
+            .collect();
+        let weights: Vec<f64> = positions.iter().map(|&k| w_full[self.pixels[k]]).collect();
+        let support = Support {
+            pixels: positions.iter().map(|&k| self.pixels[k]).collect(),
+            sqrt_weights: weights.iter().map(|&w| w.sqrt() as f32).collect(),
+            total_weight: weights.iter().sum(),
+            weights,
+            render,
         };
         (support, positions)
     }

@@ -46,7 +46,7 @@ use crate::patch::keypoint_localize::{
     KeypointLocalizeParams, LocalizeError,
 };
 use crate::patch::member_coherence::MemberCoherenceParams;
-use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::normal_refine::{ProjectedImage, TileRender};
 use crate::patch::reference_view::{
     choose_reference_view, read_track, tile_max_radius, ReferenceReadings, ReferenceViewOptions,
     TileSemiAxes, ViewTile,
@@ -580,6 +580,11 @@ struct KeptTiles {
     walked: Vec<(usize, ViewTile)>,
     /// The resolution the tiles were rendered at.
     resolution: usize,
+    /// How the tiles were rendered, through the track's measured patch
+    /// surface or on the flat square, which decides the weights a score reads
+    /// them with
+    /// ([`PatchWindow::for_render`](crate::patch::normal_refine::PatchWindow::for_render)).
+    render: TileRender,
 }
 
 /// [`evaluate`] before its repaint, with the tiles a track-stage reading
@@ -1000,7 +1005,7 @@ fn bitmap_from_tile_of(
     let (bitmap, color) = super::fit::column_bitmap(&bitmap_from_tile(tile), resolution, channels);
     let mut next = track.clone();
     super::fit::install_bitmap(&mut next, bitmap, Some(row), color);
-    score_against_bitmap(&mut next, &kept.tiles, &kept.walked, progress);
+    score_against_bitmap(&mut next, &kept.tiles, &kept.walked, kept.render, progress);
     Some(next)
 }
 
@@ -1891,11 +1896,15 @@ fn evaluate_track(
         options,
         progress,
     )?;
-    score_against_bitmap(&mut next, &kept_tiles, &walked, progress);
+    // Every tile, and the bitmap installed from one, follows the surface
+    // where the track carries one (`tile_surface`).
+    let render = TileRender::through(surface.is_some());
+    score_against_bitmap(&mut next, &kept_tiles, &walked, render, progress);
     let kept = KeptTiles {
         tiles: kept_tiles,
         walked,
         resolution,
+        render,
     };
 
     Ok((
@@ -2347,6 +2356,7 @@ fn score_against_bitmap(
     next: &mut EditableTrack,
     tiles: &[(usize, ViewTile)],
     walked: &[(usize, ViewTile)],
+    render: TileRender,
     progress: &Progress<'_>,
 ) {
     let Stage::Track(payload) = &next.stage else {
@@ -2379,7 +2389,7 @@ fn score_against_bitmap(
     };
     let mut phase = progress.phase("bitmap scores");
     let window = MemberCoherenceParams::default().window;
-    let mut scorer = BitmapScorer::new(&planes, window);
+    let mut scorer = BitmapScorer::for_render(&planes, window, render);
     let (mut blurred, mut sharper) = (0usize, 0usize);
     for (i, tile) in tiles {
         let Some(measurement) = next.observations[*i].track.as_mut() else {
@@ -2402,7 +2412,7 @@ fn score_against_bitmap(
             .map(|e| e.grid_px)
             .filter(|e| e.axes.iter().all(|a| a.is_finite()))
             .map(|e| e.matrix);
-        let score = scorer.score(&tile.planes(), ellipse);
+        let score = scorer.score_tile(tile, ellipse);
         let plain = finite(score.plain_zncc);
         measurement.plain_zncc = plain;
         measurement.plain_zncc_middle = plain.and(finite(score.plain_zncc_middle));
@@ -2422,7 +2432,7 @@ fn score_against_bitmap(
         let Some(measurement) = next.observations[*i].track.as_mut() else {
             continue;
         };
-        let score = scorer.score(&tile.planes(), None);
+        let score = scorer.score_tile(tile, None);
         let plain = finite(score.plain_zncc);
         measurement.walked_plain_zncc = plain;
         measurement.walked_plain_zncc_middle = plain.and(finite(score.plain_zncc_middle));
@@ -2577,7 +2587,13 @@ pub fn score_bitmap(
         &options,
         progress,
     )?;
-    score_against_bitmap(&mut next, &tiles, &walked, progress);
+    score_against_bitmap(
+        &mut next,
+        &tiles,
+        &walked,
+        TileRender::through(surface.is_some()),
+        progress,
+    );
     Ok(next)
 }
 

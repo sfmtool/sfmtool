@@ -36,6 +36,8 @@ mod region_read_tests;
 mod relief_scene;
 #[cfg(test)]
 mod sampler_rule_tests;
+#[cfg(test)]
+mod score_window_tests;
 
 pub use cloud::{HalfvecArraysError, PatchCloud, PatchCloudError};
 pub use track_views::{track_keypoints_from_reconstruction, track_views_from_reconstruction};

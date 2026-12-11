@@ -239,6 +239,7 @@ fn reference_of(
         None,
         &vec![None; track.len()],
         w_full,
+        crate::patch::normal_refine::TileRender::FlatSquare,
         params,
         &Progress::none(),
     )
@@ -816,6 +817,7 @@ fn full_support_ctx(resolution: u32) -> LevelContext {
         kept: vec![0],
         pixels,
         weights,
+        render: crate::patch::normal_refine::TileRender::FlatSquare,
     }
 }
 
@@ -940,6 +942,7 @@ fn affine_vs_exact_score(sampler: Sampler) -> usize {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights
@@ -1102,6 +1105,7 @@ fn affine_mip_selection_matches_exact_selection() {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights
@@ -1920,8 +1924,13 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
     .expect("photographs in memory read");
     assert_eq!(through.admitted, [0, 1, 2]);
 
-    // The reference, rendered through the surface in both track views.
-    let w_full = window_weights(p.window, p.resolution);
+    // The reference, rendered through the surface in both track views, with
+    // the weights of renders through the surface.
+    let w_full = window_weights(
+        p.window
+            .for_render(crate::patch::normal_refine::TileRender::ThroughSurface),
+        p.resolution,
+    );
     let pool = RegionPool::for_kernel_call();
     let mut regions: Vec<ViewRegions<'_>> = [0usize, 1]
         .iter()
@@ -1935,6 +1944,7 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
         None,
         &[Some(&surface), Some(&surface)],
         &w_full,
+        crate::patch::normal_refine::TileRender::ThroughSurface,
         &p,
         &Progress::none(),
     )
@@ -1945,6 +1955,7 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights
@@ -1986,7 +1997,8 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
 
 /// A surface whose field is flat, every texel included at height `0` and
 /// seen, renders as the flat square: the selection is the same, bit for bit,
-/// as one given no surface, the affine fast path included. The patch is
+/// as one given no surface with a measured point's window, every sample
+/// weighted equally, the affine fast path included. The patch is
 /// small and turned 10° off the plane, so its map into a candidate passes
 /// the affine fit's bound without being exactly affine, and the fast path's
 /// score differs from the exact warp's.
@@ -2010,12 +2022,22 @@ fn a_flat_surface_selects_as_the_flat_square() {
         [0.15, 0.15],
     );
     let p = admit_every_scored_view();
+    let uniform = ViewSelectParams {
+        window: PatchWindow::Uniform,
+        ..p.clone()
+    };
     let r = p.resolution as usize;
     let flat_surface = BitmapSurface {
         heights: PatchSurfaceHeights::from_codes(&vec![0; r * r], r).expect("a field"),
         visible: vec![true; r * r],
     };
-    let none = select(&patch, &views, &[0, 1], None, &p);
+    let none = select(&patch, &views, &[0, 1], None, &uniform);
+    let disc = select(&patch, &views, &[0, 1], None, &p);
+    assert_ne!(
+        format!("{disc:?}"),
+        format!("{none:?}"),
+        "the window matters"
+    );
     let flat = select_patch_views(
         &patch,
         &views,
@@ -2031,12 +2053,14 @@ fn a_flat_surface_selects_as_the_flat_square() {
     assert_eq!(format!("{flat:?}"), format!("{none:?}"));
 
     // Test setup: the exact warp would score some candidate differently.
-    let w_full = window_weights(p.window, p.resolution);
-    let (reference, _) = reference_of(&patch, &views, &[0, 1], &w_full, &p).expect("a reference");
+    let w_full = window_weights(uniform.window, p.resolution);
+    let (reference, _) =
+        reference_of(&patch, &views, &[0, 1], &w_full, &uniform).expect("a reference");
     let single_ctx = LevelContext {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights

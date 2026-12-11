@@ -18,6 +18,7 @@ use crate::camera::sampler::test_pool;
 use crate::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::display_bitmaps::render_patch_bitmap_column;
+use crate::patch::normal_refine::PatchWindow;
 use crate::patch::stored_bitmap::{render_observation_tile, BitmapSurface};
 
 const R: usize = 24;
@@ -220,8 +221,12 @@ fn not_the_reference(recon: &SfmrReconstruction, p: usize) -> usize {
     }
 }
 
-/// Unmeasured patches, and measured ones with the default rows, read every
-/// observation byte for byte as a reconstruction with no patch surface does.
+/// Unmeasured patches read every observation byte for byte as a
+/// reconstruction with no patch surface does. Measured ones with the default
+/// rows render the same tiles, so every reading of the tile is the same, but
+/// their scores weigh every sample that carries data equally, the corners of
+/// the square included, where the flat square's weigh them by the round
+/// window.
 #[test]
 fn unmeasured_and_default_measured_patches_read_as_without_a_surface() {
     let plain = seoul_bull();
@@ -241,8 +246,46 @@ fn unmeasured_and_default_measured_patches_read_as_without_a_surface() {
             }
         }
     });
+    // A measured point keeps its surface where its field is flat and seen
+    // whole, so every operation reads it as measured.
+    let set = &measured.point_set;
+    let mut flat_measured = 0;
+    for p in 0..set.points.len() {
+        if !set.patch_surface_is_measured(p) {
+            continue;
+        }
+        flat_measured += 1;
+        assert!(
+            BitmapSurface::of_new_observation(set, p).is_some(),
+            "point {p}"
+        );
+        for j in set.observation_offsets[p]..set.observation_offsets[p + 1] {
+            let surface = BitmapSurface::of_observation(set, p, j).expect("a surface");
+            assert!(surface.heights.is_flat() && surface.visible.iter().all(|&v| v));
+        }
+    }
+    assert!(flat_measured > 100, "{flat_measured}");
     let got = read(&measured, &photographs);
-    assert_eq!(bits(&got.rows), bits(&want.rows));
+    let (got_bits, want_bits) = (bits(&got.rows), bits(&want.rows));
+    for (j, (g, w)) in got_bits.iter().zip(&want_bits).enumerate() {
+        assert_eq!(g[..8], w[..8], "observation {j}");
+    }
+    let scored: Vec<usize> = (0..want.rows.len())
+        .filter(|&j| {
+            let z = want.rows[j].plain_bitmap_zncc;
+            z.is_finite() && z < 1.0
+        })
+        .collect();
+    let changed = scored
+        .iter()
+        .filter(|&&j| got_bits[j][8] != want_bits[j][8])
+        .count();
+    assert!(scored.len() > 900, "{} scored", scored.len());
+    assert!(
+        changed * 10 > scored.len() * 9,
+        "{changed} of {} scores changed",
+        scored.len()
+    );
     assert!(want.rows.iter().filter(|r| r.is_measured()).count() > 1000);
 }
 
@@ -306,6 +349,20 @@ fn a_measured_point_is_read_through_its_surface_and_no_other_row_changes() {
         let zoom = zoom_of_jacobian(tile.jacobian.unwrap()).map(|z| z as f32);
         assert_eq!(got.rows[j].zoom, zoom, "observation {j}");
         assert!(got.rows[j].blur_matched_bitmap_zncc.is_finite());
+        // Its scores weigh every sample that carries data equally, not by
+        // the round window.
+        let bitmaps = set.patch_bitmaps_y_x_rgba.as_ref().unwrap();
+        let planes = stored_bitmap_planes(bitmaps.index_axis(ndarray::Axis(0), p)).unwrap();
+        let read_with = |window: PatchWindow| {
+            read_view_tile(&tile, Some(&mut BitmapScorer::new(&planes, window)), false)
+        };
+        let uniform = read_with(PatchWindow::Uniform);
+        assert_eq!(bits(&got.rows[j..=j]), bits(&[uniform]), "observation {j}");
+        let disc = read_with(MemberCoherenceParams::default().window);
+        assert_ne!(
+            got.rows[j].plain_bitmap_zncc, disc.plain_bitmap_zncc,
+            "observation {j}"
+        );
     }
     // The same surfaces read through the point of an edited reconstruction,
     // by the index into its own track; none past the track or at another

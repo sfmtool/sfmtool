@@ -187,24 +187,27 @@ fn a_reconstruction_with_no_keypoints_is_refused_in_the_menu_s_own_words() {
 
 #[test]
 fn the_entry_counts_what_happened_to_each_point() {
-    let refit = |crossed, shift, range, unchanged, kept_at_seed| RefitOutcome::Refit {
-        placed: 3,
-        kept_at_seed,
-        crossed,
-        shift,
-        classification: None,
-        range,
-        unchanged,
-    };
+    let refit =
+        |crossed, shift, range, unchanged, kept_at_seed, clamped_at_reach| RefitOutcome::Refit {
+            placed: 3,
+            kept_at_seed,
+            clamped_at_reach,
+            crossed,
+            shift,
+            classification: None,
+            range,
+            unchanged,
+        };
     let outcomes = [
-        refit(false, Some(0.5), RefitRange::Free, false, 2),
-        refit(false, Some(1.5), RefitRange::Free, true, 0),
-        refit(false, Some(1.0), RefitRange::Applied, false, 1),
+        refit(false, Some(0.5), RefitRange::Free, false, 2, 1),
+        refit(false, Some(1.5), RefitRange::Free, true, 0, 0),
+        refit(false, Some(1.0), RefitRange::Applied, false, 1, 1),
         refit(
             true,
             None,
             RefitRange::Unresolved { released: true },
             false,
+            0,
             0,
         ),
         RefitOutcome::NotFitted(FitError::TooFewRays {
@@ -231,7 +234,8 @@ fn the_entry_counts_what_happened_to_each_point() {
         "4 of 8 points refit, 1 of them as stored, 1 of them ranged at their distance, \
          1 ranged point released: its reference image has no pose and it became a direction, \
          1 crossed to or from infinity, 3 observations kept their keypoint past the shift \
-         bound, 4 left as they were (2 with too few observations, 1 with too few rays, \
+         bound, 2 observations moved to the reach of the step through the measured surface, \
+         4 left as they were (2 with too few observations, 1 with too few rays, \
          1 with no bitmap to render), 1 held, median shift 1.0000"
     );
 }

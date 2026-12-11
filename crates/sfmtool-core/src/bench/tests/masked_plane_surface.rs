@@ -1196,7 +1196,8 @@ fn a_fit_renders_its_bitmap_through_the_measured_surface() {
 /// the evaluation rendered through it, a bitmap for judging is the rule's
 /// pick's tile through it, and every row's scores, and those of
 /// the tile at a pixel a fit refused to walk a row to, are the scorer's on
-/// the tiles through the surface, in `score_bitmap` and in the evaluation.
+/// the tiles through the surface, every sample that carries data weighted
+/// equally, in `score_bitmap` and in the evaluation.
 #[test]
 fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
     use crate::patch::stored_bitmap::{stored_bitmap_planes, BitmapScorer};
@@ -1266,7 +1267,11 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
         .and_then(|p| p.bitmap.clone())
         .expect("a bitmap");
     let planes = stored_bitmap_planes(bitmap.view()).expect("planes");
-    let window = crate::patch::member_coherence::MemberCoherenceParams::default().window;
+    // The walked tile and the bitmap are renders through the surface, which
+    // weigh every sample with data equally.
+    let window = crate::patch::member_coherence::MemberCoherenceParams::default()
+        .window
+        .for_render(crate::patch::normal_refine::TileRender::ThroughSurface);
     let walk = tile_through_surface(&rendered, &scene, walked, to);
     let expected_walk = BitmapScorer::new(&planes, window)
         .score(&walk.planes(), None)
@@ -1688,8 +1693,10 @@ fn the_bench_and_the_batch_refine_through_the_same_surfaces() {
         .clone()
         .map(|j| BitmapSurface::of_point(set, 0, j, r))
         .collect();
-    let carried: Vec<Option<BitmapSurface>> =
-        images.iter().map(|&image| bench.of_image(image)).collect();
+    let carried: Vec<Option<BitmapSurface>> = images
+        .iter()
+        .map(|&image| Some(bench.of_image(image)))
+        .collect();
     assert!(
         batch.iter().all(Option::is_some),
         "every observation follows the surface"
@@ -1814,8 +1821,10 @@ fn the_bench_and_the_batch_localize_through_the_same_surfaces() {
         batch.iter().all(Option::is_some),
         "every observation follows the surface"
     );
-    let carried: Vec<Option<BitmapSurface>> =
-        images.iter().map(|&image| bench.of_image(image)).collect();
+    let carried: Vec<Option<BitmapSurface>> = images
+        .iter()
+        .map(|&image| Some(bench.of_image(image)))
+        .collect();
 
     let views = scene.views();
     let pool = RegionPool::for_kernel_call();

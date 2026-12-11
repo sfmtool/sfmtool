@@ -772,6 +772,15 @@ fn coherence_matrix(
     observed: &[(RigidTransform, TiledPhotograph)],
     surfaces: Option<&[Option<&BitmapSurface>]>,
 ) -> MemberMatrix {
+    coherence_matrix_with(observed, surfaces, MemberCoherenceParams::default().window)
+}
+
+/// [`coherence_matrix`] with `window` for the members' window.
+fn coherence_matrix_with(
+    observed: &[(RigidTransform, TiledPhotograph)],
+    surfaces: Option<&[Option<&BitmapSurface>]>,
+    window: PatchWindow,
+) -> MemberMatrix {
     let camera = camera();
     member_zncc_matrix(
         &patch(),
@@ -781,6 +790,7 @@ fn coherence_matrix(
         |k| surfaces.and_then(|s| s[k]),
         &MemberCoherenceParams {
             resolution: R as u32,
+            window,
             ..MemberCoherenceParams::default()
         },
         &Progress::none(),
@@ -843,12 +853,15 @@ fn pair_znccs_through_the_surface_follow_it() {
     );
 }
 
-/// With no surface for any member, and with a flat surface every member sees
-/// whole, member coherence's matrix is the flat square's, bit for bit.
+/// With no surface for any member, member coherence's matrix is the flat
+/// square's, bit for bit. A flat surface every member sees whole renders the
+/// flat square too, but the point is measured, so its matrix is the flat
+/// square's read with every sample of the support weighted equally.
 #[test]
 fn pair_znccs_with_no_surface_or_a_flat_one_are_the_flat_squares() {
     let observed = tilted_observed();
     let flat = coherence_matrix(observed, None);
+    let uniform = coherence_matrix_with(observed, None, PatchWindow::Uniform);
     let level = BitmapSurface {
         heights: PatchSurfaceHeights::from_codes(&[0; R * R], R).unwrap(),
         visible: vec![true; R * R],
@@ -860,11 +873,12 @@ fn pair_znccs_with_no_surface_or_a_flat_one_are_the_flat_squares() {
             .map(|z| z.to_bits())
             .collect()
     };
-    for surfaces in [[None; 3], [Some(&level); 3]] {
+    for (surfaces, want) in [([None; 3], &flat), ([Some(&level); 3], &uniform)] {
         let same = coherence_matrix(observed, Some(&surfaces));
-        assert_eq!(same.n_support, flat.n_support);
-        assert_eq!(bits(&same), bits(&flat));
+        assert_eq!(same.n_support, want.n_support);
+        assert_eq!(bits(&same), bits(want));
     }
+    assert_ne!(bits(&flat), bits(&uniform), "the window changes the matrix");
 }
 
 /// The reference-view rule given the views' surfaces reads each view's tile

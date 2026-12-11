@@ -87,27 +87,27 @@ square, gives:
 
 | dataset | measured points | self-agreement higher through the surface | held-out observation found, flat → surface | images admitted outside the track, flat → surface | time per search, flat → surface |
 |---|---|---|---|---|---|
-| seoul_bull v02 | 245 | 167 | 224 → 226 of 228 | 185 → 194 | 0.97 → 0.97 ms |
-| kerry_park v02 | 354 | 235 | 334 → 333 of 345 | 1316 → 1324 | 2.5 → 3.1 ms |
-| dino_dog_toy v01 | 1239 | 947 | 1224 → 1225 of 1230 | 14212 → 14487 | 4.8 → 5.4 ms |
-| seattle_backyard v01 | 278 | 202 of 276 | 267 → 265 of 272 | 337 → 396 | 1.8 → 1.8 ms |
+| seoul_bull v02 | 245 | 189 of 244 | 226 → 219 of 228 | 197 → 188 | 1.43 → 1.47 ms |
+| kerry_park v02 | 354 | 208 | 336 → 335 of 345 | 1356 → 1353 | 3.7 → 4.7 ms |
+| dino_dog_toy v01 | 1237 | 834 | 1221 → 1222 of 1228 | 14344 → 14703 | 7.4 → 8.3 ms |
+| seattle_backyard v01 | 278 | 191 of 275 | 272 → 266 of 272 | 349 → 392 | 2.8 → 2.8 ms |
 
-The held-out columns take every measured point with three or more
-observations, remove one observation that is not the one searched from,
-with its visibility bits, and search from the point's reference observation;
-the images admitted outside the track are those the ground truth's track
-does not name, which counts images that see the point but were never matched
-as well as wrong ones. The times are on one thread. Two seattle_backyard
-points have a reference on the flat square and none through the surface,
-so they admit their track alone. Every flip of a held-out
-observation is a score near the admission bar except one seattle_backyard
-point, whose held-out view scored 0.925 on the flat square and is not
-admitted through the surface. That point's visibility bits leave eight of
-its ten track views seeing less than 60% of the window over its included
-texels, below `min_valid_fraction`, so the reference is built from the other
-two alone. Their self-agreement of 0.98 sets the bar at 0.69, and the
-held-out view scores 0.66 on their common support; given every texel seen,
-the same heights admit it at 0.91.
+The search through the surface weighs every sample that carries data
+equally, as every score of a measured point does (§ "The shared render and
+score helpers"); the flat search weighs them by the window. The held-out
+columns take every measured point with three or more observations, remove
+one observation that is not the one searched from, with its visibility
+bits, and search from the point's reference observation; the images
+admitted outside the track are those the ground truth's track does not
+name, which counts images that see the point but were never matched as well
+as wrong ones. The times are on one thread of a host shared with other
+work. On seoul_bull and seattle_backyard every flip of a held-out
+observation is one the flat search finds and the search through the
+surface does not, seven and six of them; on kerry_park and dino_dog_toy
+the two counts differ by one. Three of seattle_backyard's six have no reference
+through the surface, so they admit their track alone; the other ten on the
+two datasets have a reference through the surface, with a self-agreement of
+0.92 to 0.99, and their held-out view is not admitted against it.
 
 [view_selection/tests.rs](../../../crates/sfmtool-core/src/patch/view_selection/tests.rs)
 holds the kernel to this: a candidate through a ramp surface scores, bit for
@@ -482,6 +482,59 @@ most, carry no weight. `Sampler` and `SamplerChoice`, re-exported here, are
 specified in [image-warping.md](../camera/image-warping.md) § "Choosing the
 sampler per view"; `viewing_angle` and `surface_to_camera` in
 [reference-view.md](reference-view.md).
+
+**The window follows the render.** The window weights a score of renders on
+the flat square. A render through a measured point's surface carries data
+only at the included texels its view sees, and that mask takes the window's
+place: a score of renders through the surface weighs every sample that
+carries data `1`, the corners of the square as much as its centre. A render
+on the flat square has data at every sample on the photograph, including the
+corners where it departs most from the surface, so a score that reads one
+keeps the round window, whether or not the point is measured, and so does a
+score that compares a render through the surface with one on the flat
+square. Two functions decide it,
+
+```rust
+pub enum TileRender { FlatSquare, ThroughSurface }
+
+impl TileRender {
+    /// Through the surface only where both renders are.
+    pub fn pair(self, other: TileRender) -> TileRender;
+    /// Through the surface only where there is at least one render and each is.
+    pub fn all(renders: impl IntoIterator<Item = TileRender>) -> TileRender;
+}
+
+impl PatchWindow {
+    /// `self` for renders on the flat square, `Uniform` through the surface.
+    pub fn for_render(self, render: TileRender) -> PatchWindow;
+}
+```
+
+and every operation that scores a point builds its weights from them, from
+how the renders it compares were made: the stored observation readings
+([sfmr-file-format.md § The score window](../../formats/sfmr-file-format.md#the-score-window)),
+keypoint localization, the one-view search Add Image to Tracks runs, the
+sub-pixel refiner, member coherence (and so the reference-view rule's pair
+ZNCCs), view selection and the bench's scores. A score that weighs a set of
+renders under one set of weights, as member coherence's table, view
+selection's reference and its candidates, and the localizer's agreement
+gates do, reads the surface's weights only where every render of the set is
+through the surface (`TileRender::all`). A render is through the surface
+where the kernel's caller gives its view a surface
+(`BitmapSurface::of_observation` and `RenderSurface::of_image` give one for
+every observation of a measured point, a flat field every view sees whole
+included); a measured point's stored bitmap is its reference's render
+through its surface, and where the point is known by its status, as the
+readings writer knows it, `PointSet::patch_surface_is_measured` says. The
+localizer's and Add Image to Tracks' integer search reads a view's context
+tile, which is on the flat square, so it reads the round window
+([patch-keypoint-localization.md § Through a measured patch surface](patch-keypoint-localization.md#through-a-measured-patch-surface)).
+The supports the keypoint kernels score over record the render their
+weights are for, and each reader of a render on the flat square checks, in a
+debug build, that its support is not one built for renders through the
+surface (`Support::debug_assert_scores_flat`). A kernel run with no
+surfaces, as `select_patch_cloud_views`, `PatchCloud.select_views` and
+cluster refinement are, scores with the window it is given.
 
 **The frozen common support.** `build_level_context` culls the views the patch
 faces away from, keeps each view whose window-weighted share of valid pixels

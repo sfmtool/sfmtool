@@ -351,6 +351,15 @@ impl PointSet {
         self.patch_surface.as_deref()
     }
 
+    /// Whether point `p`'s patch surface is measured: the reconstruction
+    /// holds a patch surface and `p`'s status there is
+    /// [`PatchSurfaceStatus::Measured`]. `false` without a patch surface or
+    /// where `p` is past it.
+    pub fn patch_surface_is_measured(&self, p: usize) -> bool {
+        self.patch_surface()
+            .is_some_and(|columns| columns.status_of(p) == Some(PatchSurfaceStatus::Measured))
+    }
+
     /// Point `p`'s patch frame as stored, or `None` without the patch frame
     /// columns or where `p` is past them.
     pub fn stored_patch_frame(&self, p: usize) -> Option<StoredPatchFrame> {

@@ -141,6 +141,7 @@ pub struct TrackMeasurement {
     pub bitmap_blur_sigma: Option<f64>,      // that blur's width, 0 where read plain
     pub sharper_than_bitmap: Option<bool>,   // this row sharper than the bitmap everywhere
     pub walked_px: Option<f64>,              // grid px, set when a fit refused the walk and kept the seed
+    pub clamped_at_reach: bool,              // a fit took the keypoint the step through the surface held at its reach
     pub walked_to: Option<[f64; 2]>,         // where that walk would have put it
     pub walked_plain_zncc: Option<f64>,      // the tile there against the stored bitmap, plain
     pub walked_plain_zncc_middle: Option<f64>, // and its middle reading
@@ -964,6 +965,7 @@ pub struct FitReport {
     pub evaluate: EvaluateReport,        // the reading of its own result
     pub placed: usize,
     pub kept_at_seed: usize,             // rows the walk bound left at their seeds
+    pub clamped_at_reach: usize,         // rows the step through the surface held at its reach
     pub position: Option<Point3<f64>>,   // the coordinate: a place, or a bearing
     pub condition_number: Option<f64>,
     pub classification: Option<TrackClassification>,
@@ -1572,6 +1574,15 @@ grid px, keeps the seed, records how far the peak sat in `walked_px`, and still
 casts its ray -- from the seed. The
 `FitReport` counts them in `kept_at_seed`.
 
+A track whose patch surface is measured and not flat is localized by the step
+through its surface alone, whose reach is one grid px
+([../patch/patch-keypoint-localization.md § Through a measured patch surface](../patch/patch-keypoint-localization.md#through-a-measured-patch-surface)).
+A row that step moved to its reach keeps the keypoint the step held there,
+which the refine pass does not move further, is read there like any other,
+and carries `clamped_at_reach`; the `FitReport` counts them in
+`clamped_at_reach`. Track View's status cell reads "moved to the reach of the
+step through its surface" for such a row.
+
 The bound is not a verdict and turns nothing out: a correlation that jumped onto
 a similar detail elsewhere in the photograph would otherwise hand the
 re-triangulation a place the person never pointed at, and on a near-parallel
@@ -1628,8 +1639,8 @@ member's samples once more at the map its winning evaluation used and
 correlates them with the reference's own samples (`ClusterRefineResult::
 member_zncc_middle`). At the track stage the row's score is its tile against
 the stored bitmap (§ "The reference view", "The scores against the stored
-bitmap"), and the middle is that tile and that bitmap read with the window's
-weights outside the middle square at zero (`BitmapScore::plain_zncc_middle`).
+bitmap"), and the middle is that tile and that bitmap read with the whole
+tile's weights outside the middle square at zero (`BitmapScore::plain_zncc_middle`).
 Where the bitmap is blurred for the row, `blur_matched_zncc_middle` reads the
 middle against the same blurred bitmap as the whole tile's
 `blur_matched_zncc`; where it is not, it is the plain middle reading. The
@@ -1820,7 +1831,11 @@ against the stored bitmap"). This is the row's **score**, the reading the bars
 judge and the painting ranks rows by:
 
 - `plain_zncc`: the row's tile's windowed ZNCC with the bitmap as stored, over
-  the samples with data in both;
+  the samples with data in both, weighted by member coherence's window, or
+  each weighted equally where the track carries a measured surface and the
+  tile and bitmap are its renders through it (`RenderSurface::of_track`;
+  the window follows the render, `PatchWindow::for_render`,
+  [patch-view-selection.md](../patch/patch-view-selection.md#the-shared-render-and-score-helpers));
 - `plain_zncc_middle` and `plain_zncc_grid`: the same tile and bitmap over the
   middle square and over each ninth (§ "The middle ZNCC", "The ZNCC grid");
 - `blur_matched_zncc`: `plain_zncc` after the bitmap, and only the bitmap, is
@@ -2929,6 +2944,7 @@ stored bitmap for its score. What lands in each slot is:
 | `plain_zncc`, `plain_zncc_middle`, `plain_zncc_grid`, `bitmap_blur_sigma`, `sharper_than_bitmap` | The whole, middle and grid scores against the bitmap as stored, the blur's width (`0` where read plain), and whether the row is sharper than the bitmap. No bar judges them; they show what blur matching changed. |
 | `seed_shift_px` | How far the localizer's correlation peak against the reference render, searched within the track's `max_shift_px` of where the sighting is, sits from the observation's own keypoint, in patch-grid px on the patch's plane, both ends through the unprojection the localizer seeds from; `0` on the reference's own row. The **sighting's** own evidence, and what `max_shift_px` paints on. In the unit of the self-similarity radius, so a shift inside the radius is within what the patch cannot tell apart. Present is also the statement that the localizer read the row: `None` where it could not, and the bars then do not judge the row. |
 | `walked_px`, `walked_to`, `walked_plain_zncc*`, `walked_blur_matched_zncc*` | Where a fit's bound refused to walk the row, and the scores against the bitmap of the tile there, plain and blur-matched, whole, middle and grid (§ "The fit's walk is bounded by the person's bar"). Set and cleared by a fit; the scores are read again by every reading that scores the rows. |
+| `clamped_at_reach` | Whether the last fit took the keypoint the step through the track's measured surface held at its reach (§ "The fit's walk is bounded by the person's bar"). Set and cleared by a fit. |
 | `projection_offset_px` | How far the observation's keypoint sits from the point's projection. A statement about the **point**: a mis-triangulated track shows a column of large offsets beside a column of zero shifts. What `max_projection_error_px` paints on before the track is triangulated. |
 | `reprojection_error`, `ray_angle_deg` | The same residual in px and in degrees, against the position the track carries and the pixel the observation sits at. The px is what `max_projection_error_px` paints on once the track is triangulated. |
 | `zncc_self_similarity_radius` and its middle, grid, ellipses and surface | How far the observation's own tile, through the frame anchored at its keypoint, slides over itself and still matches itself (§ "The ZNCC self-similarity radius"). What `max_zncc_self_similarity_radius` paints on. |
@@ -4149,7 +4165,8 @@ the stage as the word `"cluster"` or `"track"`. Their reports are dicts:
 for what the repaint moved, with `reference` and `elongated` at the cluster
 stage and
 `at_infinity` with `position` or `direction` and `condition_number` at the track
-stage; `placed`, `kept_at_seed`, `at_infinity` with `position` or `direction`,
+stage; `placed`, `kept_at_seed`, `clamped_at_reach`, `at_infinity` with
+`position` or `direction`,
 `condition_number`, `classification` and the reading's own `evaluate` report for
 a fit; and
 `from`, `to`, `changed`, the upgrade's `fit` report and the downgrade's
@@ -4164,7 +4181,9 @@ no `plain_zncc`, and `walked_px` and
 `walked_blur_matched_zncc` and `walked_blur_matched_zncc_middle`, the scores
 against the bitmap of the tile there, where it was read) exactly when the last
 fit refused to walk that sighting and kept its seed, with
-`walked_plain_zncc_grid` and `walked_blur_matched_zncc_grid` beside them. A
+`walked_plain_zncc_grid` and `walked_blur_matched_zncc_grid` beside them, and
+`clamped_at_reach`, `True`, exactly when the last fit took the keypoint the
+step through the track's measured surface held at its reach. A
 track-stage dict also
 carries the reference view's readings where the row has them:
 `viewing_angle_deg`, `tilt_direction_deg`, `coverage`, `clipped_share`,

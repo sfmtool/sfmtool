@@ -105,7 +105,7 @@ label is refused; the one checked-in file that stores measurements,
 | `tracks/metadata.json.zst` | No `patch_visibility_coding` key | `patch_visibility_coding` with the patch surface |
 | `points3d_xxh128`, `tracks_xxh128` | | Each covers its entries of the patch surface, in their lexicographic slots |
 | `points3d/patch_bitmaps_y_x_rgba` | The render through the flat square | In a file with the patch surface, a measured point's row is the colour of its surface as its reference observation shows it, alpha `0` at its excluded texels and at the texels the reference does not see |
-| The observation readings (`tracks/zncc_self_similarity_*`, `tracks/*_bitmap_zncc_deficit`) | Each read on the observation's render through the flat square, over its samples on the photograph | In a file with the patch surface, a measured point's observations are read on their renders through its surface, over the included texels each one's bits mark seen; every other observation as in version 17 ([The samples a reading covers](#the-samples-a-reading-covers)) |
+| The observation readings (`tracks/zncc_self_similarity_*`, `tracks/*_bitmap_zncc_deficit`) | Each read on the observation's render through the flat square, over its samples on the photograph, the scores weighted by the score window | In a file with the patch surface, a measured point's observations are read on their renders through its surface, over the included texels each one's bits mark seen, the scores weighting every such sample equally; every other observation as in version 17 ([The samples a reading covers](#the-samples-a-reading-covers)) |
 
 A version 16 or 17 file has no patch surface: it reads with none, and a
 consumer treats each of its patches as unmeasured, the flat square of its
@@ -144,6 +144,22 @@ read with, and the checked-in files' readings, the version 17
 `seattle_backyard_ground_truth_v01.sfmr`'s among them, keep their meaning. A
 version 18 file a development build wrote before the change with a measured
 point and readings holds that point's flat readings.
+
+The weights of a measured point's two scores changed in place the same way:
+before, they weighted its samples that carry data by `score_window`, as every
+other point's, which with `gaussian_disk` gives the corners of the patch
+square no weight; now they weight each of those samples equally ([The score
+window](#the-score-window)). The included texels and the visibility bits
+already say which samples a measured point's scores read, so the window no
+longer applies to them. The scores of an unmeasured point, and every score of
+a version 16 or 17 file, keep the score window, so the change reaches no row
+an older writer could have written. No release writes version 18 and no file
+under `test-data/` holds a patch surface, so the change keeps version 18
+([format-versions.md](format-versions.md#when-a-formats-version-changes)); a
+version 18 file a development build wrote before the change, with a measured
+point and its scores, holds that point's scores weighted by the score window.
+A writer with the photographs that reads the point again
+([Keeping the readings true](#observation-readings-optional)) replaces them.
 
 ## Coordinate System Conventions
 
@@ -2811,8 +2827,9 @@ alone, which the file holds.
   rule or `bilinear`, `bilinear_mip` or `anisotropic` for one sampler for
   every view ([The sampler of a render](#the-sampler-of-a-render));
   `score_window` (`uniform`, `gaussian` or `gaussian_disk`) and
-  `score_window_sigma` (`null` for `uniform`) the window the scores were read
-  over ([The score window](#the-score-window)). `max_radius` is
+  `score_window_sigma` (`null` for `uniform`) the window the scores of an
+  unmeasured point were read over, a measured point's scores weighting every
+  sample that carries data equally ([The score window](#the-score-window)). `max_radius` is
   the self-similarity reading's `r` in grid px, the largest shift searched and
   the largest radius read; `flat_floor` the template spread, in grey levels,
   under which a channel carries no texture; `noise` the noise `n` between two
@@ -3321,13 +3338,28 @@ patch square, which spans `[−1, 1]²`:
   `s² + t² ≤ 1`, and `0` outside it.
 
 `σ` is `score_window_sigma`, in the units of `s` and `t`, so a `σ` of `1` is
-half the side of the patch square. A score is the windowed ZNCC of the
-render and the bitmap over the samples with weight above `0` that carry data
-in both ([The samples a reading covers](#the-samples-a-reading-covers)): in
-each colour channel, the ZNCC with every sum weighted by the window and each
-side centred by its weighted mean, a channel left out where either side's
-weighted centred sum of squares is at most `1e-6`, and the channels' ZNCCs
-averaged.
+half the side of the patch square.
+
+**The window follows the render.** A score of renders on the flat square
+weights its samples by the window. A score of renders through a measured
+point's surface weights every sample `1`: which of its samples carry data,
+the included texels each observation sees and the reference sees, is what
+the surface measured, and that mask takes the window's place, so a corner
+the surface includes counts as much as the centre. A score that compares a
+render through the surface with one on the flat square weights its samples
+by the window, since the mask does not say which samples of the flat render
+to read. A measured point's stored bitmap and its observations' renders are
+all through its surface, so its stored scores weight every sample `1`; an
+unmeasured point's, and every point's of a file without the patch surface,
+are on the flat square and take the window. A writer's own scores of a
+point follow the same rule, render by render.
+
+A score is the windowed ZNCC of the render and the bitmap over the samples
+with weight above `0` that carry data in both ([The samples a reading
+covers](#the-samples-a-reading-covers)): in each colour channel, the ZNCC
+with every sum weighted by these weights and each side centred by its
+weighted mean, a channel left out where either side's weighted centred sum
+of squares is at most `1e-6`, and the channels' ZNCCs averaged.
 
 ##### The samples a reading covers
 
@@ -3346,8 +3378,9 @@ every reading, so no reading depends on what a writer puts in it:
   patch centre, the patch re-anchored on the keypoint; they read no sample.
 - **The scores** are the windowed ZNCC of the render and the stored bitmap
   over the samples that carry data in the render and colour in the bitmap
-  (alpha above `0`), weighted by the score window, and `NaN` where fewer than
-  eight such samples have weight in the window or no colour channel is
+  (alpha above `0`), weighted by the score window, or each weighted equally
+  for a measured point ([The score window](#the-score-window)), and `NaN`
+  where fewer than eight such samples have weight or no colour channel is
   textured over them. The **blur-matched** score is the same ZNCC with the
   bitmap alone blurred first where it is the sharper of the two, and the
   plain score elsewhere. With `M_b` the semi-major axis of the bitmap's
@@ -3390,7 +3423,8 @@ the displaced mapping: the Jacobian at the patch centre of the map from the
 patch grid, through the surface's heights, into the photograph. The scores are against the stored bitmap, which for such a point
 is its surface as the reference observation shows it, alpha `0` at the texels
 the reference does not see, so a score covers the included texels both the
-observation and the reference see. An unmeasured point, and every point of a
+observation and the reference see, each weighted equally ([The score
+window](#the-score-window)). An unmeasured point, and every point of a
 file without the patch surface, are read on the render through the flat
 square, which is the same render with every height `0` and every bit `1`. A
 measured point at infinity has no heights, so only its excluded texels and
@@ -4584,7 +4618,9 @@ reads versions 1 to 15; this build reads versions 16 to 18
   patch bitmap is the colour of its surface as its reference observation
   shows it, with alpha `0` at its excluded texels and at the texels the
   reference does not see, and its observations' readings are read on their
-  renders through its surface, over the included texels each one sees.
+  renders through its surface, over the included texels each one sees,
+  its scores weighting each of those samples equally rather than by the
+  score window.
 - **Version 17**: adds the optional `measurements/`
   section, one subdirectory per kind of measurement, with its one kind,
   physical distance measurements between pairs of points observed in images,

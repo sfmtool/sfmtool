@@ -522,7 +522,8 @@ fn render_context(
 /// Extract the raw (un-normalized) core of `tile` at window offset `(oy, ox)`
 /// into `out`, flat `[channel * n + support_index]`. Returns `false` (leaving
 /// `out` untouched) when any support pixel is invalid (out of frame) — the slid
-/// core then can't be scored.
+/// core then can't be scored. The tile is a render on the flat square, so
+/// `support` is one for flat renders ([`Support::debug_assert_scores_flat`]).
 fn extract_core(
     tile: &ContextTile,
     support: &Support,
@@ -531,6 +532,7 @@ fn extract_core(
     ox: usize,
     out: &mut [f32],
 ) -> bool {
+    support.debug_assert_scores_flat();
     let ch = tile.channels;
     let n = support.pixels.len();
     let tile_res = tile.res;
@@ -788,8 +790,17 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// texels both the view and the reference show, and fits its quadratic to
 /// those scores; that view's `zncc` is the score at the integer peak through
 /// the surface, and the agreement gates read each view's tile and the
-/// reference's bitmap through their surfaces. Where neither the reference nor
-/// a view has a surface, the view is localized exactly as on the flat square.
+/// reference's bitmap through their surfaces. A view whose surface is not
+/// flat gets that step alone, about its starting keypoint, with no integer
+/// search: the flat square's search found its keypoint's lock, and the
+/// surface refines it. Where the step's answer lies a grid px or more from
+/// the start, or a neighbour of the start scores higher than it, the view is
+/// moved one grid px on that axis, held there and listed in
+/// [`KeypointLocalization::clamped_at_reach`]. Each score's weights follow the
+/// renders it reads
+/// ([`PatchWindow::for_render`](crate::patch::normal_refine::PatchWindow::for_render)).
+/// Where neither the reference nor a view has a surface, the view is
+/// localized exactly as on the flat square.
 /// See `specs/core/patch/patch-keypoint-localization.md` § "Through a measured
 /// patch surface".
 ///

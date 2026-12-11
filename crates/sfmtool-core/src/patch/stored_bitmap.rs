@@ -49,7 +49,7 @@ use crate::patch::blur_matched::{
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
 use crate::patch::normal_refine::{
-    grid_bounds, middle_span, window_weights, PatchWindow, ProjectedImage, Support,
+    grid_bounds, middle_span, window_weights, PatchWindow, ProjectedImage, Support, TileRender,
 };
 use crate::patch::pair_sharpness::{bitmap_blur, DEFAULT_MIN_ELLIPSE_RATIO};
 use crate::patch::reference_view::{
@@ -124,9 +124,9 @@ pub struct BitmapSurface {
 impl BitmapSurface {
     /// The surface point `p`'s bitmap rendered from observation `observation`
     /// (an index into `point_set`'s tracks) at `resolution` follows
-    /// ([`Self::of_observation`]), or `None` where the render is the flat
-    /// render, as there, or `point_set` holds the surface at another
-    /// resolution than `resolution`.
+    /// ([`Self::of_observation`]), or `None` where the point is not measured,
+    /// as there, or `point_set` holds the surface at another resolution than
+    /// `resolution`.
     ///
     /// A bitmap at another resolution is flat because a writer that stores
     /// bitmaps at another resolution than the surface's leaves every patch
@@ -148,8 +148,8 @@ impl BitmapSurface {
     /// [`Self::of_point`] for the point `view` shows of an edited
     /// reconstruction, `observation` an index into its own track
     /// ([`PointView::observations`]): the surface the bitmap rendered from
-    /// that observation at `resolution` follows, or `None` where that render
-    /// is the flat render or `observation` is past the track.
+    /// that observation at `resolution` follows, or `None` where the point is
+    /// not measured at `resolution` or `observation` is past the track.
     pub fn of_point_view(
         view: &PointView<'_>,
         observation: usize,
@@ -165,12 +165,15 @@ impl BitmapSurface {
 
     /// The surface observation `observation` (an index into `point_set`'s
     /// tracks) of point `p` sees: the point's height row and the
-    /// observation's visibility bits. `None` where the observation's render
-    /// is the flat render: `point_set` holds no patch surface, the point is
-    /// unmeasured, its row is not one of the surface's, or its field is flat
-    /// (every texel included at height `0`) with every bit of the observation
-    /// `1`. A render at another resolution than the surface's reads it as
-    /// [`render_observation_tile`] says.
+    /// observation's visibility bits. `None` where the point is not measured:
+    /// `point_set` holds no patch surface, the point is unmeasured, or its row
+    /// is not one of the surface's. A measured point whose field is flat
+    /// (every texel included at height `0`) and whose observation sees every
+    /// texel still has its surface: its render through it places every sample
+    /// as the flat render does, and is a render through the surface, whose
+    /// scores read the surface's weights ([`PatchWindow::for_render`]). A render at another
+    /// resolution than the surface's reads it as [`render_observation_tile`]
+    /// says.
     pub fn of_observation(point_set: &PointSet, p: usize, observation: usize) -> Option<Self> {
         let heights = Self::measured_heights(point_set, p)?;
         let columns = point_set.patch_surface()?;
@@ -180,9 +183,6 @@ impl BitmapSurface {
         let r = columns.resolution;
         let bits: Vec<u8> = columns.visibility_y_x_bits.row(observation).to_vec();
         let visible = unpack_visibility_bits(&bits, r * r);
-        if heights.is_flat() && visible.iter().all(|&v| v) {
-            return None;
-        }
         Some(Self { heights, visible })
     }
 
@@ -190,12 +190,9 @@ impl BitmapSurface {
     /// visibility information of its own: the point's height row, with the
     /// default visibility row, every included texel seen
     /// ([`PointSet`]'s rule for an observation an edit adds). `None` where
-    /// that render is the flat render, as [`Self::of_observation`] says.
+    /// the point is not measured, as [`Self::of_observation`] says.
     pub fn of_new_observation(point_set: &PointSet, p: usize) -> Option<Self> {
         let heights = Self::measured_heights(point_set, p)?;
-        if heights.is_flat() {
-            return None;
-        }
         let visible = (0..heights.resolution() * heights.resolution())
             .map(|k| heights.texel_height(k).is_some())
             .collect();
@@ -1031,6 +1028,9 @@ pub struct BitmapScorer<'a> {
     /// be read.
     assessment: Option<Option<BlurAssessment>>,
     weights: Vec<f64>,
+    /// The render the weights are for: [`Self::score_tile`] checks each tile
+    /// against it.
+    render: TileRender,
     /// `weights` with every sample outside the middle square at `0`.
     middle_weights: Vec<f64>,
     /// Per cell of the three-by-three split, `1` on the cell's samples and `0`
@@ -1042,12 +1042,20 @@ pub struct BitmapScorer<'a> {
 
 impl<'a> BitmapScorer<'a> {
     /// A scorer for `bitmap` ([`bitmap_planes`]), the pairs read over
-    /// `window`. The bitmap's self-similarity ellipse is read here
-    /// ([`read_tile_ellipse`]).
+    /// `window`, for renders on the flat square. The bitmap's self-similarity
+    /// ellipse is read here ([`read_tile_ellipse`]).
     pub fn new(bitmap: &'a TilePlanes, window: PatchWindow) -> Self {
+        Self::for_render(bitmap, window, TileRender::FlatSquare)
+    }
+
+    /// [`Self::new`] for a bitmap and tiles rendered as `render`, the pairs
+    /// read with `window.for_render(render)`'s weights
+    /// ([`PatchWindow::for_render`]): `render` is through the surface only
+    /// where the bitmap and every tile scored are.
+    pub fn for_render(bitmap: &'a TilePlanes, window: PatchWindow, render: TileRender) -> Self {
         let ellipse = read_tile_ellipse(&bitmap.values, bitmap.channels, bitmap.side, &bitmap.data);
         let side = bitmap.side;
-        let weights = window_weights(window, side as u32);
+        let weights = window_weights(window.for_render(render), side as u32);
         let middle = middle_span(side as u32);
         let middle_weights = weights
             .iter()
@@ -1077,6 +1085,7 @@ impl<'a> BitmapScorer<'a> {
             ellipse,
             assessment: None,
             weights,
+            render,
             middle_weights,
             cell_weights,
             scratch: BlurScratch::default(),
@@ -1093,6 +1102,14 @@ impl<'a> BitmapScorer<'a> {
     /// The bitmap's blur assessment, where one has been read.
     pub fn assessment(&self) -> Option<&BlurAssessment> {
         self.assessment.as_ref().and_then(Option::as_ref)
+    }
+
+    /// [`Self::score`] of `tile`'s planes, which first checks, in a debug
+    /// build, that the scorer's weights may read the tile: a tile on the flat
+    /// square is never scored with the weights of renders through the surface.
+    pub fn score_tile(&mut self, tile: &ViewTile, ellipse: Option<[[f64; 2]; 2]>) -> BitmapScore {
+        self.render.debug_assert_weights(tile.render);
+        self.score(&tile.planes(), ellipse)
     }
 
     /// Score `observation`'s tile against the bitmap: the whole tile, its

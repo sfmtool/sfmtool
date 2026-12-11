@@ -753,6 +753,7 @@ fn tile_of(value: impl Fn(usize, usize) -> u8) -> ViewTile {
         coverage: 1.0,
         clipped_share: Some(0.0),
         viewing_angle: None,
+        render: crate::patch::normal_refine::TileRender::FlatSquare,
     }
 }
 

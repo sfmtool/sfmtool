@@ -148,9 +148,9 @@ def test_a_reconstruction_without_surfaces_has_none():
 
 
 def test_a_flat_field_renders_the_flat_tile_where_it_is_seen(measured):
-    """A measured point whose field is flat follows no surface where every
-    texel is seen, and otherwise renders the flat tile at the samples it
-    sees, with no data at the rest."""
+    """A measured point whose field is flat still has its surface where
+    every texel is seen, which renders the flat tile, and otherwise renders
+    the flat tile at the samples it sees, with no data at the rest."""
     recon, images = measured
     p = MEASURED[0]
     k = int(recon.reference_observations[p])
@@ -165,7 +165,14 @@ def test_a_flat_field_renders_the_flat_tile_where_it_is_seen(measured):
         patch_visibility_y_x_bits=bits,
         patch_surface_status=recon.patch_surface_status.copy(),
     )
-    assert BitmapSurface.of_observation(flat, p, k) is None
+    every_texel = BitmapSurface.of_observation(flat, p, k)
+    assert every_texel is not None
+    assert every_texel.visible.all()
+    flat_views = _Views(flat)
+    np.testing.assert_array_equal(
+        flat_views.tile(images, p, k, surface=every_texel)["samples"],
+        flat_views.tile(images, p, k)["samples"],
+    )
 
     # The observation sees the texels of the left half only.
     r = recon.patch_surface_resolution

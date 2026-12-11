@@ -21,7 +21,7 @@ use crate::patch::blur_matched::{assess_blur, blur_to_length_into, BlurScratch, 
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::{
     build_level_context, normalized_source_stack, weighted_moments_pub, window_weights,
-    znormalize_into_kept, PatchWindow, ProjectedImage, ViewSamplers, FLAT_NORM_SQ_EPS,
+    znormalize_into_kept, PatchWindow, ProjectedImage, TileRender, ViewSamplers, FLAT_NORM_SQ_EPS,
 };
 use crate::patch::pair_sharpness::TrackBlurs;
 use crate::patch::self_similarity::{zncc_self_similarity_radius, PatchTile, SelfSimilarityParams};
@@ -274,7 +274,15 @@ fn fill_member_zncc(
     progress: &Progress<'_>,
 ) -> Result<u32, PhotographReadError> {
     let k = members.len();
-    let w_full = window_weights(params.window, resolution);
+    // The window follows the render. Every pair of the table is read under
+    // one set of weights, at every scale, so the mask replaces the window
+    // only where every member is rendered through its surface; a member on
+    // the flat square keeps the round window for the whole table.
+    let render = TileRender::all(
+        (0..k).map(|m| TileRender::through(member_surfaces.is_some_and(|s| s[m].is_some()))),
+    );
+    let window = params.window.for_render(render);
+    let w_full = window_weights(window, resolution);
     let member_proj: Vec<ProjectedImage<'_>> = members.iter().map(|&i| views[i as usize]).collect();
 
     // Frozen common support at the patch's own normal — `build_reference`'s first
@@ -288,6 +296,7 @@ fn fill_member_zncc(
         &member_proj,
         resolution,
         &w_full,
+        render,
         params.min_valid_fraction,
         member_keypoints,
         member_surfaces,
@@ -385,7 +394,7 @@ fn fill_member_zncc(
             &ctx.pixels,
             resolution,
             factor,
-            params.window,
+            window,
         ) else {
             continue;
         };

@@ -32,9 +32,15 @@ reference render too poorly — absolutely (`min_absolute_zncc`) or relative to
 the other views (`min_relative_zncc`), by the blur-matched score at the place
 the alignment put them — are **dropped**.
 
-In a reconstruction that holds patch surfaces, the search still reads each
-view of a measured point on the flat square, and its sub-pixel step reads the
-point's surface: the scores of the integer peak and its eight neighbours that
+In a reconstruction that holds patch surfaces, a view of a measured point
+whose surface is not flat is not searched: its stored keypoint is where an
+earlier localization found its lock, and only the sub-pixel step through the
+surface refines it, about that keypoint. That step moves a keypoint at most
+one grid px on each axis: a view whose answer lies at or past that reach is
+moved one grid px toward it, held there and kept. A
+view of a measured point whose surface is flat is searched on the flat
+square, as any other view, and its sub-pixel step reads the
+point's surface. Either way the scores of the step's peak and its eight neighbours that
 the step's quadratic is fitted to are read through the surface, each view as
 its own visibility bits say that observation sees it, over the texels both it
 and the reference observation see, and the agreement gates read each view and
@@ -168,7 +174,7 @@ the binding's own default. The "Default" column lists those binding defaults.
 | `max_member_zncc_self_similarity_radius` | `2.5` | `localize_keypoints` (drop a view whose own tile's ZNCC self-similarity radius is above this, patch-grid px — see [`specs/core/patch/patch-keypoint-localization.md`](../../../core/patch/patch-keypoint-localization.md#the-member-self-similarity-gate); `0` disables, `3` or more turns nothing out) |
 | `min_grazing_cos`              | `0.1`           | `localize_keypoints` (drop a view whose ray grazes the patch plane) |
 | `resolution`                   | `24`            | `localize_keypoints` (R×R patch grid)          |
-| `window`                       | `gaussian_disk` | `localize_keypoints` (`gaussian_disk`/`gaussian`/`uniform`) |
+| `window`                       | `gaussian_disk` | `localize_keypoints` (`gaussian_disk`/`gaussian`/`uniform`; the window of every score that reads a render on the flat square: a score of renders through a measured patch surface weighs every sample that carries data equally, as [patch-view-selection.md](../../../core/patch/patch-view-selection.md#the-shared-render-and-score-helpers) says) |
 | `window_sigma`                 | `0.6`           | `localize_keypoints`                           |
 | `sampler`                      | `per_view`      | `localize_keypoints` (`per_view`/`bilinear`/`bilinear_mip`/`anisotropic`; `per_view` picks `anisotropic` or `bilinear_mip` for each view by the rule in [image-warping.md](../../../core/camera/image-warping.md#choosing-the-sampler-per-view), which also gives each sampler's cost) |
 | `search_strategy`              | `exhaustive`    | `localize_keypoints` (`exhaustive`/`plus_descent`) |

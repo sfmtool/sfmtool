@@ -5436,7 +5436,8 @@ Its `report` is the Action Log sentence, which counts the per-point statuses:
 the points refit out of those read, how many of them agree with what was stored,
 how many ranged points were read at their distance and how many ranged points
 were released, the points that crossed to or from infinity, the observations
-that kept their keypoint past the shift bound, the points left as they were
+that kept their keypoint past the shift bound, the observations the step
+through a measured surface moved to its reach, the points left as they were
 with the reason for each, the held points, and the median shift.
 
 It refuses in `AppState`'s own words, which are the words the greyed `Refit All
@@ -6226,7 +6227,9 @@ the stored bitmap (null where there is none), the one judged, to set beside
 the row's `blur_matched_zncc` at its seed, with
 `walked_blur_matched_zncc_middle` and `walked_blur_matched_zncc_grid` beside
 it, and `walked_plain_zncc`, `walked_plain_zncc_middle` and
-`walked_plain_zncc_grid`, the same tile read plain. **Both the
+`walked_plain_zncc_grid`, the same tile read plain, and `clamped_at_reach`,
+true where the last fit took the keypoint the step through the track's
+measured surface held at its one grid px reach. **Both the
 `cluster` and the `track` block carry a middle reading beside the whole-patch
 one** (the cluster block's `zncc_middle` beside `zncc`, the track block's
 `plain_zncc_middle` beside `plain_zncc` and `blur_matched_zncc_middle` beside

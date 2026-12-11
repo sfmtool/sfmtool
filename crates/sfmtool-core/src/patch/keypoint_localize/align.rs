@@ -9,12 +9,17 @@
 //! keypoint is not moved. Where the point has no reference observation and the
 //! reference-view rule finds no eligible view, there is nothing to align to.
 //! For a measured point the sub-pixel step reads the surface
-//! ([`super::surface`]). See `specs/core/patch/patch-keypoint-localization.md`.
+//! ([`super::surface`]). Every score's weights follow the renders it reads
+//! ([`PatchWindow::for_render`]): the integer search reads renders on the flat
+//! square with the round window, the step through the surface reads the
+//! surface's mask. See `specs/core/patch/patch-keypoint-localization.md`.
 
 use super::search::{
     search_shift, search_shift_plus_descent, window_reading, SearchScratch, ShiftResult,
 };
-use super::surface::{surface_subpixel, SurfaceTemplate, SurfaceView};
+use super::surface::{
+    step_from_scores, surface_scores, surface_subpixel, SurfaceTemplate, SurfaceView,
+};
 use super::{
     below_absolute_floor, extract_core, member_self_similarity_radius, prof, project,
     render_context, seed_frame, shifted_center, ContextTile, KeypointLocalization,
@@ -28,7 +33,8 @@ use crate::numeric::median_in_place;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_subpixel::render_core_on_surface;
 use crate::patch::normal_refine::{
-    build_support, znormalize_into_kept, ProjectedImage, SamplerChoice, Support, MIN_MASK_PIXELS,
+    build_render_support, build_support, znormalize_into_kept, PatchWindow, ProjectedImage,
+    SamplerChoice, Support, TileRender, MIN_MASK_PIXELS,
 };
 use crate::patch::reference_view::ReferenceViewOptions;
 use crate::patch::stored_bitmap::{
@@ -67,15 +73,19 @@ pub(in crate::patch) fn faces_view(
 /// grazing pre-filter ([`faces_view`] at `min_grazing_cos`) are candidates: the reference-view
 /// rule, run with `reference_view`, reads the facing views' renders at their starting keypoints
 /// (a view with no seed rendered through the patch itself) and its pick is the reference, as
-/// [`render_patch_bitmap`](crate::patch::stored_bitmap::render_patch_bitmap) stores it. Where the
+/// [`render_patch_bitmap`](crate::patch::stored_bitmap::render_patch_bitmap) stores it. `surface`
+/// gives, for a position in `patch_views`, the point's measured surface as that view sees it:
+/// each tile the rule reads follows it, and the rule's scores weight the tiles as they are
+/// rendered ([`PatchWindow::for_render`]). Where the
 /// rule finds no eligible view there is no reference. A read of a photograph that fails is
 /// returned as its error.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_reference<'r>(
+pub(crate) fn resolve_reference<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     patch_views: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     seeds: &[Option<[f64; 2]>],
+    surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     given: Option<usize>,
     min_grazing_cos: f64,
     resolution: u32,
@@ -101,7 +111,7 @@ pub(crate) fn resolve_reference<'r>(
         views,
         &mut facing_views,
         &seeds,
-        |_| None,
+        |j| surface(facing[j]),
         resolution,
         sampler,
         reference_view,
@@ -130,7 +140,8 @@ struct AlignedView<'r, 's> {
     /// The sampler every render of the view on the flat square uses.
     sampler: Sampler,
     /// The patch's measured surface as this view sees it, or `None` for the
-    /// flat square. The integer search reads the flat square either way.
+    /// flat square. A view whose surface is not flat gets no integer search;
+    /// any other view's integer search reads the flat square.
     surface: Option<&'s BitmapSurface>,
     /// The sampler every render of the view through `surface` uses, chosen
     /// from the map through it; `sampler` where `surface` is `None`.
@@ -152,6 +163,9 @@ struct AlignedView<'r, 's> {
     placed: bool,
     /// Whether the view passed the member self-similarity gate.
     localizable: bool,
+    /// Whether the step through the surface, run alone for a view of a
+    /// non-flat measured surface, held the view at its reach.
+    clamped_at_reach: bool,
 }
 
 /// The template the views are aligned to: z-normalized, `kept · n` long with
@@ -231,6 +245,11 @@ pub(super) fn align_to_reference<'r, 's>(
     let margin = params.search.ceil().max(1.0) as i64;
     let wpp_u = 2.0 * patch.half_extent[0] / resolution as f64;
     let wpp_v = 2.0 * patch.half_extent[1] / resolution as f64;
+    // The window follows the render: the template and the integer search read
+    // renders on the flat square, so they keep the round window whether or
+    // not the point is measured. The steps through the surface take their
+    // weights from the renders they pair (`surface_template`,
+    // `surface_subpixel`, `finish`).
     let support = build_support(params.window, resolution);
     let n = support.pixels.len();
 
@@ -286,6 +305,7 @@ pub(super) fn align_to_reference<'r, 's>(
             zncc: f64::NAN,
             placed: false,
             localizable: true,
+            clamped_at_reach: false,
         });
     }
 
@@ -297,6 +317,7 @@ pub(super) fn align_to_reference<'r, 's>(
         .and_then(|&img| states.iter().position(|st| st.idx == img));
     let anchor = prof::REFERENCE.time(|| {
         let seeds: Vec<Option<[f64; 2]>> = states.iter().map(|st| st.seed).collect();
+        let surfaces: Vec<Option<&BitmapSurface>> = states.iter().map(|st| st.surface).collect();
         let mut set: Vec<(u32, &mut ViewRegions<'r>)> = states
             .iter_mut()
             .map(|st| (st.idx, &mut st.regions))
@@ -306,6 +327,7 @@ pub(super) fn align_to_reference<'r, 's>(
             views,
             &mut set,
             &seeds,
+            |k| surfaces[k],
             given,
             params.min_grazing_cos,
             resolution,
@@ -364,6 +386,7 @@ pub(super) fn align_to_reference<'r, 's>(
                 &mut states[a],
                 views,
                 &support,
+                params.window,
                 raw,
                 channels,
                 wpp_u,
@@ -387,7 +410,16 @@ pub(super) fn align_to_reference<'r, 's>(
             st.placed = true;
         }
         return Ok(finish(
-            patch, views, states, None, None, wpp_u, wpp_v, params, progress,
+            patch,
+            views,
+            states,
+            None,
+            None,
+            TileRender::FlatSquare,
+            wpp_u,
+            wpp_v,
+            params,
+            progress,
         )?);
     };
     if let Some(a) = anchor {
@@ -421,6 +453,26 @@ pub(super) fn align_to_reference<'r, 's>(
         // of a wide search.
         progress.check_cancel()?;
         let view = &views[st.idx as usize];
+        // A view of a measured surface that is not flat gets the step through
+        // the surface alone, about its starting keypoint: the flat square's
+        // search found that keypoint's lock, and the surface refines it.
+        if let (Some(surface_template), true) = (
+            &surface_template,
+            st.surface.is_some_and(|s| !s.heights.is_flat()),
+        ) {
+            surface_step_alone(
+                st,
+                view,
+                surface_template,
+                wpp_u,
+                wpp_v,
+                resolution,
+                params,
+                &mut member_scratch,
+                progress,
+            )?;
+            continue;
+        }
         prof::count(&prof::N_RENDER, 1);
         let tile = prof::RENDER.time(|| {
             render_context(
@@ -553,19 +605,113 @@ pub(super) fn align_to_reference<'r, 's>(
         None => None,
     };
     states.retain(|st| st.localizable);
+    let clamped_at_reach: Vec<u32> = states
+        .iter()
+        .filter(|st| st.clamped_at_reach)
+        .map(|st| st.idx)
+        .collect();
+    // The gates read the reference's bitmap and every kept view's tile under
+    // one set of weights, so they read them as through the surface only
+    // where each of those renders is.
+    let gate_render = TileRender::all(
+        states
+            .iter()
+            .map(|st| TileRender::through(st.surface.is_some())),
+    );
     let mut out = finish(
         patch,
         views,
         states,
         reference,
         bitmap.as_deref(),
+        gate_render,
         wpp_u,
         wpp_v,
         params,
         progress,
     )?;
     out.reference = reference.filter(|idx| out.views.contains(idx));
+    out.clamped_at_reach = clamped_at_reach
+        .into_iter()
+        .filter(|idx| out.views.contains(idx))
+        .collect();
     Ok(out)
+}
+
+/// Place `st`, a view of a point whose measured surface is not flat, by the
+/// step through the surface alone, with no search on the flat square: the
+/// start, the cell `(0, 0)` of its frame, and its eight neighbours are scored
+/// through the surface ([`surface_scores`]) and the view is placed where
+/// [`step_from_scores`] puts it, held at the step's reach where its answer
+/// lies at or past it, which marks it clamped. The member self-similarity
+/// gate reads the view's own core on the flat square at its start, as for
+/// every view. Where the start's score cannot be read the view is not
+/// placed.
+#[allow(clippy::too_many_arguments)]
+fn surface_step_alone<'r>(
+    st: &mut AlignedView<'r, '_>,
+    view: &ProjectedImage<'r>,
+    template: &SurfaceTemplate,
+    wpp_u: f64,
+    wpp_v: f64,
+    resolution: u32,
+    params: &KeypointLocalizeParams,
+    member_scratch: &mut Vec<f32>,
+    progress: &Progress<'_>,
+) -> Result<(), LocalizeError> {
+    if params.member_self_similarity_gate_is_on() {
+        prof::count(&prof::N_RENDER, 1);
+        let core = prof::RENDER.time(|| {
+            render_context(
+                &st.patch_frame,
+                view,
+                &mut st.regions,
+                0.0,
+                0.0,
+                wpp_u,
+                wpp_v,
+                resolution,
+                resolution,
+                st.sampler,
+                progress,
+            )
+        })?;
+        let radius =
+            member_self_similarity_radius(&core, resolution as usize, 0, 0, member_scratch);
+        if !params.admits_member_zncc_self_similarity_radius(radius) {
+            prof::count(&prof::N_DROP_UNLOCALIZABLE, 1);
+            st.localizable = false;
+            return Ok(());
+        }
+    }
+    let target = SurfaceView {
+        view,
+        regions: &mut st.regions,
+        patch_frame: &st.patch_frame,
+        surface: st.surface,
+        sampler: st.surface_sampler,
+    };
+    let scores = surface_scores(
+        template,
+        target,
+        [0, 0],
+        |col: i64, row: i64| col.abs() <= 1 && row.abs() <= 1,
+        wpp_u,
+        wpp_v,
+        resolution,
+        progress,
+    )?;
+    if let Some(step) = scores.as_ref().and_then(step_from_scores) {
+        if step.at_reach {
+            prof::count(&prof::N_CLAMPED_AT_REACH, 1);
+        }
+        st.off = step.offset;
+        st.zncc = step.score;
+        st.peak = Some(([0, 0], 1));
+        st.placed = true;
+        st.clamped_at_reach = step.at_reach;
+    }
+    Ok(())
 }
 
 /// A search shift, in grid px, past which the localizer renders the view again
@@ -662,16 +808,18 @@ fn reanchor(
 
 /// The template the sub-pixel step through a measured surface reads, from the
 /// reference `st` and its flat template's raw core `raw` (`channels` planar
-/// over `support`): where the reference has a surface, its core rendered
-/// through it at its keypoint over the texels it shows; otherwise `raw` over
-/// the whole window. `None` where its surface shows fewer than
-/// [`MIN_MASK_PIXELS`] texels or the render leaves the photograph or the
+/// over `flat`, the support of flat renders): where the reference has a
+/// surface, its core rendered through it at its keypoint over the texels it
+/// shows, each weighing `1` ([`PatchWindow::for_render`]); otherwise `raw`
+/// over the whole round window `window`. `None` where its surface shows fewer
+/// than [`MIN_MASK_PIXELS`] texels or the render leaves the photograph or the
 /// surface.
 #[allow(clippy::too_many_arguments)]
 fn surface_template(
     st: &mut AlignedView<'_, '_>,
     views: &[ProjectedImage<'_>],
-    support: &Support,
+    flat: &Support,
+    window: PatchWindow,
     raw: Vec<f32>,
     channels: usize,
     wpp_u: f64,
@@ -681,13 +829,16 @@ fn surface_template(
 ) -> Result<Option<SurfaceTemplate>, LocalizeError> {
     let Some(surface) = st.surface else {
         return Ok(Some(SurfaceTemplate {
-            support: support.subset(|_| true).0,
+            support: flat.subset(|_| true).0,
             raw,
             channels,
+            window,
         }));
     };
     let r = resolution as usize;
-    let shown = support.subset(|p| surface.shows_sample(p, r)).0;
+    let shown = build_render_support(window, TileRender::ThroughSurface, resolution)
+        .subset(|p| surface.shows_sample(p, r))
+        .0;
     if shown.pixels.len() < MIN_MASK_PIXELS {
         return Ok(None);
     }
@@ -715,6 +866,7 @@ fn surface_template(
         support: shown,
         raw: values,
         channels,
+        window,
     }))
 }
 
@@ -775,7 +927,9 @@ fn gate_is_on(bar: f64) -> bool {
 /// the bitmap blurred to the tile's sharpness where blur matching selects it,
 /// as the bench reads a row against the stored bitmap. The alignment itself
 /// read the unblurred template. `bitmap` is `None` where neither gate is on,
-/// and then no view is scored this way. A read of a photograph that fails is
+/// and then no view is scored this way. `render` is how the bitmap and the
+/// tiles are rendered, which their weights follow
+/// ([`PatchWindow::for_render`]). A read of a photograph that fails is
 /// returned as its error.
 #[allow(clippy::too_many_arguments)]
 fn finish(
@@ -784,6 +938,7 @@ fn finish(
     states: Vec<AlignedView<'_, '_>>,
     anchor: Option<u32>,
     bitmap: Option<&[u8]>,
+    render: TileRender,
     wpp_u: f64,
     wpp_v: f64,
     params: &KeypointLocalizeParams,
@@ -816,7 +971,9 @@ fn finish(
     let planes = bitmap
         .filter(|b| b.len() == resolution * resolution * 4)
         .map(|b| bitmap_planes(b, resolution));
-    let mut scorer = planes.as_ref().map(|p| BitmapScorer::new(p, params.window));
+    let mut scorer = planes
+        .as_ref()
+        .map(|p| BitmapScorer::for_render(p, params.window, render));
     let mut blur_matched: Vec<f64> = Vec::with_capacity(placed.len());
     for (st, kp) in &mut placed {
         if Some(st.idx) == anchor {
@@ -838,7 +995,7 @@ fn finish(
                         &progress.silenced(),
                     )
                 })?;
-                scorer.score(&tile.planes(), None).blur_matched_zncc
+                scorer.score_tile(&tile, None).blur_matched_zncc
             }
             _ => f64::NAN,
         });

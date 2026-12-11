@@ -284,11 +284,27 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
 
     # A refit keeps a measured surface, and the colour a measured point had
     # when its reference does not see its centre, instead of storing black.
+    # A refit moves each point's frame, and its visibility bits are carried
+    # into the moved frame, so the centre texel of a point whose frame moved
+    # far enough may now be one its reference sees; the points whose
+    # reference still does not see it keep their colour.
     refit, _ = refit_points(surfaced, images)
     colors, expected = np.asarray(refit.colors), np.asarray(surfaced.colors)
     status = np.asarray(refit.patch_surface_status)
+    seen = np.unpackbits(
+        np.asarray(refit.patch_visibility_y_x_bits), axis=1, bitorder="little"
+    )
+    refit_references = np.asarray(refit.reference_observations)
+    still_unseen = [
+        q
+        for q in centre_unseen
+        if not seen[offsets[q] + refit_references[q], 12 * 24 + 12]
+    ]
+    # Five of the six stay unseen; a floor of four catches the loss of two.
+    assert len(still_unseen) >= 4, still_unseen
     for q in centre_unseen:
         assert status[q] == 1
+    for q in still_unseen:
         assert np.asarray(refit.patch_bitmaps)[q, 12, 12, 3] == 0
         assert tuple(colors[q]) != (0, 0, 0)
         np.testing.assert_array_equal(colors[q], expected[q])

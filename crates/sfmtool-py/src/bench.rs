@@ -419,6 +419,11 @@ fn observation_to_dict<'py>(py: Python<'py>, o: &Observation) -> PyResult<Bound<
         if let Some(sharper) = m.sharper_than_bitmap {
             t.set_item("sharper_than_bitmap", sharper)?;
         }
+        // Present exactly when the last fit took the keypoint the step
+        // through the track's measured surface held at its reach.
+        if m.clamped_at_reach {
+            t.set_item("clamped_at_reach", true)?;
+        }
         // What the reference-view rule decided about the row: picked, or its
         // cost over the pick's and the term that adds most to it, or why the
         // rule left it out.
@@ -1801,6 +1806,7 @@ fn fit_report_dict<'py>(py: Python<'py>, report: &FitReport) -> PyResult<Bound<'
     let d = PyDict::new(py);
     d.set_item("placed", report.placed)?;
     d.set_item("kept_at_seed", report.kept_at_seed)?;
+    d.set_item("clamped_at_reach", report.clamped_at_reach)?;
     let at_infinity = report.classification.is_some_and(|c| c.at_infinity);
     d.set_item("at_infinity", at_infinity)?;
     if let Some(p) = report.position {
@@ -2023,6 +2029,8 @@ fn evaluate(
 /// Returns ``(EditableTrack, report)``. The report carries ``placed`` (how many
 /// observations the kernels moved), ``kept_at_seed`` (how many the kernels
 /// wanted to walk further than ``max_shift_px`` and were left where they were),
+/// ``clamped_at_reach`` (how many took the keypoint the step through the
+/// track's measured surface held at its reach),
 /// ``at_infinity`` with ``position`` or ``direction``, ``condition_number`` and
 /// ``classification`` at the track stage, and ``evaluate``: the reading's own
 /// report. Raises ``ValueError`` with the reason when the fit is refused -- a
