@@ -1,6 +1,6 @@
 ---
 name: audit-hygiene
-description: Survey the codebase for organizational drift — oversized files, files that should be split or merged, misleading names, inconsistent naming conventions, duplicated doc comments, directory structures that hurt navigation — and for code that breaks the quality standards in specs/STANDARDS.md (points at infinity, Progress on long-running work, no panics on caller input, no Python wrappers over bindings, medians and quantiles from sfmtool_core::numeric, the smallest numeric precision the use justifies, one I/O shape per file format, file format versions changed and dropped as format-versions.md says, viewer item visibility, viewer gestures that follow the interaction rules, Python names and lazy loading, Rust module files and *Options settings structs, license headers, rustdoc, MSRV and mcp-less builds, no documented exceptions, tests that can fail, tests that cost only what their assertions need, tests that write only under a temporary directory of their own). Use when the user asks to clean up, reorganize, or review codebase structure.
+description: Survey the codebase for organizational drift — oversized files, files that should be split or merged, misleading names, inconsistent naming conventions, duplicated doc comments, directory structures that hurt navigation — and for code that breaks the quality standards in specs/STANDARDS.md (points at infinity, Progress on long-running work, no panics on caller input, no Python wrappers over bindings, medians and quantiles from sfmtool_core::numeric, the smallest numeric precision the use justifies, one I/O shape per file format, file format versions changed and dropped as format-versions.md says, viewer item visibility, viewer gestures that follow the interaction rules, Python names and lazy loading, Rust module files and *Options settings structs, license headers, rustdoc, MSRV and mcp-less builds, no documented exceptions, tests that can fail, tests that cost only what their assertions need, tests that write only under a temporary directory of their own), and for the largest test-coverage gaps Codecov reports on main. Use when the user asks to clean up, reorganize, or review codebase structure.
 ---
 
 # Codebase hygiene audit
@@ -26,6 +26,11 @@ takes too long, so the audit runs at two depths, as `audit-specs` does:
   units to read" below and limited by a budget in lines, is read in full by
   subagents. Repeated runs cover the whole tree, and each report's coverage
   table records when each unit was last read.
+
+Besides these, each run reads up to 3 of the largest gaps in `main`'s test
+coverage as Codecov reports it, under "Test-coverage gaps" below. The
+`## Coverage` table is about the audit's own reading and has nothing to do
+with test coverage; the gaps have their own table.
 
 ## Choosing the units to read
 
@@ -340,10 +345,10 @@ awk -F'\t' -v t="$(date +%F)" -v h="$(git rev-parse --short=8 HEAD)" \
 ### First run
 
 A run that finds no hygiene report with a coverage table, in the tree or in
-git history, treats every unit as `never` read and no slow test as examined,
-and selects by the same order and budget: pools 1 and 2 and the dives as
-usual, then a draw from all the units. `current.tsv` already lists every
-unit as `never` in that case.
+git history, treats every unit as `never` read and no slow test or
+test-coverage gap as examined, and selects by the same order and budget:
+pools 1 and 2 and the dives as usual, then a draw from all the units.
+`current.tsv` already lists every unit as `never` in that case.
 
 ## What to look for
 
@@ -527,6 +532,140 @@ how this audit runs them.
   gesture already listed as a finding of an open
   `reports/*-gui-interaction-audit.md` is a carried finding, not a new one.
 
+## Test-coverage gaps
+
+CI uploads the test coverage of every commit to Codecov, and
+[`coverage_gaps.py`](coverage_gaps.py) reads `main`'s from Codecov's public
+API, which needs no token:
+
+```bash
+pixi run python skills/audit-hygiene/coverage_gaps.py > "$w/gaps.txt"  # see the script's docstring
+pixi run python skills/audit-hygiene/coverage_gaps.py --file <path>     # one file's uncovered line ranges
+```
+
+It reads the newest commit on `main` whose uploads have all arrived, and its
+first line names that commit and its time; a `skipped` line names each newer
+commit whose uploads had not. Then it lists the files with the most missed
+lines, with their coverable lines and coverage, the areas (each crate's
+`src/`, each Python subpackage) with their totals, and the files at 0% with at
+least 20 lines. When it exits non-zero, it has printed why; the report says
+the step was not run and why, and gives no figures for it. When the commit it
+read is not the commit audited, the Sample block names both.
+
+Know where the figures come from before judging a gap. Each was checked
+against `scripts/coverage.sh`, `codecov.yml` and `.github/workflows/ci.yml`:
+
+- **Linux only.** The instrumented runs are Linux CI jobs; Windows and macOS
+  run the tests without instrumentation. Code compiled only for Windows or
+  macOS (`platform/windows.rs`, `#[cfg(target_os = …)]` blocks) reads as
+  uncovered.
+- **The viewer from pushes to `main`.** `crates/sfm-explorer` is covered by
+  the `viewer-coverage` job, which runs its lib tests and the windowed
+  `ui_basic` suite under Xvfb and lavapipe on pushes to `main` only, and
+  arrives after the other uploads. The script waits for it by counting
+  uploads, so a viewer file at a low figure is not an upload still on its way.
+- **The extension from a release build.** The Rust code the Python tests
+  reach is measured in the `maturin develop --release` build, whose inlining
+  can make line attribution coarser than in the debug build of the Rust
+  tests.
+- **GPU paths lavapipe does not take.** lavapipe gives the GPU tests an
+  adapter, so its own path is covered; a branch for an adapter feature or
+  limit it lacks, or for no adapter at all, is not.
+
+### Choosing the gaps
+
+Each run examines up to 3 files. Their reads have this limit of their own,
+outside the budget in lines, since they read a file's uncovered ranges and
+the code around them rather than whole units; the Sample block gives the
+lines they read. Candidates are the script's ranked files and its 0% files,
+most missed lines first. Skip a file the previous report's `## Test-coverage
+gaps examined` table records at a coverage within 2 points of today's,
+whatever its outcome and date: its gap has not moved, so it would be judged
+the same. Name the skipped files in the Sample block. When fewer than 3
+candidates are left, run the script again with a larger `--top`. A previous
+report with no such table examined no gap, and every file is a candidate.
+With `$prev` and `$w` from "Choosing the units to read":
+
+```bash
+printf '%s\n' "$prev" | awk -F'|' '/^## Test-coverage gaps examined$/ {f = 1; next} /^## / {f = 0}
+  f && /^\| `/ {for (i = 2; i <= 7; i++) gsub(/^ +| +$/, "", $i); gsub(/^`|`$/, "", $2)
+                print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7}' > "$w/gaps_examined.tsv"
+                # <file> <coverage> <missed> <Codecov commit> <date> <outcome>
+: > "$w/gaps_skipped.tsv"
+awk -F'\t' -v w="$w" 'FILENAME == ARGV[1] {was[$1] = $2; next}
+  /^# / {sec = $0; next} $1 !~ /^[0-9]+$/ || sec ~ /^# areas/ {next}
+  sec ~ /^# files by/ {m = $1; c = $3; f = $4} sec ~ /^# files at 0%/ {m = $1; c = 0; f = $2}
+  f in seen {next} {seen[f] = 1}
+  (f in was) && was[f] - c <= 2 && c - was[f] <= 2 {print m "\t" c "\t" f > (w "/gaps_skipped.tsv"); next}
+  {print m "\t" c "\t" f}' "$w/gaps_examined.tsv" "$w/gaps.txt" |
+  sort -t "$(printf '\t')" -k1,1nr -k3,3 | head -3 > "$w/gaps_chosen.tsv"   # <missed> <coverage> <file>
+cat "$w/gaps_chosen.tsv"; echo "skipped:"; cat "$w/gaps_skipped.tsv"
+```
+
+### Reading a gap
+
+Give each file to a subagent with its uncovered ranges from `--file`, this
+section and `specs/STANDARDS.md`. It reads each range with the function
+around it, finds the tests of the file's module (its `tests.rs` or `tests/`,
+the Python tests that call it through a binding), and puts each range in one
+of three classes:
+
+- **Testable code with no test: a finding.** Say what behaviour the range
+  holds that no test exercises (an error a caller's input reaches, a branch
+  of a format reader, a menu action), and the cheapest test that would
+  exercise it: the existing test module it belongs in, the smallest input
+  that reaches the range, and what it asserts. Per STANDARDS.md § "Tests
+  assert something that can fail" and § "Tests cost what their assertions
+  need", the test asserts the behaviour, not that the lines ran, and its
+  input is no larger than reaching the range needs. Group the ranges of one
+  file that one test would reach into one finding.
+- **Not reached by Linux CI by design: not flagged.** Profiling-only code,
+  code compiled only for Windows or macOS, a GPU path lavapipe does not take,
+  or code reached only by a manual workflow (a long benchmark, a debugging
+  aid). It goes in "Explicitly not flagged" with its reason and its figures.
+- **Reached by a test but counted as missed: miscounted.** A test that runs
+  the range exists, and the count comes from how the figure is made (the
+  release build's attribution, say). Name the test, and note it beside the
+  "Explicitly not flagged" entries.
+
+A file can hold ranges of more than one class; its outcome in the table is
+the finding when it has one.
+
+### Test-coverage gaps examined
+
+Every report carries a `## Test-coverage gaps examined` section after the
+slow-tests table, one row per file examined that is still in the tree:
+
+```
+## Test-coverage gaps examined
+
+| File | Coverage | Missed lines | Codecov commit | Examined | Outcome |
+|---|---|---|---|---|---|
+| `crates/sfmtool-kdf-format/src/read.rs` | 87.99 | 159 | 557161f4 | 2026-12-10 | finding "Test the .kdf reader's refusals of a corrupt file" |
+| `crates/sfmtool-core/src/patch/cluster_refine/prof.rs` | 0.00 | 70 | 557161f4 | 2026-12-10 | not flagged |
+```
+
+The first row shows the form of a finding's outcome only: no run has judged
+that file. Keep this format exactly, as for the other two tables. Coverage
+and Missed lines are the script's figures, so the next run compares like with like; the
+commit is the one the script read, which can differ from the commit audited;
+Outcome is `finding "<title>"`, `not flagged` or `miscounted`. Copy every row
+forward, replace the rows of the files examined this run, and drop the rows
+of files no longer tracked. Write it from `$w/gaps_read.tsv`, one line per
+file examined as `<missed>\t<coverage>\t<file>\t<outcome>`:
+
+```bash
+c=$(awk -F'\t' '$1 == "commit" {print substr($2, 1, 8)}' "$w/gaps.txt")
+git ls-files > "$w/tracked.txt"
+awk -F'\t' -v t="$(date +%F)" -v c="$c" \
+  'FILENAME == ARGV[1] {tracked[$0] = 1; next}
+   FILENAME == ARGV[2] {row[$1] = $0; next}
+   {row[$3] = $3 "\t" $2 "\t" $1 "\t" c "\t" t "\t" $4}
+   END {for (f in row) if (f in tracked) {split(row[f], r, "\t")
+          print "| `" r[1] "` | " r[2] " | " r[3] " | " r[4] " | " r[5] " | " r[6] " |"}}' \
+  "$w/tracked.txt" "$w/gaps_examined.tsv" "$w/gaps_read.tsv" | LC_ALL=C sort
+```
+
 ## How to work
 
 1. Get a size overview: list the audit units with `units.sh`, and file line
@@ -540,9 +679,12 @@ how this audit runs them.
    check 21, then the seeded draw, filled up to the budget. Write the
    selection down before reading anything; the report's Sample block names
    it.
-4. Dispatch `Agent` subagents in parallel, one per selected unit or one per
+4. Run `coverage_gaps.py` and choose up to 3 test-coverage gaps, per
+   "Test-coverage gaps" above, against the previous report's gaps table.
+5. Dispatch `Agent` subagents in parallel, one per selected unit or one per
    few small units, each given the unit's file list from `units.sh --files`,
-   and one per slow-test dive, given the test id and "Slow-test dives" above.
+   one per slow-test dive, given the test id and "Slow-test dives" above, and
+   one per test-coverage gap, given what "Reading a gap" says to give it.
    Each unit's subagent reads its files in full and assesses them against
    "What to look for": for a long file, how many distinct top-level concerns
    it holds; for a family of siblings, whether they parallel; and every
@@ -555,9 +697,9 @@ how this audit runs them.
    Location lies in its unit, so it re-measures them. Give each
    `sfm-explorer` unit's subagent `specs/gui/interaction-rules.md` too, and
    ask it for the unit's list of gestures under E above.
-5. Carry the previous report's findings forward, per "Carried findings"
+6. Carry the previous report's findings forward, per "Carried findings"
    under Output.
-6. Consolidate findings, removing duplicates and ranking.
+7. Consolidate findings, removing duplicates and ranking.
 
 ### Mechanical checks
 
@@ -804,7 +946,10 @@ total kept hits, the checks they came from, per unit>. Pulled in by churn:
 Slow-test dives: <test id — seconds, measured by, lines read, per test>;
 skipped as examined in the last 30 days: <test ids, or none>. Drawn: <units>.
 Pulled in, not read, over budget: <units, or none>. The mechanical checks
-below cover all M units.
+below cover all M units. Test-coverage gaps from Codecov's report of
+<commit> (<date>; the commit audited is <commit>): <file — coverage, missed
+lines, lines read, per file>; skipped as examined at the same coverage:
+<files, or none>. <Or: test-coverage gaps not run: <the script's message>.>
 ```
 
 Then the mechanical numbers, then one section per recommendation:
@@ -823,9 +968,11 @@ For a breach of a standard in `specs/STANDARDS.md` or another rule in
 never a spec or doc edit that records the breach as how the code works.
 
 Then a **Top 3** section: the fixes with the best effort-to-value ratio. End
-the report with the `## Coverage` section and then the
-`## Slow tests examined` section, in the formats under "Coverage" and "Slow
-tests examined" above.
+the report with the `## Coverage` section, the `## Slow tests examined`
+section and the `## Test-coverage gaps examined` section, in the formats
+under "Coverage", "Slow tests examined" and "Test-coverage gaps examined"
+above. A run whose gaps step did not run copies the previous gaps table
+forward unchanged.
 
 ### Carried findings
 
@@ -863,14 +1010,22 @@ acquitting with a mechanical number (longest function, duplicate-line count) tha
 the next snapshot can re-run, over a prose judgement it would have to re-derive.
 A prose judgement comes only from a unit read in full this run, and names it.
 
+A test-coverage gap judged not reached by Linux CI by design is an entry too,
+with its coverage, missed lines and Codecov commit, and the reason: for
+example `patch/cluster_refine/prof.rs`: 0% of 70 lines at `557161f4`,
+phase timing that runs only with `SFMTOOL_PROFILE=1` set, which no test
+sets. A gap judged
+miscounted is an entry beside them, naming the test that reaches it.
+
 ## Saving the report
 
 Write the full report to `reports/<date>-hygiene-audit.md`, where `<date>` is
 today's date in `YYYY-MM-DD` form (get it with `date +%F`). Create the
 `reports/` directory if it doesn't exist. Each run is a dated snapshot — do not
 overwrite a prior day's report. Carry forward every still-open finding from the
-report being superseded, per "Carried findings" above, and its coverage and
-slow-tests tables, per "Coverage" and "Slow tests examined". The new report
+report being superseded, per "Carried findings" above, and its coverage,
+slow-tests and test-coverage gaps tables, per "Coverage", "Slow tests
+examined" and "Test-coverage gaps examined". The new report
 then holds everything the old one tracked, so it supersedes it: retire the
 old snapshot in the same commit, per the rules in
 `AGENTS.md`. When a hygiene report is retired with no successor, the next run
