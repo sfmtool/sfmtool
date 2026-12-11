@@ -326,7 +326,8 @@ fit = fit_rotation_only([cam], np.zeros(n_img, np.uint32),
                         avg["image_indexes"], avg["rotations"],
                         obs_c, obs_i, obs_uv, 2.0, progress=progress)
 dirs = fit["bearings"]                  # its per-cluster directions
-keep = ~fit["refused"]                  # its membership mask
+keep = ~fit["refused"] & ~np.isnan(fit["residuals_px"])
+                                        # its membership mask: posed, not refused
 ```
 
 with `obs_c` nondecreasing, `cam` the prototype's camera at its focal
