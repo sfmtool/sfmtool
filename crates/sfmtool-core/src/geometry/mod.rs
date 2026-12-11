@@ -82,9 +82,13 @@ pub use rotation_init::{
     RotationInitOutcome,
 };
 pub use rotation_only::{
-    average_rotations, fit_rotation_only, homography_rotation_edges, AveragedRotations,
-    EdgeCorrespondences, HomographyRotationEdges, HomographyRotationEdgesOptions, RotationEdge,
+    average_rotations, covisible_image_pairs, fit_rotation_only, homography_rotation_edges,
+    ray_rotation_edges, rotation_edge_candidates_by_displacement,
+    rotation_edge_candidates_by_shared_clusters, AveragedRotations, CovisibleImagePair,
+    EdgeCorrespondences, HomographyRotationEdges, HomographyRotationEdgesOptions, RayRotationEdges,
+    RayRotationEdgesOptions, RotationEdge, RotationEdgeCandidates,
+    RotationEdgeCandidatesByDisplacementOptions, RotationEdgeCandidatesBySharedClustersOptions,
     RotationOnlyError, RotationOnlyFit, MAX_AVERAGING_SWEEPS, MAX_ROTATION_IMAGES,
-    MAX_ROTATION_ONLY_CLUSTERS,
+    MAX_ROTATION_ONLY_CLUSTERS, PAIR_TABLE_PROGRESS_CHUNK,
 };
 pub use se3_transform::Se3Transform;

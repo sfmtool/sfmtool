@@ -10,9 +10,11 @@
 //! parallax-bearing (near-field) correspondences then supply the metric side —
 //! a seed baseline, structure, and translation growth — with rotations held.
 //! Four stages, in order: the rotation edge graph and global rotations, which
-//! are the rotation-only start's
+//! are the rotation-only start's pair table, its
+//! [`rotation_edge_candidates_by_displacement`](crate::geometry::rotation_only::rotation_edge_candidates_by_displacement())
+//! rule,
 //! [`homography_rotation_edges`](crate::geometry::rotation_only::homography_rotation_edges())
-//! and
+//! over those candidates and
 //! [`average_rotations`](crate::geometry::rotation_only::average_rotations())
 //! (`specs/core/geometry/rotation-only-start.md`), then the seed baseline and
 //! its structure (`seed_baseline`), and rotation-locked translation growth.
@@ -32,8 +34,9 @@ use crate::geometry::bundle_adjust::{
 };
 use crate::geometry::resect_translation::resect_translation;
 use crate::geometry::rotation_only::{
-    average_rotations_by_image, homography_rotation_edges_and_clusters, HomographyRotationEdges,
-    HomographyRotationEdgesOptions, ImageClusters, RotationOnlyError, MAX_ROTATION_ONLY_CLUSTERS,
+    average_rotations_by_image, covisible_image_pairs_and_clusters, homography_edges_of_pairs,
+    rotation_edge_candidates_by_displacement, HomographyRotationEdges, ImageClusters,
+    RotationOnlyError, MAX_ROTATION_ONLY_CLUSTERS,
 };
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
@@ -69,6 +72,10 @@ pub const DEFAULT_MAX_IMAGES: usize = 14;
 /// times on a synthetic far-field capture of 24 images
 /// (`specs/core/geometry/rotation-init.md` § "Progress").
 const STAGE_WEIGHTS: [f32; 5] = [0.15, 0.01, 0.01, 0.01, 0.82];
+/// How the rotation edges' share splits between the pair table and the
+/// homography fits: the table took 4% to 5% of the stage on the same
+/// capture (`specs/core/geometry/rotation-init.md` § "Progress").
+const EDGE_STAGE_WEIGHTS: [f32; 2] = [0.05, 0.95];
 
 /// Settings of [`rotation_init`].
 #[derive(Clone, Debug)]
@@ -521,12 +528,14 @@ fn retriangulate_posed(
 /// 10 near-field rows, no usable translation direction, or fewer than 10
 /// points in front under either sign).
 ///
-/// `progress` reports five phases, `Rotation edges` (a count of candidate
-/// pairs tried, unit `pair`), `Rotation averaging` (a count of sweeps, unit
-/// `sweep`), `Seed baseline`, `Translation growth` (a count of posed images,
-/// unit `image`) and `Finishing adjustment` (the adjustment's rounds and
-/// iterations). It is also how the call is asked to stop, which it is before
-/// each pair, each sweep, each resection and inside the adjustment.
+/// `progress` reports five phases, `Rotation edges` (a count of the
+/// observations the pair table passed over, unit `observation`, then of
+/// candidate pairs tried, unit `pair`), `Rotation averaging` (a count of
+/// sweeps, unit `sweep`), `Seed baseline`, `Translation growth` (a count of
+/// posed images, unit `image`) and `Finishing adjustment` (the adjustment's
+/// rounds and iterations). It is also how the call is asked to stop, which it
+/// is every 65,536 observations of the pair table, before each pair, each
+/// sweep, each resection and inside the adjustment.
 ///
 /// # Errors
 ///
@@ -588,20 +597,31 @@ pub fn rotation_init(
     let [edges_progress, averaging_progress, seed_progress, growth_progress, finish_progress] =
         progress.split(STAGE_WEIGHTS);
 
-    // Stage 1: rotation edge graph. The builder refuses decreasing clusters,
-    // non-finite positions and an image index past its table limit.
+    // Stage 1: rotation edge graph. The pair table refuses decreasing
+    // clusters, non-finite positions and an image index past its table limit;
+    // the candidates are `rotation_init`'s rule over it, the homography
+    // edges those candidates validated.
     let (edges, image_clusters): (HomographyRotationEdges, ImageClusters) = {
         let phase = edges_progress.phase("Rotation edges");
-        homography_rotation_edges_and_clusters(
+        let [table_progress, fit_progress] = phase.split(EDGE_STAGE_WEIGHTS);
+        let (covisible, image_clusters) = covisible_image_pairs_and_clusters(
             cluster_indexes,
             image_indexes,
             positions_xy,
-            width,
-            height,
+            &table_progress,
+        )?;
+        let diagonal = (width as f64).hypot(height as f64);
+        let candidates =
+            rotation_edge_candidates_by_displacement(&covisible, diagonal, &Default::default())?;
+        let edges = homography_edges_of_pairs(
+            &image_clusters,
+            &candidates.image_pairs(),
+            pp,
             f0,
-            &HomographyRotationEdgesOptions { seed },
-            &phase,
-        )?
+            seed,
+            &fit_progress,
+        )?;
+        (edges, image_clusters)
     };
     if edges.edges.is_empty() {
         return Ok(RotationInitOutcome::NotPosed(

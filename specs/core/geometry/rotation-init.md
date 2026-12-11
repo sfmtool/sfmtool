@@ -57,14 +57,18 @@ the canonical frame where each edge is built, as
 
 ### 1. Rotation edge graph
 
-The kernel builds the rotation edges with the rotation-only start's
-`homography_rotation_edges`
-([rotation-only-start.md](rotation-only-start.md#rotation-edges)) at its
-`seed`: per image its 3 covisible partners of largest mean displacement among
-those with at least 25 shared clusters and a mean displacement of at least
-`0.05 × diagonal`, each validated as a conjugate rotation at `f0`. A
-validated edge stores `R_ij` and its inlier partition: H-inliers are the
-edge's far field, H-outliers its near field.
+The kernel builds the rotation edges from three of the rotation-only start's
+pieces ([rotation-only-start.md](rotation-only-start.md#the-pair-table)): the
+pair table of `covisible_image_pairs`; its candidates by
+`rotation_edge_candidates_by_displacement` at its defaults, per image its 3
+covisible partners of largest mean displacement among those with at least 25
+shared clusters and a mean displacement of at least `0.05 × diagonal`; and
+the homography edges of `homography_rotation_edges` over those candidates at
+its `seed`, each validated as a conjugate rotation at `f0`. A validated edge
+stores `R_ij` and its inlier partition: H-inliers are the edge's far field,
+H-outliers its near field. The rule is fixed here; a caller that wants
+another rule, or edges from rays through another lens, composes the pieces
+itself.
 
 ### 2. Global rotations
 
@@ -169,14 +173,16 @@ each a phase at the depth of the `Progress` it was given:
 
 | Phase | Share | Reports | Checks for a cancel |
 |-------|-------|---------|---------------------|
-| `Rotation edges` | 0.15 | a count of candidate pairs tried, unit `pair` | before each pair |
+| `Rotation edges` | 0.15 | a count of observations passed over by the pair table, unit `observation`, over the first 5% of the stage, then a count of candidate pairs tried, unit `pair`, over the rest | every 65,536 observations, and before each pair |
 | `Rotation averaging` | 0.01 | a count of sweeps, unit `sweep`, of at most 20 | before each sweep |
 | `Seed baseline` | 0.01 | nothing | no |
 | `Translation growth` | 0.01 | a count of posed images, unit `image`, from 2 to `min(max_images, component size)`, and a note of the images posed | before each resection |
 | `Finishing adjustment` | 0.82 | the adjustment's phase per schedule round and its iterations | between rounds and iterations |
 
 The shares are the stages' parts of a run on a synthetic far-field capture
-of 24 images, as § "Cost" gives them. A cancel during the finishing adjustment stops the
+of 24 images, as § "Cost" gives them; within the rotation edges the pair
+table took 2.5 ms and the homographies of its 60 candidates 52 ms, so the
+table has 5% of that stage. A cancel during the finishing adjustment stops the
 adjustment, which hands back the state it reached; the kernel then returns
 `Cancelled` rather than that state.
 
@@ -200,7 +206,8 @@ than these shares give it.
 [rotation_init.rs](../../../crates/sfmtool-core/src/geometry/rotation_init.rs),
 bound as `sfmtool.geometry.rotation_init` by
 [rotation_init.rs](../../../crates/sfmtool-py/src/geometry/rotation_init.rs).
-It builds on the rotation-only start's `homography_rotation_edges` and
+It builds on the rotation-only start's `covisible_image_pairs`,
+`rotation_edge_candidates_by_displacement`, `homography_rotation_edges` and
 `average_rotations` ([rotation-only-start.md](rotation-only-start.md)),
 rotation-locked resection
 ([rotation-locked-resection.md](rotation-locked-resection.md)), and the
