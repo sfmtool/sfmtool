@@ -370,7 +370,7 @@ worth arguing about:
 **Recommendation:** <write a spec at specs/... | add a note to existing spec X | acceptable as unspecced>
 ```
 
-End the report with a **Top priorities** section listing the 3–5 most important fixes across both divergences and missing specs.
+End the report with a **Top priorities** section listing the 3–5 most important fixes across both divergences and missing specs. Each item names its findings briefly and links the sections that hold them rather than restating them, and carries no status line: a fix records its status under the finding (`AGENTS.md` § "Quality reports").
 
 Keep the whole report under ~800 lines. If it is running longer, the fix is a
 smaller sample or terser per-spec sections — not dropping the mechanical section,

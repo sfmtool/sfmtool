@@ -949,9 +949,11 @@ These are measurements, not verdicts: this repo has repeatedly grown a cleared f
 
 ## Top 3
 
-1. **Delete `apply_se3_to_camera_poses` and `filter_tracks_by_point_mask`.** Low effort. It removes two public bindings, two core functions and their tests that nothing outside a registration test calls, and with them two of the `PanicException`s Python can reach today.
-2. **Compute the hand-written medians and percentiles with `sfmtool_core::numeric`.** Low effort and mechanical: twelve sites, four of which give a different median from the shared one on an even count and three of which panic or go unspecified on NaN. Extending the name scan to these shapes stops the next copy.
-3. **Validate a `.matches` file's structure when it is read, with the checks written once.** Medium effort. Today a corrupt `.matches` file opens without error and `MatchesFile.select_clusters` then raises `PanicException`. Moving the write-time checks into one `validate.rs` that write, read and verify share fixes that and the drift where `verify_matches` passes files `write_matches` refuses.
+The fixes with the best effort-to-value ratio. Each item names a finding and links the section that holds it; its status is under the finding.
+
+1. **Delete `apply_se3_to_camera_poses` and `filter_tracks_by_point_mask`** (low effort), in [§ `crates/sfmtool-py/src/analysis`](#cratessfmtool-pysrcanalysis-read-in-full).
+2. **Compute the hand-written medians and percentiles with `sfmtool_core::numeric`** (low effort), in [§ "Findings from the mechanical checks"](#findings-from-the-mechanical-checks).
+3. **Validate a `.matches` file's structure when it is read** and **Write the `.matches` structural checks once, for write, read and verify** (medium effort), in [§ `crates/sfmtool-matches-format/src (rest)`](#cratessfmtool-matches-formatsrc-rest-read-in-full).
 
 ## Coverage
 

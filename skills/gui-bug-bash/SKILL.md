@@ -283,7 +283,8 @@ cb88b98a:reports/2026-09-29-gui-bugbash.md`. Sections:
    relative to the local dataset collection, never an absolute path on this
    machine) and its properties. Then the `bugbash-*` folder name used.
 3. **Summary table**: number, severity, area, one-line bug, ordered by
-   severity.
+   severity. It has no status column: a bug's status line goes under its
+   section.
 4. **One section per bug**: what goes wrong, numbered repro steps as MCP calls
    with the values seen, the expected behaviour and its source, and the code
    location if found. Keep to what was observed.
