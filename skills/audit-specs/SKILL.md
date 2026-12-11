@@ -399,7 +399,8 @@ the change"), go into the new report: each still-open one (no status line,
 or `Partially done`, `Not done` or `Needs decision`), with its status lines,
 in a section headed `## Carried from findings files`, before Top priorities,
 under its bold title and not under a `### <spec path>` heading, since its
-spec was not read this run. Then remove the `## Spec` section from the
+spec was not read this run. A finding whose spec is in this run's sample is
+instead checked with that spec and reported under its heading. Then remove the `## Spec` section from the
 findings file, open and resolved findings alike, and delete the file when it
 holds no other findings section. Both edits go in the commit that adds the
 new report.

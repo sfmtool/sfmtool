@@ -466,7 +466,11 @@ backlog and keep them honest as findings get addressed:
   change" says, so a later fix round picks it up. The next audit of each
   kind folds that kind's open findings into its snapshot and removes them
   from the file, and the file is deleted when no finding is left in it; that
-  is how a findings file is retired.
+  is how a findings file is retired. Its resolved findings are removed with
+  their section rather than marked in place, as a retired report's are, and
+  git keeps them. A findings file left with no findings section, as when two
+  audits removed theirs on parallel branches, or whose findings are all
+  resolved, is deleted by whoever finds it.
 - **A hygiene report also holds three tables**: a coverage table, the date and
   commit at which each audit unit was last read in full, a table of the
   slow tests examined, with their times and outcomes, and a table of the

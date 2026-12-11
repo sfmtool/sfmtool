@@ -218,7 +218,8 @@ not an edit outside its scope:
   opens with a short paragraph saying it holds findings found while making
   the change on that branch, naming the branch and, once there is one, the
   PR. The findings follow under a heading per kind: `## Hygiene` for a
-  code-standards breach, `## Spec` for spec and code or format-rule drift,
+  code-standards breach, a gesture that breaks the interaction rules G1–G13
+  included, `## Spec` for spec and code or format-rule drift,
   `## GUI` for viewer behaviour, each the kind of finding that `audit-hygiene`,
   `audit-specs` or `gui-bug-bash` reports. A finding of none of these kinds
   goes under the closest. One file per branch rather than per kind keeps the
