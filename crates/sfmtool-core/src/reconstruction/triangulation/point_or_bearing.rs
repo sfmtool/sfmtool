@@ -170,6 +170,14 @@ pub enum PointBearingInputError {
         /// The number of rays.
         rays: usize,
     },
+    /// `sigma_rad` does not hold one entry per ray
+    /// ([`isotropic_ray_weights`]).
+    SigmaLength {
+        /// `sigma_rad.len()`.
+        sigma_rad: usize,
+        /// The number of rays.
+        rays: usize,
+    },
     /// `offsets` decreases.
     OffsetsDecreasing {
         /// The position of the first offset below its predecessor.
@@ -215,6 +223,10 @@ impl std::fmt::Display for PointBearingInputError {
             Self::WeightsLength { weights, rays } => write!(
                 f,
                 "weights must have one 2x3 weight per ray, got {weights} for {rays} rays"
+            ),
+            Self::SigmaLength { sigma_rad, rays } => write!(
+                f,
+                "sigma_rad must have one entry per ray, got {sigma_rad} for {rays} rays"
             ),
             Self::OffsetsDecreasing {
                 index,
@@ -577,7 +589,10 @@ fn check_lengths(
 }
 
 /// Refuse CSR `offsets` that decrease or end past the `rays` rays.
-fn check_batch_offsets(offsets: &[usize], rays: usize) -> Result<(), PointBearingInputError> {
+pub(crate) fn check_batch_offsets(
+    offsets: &[usize],
+    rays: usize,
+) -> Result<(), PointBearingInputError> {
     check_offsets(offsets, rays).map_err(|fault| match fault {
         OffsetsFault::Decreasing {
             index,

@@ -357,7 +357,7 @@ impl SfmrReconstruction {
             }
             offsets.push(observations.len());
         }
-        let rays = track_rays(&self.image_set, &observations, &offsets, sigma);
+        let rays = track_rays(&self.image_set, &observations, &offsets, sigma)?;
         let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
 
         // The reference both conversions measure point distances from: the

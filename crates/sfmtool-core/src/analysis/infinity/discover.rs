@@ -395,7 +395,7 @@ pub fn find_infinity_tracks(
 /// // Three cameras 1 unit apart see one direction: parallel rays.
 /// let dirs = vec![Vector3::z(); 3];
 /// let rays = RayBatch {
-///     weights: isotropic_ray_weights(&dirs, &[1e-3; 3]),
+///     weights: isotropic_ray_weights(&dirs, &[1e-3; 3]).unwrap(),
 ///     dirs,
 ///     centers: (0..3).map(|i| Point3::new(i as f64, 0.0, 0.0)).collect(),
 ///     offsets: vec![0, 3],

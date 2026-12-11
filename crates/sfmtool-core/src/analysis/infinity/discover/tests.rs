@@ -23,7 +23,7 @@ fn flat_desc(value: u8) -> [u8; 128] {
 fn one_track(dirs: Vec<Vector3<f64>>, centers: Vec<Point3<f64>>) -> RayBatch {
     let n = dirs.len();
     RayBatch {
-        weights: isotropic_ray_weights(&dirs, &vec![1e-3; n]),
+        weights: isotropic_ray_weights(&dirs, &vec![1e-3; n]).unwrap(),
         dirs,
         centers,
         offsets: vec![0, n],
@@ -246,7 +246,7 @@ fn decisions_follow_the_tracks_in_order() {
     let mut centers = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
     centers.extend(wide);
     let rays = RayBatch {
-        weights: isotropic_ray_weights(&dirs, &[1e-3; 5]),
+        weights: isotropic_ray_weights(&dirs, &[1e-3; 5]).unwrap(),
         dirs,
         centers,
         offsets: vec![0, 2, 5],
