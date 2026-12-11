@@ -44,7 +44,11 @@ _EXPECTED_FUNCTIONS = (
     "repair_poses",
     "estimate_essential_rays",
     "fit_ray_rotation",
+    "covisible_image_pairs",
+    "rotation_edge_candidates_by_displacement",
+    "rotation_edge_candidates_by_shared_clusters",
     "homography_rotation_edges",
+    "ray_rotation_edges",
     "average_rotations",
     "fit_rotation_only",
 )

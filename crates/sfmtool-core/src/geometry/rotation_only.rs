@@ -4,12 +4,20 @@
 //! The rotation-only start: rotations at one shared centre, and every cluster
 //! a bearing.
 //!
-//! Three calls, used in order or on their own:
+//! Separate calls, used in order or on their own:
 //!
-//! - [`homography_rotation_edges`]: per covisible image pair, a homography
-//!   over the pair's shared clusters, kept as a **rotation edge** when it is a
+//! - [`covisible_image_pairs`]: every covisible image pair's shared-cluster
+//!   count and mean displacement, and two rules that pick the pairs to try as
+//!   rotation edges from that table,
+//!   [`rotation_edge_candidates_by_displacement`] (`rotation_init`'s) and
+//!   [`rotation_edge_candidates_by_shared_clusters`] (the seed prototype's).
+//! - [`homography_rotation_edges`]: per given image pair, a homography over
+//!   the pair's shared clusters, kept as a **rotation edge** when it is a
 //!   conjugate rotation `H = K R K⁻¹` at a shared pinhole focal; the edge's
 //!   homography inliers are its far field and the rest its near field.
+//! - [`ray_rotation_edges`]: per given image pair, a robust rotation of the
+//!   pair's rays through each image's own camera, for any lens; the rays the
+//!   rotation explains are its far field.
 //! - [`average_rotations`]: world-to-camera rotations over the largest
 //!   connected component of any set of rotation edges, by spanning-tree
 //!   propagation and chordal rotation averaging.
@@ -17,7 +25,8 @@
 //!   bearing (the mean viewing direction of its rays) and which observations
 //!   that model refuses at a pixel bound.
 //!
-//! [`rotation_init`](super::rotation_init()) is the first two followed by a
+//! [`rotation_init`](super::rotation_init()) is the pair table, the
+//! displacement rule, the homography edges and the averaging, followed by a
 //! metric seed and translation growth. See
 //! `specs/core/geometry/rotation-only-start.md`.
 //!
@@ -28,7 +37,7 @@
 //! estimator derives its sampling from the input seed, so identical inputs and
 //! seed give identical output.
 
-use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
+use std::collections::{BinaryHeap, VecDeque};
 
 use nalgebra::{Matrix3, Vector3};
 
@@ -38,15 +47,20 @@ use crate::geometry::rotation::{polar_rotation, rotation_angle};
 use crate::progress::{Cancelled, Progress};
 use crate::CameraIntrinsics;
 
+mod pairs;
+mod ray_edges;
+
+pub use pairs::{
+    covisible_image_pairs, rotation_edge_candidates_by_displacement,
+    rotation_edge_candidates_by_shared_clusters, CovisibleImagePair, RotationEdgeCandidates,
+    RotationEdgeCandidatesByDisplacementOptions, RotationEdgeCandidatesBySharedClustersOptions,
+    PAIR_TABLE_PROGRESS_CHUNK,
+};
+pub(crate) use pairs::{covisible_image_pairs_and_clusters, ImageClusters};
+pub use ray_edges::{ray_rotation_edges, RayRotationEdges, RayRotationEdgesOptions};
+
 // ── Tuning (see the spec) ────────────────────────────────────────────────────
 
-/// Candidate pairs need at least this many shared clusters.
-const MIN_SHARED_CLUSTERS: usize = 25;
-/// … and a mean feature displacement of at least this fraction of the image
-/// diagonal.
-const MIN_DISP_FRAC: f64 = 0.05;
-/// Rotation-edge candidates per image (largest mean displacement first).
-const MAX_EDGES_PER_IMAGE: usize = 3;
 /// Inlier gate (px, symmetric transfer) for the per-edge homography.
 const H_MAX_ERROR_PX: f64 = 3.0;
 /// A homography supported by fewer inliers than this is rejected.
@@ -64,8 +78,9 @@ pub const MAX_AVERAGING_SWEEPS: usize = 20;
 /// must also be positive).
 const ROTATION_TOLERANCE: f64 = 1e-6;
 
-/// The most images [`homography_rotation_edges`] sizes its per-image tables for:
-/// 2²⁷, the limit
+/// The most images the pair table, the candidate rules and
+/// [`homography_rotation_edges`] size their per-image tables for: 2²⁷, the
+/// limit
 /// [`MAX_COUNTED_IMAGES`](crate::geometry::reconstruction_growth::MAX_COUNTED_IMAGES)
 /// puts on the growth steps' per-image counts. An image index at or above it
 /// is refused rather than allocated for.
@@ -121,7 +136,7 @@ pub enum RotationOnlyError {
         /// The cluster index.
         cluster: u32,
     },
-    /// An image index has no entry in `camera_indexes`.
+    /// An image index, or a pair's image, has no entry in `camera_indexes`.
     ImageIndex {
         /// The array the index is in.
         array: &'static str,
@@ -153,6 +168,46 @@ pub enum RotationOnlyError {
     SelfEdge {
         /// The edge.
         edge: usize,
+    },
+    /// A pair to try joins an image to itself.
+    SelfPair {
+        /// The array it is in.
+        array: &'static str,
+        /// Its index there.
+        index: usize,
+    },
+    /// A pair to try repeats an earlier one, in either order.
+    RepeatedPair {
+        /// The array it is in.
+        array: &'static str,
+        /// The index of the first repeat.
+        index: usize,
+    },
+    /// A pair to try names an image that no observation names.
+    PairImage {
+        /// The pair's index in `image_pairs`.
+        index: usize,
+        /// The image.
+        image: u32,
+        /// The number of images the observations name: their largest image
+        /// index plus one.
+        image_count: usize,
+    },
+    /// A covisible pair's mean displacement is not finite or is negative.
+    Displacement {
+        /// The first such pair.
+        index: usize,
+        /// Its value.
+        value: f64,
+    },
+    /// A setting or scalar argument is out of its range.
+    Setting {
+        /// Its name.
+        name: &'static str,
+        /// Its value.
+        value: String,
+        /// What it must be.
+        requirement: &'static str,
     },
     /// A rotation has an entry that is not finite, or is not orthonormal with
     /// determinant +1 to within 1e-6.
@@ -234,7 +289,8 @@ impl std::fmt::Display for RotationOnlyError {
                 image_count,
             } => write!(
                 f,
-                "{array}[{index}] is {image}, and camera_indexes covers {image_count} images"
+                "{array}[{index}] names image {image}, and camera_indexes covers {image_count} \
+                 images"
             ),
             Self::CameraIndex {
                 image,
@@ -246,6 +302,32 @@ impl std::fmt::Display for RotationOnlyError {
             ),
             Self::Camera { camera, reason } => write!(f, "camera {camera}: {reason}"),
             Self::SelfEdge { edge } => write!(f, "edge {edge} joins an image to itself"),
+            Self::SelfPair { array, index } => {
+                write!(f, "{array}[{index}] joins an image to itself")
+            }
+            Self::RepeatedPair { array, index } => write!(
+                f,
+                "{array}[{index}] repeats an earlier pair (in either order)"
+            ),
+            Self::PairImage {
+                index,
+                image,
+                image_count,
+            } => write!(
+                f,
+                "image_pairs[{index}] names image {image}, and the observations name \
+                 {image_count} images"
+            ),
+            Self::Displacement { index, value } => write!(
+                f,
+                "pairs[{index}] has a mean displacement of {value}, and it must be finite and \
+                 not negative"
+            ),
+            Self::Setting {
+                name,
+                value,
+                requirement,
+            } => write!(f, "{name} is {value}, and must be {requirement}"),
             Self::NotARotation { array, index } => write!(
                 f,
                 "{array}[{index}] is not a rotation: its entries must be finite and it must be \
@@ -437,74 +519,28 @@ fn check_cluster_observations(
     image_count_of(image_indexes.iter().copied())
 }
 
-// ── Pair tables (the focal-vote pattern) ─────────────────────────────────────
+// ── Per-image cluster lists ──────────────────────────────────────────────────
 
-/// Per-image-pair accumulator: shared-cluster count and summed feature
-/// displacement.
-#[derive(Clone, Copy, Default)]
-struct PairAccum {
-    count: f64,
-    disp_sum: f64,
-}
-
-impl PairAccum {
-    fn mean_disp(&self) -> f64 {
-        if self.count > 0.0 {
-            self.disp_sum / self.count
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Per-image observation list (cluster id, pixel position), sorted by cluster
-/// id.
-pub(crate) type ImageClusters = Vec<Vec<(u32, [f64; 2])>>;
-
-/// One pass over the cluster runs: per-image (cluster, position) lists (per
-/// image deduped, last observation wins) and the covisible-pair displacement
-/// table.
-fn build_pair_tables(
+/// Each image's (cluster, position) list, sorted by cluster, from checked
+/// observations whose images are below `n_img`; an image that observes a
+/// cluster twice keeps its last observation, as the pair table does.
+fn image_clusters_of(
     cluster_indexes: &[u32],
     image_indexes: &[u32],
     positions_xy: &[[f64; 2]],
-    mut image_clusters: ImageClusters,
-) -> (ImageClusters, HashMap<(u32, u32), PairAccum>) {
-    let n_obs = cluster_indexes.len();
-    let mut pair_accum: HashMap<(u32, u32), PairAccum> = HashMap::new();
-
-    let mut run_start = 0usize;
-    while run_start < n_obs {
-        let cid = cluster_indexes[run_start];
-        let mut run_end = run_start + 1;
-        while run_end < n_obs && cluster_indexes[run_end] == cid {
-            run_end += 1;
+    n_img: usize,
+) -> Result<ImageClusters, RotationOnlyError> {
+    let mut lists: ImageClusters = try_filled(n_img, Vec::new(), "per-image cluster lists")?;
+    for k in 0..cluster_indexes.len() {
+        let list = &mut lists[image_indexes[k] as usize];
+        match list.last_mut() {
+            // The clusters are nondecreasing, so an image's repeat of a
+            // cluster is the last entry of its list.
+            Some(last) if last.0 == cluster_indexes[k] => last.1 = positions_xy[k],
+            _ => list.push((cluster_indexes[k], positions_xy[k])),
         }
-
-        let mut last_seen: HashMap<u32, [f64; 2]> = HashMap::new();
-        for r in run_start..run_end {
-            last_seen.insert(image_indexes[r], positions_xy[r]);
-        }
-        let mut members: Vec<(u32, [f64; 2])> = last_seen.into_iter().collect();
-        members.sort_by_key(|m| m.0);
-        for &(img, pos) in &members {
-            image_clusters[img as usize].push((cid, pos));
-        }
-
-        for a in 0..members.len() {
-            for b in (a + 1)..members.len() {
-                let (ia, pa) = members[a];
-                let (ib, pb) = members[b];
-                let d = (pa[0] - pb[0]).hypot(pa[1] - pb[1]);
-                let e = pair_accum.entry((ia, ib)).or_default();
-                e.count += 1.0;
-                e.disp_sum += d;
-            }
-        }
-
-        run_start = run_end;
     }
-    (image_clusters, pair_accum)
+    Ok(lists)
 }
 
 /// Full-correspondence merge-join of two images over their shared clusters.
@@ -535,52 +571,20 @@ fn pair_correspondences(
     (cids, x1, x2)
 }
 
-// ── Rotation edges ───────────────────────────────────────────────────────────
+// ── Homography rotation edges ────────────────────────────────────────────────
 
-/// Build the validated rotation edges from the pair tables: per image the top
-/// [`MAX_EDGES_PER_IMAGE`] covisible partners by mean displacement (gated on
-/// [`MIN_SHARED_CLUSTERS`] / [`MIN_DISP_FRAC`]), each candidate validated as a
-/// conjugate rotation at `f0`.
-#[allow(clippy::too_many_arguments)]
-fn build_edges(
+/// The homography edges of checked `image_pairs` over the per-image cluster
+/// lists: each pair validated as a conjugate rotation at `f0`, in the pairs'
+/// order. [`rotation_init`](super::rotation_init()) calls this with the lists
+/// it built beside its pair table.
+pub(crate) fn homography_edges_of_pairs(
     image_clusters: &ImageClusters,
-    pair_accum: &HashMap<(u32, u32), PairAccum>,
-    diag: f64,
+    image_pairs: &[[u32; 2]],
     pp: [f64; 2],
     f0: f64,
     seed: u64,
     progress: &Progress,
-) -> Result<HomographyRotationEdges, RotationOnlyError> {
-    let n_img = image_clusters.len();
-    let mut partners: Vec<Vec<(f64, u32)>> =
-        try_filled(n_img, Vec::new(), "per-image partner lists")?;
-    for (&(a, b), acc) in pair_accum {
-        if (acc.count as usize) < MIN_SHARED_CLUSTERS {
-            continue;
-        }
-        let d = acc.mean_disp();
-        if d < MIN_DISP_FRAC * diag {
-            continue;
-        }
-        partners[a as usize].push((d, b));
-        partners[b as usize].push((d, a));
-    }
-
-    // The candidate pairs, in the order they are tried. Deterministic despite
-    // the hash-map source: displacement descending, then partner index
-    // ascending.
-    let mut candidates: Vec<(usize, usize)> = Vec::new();
-    let mut tried: HashSet<(usize, usize)> = HashSet::new();
-    for (i, plist) in partners.iter_mut().enumerate() {
-        plist.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
-        for &(_d, j) in plist.iter().take(MAX_EDGES_PER_IMAGE) {
-            let (a, b) = (i.min(j as usize), i.max(j as usize));
-            if tried.insert((a, b)) {
-                candidates.push((a, b));
-            }
-        }
-    }
-
+) -> Result<HomographyRotationEdges, Cancelled> {
     let h_opts = HomographyOptions {
         max_error_px: H_MAX_ERROR_PX,
         seed,
@@ -592,15 +596,15 @@ fn build_edges(
     let k = Matrix3::new(f0, 0.0, 0.0, 0.0, f0, 0.0, 0.0, 0.0, 1.0);
     let kinv = Matrix3::new(1.0 / f0, 0.0, 0.0, 0.0, 1.0 / f0, 0.0, 0.0, 0.0, 1.0);
 
-    let total = candidates.len() as u64;
+    let total = image_pairs.len() as u64;
     let mut out = HomographyRotationEdges {
         edges: Vec::new(),
         correspondences: Vec::new(),
     };
-    for (done, &(a, b)) in candidates.iter().enumerate() {
+    for (done, &[a, b]) in image_pairs.iter().enumerate() {
         progress.check_cancel()?;
         progress.count(done as u64, Some(total), "pair");
-        let (cids, x1, x2) = pair_correspondences(image_clusters, a, b);
+        let (cids, x1, x2) = pair_correspondences(image_clusters, a as usize, b as usize);
         // Centre on the principal point: H = K R K⁻¹ has K at the origin.
         let x1c: Vec<[f64; 2]> = x1.iter().map(|p| [p[0] - pp[0], p[1] - pp[1]]).collect();
         let x2c: Vec<[f64; 2]> = x2.iter().map(|p| [p[0] - pp[0], p[1] - pp[1]]).collect();
@@ -615,8 +619,8 @@ fn build_edges(
             continue;
         };
         out.edges.push(RotationEdge {
-            image_a: a as u32,
-            image_b: b as u32,
+            image_a: a,
+            image_b: b,
             rotation: s * r_opt * s,
         });
         out.correspondences.push(EdgeCorrespondences {
@@ -630,95 +634,86 @@ fn build_edges(
     Ok(out)
 }
 
-/// [`homography_rotation_edges`], also returning the per-image cluster lists
-/// it built, for [`rotation_init`](super::rotation_init()), which grows over
-/// them.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn homography_rotation_edges_and_clusters(
-    cluster_indexes: &[u32],
-    image_indexes: &[u32],
-    positions_xy: &[[f64; 2]],
-    width: u32,
-    height: u32,
-    f0: f64,
-    options: &HomographyRotationEdgesOptions,
-    progress: &Progress,
-) -> Result<(HomographyRotationEdges, ImageClusters), RotationOnlyError> {
-    let n_img = check_cluster_observations(cluster_indexes, image_indexes, positions_xy)?;
-    if !(f0.is_finite() && f0 > 0.0) {
-        return Err(RotationOnlyError::Focal { value: f0 });
-    }
-    let pp = [width as f64 / 2.0, height as f64 / 2.0];
-    let diag = (width as f64).hypot(height as f64);
-    let image_clusters = try_filled(n_img, Vec::new(), "per-image cluster lists")?;
-    let (image_clusters, pair_accum) =
-        build_pair_tables(cluster_indexes, image_indexes, positions_xy, image_clusters);
-    let edges = build_edges(
-        &image_clusters,
-        &pair_accum,
-        diag,
-        pp,
-        f0,
-        options.seed,
-        progress,
-    )?;
-    Ok((edges, image_clusters))
-}
-
-/// The rotation edges of a capture: per covisible image pair, the rotation a
-/// conjugate homography `H = K R K⁻¹` at the shared focal `f0` gives, with
-/// the pair's shared-cluster correspondences split into its far field (the
-/// homography's inliers) and its near field (the rest).
+/// The rotation edges of the given image pairs from homographies: per pair,
+/// the rotation a conjugate homography `H = K R K⁻¹` at the shared focal `f0`
+/// gives, with the pair's shared-cluster correspondences split into its far
+/// field (the homography's inliers) and its near field (the rest).
 ///
-/// Each image proposes its 3 covisible partners of largest mean feature
-/// displacement among those sharing at least 25 clusters with a mean
-/// displacement of at least 5% of the image diagonal; each proposed pair is
-/// tried once. A pair is an edge when a homography over its correspondences,
-/// centred on the principal point, has at least 12 inliers at 3 px of
-/// symmetric transfer error and an orthogonality residual at `f0` under 0.12
+/// A pair is an edge when a homography over its correspondences, centred on
+/// the principal point, has at least 12 inliers at 3 px of symmetric
+/// transfer error and an orthogonality residual at `f0` under 0.12
 /// (`specs/core/geometry/rotation-only-start.md`).
 ///
 /// - `cluster_indexes`, `image_indexes`, `positions_xy`: per observation, its
 ///   cluster, its image and its full-pixel keypoint position. The clusters
 ///   are nondecreasing, so each cluster is one contiguous run; an image that
 ///   observes a cluster twice keeps its last observation.
+/// - `image_pairs`: the pairs to try, `[image_a, image_b]`, in the order to
+///   try them, such as
+///   [`rotation_edge_candidates_by_displacement`] gives them. Each edge keeps
+///   its pair's order.
 /// - `width`, `height`: the image size every image shares; the principal
 ///   point is the image centre.
 /// - `f0`: the focal every image shares, pixels.
 ///
 /// Every image is read as a distortion-free pinhole at `f0`, so the positions
 /// must be pinhole pixels: distorted input gives wrong rotations with no
-/// error. The `progress` reports a count of candidate pairs tried, in the
-/// unit `pair`, and is checked for cancellation before each.
+/// error; [`ray_rotation_edges`] reads each image through its own camera. The
+/// `progress` reports a count of the pairs tried, in the unit `pair`, and is
+/// checked for cancellation before each.
 ///
 /// # Errors
 ///
 /// [`RotationOnlyError`] when the arrays differ in length, `cluster_indexes`
 /// decreases, a position is not finite, `f0` is not finite and positive, an
-/// image index is at or above [`MAX_ROTATION_IMAGES`], the per-image tables
-/// cannot be allocated, or `progress` is cancelled.
+/// image index is at or above [`MAX_ROTATION_IMAGES`], a pair names an image
+/// no observation names, joins an image to itself or repeats an earlier pair
+/// in either order, the per-image tables cannot be allocated, or `progress`
+/// is cancelled.
 #[allow(clippy::too_many_arguments)]
 pub fn homography_rotation_edges(
     cluster_indexes: &[u32],
     image_indexes: &[u32],
     positions_xy: &[[f64; 2]],
+    image_pairs: &[[u32; 2]],
     width: u32,
     height: u32,
     f0: f64,
     options: &HomographyRotationEdgesOptions,
     progress: &Progress,
 ) -> Result<HomographyRotationEdges, RotationOnlyError> {
-    homography_rotation_edges_and_clusters(
-        cluster_indexes,
-        image_indexes,
-        positions_xy,
-        width,
-        height,
+    let n_img = check_cluster_observations(cluster_indexes, image_indexes, positions_xy)?;
+    if !(f0.is_finite() && f0 > 0.0) {
+        return Err(RotationOnlyError::Focal { value: f0 });
+    }
+    for (index, &[a, b]) in image_pairs.iter().enumerate() {
+        for image in [a, b] {
+            if image as usize >= n_img {
+                return Err(RotationOnlyError::PairImage {
+                    index,
+                    image,
+                    image_count: n_img,
+                });
+            }
+        }
+        if a == b {
+            return Err(RotationOnlyError::SelfPair {
+                array: "image_pairs",
+                index,
+            });
+        }
+    }
+    pairs::check_repeated_pairs("image_pairs", image_pairs.iter().copied())?;
+    let image_clusters = image_clusters_of(cluster_indexes, image_indexes, positions_xy, n_img)?;
+    let pp = [width as f64 / 2.0, height as f64 / 2.0];
+    Ok(homography_edges_of_pairs(
+        &image_clusters,
+        image_pairs,
+        pp,
         f0,
-        options,
+        options.seed,
         progress,
-    )
-    .map(|(edges, _)| edges)
+    )?)
 }
 
 // ── Rotation averaging ───────────────────────────────────────────────────────

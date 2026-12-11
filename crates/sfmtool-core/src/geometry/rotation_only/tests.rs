@@ -15,11 +15,22 @@ fn scene() -> Scene {
     far_field_scene(10, 130, 160, 0.2, &mut Lcg(11))
 }
 
+/// `rotation_init`'s candidate pairs of a scene.
+fn candidates_of(scene: &Scene) -> Vec<[u32; 2]> {
+    let covisible =
+        covisible_image_pairs(&scene.cluster, &scene.image, &scene.pos, &Progress::none()).unwrap();
+    let diagonal = (W as f64).hypot(H as f64);
+    rotation_edge_candidates_by_displacement(&covisible, diagonal, &Default::default())
+        .unwrap()
+        .image_pairs()
+}
+
 fn edges_of(scene: &Scene) -> HomographyRotationEdges {
     homography_rotation_edges(
         &scene.cluster,
         &scene.image,
         &scene.pos,
+        &candidates_of(scene),
         W,
         H,
         F0,
@@ -94,10 +105,12 @@ fn homography_edges_are_deterministic_and_report_progress() {
             counts.lock().unwrap().push((done, total));
         }
     };
+    let pairs = candidates_of(&scene);
     let b = homography_rotation_edges(
         &scene.cluster,
         &scene.image,
         &scene.pos,
+        &pairs,
         W,
         H,
         F0,
@@ -106,11 +119,44 @@ fn homography_edges_are_deterministic_and_report_progress() {
     )
     .unwrap();
     assert_eq!(a, b);
-    let counts = counts.into_inner().unwrap();
-    let total = counts.last().unwrap().1.unwrap();
-    assert_eq!(counts.last().unwrap().0, total);
-    assert_eq!(counts.len() as u64, total + 1);
-    assert!(total as usize >= a.edges.len());
+    let total = Some(pairs.len() as u64);
+    let want: Vec<(u64, Option<u64>)> = (0..=pairs.len() as u64).map(|d| (d, total)).collect();
+    assert_eq!(counts.into_inner().unwrap(), want);
+}
+
+/// An edge keeps the order its pair gave: tried as `[b, a]`, the edge runs
+/// from `b` to `a`, with the rotation that order means.
+#[test]
+fn homography_edges_keep_each_pairs_order() {
+    let scene = scene();
+    let reversed: Vec<[u32; 2]> = candidates_of(&scene).iter().map(|&[a, b]| [b, a]).collect();
+    let out = homography_rotation_edges(
+        &scene.cluster,
+        &scene.image,
+        &scene.pos,
+        &reversed,
+        W,
+        H,
+        F0,
+        &HomographyRotationEdgesOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    assert!(out.edges.len() >= 9, "{} edges", out.edges.len());
+    for e in &out.edges {
+        assert!(e.image_a > e.image_b);
+        let (pa, pb) = (
+            &scene.poses[e.image_a as usize],
+            &scene.poses[e.image_b as usize],
+        );
+        let err = angle_deg(&e.rotation, &(pb.r * pa.r.transpose()));
+        assert!(
+            err < 0.3,
+            "edge {}-{} off by {err} deg",
+            e.image_a,
+            e.image_b
+        );
+    }
 }
 
 #[test]
@@ -123,6 +169,7 @@ fn homography_edges_stop_when_cancelled() {
             &scene.cluster,
             &scene.image,
             &scene.pos,
+            &candidates_of(&scene),
             W,
             H,
             F0,
@@ -137,9 +184,10 @@ fn homography_edges_stop_when_cancelled() {
 fn homography_edges_refuse_bad_input() {
     let opts = HomographyRotationEdgesOptions::default();
     let none = Progress::none();
-    let call = |c: &[u32], i: &[u32], p: &[[f64; 2]], f0: f64| {
-        homography_rotation_edges(c, i, p, W, H, f0, &opts, &none)
+    let pairs_call = |c: &[u32], i: &[u32], p: &[[f64; 2]], pairs: &[[u32; 2]], f0: f64| {
+        homography_rotation_edges(c, i, p, pairs, W, H, f0, &opts, &none)
     };
+    let call = |c: &[u32], i: &[u32], p: &[[f64; 2]], f0: f64| pairs_call(c, i, p, &[], f0);
     assert!(matches!(
         call(&[0, 0], &[0], &[[0.0; 2]; 2], F0),
         Err(RotationOnlyError::Length {
@@ -173,6 +221,29 @@ fn homography_edges_refuse_bad_input() {
     assert_eq!(
         call(&[0, 0], &[0, u32::MAX], &[[0.0; 2]; 2], F0),
         Err(RotationOnlyError::ImageIndexTooLarge { image: u32::MAX })
+    );
+    let (c, i, p) = ([0, 0, 1, 1], [0, 1, 1, 2], [[0.0; 2]; 4]);
+    assert_eq!(
+        pairs_call(&c, &i, &p, &[[0, 1], [3, 1]], F0),
+        Err(RotationOnlyError::PairImage {
+            index: 1,
+            image: 3,
+            image_count: 3
+        })
+    );
+    assert_eq!(
+        pairs_call(&c, &i, &p, &[[2, 2]], F0),
+        Err(RotationOnlyError::SelfPair {
+            array: "image_pairs",
+            index: 0
+        })
+    );
+    assert_eq!(
+        pairs_call(&c, &i, &p, &[[0, 1], [1, 2], [1, 0]], F0),
+        Err(RotationOnlyError::RepeatedPair {
+            array: "image_pairs",
+            index: 2
+        })
     );
     // Empty input is not an error: it has no edges.
     assert_eq!(
