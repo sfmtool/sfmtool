@@ -14,9 +14,11 @@ concurrency:
   group: dco-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Every job sets `timeout-minutes`: see the comment above `jobs:` in ci.yml.
 jobs:
   dco:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:

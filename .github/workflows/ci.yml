@@ -24,9 +24,22 @@ env:
   # cache below.
   CARGO_INCREMENTAL: "0"
 
+# Every job sets `timeout-minutes`, so a hung or runaway job (a test whose
+# cancellation broke, a stuck COLMAP child process) fails in bounded time rather
+# than at GitHub's default of 6 hours. Each limit is about twice the slowest
+# successful run seen for that job, cold caches and slow runners included,
+# rounded to a plain number. A job that takes a minute or less gets 5 to 15
+# minutes, and the matrix legs that test-linux-python and test-os-rust were
+# split into kept the limit of the job before the split, which leaves them
+# more room than twice. Give a new job one too, chosen the same way, and
+# raise a limit when a job's normal runs come near it. The other workflows
+# follow the same rule. GitHub cancels a job that reaches its limit, with an
+# annotation saying it exceeded the maximum execution time; ci-ok fails on it,
+# and rerun-no-runner.yml does not re-run it, since steps of it had run.
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
@@ -53,6 +66,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       # `gh cache delete` in the prune step, which runs on main only.
@@ -204,6 +218,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       # Only the pixi binary is needed; `pixi exec` builds the throwaway MSRV
@@ -304,6 +319,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     permissions:
       contents: read
       # Let codecov authenticate via the GitHub OIDC token (use_oidc below)
@@ -436,6 +452,7 @@ jobs:
         # length, and codecov.yml's after_n_builds counts one upload per entry.
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     permissions:
       contents: read
       # Let codecov authenticate via the GitHub OIDC token (use_oidc below)
@@ -630,6 +647,7 @@ jobs:
             cache: cargo-test-rest-target
             save-home: true
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     permissions:
       contents: read
       # `gh cache delete` in the prune step, which runs on main only.
@@ -836,6 +854,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     permissions:
       contents: read
       # `gh cache delete` in the prune step, which runs on main only.
@@ -950,6 +969,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       # `gh cache delete` in the prune step, which runs on main only.
@@ -1036,6 +1056,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       # `gh cache delete` in the prune step, which runs on main only.
@@ -1124,6 +1145,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       # `gh cache delete` in the prune step, which runs on main only.
@@ -1227,6 +1249,7 @@ jobs:
     needs: changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       # Let codecov authenticate via the GitHub OIDC token (use_oidc below).
@@ -1436,6 +1459,7 @@ jobs:
       ]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       # `gh cache delete` needs this; the workflow default is `contents: read`.
       actions: write
@@ -1508,6 +1532,7 @@ jobs:
       ]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       # Reading the run's jobs needs this. It replaces the workflow default of
       # `contents: read` rather than adding to it, so a step that checks out

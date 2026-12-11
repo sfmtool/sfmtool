@@ -403,7 +403,10 @@ empty-handed". Name the thing and say what it does.
   invocations. pixi envs are not cached anywhere), `rerun-no-runner.yml`
   (when a CI run fails only because GitHub never gave some of its jobs a
   runner, it re-runs the failed jobs, at most twice, by
-  `scripts/ci_rerun_no_runner.sh`), `publish_to_pypi.yml`.
+  `scripts/ci_rerun_no_runner.sh`), `publish_to_pypi.yml`. Every job in
+  these workflows sets `timeout-minutes`, about twice its slowest run seen,
+  and a new job needs one too (the comment above `jobs:` in `ci.yml` says
+  how the limits were chosen).
 
 ## CLI
 
