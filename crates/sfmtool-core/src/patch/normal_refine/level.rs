@@ -87,6 +87,7 @@ fn view_valid_mask(
 /// does not see, or sees off its photograph, still counts against it.
 /// `None`, or a `None` entry, builds that view's mask on the flat square and
 /// gates it over the whole window, exactly as without surfaces.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::patch) fn build_level_context(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],

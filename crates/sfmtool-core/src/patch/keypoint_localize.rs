@@ -793,9 +793,10 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// reference's bitmap through their surfaces. A view whose surface is not
 /// flat gets that step alone, about its starting keypoint, with no integer
 /// search: the flat square's search found its keypoint's lock, and the
-/// surface refines it. Where the step's peak lies a grid px or more from the
-/// start, the view is not placed and is listed in
-/// [`KeypointLocalization::past_reach`]. Each score's weights follow the
+/// surface refines it. Where the step's answer lies a grid px or more from
+/// the start, or a neighbour of the start scores higher than it, the view is
+/// moved one grid px on that axis, held there and listed in
+/// [`KeypointLocalization::clamped_at_reach`]. Each score's weights follow the
 /// renders it reads
 /// ([`PatchWindow::for_render`](crate::patch::normal_refine::PatchWindow::for_render)).
 /// Where neither the reference nor a view has a surface, the view is
