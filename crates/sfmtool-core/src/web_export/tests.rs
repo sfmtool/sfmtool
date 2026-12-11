@@ -422,6 +422,34 @@ fn a_point_at_infinity_keeps_its_stored_patch_and_one_without_is_a_splat() {
     assert_eq!(bytes[2 * 4 + 3], 0, "marked as a direction");
 }
 
+/// Each object of `value` with its keys sorted, at every depth.
+fn keys_sorted(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => {
+            map.keys().zip(map.keys().skip(1)).all(|(a, b)| a < b) && map.values().all(keys_sorted)
+        }
+        Value::Array(items) => items.iter().all(keys_sorted),
+        _ => true,
+    }
+}
+
+#[test]
+fn scene_json_has_the_keys_of_every_object_sorted() {
+    let recon = far_demo(12);
+    let options = WebExportOptions {
+        thumbnails: false,
+        ..WebExportOptions::default()
+    };
+    let export = build_export(&recon, &options).unwrap();
+    // Read back in the order the file holds the keys, which is the order the
+    // writer wrote them in this build, where an object keeps its insertion
+    // order; the scene is built with "format" first, which sorts after
+    // "atlases" and "cameras".
+    let scene = scene_of(&export);
+    assert_eq!(scene.as_object().unwrap().keys().next().unwrap(), "atlases");
+    assert!(keys_sorted(&scene));
+}
+
 #[test]
 fn max_points_keeps_the_most_observed_and_records_where_they_came_from() {
     let mut recon = far_demo(40);

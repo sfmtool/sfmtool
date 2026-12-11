@@ -162,7 +162,12 @@ no field for one, and JSON Schema's `examples` keyword in each `inputSchema`
 would add every example to every `tools/list` an agent reads, where the
 descriptions already say what each argument takes. The examples reach a
 reader as `examples` in `sfmtool.explorer.tool_catalog` and under `sfm
-explorer-call --schema TOOL`.
+explorer-call --schema TOOL`, each example's arguments with their keys in the
+order the catalog writes them, at every depth; a tool's `inputSchema` lists its
+properties in the order the catalog declares them, as `serde_json` keeps the
+order of a `json!` object in this build (its `preserve_order` feature,
+[archive-io-crate.md](../formats/archive-io-crate.md) § "JSON bytes have one
+spelling").
 
 **Scene and selection**
 

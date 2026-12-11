@@ -469,7 +469,11 @@ The keys are sorted by the writer, not by the map, because the order a map
 holds its keys in depends on the build: with `serde_json`'s `preserve_order`
 feature, which Cargo turns on for every crate in the build once one crate asks
 for it, a `serde_json::Value` object keeps its keys in the order they were
-inserted. Without the sort, a `json!` object, an object converted with
+inserted. The workspace's build has it on: `sfm-explorer` asks for it so that
+the tool catalog's example arguments and `inputSchema` properties, and the
+viewer's replies, keep the order they are written in, and the crates whose
+tests check stored JSON ask for it as a dev-dependency, so that those tests
+run in that build however they are run. Without the sort, a `json!` object, an object converted with
 `serde_json::to_value` from a struct, or one built from a Python dict would be
 written in the order the code or the caller happened to build it, and the bytes
 and every digest over them would change with that order and with the build's

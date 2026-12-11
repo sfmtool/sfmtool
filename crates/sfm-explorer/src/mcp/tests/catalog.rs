@@ -973,8 +973,8 @@ fn schema_driven_unknown_argument_errors_remain_compatible() {
     let error = tools::parse("list_camera_images", Some(&arguments)).expect_err("rejected");
     assert_eq!(
         error.0,
-        "list_camera_images has no argument \"reconstruction_labelz\" — it takes limit, \
-         offset, reconstruction_label."
+        "list_camera_images has no argument \"reconstruction_labelz\" — it takes \
+         reconstruction_label, offset, limit."
     );
 
     let arguments = json!({
