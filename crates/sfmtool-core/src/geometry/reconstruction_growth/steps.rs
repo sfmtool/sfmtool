@@ -451,7 +451,7 @@ pub fn gather_image_correspondences(
 }
 
 /// [`pose_inlier_fraction`] on checked arrays.
-pub(super) fn inlier_fraction_within(
+pub(crate) fn inlier_fraction_within(
     cam: &CameraIntrinsics,
     r: &UnitQuaternion<f64>,
     t: &Vector3<f64>,

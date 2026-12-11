@@ -33,7 +33,7 @@ use crate::geometry::batch_resection::{
 };
 use crate::geometry::homography_estimation::{estimate_homography, HomographyOptions};
 use crate::geometry::pose_refine::refine_absolute_pose;
-use crate::geometry::reconstruction_growth::per_image_seed;
+use crate::geometry::reconstruction_growth::{inlier_fraction_within, per_image_seed};
 use crate::geometry::rotation::{polar_rotation, rotation_angle};
 use crate::numeric::median;
 use crate::CameraIntrinsics;
@@ -172,29 +172,6 @@ pub struct PoseRepair {
 /// Unit quaternion from a WXYZ row.
 fn quat_of(q: &[f64; 4]) -> UnitQuaternion<f64> {
     UnitQuaternion::from_quaternion(Quaternion::new(q[0], q[1], q[2], q[3]))
-}
-
-/// Fraction of the given observations within [`INLIER_PX`] under `(r, t)`.
-fn inlier_fraction_of(
-    cam: &CameraIntrinsics,
-    r: &UnitQuaternion<f64>,
-    t: &Vector3<f64>,
-    world: &[[f64; 3]],
-    uv: &[[f64; 2]],
-) -> f64 {
-    if uv.is_empty() {
-        return 0.0;
-    }
-    let n_in = uv
-        .iter()
-        .zip(world)
-        .filter(|(o, x)| {
-            let c = r * Vector3::new(x[0], x[1], x[2]) + t;
-            cam.ray_to_pixel([c.x, c.y, c.z])
-                .is_some_and(|(u, v)| (u - o[0]).hypot(v - o[1]) < INLIER_PX)
-        })
-        .count();
-    n_in as f64 / uv.len() as f64
 }
 
 // ── Shared assembly ──────────────────────────────────────────────────────────
@@ -663,7 +640,7 @@ pub fn repair_poses(
             .collect();
 
         let slot = slot_of_img[iu];
-        let inl0 = inlier_fraction_of(camera, &quats[iu], &trans[iu], &world, &uv);
+        let inl0 = inlier_fraction_within(camera, &quats[iu], &trans[iu], &uv, &world, INLIER_PX);
         let refined = refine_absolute_pose(
             camera,
             &uv,
