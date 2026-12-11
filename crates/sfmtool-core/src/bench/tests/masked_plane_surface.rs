@@ -1267,10 +1267,11 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
         .and_then(|p| p.bitmap.clone())
         .expect("a bitmap");
     let planes = stored_bitmap_planes(bitmap.view()).expect("planes");
-    // A measured point's scores weigh every sample with data equally.
+    // The walked tile and the bitmap are renders through the surface, which
+    // weigh every sample with data equally.
     let window = crate::patch::member_coherence::MemberCoherenceParams::default()
         .window
-        .for_point(true);
+        .for_render(crate::patch::normal_refine::TileRender::ThroughSurface);
     let walk = tile_through_surface(&rendered, &scene, walked, to);
     let expected_walk = BitmapScorer::new(&planes, window)
         .score(&walk.planes(), None)

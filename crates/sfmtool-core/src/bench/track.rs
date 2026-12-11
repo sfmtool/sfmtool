@@ -261,6 +261,11 @@ pub enum Unmeasured {
     /// The correlation could not be scored: the tile around the observation
     /// runs off the photograph, or no channel of it carries texture.
     Unscorable,
+    /// The track's patch surface is measured, and the step through it, the
+    /// only step that places a view of a measured surface, would move the
+    /// observation a grid px or more from its seed, past what the step reads
+    /// ([`KeypointLocalization::past_reach`](crate::patch::keypoint_localize::KeypointLocalization::past_reach)).
+    PastSurfaceReach,
     /// The track has no patch bitmap to score the observation against, as
     /// before its first render, or one on another grid than the tile's.
     NoBitmap,
@@ -287,6 +292,10 @@ impl std::fmt::Display for Unmeasured {
             ),
             Unmeasured::NoReference => write!(f, "there is no reference render to align it to"),
             Unmeasured::Unscorable => write!(f, "its tile could not be scored"),
+            Unmeasured::PastSurfaceReach => write!(
+                f,
+                "the step through its surface would move it a grid px or more"
+            ),
             Unmeasured::NoBitmap => write!(f, "there is no bitmap to score it against"),
             Unmeasured::BitmapPending => write!(
                 f,

@@ -217,6 +217,13 @@ bench, *Fit* is pressed and *Commit* is pressed, and nothing else:
      not moved;
    - a sighting the kernels would move further than `max_shift_px` keeps its
      keypoint, and one they did not place (out of frame) keeps its pixel;
+   - a point whose patch surface is measured and not flat is localized by the
+     step through its surface alone, about each sighting's keypoint, with no
+     search on the flat square: the flat square's search found each keypoint's
+     lock, and the surface refines it. That step reaches one grid px; a
+     sighting it would move further keeps its keypoint and is counted in
+     `kept_at_seed`, since its surface is no longer near the lock
+     ([patch-keypoint-localization.md § Through a measured patch surface](../patch/patch-keypoint-localization.md#through-a-measured-patch-surface));
    - the keypoints are classified and triangulated by the point-or-bearing test
      at the run's noise level, and the frame is placed at the answer at the
      apparent size it had. For a ranged point the coordinate comes from the

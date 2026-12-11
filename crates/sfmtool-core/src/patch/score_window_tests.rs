@@ -1,10 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The window a score of a point reads its samples with
-//! ([`PatchWindow::for_point`]): the round window for a point read on its flat
-//! square, and every sample that carries data weighted equally for a point
-//! whose patch surface is measured, through each operation that scores a
+//! The weights a score reads its samples with follow the renders it compares
+//! ([`PatchWindow::for_render`]): the round window for renders on the flat
+//! square, and every sample that carries data weighted equally for renders
+//! through a measured point's surface, through each operation that scores a
 //! point: localization, the one-view search references and step,
 //! sub-pixel refinement, member coherence and view selection. The stored
 //! readings' rule is checked on real photographs in
@@ -16,8 +16,10 @@
 //! outside its inscribed disc, where each adds a pattern of its own. The round
 //! window gives those corners no weight, so a flat point's scores read the
 //! views as matching; a measured point, given a flat surface that every view
-//! sees whole, has the same renders, and its scores read the corners and see
-//! the views differ.
+//! sees whole, has the same renders through its surface, and their scores
+//! read the corners and see the views differ. The integer search reads
+//! renders on the flat square whatever the point, so it keeps the round
+//! window (`decoy_scene`).
 
 use crate::camera::image::ImageU8Pyramid;
 use crate::camera::sampler::ViewRegions;
@@ -32,7 +34,9 @@ use crate::patch::keypoint_subpixel::{
     refine_patch_keypoints, refine_view_against_reference, KeypointSubpixelParams,
 };
 use crate::patch::member_coherence::{member_regions, member_zncc_matrix, MemberCoherenceParams};
-use crate::patch::normal_refine::{window_weights, PatchWindow, ProjectedImage};
+use crate::patch::normal_refine::{
+    build_render_support, window_weights, PatchWindow, ProjectedImage, TileRender,
+};
 use crate::patch::reference_view::{ReferenceViewOptions, TrackReading};
 use crate::patch::relief_scene::{patch, pinhole, pose, render_plane, truth, HALF};
 use crate::patch::stored_bitmap::render_reference;
@@ -165,12 +169,23 @@ fn check(name: &str, drop: f64, read: impl Fn(Option<&BitmapSurface>) -> Vec<f64
 }
 
 #[test]
-fn a_measured_point_weights_every_sample_equally_and_a_flat_one_by_the_disc() {
-    assert_eq!(DISC.for_point(false), DISC);
-    assert_eq!(DISC.for_point(true), PatchWindow::Uniform);
-    let measured = window_weights(DISC.for_point(true), R as u32);
-    assert!(measured.iter().all(|&w| w == 1.0), "{measured:?}");
-    let flat = window_weights(DISC.for_point(false), R as u32);
+fn the_window_follows_the_render() {
+    use TileRender::{FlatSquare, ThroughSurface};
+    assert_eq!(DISC.for_render(FlatSquare), DISC);
+    assert_eq!(DISC.for_render(ThroughSurface), PatchWindow::Uniform);
+    // A score that reads a flat render reads the round window.
+    assert_eq!(ThroughSurface.pair(ThroughSurface), ThroughSurface);
+    assert_eq!(ThroughSurface.pair(FlatSquare), FlatSquare);
+    assert_eq!(FlatSquare.pair(ThroughSurface), FlatSquare);
+    assert_eq!(
+        TileRender::all([ThroughSurface, ThroughSurface]),
+        ThroughSurface
+    );
+    assert_eq!(TileRender::all([ThroughSurface, FlatSquare]), FlatSquare);
+    assert_eq!(TileRender::all([]), FlatSquare);
+    let through = window_weights(DISC.for_render(ThroughSurface), R as u32);
+    assert!(through.iter().all(|&w| w == 1.0), "{through:?}");
+    let flat = window_weights(DISC.for_render(FlatSquare), R as u32);
     let corners = [0, R - 1, R * (R - 1), R * R - 1];
     assert!(corners.iter().all(|&k| flat[k] == 0.0));
     // The sample beside the centre, and the one at the middle of the left
@@ -343,19 +358,19 @@ fn one_view_refinement_reads_a_measured_point_s_corners() {
     let surface = flat_measured();
     let flat = refine(None, None);
     assert!(flat > 0.995, "flat reads {flat}");
-    // The point is measured where the target follows its surface, and where
-    // only the template does.
-    for (name, measured) in [
-        (
-            "target and template",
-            refine(Some(&surface), Some(&surface)),
-        ),
+    // Where the template and the target are both rendered through the
+    // surface, every sample counts and the corners lower the score.
+    let through = refine(Some(&surface), Some(&surface));
+    assert!(
+        through < flat - 0.02,
+        "through reads {through}, flat {flat}"
+    );
+    // Where either is rendered on the flat square, the round window applies.
+    for (name, paired) in [
         ("template only", refine(Some(&surface), None)),
+        ("target only", refine(None, Some(&surface))),
     ] {
-        assert!(
-            measured < flat - 0.02,
-            "{name}: measured reads {measured}, flat {flat}"
-        );
+        assert!(paired > 0.995, "{name}: reads {paired}, flat {flat}");
     }
 }
 
@@ -436,4 +451,189 @@ fn the_reference_pick_reads_a_measured_point_through_its_surface() {
         through_0 < flat_0 - 0.1,
         "through {through_0}, flat {flat_0}"
     );
+}
+
+/// The world point the decoy in each corner of a view's patch square is laid
+/// about: the patch centre for view 0, and for the others the centre moved
+/// [`DECOY_SHIFT`] grid px along `+x`.
+fn decoy_centre(i: usize) -> f64 {
+    if i == 0 {
+        0.0
+    } else {
+        DECOY_SHIFT * 2.0 * HALF / R as f64
+    }
+}
+
+/// How far, in grid px, the decoys of views 1 and 2 sit from view 0's.
+const DECOY_SHIFT: f64 = 3.0;
+
+/// A strong pattern in the corners of the patch square laid about
+/// `(cx, 0)`, outside its inscribed disc: the same pattern in every view,
+/// but moved with `cx`.
+fn decoy(cx: f64, x: f64, y: f64) -> f64 {
+    let (s, t) = ((x - cx) / HALF, -y / HALF);
+    if s.abs() > 1.1 || t.abs() > 1.1 || s * s + t * t < 1.06 {
+        return 0.0;
+    }
+    let (x, y) = (x - cx, y);
+    400.0 * (41.0 * x).sin() * (29.0 * y).cos()
+}
+
+/// Three views of the plane, each with [`decoy`] about its
+/// [`decoy_centre`]: the texture puts each view's keypoint at the patch
+/// centre's projection, and the decoys, read with every sample weighted
+/// equally on the flat square, put views 1 and 2 [`DECOY_SHIFT`] grid px off
+/// it.
+fn decoy_scene() -> &'static CornerScene {
+    static SCENE: std::sync::LazyLock<CornerScene> = std::sync::LazyLock::new(|| {
+        let centres = &CENTRES[..3];
+        CornerScene {
+            cams: centres.iter().map(|_| pinhole()).collect(),
+            poses: centres.iter().map(|&c| pose(c)).collect(),
+            sources: centres
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| {
+                    let image = render_plane(c, |x, y| decoy(decoy_centre(i), x, y));
+                    TiledPhotograph::cut(
+                        &ImageU8Pyramid::build(&image, 5).expect("5 levels is at least 1"),
+                        crate::camera::PHOTOGRAPH_TILE_SIZE,
+                    )
+                })
+                .collect(),
+        }
+    });
+    &SCENE
+}
+
+/// Source px per grid px in the decoy scene, near enough for a bound.
+fn grid_px(views: &[ProjectedImage<'_>]) -> f64 {
+    let truth = truth(views);
+    let half = 2.0 * HALF / R as f64;
+    let [x, _] = views[0]
+        .camera
+        .project_homogeneous(
+            views[0].cam_from_world,
+            (patch().center + nalgebra::Vector3::new(half, 0.0, 0.0)).coords,
+            1.0,
+        )
+        .expect("in front");
+    (x - truth[0][0]).abs()
+}
+
+/// The localizer's integer search reads each view's context tile, a render
+/// on the flat square, so it reads it with the round window even for a
+/// measured point, here one whose surface is flat, which is searched: the
+/// decoys in the corners, which agree [`DECOY_SHIFT`] grid px off the true
+/// keypoint, do not move its integer peak there. The step through the
+/// surface that follows reads the decoys with every sample weighted equally
+/// and moves the keypoint within one grid px of that peak, so the bound on a
+/// measured point is a grid px and a half; a search read with the same
+/// weights would put it near [`DECOY_SHIFT`] grid px off.
+#[test]
+fn the_integer_search_reads_a_measured_point_on_the_round_window() {
+    let views = decoy_scene().views();
+    let truth = truth(&views);
+    let seeds: Vec<Option<[f64; 2]>> = truth.iter().copied().map(Some).collect();
+    let px = grid_px(&views);
+    let params = KeypointLocalizeParams {
+        max_shift_px: 40.0,
+        min_absolute_zncc: 0.0,
+        min_relative_zncc: 0.0,
+        max_member_zncc_self_similarity_radius: 0.0,
+        ..KeypointLocalizeParams::default()
+    };
+    let measured = flat_measured();
+    for (name, surface) in [("flat", None), ("measured", Some(&measured))] {
+        let out = localize_patch_keypoints(
+            &patch(),
+            &views,
+            test_pool(),
+            &[0, 1, 2],
+            Some(&seeds),
+            Some(0),
+            |_| surface,
+            &params,
+            &Progress::none(),
+        )
+        .expect("localized");
+        assert_eq!(out.views, vec![0, 1, 2], "{name}");
+        let bound = if surface.is_some() { 1.5 } else { 0.5 };
+        for v in 1..3 {
+            let [x, y] = out.keypoints[v];
+            let off = (x - truth[v][0]).hypot(y - truth[v][1]);
+            assert!(
+                off < bound * px,
+                "{name}: view {v} at {off} source px from its true keypoint, {px} a grid px"
+            );
+        }
+    }
+}
+
+/// [`the_integer_search_reads_a_measured_point_on_the_round_window`] for the
+/// one-view search of the references Add Image to Tracks builds: the template
+/// is the reference's render through the surface, but the search reads the
+/// new view's context tile on the flat square, so it reads the pair with the
+/// round window.
+#[test]
+fn the_one_view_search_reads_a_measured_point_on_the_round_window() {
+    let views = decoy_scene().views();
+    let truth = truth(&views);
+    let px = grid_px(&views);
+    let params = KeypointLocalizeParams::default();
+    let measured = flat_measured();
+    for (name, surface) in [("flat", None), ("measured", Some(&measured))] {
+        let built = TrackReferences::build(
+            &patch(),
+            &views,
+            &mut [0u32, 2]
+                .iter()
+                .map(|&v| (v, test_regions(views[v as usize].source)))
+                .collect::<Vec<_>>(),
+            &[truth[0], truth[2]],
+            Some(0),
+            None,
+            |_| surface,
+            &params,
+            &Progress::none(),
+        )
+        .expect("photographs in memory read")
+        .expect("textured references");
+        let found = built
+            .search(
+                &patch(),
+                &views[1],
+                &mut test_regions(views[1].source),
+                surface,
+                Some(truth[1]),
+                false,
+                &params,
+                &Progress::none(),
+            )
+            .expect("photographs in memory read");
+        let [x, y] = found.keypoint.expect("a keypoint");
+        let off = (x - truth[1][0]).hypot(y - truth[1][1]);
+        // As in the localizer, the step through the surface moves the
+        // keypoint within a grid px of the integer peak.
+        let bound = if surface.is_some() { 1.5 } else { 0.5 };
+        assert!(
+            off < bound * px,
+            "{name}: view 1 at {off} source px from its true keypoint, {px} a grid px"
+        );
+    }
+}
+
+/// The guard every reader of a render on the flat square runs: a support
+/// built for renders through a measured surface fails it, in a debug build.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "scored with the weights of renders through a measured surface")]
+fn a_flat_render_scored_with_a_surface_s_weights_fails() {
+    build_render_support(DISC, TileRender::ThroughSurface, R as u32).debug_assert_scores_flat();
+}
+
+/// A support built for renders on the flat square passes the guard.
+#[test]
+fn a_flat_render_scored_with_the_round_window_passes() {
+    build_render_support(DISC, TileRender::FlatSquare, R as u32).debug_assert_scores_flat();
 }

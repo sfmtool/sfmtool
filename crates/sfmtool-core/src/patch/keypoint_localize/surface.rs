@@ -18,7 +18,9 @@ use super::{prof, subpixel_peak, template_zncc, znorm_core, LocalizeError, MIN_W
 use crate::camera::sampler::ViewRegions;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_subpixel::{core_inside_photograph, render_core_on_surface};
-use crate::patch::normal_refine::{ProjectedImage, Sampler, Support, MIN_MASK_PIXELS};
+use crate::patch::normal_refine::{
+    PatchWindow, ProjectedImage, Sampler, Support, TileRender, MIN_MASK_PIXELS,
+};
 use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 
@@ -26,12 +28,18 @@ use crate::progress::Progress;
 /// render shows: every texel where the reference has no surface, the texels
 /// its surface shows (included and seen) where it has one.
 pub(super) struct SurfaceTemplate {
-    /// The texels the reference's render shows, with their window weights.
+    /// The texels the reference's render shows, with the weights of its own
+    /// render: the round window on the flat square, every texel `1` through
+    /// its surface ([`Support::render`]).
     pub(super) support: Support,
     /// The raw core over [`Self::support`], `channels` planar `[c · n + k]`.
     pub(super) raw: Vec<f32>,
     /// The reference photograph's channel count.
     pub(super) channels: usize,
+    /// The window of renders on the flat square, which a view rendered on
+    /// the flat square is scored with against a reference through its
+    /// surface ([`Support::paired_with`]).
+    pub(super) window: PatchWindow,
 }
 
 /// Where one view's sub-pixel step may read a cell, and what it reads.
@@ -72,6 +80,11 @@ pub(super) struct SurfaceView<'a, 'r> {
 /// ([`subpixel_peak`]): a neighbour not accepted, or whose render leaves the
 /// photograph or the surface, is missing, as a cell outside the search window
 /// or out of frame is to the flat search.
+///
+/// The weights follow the two renders ([`TileRender::pair`]): every texel
+/// weighs `1` where the reference and the view are both rendered through
+/// their surfaces, and the round window applies where either is on the flat
+/// square.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn surface_subpixel(
     template: &SurfaceTemplate,
@@ -84,9 +97,13 @@ pub(super) fn surface_subpixel(
     progress: &Progress<'_>,
 ) -> Result<Option<([f64; 2], f64)>, LocalizeError> {
     let r = resolution as usize;
-    let (support, positions) = template
-        .support
-        .subset(|p| target.surface.is_none_or(|s| s.shows_sample(p, r)));
+    let (paired, paired_positions) = template.support.paired_with(
+        TileRender::through(target.surface.is_some()),
+        template.window,
+        resolution,
+    );
+    let (support, kept) = paired.subset(|p| target.surface.is_none_or(|s| s.shows_sample(p, r)));
+    let positions: Vec<usize> = kept.iter().map(|&k| paired_positions[k]).collect();
     if support.pixels.len() < MIN_MASK_PIXELS {
         return Ok(None);
     }
@@ -158,6 +175,9 @@ fn score_cells(
     resolution: u32,
     progress: &Progress<'_>,
 ) -> Result<Option<([f64; 2], f64)>, LocalizeError> {
+    if target.surface.is_none() {
+        support.debug_assert_scores_flat();
+    }
     let m = support.pixels.len();
     // The template over the texels both show, z-normalized again over them.
     let tc = template.channels;

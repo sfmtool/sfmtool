@@ -72,7 +72,10 @@ use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::keypoint_localize::{
     project, resolve_reference, seed_frame, shifted_center, MIN_WINDOW_COVERAGE,
 };
-use crate::patch::normal_refine::{build_support, ProjectedImage, Support, MIN_MASK_PIXELS};
+use crate::patch::normal_refine::{
+    build_render_support, build_support, PatchWindow, ProjectedImage, Support, TileRender,
+    MIN_MASK_PIXELS,
+};
 use crate::patch::stored_bitmap::{
     colours_whole_support, render_observation_tile, texel_has_colour, BitmapSurface,
 };
@@ -110,8 +113,6 @@ use kernels::{
 use crate::camera::remap::remap_bilinear;
 #[cfg(test)]
 use crate::camera::WarpMap;
-#[cfg(test)]
-use crate::patch::normal_refine::PatchWindow;
 #[cfg(test)]
 use crate::patch::reference_view::render_view_tile;
 #[cfg(test)]
@@ -258,10 +259,13 @@ fn refine_patch_keypoints_impl<'s>(
     let wpp_u = 2.0 * patch.half_extent[0] / resolution as f64;
     let wpp_v = 2.0 * patch.half_extent[1] / resolution as f64;
 
-    // Window support over the R×R core. A point given its surface is
-    // measured, and its mask replaces the window.
-    let measured = (0..patch_views.len()).any(|k| surface(k).is_some());
-    let support = build_support(params.window.for_point(measured), resolution);
+    // Window support over the R×R core, for renders on the flat square. The
+    // window follows the render: a reference rendered through its surface
+    // is read over `through_surface`, every texel weighing `1`, and each view
+    // is scored with the weights of the pair (`template_for_view`).
+    let support = build_support(params.window, resolution);
+    let through_surface =
+        build_render_support(params.window, TileRender::ThroughSurface, resolution);
     let n = support.pixels.len();
 
     // Build the deduplicated view states (input order). A view that can't project
@@ -314,7 +318,9 @@ fn refine_patch_keypoints_impl<'s>(
     // Channel count is the first view's image channels; the warp renders at that
     // count, and all reconstruction images share it.
     let channels = views[states[0].idx as usize].source.channels() as usize;
-    let mut scratch = GnScratch::new(channels * n);
+    // Sized for the largest support a view is scored over: the whole square
+    // through a surface.
+    let mut scratch = GnScratch::new(channels * n.max(through_surface.pixels.len()));
 
     // Render-once context tiles, one per (point, view) pair, centred at each
     // view's seed and sized to cover the whole `max_offset_px` drift (plus the
@@ -389,7 +395,11 @@ fn refine_patch_keypoints_impl<'s>(
         Some(a) => {
             let st = &states[a];
             let shown = match st.surface {
-                Some(s) => support.subset(|p| s.shows_sample(p, resolution as usize)).0,
+                Some(s) => {
+                    through_surface
+                        .subset(|p| s.shows_sample(p, resolution as usize))
+                        .0
+                }
                 None => support.subset(|_| true).0,
             };
             let mut values = vec![0f32; channels * shown.pixels.len()];
@@ -444,7 +454,7 @@ fn refine_patch_keypoints_impl<'s>(
                 (None, Some(_)) => None,
                 (own, _) => {
                     let Some(masked) =
-                        template_for_view(shown, values, channels, own, resolution as usize)
+                        template_for_view(shown, values, channels, own, params.window, resolution)
                     else {
                         // Too little seen in common to align on: the view
                         // keeps its seed, unscored.
@@ -534,17 +544,24 @@ fn refine_patch_keypoints_impl<'s>(
 /// `[c · n + k]`), cut to the texels that a view whose renders follow `own`
 /// shows too (every texel of `shown` where `own` is `None`), and z-normalized
 /// over them with `√w` folded in: the support that view is scored over and
-/// the template it is scored against. `None` where fewer than
+/// the template it is scored against. The weights are those of the pair of
+/// renders ([`Support::paired_with`]): `shown`'s own where the reference and
+/// the view are both through their surfaces, the round window `window`
+/// where either is on the flat square. `None` where fewer than
 /// [`MIN_MASK_PIXELS`] texels are left.
 fn template_for_view(
     shown: &Support,
     values: &[f32],
     channels: usize,
     own: Option<&BitmapSurface>,
-    resolution: usize,
+    window: PatchWindow,
+    resolution: u32,
 ) -> Option<(Support, Vec<f32>)> {
-    let (view_support, positions) =
-        shown.subset(|p| own.is_none_or(|s| s.shows_sample(p, resolution)));
+    let r = resolution as usize;
+    let (paired, paired_positions) =
+        shown.paired_with(TileRender::through(own.is_some()), window, resolution);
+    let (view_support, kept) = paired.subset(|p| own.is_none_or(|s| s.shows_sample(p, r)));
+    let positions: Vec<usize> = kept.iter().map(|&k| paired_positions[k]).collect();
     let m = view_support.pixels.len();
     if m < MIN_MASK_PIXELS {
         return None;
@@ -667,6 +684,10 @@ fn refine_one_view(
     let n = support.pixels.len();
     let sampler = st.sampler;
     let source = core_source(st.surface, tile);
+    if st.surface.is_none() {
+        // The view's renders are on the flat square.
+        support.debug_assert_scores_flat();
+    }
     // Every offset is read on the view's own frame, slid onto its seed.
     let patch = &st.patch_frame.clone();
 
@@ -1092,16 +1113,18 @@ pub fn refine_view_against_reference(
     let r = resolution as usize;
     let wpp_u = 2.0 * patch.half_extent[0] / resolution as f64;
     let wpp_v = 2.0 * patch.half_extent[1] / resolution as f64;
-    // A point read through its surface, the target's or the template's, is
-    // measured, and its mask replaces the window.
-    let measured = target_surface.is_some()
-        || match template {
-            ReferenceTemplate::Bitmap {
-                through_surface, ..
-            } => through_surface,
-            ReferenceTemplate::Observation { surface, .. } => surface.is_some(),
-        };
-    let support = build_support(params.window.for_point(measured), resolution);
+    // The window follows the renders the solve compares: every texel weighs
+    // `1` where the template and the target are both rendered through the
+    // surface, and the round window applies where either is on the flat
+    // square.
+    let template_render = TileRender::through(match template {
+        ReferenceTemplate::Bitmap {
+            through_surface, ..
+        } => through_surface,
+        ReferenceTemplate::Observation { surface, .. } => surface.is_some(),
+    });
+    let render = template_render.pair(TileRender::through(target_surface.is_some()));
+    let support = build_render_support(params.window, render, resolution);
     let n = support.pixels.len();
     let target_view = &views[target as usize];
     let channels = target_view.source.channels() as usize;
@@ -1188,7 +1211,14 @@ pub fn refine_view_against_reference(
     // The support the target is scored over and its template: the whole
     // window where the template is not masked, else the texels both show.
     let (view_support, tmpl) = if masked {
-        let Some(masked) = template_for_view(&shown, &raw, channels, target_surface, r) else {
+        let Some(masked) = template_for_view(
+            &shown,
+            &raw,
+            channels,
+            target_surface,
+            params.window,
+            resolution,
+        ) else {
             return Ok(None);
         };
         masked

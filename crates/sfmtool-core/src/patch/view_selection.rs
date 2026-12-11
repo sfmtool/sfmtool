@@ -53,7 +53,8 @@ use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::normal_refine::{
     build_level_context, irls_view_weights, normalized_source_stack, view_render_patch,
     weighted_moments_pub, window_weights, znormalize_into_kept, ConsensusScratch, LevelContext,
-    PatchWindow, ProjectedImage, Sampler, SamplerChoice, ViewSamplers, FLAT_NORM_SQ_EPS,
+    PatchWindow, ProjectedImage, Sampler, SamplerChoice, TileRender, ViewSamplers,
+    FLAT_NORM_SQ_EPS,
 };
 use crate::patch::stored_bitmap::BitmapSurface;
 use crate::patch::PatchCounter;
@@ -1068,10 +1069,25 @@ fn select_patch_views_impl(
         track_views.iter().map(|&i| view_surface(i)).collect();
     let track_surface_refs: Vec<Option<&BitmapSurface>> =
         track_surfaces.iter().map(Option::as_ref).collect();
-    // A point whose track views are given its surface is measured: its mask
-    // replaces the window, for the reference and for every candidate.
-    let measured = track_surfaces.iter().any(Option::is_some);
-    let w_full = window_weights(params.window.for_point(measured), resolution);
+    // The window follows the render. The reference and every candidate are
+    // read under one set of weights, so the mask replaces the window only
+    // where each of them is rendered through the surface: every track view,
+    // and every image a candidate can be.
+    let render = TileRender::all(
+        track_surfaces
+            .iter()
+            .map(|s| TileRender::through(s.is_some())),
+    );
+    let render = if render == TileRender::ThroughSurface
+        && (0..views.len() as u32)
+            .filter(|i| !is_track.contains(i))
+            .any(|i| view_surface(i).is_none())
+    {
+        TileRender::FlatSquare
+    } else {
+        render
+    };
+    let w_full = window_weights(params.window.for_render(render), resolution);
 
     // One view's regions per track view, which its reference render and its
     // own score share.

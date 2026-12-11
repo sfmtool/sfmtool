@@ -1921,8 +1921,12 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
     assert_eq!(through.admitted, [0, 1, 2]);
 
     // The reference, rendered through the surface in both track views, with
-    // a measured point's weights.
-    let w_full = window_weights(p.window.for_point(true), p.resolution);
+    // the weights of renders through the surface.
+    let w_full = window_weights(
+        p.window
+            .for_render(crate::patch::normal_refine::TileRender::ThroughSurface),
+        p.resolution,
+    );
     let pool = RegionPool::for_kernel_call();
     let mut regions: Vec<ViewRegions<'_>> = [0usize, 1]
         .iter()

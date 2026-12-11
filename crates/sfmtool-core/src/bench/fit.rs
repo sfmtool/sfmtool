@@ -338,9 +338,12 @@ pub struct FitReport {
     /// the pixel it had, so it is still in the triangulation and still read;
     /// this count is how many the kernels themselves moved.
     pub placed: usize,
-    /// How many `in` sightings the localizer moved further than
-    /// [`Thresholds::max_shift_px`](super::track::Thresholds::max_shift_px) and
-    /// were therefore left at their seeds.
+    /// How many `in` sightings were left at their seeds: the localizer moved
+    /// them further than
+    /// [`Thresholds::max_shift_px`](super::track::Thresholds::max_shift_px),
+    /// or its step through the track's measured surface would have moved
+    /// them past its reach
+    /// ([`KeypointLocalization::past_reach`](crate::patch::keypoint_localize::KeypointLocalization::past_reach)).
     pub kept_at_seed: usize,
     /// At the track stage, the coordinate the `in` observations resolved to: a
     /// world point, or a unit bearing when the classification put the track at
@@ -1037,6 +1040,9 @@ pub(super) fn fit_track(
         refine: surface.as_ref(),
     };
     let mut fits: HashMap<usize, Fit> = HashMap::new();
+    // The rows whose step through a measured surface would have moved them
+    // past its reach, which keep their seeds.
+    let mut past_reach: std::collections::HashSet<usize> = std::collections::HashSet::new();
     fit_round(
         track,
         images,
@@ -1047,6 +1053,7 @@ pub(super) fn fit_track(
         options,
         progress,
         &mut fits,
+        &mut past_reach,
     )?;
     for &i in &plan.contested {
         progress.check_cancel()?;
@@ -1061,6 +1068,7 @@ pub(super) fn fit_track(
             options,
             progress,
             &mut fits,
+            &mut past_reach,
         )?;
     }
 
@@ -1099,6 +1107,14 @@ pub(super) fn fit_track(
                     }
                     _ => Some([fit.keypoint[0] as f32, fit.keypoint[1] as f32]),
                 }
+            }
+            // The localizer's step through the measured surface would have
+            // moved it past its reach: the surface is no longer near the lock
+            // the seed was found at, and the row keeps its seed.
+            None if past_reach.contains(&i) => {
+                kept_at_seed += 1;
+                seed.map(|p| [p[0] as f32, p[1] as f32])
+                    .or(measurement.keypoint)
             }
             // The kernels did not place it: out of frame, or in no round at
             // all. Its keypoint is then wherever it already sat -- the one it
@@ -1319,6 +1335,7 @@ fn fit_round(
     options: &FitOptions,
     progress: &Progress<'_>,
     fits: &mut HashMap<usize, Fit>,
+    past_reach: &mut std::collections::HashSet<usize>,
 ) -> Result<(), FitError> {
     if round.len() < 2 {
         return Ok(());
@@ -1358,6 +1375,12 @@ fn fit_round(
         progress_note!(phase, "{} views", localized.views.len());
         localized
     };
+    past_reach.extend(
+        localized
+            .past_reach
+            .iter()
+            .filter_map(|image| of_image.get(image).copied()),
+    );
     let refined = {
         let mut phase = progress.phase("refine");
         let views_surfaces: Vec<Option<BitmapSurface>> = localized

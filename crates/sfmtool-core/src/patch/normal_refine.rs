@@ -25,7 +25,7 @@ mod znorm;
 
 // Public API.
 pub use obliquity::{surface_to_camera, viewing_angle, ViewingAngle, MIN_TILT_ANGLE_DEG};
-pub use params::{PatchWindow, ProjectedImage, Sampler, SamplerChoice};
+pub use params::{PatchWindow, ProjectedImage, Sampler, SamplerChoice, TileRender};
 
 // Patch-internal helpers consumed by sibling `patch` modules (keypoint_localize,
 // keypoint_subpixel, view_selection, member_coherence, cluster_refine, …) at
@@ -35,8 +35,8 @@ pub(in crate::patch) use level::{build_level_context, LevelContext};
 pub(in crate::patch) use params::{FLAT_NORM_SQ_EPS, MIN_MASK_PIXELS};
 pub(crate) use support::window_weights;
 pub(in crate::patch) use support::{
-    build_support, grid_bounds, grid_cell_centres, middle_span, view_render_patch, PartZncc, Parts,
-    Support, ViewSamplers,
+    build_render_support, build_support, grid_bounds, grid_cell_centres, middle_span,
+    view_render_patch, PartZncc, Parts, Support, ViewSamplers,
 };
 pub(in crate::patch) use znorm::{
     normalized_source_stack, weighted_moments_pub, znorm_write, znormalize_into_kept,

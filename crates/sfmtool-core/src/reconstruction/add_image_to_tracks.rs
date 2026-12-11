@@ -44,7 +44,7 @@ use crate::patch::keypoint_localize::{
 use crate::patch::keypoint_subpixel::{
     refine_view_against_reference, KeypointSubpixelParams, ReferenceTemplate,
 };
-use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::normal_refine::{ProjectedImage, TileRender};
 use crate::patch::observation_reading::{observation_reading, view_tile_ellipse, zoom_of_jacobian};
 use crate::patch::self_similarity::SelfSimilarityEllipse;
 use crate::patch::stored_bitmap::{
@@ -1167,12 +1167,29 @@ impl Context<'_, '_> {
             }
         };
         let planes = bitmap_planes(&bitmap, r);
-        // A measured point's mask replaces the window.
-        let window = self
-            .localize
-            .window
-            .for_point(self.recon.point_set.patch_surface_is_measured(point));
-        let mut scorer = BitmapScorer::new(&planes, window);
+        // The window follows the render. The template, every reference's
+        // tile and the new view's are read under one set of weights, so the
+        // mask replaces the window only where each is rendered through the
+        // surface. A stored bitmap is its reference's render through the
+        // surface where the point is measured.
+        let template_render = match references.refine_template() {
+            ReferenceTemplate::Bitmap { .. } => {
+                self.recon.point_set.patch_surface_is_measured(point)
+            }
+            ReferenceTemplate::Observation { surface, .. } => surface.is_some(),
+        };
+        let scored_render = TileRender::all(
+            std::iter::once(template_render)
+                .chain(
+                    references
+                        .references
+                        .iter()
+                        .map(|&l| ref_surfaces[l as usize - 1].is_some()),
+                )
+                .chain([target_surface.is_some()])
+                .map(TileRender::through),
+        );
+        let mut scorer = BitmapScorer::new(&planes, self.localize.window.for_render(scored_render));
         let rendered_from = |k: usize| {
             references.template_kind == TemplateKind::ReferenceObservation
                 && references.reference == Some(k)
@@ -1229,8 +1246,14 @@ impl Context<'_, '_> {
             column
                 .and_then(|b| stored_bitmap_planes(b.index_axis(ndarray::Axis(0), point)))
                 .map(|planes| {
-                    let score = BitmapScorer::new(&planes, window)
-                        .score(&reading_tile.planes(), finite_matrix(&reading_ellipse));
+                    // The point's stored bitmap and the row's tile, each
+                    // through the surface where the point is measured.
+                    let row_render = TileRender::through(
+                        self.recon.point_set.patch_surface_is_measured(point) && surface.is_some(),
+                    );
+                    let score =
+                        BitmapScorer::new(&planes, self.localize.window.for_render(row_render))
+                            .score(&reading_tile.planes(), finite_matrix(&reading_ellipse));
                     (score.plain_zncc, score.blur_matched_zncc)
                 })
         };

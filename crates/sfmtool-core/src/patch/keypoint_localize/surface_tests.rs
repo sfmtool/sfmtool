@@ -4,8 +4,9 @@
 //! The localizer's sub-pixel step through a measured patch surface, on the
 //! synthetic relief the refiner's tests use: recovery of the true keypoints
 //! where the flat square is biased, the step on a flat surface landing where
-//! the flat step does, and views with no surface localized as on the flat
-//! square.
+//! the flat step does, views with no surface localized as on the flat
+//! square, and a view of a surface that is not flat placed by that step
+//! alone, within its reach of one grid px.
 
 use super::*;
 use crate::patch::relief_scene::{surface, truth, Scene, RES};
@@ -126,8 +127,11 @@ fn the_surface_step_recovers_the_true_keypoints_the_flat_step_misses() {
 
 /// On a surface whose every texel is included at height `0` and seen, the
 /// renders through it are the flat square's, so the step through it lands
-/// where the flat step does with a measured point's weights, every sample
-/// weighted equally, to the rounding of the two scorers.
+/// near where the flat step does with every sample weighted equally. The two
+/// differ by the integer search before the step, which reads the flat
+/// square with the round window for the surface and with every sample
+/// weighted equally for the flat point, so they may fit their quadratics
+/// about different cells.
 #[test]
 fn on_a_flat_surface_the_surface_step_lands_where_the_flat_step_does() {
     let scene = Scene::new();
@@ -142,11 +146,11 @@ fn on_a_flat_surface_the_surface_step_lands_where_the_flat_step_does() {
     for k in 1..4 {
         let (a, b) = (flat.keypoints[k], through.keypoints[k]);
         assert!(
-            (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3,
+            (a[0] - b[0]).hypot(a[1] - b[1]) < 0.05,
             "view {k}: flat {a:?}, through a flat surface {b:?}"
         );
         assert!(
-            (flat.zncc[k] - through.zncc[k]).abs() < 1e-4,
+            (flat.zncc[k] - through.zncc[k]).abs() < 0.01,
             "view {k}: flat {}, through a flat surface {}",
             flat.zncc[k],
             through.zncc[k]
@@ -155,14 +159,14 @@ fn on_a_flat_surface_the_surface_step_lands_where_the_flat_step_does() {
 }
 
 /// A view with no surface beside views with one is localized exactly as it is
-/// when no view has one, with the measured point's weights, so long as the
-/// reference has none; the view with a surface is not.
+/// when no view has one, with the round window, so long as the reference has
+/// none: its renders are on the flat square. The view with a surface is not.
 #[test]
 fn a_view_on_the_flat_square_is_localized_as_before() {
     let scene = Scene::new();
     let measured = surface(|_, _| false);
     let nudge = [0.4, -0.3];
-    let flat = localize_flat_uniform(&scene, nudge);
+    let flat = localize(&scene, nudge, |_| None);
     let mixed = localize(&scene, nudge, |k| (k == 2).then_some(&measured));
     for k in [1, 3] {
         assert_eq!(flat.keypoints[k], mixed.keypoints[k], "view {k}");
@@ -235,4 +239,64 @@ fn a_flat_view_of_a_measured_reference_is_scored_against_its_surface() {
     let mixed = localize(&scene, nudge, |k| (k != 1).then_some(&measured));
     assert_ne!(flat.keypoints[1], mixed.keypoints[1]);
     assert_ne!(flat.zncc[1], mixed.zncc[1]);
+}
+
+/// The start of each view but the reference: its true keypoint moved by
+/// `grid` grid px along the patch's `u` axis.
+fn grid_nudge(scene: &Scene, grid: f64) -> [f64; 2] {
+    let views = scene.views();
+    let truth = truth(&views);
+    let patch = crate::patch::relief_scene::patch();
+    let step = grid * 2.0 * patch.half_extent[0] / RES as f64;
+    let [x, y] = views[0]
+        .camera
+        .project_homogeneous(
+            views[0].cam_from_world,
+            (patch.center + patch.u_axis * step).coords,
+            1.0,
+        )
+        .expect("in front");
+    [x - truth[0][0], y - truth[0][1]]
+}
+
+/// A view of a surface that is not flat is placed by the step through the
+/// surface alone, about its start: three grid px from its true keypoint, the
+/// lock is past the step's reach, so the view is not placed and is listed as
+/// past it. The same views on the flat square, and through a flat surface,
+/// are searched first, and found.
+#[test]
+fn a_measured_view_is_placed_by_the_surface_step_alone() {
+    let scene = Scene::new();
+    let measured = surface(|_, _| false);
+    let r = RES as usize;
+    let level = BitmapSurface {
+        heights: PatchSurfaceHeights::from_codes(&vec![0i8; r * r], r).expect("a field"),
+        visible: vec![true; r * r],
+    };
+    let nudge = grid_nudge(&scene, 3.0);
+    for (name, surface_of) in [("flat square", None), ("flat surface", Some(&level))] {
+        let out = localize_views(&scene, nudge, |_| surface_of, &params());
+        assert_eq!(out.views, vec![0, 1, 2, 3], "{name}");
+        assert!(out.past_reach.is_empty(), "{name}");
+        // Found from 3.25 px off, within the flat square's bias on the relief.
+        let err = errors(&scene, &out);
+        assert!(err.iter().all(|&e| e < 1.2), "{name}: {err:?}");
+    }
+    let out = localize_views(&scene, nudge, |_| Some(&measured), &params());
+    assert_eq!(out.views, vec![0], "only the reference is placed");
+    assert_eq!(out.past_reach, vec![1, 2, 3]);
+}
+
+/// Within its reach, the step through a surface that is not flat places the
+/// view, and the view is not listed as past it.
+#[test]
+fn a_measured_view_within_reach_is_placed() {
+    let scene = Scene::new();
+    let measured = surface(|_, _| false);
+    let nudge = grid_nudge(&scene, 0.6);
+    let out = localize_views(&scene, nudge, |_| Some(&measured), &params());
+    assert_eq!(out.views, vec![0, 1, 2, 3]);
+    assert!(out.past_reach.is_empty());
+    let err = errors(&scene, &out);
+    assert!(err.iter().all(|&e| e < 0.1), "{err:?}");
 }

@@ -522,7 +522,8 @@ fn render_context(
 /// Extract the raw (un-normalized) core of `tile` at window offset `(oy, ox)`
 /// into `out`, flat `[channel * n + support_index]`. Returns `false` (leaving
 /// `out` untouched) when any support pixel is invalid (out of frame) — the slid
-/// core then can't be scored.
+/// core then can't be scored. The tile is a render on the flat square, so
+/// `support` is one for flat renders ([`Support::debug_assert_scores_flat`]).
 fn extract_core(
     tile: &ContextTile,
     support: &Support,
@@ -531,6 +532,7 @@ fn extract_core(
     ox: usize,
     out: &mut [f32],
 ) -> bool {
+    support.debug_assert_scores_flat();
     let ch = tile.channels;
     let n = support.pixels.len();
     let tile_res = tile.res;

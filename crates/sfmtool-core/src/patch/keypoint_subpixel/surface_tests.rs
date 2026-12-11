@@ -284,19 +284,15 @@ fn texels_a_view_does_not_see_take_no_part_in_its_fit() {
 }
 
 /// A view with no surface beside views with one is refined exactly as it is
-/// when no view has one, with the measured point's weights, so long as the
-/// reference has none: its template is the reference's over the whole
-/// window, every sample weighted equally, and its renders the flat square's.
+/// when no view has one, so long as the reference has none: its template is
+/// the reference's over the whole window and its renders the flat square's,
+/// both read with the round window.
 #[test]
 fn a_view_on_the_flat_square_is_refined_as_before() {
     let scene = Scene::new();
     let measured = surface(|_, _| false);
     let nudge = [0.4, -0.3];
-    let uniform = KeypointSubpixelParams {
-        window: PatchWindow::Uniform,
-        ..params()
-    };
-    let flat = errors_with(&scene, nudge, |_| None, &uniform);
+    let flat = errors(&scene, nudge, |_| None);
     let mixed = errors(&scene, nudge, |k| (k == 2).then_some(&measured));
     assert_eq!(flat[1], mixed[1]);
     assert_eq!(flat[3], mixed[3]);
