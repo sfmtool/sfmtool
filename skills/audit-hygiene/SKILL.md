@@ -968,7 +968,10 @@ For a breach of a standard in `specs/STANDARDS.md` or another rule in
 `AGENTS.md`, the proposed fix changes the code and names the standard; it is
 never a spec or doc edit that records the breach as how the code works.
 
-Then a **Top 3** section: the fixes with the best effort-to-value ratio. End
+Then a **Top 3** section: the fixes with the best effort-to-value ratio,
+each named briefly with a link to the section that holds it rather than
+restated, and with no status line, which goes under the finding (`AGENTS.md`
+§ "Quality reports"). End
 the report with the `## Coverage` section, the `## Slow tests examined`
 section and the `## Test-coverage gaps examined` section, in the formats
 under "Coverage", "Slow tests examined" and "Test-coverage gaps examined"

@@ -30,7 +30,9 @@ Ask the user, or take from their request:
   first 10 in queue order (step 1), drawn from every report under `reports/`.
   The user can ask for more; 25 is a reasonable larger round. Each finding is
   one branch to review and merge, and most of them add a status line to the
-  same report, so a larger round means more merge conflicts.
+  same report. A status line goes only under its finding, never on a summary
+  list such as Top priorities (`AGENTS.md` § "Quality reports"), so the lines
+  of different branches seldom conflict.
 
 ## 0. Find the upstream and fork remotes
 
@@ -114,6 +116,11 @@ Do not open pull requests unless the user asks.
 > verify that it still holds against the current code and specs before
 > deciding.
 >
+> A status line, for a decline or a fix, goes under the finding, after any
+> status line already there and separated from it by a line containing only
+> `>`. It never goes on a summary list such as Top priorities, whose items
+> only point at findings (`AGENTS.md` § "Quality reports").
+>
 > **If you decline**, always annotate the finding in its report, below it, and
 > commit:
 >
@@ -157,7 +164,8 @@ Do not open pull requests unless the user asks.
 > decline of a wrong finding, check that the clarification addresses what
 > misled the report and that the related specs and docs the implementer
 > checked now agree with the code. Check that the change resolves the finding
-> and that the report's status line is present and accurate. Read
+> and that the report's status line is present, accurate and under the
+> finding, not on a summary list. Read
 > `specs/STANDARDS.md`: a spec or doc edit that describes code breaking one of
 > its standards, instead of fixing the code, is SUBSTANTIVE, whatever the
 > report proposed.

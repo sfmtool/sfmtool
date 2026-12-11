@@ -443,8 +443,22 @@ backlog and keep them honest as findings get addressed:
   `Needs decision` naming the choice when it waits on a maintainer). Name the
   PR, or the branch when no PR exists yet, rather than a commit SHA: PRs are
   squash-merged, so a branch commit's SHA is not on `main`. The body of a
-  finding stays as the original snapshot; status accretes above or below it.
+  finding stays as the original snapshot; status accretes under its title or
+  after its body.
   This is how the existing reports already track progress.
+- **A status line goes only under the finding it resolves**, never on a
+  summary list, one that repeats findings the report holds in their own
+  sections: a Top priorities list, a list of recommended next steps, a
+  summary table or an executive summary. A summary list carries no status.
+  Each of its items names a finding briefly and links the section that holds
+  it, or names that section, rather than restating the finding, and a reader
+  finds its status under the finding. A fix that resolves several findings
+  adds a line under each. Many fix branches add status lines to one report at
+  once, and this keeps each branch's line where only that fix touches it.
+- **Two status lines next to each other are separated by a line containing
+  only `>`**, so each is its own blockquote paragraph. A new status line goes
+  after the last status line of its finding, so adding it edits no line
+  already there.
 - **A hygiene report also holds three tables**: a coverage table, the date and
   commit at which each audit unit was last read in full, a table of the
   slow tests examined, with their times and outcomes, and a table of the
