@@ -746,6 +746,17 @@ Each spec those audits read, that this run did not read again and that still exi
 ### specs/python-bindings.md
 ### specs/STANDARDS.md
 
+## Addendum (2026-12-10): found during fix round fix-1208
+
+Found by the fix round of 2026-12-08 to 2026-12-10 (branches `fix-1208-*`, PRs #1567–#1609), outside the findings it fixed, and checked against `main` at `60118acd` with the extension rebuilt from it. It is a new finding, so it carries no status.
+
+**Refuse a `.kdf` corpus block that is not exactly one zstd frame**
+- Location: `crates/sfmtool-kdf-format/src/read.rs:28-39` (`decode_frame`) and `:1173-1209` (`read_corpus_frame`, which reads a descriptor block at `:1224` and a geometry block at `:1254`); the writers at `write.rs:56-89` (`encode_batch`) and `:1026-1057` (`write_blocks`).
+- Problem: [archive-container.md § "An entry is zstandard frames, and its suffix says how many"](../specs/formats/archive-container.md#an-entry-is-zstandard-frames-and-its-suffix-says-how-many) says a `.frames` entry holds one frame per block of rows, and `kdf-file-format.md` says the same of `features/corpus.{N}.{D}.{scalar_type}.frames` and `features/geometry.{N}.3.2.float32.frames`. `read_corpus_frame` decodes a block's whole byte range with `zstd::bulk::Decompressor::decompress` and checks only the decoded length, and that call decodes every frame in the range and skips skippable frames. A probe wrote a 400-row `.kdf` with `write_kdf`, rewrote block 0 of its 13-block descriptor corpus as two frames, and separately as its frame followed by a skippable frame, with the offsets entry rewritten to match: `LazyKdForest` opened both files and `verify_kdf` returned `(True, [])` for both. The `.zst` half of the rule has been enforced since PR #1600 by `sfmtool_archive_io::check_one_zst_frame`, which the `.kdf` reader runs on its `.zst` entries; the `.frames` half is enforced nowhere. Every writer compresses each block into one frame (`encode_batch`), and no `.kdf` is checked in (`git ls-files` lists none), so a reader that refuses more is no format version change, as the container spec says of the `.zst` refusal. [Every file format has the same I/O shape](../specs/STANDARDS.md#every-file-format-has-the-same-io-shape) (the format crate validates what is read).
+- Proposed fix: before decoding a block, check that `zstd_safe::find_frame_compressed_size` of its bytes is the whole range and that it starts with the zstd frame magic, as `check_one_zst_frame` does, and refuse it otherwise as `InvalidFormat` naming the corpus and block; say in the container spec that a reader refuses such a block; add a test in `sfmtool-kdf-format` with both rewrites above.
+- Effort: low.
+- Risk: low — the check runs once per block read, on bytes already in memory.
+
 ## Dropped for lack of evidence
 
 Suspected by a reader and not shown with a line that was read, so not reported as findings:

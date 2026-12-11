@@ -901,6 +901,75 @@ Still-open findings of the 2026-10-08 report. A finding whose units were not rea
 - Proposed fix: one module parametrized over a model description. Keep the seam tests in each file.
 - Effort: low–medium. Risk: low.
 
+## Addendum (2026-12-10): found during fix round fix-1208
+
+Found by the implementers and auditors of the fix round of 2026-12-08 to 2026-12-10 (branches `fix-1208-*`, PRs #1567–#1609), outside the findings they fixed, and checked against `main` at `60118acd` with the extension rebuilt from it. They are new findings, so they carry no status.
+
+**Check the arrays `write_colmap_db` and `write_colmap_binary` are given before indexing them**
+- Location: `crates/sfmtool-py/src/fileio/colmap_db.rs:94-106` (poses), `:127-131` (pose-prior covariance), `:134` (pose-prior position), `:183` (`qvec_wxyz`), `:191` (`tvec`); `crates/sfmtool-colmap/src/colmap_db/write.rs:197-198` (`write_images`); `crates/sfmtool-py/src/fileio/colmap_binary.rs:393-396` (keypoints), `:414-435` (poses, positions, colours, errors).
+- Problem: each of these raised `PanicException` in a probe of `sfmtool._sfmtool.fileio` with two images and one point:
+  - `write_colmap_db`: `quaternions_wxyz` or `translations_xyz` with one row ("ndarray: index out of bounds"); `camera_indexes` of length 1 (`write.rs:197`, "the len is 1 but the index is 1"); a camera index of 5 with one camera (`write.rs:198`); a pose prior whose `position` has 2 elements (`colmap_db.rs:134`) or whose `position_covariance` is 2×2; a two-view geometry whose `tvec` has 2 elements (`:191`) or whose `qvec_wxyz` has 3 (`:183`).
+  - `write_colmap_binary`: `quaternions_wxyz` or `translations_xyz` with one row, `colors_rgb` or `reprojection_errors` shorter than `positions_xyz`, and a keypoint array of shape (1, 1).
+
+  `write_colmap_binary` already refuses a short `camera_indexes` or track column with an `OSError` naming both lengths, so only the arrays it indexes in the binding are unchecked. `write_images` in `sfmtool-colmap` is behind the public `write_colmap_db`, so a Rust caller panics on the same camera indexes. [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics).
+- Proposed fix: check each array's length and width in `sfmtool-colmap`'s writers, which take the data as slices of fixed-size rows, and return `ColmapDbError::InvalidData` / `ColmapIoError::InvalidData` naming the array and both lengths; the bindings read each row with a width check and map the error as they map the others.
+- Effort: low.
+- Risk: low.
+
+**Refuse an `embedded_patches` reconstruction in `sfm undistort` before writing anything**
+- Location: `src/sfmtool/_undistort_images.py:189` and `:200` (`_remap_tracks`), reached from `undistort_reconstruction_images` at `:578`, after the per-image loop that starts at `:370`.
+- Problem: `sfm undistort seoul_bull_sculpture_ground_truth_v01.sfmr`, and the same for `_v02`, run on a copy of `test-data/images/seoul_bull_sculpture` after `sfm sift --extract`, writes every undistorted image and `.sift` file and then stops with "Error: too many indices for array: array is 0-dimensional, but 1 were indexed", leaving an output workspace with no `.sfmr`. Both ground truths are `embedded_patches` reconstructions, whose `track_feature_indexes` is `None`, so `np.asarray(recon.track_feature_indexes)` is a 0-dimensional array. Without `.sift` files the command stops at the first image instead. `undistort-command.md` describes only a reconstruction whose observations are `.sift` feature indexes (steps 2 and 3 of its Overview) and says nothing about `embedded_patches` input. Every checked-in `.sfmr` under `test-data` is `embedded_patches`, and `sfm merge` refuses such input up front (`_check_inputs`, `merge/reconstructions.py:182-199`).
+- Proposed fix: refuse a reconstruction whose `feature_source` is not `sift_files` before the first image is read, as `sfm merge` does, with a message saying what the command needs, state that in `undistort-command.md`, and test it with the seoul_bull ground truth. Supporting `embedded_patches` input (undistorting `keypoints_xy` and the patch frames) is a larger change for a maintainer to ask for.
+- Effort: low to refuse.
+- Risk: low.
+
+**Give `export_to_nerfstudio` a `Progress` in place of its `progress_callback`**
+- Location: `src/sfmtool/_to_nerfstudio.py:216` (the parameter), `:267-268` and `:285-286` (its calls); `src/sfmtool/_commands/to_nerfstudio.py:100-111` (the CLI's callback).
+- Problem: the export loops over every image, copying it and building its downscaled pyramid, and reports through a `Callable[[int, int, str], None]` with no cancel. [Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress), and a callback beside or instead of a `Progress` is the second interface [One interface, no progress variants](../specs/STANDARDS.md#one-interface-no-progress-variants) rules out. It is the last `progress_callback` in `src/`: `sfm undistort` had the same parameter and was converted by PR #1607.
+- Proposed fix: take `progress: Progress | None`, with a phase per image, a count of the images and a cancel check before each, and have `sfm to-nerfstudio` print its per-image lines from an `on_event` handler, as `sfm undistort` and `sfm render-patches` do.
+- Effort: low.
+- Risk: low.
+
+**Read the 27 remaining 1-D binding arguments through `to_contiguous!`**
+- Location: the 27 bare `as_slice()` reads in `crates/sfmtool-py/src/` listed, with lines, in the 2026-11-14 item "The array-layout rule for bindings is in no spec" in [`2026-12-08-spec-audit.md` § "Carried from the 2026-11-14 audit"](2026-12-08-spec-audit.md#carried-from-the-2026-11-14-audit) (in `fileio/colmap_binary.rs`, `fileio/colmap_db.rs`, `geometry/se3_transform.rs`, `matching/descriptor.rs`, `reconstruction/clone.rs`, `reconstruction/point_subset.rs` and `reconstruction/sfmr_reconstruction.rs`); all 27 are at the lines that item gives.
+- Problem: each refuses a strided or reversed array rather than misreading it, but [python-bindings.md § "Array arguments"](../specs/python-bindings.md#array-arguments) says a binding gives the same result for any layout of the same values. Probed: `clone_with_changes(rms_reprojection_errors=errors[::-1])` raises "'rms_reprojection_errors' must be C-contiguous", `subset_by_image_indices(idx[::-1])` and `subset_by_image_indices(idx[::2])` raise "image_indices must be a contiguous array", `filter_points_by_mask(mask[::2])` raises "mask must be a contiguous array", and `write_colmap_db` with a reversed `camera_indexes` raises `TypeError`.
+- Proposed fix: read each through `to_contiguous!`, and extend `tests/rust_bindings/test_fortran_order_bindings.py` with a reversed and a strided argument for each binding.
+- Effort: low.
+- Risk: low.
+
+**Validate `clusters_to_pair_matches`'s clusters in core**
+- Location: `crates/sfmtool-core/src/features/cluster_match/mod.rs:491-500` (the function, with `.as_slice().unwrap()` on the three `Clusters` fields) and `:508-514` (unchecked indexing of `starts`, `image_starts` and `descriptors`); the binding's checks at `crates/sfmtool-py/src/matching/cluster.rs:293-330`.
+- Problem: `Clusters` has public `Array1` fields, so a Rust caller that builds one with a reversed or strided array panics at the `unwrap`, and one whose `cluster_starts`, member images or member features are out of range panics on the indexing; the function returns `PairMatches`, not a `Result`. The binding checks the CSR offsets, the lengths and every member's range itself and passes standard-layout arrays, so Python cannot reach either panic; the checks are in the binding only. [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics) (validation done only in the binding).
+- Proposed fix: return a `Result` with an error enum holding the binding's checks, read the fields through `as_standard_layout()` or iterate them, and have the binding map the error with `value_err` and drop its copy of the checks.
+- Effort: low.
+- Risk: low.
+
+**Cancel the patch-kernel and cluster-patch binding tests at a known point**
+- Location: `tests/rust_bindings/matching/test_cluster_patches_rust_bindings.py:491-503` (`test_cancelling_the_progress_stops_the_refinement`, cancel at `:498`); `tests/rust_bindings/patches/test_patch_kernel_progress_rust_bindings.py:154-165` (`test_cancelling_the_progress_stops_the_kernel`, two kernels, cancel at `:160`) and `:295-317` (`test_cancelling_the_progress_stops_a_cloud_build`, cancel at `:303`); `tests/rust_bindings/geometry/test_rotation_init_rust_bindings.py:383-397` (`test_a_cancel_during_the_adjustment_raises_interrupted_error`, cancel at `:391`).
+- Problem: each cancels from an `on_event` handler and expects `InterruptedError`. A `Progress` with a handler runs the call on a thread of its own and the calling thread delivers events when it wakes (`crates/sfmtool-py/src/progress/run.rs`, `Watch`), so the cancel reaches the work only after the event is delivered, and a call that ends first returns normally. That is how a test failed on CI for PR #1580; PR #1590 changed the four binding tests of calls under 0.1 s to `cancel_as_called` (`tests/conftest.py:216`), which cancels at a known point. The three patch and cluster tests size their calls so that a whole run would take from about 0.35 s (the cloud build, by the comment above it) to several seconds, so they have not been seen to fail, but they rest on the same timing. `rotation_init`'s test was added after the round, by PR #1615, and how long its adjustment would run uncancelled was not measured. All four passed here, each in 0.06 s or less. [Tests assert something that can fail](../specs/STANDARDS.md#tests-assert-something-that-can-fail) (a test made to pass by the order work happens in).
+- Proposed fix: cancel through `cancel_as_called`, or through a hook in `progress::run` that cancels on the worker thread when a named event is reported, so the cancel lands at the event whatever the timing. The maintainer has another agent working on flaky tests, so check that work first, as it may cover these.
+- Effort: low.
+- Risk: low.
+
+**Pass the reversed array itself in `test_reversed_1d_field_round_trips`**
+- Location: `tests/rust_bindings/test_fortran_order_bindings.py:312-327`, the argument at `:322`.
+- Problem: the test exists to send `clone_with_changes` a reversed 1-D array, and asserts `reversed_view` is not C-contiguous, but it passes `np.ascontiguousarray(reversed_view)`, so the binding only ever sees a C-ordered array and the test passes whatever the binding does with a reversed one. Passed as it is, the array raises "'rms_reprojection_errors' must be C-contiguous" (`reconstruction/clone.rs:302`, one of the 27 reads in "Read the 27 remaining 1-D binding arguments through `to_contiguous!`"). [Tests assert something that can fail](../specs/STANDARDS.md#tests-assert-something-that-can-fail).
+- Proposed fix: pass `reversed_view`, with the fix to `clone.rs:302` that makes it pass, as `test_reversed_2d_thumbnails_round_trip` beside it already does for a 2-D field.
+- Effort: low.
+- Risk: low.
+
+**Write the per-observation pose residual once, with one rule for "in front"**
+- Location: `crates/sfmtool-core/src/geometry/reconstruction_growth.rs:240` (`residual_norm`, called at `:574`, `:1222` and `reconstruction_growth/steps.rs:468`), `geometry/resect_translation.rs:118` (`residual_norm`, called at `:201`, `:240`), `geometry/pose_refine.rs:46` (`residual_norms`).
+- Problem: three private functions compute the pixel residual of an observation under a pose, and differ:
+  - growth's returns `None` for a non-finite point or one `ray_to_pixel` refuses, and projects a direction by the rotation alone;
+  - `resect_translation`'s returns `INVALID_RESIDUAL` unless the point is in front, `z < 0`, or for a ray-path model `ray·(R·X + t) > 0`;
+  - `pose_refine`'s returns `INVALID_RESIDUAL` only when `ray_to_pixel` refuses, with no finiteness check.
+
+  For a perspective camera the three agree, since `ray_to_pixel` refuses `z >= 0`. For a fisheye or equirectangular camera only `resect_translation`'s refuses a point on the far side of the observed ray, so growth's inlier fractions and `pose_refine` can count a point there that resection refuses; not confirmed by running on a fisheye dataset. Growth's `inlier_fraction_within` is the scorer pose verification's repair now uses (PR #1609).
+- Proposed fix: one `pub(crate)` residual in `geometry/` with the chirality test `resect_translation` documents, taking `w = 0` rows as growth's does, called from all three; or, if the rules are meant to differ, names and doc comments that say so.
+- Effort: low to medium.
+- Risk: medium — inlier counts on fisheye datasets can change.
+
 ## Closed since the last snapshot
 
 No open finding of the 2026-10-08 report is closed by this run's numbers. One sub-item inside a carried finding closed: the five `translation_averaging` constants are now exported by the binding and three are signature defaults (see "Make the format binding signatures match").
