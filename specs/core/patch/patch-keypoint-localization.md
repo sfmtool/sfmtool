@@ -53,7 +53,8 @@ pub fn localize_patch_keypoints<'s>(
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
 ) -> Result<KeypointLocalization, LocalizeError>;
-// LocalizeError: OutOfMemory { bytes }, Photograph(PhotographReadError), Cancelled
+// LocalizeError: OutOfMemory { bytes }, Photograph(PhotographReadError), Cancelled,
+//                Input(PatchInputError)
 
 pub fn localize_patch_cloud_keypoints(
     cloud: &PatchCloud,
@@ -65,7 +66,7 @@ pub fn localize_patch_cloud_keypoints(
     surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>, // per patch
     params: &KeypointLocalizeParams,
     progress: &Progress<'_>,
-) -> Result<Vec<KeypointLocalization>, PhotographReadError>;
+) -> Result<Vec<KeypointLocalization>, LocalizeError>;
 
 pub fn keypoint_grid_offset(
     patch: &OrientedPatch, view: &ProjectedImage<'_>,
@@ -94,9 +95,18 @@ pub fn view_cache_bytes(params: &KeypointLocalizeParams, channels: usize) -> usi
 - **The call is fallible because the buffers are the caller's to size.** The
   context tile grows as the square of `search` (below), so a caller that takes
   the radius from a person can ask for more than the machine holds;
-  `localize_patch_keypoints` reports `LocalizeError::OutOfMemory` instead of
-  aborting the process, and `LocalizeError::Cancelled` when its `Progress` is
-  cancelled.
+  `localize_patch_keypoints` and the batch report `LocalizeError::OutOfMemory`
+  instead of aborting the process, and `LocalizeError::Cancelled` when their
+  `Progress` is cancelled.
+- **Input that does not fit together is refused before anything is read.**
+  An image of `patch_views` past `views`, keypoints not parallel to the
+  views they seed, and, in the batch, a `patch_views`, `patch_keypoints` or
+  `references` not parallel to the cloud are `LocalizeError::Input` with a
+  `PatchInputError` naming the argument (`patch_views[3]` for a patch of the
+  batch). The batch reads an empty `patch_keypoints` entry as an unseeded
+  patch, so only a non-empty one must be parallel to its patch views. A
+  reference position past the patch views is not an error: it names no
+  view, so the reference-view rule picks one.
 - **The surface is per view, from the caller.** A measured point's surface is
   one height field, but each observation sees its own texels of it (its
   visibility bits), and only the caller knows which observation a view is:
@@ -112,9 +122,8 @@ pub fn view_cache_bytes(params: &KeypointLocalizeParams, channels: usize) -> usi
   found keypoint and its blur-matched score share
   ([view-region-pyramids.md](../camera/view-region-pyramids.md)). The result is
   the same, bit for bit, whichever way a read reaches its pixels. A read that
-  fails is `LocalizeError::Photograph` from `localize_patch_keypoints`, and the
-  first patch's `PhotographReadError` from the batch, which returns
-  `PhotographReadError::Cancelled` for a cancelled batch.
+  fails is `LocalizeError::Photograph`, from the batch the first failing
+  patch's, and a cancelled batch returns `LocalizeError::Cancelled`.
 - **The batch form is parallel over points** (rayon) and takes a `Progress`
   that counts `patches` about every hundredth of the way, in order whichever
   worker finishes first, is polled for cancellation before each patch and

@@ -35,7 +35,7 @@ pub fn refine_patch_keypoints<'s>(
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // per position in patch_views
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,               // times the renders when detailed; polled by the reads
-) -> Result<KeypointRefinement, PhotographReadError>;
+) -> Result<KeypointRefinement, PatchKernelError>;
 
 pub fn refine_patch_cloud_keypoints(
     cloud: &PatchCloud,
@@ -47,7 +47,9 @@ pub fn refine_patch_cloud_keypoints(
     surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>, // per patch
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
-) -> Result<Vec<KeypointRefinement>, PhotographReadError>;
+) -> Result<Vec<KeypointRefinement>, PatchKernelError>;
+// PatchKernelError: Input(PatchInputError), refused before anything is read,
+// or Photograph(PhotographReadError)
 
 pub enum ReferenceTemplate<'a> {
     Bitmap(&'a [u8]),                          // an R×R RGBA bitmap, as a .sfmr stores it
@@ -63,7 +65,7 @@ pub fn refine_view_against_reference(
     target_keypoint: [f64; 2],
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,                 // polled for cancellation by the reads
-) -> Result<Option<([f64; 2], f64)>, PhotographReadError>; // the keypoint and its ECC score
+) -> Result<Option<([f64; 2], f64)>, PatchKernelError>; // the keypoint and its ECC score
 ```
 
 **Why it is shaped this way.**
@@ -138,9 +140,19 @@ pub fn refine_view_against_reference(
   target's core at its seed is off the photograph by more than its solve over
   the pixels on it admits
   ([A core partly off the photograph](#a-core-partly-off-the-photograph)).
+- **Input that does not fit together is refused before anything is read.**
+  An image of `patch_views` past `views`, keypoints not parallel to the
+  views they seed, a `target` or a template's `image` past `views`, and, in
+  the batch, a `patch_views`, `patch_keypoints` or `references` not parallel
+  to the cloud are `PatchKernelError::Input` with a `PatchInputError` naming
+  the argument (`patch_views[3]` for a patch of the batch). Every
+  `patch_keypoints` entry of the batch is parallel to its patch views, an
+  empty patch's empty. A reference position past the patch views names no
+  view, so the reference-view rule picks one.
 - **The batch form is parallel over points** (rayon). Its `Progress` receives a
   `patches` count, is polled for cancellation before each patch (a cancelled
-  batch returns `PhotographReadError::Cancelled`), and, when detailed, times
+  batch returns `PhotographReadError::Cancelled` in `PatchKernelError::Photograph`),
+  and, when detailed, times
   each sampler's renders in its own detail phase. The count is of `patches`,
   about every hundredth of the way, in order whichever worker finishes first.
   The PyO3 binding `PatchCloud.refine_keypoints` calls it, with each point's
@@ -156,7 +168,8 @@ pub fn refine_view_against_reference(
   reference observation, where it is the template, once through regions of
   its own from the same pool. The
   keypoints are the same, bit for bit, whichever way a read reaches its pixels,
-  and a read that fails is the call's `PhotographReadError` in place of its
+  and a read that fails is the call's `PhotographReadError`, in
+  `PatchKernelError::Photograph`, in place of its
   result, the batch's the first patch's that failed.
 
 **Example.** Refine a point's views from the localizer's keypoints, with the

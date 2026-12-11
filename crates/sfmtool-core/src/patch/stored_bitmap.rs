@@ -454,7 +454,8 @@ pub fn render_reference<'r, 's>(
         sampler,
         options,
         progress,
-    )?;
+    )
+    .map_err(|e| e.expect_photograph("every view's tile was rendered from `views` above"))?;
     Ok(ReferenceRender {
         tiles,
         semi_axes,

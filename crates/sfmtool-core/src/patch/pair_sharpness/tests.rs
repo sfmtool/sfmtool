@@ -129,14 +129,17 @@ fn only_the_sharper_views_are_assessed_each_once() {
     // View 0 is the sharper against 1 and 2, view 1 against 2.
     assert_eq!(calls, [0, 1]);
     assert_eq!(blurs.assessed(), 2);
-    assert!(blurs.assessment(2).is_none() && blurs.assessment(3).is_none());
-    let p = blurs.pair(0, 2).unwrap();
+    assert_eq!(
+        (blurs.assessment(2), blurs.assessment(3)),
+        (Ok(None), Ok(None))
+    );
+    let p = blurs.pair(0, 2).unwrap().unwrap();
     assert_eq!((p.view, p.assessment), (0, &stand_in(0)));
     assert!((p.target - 1.4).abs() < 1e-12, "{}", p.target);
     // Either order of the pair names the same view.
-    assert_eq!(blurs.pair(2, 0), Some(p));
-    assert_eq!(blurs.pair(2, 1).unwrap().view, 1);
-    assert_eq!(blurs.pair(0, 3), None);
+    assert_eq!(blurs.pair(2, 0), Ok(Some(p)));
+    assert_eq!(blurs.pair(2, 1).unwrap().unwrap().view, 1);
+    assert_eq!(blurs.pair(0, 3), Ok(None));
     // Under `Plain` nothing is assessed and no pair is blurred.
     let mut none = 0;
     let plain = TrackBlurs::assess(&ellipses, PairMatching::Plain, |_, _| {
@@ -144,7 +147,7 @@ fn only_the_sharper_views_are_assessed_each_once() {
         None
     });
     assert_eq!((none, plain.assessed()), (0, 0));
-    assert_eq!(plain.pair(0, 2), None);
+    assert_eq!(plain.pair(0, 2), Ok(None));
 }
 
 /// A view whose assessment cannot be read leaves its pairs plain, and is not
@@ -158,7 +161,7 @@ fn a_view_without_an_assessment_is_read_plain() {
         None
     });
     assert_eq!((calls, blurs.assessed()), (1, 1));
-    assert_eq!(blurs.pair(0, 1), None);
+    assert_eq!(blurs.pair(0, 1), Ok(None));
 }
 
 /// Which views are assessed, and which view of each pair is blurred to what
@@ -193,10 +196,32 @@ fn the_blurs_do_not_depend_on_the_order_of_the_views() {
             if a == b {
                 continue;
             }
-            let f = forward.pair(a, b);
-            let r = backward.pair(flip(a), flip(b));
+            let f = forward.pair(a, b).unwrap();
+            let r = backward.pair(flip(a), flip(b)).unwrap();
             assert_eq!(f.map(|p| p.view), r.map(|p| flip(p.view)), "{a}-{b}");
             assert_eq!(f.map(|p| p.target), r.map(|p| p.target), "{a}-{b}");
         }
     }
+}
+
+/// A position past the track's views is refused, naming the argument, rather
+/// than indexing past the views.
+#[test]
+fn a_position_past_the_views_is_refused() {
+    let ellipses = [Some(ellipse(0.4, 0.3, 0.0)), Some(ellipse(1.6, 1.4, 0.0))];
+    let blurs = TrackBlurs::assess(&ellipses, PairMatching::BlurMatched, |v, _| {
+        Some(stand_in(v))
+    });
+    let past = |argument: &str, position| PatchInputError::PositionOutOfRange {
+        argument: argument.to_string(),
+        position,
+        of: "the track's views".to_string(),
+        len: 2,
+    };
+    assert_eq!(blurs.pair(2, 0).unwrap_err(), past("a", 2));
+    assert_eq!(blurs.pair(0, 5).unwrap_err(), past("b", 5));
+    assert_eq!(blurs.assessment(2).unwrap_err(), past("v", 2));
+    // The last view is still a view.
+    assert!(blurs.pair(0, 1).unwrap().is_some());
+    assert!(blurs.assessment(1).is_ok());
 }

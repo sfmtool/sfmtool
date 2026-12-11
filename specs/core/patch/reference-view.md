@@ -146,7 +146,9 @@ pub fn read_track<'r, 's>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     keypoints: &[Option<[f64; 2]>], tiles: &[&ViewTile], semi_axes: &[Option<TileSemiAxes>],
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>, // what view k's tile follows
     sampler: SamplerChoice, options: &ReferenceViewOptions,
-    progress: &Progress<'_>) -> Result<TrackReading, PhotographReadError>;
+    progress: &Progress<'_>) -> Result<TrackReading, PatchKernelError>;
+// PatchKernelError: Input(PatchInputError) for a member past `views`, refused before
+// anything is read, or Photograph(PhotographReadError)
 
 // patch::stored_bitmap
 pub struct PatchBitmap { pub rgba: Vec<u8>, pub reference: usize } // the pick

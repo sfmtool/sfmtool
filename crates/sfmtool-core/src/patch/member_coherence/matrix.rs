@@ -26,6 +26,7 @@ use crate::patch::normal_refine::{
 use crate::patch::pair_sharpness::TrackBlurs;
 use crate::patch::self_similarity::{zncc_self_similarity_radius, PatchTile, SelfSimilarityParams};
 use crate::patch::stored_bitmap::BitmapSurface;
+use crate::patch::{PatchInputError, PatchKernelError};
 use crate::progress::Progress;
 use crate::progress_note;
 
@@ -124,11 +125,10 @@ pub(crate) fn member_regions<'a>(
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of a read of a member's photograph that failed.
-///
-/// # Panics
-///
-/// Panics if `member_keypoints` is given and is not parallel to `members`.
+/// [`PatchKernelError::Photograph`] with the error of a read of a member's
+/// photograph that failed. Before reading anything,
+/// [`PatchKernelError::Input`] when a member's image is past `views` or
+/// `member_keypoints` is given and not parallel to `members`.
 pub fn member_zncc_matrix<'r, 's>(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
@@ -137,15 +137,19 @@ pub fn member_zncc_matrix<'r, 's>(
     member_surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &MemberCoherenceParams,
     progress: &Progress<'_>,
-) -> Result<MemberMatrix, PhotographReadError> {
+) -> Result<MemberMatrix, PatchKernelError> {
     let resolution = params.resolution.max(2);
 
+    PatchInputError::check_views(members.iter().map(|(m, _)| *m), views.len(), || {
+        "members".into()
+    })?;
     if let Some(kps) = member_keypoints {
-        assert_eq!(
+        PatchInputError::check_length(
             kps.len(),
             members.len(),
-            "member_keypoints must be parallel to members"
-        );
+            || "member_keypoints".into(),
+            || "members".into(),
+        )?;
     }
 
     // Dedup first-seen-wins, carrying each survivor's keypoint and regions
@@ -652,16 +656,19 @@ fn fill_blur_matched(
             pairs += 1;
             // The sharper member blurred to the target, where its assessment
             // gives a width.
-            let blur = blurs.pair(a, b).and_then(|p| {
-                let sigma = blur_to_length_into(
-                    &planes[p.view],
-                    p.assessment,
-                    p.target,
-                    &mut blurred,
-                    &mut blur_scratch,
-                )?;
-                (sigma > 0.0).then_some(p.view)
-            });
+            let blur = blurs
+                .pair(a, b)
+                .expect("the blurs were assessed over one ellipse per member")
+                .and_then(|p| {
+                    let sigma = blur_to_length_into(
+                        &planes[p.view],
+                        p.assessment,
+                        p.target,
+                        &mut blurred,
+                        &mut blur_scratch,
+                    )?;
+                    (sigma > 0.0).then_some(p.view)
+                });
             let Some(sharp) = blur else {
                 table[ia * k + ib] = plain[ia * k + ib];
                 table[ib * k + ia] = plain[ib * k + ia];

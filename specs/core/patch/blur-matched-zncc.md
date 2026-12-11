@@ -119,8 +119,9 @@ pub struct PairTarget<'a> { pub view: usize, pub assessment: &'a BlurAssessment,
 impl TrackBlurs {
     pub fn assess(ellipses: &[Option<[[f64; 2]; 2]>], matching: PairMatching,
         assess: impl FnMut(usize, &[[f64; 2]; 2]) -> Option<BlurAssessment>) -> Self;
-    pub fn pair(&self, a: usize, b: usize) -> Option<PairTarget<'_>>;
-    pub fn assessment(&self, v: usize) -> Option<&BlurAssessment>;
+    // Err(PatchInputError::PositionOutOfRange) for a position past the views.
+    pub fn pair(&self, a: usize, b: usize) -> Result<Option<PairTarget<'_>>, PatchInputError>;
+    pub fn assessment(&self, v: usize) -> Result<Option<&BlurAssessment>, PatchInputError>;
     pub fn assessed(&self) -> usize;
 }
 
@@ -229,7 +230,8 @@ fn blurred_pairs(tiles: &[TilePlanes], ellipses: &[Option<[[f64; 2]; 2]>]) {
     let mut blurred = TilePlanes::default();
     for a in 0..tiles.len() {
         for b in (a + 1)..tiles.len() {
-            let Some(p) = blurs.pair(a, b) else { continue };
+            // The ellipses are parallel to `tiles`, so `pair` refuses no `a`, `b` here.
+            let Some(p) = blurs.pair(a, b).expect("a view of the track") else { continue };
             if let Some(sigma) =
                 blur_to_length_into(&tiles[p.view], p.assessment, p.target, &mut blurred, &mut scratch)
             {

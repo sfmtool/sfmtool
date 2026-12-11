@@ -24,7 +24,7 @@ fn matrix(rows: &[&[f64]]) -> MemberMatrix {
         assert_eq!(r.len(), k, "matrix must be square");
         flat.extend_from_slice(r);
     }
-    MemberMatrix::from_zncc((0..k as u32).collect(), flat)
+    MemberMatrix::from_zncc((0..k as u32).collect(), flat).unwrap()
 }
 
 fn defaults() -> MemberCoherenceParams {
@@ -141,7 +141,7 @@ fn drift_chain_is_kept_whole_by_the_margin_gate() {
             flat[i * k + j] = 0.99 - 0.16 * d;
         }
     }
-    let m = MemberMatrix::from_zncc((0..k as u32).collect(), flat);
+    let m = MemberMatrix::from_zncc((0..k as u32).collect(), flat).unwrap();
     let d = decide_member_coherence(&m, &defaults());
     assert_eq!(d.verdict, MemberVerdict::KeepAll);
     assert_eq!(kept_indexes(&d), (0..k).collect::<Vec<_>>());
@@ -366,7 +366,7 @@ fn two_member_and_empty_tracks_are_always_kept() {
             MemberVerdict::KeepAll
         );
     }
-    let empty = MemberMatrix::from_zncc(Vec::new(), Vec::new());
+    let empty = MemberMatrix::from_zncc(Vec::new(), Vec::new()).unwrap();
     let d = decide_member_coherence(&empty, &defaults());
     assert_eq!(d.verdict, MemberVerdict::KeepAll);
     assert!(d.kept.is_empty());
@@ -963,7 +963,7 @@ fn tight_core_plus_outsider(n: usize, outside: f64) -> MemberMatrix {
             };
         }
     }
-    MemberMatrix::from_zncc((0..k as u32).collect(), z)
+    MemberMatrix::from_zncc((0..k as u32).collect(), z).unwrap()
 }
 
 #[test]
@@ -1016,7 +1016,7 @@ fn a_monotone_drift_chain_is_untouched_by_the_relative_bar() {
             z[a * k + b] = 1.0 - 0.14 * (a as f64 - b as f64).abs();
         }
     }
-    let m = MemberMatrix::from_zncc((0..k as u32).collect(), z);
+    let m = MemberMatrix::from_zncc((0..k as u32).collect(), z).unwrap();
     for p in [absolute(), defaults()] {
         let d = decide_member_coherence(&m, &p);
         assert_eq!(d.verdict, MemberVerdict::KeepAll);
@@ -1071,7 +1071,7 @@ fn a_wide_scatter_track_collapses_back_to_the_absolute_thresholds() {
             };
         }
     }
-    let m = MemberMatrix::from_zncc((0..k as u32).collect(), z);
+    let m = MemberMatrix::from_zncc((0..k as u32).collect(), z).unwrap();
     let d = decide_member_coherence(&m, &defaults());
     let base = decide_member_coherence(&m, &absolute());
     assert_eq!(d.verdict, base.verdict);
@@ -1122,7 +1122,7 @@ fn the_ceiling_stops_a_perfect_core_demanding_perfection() {
         z[a] = 0.80;
         z[a * k] = 0.80;
     }
-    let m = MemberMatrix::from_zncc((0..k as u32).collect(), z);
+    let m = MemberMatrix::from_zncc((0..k as u32).collect(), z).unwrap();
     let d = decide_member_coherence(&m, &defaults());
     assert_eq!(d.core_center, 1.0);
     assert_eq!(d.core_scatter, SELF_BAR_MIN_SCATTER);
@@ -1164,7 +1164,7 @@ fn the_scatter_is_one_sided_so_contamination_cannot_set_its_own_bar() {
                 };
             }
         }
-        MemberMatrix::from_zncc((0..k as u32).collect(), z)
+        MemberMatrix::from_zncc((0..k as u32).collect(), z).unwrap()
     };
     let all = vec![true; 12];
     let want = core_coherence(&contaminated(0.88).zncc, 12, &all).unwrap();
@@ -1235,6 +1235,7 @@ fn two_scale_outsider(n: usize, outside: f64, outside_coarse: f64) -> MemberMatr
     let fine = tight_core_plus_outsider(n, outside);
     let coarse = tight_core_plus_outsider(n, outside_coarse);
     MemberMatrix::from_zncc_scales(fine.members.clone(), fine.zncc, vec![coarse.zncc], vec![2])
+        .unwrap()
 }
 
 /// The retained-deficit ratio `two_scale_outsider` produces, straight off the
@@ -1328,7 +1329,7 @@ fn exoneration_off_and_no_coarse_scale_both_leave_the_self_bar_alone() {
     // acting on it is switched off.
     assert!(raw.retained_deficit[0].is_finite());
 
-    let no_scale = MemberMatrix::from_zncc(m.members.clone(), m.zncc.clone());
+    let no_scale = MemberMatrix::from_zncc(m.members.clone(), m.zncc.clone()).unwrap();
     let d = decide_member_coherence(&no_scale, &defaults());
     assert_eq!(d.verdict, MemberVerdict::Split);
     assert!(d.relative_flagged[0]);
@@ -1365,7 +1366,8 @@ fn only_the_relative_terms_evictions_are_exonerable() {
             coarse[a * k + b] = c;
         }
     }
-    let m = MemberMatrix::from_zncc_scales((0..k as u32).collect(), fine, vec![coarse], vec![2]);
+    let m = MemberMatrix::from_zncc_scales((0..k as u32).collect(), fine, vec![coarse], vec![2])
+        .unwrap();
     let d = decide_member_coherence(&m, &defaults());
     assert_eq!(d.verdict, MemberVerdict::Split);
     assert_eq!(kept_indexes(&d), vec![1, 2, 3, 4]);
@@ -1417,7 +1419,8 @@ fn sparing_enough_members_turns_a_retirement_into_a_split() {
             }
         }
     }
-    let m = MemberMatrix::from_zncc_scales((0..k as u32).collect(), fine, vec![coarse], vec![2]);
+    let m = MemberMatrix::from_zncc_scales((0..k as u32).collect(), fine, vec![coarse], vec![2])
+        .unwrap();
 
     let raw = decide_member_coherence(
         &m,
@@ -1492,7 +1495,7 @@ fn sharpness_is_reported_for_every_scored_member_whatever_the_verdict() {
         "the soft member stands out: {soft} against a core max of {core_max}"
     );
     // A matrix with no coarse scale reports nothing rather than zero.
-    let plain = MemberMatrix::from_zncc(m.members.clone(), m.zncc.clone());
+    let plain = MemberMatrix::from_zncc(m.members.clone(), m.zncc.clone()).unwrap();
     let dp = decide_member_coherence(&plain, &defaults());
     assert!(dp.sharpness_deficit.iter().all(|s| s.is_nan()));
 }
@@ -1748,12 +1751,12 @@ fn the_decision_reads_the_blur_matched_table() {
         [0.93, 0.93, 0.93, 1.0],
     ]
     .concat();
-    let alone = MemberMatrix::from_zncc((0..4).collect(), plain.clone());
+    let alone = MemberMatrix::from_zncc((0..4).collect(), plain.clone()).unwrap();
     assert_eq!(
         decide_member_coherence(&alone, &absolute()).verdict,
         MemberVerdict::Split
     );
-    let both = MemberMatrix::from_zncc_blur_matched((0..4).collect(), plain, matched);
+    let both = MemberMatrix::from_zncc_blur_matched((0..4).collect(), plain, matched).unwrap();
     let d = decide_member_coherence(&both, &absolute());
     assert_eq!(d.verdict, MemberVerdict::KeepAll);
     assert_eq!(d.support, 4);

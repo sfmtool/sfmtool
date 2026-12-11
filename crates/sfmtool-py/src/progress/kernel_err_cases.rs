@@ -32,11 +32,21 @@ use sfmtool_core::patch::cloud::PatchCloudError;
 use sfmtool_core::patch::keypoint_localize::LocalizeError;
 use sfmtool_core::patch::spawn::SpawnError;
 use sfmtool_core::patch::stored_bitmap::CloudRenderError;
+use sfmtool_core::patch::{PatchInputError, PatchKernelError};
 use sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError;
 
 use crate::helpers::kernel_err;
 
 /// A photograph read that failed for a reason other than a cancel.
+/// An image index past the views, the input error the patch kernels refuse.
+fn view_out_of_range() -> PatchInputError {
+    PatchInputError::ViewOutOfRange {
+        argument: "patch_views[0]".to_string(),
+        view: 3,
+        views: 2,
+    }
+}
+
 fn not_found() -> PhotographReadError {
     PhotographReadError::NotFound {
         path: PathBuf::from("missing.jpg"),
@@ -242,6 +252,32 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         LocalizeError,
         "photograph",
         LocalizeError::Photograph(not_found())
+    );
+    case!(
+        LocalizeError,
+        "input",
+        LocalizeError::Input(view_out_of_range())
+    );
+    case!(
+        LocalizeError,
+        "input",
+        LocalizeError::OutOfMemory { bytes: 1 << 40 }
+    );
+
+    case!(
+        PatchKernelError,
+        "cancelled",
+        PatchKernelError::Photograph(ReadCancelled)
+    );
+    case!(
+        PatchKernelError,
+        "photograph",
+        PatchKernelError::Photograph(not_found())
+    );
+    case!(
+        PatchKernelError,
+        "input",
+        PatchKernelError::Input(view_out_of_range())
     );
 
     case!(

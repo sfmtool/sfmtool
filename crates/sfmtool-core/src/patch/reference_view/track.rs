@@ -10,7 +10,6 @@ use super::agreement::{cell_agreement, finite_middle, CellAgreement};
 use super::tile::ViewTile;
 use super::{choose_reference_view, ReferenceChoice, ReferenceReadings, ReferenceViewOptions};
 use crate::camera::sampler::{SamplerChoice, ViewRegions};
-use crate::camera::PhotographReadError;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::member_coherence::{member_zncc_matrix, MemberCoherenceParams};
 use crate::patch::normal_refine::ProjectedImage;
@@ -18,6 +17,7 @@ use crate::patch::self_similarity::{
     zncc_self_similarity_parts, InterleavedTile, SelfSimilarityParams,
 };
 use crate::patch::stored_bitmap::BitmapSurface;
+use crate::patch::PatchKernelError;
 use crate::progress::Progress;
 
 /// What the reference-view rule read across one track's views, and what it
@@ -153,7 +153,9 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of a read of a view's photograph that failed.
+/// [`PatchKernelError::Photograph`] with the error of a read of a view's
+/// photograph that failed, and, before reading anything,
+/// [`PatchKernelError::Input`] when a member's image is past `views`.
 ///
 /// # Panics
 ///
@@ -171,7 +173,7 @@ pub fn read_track<'r, 's>(
     sampler: SamplerChoice,
     options: &ReferenceViewOptions,
     progress: &Progress<'_>,
-) -> Result<TrackReading, PhotographReadError> {
+) -> Result<TrackReading, PatchKernelError> {
     let k = members.len();
     assert!(
         keypoints.len() == k && tiles.len() == k && semi_axes.len() == k,

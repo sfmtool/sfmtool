@@ -364,6 +364,19 @@ class TestSpawnValidation:
         with pytest.raises(ValueError, match="out of range for this scene"):
             _spawn(scene, [[2.0, 0.0]], patch_views=[[0, 1, 9]])
 
+    def test_a_search_past_the_machine_s_memory(self, scene):
+        """The localizer's buffers grow as the square of ``search``: one no
+        machine can allocate is a ValueError, not a panic."""
+        with pytest.raises(ValueError, match="could not allocate"):
+            _spawn(scene, [[2.0, 0.0]], search=1e7)
+
+
+def test_localize_keypoints_refuses_a_search_past_the_machine_s_memory(scene):
+    """``PatchCloud.localize_keypoints`` raises ValueError for a search whose
+    buffers no machine can allocate, where its batch used to panic."""
+    with pytest.raises(ValueError, match="could not allocate"):
+        _localize(scene, _cloud(), search=1e7)
+
 
 # ---------------------------------------------------------------------------
 # `localize_keypoints(patch_keypoints=...)`

@@ -28,6 +28,7 @@ _ERROR_TYPES = {
     "RefitPointsError",
     "TrackAtPixelError",
     "LocalizeError",
+    "PatchKernelError",
     "AddImageToTracksError",
     "SpawnError",
     "PatchCloudError",

@@ -40,11 +40,10 @@
 use rayon::prelude::*;
 
 use crate::camera::sampler::RegionPool;
-use crate::camera::PhotographReadError;
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::normal_refine::{PatchWindow, ProjectedImage, SamplerChoice, MIN_MASK_PIXELS};
 use crate::patch::pair_sharpness::PairMatching;
-use crate::patch::PatchCounter;
+use crate::patch::{PatchCounter, PatchInputError, PatchKernelError};
 use crate::progress::Progress;
 
 /// Tunables for [`validate_member_coherence`].
@@ -250,6 +249,20 @@ pub struct MemberMatrix {
     pub pairs_blurred: u32,
 }
 
+/// [`PatchInputError::MatrixSize`] where `len`, the length of `argument`, is
+/// not that of a row-major `k×k` matrix.
+fn check_matrix_size(argument: &str, len: usize, k: usize) -> Result<(), PatchInputError> {
+    if len == k * k {
+        Ok(())
+    } else {
+        Err(PatchInputError::MatrixSize {
+            argument: argument.to_string(),
+            len,
+            members: k,
+        })
+    }
+}
+
 impl MemberMatrix {
     /// Build a matrix from an already-computed row-major `k×k` ZNCC table (the
     /// entry point for callers holding their own pairwise scores, and for tests).
@@ -258,10 +271,11 @@ impl MemberMatrix {
     /// which leaves [multi-scale
     /// exoneration](decide_member_coherence#multi-scale-exoneration) inactive.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if `zncc.len() != members.len() * members.len()`.
-    pub fn from_zncc(members: Vec<u32>, zncc: Vec<f64>) -> Self {
+    /// [`PatchInputError::MatrixSize`] when `zncc` does not hold
+    /// `members.len()²` entries.
+    pub fn from_zncc(members: Vec<u32>, zncc: Vec<f64>) -> Result<Self, PatchInputError> {
         Self::from_zncc_scales(members, zncc, Vec::new(), Vec::new())
     }
 
@@ -271,38 +285,39 @@ impl MemberMatrix {
     /// from the **full-scale** table alone, which is the one the decision rule
     /// admits members on.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if any table is not `k×k`, or if `coarse_factors` is not parallel
-    /// to `zncc_coarse`.
+    /// [`PatchInputError::MatrixSize`] when `zncc` or a table of
+    /// `zncc_coarse` does not hold `members.len()²` entries, and
+    /// [`PatchInputError::Length`] when `coarse_factors` is not parallel to
+    /// `zncc_coarse`.
     pub fn from_zncc_scales(
         members: Vec<u32>,
         mut zncc: Vec<f64>,
         mut zncc_coarse: Vec<Vec<f64>>,
         coarse_factors: Vec<u32>,
-    ) -> Self {
+    ) -> Result<Self, PatchInputError> {
         let k = members.len();
-        assert_eq!(zncc.len(), k * k, "zncc must be a k*k row-major matrix");
-        assert_eq!(
-            zncc_coarse.len(),
+        check_matrix_size("zncc", zncc.len(), k)?;
+        PatchInputError::check_length(
             coarse_factors.len(),
-            "coarse_factors must be parallel to zncc_coarse"
-        );
+            zncc_coarse.len(),
+            || "coarse_factors".into(),
+            || "zncc_coarse".into(),
+        )?;
+        for (c, table) in zncc_coarse.iter().enumerate() {
+            check_matrix_size(&format!("zncc_coarse[{c}]"), table.len(), k)?;
+        }
         for i in 0..k {
             zncc[i * k + i] = 1.0;
         }
         for table in &mut zncc_coarse {
-            assert_eq!(
-                table.len(),
-                k * k,
-                "every coarse table must be a k*k row-major matrix"
-            );
             for i in 0..k {
                 table[i * k + i] = 1.0;
             }
         }
         let scored = scored_mask(&zncc, k);
-        Self {
+        Ok(Self {
             members,
             zncc,
             zncc_coarse,
@@ -311,33 +326,30 @@ impl MemberMatrix {
             n_support: 0,
             blur_matched_zncc: Vec::new(),
             pairs_blurred: 0,
-        }
+        })
     }
 
     /// [`from_zncc`](Self::from_zncc) with a blur-matched table beside the
     /// plain one, for tests and callers that measure their own. The diagonal
     /// of both is forced to `1.0`.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if either table is not `k×k`.
+    /// [`PatchInputError::MatrixSize`] when `zncc` or `blur_matched_zncc` does
+    /// not hold `members.len()²` entries.
     pub fn from_zncc_blur_matched(
         members: Vec<u32>,
         zncc: Vec<f64>,
         mut blur_matched_zncc: Vec<f64>,
-    ) -> Self {
+    ) -> Result<Self, PatchInputError> {
         let k = members.len();
-        assert_eq!(
-            blur_matched_zncc.len(),
-            k * k,
-            "blur_matched_zncc must be a k*k row-major matrix"
-        );
+        check_matrix_size("blur_matched_zncc", blur_matched_zncc.len(), k)?;
         for i in 0..k {
             blur_matched_zncc[i * k + i] = 1.0;
         }
-        let mut matrix = Self::from_zncc(members, zncc);
+        let mut matrix = Self::from_zncc(members, zncc)?;
         matrix.blur_matched_zncc = blur_matched_zncc;
-        matrix
+        Ok(matrix)
     }
 
     /// The table the decision rule sweeps and gates on: the blur-matched one
@@ -523,7 +535,10 @@ pub use matrix::{coarse_factors_for, member_zncc_matrix};
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of a read of a member's photograph that failed.
+/// [`PatchKernelError::Photograph`] with the error of a read of a member's
+/// photograph that failed. Before reading anything,
+/// [`PatchKernelError::Input`] when an image of `members` is past `views` or
+/// `member_keypoints` is given and not parallel to `members`.
 pub fn validate_member_coherence(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
@@ -531,7 +546,15 @@ pub fn validate_member_coherence(
     members: &[u32],
     member_keypoints: Option<&[Option<[f64; 2]>]>,
     params: &MemberCoherenceParams,
-) -> Result<MemberCoherence, PhotographReadError> {
+) -> Result<MemberCoherence, PatchKernelError> {
+    super::check_patch_views(
+        views.len(),
+        members,
+        member_keypoints.map(<[_]>::len),
+        "members",
+        "member_keypoints",
+        None,
+    )?;
     let matrix = member_zncc_matrix(
         patch,
         views,
@@ -567,14 +590,14 @@ pub fn validate_member_coherence(
 ///
 /// # Errors
 ///
-/// [`PhotographReadError::Cancelled`] when `progress` was cancelled before
-/// every patch was validated, and otherwise the error of a read of a member's
-/// photograph that failed.
-///
-/// # Panics
-///
-/// Panics if `patch_views.len() != cloud.len()`, if `patch_keypoints` is given
-/// and not parallel to `patch_views`, or if an index is out of range.
+/// [`PatchKernelError::Photograph`] with
+/// [`PhotographReadError::Cancelled`](crate::camera::PhotographReadError::Cancelled)
+/// when `progress` was cancelled before every patch was validated, and
+/// otherwise with the error of a read of a member's photograph that failed.
+/// Before reading anything, [`PatchKernelError::Input`] when `patch_views` is
+/// not parallel to the cloud, `patch_keypoints` is given and not parallel to
+/// `patch_views` in both dimensions, or an image of `patch_views` is past
+/// `views`.
 #[allow(clippy::too_many_arguments)]
 pub fn validate_patch_cloud_member_coherence(
     cloud: &PatchCloud,
@@ -584,21 +607,33 @@ pub fn validate_patch_cloud_member_coherence(
     patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     params: &MemberCoherenceParams,
     progress: &Progress<'_>,
-) -> Result<Vec<MemberCoherence>, PhotographReadError> {
-    assert_eq!(
+) -> Result<Vec<MemberCoherence>, PatchKernelError> {
+    PatchInputError::check_length(
         patch_views.len(),
         cloud.len(),
-        "patch_views must be parallel to the cloud"
-    );
+        || "patch_views".into(),
+        || "the cloud's patches".into(),
+    )?;
     if let Some(kps) = patch_keypoints {
-        assert_eq!(
+        PatchInputError::check_length(
             kps.len(),
             patch_views.len(),
-            "patch_keypoints must be parallel to patch_views"
-        );
+            || "patch_keypoints".into(),
+            || "patch_views".into(),
+        )?;
+    }
+    for (i, pv) in patch_views.iter().enumerate() {
+        super::check_patch_views(
+            views.len(),
+            pv,
+            patch_keypoints.map(|k| k[i].len()),
+            "patch_views",
+            "patch_keypoints",
+            Some(i),
+        )?;
     }
     let counter = PatchCounter::new(cloud.len(), "patches", progress);
-    let out: Vec<Option<Result<MemberCoherence, PhotographReadError>>> = cloud
+    let out: Vec<Option<Result<MemberCoherence, PatchKernelError>>> = cloud
         .patches
         .par_iter()
         .enumerate()

@@ -135,7 +135,9 @@ patch view out of range for `views` (`ViewOutOfRange`). `check_spawn_requests`
 runs the same checks alone, so the binding refuses a malformed batch before it
 builds the image pyramids. The localization and the refinement read the
 photographs through `pool`, and a read that fails is
-`SpawnError::Photograph`, with nothing spawned.
+`SpawnError::Photograph`, with nothing spawned. A `search` whose localizer
+buffers cannot be allocated is `SpawnError::OutOfMemory`, with the bytes asked
+for, rather than an abort.
 
 The Python binding (`views, images, cloud, parents, offsets_uv, patch_views`,
 then the keyword params and `progress=None`)

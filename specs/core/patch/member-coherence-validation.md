@@ -678,23 +678,24 @@ pub fn member_zncc_matrix<'r, 's>(
     patch, views, members: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)],
     member_keypoints: Option<&[Option<[f64; 2]>]>,
     member_surface: impl Fn(usize) -> Option<&'s BitmapSurface>, params, progress: &Progress<'_>,
-) -> Result<MemberMatrix, PhotographReadError>;
+) -> Result<MemberMatrix, PatchKernelError>;
 pub fn decide_member_coherence(matrix: &MemberMatrix, params) -> MemberDecision;
 // The matrix and its verdict for one track, each member read through a
 // `ViewRegions` of its own from `pool`, every member on the flat square.
 pub fn validate_member_coherence(
     patch, views, pool: &RegionPool, members, member_keypoints, params,
-) -> Result<MemberCoherence, PhotographReadError>;
+) -> Result<MemberCoherence, PatchKernelError>;
 
 // Batch over a cloud, rayon-parallel across points, results in cloud order.
-// `Err(PhotographReadError::Cancelled)` when `progress` was cancelled before
-// every point was validated, rather than the points it finished, and
-// otherwise the first point's read that failed.
+// `Err(PatchKernelError::Photograph(PhotographReadError::Cancelled))` when
+// `progress` was cancelled before every point was validated, rather than the
+// points it finished; otherwise the first point's read that failed, and
+// `PatchKernelError::Input` for input refused before anything is read.
 pub fn validate_patch_cloud_member_coherence(
     cloud: &PatchCloud, views: &[ProjectedImage<'_>], pool: &RegionPool,
     patch_views: &[Vec<u32>], patch_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     params: &MemberCoherenceParams, progress: &Progress<'_>, // counts `patches`
-) -> Result<Vec<MemberCoherence>, PhotographReadError>;
+) -> Result<Vec<MemberCoherence>, PatchKernelError>;
 
 // In `patch`, shared with the other batch drivers: each patch's track views
 // (its source point's observing images), and the stored keypoint of each, in
@@ -707,13 +708,21 @@ pub fn track_keypoints_from_reconstruction(recon, cloud) -> Vec<Vec<Option<[f64;
 caller holding its own pairwise scores can use the decision rule on its own; it
 carries no coarse scale, which leaves exoneration and sharpness inactive.
 `from_zncc_scales` takes the coarse tables too, and `from_zncc_blur_matched` a
-blur-matched table beside the plain one.
+blur-matched table beside the plain one. Each returns
+`PatchInputError::MatrixSize` for a table that is not `k × k` for its `k`
+members, and `from_zncc_scales` `PatchInputError::Length` for coarse factors
+not parallel to its coarse tables.
 
 Every pixel the matrix reads goes through the render entry points
 ([view-region-pyramids.md](../camera/view-region-pyramids.md)), by
 `render_source_tile` under `normalized_source_stack`, so the matrix is the same,
 bit for bit, whichever way a read reaches its pixels. A read that fails is the
-call's `PhotographReadError` in place of the matrix.
+call's `PhotographReadError`, in `PatchKernelError::Photograph`, in place of
+the matrix. Before anything is read, the kernels refuse a member whose image
+is past `views`, keypoints not parallel to the members they anchor, and, in
+the batch, a `patch_views` not parallel to the cloud or a `patch_keypoints`
+not parallel to `patch_views` in both dimensions, as
+`PatchKernelError::Input` with a `PatchInputError` naming the argument.
 
 A detailed `progress` times the members' ellipse readings in a `blur-matched
 ellipses` detail phase and the blurred pairs in a `blur-matched pairs` one,

@@ -95,7 +95,7 @@ pub(in crate::patch) use kernels::{core_inside_photograph, render_core_on_surfac
 use crate::camera::sampler::render_phase;
 use crate::patch::normal_refine::Sampler;
 use crate::patch::stored_bitmap::bitmap_from_tile;
-use crate::patch::PatchCounter;
+use crate::patch::{PatchCounter, PatchInputError, PatchKernelError};
 use kernels::{
     core_value, core_value_with_jg, ecc_score, solve_2x2, try_render_refine_tile, view_jacobian,
     znorm_core, CoreSource, RefineTile,
@@ -201,7 +201,10 @@ struct ViewState<'s> {
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of a read of a view's photograph that failed.
+/// [`PatchKernelError::Photograph`] with the error of a read of a view's
+/// photograph that failed. Before reading anything,
+/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`
+/// or `patch_keypoints` is given and not parallel to `patch_views`.
 #[allow(clippy::too_many_arguments)]
 pub fn refine_patch_keypoints<'s>(
     patch: &OrientedPatch,
@@ -213,8 +216,16 @@ pub fn refine_patch_keypoints<'s>(
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
-) -> Result<KeypointRefinement, PhotographReadError> {
-    prof::TOTAL.time(|| {
+) -> Result<KeypointRefinement, PatchKernelError> {
+    super::check_patch_views(
+        views.len(),
+        patch_views,
+        patch_keypoints.map(<[_]>::len),
+        "patch_views",
+        "patch_keypoints",
+        None,
+    )?;
+    Ok(prof::TOTAL.time(|| {
         refine_patch_keypoints_impl(
             patch,
             views,
@@ -226,7 +237,7 @@ pub fn refine_patch_keypoints<'s>(
             params,
             progress,
         )
-    })
+    })?)
 }
 
 /// Untimed body of [`refine_patch_keypoints`] (split so the enclosing
@@ -1054,11 +1065,10 @@ pub enum ReferenceTemplate<'a> {
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of a read of a photograph that failed.
-///
-/// # Panics
-///
-/// Panics if an image index is out of range for `views`.
+/// [`PatchKernelError::Photograph`] with the error of a read of a photograph
+/// that failed. Before reading anything, [`PatchKernelError::Input`] when
+/// `target`, or the image of a [`ReferenceTemplate::Observation`], is past
+/// `views`.
 #[allow(clippy::too_many_arguments)]
 pub fn refine_view_against_reference(
     patch: &OrientedPatch,
@@ -1070,7 +1080,11 @@ pub fn refine_view_against_reference(
     target_surface: Option<&BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
-) -> Result<Option<([f64; 2], f64)>, PhotographReadError> {
+) -> Result<Option<([f64; 2], f64)>, PatchKernelError> {
+    PatchInputError::check_views([target], views.len(), || "target".into())?;
+    if let ReferenceTemplate::Observation { image, .. } = template {
+        PatchInputError::check_views([image], views.len(), || "template's image".into())?;
+    }
     let resolution = params.resolution.max(2);
     let r = resolution as usize;
     let wpp_u = 2.0 * patch.half_extent[0] / resolution as f64;
@@ -1282,14 +1296,13 @@ pub fn refine_view_against_reference(
 ///
 /// # Errors
 ///
-/// [`PhotographReadError::Cancelled`] when `progress` was cancelled before
-/// every patch was refined, and otherwise the error of a read of a photograph
-/// that failed.
-///
-/// # Panics
-///
-/// Panics if `patch_views.len() != cloud.len()` (or `patch_keypoints` or
-/// `references` is given and not parallel), or an index is out of range.
+/// [`PatchKernelError::Photograph`] with [`PhotographReadError::Cancelled`]
+/// when `progress` was cancelled before every patch was refined, and
+/// otherwise with the error of a read of a photograph that failed. Before
+/// reading anything, [`PatchKernelError::Input`] when `patch_views`, or
+/// `patch_keypoints` or `references` where given, is not parallel to the
+/// cloud, a patch's `patch_keypoints` entry is not parallel to its
+/// `patch_views` entry, or an image of `patch_views` is past `views`.
 #[allow(clippy::too_many_arguments)]
 pub fn refine_patch_cloud_keypoints(
     cloud: &PatchCloud,
@@ -1301,30 +1314,39 @@ pub fn refine_patch_cloud_keypoints(
     surfaces: Option<&(dyn Fn(usize) -> Vec<Option<BitmapSurface>> + Sync)>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
-) -> Result<Vec<KeypointRefinement>, PhotographReadError> {
-    assert_eq!(
+) -> Result<Vec<KeypointRefinement>, PatchKernelError> {
+    let cloud_len = || "the cloud's patches".to_string();
+    PatchInputError::check_length(
         patch_views.len(),
         cloud.len(),
-        "patch_views must be parallel to the cloud"
-    );
+        || "patch_views".into(),
+        cloud_len,
+    )?;
     if let Some(seeds) = patch_keypoints {
-        assert_eq!(
+        PatchInputError::check_length(
             seeds.len(),
             cloud.len(),
-            "patch_keypoints must be parallel to the cloud"
-        );
+            || "patch_keypoints".into(),
+            cloud_len,
+        )?;
     }
     if let Some(refs) = references {
-        assert_eq!(
-            refs.len(),
-            cloud.len(),
-            "references must be parallel to the cloud"
-        );
+        PatchInputError::check_length(refs.len(), cloud.len(), || "references".into(), cloud_len)?;
+    }
+    for (i, pv) in patch_views.iter().enumerate() {
+        super::check_patch_views(
+            views.len(),
+            pv,
+            patch_keypoints.map(|s| s[i].len()),
+            "patch_views",
+            "patch_keypoints",
+            Some(i),
+        )?;
     }
     prof::reset();
     let wall_start = std::time::Instant::now();
     let counter = PatchCounter::new(cloud.len(), "patches", progress);
-    let out: Vec<Option<Result<KeypointRefinement, PhotographReadError>>> = cloud
+    let out: Vec<Option<Result<KeypointRefinement, PatchKernelError>>> = cloud
         .patches
         .par_iter()
         .enumerate()
