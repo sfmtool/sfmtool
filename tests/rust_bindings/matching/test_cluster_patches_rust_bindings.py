@@ -466,8 +466,27 @@ def _many_clusters(n: int):
     )
 
 
+@pytest.fixture(scope="module")
+def cpu_seconds_per_cluster():
+    """The CPU time, over all the process's threads, that a run of 2000 of
+    :func:`_many_clusters`' clusters takes per cluster, in this process. A run
+    this small has more overhead per cluster than a long one (1.5 to 2.1 ms
+    against about 1 ms on the development machine), so it overstates what a
+    long run takes, by up to two times."""
+    import time
+
+    n = 2000
+    inputs = _many_clusters(n)
+    started = time.process_time()
+    refine_cluster_patches(*inputs)
+    return (time.process_time() - started) / n
+
+
 class TestStopping:
     N = 60000
+    # The size of the run the signal test stops, which would take about 10
+    # minutes of CPU time to finish.
+    SIGNALLED_N = 600000
 
     def test_cancelling_the_progress_stops_the_refinement(self):
         """Cancelling the ``Progress`` at its first count stops the run before
@@ -484,14 +503,28 @@ class TestStopping:
         assert progress.collected().count().done < self.N
 
     @pytest.mark.parametrize("given", [True, False], ids=["progress", "no_progress"])
-    def test_a_signal_stops_the_refinement_promptly(self, given):
-        """A SIGINT raised from another thread 0.2 s into a run of several seconds
-        stops it, with a ``Progress`` or without one, and the binding raises
-        what the handler raised, well under a second after the signal (about
-        0.06 s on the development machine): the calling thread runs the
-        handlers every 50 ms and each worker stops before its next cluster.
-        The handler is the test's own, so a late signal cannot stop the test
-        session."""
+    def test_a_signal_stops_the_refinement_promptly(
+        self, given, cpu_seconds_per_cluster
+    ):
+        """A SIGINT raised from another thread 0.2 s into a run of
+        ``SIGNALLED_N`` clusters stops it partway, with a ``Progress`` or
+        without one, and the binding raises what the handler raised: the
+        calling thread runs the handlers every 50 ms and each worker stops
+        before its next cluster.
+
+        The run is judged by the CPU time it used, over all the process's
+        threads, against the CPU time a whole run would take, estimated from
+        ``cpu_seconds_per_cluster``: it used less than a tenth. A whole run
+        takes about 10 minutes of CPU time on the development machine, and
+        the stopped one 3.5 to 7 s, mostly the 0.2 s before the signal on
+        each of its 32 threads. CPU time, unlike the time until the call
+        returns, does not grow when a loaded machine runs the thread that
+        raises the signal, or the calling thread's next look at the handlers,
+        late: the workers do only as much work as they are given processor
+        time for. A binding that ran the handlers only once the run ended, or
+        workers that ignored the cancel flag, would use the whole run's CPU
+        time and fail the test. The handler is the test's own, so a late
+        signal cannot stop the test session."""
         import signal
         import threading
         import time
@@ -504,31 +537,30 @@ class TestStopping:
         def handler(signum, frame):
             raise Interrupted
 
-        sent = []
-
-        def fire():
-            sent.append(time.perf_counter())
-            signal.raise_signal(signal.SIGINT)
-
-        inputs = _many_clusters(self.N)
+        inputs = _many_clusters(self.SIGNALLED_N)
         progress = Progress() if given else None
         previous = signal.signal(signal.SIGINT, handler)
-        timer = threading.Timer(0.2, fire)
+        timer = threading.Timer(0.2, signal.raise_signal, args=(signal.SIGINT,))
         try:
+            started = time.process_time()
             timer.start()
             with pytest.raises(Interrupted):
                 refine_cluster_patches(*inputs, progress=progress)
-            returned = time.perf_counter()
+            used = time.process_time() - started
         finally:
             timer.cancel()
             timer.join(timeout=10)
             signal.signal(signal.SIGINT, previous)
         assert not timer.is_alive()
-        assert returned - sent[0] < 1.0
+        whole = cpu_seconds_per_cluster * self.SIGNALLED_N
+        assert used < whole / 10, (
+            f"the stopped run used {used:.1f} s of CPU time, and a whole run "
+            f"is estimated to take {whole:.0f} s"
+        )
         if progress is not None:
             assert progress.is_cancelled
             count = progress.collected().count()
-            assert count is None or count.done < self.N
+            assert count is None or count.done < self.SIGNALLED_N
 
 
 class TestValidation:
