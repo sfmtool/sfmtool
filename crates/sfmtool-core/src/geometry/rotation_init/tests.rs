@@ -574,9 +574,9 @@ fn reports_its_stages_and_stops_growth_at_max_images() {
     let last = |unit: &str| {
         counts
             .iter()
-            .filter(|(u, _, _)| u == unit)
+            .rev()
+            .find(|(u, _, _)| u == unit)
             .map(|&(_, done, total)| (done, total))
-            .last()
     };
     let (pairs, pair_total) = last("pair").unwrap();
     assert_eq!(Some(pairs), pair_total);
