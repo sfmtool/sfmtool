@@ -326,7 +326,7 @@ pub(crate) fn check_repeated_pairs(
 /// # Errors
 ///
 /// [`RotationOnlyError`] when a pair joins an image to itself or repeats an
-/// earlier one in either order, a mean displacement is not finite and not
+/// earlier one in either order, a mean displacement is not finite or is
 /// negative, `image_diagonal_px` or `options.min_displacement_fraction` is
 /// not finite or is negative, an image index is at or above
 /// [`MAX_ROTATION_IMAGES`](super::MAX_ROTATION_IMAGES), or a table cannot be
@@ -416,7 +416,7 @@ pub fn rotation_edge_candidates_by_displacement(
 /// # Errors
 ///
 /// [`RotationOnlyError`] when a pair joins an image to itself or repeats an
-/// earlier one in either order, a mean displacement is not finite and not
+/// earlier one in either order, a mean displacement is not finite or is
 /// negative, an image index is at or above
 /// [`MAX_ROTATION_IMAGES`](super::MAX_ROTATION_IMAGES), or a table cannot be
 /// allocated.

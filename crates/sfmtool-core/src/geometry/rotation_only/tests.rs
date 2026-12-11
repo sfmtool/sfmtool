@@ -46,6 +46,27 @@ fn angle_deg(a: &Matrix3<f64>, b: &Matrix3<f64>) -> f64 {
 
 // ── Rotation edges ───────────────────────────────────────────────────────────
 
+/// The edge builders' per-image lists keep an image's last observation of a
+/// cluster it observes twice, as the pair table does, even with another
+/// image's observation between the two.
+#[test]
+fn image_clusters_keep_the_last_observation_of_a_repeat() {
+    let lists = image_clusters_of(
+        &[0, 0, 0, 1],
+        &[0, 1, 0, 1],
+        &[[1.0, 1.0], [2.0, 2.0], [3.0, 3.0], [4.0, 4.0]],
+        2,
+    )
+    .unwrap();
+    assert_eq!(
+        lists,
+        vec![
+            vec![(0, [3.0, 3.0])],
+            vec![(0, [2.0, 2.0]), (1, [4.0, 4.0])]
+        ]
+    );
+}
+
 /// Each edge's rotation is the pair's true relative rotation, and its far
 /// field is the far cloud.
 #[test]

@@ -542,9 +542,11 @@ them. [`fit_ray_rotation`](relative-pose.md) fits a rotation of the rays
 with 256 three-ray samples from seed 0, at the angular bound `3 px / f`, `f`
 the largest focal length of the two cameras, and the pair is an edge when at
 least 20 rays agree. The bound carries the pixel tolerance through the lens's
-local scale: for an equidistant fisheye `f` is the pixels per radian at every
-radius, and for a pinhole it is that scale at the centre and less than it
-elsewhere, so the bound errs toward refusing a ray rather than admitting one.
+local scale: for an equidistant fisheye `f` is the pixels per radian along
+the radius at every radius, and for a pinhole it is that scale at the centre
+and less than it elsewhere, so off the axis of a pinhole the bound admits a
+ray whose pixel is more than 3 px off, by `1 / cos² θ` along the radius at
+`θ` off axis.
 Rays are directions, so a fisheye's rays past 90° off axis take part like any
 other, and the far field is the clusters the rotation explains, points at
 infinity under the model.
@@ -656,7 +658,9 @@ builder did.
 ## Testing
 
 [tests.rs](../../../crates/sfmtool-core/src/geometry/rotation_only/tests.rs)
-checks, on a synthetic capture of a near and a far cloud: that each homography
+checks that the edge builders' per-image lists keep an image's last
+observation of a cluster it observes twice, and, on a synthetic capture of a
+near and a far cloud: that each homography
 edge's rotation is within 0.3° of the true relative rotation and its far
 field is the far cloud; that an edge keeps its pair's order; that the edges
 are deterministic and the progress counts every pair; that a cancelled
