@@ -29,10 +29,14 @@ no camera lists any in ``per_image_adjustments``, and no camera keeps a
 ``rolling_shutter_scanlines`` setting, since its images have no readout left.
 """
 
+from __future__ import annotations
+
 import json
 import os
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -47,6 +51,16 @@ from ._sfmtool.fileio import (
     write_image_rgba,
 )
 from ._sfmtool.flow import WarpMap
+
+if TYPE_CHECKING:
+    from .progress import Phase, Progress
+
+
+def _image_phase(progress: Progress | None, image_name: str) -> Phase | nullcontext:
+    """The phase of ``progress`` an image is undistorted in, named by the
+    image, or a block that reports nothing when there is no ``progress``.
+    Entered, it gives the phase, or ``None``."""
+    return nullcontext() if progress is None else progress.phase(image_name)
 
 
 def _print_camera_params(label: str, cam) -> None:
@@ -239,8 +253,8 @@ def undistort_reconstruction_images(
     output_dir: Path,
     fit: str = "inside",
     resampling_filter: str = "aniso",
-    progress_callback=None,
     source_sfmr_path: str | None = None,
+    progress: Progress | None = None,
 ) -> tuple[int, str, str | None]:
     """
     Undistort all images in a reconstruction, producing a full workspace.
@@ -253,8 +267,14 @@ def undistort_reconstruction_images(
         output_dir: Directory where the new workspace will be created
         fit: "inside" (no black borders) or "outside" (no cropping)
         resampling_filter: "aniso" (anisotropic, higher quality) or "bilinear"
-        progress_callback: Optional callback(current, total, image_name) for progress
         source_sfmr_path: Relative path of the source .sfmr within its workspace
+        progress: A :class:`sfmtool.progress.Progress` that receives, for
+            each image, a phase named by the image, with the note
+            ``<w>x<h> -> <w>x<h> (<kept>/<total> features)`` once its image
+            and ``.sift`` file are written, and after it a count of the
+            ``images`` undistorted. The output ``.sfmr`` is saved under it.
+            Cancelling it stops the run before the next image, or in the save,
+            with ``InterruptedError``; the files already written are left.
 
     Returns:
         Tuple of (number_of_images_processed, output_directory_path, sfmr_path_or_None)
@@ -348,188 +368,188 @@ def undistort_reconstruction_images(
 
     # Process each image
     for i, image_name in enumerate(image_names):
-        if progress_callback:
-            progress_callback(i, image_count, image_name)
+        if progress is not None:
+            progress.check_cancel()
+        with _image_phase(progress, image_name) as phase:
+            # Construct path to original image file
+            image_path = workspace_dir / image_name
 
-        # Construct path to original image file
-        image_path = workspace_dir / image_name
+            if not os.path.exists(image_path):
+                raise FileNotFoundError(f"Image not found: {image_path}")
 
-        if not os.path.exists(image_path):
-            raise FileNotFoundError(f"Image not found: {image_path}")
+            # The image's camera, and the intrinsics the image was taken with: the
+            # camera's with the image's intrinsic adjustment applied.
+            cam_idx = camera_indexes[i]
+            shared_cam = cameras_meta[cam_idx]
+            cam_meta = recon.image_intrinsics(i)
 
-        # The image's camera, and the intrinsics the image was taken with: the
-        # camera's with the image's intrinsic adjustment applied.
-        cam_idx = camera_indexes[i]
-        shared_cam = cameras_meta[cam_idx]
-        cam_meta = recon.image_intrinsics(i)
-
-        # Load the image as RGB, or as RGBA when the file has an alpha channel
-        # so that the undistorted image keeps it.
-        has_alpha = image_has_alpha(image_path)
-        image = read_image_rgba(image_path) if has_alpha else read_image_rgb(image_path)
-
-        height, width = image.shape[:2]
-
-        # Build (or reuse) the pinhole camera for this camera index, fitted to
-        # the shared camera. It is not fitted to each image's intrinsics: an
-        # image with a principal-point offset loses a sliver on one side
-        # (--fit inside) or shows a slightly wider border there (--fit outside).
-        if cam_idx not in pinhole_cameras:
-            if fit == "outside":
-                pinhole = shared_cam.best_fit_outside_pinhole(width, height)
-            else:
-                pinhole = shared_cam.best_fit_inside_pinhole(width, height)
-            pinhole_cameras[cam_idx] = pinhole
-
-            print(f"\nCamera {cam_idx}:")
-            _print_camera_params("Original", shared_cam)
-            _print_camera_params("Undistorted", pinhole)
-
-        # Every image of the camera is written through its pinhole, with no
-        # adjustment: the warp from the image's own intrinsics removes the
-        # adjustment along with the distortion.
-        pinhole = pinhole_cameras[cam_idx]
-        if cam_meta == shared_cam:
-            if cam_idx not in warp_maps:
-                warp_maps[cam_idx] = WarpMap.from_cameras(src=cam_meta, dst=pinhole)
-            warp = warp_maps[cam_idx]
-        else:
-            warp = WarpMap.from_cameras(src=cam_meta, dst=pinhole)
-
-        # Step 1: Warp the image
-        if resampling_filter == "aniso":
-            undistorted = warp.remap_aniso(image)
-        else:
-            undistorted = warp.remap_bilinear(image)
-
-        # Step 2: Save undistorted image
-        output_image_path = output_dir / image_name
-        output_image_path.parent.mkdir(parents=True, exist_ok=True)
-
-        if has_alpha:
-            write_image_rgba(output_image_path, undistorted)
-        else:
-            write_image_rgb(output_image_path, undistorted)
-
-        # Step 3: Generate the RGB thumbnail from the undistorted image
-        thumbnail_rgb = cv2.resize(
-            np.ascontiguousarray(undistorted[:, :, :3]),
-            (THUMBNAIL_SIZE, THUMBNAIL_SIZE),
-            interpolation=cv2.INTER_AREA,
-        )
-        thumbnails.append(thumbnail_rgb)
-
-        # Step 4: Read source .sift file and transform features
-        source_sift_path = get_sift_path_from_recon(recon, image_name)
-        with SiftFile(source_sift_path) as reader:
-            src_positions = reader.read_positions()  # Nx2 float32
-            src_affine_shapes = reader.read_affine_shapes()  # Nx2x2 float32
-            src_descriptors = reader.read_descriptors()  # Nx128 uint8
-
-        # Transform positions: unproject through distorted, project through pinhole
-        n_features = len(src_positions)
-        total_features_original += n_features
-
-        if n_features > 0:
-            pos_f64 = src_positions.astype(np.float64)
-            normalized = cam_meta.unproject_batch(pos_f64)
-            new_positions_f64 = pinhole.project_batch(normalized)
-
-            # Filter: keep only features within pinhole bounds
-            keep, new_positions = _features_in_frame(
-                new_positions_f64, pinhole.width, pinhole.height
+            # Load the image as RGB, or as RGBA when the file has an alpha channel
+            # so that the undistorted image keeps it.
+            has_alpha = image_has_alpha(image_path)
+            image = (
+                read_image_rgba(image_path) if has_alpha else read_image_rgb(image_path)
             )
 
-            keep_indices = np.where(keep)[0]
-            remap = {int(old): new for new, old in enumerate(keep_indices)}
+            height, width = image.shape[:2]
 
-            new_descriptors = src_descriptors[keep]
+            # Build (or reuse) the pinhole camera for this camera index, fitted to
+            # the shared camera. It is not fitted to each image's intrinsics: an
+            # image with a principal-point offset loses a sliver on one side
+            # (--fit inside) or shows a slightly wider border there (--fit outside).
+            if cam_idx not in pinhole_cameras:
+                if fit == "outside":
+                    pinhole = shared_cam.best_fit_outside_pinhole(width, height)
+                else:
+                    pinhole = shared_cam.best_fit_inside_pinhole(width, height)
+                pinhole_cameras[cam_idx] = pinhole
 
-            # Transform affine shapes via Jacobian
-            if len(keep_indices) > 0:
-                J = _compute_jacobians(
-                    cam_meta, pinhole, src_positions[keep].astype(np.float64)
+                print(f"\nCamera {cam_idx}:")
+                _print_camera_params("Original", shared_cam)
+                _print_camera_params("Undistorted", pinhole)
+
+            # Every image of the camera is written through its pinhole, with no
+            # adjustment: the warp from the image's own intrinsics removes the
+            # adjustment along with the distortion.
+            pinhole = pinhole_cameras[cam_idx]
+            if cam_meta == shared_cam:
+                if cam_idx not in warp_maps:
+                    warp_maps[cam_idx] = WarpMap.from_cameras(src=cam_meta, dst=pinhole)
+                warp = warp_maps[cam_idx]
+            else:
+                warp = WarpMap.from_cameras(src=cam_meta, dst=pinhole)
+
+            # Step 1: Warp the image
+            if resampling_filter == "aniso":
+                undistorted = warp.remap_aniso(image)
+            else:
+                undistorted = warp.remap_bilinear(image)
+
+            # Step 2: Save undistorted image
+            output_image_path = output_dir / image_name
+            output_image_path.parent.mkdir(parents=True, exist_ok=True)
+
+            if has_alpha:
+                write_image_rgba(output_image_path, undistorted)
+            else:
+                write_image_rgb(output_image_path, undistorted)
+
+            # Step 3: Generate the RGB thumbnail from the undistorted image
+            thumbnail_rgb = cv2.resize(
+                np.ascontiguousarray(undistorted[:, :, :3]),
+                (THUMBNAIL_SIZE, THUMBNAIL_SIZE),
+                interpolation=cv2.INTER_AREA,
+            )
+            thumbnails.append(thumbnail_rgb)
+
+            # Step 4: Read source .sift file and transform features
+            source_sift_path = get_sift_path_from_recon(recon, image_name)
+            with SiftFile(source_sift_path) as reader:
+                src_positions = reader.read_positions()  # Nx2 float32
+                src_affine_shapes = reader.read_affine_shapes()  # Nx2x2 float32
+                src_descriptors = reader.read_descriptors()  # Nx128 uint8
+
+            # Transform positions: unproject through distorted, project through pinhole
+            n_features = len(src_positions)
+            total_features_original += n_features
+
+            if n_features > 0:
+                pos_f64 = src_positions.astype(np.float64)
+                normalized = cam_meta.unproject_batch(pos_f64)
+                new_positions_f64 = pinhole.project_batch(normalized)
+
+                # Filter: keep only features within pinhole bounds
+                keep, new_positions = _features_in_frame(
+                    new_positions_f64, pinhole.width, pinhole.height
                 )
-                # A' = J @ A
-                new_affine = np.einsum(
-                    "nij,njk->nik", J, src_affine_shapes[keep].astype(np.float64)
-                ).astype(np.float32)
+
+                keep_indices = np.where(keep)[0]
+                remap = {int(old): new for new, old in enumerate(keep_indices)}
+
+                new_descriptors = src_descriptors[keep]
+
+                # Transform affine shapes via Jacobian
+                if len(keep_indices) > 0:
+                    J = _compute_jacobians(
+                        cam_meta, pinhole, src_positions[keep].astype(np.float64)
+                    )
+                    # A' = J @ A
+                    new_affine = np.einsum(
+                        "nij,njk->nik", J, src_affine_shapes[keep].astype(np.float64)
+                    ).astype(np.float32)
+                else:
+                    new_affine = np.empty((0, 2, 2), dtype=np.float32)
             else:
+                remap = {}
+                new_positions = np.empty((0, 2), dtype=np.float32)
                 new_affine = np.empty((0, 2, 2), dtype=np.float32)
-        else:
-            remap = {}
-            new_positions = np.empty((0, 2), dtype=np.float32)
-            new_affine = np.empty((0, 2, 2), dtype=np.float32)
-            new_descriptors = np.empty((0, 128), dtype=np.uint8)
+                new_descriptors = np.empty((0, 128), dtype=np.uint8)
 
-        per_image_remap.append(remap)
-        n_kept = len(new_positions)
-        total_features_kept += n_kept
+            per_image_remap.append(remap)
+            n_kept = len(new_positions)
+            total_features_kept += n_kept
 
-        # Track worst drop rate
-        if n_features > 0:
-            drop_rate = 1.0 - n_kept / n_features
-            if drop_rate > worst_drop_rate:
-                worst_drop_rate = drop_rate
-                worst_drop_image = image_name
+            # Track worst drop rate
+            if n_features > 0:
+                drop_rate = 1.0 - n_kept / n_features
+                if drop_rate > worst_drop_rate:
+                    worst_drop_rate = drop_rate
+                    worst_drop_image = image_name
 
-        # Step 5: Write .sift file. The readings are taken from the image file
-        # just written, decoded as every extractor decodes, so a later reader
-        # that computes them from the file gets the same values.
-        image_file_hash = xxh128_of_file(output_image_path)
-        image_file_size = output_image_path.stat().st_size
-        readings = image_readings_from_rgb(
-            read_image_rgb(output_image_path), image_to_gray
-        )
-        sharpness_rows.append(readings.sharpness)
-        tensor_rows.append(list(readings.gradient_structure_tensor_xx_yy_xy))
+            # Step 5: Write .sift file. The readings are taken from the image file
+            # just written, decoded as every extractor decodes, so a later reader
+            # that computes them from the file gets the same values.
+            image_file_hash = xxh128_of_file(output_image_path)
+            image_file_size = output_image_path.stat().st_size
+            readings = image_readings_from_rgb(
+                read_image_rgb(output_image_path), image_to_gray
+            )
+            sharpness_rows.append(readings.sharpness)
+            tensor_rows.append(list(readings.gradient_structure_tensor_xx_yy_xy))
 
-        sift_metadata = {
-            "version": 2,
-            "image_name": Path(image_name).name,
-            "image_file_xxh128": image_file_hash,
-            "image_file_size": image_file_size,
-            "image_width": int(pinhole.width),
-            "image_height": int(pinhole.height),
-            "feature_count": n_kept,
-            "sharpness": readings.sharpness,
-            "gradient_structure_tensor_xx_yy_xy": list(
-                readings.gradient_structure_tensor_xx_yy_xy
-            ),
-        }
+            sift_metadata = {
+                "version": 2,
+                "image_name": Path(image_name).name,
+                "image_file_xxh128": image_file_hash,
+                "image_file_size": image_file_size,
+                "image_width": int(pinhole.width),
+                "image_height": int(pinhole.height),
+                "feature_count": n_kept,
+                "sharpness": readings.sharpness,
+                "gradient_structure_tensor_xx_yy_xy": list(
+                    readings.gradient_structure_tensor_xx_yy_xy
+                ),
+            }
 
-        sift_dir = output_image_path.parent / feature_prefix_dir
-        sift_dir.mkdir(parents=True, exist_ok=True)
-        sift_path = sift_dir / (Path(image_name).name + ".sift")
+            sift_dir = output_image_path.parent / feature_prefix_dir
+            sift_dir.mkdir(parents=True, exist_ok=True)
+            sift_path = sift_dir / (Path(image_name).name + ".sift")
 
-        write_sift(
-            sift_path,
-            {
-                "feature_tool_metadata": feature_tool_metadata,
-                "metadata": sift_metadata,
-                "positions_xy": new_positions,
-                "affine_shapes": new_affine,
-                "descriptors": new_descriptors,
-                "thumbnail_y_x_rgb": thumbnail_rgb,
-            },
-        )
-
-        # Step 6: Read back hashes from written .sift
-        with SiftFile(sift_path) as reader:
-            ft_hash = reader.content_hash["feature_tool_xxh128"]
-            sc_hash = reader.content_hash["content_xxh128"]
-            feature_tool_hashes.append(bytes.fromhex(ft_hash))
-            sift_content_hashes.append(bytes.fromhex(sc_hash))
-
-        if i < 3 or (i + 1) % 10 == 0:
-            print(
-                f"  [{i + 1}/{image_count}] {image_name}: "
-                f"{width}x{height} -> {pinhole.width}x{pinhole.height}"
-                f" ({n_kept}/{n_features} features)"
+            write_sift(
+                sift_path,
+                {
+                    "feature_tool_metadata": feature_tool_metadata,
+                    "metadata": sift_metadata,
+                    "positions_xy": new_positions,
+                    "affine_shapes": new_affine,
+                    "descriptors": new_descriptors,
+                    "thumbnail_y_x_rgb": thumbnail_rgb,
+                },
             )
 
-    if progress_callback:
-        progress_callback(image_count, image_count, "")
+            # Step 6: Read back hashes from written .sift
+            with SiftFile(sift_path) as reader:
+                ft_hash = reader.content_hash["feature_tool_xxh128"]
+                sc_hash = reader.content_hash["content_xxh128"]
+                feature_tool_hashes.append(bytes.fromhex(ft_hash))
+                sift_content_hashes.append(bytes.fromhex(sc_hash))
+
+            if phase is not None:
+                phase.note(
+                    f"{width}x{height} -> {pinhole.width}x{pinhole.height}"
+                    f" ({n_kept}/{n_features} features)"
+                )
+        if progress is not None:
+            progress.count(i + 1, image_count, "images")
 
     # Print feature drop summary
     total_dropped = total_features_original - total_features_kept
@@ -671,7 +691,7 @@ def undistort_reconstruction_images(
     sfmr_path = sfmr_out_dir / "undistorted.sfmr"
 
     new_recon = SfmrReconstruction.from_data(output_dir.resolve(), sfmr_dict)
-    new_recon.save(sfmr_path, operation="undistort")
+    new_recon.save(sfmr_path, operation="undistort", progress=progress)
 
     # === Write workspace config ===
     workspace_config = {

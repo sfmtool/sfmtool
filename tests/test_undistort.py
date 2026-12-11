@@ -4,6 +4,7 @@
 """Tests for image undistortion functionality."""
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import NamedTuple
@@ -30,6 +31,7 @@ from sfmtool._undistort_images import (
 )
 from sfmtool import load_workspace_config
 from sfmtool.cli import main
+from sfmtool.progress import Event, Progress
 
 
 # =============================================================================
@@ -100,7 +102,8 @@ class _Undistortion(NamedTuple):
     output_dir: Path
     sfmr_out_path: str | None
     undistorted_recon: SfmrReconstruction | None
-    progress_calls: tuple
+    image_phases: tuple
+    image_counts: tuple
 
     def outputs(self):
         """(recon, output_dir, sfmr_out_path, undistorted_recon), as
@@ -114,7 +117,8 @@ def _run_undistort(sfmr_path, tmp_path, fit="inside", images=None, **kwargs):
 
 
 def _undistort(sfmr_path, tmp_path, fit="inside", images=None, **kwargs):
-    """Run undistort into ``tmp_path / "undistorted"``, recording its progress.
+    """Run undistort into ``tmp_path / "undistorted"``, recording the image
+    phases (name and note) and the ``images`` counts its progress reports.
 
     With ``images``, only those image indexes of the reconstruction are
     undistorted, in that order.
@@ -125,10 +129,15 @@ def _undistort(sfmr_path, tmp_path, fit="inside", images=None, **kwargs):
     if images is not None:
         recon = recon.subset_by_image_indices(np.asarray(images, dtype=np.uint32))
     output_dir = tmp_path / "undistorted"
-    progress_calls = []
+    image_phases = []
+    image_counts = []
 
-    def progress_callback(current, total, image_name):
-        progress_calls.append((current, total, image_name))
+    def record(event):
+        match event:
+            case Event.Leave(phase=name, depth=0, note=str(note)):
+                image_phases.append((name, note))
+            case Event.Count(done=done, total=total, unit="images"):
+                image_counts.append((done, total))
 
     source_workspace_dir = find_workspace_for_path(sfmr_path)
     source_sfmr_path = None
@@ -147,7 +156,7 @@ def _undistort(sfmr_path, tmp_path, fit="inside", images=None, **kwargs):
         output_dir=output_dir,
         fit=fit,
         source_sfmr_path=source_sfmr_path,
-        progress_callback=progress_callback,
+        progress=Progress(on_event=record),
         **kwargs,
     )
 
@@ -163,7 +172,8 @@ def _undistort(sfmr_path, tmp_path, fit="inside", images=None, **kwargs):
         output_dir=output_dir_path,
         sfmr_out_path=sfmr_out_path,
         undistorted_recon=undistorted_recon,
-        progress_calls=tuple(progress_calls),
+        image_phases=tuple(image_phases),
+        image_counts=tuple(image_counts),
     )
 
 
@@ -288,22 +298,39 @@ class TestUndistortReconstructionImages:
         undist_recon = SfmrReconstruction.load(Path(sfmr_out_path))
         assert not np.asarray(undist_recon.point_is_at_infinity).any()
 
-    def test_progress_callback(self, undistorted_inside):
-        """Test that progress callback is called correctly."""
-        # The shared run records every call of its progress callback.
-        progress_calls = undistorted_inside.progress_calls
-        image_count = undistorted_inside.image_count
+    def test_progress_reports_a_phase_and_a_count_per_image(self, undistorted_inside):
+        """Each image is undistorted in a phase named by it, noting its sizes
+        and kept features, and is counted once it is done."""
+        image_names = undistorted_inside.recon.image_names
+        n = len(image_names)
+        assert [name for name, _ in undistorted_inside.image_phases] == image_names
+        for name, note in undistorted_inside.image_phases:
+            assert re.fullmatch(r"\d+x\d+ -> \d+x\d+ \(\d+/\d+ features\)", note), (
+                name,
+                note,
+            )
+        assert undistorted_inside.image_counts == tuple(
+            (done, n) for done in range(1, n + 1)
+        )
 
-        # Should be called once per image + final call
-        assert len(progress_calls) >= image_count
+    def test_a_cancelled_progress_stops_before_the_first_image(
+        self, undistorted_inside, tmp_path
+    ):
+        """A Progress cancelled before the call stops it with
+        InterruptedError before any image is counted or written."""
+        recon = SfmrReconstruction.load(undistorted_inside.source_sfmr)
+        progress = Progress()
+        progress.cancel()
+        output_dir = tmp_path / "undistorted"
 
-        # Verify progress increases monotonically
-        for i in range(len(progress_calls) - 1):
-            current, total, _ = progress_calls[i]
-            assert current <= total
-            if i > 0:
-                prev_current = progress_calls[i - 1][0]
-                assert current >= prev_current
+        with pytest.raises(InterruptedError):
+            undistort_reconstruction_images(
+                recon=recon, output_dir=output_dir, progress=progress
+            )
+
+        assert progress.collected().count() is None
+        assert not (output_dir / recon.image_names[0]).exists()
+        assert not (output_dir / "sfmr").exists()
 
     def test_image_dimensions_preserved(self, undistorted_inside):
         """Test that undistorted images maintain reasonable dimensions."""
@@ -912,6 +939,12 @@ class TestUndistortE2E:
 
         assert result.exit_code == 0, f"Failed: {result.output}"
         assert "Undistorted 17 images" in result.output
+        # A line for the first three images and then every tenth, from the
+        # command's progress handler.
+        image_lines = re.findall(
+            r"^  \[(\d+)/17\] \S+: \d+x\d+ -> ", result.output, re.M
+        )
+        assert image_lines == ["1", "2", "3", "10"]
         # The output paths are printed once, in the closing summary.
         assert result.output.count("Output directory: ") == 1
         assert result.output.count("Reconstruction: ") == 1
