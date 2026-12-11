@@ -173,20 +173,21 @@ fn object(entries: &[(&str, serde_json::Value)]) -> serde_json::Value {
     )
 }
 
-/// The JSON entries a write of the fixed value below stores, as this writer
-/// has always written them (the bytes of a build without `preserve_order`,
-/// before every map was sorted on write). Together with the checked-in files
-/// above they hold every JSON entry a `sift_files` and an `embedded_patches`
-/// file can have.
 /// The entries of the fixed value the test leaves out: the moment of writing,
 /// and the depth statistics, which hold the floating-point results of the
-/// write's own projections, and the hashes over them. Neither holds a map.
+/// write's own projections, and the hashes over them. None of them holds a
+/// map.
 const UNGUARDED: &[&str] = &[
     "written.json.zst",
     "derived/depth_statistics.json.zst",
     "content_hash.json.zst",
 ];
 
+/// The JSON entries a write of the fixed value below stores, as this writer
+/// has always written them (the bytes of a build without `preserve_order`,
+/// before every map was sorted on write). Together with the checked-in files
+/// above they hold every JSON entry a `sift_files` and an `embedded_patches`
+/// file can have.
 const FIXED_VALUE_JSON: &[(&str, &str)] = &[
     (
         "metadata.json.zst",
