@@ -368,7 +368,7 @@ class TestWithoutReadings:
             f"outcome, with times in seconds from the save's start: {trials}"
         )
         # The handler raised its exception from the save, which set the
-        # cancel, and the save, cancelled before its write, wrote nothing.
+        # cancel flag, and the save, cancelled before its write, wrote nothing.
         assert last["answer"] == "interrupted"
         assert not last["written"]
         assert last["cancelled"]
