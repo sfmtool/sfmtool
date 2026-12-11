@@ -26,8 +26,7 @@ pub struct StageCount {
     pub count: Count,
     /// Whether a stage is open inside the one that reported it: a solve
     /// that has counted four rounds done and has its fifth round open is
-    /// under way on the fifth. False between rounds, and for the newest count
-    /// standing in for a stage that has closed.
+    /// under way on the fifth. False between rounds.
     pub under_way: bool,
 }
 
@@ -166,8 +165,7 @@ impl LiveState {
     }
 
     /// The newest count of each stage that reported one and is still open,
-    /// outermost first, or the newest count alone where none of those stages
-    /// is still open.
+    /// outermost first, and none where none of those stages is still open.
     ///
     /// A nested loop counts at each level: a bundle adjustment counts its
     /// rounds in the solve and its iterations in each round, and the newest
@@ -176,10 +174,12 @@ impl LiveState {
     /// and goes when that stage closes, so a finished round's iteration count
     /// does not stay beside the next round's. Each says whether a stage is
     /// open inside the one that reported it, which is how a reader of the
-    /// counts tells that work on the next unit has started.
+    /// counts tells that work on the next unit has started. A closed stage's
+    /// count goes even when no stage still open has counted, since beside a
+    /// later stage it would read as that stage's count; [`Self::count`] keeps
+    /// the newest count of any stage.
     pub fn counts(&self) -> Vec<StageCount> {
-        let open: Vec<StageCount> = self
-            .staged
+        self.staged
             .iter()
             .filter(|(stage, _)| {
                 stage.is_none_or(|run| self.open.iter().any(|open| open.run == run))
@@ -194,14 +194,7 @@ impl LiveState {
                     .iter()
                     .any(|open| stage.is_none_or(|run| open.run > run)),
             })
-            .collect();
-        match (open.is_empty(), &self.count) {
-            (true, Some(newest)) => vec![StageCount {
-                count: newest.clone(),
-                under_way: false,
-            }],
-            _ => open,
-        }
+            .collect()
     }
 
     /// How far along the operation is, in `0.0..=1.0` of the whole: the

@@ -1520,7 +1520,9 @@ fn open_phase_job(gate: mpsc::Receiver<()>, said: mpsc::Sender<()>) -> Job {
 ///
 /// Closed before the wait on purpose: what the panel draws then is exactly what
 /// the entry will hold, so the two can be compared row for row rather than
-/// allowing for a run that was still going when one of them was read.
+/// allowing for a run that was still going when one of them was read. The
+/// rounds are counted after `solve` closes, on the operation itself, so the
+/// count is still shown at the gate: a closed stage's count is not.
 fn counted_job(gate: mpsc::Receiver<()>, said: mpsc::Sender<()>) -> Job {
     Box::new(move |progress| {
         drop(progress.phase("gather arrays"));
@@ -1529,14 +1531,13 @@ fn counted_job(gate: mpsc::Receiver<()>, said: mpsc::Sender<()>) -> Job {
             for round in 1..=2u64 {
                 let mut phase = solve.phase("round");
                 phase.note(format_args!("median 1.{round}0 px"));
-                drop(phase);
-                solve.count(round, Some(2), "round");
             }
             solve.message(
                 sfmtool_core::progress::Level::Info,
                 format_args!("median 0.412 px"),
             );
         }
+        progress.count(2, Some(2), "round");
         said.send(()).expect("the test is listening");
         let _ = gate.recv();
         Finished::Failed("the fake worker produced nothing".to_string())
@@ -2922,6 +2923,62 @@ fn between_rounds_the_title_line_reads_the_rounds_done() {
     assert!(!texts.iter().any(|t| t.contains("round 5/9")), "{texts:?}");
 
     gate.open();
+    state.finish_background_tasks();
+}
+
+/// A closed stage's count leaves the title line with it, even when no stage
+/// still open has counted: the events Find Nearby Tracks reports, which counts
+/// the images in its `guided` phase and then opens `depth layers` beside it
+/// without a count.
+///
+/// Found on Find Nearby Tracks on dino, whose title line read `image 84/84`
+/// while its depth layers ran, after the image phase had finished.
+#[test]
+fn a_closed_stage_s_count_leaves_the_title_line() {
+    let (mut state, id) = adjustable();
+    let (mut first, mut second) = (Gate::new(), Gate::new());
+    let (said, heard) = mpsc::channel();
+    let (in_guided, in_layers) = (first.held(), second.held());
+    state
+        .start_background_task(
+            Operation::FIND_NEARBY_TRACKS,
+            id,
+            Box::new(move |progress| {
+                {
+                    let guided = progress.phase("guided");
+                    guided.count(84, Some(84), "image");
+                    said.send(()).expect("the test is listening");
+                    let _ = in_guided.recv();
+                }
+                let _layers = progress.phase("depth layers");
+                said.send(()).expect("the test is listening");
+                let _ = in_layers.recv();
+                Finished::Failed("the fake worker produced nothing".to_string())
+            }),
+        )
+        .expect("nothing else is running");
+
+    heard.recv().expect("the worker counted the images");
+    state.poll_background_tasks();
+    let texts = painted(&mut state);
+    assert!(texts.iter().any(|t| t == "image 84/84"), "{texts:?}");
+
+    first.open();
+    heard.recv().expect("the worker opened the depth layers");
+    state.poll_background_tasks();
+    let texts = painted(&mut state);
+    assert!(!texts.iter().any(|t| t.contains("84/84")), "{texts:?}");
+    // The wire's `progress` is still the newest count, as reported.
+    let count = state
+        .running_tasks()
+        .next()
+        .expect("still running")
+        .collector
+        .count()
+        .expect("the operation counted");
+    assert_eq!((count.done, count.unit.as_str()), (84, "image"));
+
+    second.open();
     state.finish_background_tasks();
 }
 
