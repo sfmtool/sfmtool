@@ -239,6 +239,7 @@ fn reference_of(
         None,
         &vec![None; track.len()],
         w_full,
+        crate::patch::normal_refine::TileRender::FlatSquare,
         params,
         &Progress::none(),
     )
@@ -816,6 +817,7 @@ fn full_support_ctx(resolution: u32) -> LevelContext {
         kept: vec![0],
         pixels,
         weights,
+        render: crate::patch::normal_refine::TileRender::FlatSquare,
     }
 }
 
@@ -940,6 +942,7 @@ fn affine_vs_exact_score(sampler: Sampler) -> usize {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights
@@ -1102,6 +1105,7 @@ fn affine_mip_selection_matches_exact_selection() {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights
@@ -1940,6 +1944,7 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
         None,
         &[Some(&surface), Some(&surface)],
         &w_full,
+        crate::patch::normal_refine::TileRender::ThroughSurface,
         &p,
         &Progress::none(),
     )
@@ -1950,6 +1955,7 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights
@@ -2054,6 +2060,7 @@ fn a_flat_surface_selects_as_the_flat_square() {
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights

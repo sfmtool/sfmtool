@@ -974,6 +974,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           walked_plain_zncc, walked_plain_zncc_middle and \
                           walked_plain_zncc_grid, the same read plain; \
                           sight_bench_observation with walked_to as the pixel accepts the walk. \
+                          A track-stage observation carries clamped_at_reach, true where the last \
+                          fit took the keypoint the step through the track's measured surface \
+                          held at its one grid px reach. \
                           A track-stage observation also carries the reference view's readings: \
                           viewing_angle_deg, the angle between the patch's normal and the \
                           direction to the camera at the keypoint (0 facing the patch, 90 edge \

@@ -636,3 +636,129 @@ fn a_flat_render_scored_with_a_surface_s_weights_fails() {
 fn a_flat_render_scored_with_the_round_window_passes() {
     build_render_support(DISC, TileRender::FlatSquare, R as u32).debug_assert_scores_flat();
 }
+
+/// The scores of views 1 to 3 where view 1 is rendered on the flat square
+/// and the others through a flat measured surface, set beside the scores
+/// with every view on the flat square: a set of renders read under one set of
+/// weights reads the round window where any of them is flat, so the two
+/// agree, where the surface's weights would read the corners of views 2 and
+/// 3 and lower their scores by more than 0.02.
+fn check_mixed(
+    name: &str,
+    read: impl Fn(&dyn Fn(usize) -> Option<&'static BitmapSurface>) -> Vec<f64>,
+) {
+    static MEASURED: std::sync::LazyLock<BitmapSurface> = std::sync::LazyLock::new(flat_measured);
+    let flat = read(&|_| None);
+    let mixed = read(&|k| (k != 1).then_some(&*MEASURED));
+    assert_eq!(flat.len(), 3, "{name}: flat {flat:?}");
+    assert_eq!(mixed.len(), 3, "{name}: mixed {mixed:?}");
+    for (v, (f, m)) in flat.iter().zip(&mixed).enumerate() {
+        assert!(
+            (f - m).abs() < 0.005,
+            "{name}: view {} mixed reads {m}, flat {f}",
+            v + 1
+        );
+    }
+}
+
+#[test]
+fn member_coherence_reads_a_mixed_set_with_the_round_window() {
+    let views = scene().views();
+    let seeds = seeds(&views);
+    check_mixed("coherence", |surface| {
+        let matrix = member_zncc_matrix(
+            &patch(),
+            &views,
+            &mut member_regions(&views, test_pool(), &[0, 1, 2, 3]),
+            Some(&seeds),
+            surface,
+            &MemberCoherenceParams::default(),
+            &Progress::none(),
+        )
+        .expect("read");
+        assert_eq!(matrix.members, vec![0, 1, 2, 3]);
+        (1..4).map(|j| matrix.get(0, j)).collect()
+    });
+}
+
+#[test]
+fn view_selection_reads_a_mixed_set_with_the_round_window() {
+    let views = scene().views();
+    let seeds = seeds(&views);
+    let params = ViewSelectParams {
+        min_self_agreement: 0.0,
+        ..ViewSelectParams::default()
+    };
+    check_mixed("view selection", |surface| {
+        let out = select_patch_views(
+            &patch(),
+            &views,
+            test_pool(),
+            &[0, 1, 2, 3],
+            Some(&seeds),
+            |i| surface(i as usize).cloned(),
+            &params,
+            &Progress::none(),
+        )
+        .expect("selected");
+        assert_eq!(out.admitted, vec![0, 1, 2, 3]);
+        out.scores[1..].to_vec()
+    });
+}
+
+#[test]
+fn the_localizer_s_gates_read_a_mixed_set_with_the_round_window() {
+    let views = scene().views();
+    let seeds = seeds(&views);
+    let params = KeypointLocalizeParams {
+        min_absolute_zncc: 0.01,
+        ..KeypointLocalizeParams::default()
+    };
+    check_mixed("gates", |surface| {
+        let out = localize_patch_keypoints(
+            &patch(),
+            &views,
+            test_pool(),
+            &[0, 1, 2, 3],
+            Some(&seeds),
+            Some(0),
+            surface,
+            &params,
+            &Progress::none(),
+        )
+        .expect("localized");
+        assert_eq!(out.views, vec![0, 1, 2, 3]);
+        out.blur_matched_zncc[1..].to_vec()
+    });
+}
+
+/// A scorer built for renders through the surface fails, in a debug build,
+/// on a tile rendered on the flat square: the guard the stored readings, the
+/// bench's scores, the localizer's gates and Add Image to Tracks read their
+/// tiles through ([`BitmapScorer::score_tile`]).
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "scored with the weights of renders through a measured surface")]
+fn a_bitmap_scorer_for_surface_renders_fails_on_a_flat_tile() {
+    use crate::patch::stored_bitmap::{bitmap_from_tile, bitmap_planes, BitmapScorer};
+    let views = scene().views();
+    let truth = truth(&views);
+    let render = |surface: Option<&BitmapSurface>| {
+        crate::patch::stored_bitmap::render_observation_tile(
+            &patch(),
+            surface,
+            &views[0],
+            &mut test_regions(views[0].source),
+            Some(truth[0]),
+            R,
+            KeypointLocalizeParams::default().sampler,
+            &Progress::none(),
+        )
+        .expect("photographs in memory read")
+    };
+    let measured = flat_measured();
+    let planes = bitmap_planes(&bitmap_from_tile(&render(Some(&measured))), R);
+    let mut scorer = BitmapScorer::for_render(&planes, DISC, TileRender::ThroughSurface);
+    let _ = scorer.score_tile(&render(Some(&measured)), None);
+    let _ = scorer.score_tile(&render(None), None);
+}

@@ -76,6 +76,7 @@ pub enum RefitOutcome {
     Refit {
         placed: usize,
         kept_at_seed: usize,
+        clamped_at_reach: usize,
         crossed: bool,
         shift: Option<f64>,
         classification: Option<TrackClassification>,
@@ -161,8 +162,8 @@ println!(
 
 `RefitOutcome` says what the run did to one point:
 
-- `Refit { .. }`: the point was fitted and written. `placed` and `kept_at_seed`
-  are the `FitReport`'s counts; `crossed` says it went from finite to a
+- `Refit { .. }`: the point was fitted and written. `placed`, `kept_at_seed`
+  and `clamped_at_reach` are the `FitReport`'s counts; `crossed` says it went from finite to a
   direction or back; `shift` is the distance a point that stayed finite moved,
   `None` otherwise; `classification` is the fit's `TrackClassification`, `None`
   for a point whose coordinate the distance rule decided; `range` says how the
@@ -179,8 +180,8 @@ println!(
 The counts are read off the statuses, as `RetriangulateReport`'s are: `read`
 (every status but `Held`), `refit`, `unchanged`, `crossed`, `kept` (`NotFitted`
 and `NoBitmap`), `held`, `ranged` (`RefitRange::Applied`), `released`
-(`RefitRange::Unresolved { released: true }`), `kept_at_seed` (summed over the
-refit points), `with_error(is)` (the points refused with a `FitError` the
+(`RefitRange::Unresolved { released: true }`), `kept_at_seed` and
+`clamped_at_reach` (summed over the refit points), `with_error(is)` (the points refused with a `FitError` the
 predicate accepts) and `median_shift` (`NaN` where no point stayed finite).
 
 `RefitPointsError` refuses the run as a whole, before anything is copied:
@@ -221,8 +222,10 @@ bench, *Fit* is pressed and *Commit* is pressed, and nothing else:
      step through its surface alone, about each sighting's keypoint, with no
      search on the flat square: the flat square's search found each keypoint's
      lock, and the surface refines it. That step reaches one grid px; a
-     sighting it would move further keeps its keypoint and is counted in
-     `kept_at_seed`, since its surface is no longer near the lock
+     sighting it would move further is moved one grid px toward its answer
+     and held there, the refine pass does not move it further, and it is
+     counted in `clamped_at_reach`, since its surface may no longer be near
+     the lock
      ([patch-keypoint-localization.md § Through a measured patch surface](../patch/patch-keypoint-localization.md#through-a-measured-patch-surface));
    - the keypoints are classified and triangulated by the point-or-bearing test
      at the run's noise level, and the frame is placed at the answer at the
@@ -549,10 +552,12 @@ sentence. A read of a photograph that fails, which a photograph in memory never
 does, raises `RuntimeError` with the step's sentence, which names the
 photograph, or says it is one in memory and carries the read's message. It returns the refit `SfmrReconstruction` and a report dict with the
 counts `read`, `refit`, `unchanged`, `crossed`, `kept`, `held`, `ranged`,
-`released`, `kept_at_seed` and `median_shift`, and `points`, one dict per point
+`released`, `kept_at_seed`, `clamped_at_reach` and `median_shift`, and
+`points`, one dict per point
 in index order with its `index` and `outcome` (`"refit"`, `"held"`,
 `"not_fitted"` or `"no_bitmap"`). A refit point's dict adds `placed`,
-`kept_at_seed`, `crossed`, `shift`, `classification` (as `fit` reports it, or
+`kept_at_seed`, `clamped_at_reach`, `crossed`, `shift`, `classification` (as
+`fit` reports it, or
 `None`), `range` (`"free"`, `"applied"` or `"unresolved"`), `released` and
 `unchanged`; a refused one adds `error`, the `FitError`'s name in snake case,
 and `reason`, its sentence. There is no point map, since no index moves.

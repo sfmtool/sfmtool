@@ -973,7 +973,7 @@ fn finish(
         .map(|b| bitmap_planes(b, resolution));
     let mut scorer = planes
         .as_ref()
-        .map(|p| BitmapScorer::new(p, params.window.for_render(render)));
+        .map(|p| BitmapScorer::for_render(p, params.window, render));
     let mut blur_matched: Vec<f64> = Vec::with_capacity(placed.len());
     for (st, kp) in &mut placed {
         if Some(st.idx) == anchor {
@@ -995,7 +995,7 @@ fn finish(
                         &progress.silenced(),
                     )
                 })?;
-                scorer.score(&tile.planes(), None).blur_matched_zncc
+                scorer.score_tile(&tile, None).blur_matched_zncc
             }
             _ => f64::NAN,
         });

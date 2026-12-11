@@ -127,12 +127,7 @@ impl Support {
     /// flat render scored with a measured surface's weights fails there.
     #[track_caller]
     pub(in crate::patch) fn debug_assert_scores_flat(&self) {
-        debug_assert_eq!(
-            self.render,
-            TileRender::FlatSquare,
-            "a render on the flat square is scored with the weights of renders through a \
-             measured surface"
-        );
+        self.render.debug_assert_weights(TileRender::FlatSquare);
     }
 
     /// This support for a score that pairs its render with a render made as

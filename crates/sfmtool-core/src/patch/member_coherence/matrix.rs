@@ -296,6 +296,7 @@ fn fill_member_zncc(
         &member_proj,
         resolution,
         &w_full,
+        render,
         params.min_valid_fraction,
         member_keypoints,
         member_surfaces,

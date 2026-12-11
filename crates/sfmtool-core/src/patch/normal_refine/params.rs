@@ -88,6 +88,21 @@ impl TileRender {
     }
 }
 
+impl TileRender {
+    /// Check, in a debug build, that weights for renders made as `self` may
+    /// score a render made as `render`: a render on the flat square is never
+    /// scored with the weights of renders through the surface. Every reader
+    /// that scores a render against weights it was given calls it.
+    #[track_caller]
+    pub(crate) fn debug_assert_weights(self, render: TileRender) {
+        debug_assert!(
+            self == TileRender::FlatSquare || render == TileRender::ThroughSurface,
+            "a render on the flat square is scored with the weights of renders through a \
+             measured surface"
+        );
+    }
+}
+
 impl PatchWindow {
     /// The weights a score of renders made as `render` reads their samples
     /// with: `self` for renders on the flat square, and [`Self::Uniform`]

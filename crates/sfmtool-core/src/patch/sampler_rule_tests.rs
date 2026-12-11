@@ -143,6 +143,7 @@ fn unmoved_views_render_the_same_tiles_and_moved_views_do_not() {
         kept: vec![0, 1, 2],
         pixels: (0..(R * R) as usize).collect(),
         weights: vec![1.0; (R * R) as usize],
+        render: crate::patch::normal_refine::TileRender::FlatSquare,
     };
     let render = |samplers| {
         normalized_source_stack(

@@ -23,7 +23,7 @@ the surface about each view's keypoint, with no integer search: the flat
 square's search finds the lock, and the surface refines it. The view's start
 and its eight neighbours are rendered through the surface and scored there,
 and the quadratic is fitted to those scores; a view whose peak lies a grid px
-or more away is left unplaced
+or more away is moved one grid px toward it and held there
 ([Through a measured patch surface](#through-a-measured-patch-surface)). The
 [sub-pixel refiner](keypoint-subpixel-refinement.md), which a fit runs after
 it, renders a measured point's views through the surface too
@@ -450,12 +450,32 @@ through the surface refines it. So the localizer renders no context tile for
 it and runs no integer search: the step below scores the view's start and
 its eight neighbours, the cell `(0, 0)` of the frame slid onto its start
 standing as the integer peak. The step's reach is one grid px on each axis
-(`SURFACE_STEP_REACH`), the cells it reads. Where the vertex of its quadratic
-reaches one grid px on either axis, the surface is no longer near the lock
-the keypoint was found at, as after a change of pose: the view is not placed,
-and it is listed in `KeypointLocalization::past_reach` rather than searched
-on the flat square. The member self-similarity gate reads the view's own
-core on the flat square at its start. A view of a point whose surface is
+(`SURFACE_STEP_REACH`), the cells it reads, and the step places the view by
+this rule (`step_from_scores`):
+
+- where a neighbour of the start scores higher than the start, the start is
+  not the maximum of the cells read, and the view moves to the best-scoring
+  cell, one grid px on each axis it differs on;
+- otherwise the start is the maximum, and the offset is the vertex of the
+  quadratic through the scores, by the rule of the flat step (§ "Sub-pixel
+  hand-off" of
+  [keypoint-localization-search-cache.md](keypoint-localization-search-cache.md#sub-pixel-hand-off)):
+  the 3×3 fit where the scores are a peak to second order, else a parabola
+  on each axis, which about a maximum is concave or has no curvature, an
+  axis with no curvature or a missing neighbour staying at the start. A
+  vertex one grid px or more from the start on an axis is held at one grid
+  px on that axis.
+
+A view moved to the best cell, or held at the reach, is placed there and
+listed in `KeypointLocalization::clamped_at_reach`: its answer lay at or past
+the step's reach, a sign its surface may no longer be near the lock its
+keypoint was found at, as after a change of pose. It is not searched on the
+flat square. Only a fit about the maximum whose vertex lies inside the reach
+gives a sub-pixel position. Without the search, a parabola through an axis
+whose scores curve upward about the start would have its vertex at a minimum
+and point away from the better neighbour; the start being the maximum is
+what makes the fit's vertex a peak. The member self-similarity gate reads
+the view's own core on the flat square at its start. A view of a point whose surface is
 flat, every texel included at height `0`, has the same renders on the flat
 square as through the surface, and gets both steps, the integer search and
 then the step through the surface, as an unmeasured point gets the search and
@@ -594,10 +614,9 @@ input order:
   are off;
 - `reference`: the image index of the reference observation the views were
   aligned to, or `None` where they were aligned to nothing;
-- `past_reach`: outside the parallel arrays, the image indices of the views of
-  a measured surface that is not flat that are not kept because the step
-  through the surface would have moved them a grid px or more (§ "Through a
-  measured patch surface"), in the input order.
+- `clamped_at_reach`: the image indices of the kept views of a measured
+  surface that is not flat that the step through the surface held at its
+  reach (§ "Through a measured patch surface"), in the order of `views`.
 
 ## Parameters (defaults)
 

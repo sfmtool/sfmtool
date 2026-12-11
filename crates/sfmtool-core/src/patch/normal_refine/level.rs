@@ -9,7 +9,7 @@ use crate::camera::WarpMap;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::stored_bitmap::BitmapSurface;
 
-use super::params::{ProjectedImage, MIN_MASK_PIXELS};
+use super::params::{ProjectedImage, TileRender, MIN_MASK_PIXELS};
 use super::support::view_render_patch;
 
 /// The frozen common support of several views of one patch: the kept views and
@@ -23,6 +23,11 @@ pub(in crate::patch) struct LevelContext {
     pub(in crate::patch) pixels: Vec<usize>,
     /// Window weight per masked pixel (parallel to `pixels`).
     pub(in crate::patch) weights: Vec<f64>,
+    /// The render the weights are for
+    /// ([`PatchWindow::for_render`](super::PatchWindow::for_render)): a
+    /// reader that renders a view on the flat square checks it is not
+    /// [`TileRender::ThroughSurface`].
+    pub(in crate::patch) render: TileRender,
 }
 
 /// Per-pixel validity of `patch` in `view` (window support only). When
@@ -87,10 +92,18 @@ pub(in crate::patch) fn build_level_context(
     views: &[ProjectedImage<'_>],
     resolution: u32,
     w_full: &[f64],
+    render: TileRender,
     min_valid_fraction: f64,
     view_keypoints: Option<&[Option<[f64; 2]>]>,
     view_surfaces: Option<&[Option<&BitmapSurface>]>,
 ) -> Option<LevelContext> {
+    // `w_full` is for renders made as `render`; a view rendered on the flat
+    // square is never read with the weights of renders through the surface.
+    for i in 0..views.len() {
+        render.debug_assert_weights(TileRender::through(
+            view_surfaces.is_some_and(|s| s[i].is_some()),
+        ));
+    }
     let support_mass: f64 = w_full.iter().filter(|&&w| w > 0.0).sum();
     if support_mass <= 0.0 {
         return None;
@@ -152,5 +165,6 @@ pub(in crate::patch) fn build_level_context(
         kept,
         pixels,
         weights,
+        render,
     })
 }

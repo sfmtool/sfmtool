@@ -35,8 +35,9 @@ the alignment put them — are **dropped**.
 In a reconstruction that holds patch surfaces, a view of a measured point
 whose surface is not flat is not searched: its stored keypoint is where an
 earlier localization found its lock, and only the sub-pixel step through the
-surface refines it, about that keypoint. A view that step would move a grid
-px or more from its stored keypoint is **dropped** with the views above. A
+surface refines it, about that keypoint. That step moves a keypoint at most
+one grid px on each axis: a view whose answer lies at or past that reach is
+moved one grid px toward it, held there and kept. A
 view of a measured point whose surface is flat is searched on the flat
 square, as any other view, and its sub-pixel step reads the
 point's surface. Either way the scores of the step's peak and its eight neighbours that

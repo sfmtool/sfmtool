@@ -1189,7 +1189,7 @@ impl Context<'_, '_> {
                 .chain([target_surface.is_some()])
                 .map(TileRender::through),
         );
-        let mut scorer = BitmapScorer::new(&planes, self.localize.window.for_render(scored_render));
+        let mut scorer = BitmapScorer::for_render(&planes, self.localize.window, scored_render);
         let rendered_from = |k: usize| {
             references.template_kind == TemplateKind::ReferenceObservation
                 && references.reference == Some(k)
@@ -1201,13 +1201,13 @@ impl Context<'_, '_> {
             } else {
                 let l = l as usize;
                 let tile = render(l, ref_keypoints[l - 1], r, ref_surfaces[l - 1].as_ref())?;
-                scorer.score(&tile.planes(), None).blur_matched_zncc
+                scorer.score_tile(&tile, None).blur_matched_zncc
             });
         }
         // The new view's tile at the template's grid, read for its score.
         let tile = render(0, keypoint, r, target_surface)?;
         let ellipse = view_tile_ellipse(&tile);
-        let score = scorer.score(&tile.planes(), finite_matrix(&ellipse));
+        let score = scorer.score_tile(&tile, finite_matrix(&ellipse));
         // Its stored row, read as a writer of the column reads one
         // (`read_cloud_observations`): on the tile at the stored bitmaps' grid
         // where the value has a bitmap column, else the localizer's, with its
@@ -1251,9 +1251,8 @@ impl Context<'_, '_> {
                     let row_render = TileRender::through(
                         self.recon.point_set.patch_surface_is_measured(point) && surface.is_some(),
                     );
-                    let score =
-                        BitmapScorer::new(&planes, self.localize.window.for_render(row_render))
-                            .score(&reading_tile.planes(), finite_matrix(&reading_ellipse));
+                    let score = BitmapScorer::for_render(&planes, self.localize.window, row_render)
+                        .score_tile(reading_tile, finite_matrix(&reading_ellipse));
                     (score.plain_zncc, score.blur_matched_zncc)
                 })
         };

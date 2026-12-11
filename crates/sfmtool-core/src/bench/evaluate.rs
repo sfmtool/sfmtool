@@ -2388,8 +2388,8 @@ fn score_against_bitmap(
         return;
     };
     let mut phase = progress.phase("bitmap scores");
-    let window = MemberCoherenceParams::default().window.for_render(render);
-    let mut scorer = BitmapScorer::new(&planes, window);
+    let window = MemberCoherenceParams::default().window;
+    let mut scorer = BitmapScorer::for_render(&planes, window, render);
     let (mut blurred, mut sharper) = (0usize, 0usize);
     for (i, tile) in tiles {
         let Some(measurement) = next.observations[*i].track.as_mut() else {
@@ -2412,7 +2412,7 @@ fn score_against_bitmap(
             .map(|e| e.grid_px)
             .filter(|e| e.axes.iter().all(|a| a.is_finite()))
             .map(|e| e.matrix);
-        let score = scorer.score(&tile.planes(), ellipse);
+        let score = scorer.score_tile(tile, ellipse);
         let plain = finite(score.plain_zncc);
         measurement.plain_zncc = plain;
         measurement.plain_zncc_middle = plain.and(finite(score.plain_zncc_middle));
@@ -2432,7 +2432,7 @@ fn score_against_bitmap(
         let Some(measurement) = next.observations[*i].track.as_mut() else {
             continue;
         };
-        let score = scorer.score(&tile.planes(), None);
+        let score = scorer.score_tile(tile, None);
         let plain = finite(score.plain_zncc);
         measurement.walked_plain_zncc = plain;
         measurement.walked_plain_zncc_middle = plain.and(finite(score.plain_zncc_middle));

@@ -49,7 +49,7 @@ use crate::patch::blur_matched::{
 use crate::patch::cloud::{OrientedPatch, PatchCloud};
 use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
 use crate::patch::normal_refine::{
-    grid_bounds, middle_span, window_weights, PatchWindow, ProjectedImage, Support,
+    grid_bounds, middle_span, window_weights, PatchWindow, ProjectedImage, Support, TileRender,
 };
 use crate::patch::pair_sharpness::{bitmap_blur, DEFAULT_MIN_ELLIPSE_RATIO};
 use crate::patch::reference_view::{
@@ -1028,6 +1028,9 @@ pub struct BitmapScorer<'a> {
     /// be read.
     assessment: Option<Option<BlurAssessment>>,
     weights: Vec<f64>,
+    /// The render the weights are for: [`Self::score_tile`] checks each tile
+    /// against it.
+    render: TileRender,
     /// `weights` with every sample outside the middle square at `0`.
     middle_weights: Vec<f64>,
     /// Per cell of the three-by-three split, `1` on the cell's samples and `0`
@@ -1039,12 +1042,20 @@ pub struct BitmapScorer<'a> {
 
 impl<'a> BitmapScorer<'a> {
     /// A scorer for `bitmap` ([`bitmap_planes`]), the pairs read over
-    /// `window`. The bitmap's self-similarity ellipse is read here
-    /// ([`read_tile_ellipse`]).
+    /// `window`, for renders on the flat square. The bitmap's self-similarity
+    /// ellipse is read here ([`read_tile_ellipse`]).
     pub fn new(bitmap: &'a TilePlanes, window: PatchWindow) -> Self {
+        Self::for_render(bitmap, window, TileRender::FlatSquare)
+    }
+
+    /// [`Self::new`] for a bitmap and tiles rendered as `render`, the pairs
+    /// read with `window.for_render(render)`'s weights
+    /// ([`PatchWindow::for_render`]): `render` is through the surface only
+    /// where the bitmap and every tile scored are.
+    pub fn for_render(bitmap: &'a TilePlanes, window: PatchWindow, render: TileRender) -> Self {
         let ellipse = read_tile_ellipse(&bitmap.values, bitmap.channels, bitmap.side, &bitmap.data);
         let side = bitmap.side;
-        let weights = window_weights(window, side as u32);
+        let weights = window_weights(window.for_render(render), side as u32);
         let middle = middle_span(side as u32);
         let middle_weights = weights
             .iter()
@@ -1074,6 +1085,7 @@ impl<'a> BitmapScorer<'a> {
             ellipse,
             assessment: None,
             weights,
+            render,
             middle_weights,
             cell_weights,
             scratch: BlurScratch::default(),
@@ -1090,6 +1102,14 @@ impl<'a> BitmapScorer<'a> {
     /// The bitmap's blur assessment, where one has been read.
     pub fn assessment(&self) -> Option<&BlurAssessment> {
         self.assessment.as_ref().and_then(Option::as_ref)
+    }
+
+    /// [`Self::score`] of `tile`'s planes, which first checks, in a debug
+    /// build, that the scorer's weights may read the tile: a tile on the flat
+    /// square is never scored with the weights of renders through the surface.
+    pub fn score_tile(&mut self, tile: &ViewTile, ellipse: Option<[[f64; 2]; 2]>) -> BitmapScore {
+        self.render.debug_assert_weights(tile.render);
+        self.score(&tile.planes(), ellipse)
     }
 
     /// Score `observation`'s tile against the bitmap: the whole tile, its

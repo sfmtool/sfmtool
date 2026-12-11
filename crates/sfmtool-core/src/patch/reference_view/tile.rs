@@ -18,7 +18,7 @@ use crate::camera::warp_map::patch_surface_grid_jacobian;
 use crate::camera::WarpMap;
 use crate::patch::blur_matched::TilePlanes;
 use crate::patch::cloud::OrientedPatch;
-use crate::patch::normal_refine::{viewing_angle, ProjectedImage, ViewingAngle};
+use crate::patch::normal_refine::{viewing_angle, ProjectedImage, TileRender, ViewingAngle};
 use crate::progress::Progress;
 use crate::reconstruction::PatchSurfaceHeights;
 
@@ -58,6 +58,10 @@ pub struct ViewTile {
     /// The angle the view sees the patch frame at, at its centre
     /// ([`viewing_angle`]), so at the keypoint where there is one.
     pub viewing_angle: Option<ViewingAngle>,
+    /// How the tile was rendered: through a measured patch surface's heights,
+    /// or on the flat square, which decides the weights a score of it reads
+    /// ([`PatchWindow::for_render`](crate::patch::normal_refine::PatchWindow::for_render)).
+    pub render: TileRender,
 }
 
 impl ViewTile {
@@ -226,6 +230,7 @@ pub fn render_view_tile_on_surface(
         jacobian,
         sampler,
         coverage,
+        render: TileRender::through(surface.is_some()),
     })
 }
 

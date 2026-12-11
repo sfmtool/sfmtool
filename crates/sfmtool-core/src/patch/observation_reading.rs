@@ -156,7 +156,7 @@ pub fn read_view_tile(
         _ if !measured => None,
         Some(_) if is_reference => Some((1.0, 1.0)),
         Some(scorer) => {
-            let score = scorer.score(&tile.planes(), Some(ellipse.matrix));
+            let score = scorer.score_tile(tile, Some(ellipse.matrix));
             Some((score.plain_zncc, score.blur_matched_zncc))
         }
         None => None,
@@ -245,11 +245,10 @@ pub fn read_cloud_observations(
             // bitmap and each of its observations' tiles are rendered
             // through its surface (`BitmapSurface::of_observation`), and an
             // unmeasured point's on the flat square.
-            let point_window =
-                window.for_render(TileRender::through(set.patch_surface_is_measured(p)));
+            let render = TileRender::through(set.patch_surface_is_measured(p));
             let mut scorer = planes
                 .as_ref()
-                .map(|planes| BitmapScorer::new(planes, point_window));
+                .map(|planes| BitmapScorer::for_render(planes, window, render));
             let reference = references
                 .and_then(|r| r.get(p))
                 .and_then(|&r| usize::try_from(r).ok());

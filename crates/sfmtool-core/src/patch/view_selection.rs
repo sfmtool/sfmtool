@@ -188,6 +188,7 @@ fn build_reference(
     track_keypoints: Option<&[Option<[f64; 2]>]>,
     track_surfaces: &[Option<&BitmapSurface>],
     w_full: &[f64],
+    render: TileRender,
     params: &ViewSelectParams,
     renders: &Progress<'_>,
 ) -> Result<Option<(Reference, f64)>, PhotographReadError> {
@@ -202,6 +203,7 @@ fn build_reference(
             &track_proj,
             params.resolution,
             w_full,
+            render,
             params.min_valid_fraction,
             track_keypoints,
             Some(track_surfaces),
@@ -745,6 +747,13 @@ fn candidate_zncc(
     // fast path never decides rejection on its own. A view rendered through
     // a surface whose heights are not all 0 skips it: the heights move the
     // samples off the square's affine image.
+    // The candidate is rendered through its surface where it has one (the
+    // affine fast path renders a flat field's samples where the surface
+    // puts them), on the flat square otherwise, and read with the
+    // reference's weights.
+    single_ctx
+        .render
+        .debug_assert_weights(TileRender::through(surface.is_some()));
     let follows_heights = surface.is_some_and(|s| !s.heights.is_flat());
     let fit = if follows_heights {
         None
@@ -1108,6 +1117,7 @@ fn select_patch_views_impl(
                 track_kps.as_deref(),
                 &track_surface_refs,
                 &w_full,
+                render,
                 &params,
                 renders,
             )
@@ -1134,6 +1144,7 @@ fn select_patch_views_impl(
         kept: vec![0],
         pixels: reference.ctx.pixels.clone(),
         weights: reference.ctx.weights.clone(),
+        render: reference.ctx.render,
     };
     let sqrt_weights: Vec<f32> = single_ctx
         .weights
