@@ -604,7 +604,10 @@ pub fn build_web_export(
         "atlases".into(),
         json!({ "patches": patches_json, "thumbnails": thumbs_json }),
     );
-    let scene_bytes = serde_json::to_vec(&Value::Object(scene)).expect("JSON of plain values");
+    // Through the one writer of stored JSON, so its keys are sorted whatever
+    // order the map holds them in.
+    let scene_bytes = sfmtool_archive_io::canonical_json_bytes(&Value::Object(scene))
+        .expect("JSON of plain values");
     report
         .files
         .insert(0, ("scene.json".into(), scene_bytes.len() as u64));

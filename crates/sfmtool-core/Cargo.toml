@@ -84,6 +84,10 @@ criterion = { version = "0.8", features = ["html_reports"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 zstd = "0.14"
 tempfile = "3"
+# preserve_order: the tests run in the build the workspace makes, where a
+# `serde_json::Value` object keeps its insertion order, even when this crate
+# is tested without the viewer.
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [[bench]]
 name = "optical_flow"

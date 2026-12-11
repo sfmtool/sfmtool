@@ -73,7 +73,7 @@ pub(crate) mod render;
 #[cfg(test)]
 mod tests;
 
-pub use call_check::{tool_catalog, validate_tool_call, CatalogTool};
+pub use call_check::{tool_catalog, validate_tool_call, CatalogTool, ToolExample};
 pub(crate) use input::InputQueue;
 pub(crate) use server::serve;
 

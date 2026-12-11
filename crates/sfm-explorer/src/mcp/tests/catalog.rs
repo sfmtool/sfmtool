@@ -628,6 +628,46 @@ fn every_representative_call_satisfies_its_schema_s_required_list() {
     }
 }
 
+/// Every tool has at least one example, and each example is a call the viewer
+/// accepts: its arguments pass [`crate::validate_tool_call`], the parse
+/// `tools/call` and `sfm explorer-call` run, and carry every argument the
+/// schema marks required. So an example that stops fitting its tool's
+/// arguments fails here rather than on a reader's screen.
+#[test]
+fn every_tool_has_examples_that_its_parser_accepts() {
+    for spec in tools::catalog() {
+        assert!(!spec.examples.is_empty(), "{} has no example", spec.name);
+        let mut seen = Vec::new();
+        for example in &spec.examples {
+            let caption = example.caption;
+            assert!(
+                !caption.trim().is_empty() && !caption.ends_with('.'),
+                "{} has an example captioned {caption:?}: a caption is one short \
+                 sentence with no full stop",
+                spec.name
+            );
+            if let Err(error) = crate::validate_tool_call(spec.name, Some(&example.arguments)) {
+                panic!("{} example {caption:?} does not parse: {error}", spec.name);
+            }
+            for required in spec.schema["required"].as_array().into_iter().flatten() {
+                let required = required.as_str().expect("a property name");
+                assert!(
+                    example.arguments.contains_key(required),
+                    "{} example {caption:?} lacks {required:?}, which the schema requires",
+                    spec.name
+                );
+            }
+            assert!(
+                !seen.contains(&&example.arguments),
+                "{} has two examples with the arguments {:?}",
+                spec.name,
+                example.arguments
+            );
+            seen.push(&example.arguments);
+        }
+    }
+}
+
 /// `translate_bench_patch` and `resize_bench_patch` each take one of two
 /// forms. The schema requires only the reconstruction, each form parses on its
 /// own, and the parser refuses a call that gives both forms, neither, or an
@@ -933,8 +973,8 @@ fn schema_driven_unknown_argument_errors_remain_compatible() {
     let error = tools::parse("list_camera_images", Some(&arguments)).expect_err("rejected");
     assert_eq!(
         error.0,
-        "list_camera_images has no argument \"reconstruction_labelz\" — it takes limit, \
-         offset, reconstruction_label."
+        "list_camera_images has no argument \"reconstruction_labelz\" — it takes \
+         reconstruction_label, offset, limit."
     );
 
     let arguments = json!({

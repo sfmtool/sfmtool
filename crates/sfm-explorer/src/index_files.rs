@@ -178,7 +178,7 @@ impl AppState {
                 path: open.path.clone(),
                 forest: Arc::clone(&open.forest),
             },
-            _ => IndexSource::Build(BuildPlan::of(node)?),
+            _ => IndexSource::Build(Box::new(BuildPlan::of(node)?)),
         };
         let plan = IndexFilesPlan {
             label: node.label.clone(),
@@ -309,7 +309,7 @@ impl AppState {
 /// Where the index the cluster patches are made from comes from.
 enum IndexSource {
     /// Built by this job, and then opened.
-    Build(BuildPlan),
+    Build(Box<BuildPlan>),
     /// The current index already open beside the node.
     Keep {
         path: PathBuf,
@@ -340,7 +340,7 @@ fn build(plan: IndexFilesPlan, progress: &Progress<'_>) -> Finished {
         IndexSource::Keep { path, forest } => (None, path, forest, *progress),
         IndexSource::Build(index_plan) => {
             let [index_share, cluster_share] = progress.split([INDEX_SHARE, CLUSTER_SHARE]);
-            let built = match sift_index::build_index(index_plan, &index_share) {
+            let built = match sift_index::build_index(*index_plan, &index_share) {
                 Ok(built) => built,
                 Err(Stopped::Cancelled) => return Finished::Cancelled,
                 Err(Stopped::Failed(why)) => return Finished::Failed(why),

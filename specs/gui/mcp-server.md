@@ -143,6 +143,32 @@ for it: it reaches a reader outside the viewer as `category` in
 `sfmtool.explorer.tool_catalog` and as the headings of `sfm explorer-call
 --list-tools` ([explorer-call-command.md](../cli/automation/explorer-call-command.md)).
 
+Every tool also has at least one **example**, a call written by hand: a short
+caption saying what the call does, and the arguments object. A tool with
+several forms has one example for each main form (`clear_selection` one per
+scope, `set_view` one for most of its forms), and a tool that takes no
+arguments has one with `{}`. The examples are the `examples` field of
+`ToolSpec`, written beside each tool's schema in the catalog families, and
+they name what the Getting Started solve of the `dino_dog_toy` photographs
+holds: its label `20261115-00-solve-dino_dog_toy_1-85`, whose date a reader's
+own solve replaces, its camera images by
+their `images/dino_dog_toy_NN.jpg` names, and point indexes, pixels and bench
+labels that a reader's own solve gives other values to.
+`mcp::tests::catalog::every_tool_has_examples_that_its_parser_accepts` fails
+on a tool with no example, and on an example that `validate_tool_call`
+refuses or that lacks an argument its schema requires, so an example cannot
+drift from its tool. Like a category, an example is not on the wire: MCP has
+no field for one, and JSON Schema's `examples` keyword in each `inputSchema`
+would add every example to every `tools/list` an agent reads, where the
+descriptions already say what each argument takes. The examples reach a
+reader as `examples` in `sfmtool.explorer.tool_catalog` and under `sfm
+explorer-call --schema TOOL`, each example's arguments with their keys in the
+order the catalog writes them, at every depth; a tool's `inputSchema` lists its
+properties in the order the catalog declares them, as `serde_json` keeps the
+order of a `json!` object in this build (its `preserve_order` feature,
+[archive-io-crate.md](../formats/archive-io-crate.md) § "JSON bytes have one
+spelling").
+
 **Scene and selection**
 
 | Tool | Kind | What it does |

@@ -12,6 +12,7 @@ mod image_names;
 mod layout;
 mod malformed_values;
 mod member_order;
+mod stored_json;
 mod validation;
 mod verify_rules;
 mod workspace;

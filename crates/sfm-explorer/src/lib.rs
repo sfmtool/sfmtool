@@ -91,7 +91,7 @@ mod window;
 
 pub use cli::DEFAULT_MCP_PORT;
 #[cfg(feature = "mcp")]
-pub use mcp::{tool_catalog, validate_tool_call, CatalogTool};
+pub use mcp::{tool_catalog, validate_tool_call, CatalogTool, ToolExample};
 
 use std::sync::Arc;
 #[cfg(target_os = "windows")]

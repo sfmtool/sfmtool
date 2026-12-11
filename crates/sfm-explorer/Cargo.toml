@@ -112,7 +112,13 @@ jiff = "1"
 # derive, because a `Deserialize` could not refuse an unknown key on an untagged
 # node (see `specs/gui/panel-layout.md`). Not behind the `mcp` feature: Panels >
 # Save/Load Layout is in every build.
-serde_json = "1"
+# preserve_order: a `json!` object keeps the order its keys are written in, so
+# the tool catalog's example arguments and `inputSchema` properties, and the
+# viewer's replies, reach a reader in the order they were written rather than
+# sorted. Cargo turns the feature on for every crate in the build; stored JSON
+# is written with sorted keys whatever the features
+# (`sfmtool_archive_io::canonical_json_bytes`), so no file changes.
+serde_json = { version = "1", features = ["preserve_order"] }
 # The global allocator of the `sfm-explorer` binary (`src/main.rs`), the one
 # the Python extension sets for `sfm explorer`. Only the binary sets it: the
 # library leaves the allocator to the final artifact. A Cargo dependency

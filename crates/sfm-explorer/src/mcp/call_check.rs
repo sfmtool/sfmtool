@@ -34,6 +34,27 @@ pub struct CatalogTool {
     /// The tool's entry in a `tools/list` reply, as this viewer serves it:
     /// `name`, `description`, `inputSchema` and `annotations`.
     pub advertised: Value,
+    /// Calls of the tool written by hand, at least one, each with a caption
+    /// saying what it does. They are not on the wire: `tools/list` has no
+    /// field for them.
+    pub examples: Vec<ToolExample>,
+}
+
+/// One example call of a tool, written beside the tool's schema in the
+/// catalog.
+///
+/// Its arguments parse: a test runs every example through the parse
+/// [`validate_tool_call`] runs, so an example that stops fitting its tool
+/// fails the tests. The values are ones a reader could send to a viewer
+/// showing the Getting Started solve of the `dino_dog_toy` photographs, but a
+/// label, a point index or a pixel comes from that one solve.
+#[derive(Debug, Clone)]
+pub struct ToolExample {
+    /// What the call does, in one short sentence, such as "Look through
+    /// camera image 2, `images/dino_dog_toy_03.jpg`".
+    pub caption: &'static str,
+    /// The call's arguments, the JSON object `tools/call` takes.
+    pub arguments: Map<String, Value>,
 }
 
 /// Every tool the viewer advertises, in the order `tools/list` reports them,
@@ -53,6 +74,7 @@ pub fn tool_catalog() -> Vec<CatalogTool> {
             category: spec.category.title(),
             advertised: serde_json::to_value(super::server::advertise(spec))
                 .expect("an advertised tool serializes to JSON"),
+            examples: spec.examples.clone(),
         })
         .collect()
 }

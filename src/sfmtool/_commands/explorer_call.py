@@ -4,6 +4,7 @@
 import base64
 import difflib
 import json
+import shlex
 import sys
 import time
 import urllib.error
@@ -69,7 +70,8 @@ class _NoEndpoint(click.ClickException):
     "show_schema",
     is_flag=True,
     help="Print TOOL's tools/list entry, with its description and input "
-    "schema, from this sfmtool's catalog, without connecting.",
+    "schema, then example calls of it, from this sfmtool's catalog, without "
+    "connecting.",
 )
 @click.option(
     "--validate-tool-names-only",
@@ -186,6 +188,12 @@ def explorer_call(
             raise click.UsageError("--schema takes no ARGS.")
         entry = _find_local(catalog, tool, mcp_port, check_viewer=False)
         click.echo(json.dumps(entry["advertised"], indent=2, ensure_ascii=False))
+        click.echo()
+        click.echo("Examples:")
+        for example in entry["examples"]:
+            click.echo()
+            click.echo(f"  # {example['caption']}")
+            click.echo(_example_call(tool, example["arguments"]))
         return
 
     if wait_until_finished and tool != "get_background_tasks":
@@ -288,6 +296,68 @@ def explorer_call(
     click.echo(
         value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     )
+
+
+# The widest line an example call puts an array on in one piece.
+_EXAMPLE_WIDTH = 80
+
+
+def _example_call(tool, arguments):
+    """The call of `tool` with `arguments` as `--schema` prints it: indented
+    by two spaces, the arguments as JSON (`_example_json`) in the order they
+    are written, quoted for a POSIX shell and spanning lines, or no arguments
+    at all for an empty dict."""
+    command = f"  sfm explorer-call {tool}"
+    if not arguments:
+        return command
+    # JSON writes a line break inside a string as `\n`, so every line break
+    # here falls between tokens, and the indentation of the lines after the
+    # first is whitespace between tokens, which shlex.quote keeps inside the
+    # single quotes even when a string holds one.
+    return f"{command} " + shlex.quote(_example_json(arguments, "  ", 0, 0))
+
+
+def _example_json(value, indent, start, end):
+    """`value` as JSON for an example call, on a line indented by `indent`,
+    after `start` columns of that line and before `end` columns more (a
+    comma). An object puts each key on a line of its own, indented two spaces
+    more. An array of scalars, or of arrays of scalars, is written on one
+    line, as `[0.0, -4.0, 2.0]`, when that line is at most `_EXAMPLE_WIDTH`
+    columns; any other array puts each element on a line of its own, written
+    by the same rule."""
+    if isinstance(value, dict) and value:
+        inner = indent + "  "
+        lines = []
+        for number, (key, item) in enumerate(value.items(), 1):
+            head = f"{inner}{json.dumps(key, ensure_ascii=False)}: "
+            comma = "," if number < len(value) else ""
+            body = _example_json(item, inner, len(head), len(comma))
+            lines.append(head + body + comma)
+        return "{\n" + "\n".join(lines) + f"\n{indent}}}"
+    if isinstance(value, list) and value:
+        one_line = json.dumps(value, ensure_ascii=False)
+        if (
+            all(
+                _is_scalar(item)
+                or (isinstance(item, list) and all(map(_is_scalar, item)))
+                for item in value
+            )
+            and start + len(one_line) + end <= _EXAMPLE_WIDTH
+        ):
+            return one_line
+        inner = indent + "  "
+        lines = []
+        for number, item in enumerate(value, 1):
+            comma = "," if number < len(value) else ""
+            body = _example_json(item, inner, len(inner), len(comma))
+            lines.append(inner + body + comma)
+        return "[\n" + "\n".join(lines) + f"\n{indent}]"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _is_scalar(value):
+    """Whether `value` is a JSON string, number, boolean or null."""
+    return not isinstance(value, (dict, list))
 
 
 # ── Reading the call ─────────────────────────────────────────────────────

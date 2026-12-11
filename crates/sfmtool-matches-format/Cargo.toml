@@ -24,6 +24,10 @@ thiserror = "2"
 # goes through `sfmtool-archive-io`.
 zstd = "0.14"
 tempfile = "3"
+# preserve_order: the tests of the stored JSON run in the build the workspace
+# makes, where a `serde_json::Value` object keeps its insertion order, even when
+# this crate is tested on its own.
+serde_json = { version = "1", features = ["preserve_order"] }
 
 # Rustdoc lints are denied workspace-wide (see the root Cargo.toml).
 [lints]

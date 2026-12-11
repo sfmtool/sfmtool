@@ -128,11 +128,15 @@ level.
 Two kinds of payload sit under the frames:
 
 - **JSON** — a writer stores compact UTF-8 JSON: no whitespace between tokens
-  and no trailing newline. The digests are taken over these stored bytes, so the
-  same values spelled differently give a different digest, and a consumer that
-  rewrites a JSON entry in any other spelling must recompute every digest that
-  covers it. A reader must accept any valid JSON and must not require a
-  particular formatting.
+  and no trailing newline. An object whose keys a format leaves open, such as
+  an options object or one of free-form metadata, has its keys sorted by their
+  UTF-8 bytes, at every depth, whatever order the writer held them in; an
+  object with a fixed set of keys, such as `content_hash.json`, has them in
+  the order its format's writer declares them. The digests are taken over
+  these stored bytes, so the same values spelled differently give a different
+  digest, and a consumer that rewrites a JSON entry in any other spelling must
+  recompute every digest that covers it. A reader must accept any valid JSON
+  and must not require a particular formatting or key order.
 - **Raw binary** — numeric arrays in C (row-major) order, little-endian, with no
   header of their own; their shape and element type come from the entry name,
   and for an entry that groups arrays, from the layout its format describes.

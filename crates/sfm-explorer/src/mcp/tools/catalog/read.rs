@@ -32,6 +32,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::SceneAndSelection,
             schema: object(&[], &[]),
+            examples: vec![
+                example(
+                    "Read the scene: each reconstruction's label, the selection and the view",
+                    json!({}),
+                ),
+            ],
         },
         ToolSpec {
             name: "list_camera_images",
@@ -64,6 +70,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "List the first 50 camera images",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "List the next 50",
+                    json!({ "reconstruction_label": DINO, "offset": 50, "limit": 50 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_camera_image",
@@ -92,6 +108,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[("reconstruction_label", reconstruction_label_schema())],
                 &[("camera_image", camera_image_schema())],
             ),
+            examples: vec![
+                example(
+                    "Read the pose, lens and reprojection errors of `images/dino_dog_toy_03.jpg`",
+                    json!({ "reconstruction_label": DINO, "camera_image": "images/dino_dog_toy_03.jpg" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_camera_intrinsics",
@@ -133,6 +155,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "Read camera intrinsics record 0 and the camera images shot through it",
+                    json!({ "reconstruction_label": DINO, "camera_intrinsics_index": 0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_intrinsic_adjustments",
@@ -158,6 +186,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 )],
             ),
+            examples: vec![
+                example(
+                    "List each camera image of intrinsics record 0 with its intrinsic adjustment",
+                    json!({ "reconstruction_label": DINO, "camera_intrinsics_index": 0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_point",
@@ -193,6 +227,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(&[], &[("point", point_schema())]),
+            examples: vec![
+                example(
+                    "Read the point at index 42 of the selected reconstruction, with its whole track",
+                    json!({ "point": 42 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "find_points",
@@ -305,6 +345,25 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "List the 10 points with the largest RMS reprojection error",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "order_by": { "column": "rms_error_px", "descending": true },
+                        "limit": 10,
+                    }),
+                ),
+                example(
+                    "List the points `images/dino_dog_toy_03.jpg` sees whose tracks are 5 observations or longer, the longest first",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "bounds": [{ "column": "track_length", "min": 5 }],
+                        "seen_in_camera_image": "images/dino_dog_toy_03.jpg",
+                        "order_by": { "column": "track_length", "descending": true },
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "list_measurements",
@@ -328,6 +387,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::Measurements,
             schema: object(&[("reconstruction_label", reconstruction_label_schema())], &[]),
+            examples: vec![
+                example(
+                    "List the measurements the reconstruction stores",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_measurement_scale",
@@ -358,6 +423,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Read the scale the distance measurements give the reconstruction in centimetres",
+                    json!({ "reconstruction_label": DINO, "unit": "cm" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_measurement",
@@ -389,6 +460,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example(
+                    "Read stored distance measurement 0, as Measurement View shows it",
+                    json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
+                ),
+                example(
+                    "Read the measurement item `distance #0` on the bench, with its changes not yet committed",
+                    json!({ "reconstruction_label": DINO, "item": "distance #0" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_measurement_endpoint_views",
@@ -422,6 +503,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("endpoint", endpoint_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "List the other camera images that show endpoint B of the item `distance #0`",
+                    json!({ "reconstruction_label": DINO, "item": "distance #0", "endpoint": "b" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_point_reference_pixel",
@@ -449,6 +536,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("point", point_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Read the camera image and pixel of the reference observation of the point at index 42",
+                    json!({ "reconstruction_label": DINO, "point": 42 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_action_log",
@@ -520,6 +613,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[],
             ),
+            examples: vec![
+                example("Read the Action Log from its start", json!({})),
+                example(
+                    "Read what the person at the window did after revision 120",
+                    json!({ "since_revision": 120, "actors": ["user"] }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_timing_detail",
@@ -530,6 +630,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::BackgroundTasksAndActionLog,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Read whether detailed timing is being recorded", json!({})),
+            ],
         },
         ToolSpec {
             name: "get_window_layout",
@@ -545,6 +648,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::WindowAndPanels,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Read the window's placement and the panel arrangement", json!({})),
+            ],
         },
         ToolSpec {
             name: "get_image_detail_display",
@@ -559,6 +665,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Read the Image Detail panel's controls", json!({})),
+            ],
         },
         ToolSpec {
             name: "get_image_detail_view",
@@ -577,6 +686,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Read where the Image Detail panel is looking", json!({})),
+            ],
         },
         ToolSpec {
             name: "get_viewer_3d_display",
@@ -595,6 +707,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Read the 3D Viewer's display controls", json!({})),
+            ],
         },
         ToolSpec {
             name: "get_track_table_query",
@@ -613,6 +728,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::DisplayAndView,
             schema: object(&[], &[]),
+            examples: vec![
+                example("Read the Track Table panel's query", json!({})),
+            ],
         },
         ToolSpec {
             name: "get_reconstruction_history",
@@ -627,6 +745,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "List the reconstruction's versions and which one is shown",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_fill_surface_gaps_report",
@@ -694,6 +818,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Read the last fill_surface_gaps run's counts and its 10 fill-ins that agree worst with a neighbour",
+                    json!({ "reconstruction_label": DINO, "limit": 10 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_bench",
@@ -706,6 +836,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Read,
             category: ToolCategory::Bench,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "List every item on the reconstruction's bench",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "get_bench_track",
@@ -934,6 +1070,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[("track", bench_track_schema())],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Read the bench track `nose`: its stage, thresholds and observations",
+                    json!({ "reconstruction_label": DINO, "track": "nose" }),
+                ),
+            ],
         },
     ]
 }

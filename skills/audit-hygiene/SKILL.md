@@ -802,7 +802,8 @@ worth more than a paragraph.
     `pub` item in `sfm-explorer` except struct fields and code compiled only
     on Windows. Grep `crates/sfm-explorer/src/` for bare `pub` fields
     (`^\s*pub [a-z_][a-z0-9_]*\s*:` and tuple fields `(pub `), leaving out
-    `CatalogTool`'s fields, which the crate's public interface exports, and
+    `CatalogTool`'s and `ToolExample`'s fields, which the crate's public
+    interface exports, and
     grep the Windows-only code (`platform/windows.rs` and
     `#[cfg(target_os = "windows")]` blocks) for any bare `pub`. Report the
     count even when it is zero. Feeds STANDARDS.md § "Viewer items are no

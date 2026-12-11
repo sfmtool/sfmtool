@@ -104,6 +104,147 @@ fn json_entry_round_trips() {
     assert_eq!(read, meta);
 }
 
+/// A map that hands its entries to the serializer in the order given, as an
+/// insertion-ordered map does, whatever `serde_json`'s features are.
+struct InOrder<V>(Vec<(&'static str, V)>);
+
+impl<V: serde::Serialize> serde::Serialize for InOrder<V> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(key, value)| (key, value)))
+    }
+}
+
+/// A struct whose fields are not declared in sorted order.
+#[derive(serde::Serialize)]
+struct Fields {
+    zeta: u32,
+    alpha: InOrder<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    middle: Option<u32>,
+}
+
+#[test]
+fn a_json_entry_sorts_every_map_and_keeps_struct_field_order() {
+    let value = InOrder(vec![
+        (
+            "é",
+            vec![Fields {
+                zeta: 1,
+                alpha: InOrder(vec![("y", 2), ("x", 3)]),
+                middle: None,
+            }],
+        ),
+        ("b", vec![]),
+        (
+            "B",
+            vec![Fields {
+                zeta: 4,
+                alpha: InOrder(vec![]),
+                middle: Some(5),
+            }],
+        ),
+        ("a", vec![]),
+    ]);
+    // The keys in the order the serializer is handed them, so the sorting
+    // below is the writer's doing.
+    assert_eq!(
+        serde_json::to_string(&value).unwrap(),
+        r#"{"é":[{"zeta":1,"alpha":{"y":2,"x":3}}],"b":[],"B":[{"zeta":4,"alpha":{},"middle":5}],"a":[]}"#
+    );
+
+    // Maps at every depth sorted by the UTF-8 bytes of their keys, as a
+    // `BTreeMap<String, _>` orders them; struct fields as declared.
+    let bytes = json_entry_bytes(&value).unwrap();
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        r#"{"B":[{"zeta":4,"alpha":{},"middle":5}],"a":[],"b":[],"é":[{"zeta":1,"alpha":{"x":3,"y":2}}]}"#
+    );
+    let keys: std::collections::BTreeMap<String, ()> = ["é", "b", "B", "a"]
+        .iter()
+        .map(|k| (k.to_string(), ()))
+        .collect();
+    assert_eq!(
+        keys.keys().collect::<Vec<_>>(),
+        ["B", "a", "b", "é"],
+        "the order a BTreeMap<String, _> gives"
+    );
+}
+
+#[test]
+fn a_json_entry_sorts_a_json_object_built_out_of_order() {
+    let mut inner = serde_json::Map::new();
+    inner.insert("quantize_bits".to_string(), 8.into());
+    inner.insert("formula".to_string(), "G".into());
+    let mut object = serde_json::Map::new();
+    object.insert("version".to_string(), 2.into());
+    object.insert(
+        "image_to_gray".to_string(),
+        serde_json::Value::Object(inner),
+    );
+    object.insert(
+        "list".to_string(),
+        serde_json::json!([{"z": null, "a": true}]),
+    );
+    let bytes = json_entry_bytes(&serde_json::Value::Object(object)).unwrap();
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        r#"{"image_to_gray":{"formula":"G","quantize_bits":8},"list":[{"a":true,"z":null}],"version":2}"#
+    );
+}
+
+#[test]
+fn a_json_entry_writes_scalars_as_serde_json_does() {
+    #[derive(serde::Serialize)]
+    enum Kind {
+        Unit,
+        Newtype(InOrder<u8>),
+        Tuple(u8, f32),
+        Struct { b: u8, a: u8 },
+    }
+    #[derive(serde::Serialize)]
+    struct Scalars {
+        float: f32,
+        double: f64,
+        not_finite: f64,
+        big: u128,
+        negative: i64,
+        text: &'static str,
+        escaped: char,
+        missing: Option<u8>,
+        unit: (),
+        kinds: Vec<Kind>,
+        tuple: (u8, InOrder<u8>),
+    }
+    let value = Scalars {
+        float: 0.1,
+        double: 0.1,
+        not_finite: f64::NAN,
+        big: u128::MAX,
+        negative: -7,
+        text: "a \"quoted\" line\n",
+        escaped: '\u{1}',
+        missing: None,
+        unit: (),
+        kinds: vec![
+            Kind::Unit,
+            Kind::Newtype(InOrder(vec![("b", 1), ("a", 2)])),
+            Kind::Tuple(3, 1.5),
+            Kind::Struct { b: 4, a: 5 },
+        ],
+        tuple: (6, InOrder(vec![("d", 7), ("c", 8)])),
+    };
+    let unsorted = serde_json::to_string(&value).unwrap();
+    assert!(unsorted.contains(r#"{"b":1,"a":2}"#) && unsorted.contains(r#"{"d":7,"c":8}"#));
+    let plain = unsorted
+        .replace(r#"{"b":1,"a":2}"#, r#"{"a":2,"b":1}"#)
+        .replace(r#"{"d":7,"c":8}"#, r#"{"c":8,"d":7}"#);
+    assert_eq!(
+        String::from_utf8(json_entry_bytes(&value).unwrap()).unwrap(),
+        plain,
+        "every scalar, enum and struct written as serde_json writes it, only the maps sorted"
+    );
+}
+
 #[test]
 fn binary_array_round_trips() {
     let values: Vec<u32> = (0..64).map(|i| i * 7 + 1).collect();

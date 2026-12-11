@@ -14,6 +14,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example("Step back one version", json!({ "reconstruction_label": DINO })),
+            ],
         },
         ToolSpec {
             name: "redo",
@@ -23,6 +26,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example("Step forward one version", json!({ "reconstruction_label": DINO })),
+            ],
         },
         ToolSpec {
             name: "jump_to_version",
@@ -48,6 +54,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Go back to version v0, the reconstruction as it was opened",
+                    json!({ "reconstruction_label": DINO, "serial": "v0" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "save_reconstruction",
@@ -103,6 +115,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Save over the file the reconstruction was opened from",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Save to a new file, whose name becomes the reconstruction's label",
+                    json!({ "reconstruction_label": DINO, "path": "sfmr/dino-edited.sfmr" }),
+                ),
+                example(
+                    "Write a minimal copy, with no thumbnails or patch bitmaps, leaving the reconstruction as it is",
+                    json!({ "reconstruction_label": DINO, "path": "sfmr/dino-minimal.sfmr", "minimal": true }),
+                ),
+            ],
         },
         ToolSpec {
             name: "save_point_patch",
@@ -135,6 +161,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Write the point at index 42 as a patch file",
+                    json!({ "reconstruction_label": DINO, "point": 42, "path": "point-42.sfmr-patch.json" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "delete_point",
@@ -157,6 +189,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("point", point_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Delete the point at index 42 and its track",
+                    json!({ "reconstruction_label": DINO, "point": 42 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "delete_measurement",
@@ -178,6 +216,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("measurement_index", measurement_index_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Delete stored distance measurement 0",
+                    json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "delete_points",
@@ -207,6 +251,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Delete the points at indexes 42, 43 and 57, as one version",
+                    json!({ "reconstruction_label": DINO, "points": [42, 43, 57] }),
+                ),
+            ],
         },
         ToolSpec {
             name: "retriangulate_point",
@@ -230,6 +280,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("point", point_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Solve the point at index 42 again from its observations",
+                    json!({ "reconstruction_label": DINO, "point": 42 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "retriangulate_all_points",
@@ -251,6 +307,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Solve every point again from its observations",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "refit_all_points",
@@ -278,6 +340,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Fit every point to the render of its reference observation",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "refine_all_normals",
@@ -345,6 +413,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 )],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Turn every point's patch to its masked-plane normal",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Turn every point's patch to its grown-plane normal",
+                    json!({ "reconstruction_label": DINO, "method": "grown_plane" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "fill_surface_gaps",
@@ -502,6 +580,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Fill the gaps between neighbouring patch surfaces, at the defaults",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "prune_covered_observations",
@@ -562,6 +646,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Retire every observation a finer one covers, at the defaults",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "delete_camera_image",
@@ -584,6 +674,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("camera_image", camera_image_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Delete the camera image `images/dino_dog_toy_03.jpg` and its observations",
+                    json!({ "reconstruction_label": DINO, "camera_image": "images/dino_dog_toy_03.jpg" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "move_camera_image",
@@ -635,6 +731,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Put camera image 2 at the origin, looking along -Z with +Y up",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": 2,
+                        "world_from_camera": {
+                            "rotation_wxyz": [1.0, 0.0, 0.0, 0.0],
+                            "translation": [0.0, 0.0, 0.0],
+                        },
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "resect_camera_image",
@@ -655,6 +764,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("camera_image", camera_image_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Estimate the pose of `images/dino_dog_toy_03.jpg` again",
+                    json!({ "reconstruction_label": DINO, "camera_image": "images/dino_dog_toy_03.jpg" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "add_camera_image_to_tracks",
@@ -687,6 +802,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("camera_image", camera_image_schema()),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Add the observations `images/dino_dog_toy_03.jpg` makes of the points it sees",
+                    json!({ "reconstruction_label": DINO, "camera_image": "images/dino_dog_toy_03.jpg" }),
+                ),
+            ],
         },
         ToolSpec {
             name: "bundle_adjust",
@@ -927,6 +1048,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Refine every pose and point, holding each lens as it is",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Refine every pose and point and each camera's principal point",
+                    json!({ "reconstruction_label": DINO, "release_principal_point": true }),
+                ),
+            ],
         },
         ToolSpec {
             name: "switch_camera_model",
@@ -1052,6 +1183,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ],
                 &[("reconstruction_label", edited_label_schema())],
             ),
+            examples: vec![
+                example(
+                    "Switch camera intrinsics record 0 to an SFMTOOL_PINHOLE model fitted to it",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_intrinsics_index": 0,
+                        "camera_model": "SFMTOOL_PINHOLE",
+                    }),
+                ),
+                example(
+                    "Apply the camera model proposal open on the reconstruction",
+                    json!({ "reconstruction_label": DINO, "proposal": true }),
+                ),
+            ],
         },
         ToolSpec {
             name: "propose_camera_model",
@@ -1172,6 +1317,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ),
                 ],
             ),
+            examples: vec![
+                example(
+                    "Show camera intrinsics record 0 fitted to SFMTOOL_PINHOLE beside the current model, without applying it",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_intrinsics_index": 0,
+                        "camera_model": "SFMTOOL_PINHOLE",
+                    }),
+                ),
+            ],
         },
         ToolSpec {
             name: "cancel_camera_model_proposal",
@@ -1180,6 +1335,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Drop the open camera model proposal",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "convert_to_embedded_patches",
@@ -1201,6 +1362,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Change the observations from .sift feature indexes to keypoints stored in the file",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "convert_to_patch_surfaces",
@@ -1221,6 +1388,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Give every point an unmeasured patch surface",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
         ToolSpec {
             name: "drop_patch_surfaces",
@@ -1239,6 +1412,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![
+                example(
+                    "Discard the reconstruction's patch surfaces",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
         },
     ]
 }

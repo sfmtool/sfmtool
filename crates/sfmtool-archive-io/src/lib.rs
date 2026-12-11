@@ -35,9 +35,11 @@ use xxhash_rust::xxh3::Xxh3;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
+mod canonical_json;
 mod image_name;
 mod workspace;
 
+pub use canonical_json::canonical_json_bytes;
 pub use image_name::{
     compare_image_names, file_number_span, image_name_order, validate_image_name,
     validate_image_names,
@@ -705,9 +707,11 @@ pub fn zstd_compress(data: &[u8], level: i32) -> Result<Vec<u8>, ArchiveIoError>
 /// The one serialization rule for a JSON entry, so a consumer that only wants
 /// the bytes -- a hash computed without building an archive -- takes exactly
 /// the bytes [`write_json_entry`] would store, rather than a second spelling of
-/// the same thing that could drift from it.
+/// the same thing that could drift from it. The bytes are
+/// [`canonical_json_bytes`]'s: compact, with every map's keys sorted, so they
+/// do not depend on the order in which a map holds its keys.
 pub fn json_entry_bytes(value: &impl serde::Serialize) -> Result<Vec<u8>, ArchiveIoError> {
-    Ok(serde_json::to_vec(value)?)
+    Ok(canonical_json_bytes(value)?)
 }
 
 /// Write a zstandard-compressed JSON entry to a ZIP archive.

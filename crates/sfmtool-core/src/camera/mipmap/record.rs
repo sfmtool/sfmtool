@@ -72,7 +72,9 @@ impl MipLevelRecord {
     /// The APP15 segment body: the signature, then the JSON.
     pub(super) fn to_segment(&self) -> Vec<u8> {
         let mut body = RECORD_SIGNATURE.to_vec();
-        body.extend(serde_json::to_vec(self).expect("a record always serializes"));
+        body.extend(
+            sfmtool_archive_io::canonical_json_bytes(self).expect("a record always serializes"),
+        );
         body
     }
 
