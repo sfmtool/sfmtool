@@ -15,15 +15,18 @@ side — a seed baseline, structure, and translation growth — with
 rotations held. The output is a posed core (rotations, translations,
 triangulated points) for a caller's refinement machinery.
 
+The first half, the rotations between image pairs and their average over
+the capture, is the [rotation-only start](rotation-only-start.md), whose
+calls a caller can also run on their own.
+
 ## Inputs
 
 - The flat cluster-observation arrays, as in `focal_vote`: per observation a
   cluster id (`cluster_indexes`), an image id (`image_indexes`) and a
   full-pixel keypoint position (`positions_xy`), all of one length.
   `cluster_indexes` must be nondecreasing, so that each distinct cluster is
-  one contiguous run. The Rust kernel does not check this, and an unsorted
-  array splits a cluster into several runs with no error; the binding raises
-  `ValueError` on it.
+  one contiguous run. The kernel returns `None` for an array that decreases,
+  and the binding raises `ValueError` on it.
 - The image size `width × height`, shared by every image. It sets the
   principal point, at the image centre, and the image diagonal that the
   displacement gate in § 1 scales by.
@@ -45,76 +48,32 @@ undistorts the positions to a pinhole first.
 Every rotation this kernel takes in or hands back is in the **canonical camera
 frame**: the camera looks along `−Z`, with `+Y` up, which is the frame the
 `.sfmr` format stores and the rest of the codebase works in. The returned
-`quaternions_wxyz` and `translations` are world-to-camera in that frame.
-
-The conjugate homography does not live there. `H = K R K⁻¹` is a relation
-between *pixel* coordinates, and the pixel frame is the optical one — `+X`
-right, `+Y` **down**, looking along `+Z` — so the rotation that comes out of
-`K⁻¹ H K` is expressed optically. The two frames differ by a flip of the last
-two axes, so the conversion is a conjugation by
-
-```
-S = diag(1, −1, −1),      R_canonical = S · R_optical · S
-```
-
-which is its own inverse (`S² = I`). This is applied once, at the boundary where
-an edge is built: nothing downstream of `build_edges` sees an optical-frame
-rotation, and nothing upstream of it sees a canonical one. Getting it wrong
-raises no error, because `S R S` is still a rotation matrix, of the same
-angle. Since `S = −M` with `M = diag(−1, 1, 1)`, `S R S = M R M`: an
-unconjugated rotation is the rotation of the scene mirrored left to right,
-so rotations about the vertical `Y` axis and the viewing `Z` axis come out
-in the wrong sense and rotations about `X` do not. The observations are not
-mirrored, so the result is not a clean mirror image of the scene but
-starting rotations that disagree with the observations. When those rotations
-are small, the finishing adjustment of § 4 can move them back: the synthetic
-scenes in
-[tests.rs](../../../crates/sfmtool-core/src/geometry/rotation_init/tests.rs)
-pan by about 2° per image and still pass with the conjugation removed.
+`quaternions_wxyz` and `translations` are world-to-camera in that frame. The
+edge rotations come out of a pixel-frame homography and are conjugated into
+the canonical frame where each edge is built, as
+[rotation-only-start.md](rotation-only-start.md#frame-convention) describes.
 
 ## Mechanism
 
 ### 1. Rotation edge graph
 
-One pass over the cluster runs builds the shared-cluster count and mean
-feature displacement of every covisible image pair, exactly as the focal
-vote's pair tables do: each cluster keeps one position per member image
-(last observation wins) and contributes every pair of its distinct member
-images. The kernel builds these tables itself rather than reading the
-sampled `ClusterCovisibility` tables, because a single sampled member pair
-per cluster undercounts covisibility far enough to leave too few pairs
-with the 25 shared clusters the gate that follows requires, on exactly the
-parallax-poor captures this method exists for.
-
-Candidate pairs: each image proposes its 3 covisible partners of largest
-mean displacement among those with at least 25 shared clusters and a mean
-displacement of at least `0.05 × diagonal` (`MAX_EDGES_PER_IMAGE = 3`). The
-cap is on what an image proposes, not on its edges: an image also gains every
-pair a partner proposes, so it can end with more than 3 edges, and a
-candidate that fails validation is not replaced by the next partner. Each
-pair is tried once. Per candidate: estimate the homography over the pair's
-shared-cluster correspondences, in coordinates centred on the principal
-point, with
-[`estimate_homography`](focal-vote.md#homography-estimation) at an inlier
-gate of 3 px of symmetric transfer error (`H_MAX_ERROR_PX = 3.0`); require
-at least 12 inliers; validate as a conjugate
-rotation at `f0` by the orthogonality residual (`< 0.12`; a finite-plane
-homography never passes). A validated edge stores `R_ij` — the
-polar-orthogonalized `K⁻¹ H K`, conjugated by `S` into the canonical frame (see
-[Frame convention](#frame-convention)) — and its inlier partition: H-inliers are
-the edge's far field, H-outliers its near field.
+The kernel builds the rotation edges with the rotation-only start's
+`homography_rotation_edges`
+([rotation-only-start.md](rotation-only-start.md#rotation-edges)) at its
+`seed`: per image its 3 covisible partners of largest mean displacement among
+those with at least 25 shared clusters and a mean displacement of at least
+`0.05 × diagonal`, each validated as a conjugate rotation at `f0`. A
+validated edge stores `R_ij` and its inlier partition: H-inliers are the
+edge's far field, H-outliers its near field.
 
 ### 2. Global rotations
 
-Over the largest connected component of the edge graph (fail below
-`min_images`, default 8): spanning-tree propagation from the
-highest-degree image, then iterative rotation averaging to consensus —
-each image's rotation is re-estimated as the chordal mean of its
-neighbours' propagated estimates (`R_j ← mean over edges (i,j) of
-R_ij · R_i`), sweeping until the largest single-image update falls below
-0.1° or 20 sweeps. Averaging reduces the error that accumulates along a
-chain of edge rotations, which tree propagation alone passes on to the
-images at the end of the chain.
+`average_rotations` ([rotation-only-start.md](rotation-only-start.md#averaging))
+over the edges gives the rotations of the largest connected component of the
+edge graph, by spanning-tree propagation from the highest-degree image and
+chordal rotation averaging until the largest update falls below 0.1° or 20
+sweeps. The call fails below `min_images` (default 8) images in that
+component.
 
 ### 3. Seed baseline and structure
 
@@ -167,6 +126,9 @@ The kernel returns `None` when:
 - the arrays are empty, or their lengths differ (the binding raises
   `ValueError` on differing lengths instead);
 - `f0` is not finite and positive, or `max_images < 2`;
+- the edge builder refuses the observations: `cluster_indexes` decreases, a
+  position is not finite, or an image index is at or above
+  `MAX_ROTATION_IMAGES` (2²⁷);
 - no rotation edge validates;
 - the largest connected component of the edge graph has fewer than
   `min_images` images, or fewer than 2;
@@ -181,7 +143,8 @@ The kernel returns `None` when:
 [rotation_init.rs](../../../crates/sfmtool-core/src/geometry/rotation_init.rs),
 bound as `sfmtool.geometry.rotation_init` by
 [rotation_init.rs](../../../crates/sfmtool-py/src/geometry/rotation_init.rs).
-It builds on `estimate_homography` ([focal-vote.md](focal-vote.md)),
+It builds on the rotation-only start's `homography_rotation_edges` and
+`average_rotations` ([rotation-only-start.md](rotation-only-start.md)),
 rotation-locked resection
 ([rotation-locked-resection.md](rotation-locked-resection.md)), and the
 staged bundle adjustment ([bundle-adjustment.md](bundle-adjustment.md)).
@@ -221,9 +184,8 @@ rotation_init(cluster_indexes, image_indexes, positions_xy,
 ## Testing requirements
 
 - Synthetic far-field-rich scene (near cloud + distant cloud, known
-  poses): rotations recovered to sub-degree after averaging; averaging
-  measurably beats tree-only propagation on a long chain with per-edge
-  noise.
+  poses): rotations recovered to sub-degree. The edges and the averaging
+  have their own tests ([rotation-only-start.md](rotation-only-start.md#testing)).
 - Seed and growth: recovered translations and structure match ground
   truth up to similarity on synthetic data; growth stops at
   `max_images`; a component below `min_images` returns `None`.
@@ -231,7 +193,8 @@ rotation_init(cluster_indexes, image_indexes, positions_xy,
   homography rejected by the orthogonality floor) returns `None`.
 - The rows `point_at_infinity` marks are unit rows, and at least 80% of them
   are far-cloud clusters.
-- Determinism under a fixed seed; binding parity.
+- Determinism under a fixed seed; binding parity; decreasing
+  `cluster_indexes` return `None`.
 
 ## Non-goals
 

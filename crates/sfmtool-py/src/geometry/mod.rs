@@ -31,6 +31,7 @@ pub mod resect_translation;
 pub mod rigid_transform;
 pub mod rot_quaternion;
 pub mod rotation_init;
+pub mod rotation_only;
 pub mod se3_transform;
 pub mod translation_averaging;
 
@@ -56,6 +57,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     resect_pose::register(m)?;
     resect_translation::register(m)?;
     rotation_init::register(m)?;
+    rotation_only::register(m)?;
     bundle_adjust::register(m)?;
     baseline_direction::register(m)?;
     reconstruction_growth::register(m)?;
