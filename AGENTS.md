@@ -459,6 +459,10 @@ backlog and keep them honest as findings get addressed:
   only `>`**, so each is its own blockquote paragraph. A new status line goes
   after the last status line of its finding, so adding it edits no line
   already there.
+- **A finding discovered during a change goes in an addendum** of the
+  newest report of its kind, in the same PR as the change, as
+  `skills/implement-change/SKILL.md` § "Findings outside the change" says,
+  so a later fix round picks it up.
 - **A hygiene report also holds three tables**: a coverage table, the date and
   commit at which each audit unit was last read in full, a table of the
   slow tests examined, with their times and outcomes, and a table of the

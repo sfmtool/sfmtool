@@ -45,7 +45,9 @@ the round is cut from `<fork>/main`. Record both names in the ledger.
 ## 1. Build the queue
 
 Read the reports and list every finding that has no status line, or is marked
-`Partially done` or `Not done`. Skip findings marked `Superseded`,
+`Partially done` or `Not done`, including the findings in a report's
+addendum sections, which earlier changes recorded there
+(`skills/implement-change/SKILL.md` § "Findings outside the change"). Skip findings marked `Superseded`,
 `Declined` (an earlier round judged them wrong or not worth the cost, and the
 status line says why) or `Needs decision` (waiting on a maintainer) unless the
 user asks for them. For each, record where it is (report, section heading,
