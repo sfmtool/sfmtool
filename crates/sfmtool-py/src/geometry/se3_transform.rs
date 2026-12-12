@@ -380,9 +380,7 @@ impl PySe3Transform {
 
         // Try 1D array (single point)
         if let Ok(arr) = other.extract::<numpy::PyReadonlyArray1<f64>>() {
-            let slice = arr.as_slice().map_err(|e| {
-                pyo3::exceptions::PyValueError::new_err(format!("array not contiguous: {e}"))
-            })?;
+            let slice = to_contiguous!(arr);
             if slice.len() != 3 {
                 return Err(pyo3::exceptions::PyValueError::new_err(
                     "Array must have shape (3,) or (N, 3)",
