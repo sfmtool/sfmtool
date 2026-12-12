@@ -248,7 +248,7 @@ If two source images would collapse to the same destination basename
 duplicate files; the duplicate-naming behavior in `ns-process-data`'s
 output is not replicated.
 
-As each image is copied and its pyramid written, the command prints its line,
+Once each image is copied and its pyramid written, the command prints its line,
 `  [<done>/<total>] <image name>`. The exporter, `export_to_nerfstudio` in
 [`_to_nerfstudio.py`](../../../src/sfmtool/_to_nerfstudio.py), reports into
 the `sfmtool.progress.Progress` it is given
