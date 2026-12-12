@@ -464,7 +464,7 @@ fit opens a phase for
 each of its steps, and per-point phases from a parallel loop are the per-item
 timing [`../../gui/operation-progress.md`](../../gui/operation-progress.md)
 § "Non-goals" refuses. The loop's own phase reports the count and the fraction
-from an atomic counter instead.
+through `PatchCounter` instead, about every hundredth of the points.
 
 A silenced `Progress` still carries the tally of the run's `Progress`. So a
 detailed refit that the viewer or the Python binding started, which run it
