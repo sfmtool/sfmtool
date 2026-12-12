@@ -930,6 +930,8 @@ Found by the implementers and auditors of the fix round of 2026-12-08 to 2026-12
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-12): **Done** — `progress_callback` is replaced by `progress: Progress | None`, which gets a phase per image, named by it, in which the image is copied and its pyramid written, a count of the `images` placed, and a cancel check before each image. `sfm to-nerfstudio` prints its `[<done>/<total>] <image>` lines from an `on_event` handler, as `sfm undistort` does; `to-nerfstudio-command.md` and `python-progress.md` say so, branch `fix-1212-03-nerfstudio-progress`._
+
 **Validate `clusters_to_pair_matches`'s clusters in core**
 - Location: `crates/sfmtool-core/src/features/cluster_match/mod.rs:491-500` (the function, with `.as_slice().unwrap()` on the three `Clusters` fields) and `:508-514` (unchecked indexing of `starts`, `image_starts` and `descriptors`); the binding's checks at `crates/sfmtool-py/src/matching/cluster.rs:293-330`.
 - Problem: `Clusters` has public `Array1` fields, so a Rust caller that builds one with a reversed or strided array panics at the `unwrap`, and one whose `cluster_starts`, member images or member features are out of range panics on the indexing; the function returns `PairMatches`, not a `Result`. The binding checks the CSR offsets, the lengths and every member's range itself and passes standard-layout arrays, so Python cannot reach either panic; the checks are in the binding only. [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics) (validation done only in the binding).

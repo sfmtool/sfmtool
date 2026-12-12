@@ -8,10 +8,13 @@ Produces the layout `ns-process-data` writes from an undistorted COLMAP project:
 pyramids. The output is consumable directly by `ns-train`.
 """
 
+from __future__ import annotations
+
 import json
 import shutil
-from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -25,6 +28,9 @@ from ._sfmtool.fileio import (
 )
 from ._sfmtool.reconstruction import SfmrReconstruction
 from ._sfmtool.geometry import RotQuaternion
+
+if TYPE_CHECKING:
+    from .progress import Phase, Progress
 
 
 # The canonical `.sfmr` is already OpenGL-camera (+x right, +y up, -z forward)
@@ -206,6 +212,12 @@ def _build_pyramid_for_image(
             )
 
 
+def _image_phase(progress: Progress | None, image_name: str) -> Phase | nullcontext:
+    """The phase of ``progress`` an image is placed in, named by the image,
+    or a block that reports nothing when there is no ``progress``."""
+    return nullcontext() if progress is None else progress.phase(image_name)
+
+
 def export_to_nerfstudio(
     recon: SfmrReconstruction,
     output_dir: Path,
@@ -213,13 +225,19 @@ def export_to_nerfstudio(
     num_downscales: int = 3,
     jpeg_quality: int = 95,
     include_colmap: bool = False,
-    progress_callback: Callable[[int, int, str], None] | None = None,
+    progress: Progress | None = None,
 ) -> dict:
     """Write a complete nerfstudio dataset directory derived from `recon`.
 
     A camera with lens distortion, or one whose images carry a radial
     correction or rolling-shutter rates, is refused with ``ValueError`` before
     any file is written: each frame's lens is an undistorted pinhole.
+
+    ``progress``, a :class:`sfmtool.progress.Progress`, receives for each
+    image a phase named by the image, in which the image is copied into
+    ``images/`` and its pyramid written, and after it a count of the
+    ``images`` placed. Cancelling it stops the export before the next image
+    with ``InterruptedError``; the files already written are left.
 
     Returns a small summary dict (counts, output_dir) for the CLI to print.
     """
@@ -263,27 +281,28 @@ def export_to_nerfstudio(
             )
         seen[basename] = i
 
+    image_count = recon.image_count
     for i, (image_name, basename) in enumerate(zip(image_names, basenames)):
-        if progress_callback is not None:
-            progress_callback(i, recon.image_count, image_name)
-        src = workspace_dir / image_name
-        if not src.exists():
-            raise FileNotFoundError(f"Image not found: {src}")
-        dst = images_dir / basename
-        _place_one_image(src, dst)
+        if progress is not None:
+            progress.check_cancel()
+        with _image_phase(progress, image_name):
+            src = workspace_dir / image_name
+            if not src.exists():
+                raise FileNotFoundError(f"Image not found: {src}")
+            dst = images_dir / basename
+            _place_one_image(src, dst)
 
-        if num_downscales > 0:
-            # RGBA when the file has an alpha channel, so the pyramid keeps it.
-            if image_has_alpha(src):
-                src_image = read_image_rgba(src)
-            else:
-                src_image = read_image_rgb(src)
-            _build_pyramid_for_image(
-                src_image, output_dir, basename, num_downscales, jpeg_quality
-            )
-
-    if progress_callback is not None:
-        progress_callback(recon.image_count, recon.image_count, "")
+            if num_downscales > 0:
+                # RGBA when the file has an alpha channel, so the pyramid keeps it.
+                if image_has_alpha(src):
+                    src_image = read_image_rgba(src)
+                else:
+                    src_image = read_image_rgb(src)
+                _build_pyramid_for_image(
+                    src_image, output_dir, basename, num_downscales, jpeg_quality
+                )
+        if progress is not None:
+            progress.count(i + 1, image_count, "images")
 
     transforms = build_transforms_json(recon, basenames)
     with open(output_dir / "transforms.json", "w", encoding="utf-8") as f:
