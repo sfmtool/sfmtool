@@ -18,8 +18,7 @@
 //! node's index files ([`crate::index_files`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rayon::prelude::*;
 use sfmtool_archive_io::parse_hash_bytes;
@@ -745,10 +744,11 @@ fn settle<T>(outcomes: Vec<Outcome<T>>, progress: &Progress<'_>) -> Result<Vec<T
 ///
 /// They finish in whatever order the files come back in, so what moves the bar
 /// is how many are done rather than which one a worker is on -- the same shape
-/// the forest build's own counter has.
+/// the forest build's own counter has. The count is taken and reported under
+/// one lock, so the counts arrive in increasing order.
 struct Tally<'p, 'a> {
     progress: &'p Progress<'a>,
-    done: AtomicU64,
+    done: Mutex<u64>,
     total: u64,
 }
 
@@ -756,15 +756,16 @@ impl<'p, 'a> Tally<'p, 'a> {
     fn new(progress: &'p Progress<'a>, total: usize) -> Self {
         Self {
             progress,
-            done: AtomicU64::new(0),
+            done: Mutex::new(0),
             total: total as u64,
         }
     }
 
     /// Count one file, and say so.
     fn one(&self) {
-        let done = self.done.fetch_add(1, Ordering::Relaxed) + 1;
-        self.progress.count(done, Some(self.total), "image");
+        let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
+        *done += 1;
+        self.progress.count(*done, Some(self.total), "image");
     }
 }
 

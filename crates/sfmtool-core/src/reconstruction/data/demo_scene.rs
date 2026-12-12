@@ -18,7 +18,7 @@
 //! visibility test; and [`value`], the reconstruction's columns.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use rayon::prelude::*;
 
@@ -222,7 +222,9 @@ impl DemoScene {
         let rendered_photographs = {
             let phase = progress.phase("render");
             let rows_progress: &Progress<'_> = &phase;
-            let rows_done = AtomicU64::new(0);
+            // Counted and reported under one lock, so the counts arrive in
+            // increasing order.
+            let rows_done = Mutex::new(0u64);
             let mut photographs = Vec::with_capacity(render::CAMERA_CENTRES.len());
             for centre in render::CAMERA_CENTRES {
                 let rotation = render::camera_rotation(centre);
@@ -239,8 +241,9 @@ impl DemoScene {
                             row as u32,
                             out,
                         );
-                        let done = rows_done.fetch_add(1, Ordering::Relaxed) + 1;
-                        rows_progress.count(done, Some(total_rows), "rows");
+                        let mut done = rows_done.lock().unwrap_or_else(PoisonError::into_inner);
+                        *done += 1;
+                        rows_progress.count(*done, Some(total_rows), "rows");
                         Ok(())
                     },
                 )?;

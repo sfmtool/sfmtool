@@ -6,7 +6,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::{Mutex, PoisonError};
 
 use rayon::prelude::*;
 use sfmtool_kdf_format::{
@@ -667,8 +667,10 @@ where
         }
         // Queries answered, in steps of `SELF_JOIN_REPORT_EVERY`: the workers
         // finish rows in whatever order they take them, so what moves the bar
-        // is how many are done rather than which row a worker is on.
-        let answered = AtomicU64::new(0);
+        // is how many are done rather than which row a worker is on. Counted
+        // and reported under one lock, so the counts arrive in increasing
+        // order.
+        let answered = Mutex::new(0u64);
         self.workers.install(|| {
             indices
                 .par_chunks_mut(k)
@@ -682,9 +684,9 @@ where
                         self.search_into(query, k, max_leaf_checks, max_dist, scratch)?;
                         scratch.result.write_results(out_idx, out_dist);
                         if (at + 1) % SELF_JOIN_REPORT_EVERY == 0 {
-                            let step = SELF_JOIN_REPORT_EVERY as u64;
-                            let done = answered.fetch_add(step, AtomicOrdering::Relaxed) + step;
-                            progress.count(done, Some(n as u64), "descriptor");
+                            let mut done = answered.lock().unwrap_or_else(PoisonError::into_inner);
+                            *done += SELF_JOIN_REPORT_EVERY as u64;
+                            progress.count(*done, Some(n as u64), "descriptor");
                         }
                         Ok::<_, KdfError>(())
                     },

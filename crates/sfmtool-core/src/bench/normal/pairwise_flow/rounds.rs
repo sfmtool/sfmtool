@@ -11,8 +11,7 @@
 //! nothing but its two crops, and the readings are collected and combined in
 //! pair order, so the round does not depend on the thread count.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use nalgebra::{Point3, Vector3};
 use rayon::prelude::*;
@@ -270,7 +269,9 @@ impl Point<'_, '_> {
         };
         let phase = progress.phase("pairs");
         let total = pairs.len() as u64;
-        let done = AtomicU64::new(0);
+        // Counted and reported under one lock, so the counts arrive in
+        // increasing order.
+        let done = Mutex::new(0u64);
         pairs
             .par_iter()
             .zip(&levels)
@@ -284,8 +285,9 @@ impl Point<'_, '_> {
                     *level,
                     &phase,
                 )?;
-                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                phase.count(n, Some(total), "pair");
+                let mut n = done.lock().unwrap_or_else(PoisonError::into_inner);
+                *n += 1;
+                phase.count(*n, Some(total), "pair");
                 Ok(reading)
             })
             .collect()

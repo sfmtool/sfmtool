@@ -605,6 +605,11 @@ impl<'a> Progress<'a> {
     ///
     /// This is what a loop over many items reports. Splitting a range per item
     /// would be the wrong shape and the wrong cost.
+    ///
+    /// The counts one call reports go in increasing order, since a collector
+    /// shows the newest. A loop whose items finish on several threads takes
+    /// each count and reports it under one lock, so that a smaller count
+    /// cannot reach the sink after a larger one.
     pub fn count(&self, done: u64, total: Option<u64>, unit: &str) {
         if self.sink.is_none() {
             return;

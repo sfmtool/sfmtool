@@ -19,7 +19,6 @@
 //! `specs/core/reconstruction/patch-surface.md` states the rule and lists the
 //! edits.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use ndarray::{Array2, Array3};
@@ -31,6 +30,7 @@ use sfmtool_sfmr_format::{
 };
 
 use super::PointSet;
+use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
 
 mod heights;
@@ -468,8 +468,7 @@ impl PointSet {
         let point_row = |q: usize| point_rows.get(q).copied().flatten().filter(|&p| p < old_n);
 
         let mut heights = vec![0i8; n * texels];
-        let done = AtomicUsize::new(0);
-        let step = (n / 100).max(1);
+        let counter = PatchCounter::new(n, "patches", progress);
         let carries: Option<Vec<PatchSurfaceCarry>> = heights
             .par_chunks_mut(texels.max(1))
             .zip(frames.par_iter())
@@ -494,10 +493,7 @@ impl PointSet {
                     edit,
                     heights,
                 );
-                let finished = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if finished.is_multiple_of(step) || finished == n {
-                    progress.count(finished as u64, Some(n as u64), "patches");
-                }
+                counter.finished();
                 Some(carry)
             })
             .collect();

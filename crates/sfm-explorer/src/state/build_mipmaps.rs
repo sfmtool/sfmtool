@@ -42,9 +42,8 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rayon::prelude::*;
 use sfmtool_core::camera::{PeekedLayout, PhotographCache, COARSEST_PUBLISHED};
@@ -265,7 +264,9 @@ pub(crate) fn not_current(
     cache: &PhotographCache,
     progress: &Progress<'_>,
 ) -> Result<Vec<PathBuf>, Cancelled> {
-    let read = AtomicUsize::new(0);
+    // Counted and reported under one lock, so the counts arrive in increasing
+    // order.
+    let read = Mutex::new(0u64);
     let total = Some(paths.len() as u64);
     let building: Vec<bool> = paths
         .par_iter()
@@ -274,8 +275,10 @@ pub(crate) fn not_current(
                 return false;
             }
             cache.request_layout(path);
-            let done = read.fetch_add(1, Ordering::Relaxed) + 1;
-            progress.count(done as u64, total, "photographs");
+            let mut done = read.lock().unwrap_or_else(PoisonError::into_inner);
+            *done += 1;
+            progress.count(*done, total, "photographs");
+            drop(done);
             matches!(cache.layout(path), PeekedLayout::Building { .. })
         })
         .collect();

@@ -13,7 +13,6 @@
 //! for a held or ranged point, the rule for a point the fit refuses, and the
 //! write of every record into a copy of the value at the point's own rows.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use ndarray::Axis;
@@ -27,6 +26,7 @@ use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
 use crate::numeric::median_in_place;
 use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
 use crate::reconstruction::data::{
@@ -523,8 +523,7 @@ pub(super) fn refit_points_in(
     let failure = ReadFailure::default();
     let fitted: Option<Vec<(RefitPoint, Option<PointRecord>)>> = {
         let mut phase = p_fit.phase("fit points");
-        let step = (total / 100).max(1);
-        let done = AtomicUsize::new(0);
+        let counter = PatchCounter::new(total, "points", &phase);
         let fitted: Option<Vec<_>> = order
             .positions()
             .par_iter()
@@ -543,10 +542,7 @@ pub(super) fn refit_points_in(
                     options.max_shift_px,
                     progress,
                 )?;
-                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if n.is_multiple_of(step) || n == total {
-                    phase.count(n as u64, Some(total as u64), "points");
-                }
+                counter.finished();
                 Some(answer)
             })
             .collect();

@@ -24,7 +24,6 @@
 //! default rule.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nalgebra::Point3;
 use ndarray::Array2;
@@ -51,6 +50,7 @@ use crate::patch::stored_bitmap::{
     bitmap_from_tile, bitmap_planes, render_observation_tile, stored_bitmap_planes, BitmapScorer,
     BitmapSurface,
 };
+use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
 use crate::progress_info;
 use crate::reconstruction::data::{
@@ -720,9 +720,7 @@ pub fn add_image_to_tracks(
     // ---- Measure every candidate ----
     let measured = {
         let _phase = progress.phase("measure candidates");
-        let done = AtomicUsize::new(0);
-        let total = candidates.len();
-        let step = (total / 100).max(1);
+        let counter = PatchCounter::new(candidates.len(), "points", progress);
         let ctx = Context {
             recon,
             image,
@@ -744,10 +742,7 @@ pub fn add_image_to_tracks(
                     return Ok(CandidateReport::new(p));
                 }
                 let report = ctx.measure(p, progress);
-                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if n.is_multiple_of(step) || n == total {
-                    progress.count(n as u64, Some(total as u64), "points");
-                }
+                counter.finished();
                 report
             })
             .collect();

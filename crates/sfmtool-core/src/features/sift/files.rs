@@ -27,8 +27,8 @@
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use ndarray::{Array2, Array3};
 use sfmtool_sift_format::{
@@ -365,7 +365,10 @@ pub fn build_sift_files(
     progress.count(0, Some(total), "image");
 
     let next = AtomicUsize::new(0);
-    let done = AtomicU64::new(0);
+    // Taken and reported under one lock, so the counts reach the sink in
+    // increasing order: with a separate increment and report, two workers
+    // could report `2/2` and then `1/2`.
+    let done = Mutex::new(0u64);
     let failed = AtomicBool::new(false);
     let failures: Mutex<Vec<(usize, BuildSiftFilesError)>> = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -386,8 +389,9 @@ pub fn build_sift_files(
                 );
                 match build_sift_file(image, &sift_paths[index], options, &params, &progress) {
                     Ok(()) => {
-                        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                        progress.count(n, Some(total), "image");
+                        let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+                        *done += 1;
+                        progress.count(*done, Some(total), "image");
                     }
                     Err(BuildSiftFilesError::Cancelled) => return,
                     Err(e) => {
@@ -405,7 +409,9 @@ pub fn build_sift_files(
         return Err(error);
     }
     progress.check_cancel()?;
-    Ok(report(done.into_inner() as usize))
+    Ok(report(
+        done.into_inner().unwrap_or_else(PoisonError::into_inner) as usize,
+    ))
 }
 
 /// Whether the `.sift` file at `sift_path` is at least as new as the image at
