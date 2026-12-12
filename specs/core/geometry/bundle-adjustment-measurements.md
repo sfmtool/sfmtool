@@ -430,7 +430,11 @@ to 315 points unscored, each in the representation it was handed in with. No inp
 These measurements are behind the tail regularization of a released spline,
 the rule that the penalty places a coefficient no observation supports, and
 the held-distortion retry at the step guard
-([bundle-adjustment.md](bundle-adjustment.md) § "The solve"). They were taken
+([bundle-adjustment.md](bundle-adjustment.md) § "The solve"), and they were
+taken with the second-difference penalty alone: the trend regularization,
+now the default, was off, as `bspline_trend: None` turns it off. The same
+`dino_dog_toy` releases and tail fixture runs under the default are in
+[The trend regularization](#the-trend-regularization), beside these. They were taken
 on a reconstruction of the `dino_dog_toy` images through one `SFMTOOL_PINHOLE`
 camera: `f ≈ 1459.3`, 2040 × 1536 pixels, 20 spline coefficients,
 `bspline_rho_max = 0.8635`. The adjustment ran the default schedule
@@ -623,9 +627,10 @@ end slope near 1.03 ([The trend regularization](#the-trend-regularization)).
 These measurements are behind the trend regularization of a released spline
 and the reach rule of its fisheye step guard
 ([bundle-adjustment.md](bundle-adjustment.md) § "The solve", "The trend
-regularization" and "The reach"): its weight, its support weight `κ`, and why
-it is off by default. "Off" is `bspline_trend: None`, the kernel's default;
-"`κ`" is `SplineTrendOptions { support_weight: κ, cubic: true }`.
+regularization" and "The reach"): its weight, its support weight `κ`, and what
+its being the default costs. "Off" is `bspline_trend: None`; "`κ`" is
+`SplineTrendOptions { support_weight: κ, cubic: true }`, and `κ = 10⁻²` is the
+default.
 
 **A dense lens.** `test-data/images/kerry_park/kerry_park_ground_truth_v02.sfmr`
 (48 images, two `SFMTOOL_FISHEYE` cameras of 480 × 480 pixels with six
@@ -738,15 +743,41 @@ same lens. The medians move by at most 0.0007 px, and the focal ends 0.2% to
 absorbed before: the trend reads a lower, straighter tail than the one
 observation in the last span gave it.
 
-**Why it is off by default.** On the kernel's noise-free planted-spline scenes
+**What the default costs.** On the kernel's noise-free planted-spline scenes
 (`opt_bspline_recovers_a_planted_spline` and the tests beside it), a release
 with `κ = 10⁻²` leaves the recovered map 0.3 to 1.5 px off the planted one on
 the four fisheye scenes and 1.1 to 11.8 px off on the pinhole ones, and the
-co-released pinhole focal at 263.3 against 250, each outside its test's bound,
-where the release without the trend is within it. Those scenes
-reach their outermost coefficients with few observations, as a real lens's rim
-is reached, but the observations are exact, so the coefficients' data are
-right and the trend, which the planted curve does not follow, is not.
+co-released pinhole focal at 263.3 against 250, where the release without the
+trend recovers them exactly. Those scenes reach their outermost coefficients
+with few observations, as a real lens's rim is reached, but the observations
+are exact, so the coefficients' data are right and the trend, which the
+planted curve does not follow, is not. Those tests check exact recovery with
+the trend off.
+
+With 0.3 px of keypoint noise (`add_noise`, draws 3, 7, 11, 19 and 23;
+`noisy_recovery_measurement`), the largest pixel-map error over the field the
+data reach, `f·(θ + δ(θ))` against the truth for the fisheye and, for the
+pinhole, the same free of the focal–depth trade (the truth's radial coordinate
+rescaled by the best factor within ±15%, `pinhole_map_px_scale_free`):
+
+| Scene | Off, px (per draw) | `κ = 10⁻²`, px (per draw) | Mean off / on |
+|---|---|---|---|
+| fisheye, focal held | 1.09, 0.66, 1.05, 0.26, 0.47 | 0.76, 1.28, 1.55, 0.18, 0.28 | 0.71 / 0.81 |
+| fisheye, focal and spline | 2.10, 0.62, 0.90, 0.34, 0.12 | 2.09, 0.65, 1.07, 0.32, 0.22 | 0.81 / 0.87 |
+| fisheye far field | 6.41, 2.78, 2.18, 3.21, 2.87 | 3.63, 3.34, 2.07, 2.43, 2.83 | 3.49 / 2.86 |
+| pinhole, focal held | 0.11, 0.23, 0.09, 0.12, 0.03 | 0.33, 0.39, 0.35, 0.22, 0.15 | 0.12 / 0.29 |
+| pinhole, focal and spline | 0.79, 0.18, 0.46, 0.72, 0.22 | 0.79, 0.61, 0.69, 0.72, 0.87 | 0.47 / 0.74 |
+| pinhole far field | 1.10, 0.73, 0.66, 0.82, 1.09 | 1.16, 1.03, 0.97, 1.31, 1.12 | 0.88 / 1.12 |
+
+Read against the truth without the trade, the pinhole maps are off by 0.28 to
+3.86 px with the trend off and 1.23 to 4.72 px with it on on the focal-held
+scene (means 1.86 and 2.93), and by 2.7 to 17.1 px on the focal-and-spline
+scene under either setting, whose focal spreads from 235.6 to 264.4: a
+noisy, narrow pinhole scene does not fix its focal against its depth. The
+pinhole's maps are the default's cost, a fraction of a pixel where the pixels
+can see it (0.12 against 0.29 px on the focal-held scene, 0.88 against
+1.12 px in the far field); the fisheye's are a wash. The tests check both
+settings on draws 3, 7 and 11 against bounds both meet.
 
 The reference `d_ref` is not what pulls those coefficients. On the pinhole
 scene whose far field carries the spline, the outermost coefficient's data

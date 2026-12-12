@@ -198,9 +198,10 @@ class BundleAdjustTransform:
             ``image_rolling_shutter``.
         trend: Whether sfmtool's adjustment places a released spline's
             weakly supported coefficients on a global trend and keeps a
-            fisheye map reaching its farthest observation
-            (``--bundle-adjust trend=on``, at the kernel's default setting).
-            It applies to sfmtool's adjustment only.
+            fisheye map reaching its farthest observation, at the kernel's
+            default setting (default ``True``; ``--bundle-adjust trend=off``
+            clears it). pycolmap's adjustment releases no spline, so it does
+            not apply there.
 
     Any per-image release runs sfmtool's adjustment, which refuses one on a
     camera that cannot take it, naming the camera.
@@ -222,7 +223,7 @@ class BundleAdjustTransform:
         image_radial_bspline: bool = False,
         image_rolling_shutter: bool = False,
         scanlines: str | None = None,
-        trend: bool = False,
+        trend: bool = True,
     ):
         if scanlines is not None:
             if scanlines not in SCANLINES_CHOICES:
@@ -297,12 +298,6 @@ class BundleAdjustTransform:
                 "every point finite and reclassifies the points at infinity "
                 "afterwards"
             )
-        if self.trend:
-            raise click.UsageError(
-                "--bundle-adjust trend=on applies to sfmtool's adjustment of a "
-                "spline camera; this reconstruction has none, and pycolmap's "
-                "adjustment releases no spline"
-            )
         return self._apply_pycolmap(recon)
 
     def _apply_sfmtool(
@@ -346,7 +341,8 @@ class BundleAdjustTransform:
         adjusted, report = EditedReconstruction(recon).bundle_adjust(
             releases=releases,
             free_points_cross=self.cross,
-            bspline_trend=self.trend,
+            # Leaving the keyword out keeps the binding's default trend.
+            **({} if self.trend else {"bspline_trend": None}),
         )
         print(
             f"    {report['images']} images, {report['points']} points, "
@@ -668,6 +664,6 @@ class BundleAdjustTransform:
                 params += f", {key}=on"
         if self.scanlines is not None:
             params += f", scanlines={self.scanlines.lower()}"
-        if self.trend:
-            params += ", trend=on"
+        if not self.trend:
+            params += ", trend=off"
         return f"Bundle adjustment (release: {opt_str}{params})"

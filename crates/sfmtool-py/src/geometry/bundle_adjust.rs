@@ -304,14 +304,13 @@ fn check_releases(
 ///         rates are read on. A camera whose images have non-zero rates, or
 ///         that releases them, needs one; for any other camera it is not
 ///         read.
-///     bspline_trend: Optional support weight ``κ`` (positive and finite;
-///         ``0.01`` is the kernel's default setting) of the trend
-///         regularization of a released spline: a coefficient with much less
-///         data than ``κ`` of the camera's best-supported one is placed by a
-///         global ``a·τ² + b·τ³`` trend that the well-supported coefficients
-///         decide, and an ``SFMTOOL_FISHEYE`` step must keep the camera's
-///         farthest observation within reach. ``None`` (the default) is the
-///         second-difference penalty alone.
+///     bspline_trend: The support weight ``κ`` (positive and finite, default
+///         ``0.01``) of the trend regularization of a released spline: a
+///         coefficient with much less data than ``κ`` of the camera's
+///         best-supported one is placed by a global ``a·τ² + b·τ³`` trend that
+///         the well-supported coefficients decide, and an ``SFMTOOL_FISHEYE``
+///         step must keep the camera's farthest observation within reach.
+///         ``None`` turns it off, leaving the second-difference penalty alone.
 ///     bspline_trend_cubic: Whether the trend carries the ``τ³`` term (default
 ///         ``True``); read only with ``bspline_trend``.
 ///     image_prior: Optional dict choosing the widths of the prior on a
@@ -409,7 +408,7 @@ fn check_releases(
     image_radial_bspline_adjustments=None,
     image_rolling_shutter_rates=None,
     rolling_shutter_scanlines=None,
-    bspline_trend=None,
+    bspline_trend=Some(SplineTrendOptions::default().support_weight),
     bspline_trend_cubic=true,
 ))]
 #[allow(clippy::too_many_arguments)]

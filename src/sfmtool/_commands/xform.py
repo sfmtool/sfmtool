@@ -70,8 +70,9 @@ from ..xform._arg_parser import (
         "'image_principal_point=on', 'image_radial_bspline=on' and "
         "'image_rolling_shutter=on' release that field of each image, by "
         "sfmtool's adjustment, and 'scanlines=rows|columns|unknown' chooses the "
-        "scanlines the rolling-shutter rates are solved on. 'trend=on' places a "
-        "released spline's weakly supported coefficients on a global trend."
+        "scanlines the rolling-shutter rates are solved on. A released spline's "
+        "weakly supported coefficients are placed on a global trend; "
+        "'trend=off' turns that off."
     ),
 )
 @click.option(

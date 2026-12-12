@@ -894,17 +894,18 @@ def test_opt_f_and_opt_bspline_release_together():
 
 
 def test_round_ends_and_the_trend_regularization():
-    # One name per round that ran, the trend off by default, and a support
-    # weight that is not positive and finite refused by the kernel.
+    # One name per round that ran, the trend on by default at 0.01, None
+    # turning it off, and a support weight that is not positive and finite
+    # refused by the kernel.
     f = 130.0
     s = _wide_scene(f=f, cam=_sfmtool_fisheye_cam(f, _PLANTED_BSPLINE))
     s["cam"] = _sfmtool_fisheye_cam(f, [0.0] * 8)
-    off = _run(s, opt_bspline=True)
-    assert len(off["round_ends"]) == 3
-    assert set(off["round_ends"]) <= {"converged", "settled_at_guard", "stopped"}
-    explicit_off = _run(s, opt_bspline=True, bspline_trend=None)
-    npt.assert_array_equal(_bspline(explicit_off), _bspline(off))
+    default = _run(s, opt_bspline=True)
+    assert len(default["round_ends"]) == 3
+    assert set(default["round_ends"]) <= {"converged", "settled_at_guard", "stopped"}
     on = _run(s, opt_bspline=True, bspline_trend=0.01)
+    npt.assert_array_equal(_bspline(on), _bspline(default))
+    off = _run(s, opt_bspline=True, bspline_trend=None)
     assert not np.array_equal(_bspline(on), _bspline(off))
     for bad in (0.0, -0.01, float("nan"), float("inf")):
         with pytest.raises(ValueError, match="support weight"):

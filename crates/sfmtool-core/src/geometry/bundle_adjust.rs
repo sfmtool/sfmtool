@@ -679,8 +679,9 @@ pub struct BaCameras<'a> {
     /// adjustment its camera cannot take (`CameraIntrinsics::check_adjustment`),
     /// and a camera whose own rolling shutter it could not apply.
     pub rolling_shutter_scanlines: Option<&'a [Option<RollingShutterScanlines>]>,
-    /// How a released spline is regularized toward a global trend, or `None`
-    /// (the default, and what [`BaCameras::shared`] sets) for the
+    /// How a released spline is regularized toward a global trend
+    /// ([`SplineTrendOptions::default`] is what [`BaCameras::shared`] and the
+    /// reconstruction-level adjustment set), or `None` for the
     /// second-difference penalty alone. Applies to every camera whose spline
     /// the solve releases. A support weight that is not positive and finite is
     /// a caller error, checked with the others.
@@ -912,7 +913,7 @@ impl<'a> BaCameras<'a> {
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
-            bspline_trend: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         }
     }
 

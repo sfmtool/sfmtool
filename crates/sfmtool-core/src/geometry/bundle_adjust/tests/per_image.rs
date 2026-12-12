@@ -166,7 +166,7 @@ fn run_image(
             releases: Some(&releases),
             image_adjustments: Some(Cow::Owned(adjustments)),
             rolling_shutter_scanlines: None,
-            bspline_trend: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,

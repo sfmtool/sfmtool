@@ -437,34 +437,54 @@ def test_bundle_adjust_option_takes_trend():
     from sfmtool.xform._arg_parser import parse_transform_args
 
     (bare,) = parse_transform_args(["--bundle-adjust"])
-    assert bare.trend is False
+    assert bare.trend is True
     assert "trend" not in bare.description()
-    (on,) = parse_transform_args(["--bundle-adjust", "trend=on"])
-    assert on.trend is True
-    assert on.description().endswith(", trend=on)")
+    (off,) = parse_transform_args(["--bundle-adjust", "trend=off"])
+    assert off.trend is False
+    assert off.description().endswith(", trend=off)")
 
 
-def test_bundle_adjust_trend_on_is_refused_on_the_pycolmap_path(
-    seoul_bull_ground_truth_sfmr,
-):
-    from sfmtool.xform import BundleAdjustTransform
-
-    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
-    with pytest.raises(click.UsageError, match="trend=on applies to sfmtool"):
-        BundleAdjustTransform(trend=True).apply(recon)
-
-
-def test_bundle_adjust_trend_on_reaches_the_kernel(seoul_bull_ground_truth_sfmr):
-    """``trend=on`` runs sfmtool's adjustment with the trend regularization,
-    which moves the released spline differently from the adjustment without
-    it."""
+def test_bundle_adjust_trend_off_reaches_the_kernel(seoul_bull_ground_truth_sfmr):
+    """``trend=off`` runs sfmtool's adjustment without the trend
+    regularization, which moves the released spline differently from the
+    default adjustment."""
     from sfmtool.xform import BundleAdjustTransform
 
     recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
     switched, _ = recon.switch_camera_model("SFMTOOL_PINHOLE", coeff_count=6)
-    off = BundleAdjustTransform().apply(switched)
-    on = BundleAdjustTransform(trend=True).apply(switched)
+    on = BundleAdjustTransform().apply(switched)
+    off = BundleAdjustTransform(trend=False).apply(switched)
     assert off.cameras[0].to_dict() != on.cameras[0].to_dict()
+
+
+def test_reconstruction_level_trend_weight_is_checked(seoul_bull_ground_truth_sfmr):
+    """A support weight that is not positive and finite is refused, not
+    passed to the kernel."""
+    from sfmtool.reconstruction import EditedReconstruction
+
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    switched, _ = recon.switch_camera_model("SFMTOOL_PINHOLE", coeff_count=6)
+    for bad in (0.0, -0.01, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="support weight"):
+            EditedReconstruction(switched).bundle_adjust(
+                opt_f=True, opt_distortion=True, bspline_trend=bad
+            )
+
+
+def test_bundle_adjust_trend_does_not_apply_on_the_pycolmap_path(
+    seoul_bull_ground_truth_sfmr, capsys
+):
+    """pycolmap's adjustment releases no spline: with the default trend and
+    with ``trend=off`` a reconstruction with no spline camera takes it, not
+    sfmtool's."""
+    from sfmtool.xform import BundleAdjustTransform
+
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    for trend in (True, False):
+        BundleAdjustTransform(trend=trend).apply(recon)
+        out = capsys.readouterr().out
+        assert "Running bundle adjustment..." in out
+        assert "sfmtool" not in out
 
 
 def test_bundle_adjust_cameras_releases_those_and_holds_the_rest(

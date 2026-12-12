@@ -79,8 +79,8 @@ pub struct BaCameras<'a> {
     // n_cam: the scanlines each camera's images' rolling-shutter rates are
     // read on; None = no camera has a setting
     pub rolling_shutter_scanlines: Option<&'a [Option<RollingShutterScanlines>]>,
-    // the trend regularization of every released spline; None (the
-    // default) = the second-difference penalty alone
+    // the trend regularization of every released spline (`shared` sets
+    // SplineTrendOptions::default()); None = the second-difference penalty alone
     pub bspline_trend: Option<SplineTrendOptions>,
 }
 
@@ -119,7 +119,8 @@ pub struct ImagePrior {
 }
 
 impl<'a> BaCameras<'a> {
-    /// Every image taken by one camera: the single-camera case.
+    /// Every image taken by one camera: the single-camera case, with
+    /// `bspline_trend: Some(SplineTrendOptions::default())`.
     pub fn shared(camera: &'a CameraIntrinsics, n_img: usize) -> BaCameras<'a>;
 }
 
@@ -502,8 +503,8 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
     ([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#a-weakly-supported-spline-tail)).
     What a heavier weight would cost a well-supported tail is not measured,
     and the weight may be changed once there is more experience with real
-    reconstructions. The trend regularization below, which a caller asks
-    for, places that last coefficient instead.
+    reconstructions. These figures are with the trend regularization off;
+    under the default it places that last coefficient instead (below).
 
   **The penalty places an unsupported coefficient.** A coefficient whose basis
   span no surviving observation touches has an exactly-zero data column, hence
@@ -555,8 +556,9 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   **The trend regularization.** The second-difference rows place a
   coefficient the data barely reach by continuing its neighbours, and one or
   two observations in the last span still pull it where their noise puts it.
-  `BaCameras::bspline_trend`, off (`None`) unless the caller asks for it,
-  places such a coefficient on a global trend that the well-supported
+  `BaCameras::bspline_trend`, on by default (`SplineTrendOptions::default()`
+  from `BaCameras::shared`, the reconstruction-level adjustment and both
+  bindings; `None` turns it off), places such a coefficient on a global trend that the well-supported
   coefficients decide:
 
   ```
@@ -623,19 +625,25 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   and 0.142)
   ([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#the-trend-regularization)).
 
-  *Why it is off by default.* The pull reads how much data a coefficient has,
+  *What the default costs.* The pull reads how much data a coefficient has,
   not whether those data are right. Where a thinly reached rim coefficient's
   few observations are exact, the trend moves it off them: on the kernel's
-  noise-free planted-spline scenes of the testing requirements, a release
-  with the default options leaves the recovered map 0.3 to 1.5 px off the
-  planted one on the fisheye scenes and 1.1 to 11.8 px off on the pinhole
-  ones, and a co-released pinhole focal 5% off (263.3 against 250), where
-  without it each is within its test's bound. The option is for a lens whose
-  rim the observations reach thinly and noisily: a solve whose released tail
-  ends at the monotonicity limit or far from the curve the dense field fixes,
-  as on the tail fixture and the `dino_dog_toy` case, and a relaxed solve whose
-  fisheye map flattens short of its farthest observations, as on the
-  saturated pick-suite members of the measurements.
+  noise-free planted-spline scenes, the recovered map lands 0.3 to 1.5 px off
+  the planted one on the fisheye scenes and 1.1 to 11.8 px off on the pinhole
+  ones, and a co-released pinhole focal at 263.3 against 250. Real
+  observations carry noise, and at 0.3 px of keypoint noise the two settings
+  are close: on the planted pinhole scene the map's error, free of the
+  focal–depth trade, is 0.15 to 0.39 px with the trend and 0.03 to 0.23 px
+  without it over five draws, and on the pinhole far-field scene 0.97 to
+  1.31 px against 0.66 to 1.10 px: the measured cost of the default. On the
+  fisheye scenes the trend is better on some draws and worse on others. Against that, it places the rims the observations
+  reach thinly and noisily: the tail fixture, the `dino_dog_toy` releases,
+  which converge, and the saturated relaxed fisheye solves, whose maps reach
+  their observations
+  ([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#the-trend-regularization)).
+  The tests that check exact recovery from noise-free data, and the
+  placement rules of the second-difference penalty alone, run with the trend
+  off and say so.
 
   **The reach.** An `SFMTOOL_FISHEYE` spline maps `θ = π` to a finite
   radius, its reach `f·(π + δ(π))`
@@ -1498,8 +1506,7 @@ bundle_adjust(
     image_radial_bspline_adjustments=None,  # (n_img, 2) [e_0, e_1]; None = 0
     image_rolling_shutter_rates=None,       # (n_img, 3) [wx, wy, wz]; None = 0
     rolling_shutter_scanlines=None,  # one "ROWS" / "COLUMNS" / None per camera
-    bspline_trend=None,        # κ of the trend regularization (0.01 is
-                               # the kernel's default setting); None = off
+    bspline_trend=0.01,        # κ of the trend regularization; None = off
     bspline_trend_cubic=True,  # the trend carries τ³; read only with a κ
 ) -> dict                      # cameras (list of CameraIntrinsics),
                                # quaternions_wxyz (n_img, 4),
@@ -1557,7 +1564,7 @@ where it released nothing per image, and otherwise a dict of `widths`,
 `derived` and `spread`, each widths dict with the four keys.
 `bspline_trend` and `bspline_trend_cubic` are `BaCameras::bspline_trend`: a
 support weight `κ` (`SplineTrendOptions::default()` is `0.01` with the cubic
-term), or `None`, the default, for the second-difference penalty alone; a
+term, the default), or `None` for the second-difference penalty alone; a
 weight that is not positive and finite raises the kernel's refusal as a
 `ValueError`. `round_ends` is `BundleAdjustment::round_ends`, one
 name per round that ran its solve.
@@ -1669,10 +1676,17 @@ Python's point of view).
   spline columns match a central difference of the projection over the
   model's field and across its domain end (normalized by the sample's
   largest column — an out-of-support column is exactly zero and would
-  otherwise measure the finite-difference noise floor); a planted spline is
+  otherwise measure the finite-difference noise floor); from noise-free
+  observations with the trend regularization off, a planted spline is
   recovered from a zero start, coefficient-wise and as a composite map, with
   the focal fixed and again with the focal co-released from a
-  several-percent error; on a scene that really is the base model the
+  several-percent error, and with the trend on (the default) the
+  co-released fisheye's pixel map `f·(θ + δ(θ))` comes back within 0.1 px;
+  with 0.3 px of keypoint noise on draws 3, 7 and 11, the releases with the
+  trend on and off both keep the pixel map over the field the data reach
+  within a bound both meet (2 px on the fisheye with the focal held; on the
+  pinhole, free of the focal–depth trade, 0.5 px with the focal held and
+  1.0 px with it co-released; 7 px and 1.5 px in the far-field scenes); on a scene that really is the base model the
   released spline stays at zero and the reconstruction is the fixed-spline
   one (the fixed point the `EQUIDISTANT_FISHEYE` → `SFMTOOL_FISHEYE`(zero
   spline) and `SIMPLE_PINHOLE` → `SFMTOOL_PINHOLE`(zero spline) promotions
@@ -1681,13 +1695,18 @@ Python's point of view).
   spline models under `opt_k1 = true` (the core's degrades); the focal
   release is exercised on its own for each spline model, leaving the
   unreleased coefficients bit for bit; through a field-limited scene on each
-  model, the coefficients past the field leave their nonzero starting
-  sentinels and continue the supported ones in a straight line, to `10⁻⁶`;
-  through a scene with an annulus of radii left out, the one coefficient it
-  leaves unsupported is the cubic through the two coefficients on each side,
-  to `10⁻⁶`; a spline moves only in a linearization where at least two of
+  model, with the trend off the coefficients past the field leave their
+  nonzero starting sentinels and continue the supported ones in a straight
+  line, to `10⁻⁶`, and with it on the supported ones still recover the map
+  over the field and the sentinels are still left; through a scene with an
+  annulus of radii left out, with the trend off the one coefficient it leaves
+  unsupported is the cubic through the two coefficients on each side, to
+  `10⁻⁶`, and with it on that coefficient lands within `10⁻³` of the truth; a
+  spline moves only in a linearization where at least two of
   its coefficients are supported; and directions carry the release where a
-  near-axis finite cloud cannot.
+  near-axis finite cloud cannot (noise-free, with the trend off). The
+  principal-point recoveries and the held-correction tests read exact
+  noise-free recovery, and run with the trend off.
 - **The spline penalty**: on a nonzero planted spline, the penalty's
   contribution to the gradient is half the central difference of its cost in
   each coefficient and its contribution to the camera block half the second

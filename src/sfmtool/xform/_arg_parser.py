@@ -348,7 +348,8 @@ def parse_bundle_adjust_params(param: str) -> BundleAdjustTransform:
     ``image_rolling_shutter=on`` release that field of each image on the
     released cameras, and ``scanlines=rows``, ``columns`` or ``unknown`` (any
     case) chooses the scanlines the rolling-shutter rates are solved on.
-    ``trend=on`` turns on the trend regularization of a released spline.
+    ``trend=off`` turns off the trend regularization of a released spline,
+    which is on by default.
     """
     kwargs = _parse_kv_params(param, "--bundle-adjust", _BUNDLE_ADJUST_KEYS)
     scanlines = kwargs.get("scanlines")
@@ -368,7 +369,7 @@ def parse_bundle_adjust_params(param: str) -> BundleAdjustTransform:
         image_radial_bspline=kwargs.get("image_radial_bspline", False),
         image_rolling_shutter=kwargs.get("image_rolling_shutter", False),
         scanlines=scanlines,
-        trend=kwargs.get("trend", False),
+        trend=kwargs.get("trend", True),
     )
 
 

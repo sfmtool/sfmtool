@@ -100,8 +100,8 @@ pub struct BundleAdjustOptions {
     /// after the other.
     pub scanlines_early_stop: ScanlinesEarlyStopOptions,
     /// The kernel's trend regularization of every released spline
-    /// ([`BaCameras::bspline_trend`]), or `None`, the default, for the
-    /// second-difference penalty alone.
+    /// ([`BaCameras::bspline_trend`]): [`SplineTrendOptions::default`] by
+    /// default, or `None` for the second-difference penalty alone.
     pub bspline_trend: Option<SplineTrendOptions>,
 }
 
@@ -176,7 +176,7 @@ impl Default for BundleAdjustOptions {
             free_points: FreePointPolicy::default(),
             image_prior: ImagePriorOptions::default(),
             scanlines_early_stop: ScanlinesEarlyStopOptions::default(),
-            bspline_trend: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         }
     }
 }
@@ -297,6 +297,12 @@ pub enum BundleAdjustError {
     NoObservations,
     /// The schedule has no rounds, so there is nothing to run.
     EmptySchedule,
+    /// [`BundleAdjustOptions::bspline_trend`]'s support weight is not
+    /// positive and finite.
+    SplineTrendWeight {
+        /// The weight given.
+        support_weight: f64,
+    },
     /// A round's trim is not a positive number of pixels or `f64::INFINITY`.
     ScheduleTrim {
         /// The round, counted from 1.
@@ -408,6 +414,10 @@ impl std::fmt::Display for BundleAdjustError {
             BundleAdjustError::EmptySchedule => {
                 write!(f, "the schedule has no rounds to run")
             }
+            BundleAdjustError::SplineTrendWeight { support_weight } => write!(
+                f,
+                "the spline trend's support weight {support_weight} is not positive and finite"
+            ),
             BundleAdjustError::ScheduleTrim { round, trim_px } => write!(
                 f,
                 "round {round} of the schedule has trim {trim_px}; a trim is a positive \
@@ -768,6 +778,13 @@ pub fn bundle_adjust(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, BundleAdjustReport), BundleAdjustError> {
     check_schedule(&options.schedule)?;
+    if let Some(trend) = options.bspline_trend {
+        if !(trend.support_weight.is_finite() && trend.support_weight > 0.0) {
+            return Err(BundleAdjustError::SplineTrendWeight {
+                support_weight: trend.support_weight,
+            });
+        }
+    }
     // Every observation states a pixel, or there is nothing to reproject
     // against. The inline column answers for `sift_files` too.
     let keypoints = recon

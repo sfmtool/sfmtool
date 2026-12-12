@@ -72,8 +72,8 @@ pub struct BundleAdjustOptions {
     pub rolling_shutter_scanlines: Vec<Option<RollingShutterScanlinesChoice>>,
     /// How the trailing solve of a race under `Unknown` is stopped early.
     pub scanlines_early_stop: ScanlinesEarlyStopOptions,
-    /// The kernel's trend regularization of a released spline; `None`, the
-    /// default, leaves it off.
+    /// The kernel's trend regularization of a released spline, by default
+    /// `SplineTrendOptions::default()`; `None` turns it off.
     pub bspline_trend: Option<SplineTrendOptions>,
 }
 
@@ -382,12 +382,15 @@ neighbours instead of following those few pixels, and one that no observation
 reaches is placed by the penalty alone, as the straight-line continuation of
 the supported coefficients before it
 ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
-§ "The solve"). The kernel's trend regularization is off unless
-`BundleAdjustOptions::bspline_trend` turns it on, as it is by default in the
-kernel ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
-§ "The solve", "The trend regularization", says why); `sfm xform
---bundle-adjust trend=on` and the binding's `bspline_trend=True` turn it on.
-The viewer's Bundle Adjust dialog and the MCP `bundle_adjust` tool run it off. The residuals this
+§ "The solve"). The kernel's trend regularization runs at its default
+(`BundleAdjustOptions::bspline_trend`,
+[`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
+§ "The solve", "The trend regularization"): a coefficient with much less data
+than a hundredth of the camera's best-supported one is placed on the trend the
+supported coefficients fit, and a fisheye map is kept reaching the camera's
+farthest observation. `None`, `sfm xform --bundle-adjust trend=off` and the
+binding's `bspline_trend=None` turn it off. The viewer's Bundle Adjust dialog
+and the MCP `bundle_adjust` tool run it at the default. The residuals this
 function reports are the data's alone.
 
 **A distortion at its step guard does not stop the poses and points.** When
@@ -888,7 +891,7 @@ either phase.
 | `free_points` | `FreePointPolicy::CROSS` | Whether free points cross between a position and a direction by the storage decision; `NO_CROSS` honours the value's representation. |
 | `image_prior` | `ImagePriorOptions::default()`: loose 0.1, 0.1, 0.01, 0.01, floor 0.001, 0.001, 1e-4, 1e-4, derived | The widths of the prior on a per-image release, the focal's of the log focal scale `ln(1 + s)`, read as a fraction, the principal point's in the short-side unit, the radial correction's in units of `ρ` and the rates' in radians per short side: the first round's and the cap, the floor, and `fixed` widths that replace the derivation. |
 | `rolling_shutter_scanlines` | empty: each camera's stored setting, or `Unknown` | One `Option<RollingShutterScanlinesChoice>` per camera of the image set: the scanlines a camera that releases its rates is solved on ([The rolling-shutter scanlines](#the-rolling-shutter-scanlines)). |
-| `bspline_trend` | `None` | The kernel's `BaCameras::bspline_trend`: `Some(SplineTrendOptions)` turns on the trend regularization of every released spline. |
+| `bspline_trend` | `Some(SplineTrendOptions::default())` | The kernel's `BaCameras::bspline_trend`: the trend regularization of every released spline; `None` turns it off. |
 
 The defaults after `releases` are the kernel's own
 ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)), stated
@@ -900,10 +903,11 @@ here so a caller sees what it is getting.
 opt_pp=False, opt_image_f=False, opt_image_pp=False,
 opt_image_radial_bspline=False, opt_image_rolling_shutter=False,
 image_prior=None, releases=None, schedule=None, max_iters=60, min_track=2,
-min_obs=12, free_points_cross=True, bspline_trend=False)` returns
+min_obs=12, free_points_cross=True, bspline_trend=0.01)` returns
 `(EditedReconstruction, report)`. `free_points_cross=False` is
-`FreePointPolicy::NO_CROSS`, and `bspline_trend=True` is
-`bspline_trend: Some(SplineTrendOptions::default())`. `opt_f`,
+`FreePointPolicy::NO_CROSS`; `bspline_trend` is the trend's support weight
+`κ`, as the kernel binding takes it, and `None` turns it off. A weight that is
+not positive and finite is refused (`BundleAdjustError::SplineTrendWeight`). `opt_f`,
 `opt_distortion`, `opt_pp`, `opt_image_f`, `opt_image_pp`,
 `opt_image_radial_bspline` and `opt_image_rolling_shutter` are the release
 given to every camera of the image set, each camera's rates solved on its
