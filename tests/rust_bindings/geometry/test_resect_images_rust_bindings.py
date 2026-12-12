@@ -530,6 +530,40 @@ class TestClusters:
             np.asarray(source.positions_xyzw)
         )
 
+    def test_an_unposed_target_is_registered(self, orbit, tmp_path):
+        """A target with no pose is a well-formed call: it is given one, the
+        report says so, and the deltas, which need a stored pose, are NaN and
+        ``None``."""
+        path = tmp_path / "orbit-cluster-patches.matches"
+        _write_cluster_patches(orbit, path)
+        quaternions = np.asarray(orbit.quaternions_wxyz, np.float64).copy()
+        translations = np.asarray(orbit.translations, np.float64).copy()
+        truth_q = quaternions[0].copy()
+        truth_c = _camera_centers(orbit)[0]
+        quaternions[0] = np.nan
+        translations[0] = np.nan
+        source = orbit.clone_with_changes(
+            quaternions_wxyz=quaternions, translations=translations
+        )
+
+        derived, r = _resect_one(source, "frames/000.jpg", cluster_patches_path=path)
+
+        assert r["accepted"] and r["registered"], r["refusal"]
+        assert math.isnan(r["rotation_deg"]) and math.isnan(r["translation"])
+        assert r["translation_scene"] is None
+        assert r["scene_scale"] is not None
+        fitted_q = np.asarray(derived.quaternions_wxyz, np.float64)[0]
+        assert _angle_deg(fitted_q, truth_q) < 0.1
+        assert np.linalg.norm(_camera_centers(derived)[0] - truth_c) < 0.01
+        # The input still has no pose for it.
+        assert np.isnan(np.asarray(source.quaternions_wxyz)[0]).all()
+
+        # A posed target is not one this call registers.
+        _, posed = _resect_one(
+            _perturb(orbit, 0), "frames/000.jpg", cluster_patches_path=path
+        )
+        assert posed["accepted"] and not posed["registered"]
+
     def test_the_set_totals_split_by_source(self, orbit, tmp_path):
         path = tmp_path / "orbit-cluster-patches.matches"
         _write_cluster_patches(orbit, path)

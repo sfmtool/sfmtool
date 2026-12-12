@@ -158,7 +158,9 @@ show it as such:
   for any image with no pose ([../camera-views.md](../camera-views.md)
   § "Viewing camera N (common operation)").
 - **The image menu** greys the entries that need a pose, as for any unposed
-  image ([../scene-graph.md](../scene-graph.md) § "Image menu").
+  image ([../scene-graph.md](../scene-graph.md) § "Image menu"). Resect Image
+  is not one of them: it gives the image its pose
+  ([resect-image.md](resect-image.md) § "An unposed target").
 
 ## Testing
 

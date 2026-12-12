@@ -825,18 +825,272 @@ fn bearings_that_span_no_angle_are_refused() {
     assert!(refusal.contains("span no measurable angle"), "{refusal}");
 }
 
+// ── Unposed targets ─────────────────────────────────────────────────────────
+
+/// Take image `image`'s pose away, as Add Images leaves a new image: NaN in
+/// every component of the rotation and the translation.
+fn unpose(recon: &mut SfmrReconstruction, image: usize) {
+    let target = &mut recon.image_set.images[image];
+    target.quaternion_wxyz = UnitQuaternion::new_unchecked(nalgebra::Quaternion::new(
+        f64::NAN,
+        f64::NAN,
+        f64::NAN,
+        f64::NAN,
+    ));
+    target.translation_xyz = Vector3::from_element(f64::NAN);
+    assert!(!target.is_posed());
+}
+
+/// `recon` with image `image` as Add Images leaves one: unposed and with no
+/// observations.
+fn as_added(recon: SfmrReconstruction, image: usize) -> SfmrReconstruction {
+    let mut out = without_observations_of(recon, image);
+    unpose(&mut out, image);
+    out
+}
+
 #[test]
-fn an_unposed_target_is_refused() {
-    let mut source = orbit();
-    source.image_set.images[1].translation_xyz = Vector3::new(f64::NAN, 0.0, 0.0);
-    let err = resect_image(
+fn an_unposed_target_is_registered_from_the_clusters() {
+    let truth = orbit();
+    let target = 1;
+    let file = cluster_file(&truth, &clusters_like_tracks(&truth));
+    let source = as_added(truth.clone(), target);
+
+    let out = resect_image(
+        &source,
+        target,
+        ResectSource::TracksAndClusters(&file),
+        &ResectImageOptions::default(),
+    )
+    .expect("an unposed target is a well-formed call");
+    let r = &out.report;
+    assert!(r.accepted, "refused: {:?}", r.refusal);
+    assert!(r.registered);
+    assert!(!r.rotation_only);
+    assert_eq!(r.track_correspondences, 0);
+    assert!(r.cluster_correspondences >= 100, "{r:?}");
+    // There is no stored pose to measure a move from.
+    assert!(r.rotation_deg.is_nan() && r.translation.is_nan());
+    assert_eq!(r.translation_scene, None);
+    assert!(r.scene_scale.is_some());
+    // It observes nothing, so nothing is held out and nothing re-triangulated.
+    assert_eq!(
+        (r.held_out_points, r.retriangulated, r.removed_points),
+        (0, 0, 0)
+    );
+
+    let fitted = &out.reconstruction.image_set.images[target];
+    let true_pose = &truth.image_set.images[target];
+    assert!(fitted.is_posed());
+    assert!(angle_deg(&fitted.quaternion_wxyz, &true_pose.quaternion_wxyz) < 0.1);
+    assert!((fitted.camera_center() - true_pose.camera_center()).norm() < 0.01);
+    for (a, b) in out
+        .reconstruction
+        .point_set
+        .points
+        .iter()
+        .zip(&source.point_set.points)
+    {
+        assert_eq!(a.position, b.position);
+    }
+    let provenance = &out.reconstruction.metadata.tool_options["resect_image"];
+    assert_eq!(provenance["images"][0]["registered"], true);
+}
+
+#[test]
+fn an_unposed_target_with_the_tracks_alone_is_refused_and_stays_unposed() {
+    let source = as_added(orbit(), 1);
+    let out = resect_image(
         &source,
         1,
         ResectSource::Tracks,
         &ResectImageOptions::default(),
     )
+    .expect("a refusal is the target's own, not the call's");
+    let r = &out.report;
+    assert!(!r.accepted && !r.registered);
+    assert_eq!(r.correspondences, 0);
+    let refusal = r.refusal.as_deref().expect("a reason");
+    assert!(refusal.starts_with("no support: 0 finite"), "{refusal}");
+    assert!(!out.reconstruction.image_set.images[1].is_posed());
+}
+
+#[test]
+fn an_unposed_target_the_clusters_cannot_place_stays_unposed() {
+    let truth = orbit();
+    let target = 1;
+    // Every member in the target is moved to a pixel that agrees with nothing.
+    let mut clusters = clusters_like_tracks(&truth);
+    for (n, member) in clusters
+        .iter_mut()
+        .flatten()
+        .filter(|m| m.0 == target)
+        .enumerate()
+    {
+        member.1 = [(n * 37 % 640) as f32, (n * 53 % 480) as f32];
+    }
+    let file = cluster_file(&truth, &clusters);
+    let source = as_added(truth, target);
+    let out = resect_image(
+        &source,
+        target,
+        ResectSource::TracksAndClusters(&file),
+        &ResectImageOptions::default(),
+    )
+    .expect("a refusal is the target's own, not the call's");
+    assert!(!out.report.accepted && !out.report.registered);
+    assert!(out.report.cluster_correspondences >= 100);
+    assert!(out.report.refusal.is_some());
+    assert!(!out.reconstruction.image_set.images[target].is_posed());
+}
+
+#[test]
+fn an_unposed_target_with_bearings_only_is_refused_rather_than_left_without_a_translation() {
+    // The dome has no finite structure, so the target's observations are all
+    // bearings: the rotation-only path would keep a translation it lacks.
+    let mut source = dome();
+    unpose(&mut source, 0);
+    let out = resect_image(
+        &source,
+        0,
+        ResectSource::Tracks,
+        &ResectImageOptions::default(),
+    )
+    .expect("a refusal is the target's own, not the call's");
+    let r = &out.report;
+    assert!(r.bearing_correspondences >= 3, "{r:?}");
+    assert!(!r.accepted && !r.rotation_only);
+    let refusal = r.refusal.as_deref().expect("a reason");
+    assert!(
+        refusal.contains("an unposed image needs 8 finite"),
+        "{refusal}"
+    );
+    assert!(!out.reconstruction.image_set.images[0].is_posed());
+}
+
+#[test]
+fn an_unposed_target_s_own_observations_join_the_re_triangulation() {
+    // A point seen by the unposed target and one posed image has no held-out
+    // position; at the target's new pose its two rays place it, where the
+    // posed images alone would have dropped it.
+    let truth = orbit();
+    let target = 1;
+    let p = (0..truth.point_set.points.len())
+        .find(|&p| {
+            (truth.point_set.observation_offsets[p]..truth.point_set.observation_offsets[p + 1])
+                .any(|row| truth.point_set.tracks[row].image_index as usize == target)
+        })
+        .expect("the target sees a point");
+    let rows = truth.point_set.observation_offsets[p]..truth.point_set.observation_offsets[p + 1];
+    let other = rows
+        .clone()
+        .find(|&row| truth.point_set.tracks[row].image_index as usize != target)
+        .expect("another image sees it");
+    let keep: Vec<usize> = (0..truth.point_set.tracks.len())
+        .filter(|&row| {
+            !rows.contains(&row) || row == other || {
+                truth.point_set.tracks[row].image_index as usize == target
+            }
+        })
+        .collect();
+    let mut source = drop_all_but(truth.clone(), &keep);
+    unpose(&mut source, target);
+
+    let out = resect_image(
+        &source,
+        target,
+        ResectSource::Tracks,
+        &ResectImageOptions::default(),
+    )
+    .unwrap();
+    let r = &out.report;
+    assert!(r.registered, "refused: {:?}", r.refusal);
+    assert!(r.track_correspondences >= 100, "{r:?}");
+    assert_eq!(r.removed_points, 0, "{r:?}");
+    assert_eq!(
+        out.reconstruction.point_set.points.len(),
+        source.point_set.points.len()
+    );
+    assert!(
+        (out.reconstruction.point_set.points[p].position - truth.point_set.points[p].position)
+            .norm()
+            < 1e-3
+    );
+}
+
+#[test]
+fn an_unposed_target_still_needs_three_other_posed_images() {
+    // Five images: the unposed target, one more unposed, and three posed.
+    let mut source = as_added(build(ring(5, 4.0), cloud(120), false, 800.0), 0);
+    unpose(&mut source, 1);
+    let ok = resect_images(
+        &source,
+        &[0],
+        ResectSource::Tracks,
+        &ResectImageOptions::default(),
+    );
+    assert!(ok.is_ok());
+    unpose(&mut source, 2);
+    let err = resect_images(
+        &source,
+        &[0],
+        ResectSource::Tracks,
+        &ResectImageOptions::default(),
+    )
     .unwrap_err();
-    assert!(matches!(err, ResectImageError::NotPosed(1)), "{err}");
+    assert!(
+        matches!(err, ResectImageError::TooFewPosedImages(2)),
+        "{err}"
+    );
+}
+
+/// The ground truth checked in beside the Seoul bull photographs: an
+/// `embedded_patches` file, 17 images, in metres.
+fn seoul_bull() -> SfmrReconstruction {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v01.sfmr",
+    );
+    SfmrReconstruction::load(&path, &Progress::none()).expect("the ground truth loads")
+}
+
+#[test]
+fn an_unposed_image_of_the_seoul_bull_ground_truth_is_registered_near_its_pose() {
+    // Clusters made from the ground truth's own tracks stand in for a built
+    // cluster-patches file, which needs `.sift` files the ground truth does not
+    // have. Each image in turn is made unposed and stripped of its
+    // observations, as Add Images leaves one, and registered from the
+    // clusters alone.
+    //
+    // The bounds: the camera's focal is 334 px, so a pixel subtends 0.17°, and
+    // the worst image lands 0.21° and 5.7 mm from its ground-truth pose. Two
+    // pixels' worth of angle and 10 mm leave room for that, and fail a pose
+    // that is off by a whole feature's footprint or by centimetres.
+    let truth = seoul_bull();
+    let file = cluster_file(&truth, &clusters_like_tracks(&truth));
+    let focal = truth.image_set.cameras[0].focal_lengths().0;
+    let max_rotation_deg = (2.0 / focal).to_degrees();
+    for target in 0..truth.image_set.images.len() {
+        let source = as_added(truth.clone(), target);
+        let out = resect_image(
+            &source,
+            target,
+            ResectSource::TracksAndClusters(&file),
+            &ResectImageOptions::default(),
+        )
+        .expect("the call is well formed");
+        let r = &out.report;
+        assert!(r.registered, "image {target} refused: {:?}", r.refusal);
+        assert_eq!(r.track_correspondences, 0);
+        let fitted = &out.reconstruction.image_set.images[target];
+        let true_pose = &truth.image_set.images[target];
+        let rotation = angle_deg(&fitted.quaternion_wxyz, &true_pose.quaternion_wxyz);
+        let centre = (fitted.camera_center() - true_pose.camera_center()).norm();
+        assert!(
+            rotation < max_rotation_deg,
+            "image {target} rotation off by {rotation}°"
+        );
+        assert!(centre < 0.010, "image {target} centre off by {centre} m");
+    }
 }
 
 /// Keep only `rows` of the reconstruction's observations, rebuilding the

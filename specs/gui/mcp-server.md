@@ -4747,7 +4747,9 @@ The two bulk edits.
 ```
 
 `resect_camera_image` is the resection landed as the node's next
-version ([edits/resect-image.md](edits/resect-image.md)). The image set does
+version ([edits/resect-image.md](edits/resect-image.md)). On a camera image
+with no pose it gives the image one, and its report says `registered` in place
+of the rotation and the translation. The image set does
 not move, so image indexes and the selections keyed by them still mean what they
 meant; the points the image observes are re-triangulated, so point indexes do
 not. A refused *estimate* pushes no version.

@@ -97,19 +97,16 @@ impl ImageMenu {
     /// Why `Resect Image` is unavailable for image `index`, or `None` when it
     /// is available.
     ///
-    /// The image's own reasons first, since they hold whatever the node's
-    /// files say: an image with no pose, then too few other posed images, then
-    /// the cluster-patches file.
+    /// The image's own reason first, since it holds whatever the node's
+    /// files say: too few other posed images, then the cluster-patches file.
+    /// An image with no pose is resected as any other, and is given one.
     pub(crate) fn resect_refusal(&self, index: usize) -> Option<&str> {
         if let Some(why) = self.proposal.as_deref() {
             return Some(why);
         }
-        if !self.posed.get(index).copied().unwrap_or(false) {
-            return Some(NOT_POSED_HINT);
-        }
-        // The target itself is one of the posed images, so "three others" is
-        // four in total.
-        if self.posed_count < MIN_OTHER_POSED_IMAGES + 1 {
+        // A posed target is one of the posed images, an unposed one is not.
+        let own = usize::from(self.posed.get(index).copied().unwrap_or(false));
+        if self.posed_count - own < MIN_OTHER_POSED_IMAGES {
             return Some(TOO_FEW_POSED_HINT);
         }
         self.cluster_patches.as_deref()
@@ -149,10 +146,6 @@ impl ImageMenu {
         }
     }
 }
-
-/// Why `Resect Image` is greyed on an image with no pose.
-pub(crate) const NOT_POSED_HINT: &str =
-    "This image is not posed, so there is no pose to re-estimate against the rest.";
 
 /// Why `Move Camera` is greyed on an image with no pose: the entry looks
 /// through the image first, and an image with no pose cannot be looked through
@@ -248,8 +241,8 @@ pub(crate) fn show(
         .on_hover_text(
             "Re-estimate this image's pose against structure re-triangulated without it, \
              from the tracks and the clusters of the cluster patches file, and keep the \
-             answer as a version of this reconstruction. Undo (Ctrl+Z) puts the stored \
-             pose back.",
+             answer as a version of this reconstruction. An image with no pose is given \
+             one. Undo (Ctrl+Z) puts the stored pose back, or takes the new one away.",
         );
     mark(RESECT, &resect);
     if resect.clicked() {

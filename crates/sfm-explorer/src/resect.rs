@@ -35,17 +35,27 @@ use crate::state::AppState;
 ///
 /// The translation is reported in scene-scale units when the reconstruction has
 /// a camera-to-structure distance to divide by, and in its own units when it
-/// does not (a rotation-only reconstruction has no such distance).
+/// does not (a rotation-only reconstruction has no such distance). An image
+/// that had no pose has no stored one to measure the move from, so in place
+/// of the rotation and the translation the summary says it was `registered`.
 pub(crate) fn outcome_summary(report: &ResectImageReport) -> String {
-    let translation = match report.translation_scene {
-        Some(scaled) => format!("{scaled:.3} (scene-scale)"),
-        None => format!("{:.3}", report.translation),
+    let moved = if report.registered {
+        "registered".to_string()
+    } else {
+        let translation = match report.translation_scene {
+            Some(scaled) => format!("{scaled:.3} (scene-scale)"),
+            None => format!("{:.3}", report.translation),
+        };
+        format!(
+            "rotation {:.2}°, translation {translation}",
+            report.rotation_deg
+        )
     };
     format!(
         "{} pts ({} finite tracks, {} tracks at infinity, {} clusters), inliers {}/{} ({:.2}; \
-         {} finite tracks, {} tracks at infinity, {} clusters), rotation {:.2}°, translation \
-         {translation}, {} re-triangulated; clusters {} considered, {} skipped, {} untracked, \
-         {} failed to triangulate, {} inconsistent",
+         {} finite tracks, {} tracks at infinity, {} clusters), {moved}, {} re-triangulated; \
+         clusters {} considered, {} skipped, {} untracked, {} failed to triangulate, {} \
+         inconsistent",
         report.correspondences,
         report.track_correspondences - report.bearing_correspondences,
         report.bearing_correspondences,
@@ -56,7 +66,6 @@ pub(crate) fn outcome_summary(report: &ResectImageReport) -> String {
         report.track_inliers - report.bearing_inliers,
         report.bearing_inliers,
         report.cluster_inliers,
-        report.rotation_deg,
         report.retriangulated,
         report.clusters_considered,
         report.clusters_skipped,

@@ -221,13 +221,24 @@ fn an_unsaved_node_is_told_to_save_first() {
 
 #[test]
 fn the_image_s_own_reasons_come_before_the_file_s() {
+    // With no file open, an image short of three other posed images is told
+    // that first; an unposed image counts none of its own.
     let (mut state, id) = resectable();
-    state.scene[0].recon_mut().image_set.images[2].translation_xyz =
-        nalgebra::Vector3::new(f64::NAN, 0.0, 0.0);
+    let images = state.scene[0].image_count();
+    for image in 3..images {
+        state.scene[0].recon_mut().image_set.images[image].translation_xyz =
+            nalgebra::Vector3::new(f64::NAN, 0.0, 0.0);
+    }
+    // Images 0, 1 and 2 are posed: each has two others.
     assert_eq!(
-        state.resect_image_refusal(ImageRef::new(id, 2)).as_deref(),
-        Some(crate::image_menu::NOT_POSED_HINT)
+        state.resect_image_refusal(ImageRef::new(id, 0)).as_deref(),
+        Some(crate::image_menu::TOO_FEW_POSED_HINT)
     );
+    // An unposed image has all three.
+    let refusal = state
+        .resect_image_refusal(ImageRef::new(id, 3))
+        .expect("no file is open");
+    assert!(refusal.contains("none is open"), "{refusal}");
 }
 
 #[test]

@@ -748,7 +748,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "resect_camera_image",
             description: "Re-estimate one camera image's pose against structure held out from \
-                          it, and install the answer as the reconstruction's next version. The \
+                          it, and install the answer as the reconstruction's next version; a \
+                          camera image with no pose is given one. The \
                           correspondences are the reconstruction's tracks and the clusters of \
                           its cluster patches file, so that file must be current; a missing or \
                           stale one is refused with the reason, and build_index_files makes \

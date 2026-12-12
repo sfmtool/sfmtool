@@ -63,6 +63,7 @@ pub(crate) fn report_to_py<'py>(
     d.set_item("inlier_fraction", r.inlier_fraction)?;
     d.set_item("accepted", r.accepted)?;
     d.set_item("refused", !r.accepted)?;
+    d.set_item("registered", r.registered)?;
     d.set_item("refusal", r.refusal.clone())?;
     d.set_item("rotation_deg", r.rotation_deg)?;
     d.set_item("translation", r.translation)?;
@@ -118,9 +119,12 @@ fn totals_to_py<'py>(
 /// mechanism, the cluster-pair rules and the report fields are described in
 /// ``specs/gui/edits/resect-image.md``.
 ///
-/// The input reconstruction is never modified. A target whose estimate misses
-/// ``accept_gate``, or that has no support, is **refused** rather than
-/// raising: it keeps its stored pose and its report says why.
+/// The input reconstruction is never modified. A target may be unposed: its
+/// pose then comes from the finite path alone, and its correspondences, having
+/// no tracks, from the clusters of ``cluster_patches_path``. A target whose
+/// estimate misses ``accept_gate``, or that has no support, is **refused**
+/// rather than raising: it keeps its stored pose, or stays unposed, and its
+/// report says why.
 ///
 /// Args:
 ///     reconstruction: The source ``SfmrReconstruction``. Left untouched.
@@ -156,14 +160,16 @@ fn totals_to_py<'py>(
 ///     same correspondence and inlier counts, ``clusters_considered``,
 ///     ``clusters_skipped``, ``clusters_untracked``, ``clusters_failed``,
 ///     ``clusters_inconsistent``, ``inlier_fraction``, ``accepted``,
-///     ``refused``, ``refusal`` (the reason or ``None``), ``rotation_deg``,
-///     ``translation``, ``translation_scene`` and ``scene_scale`` (both
-///     ``None`` when undefined), ``held_out_points``, ``retriangulated`` and
-///     ``removed_points``.
+///     ``refused``, ``registered`` (the target had no pose and was given one),
+///     ``refusal`` (the reason or ``None``), ``rotation_deg`` and
+///     ``translation`` (NaN for a target that had no pose),
+///     ``translation_scene`` and ``scene_scale`` (both ``None`` when
+///     undefined, ``translation_scene`` also for a target that had no pose),
+///     ``held_out_points``, ``retriangulated`` and ``removed_points``.
 ///
 /// Raises:
 ///     ValueError: An empty or duplicated target list, an unknown image name,
-///         an unposed target, fewer than three non-target posed images, or a
+///         fewer than three non-target posed images, or a
 ///         ``.matches`` file without the clusters and cluster-patches sections.
 ///     OSError: An unreadable ``.matches`` file or ``.sift`` observations.
 #[pyfunction]

@@ -720,10 +720,11 @@ order:
 1. `Resect Image` re-estimates this one image's pose against the rest of its
    reconstruction, from the tracks and the clusters of the node's
    cluster-patches file, and keeps the answer as a version of it -- see
-   [edits/resect-image.md](edits/resect-image.md), which owns it. Greyed, with
-   the reason as its hover text, for an unposed image, a node with fewer than
-   three other posed images, or a node whose cluster-patches file is missing or
-   stale; that last reason offers `Build Index Files`.
+   [edits/resect-image.md](edits/resect-image.md), which owns it. On an
+   unposed image it gives the image a pose. Greyed, with the reason as its
+   hover text, for a node with fewer than three posed images besides this one,
+   or a node whose cluster-patches file is missing or stale; that last reason
+   offers `Build Index Files`.
 2. `Add Image to Tracks` looks for every point this image does not observe in
    its photograph and adds the sightings that agree with the point's other
    observations, as a version of the reconstruction, on the background worker
@@ -1728,9 +1729,9 @@ bundle from `retain_nodes` on the next frame.
   patch opacity 0 and in the Dots style (`scene_renderer/upload/tests.rs`).
 - **The image menu**, through the same whole frames: `Resect Image` sits on
   image rows and not on the reconstruction row, reports the image it was chosen
-  on, and is greyed -- with the refusal as its hover text -- for an unposed
-  image, too few posed images, and a missing or stale cluster-patches file,
-  while live on an embedded-patches node with a current file. The same menu
+  on, and is greyed -- with the refusal as its hover text -- for too few posed
+  images and a missing or stale cluster-patches file, while live on an
+  embedded-patches node with a current file and on an unposed image with one. The same menu
   opened on an Image Browser thumbnail lays out the same entries in the same
   order, an entry chosen there reports the action the tree reports, its greyed
   `Resect Image` hovers the tree's reason, `Add Image to Tracks` sits between
