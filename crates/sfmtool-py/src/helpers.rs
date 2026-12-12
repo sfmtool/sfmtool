@@ -4,7 +4,7 @@
 //! Shared helper functions for Python ↔ Rust conversions.
 
 use numpy::ndarray::Dimension;
-use numpy::{Element, PyArray, PyReadonlyArray1};
+use numpy::{Element, PyArray, PyReadonlyArray1, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
 
@@ -393,23 +393,64 @@ pub(crate) fn extract_rig_frame_data(
 }
 
 /// Extract an optional (3,3) float64 matrix from a dict, returning row-major [f64; 9].
+///
+/// A matrix of another shape is a `ValueError` naming `key`.
 pub(crate) fn extract_optional_3x3_matrix(
     dict: &Bound<'_, PyDict>,
     key: &str,
 ) -> PyResult<Option<[f64; 9]>> {
     if let Some(obj) = dict.get_item(key)? {
         let arr: numpy::PyReadonlyArray2<f64> = obj.extract()?;
-        let view = arr.as_array();
-        let mut out = [0.0f64; 9];
-        for r in 0..3 {
-            for c in 0..3 {
-                out[r * 3 + c] = view[[r, c]];
-            }
-        }
-        Ok(Some(out))
+        Ok(Some(matrix_3x3(&arr, key)?))
     } else {
         Ok(None)
     }
+}
+
+/// The entries of a (3,3) array in row-major order, or a `ValueError` naming
+/// `name` when the array has another shape.
+pub(crate) fn matrix_3x3(arr: &numpy::PyReadonlyArray2<'_, f64>, name: &str) -> PyResult<[f64; 9]> {
+    let shape = arr.shape();
+    if shape != [3, 3] {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "{name} must have shape (3, 3), got ({}, {})",
+            shape[0], shape[1]
+        )));
+    }
+    Ok(std::array::from_fn(|i| arr.as_array()[[i / 3, i % 3]]))
+}
+
+/// The rows of an `(n, W)` array as fixed arrays, or a `ValueError` naming
+/// `name` when its second dimension is not `W`. The array may have any
+/// memory layout.
+pub(crate) fn fixed_rows<T: Element + Copy, const W: usize>(
+    arr: &numpy::PyReadonlyArray2<'_, T>,
+    name: &str,
+) -> PyResult<Vec<[T; W]>> {
+    if arr.shape()[1] != W {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "{name} must have shape (n, {W}), got (n, {})",
+            arr.shape()[1]
+        )));
+    }
+    let flat = to_contiguous!(arr);
+    Ok(flat.as_chunks::<W>().0.to_vec())
+}
+
+/// The `N` entries of a 1-D array, or a `ValueError` naming `name` when it
+/// has another length. The array may have any memory layout.
+pub(crate) fn fixed_vector<T: Element + Copy, const N: usize>(
+    arr: &PyReadonlyArray1<'_, T>,
+    name: &str,
+) -> PyResult<[T; N]> {
+    let view = arr.as_array();
+    if view.len() != N {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "{name} must have shape ({N},), got ({},)",
+            view.len()
+        )));
+    }
+    Ok(std::array::from_fn(|i| view[i]))
 }
 
 /// Install a child PyO3 submodule on `parent`.

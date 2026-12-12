@@ -142,19 +142,24 @@ and cross unchanged. Keypoint coordinates are also copied unchanged.
 ## What each direction stores and drops
 
 - **Binary write** checks that the per-image, per-point and per-observation
-  slices have matching lengths, and refuses the call otherwise. When the caller
-  passes neither rigs nor frames, it writes the implicit rigs and frames that
-  the `.sfmr` format defines (one single-sensor rig per camera, one frame per
-  image, see
+  slices have matching lengths and that every camera index and track image
+  index is in range, and refuses the call otherwise, before writing any file.
+  When the caller passes neither rigs nor frames, it writes the implicit rigs
+  and frames that the `.sfmr` format defines (one single-sensor rig per
+  camera, one frame per image, see
   [sfmr-file-format.md § Implicit Rig and Frame Values](sfmr-file-format.md#implicit-rig-and-frame-values)),
   so `rigs.bin` and `frames.bin` are always present.
 - **Binary read** keeps camera sensors only: IMU sensors are dropped from rigs
   and from frame data. `rigs` and `frames` are `None` when their file is absent.
-- **Database write** replaces any existing file. Keypoints are stored as two
-  `f32` columns (x, y); descriptors must have `keypoints × descriptor_dim`
-  bytes per image or the call is refused. `prior_focal_length` is always 0.
-  COLMAP's `images` table has no pose columns, so the per-image poses in
-  `ColmapDbWriteData` are not stored. Frames are written only when rigs are.
+- **Database write** first checks that the per-image slices (camera indexes,
+  poses, keypoints, descriptors and pose priors) each hold one entry per
+  image, and that every camera index, two-view-geometry image index, frame
+  rig index and frame image index is in range, and refuses the call otherwise,
+  leaving any existing file as it was. It then replaces any existing file.
+  Keypoints are stored as two `f32` columns (x, y); descriptors must have
+  `keypoints × descriptor_dim` bytes per image or the call is refused.
+  `prior_focal_length` is always 0. COLMAP's `images` table has no pose
+  columns, so the per-image poses in `ColmapDbWriteData` are not stored. Frames are written only when rigs are.
   `write_colmap_db_matches` refuses a `MatchesData` without an image-pairs
   section (a cluster-only `.matches` must be expanded to pairs first), and
   stores an all-zero F, E or H matrix, an identity rotation and a zero

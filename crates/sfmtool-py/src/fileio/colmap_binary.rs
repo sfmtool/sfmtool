@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use sfmtool_colmap::colmap_io;
 use sfmtool_sfmr_format::SfmrCamera;
 
-use crate::helpers::{extract_cameras_as_sfmr, get_item};
+use crate::helpers::{extract_cameras_as_sfmr, fixed_rows, get_item};
 use crate::PyCameraIntrinsics;
 
 /// Read a COLMAP binary reconstruction from a directory.
@@ -360,6 +360,14 @@ fn colmap_rigs_frames_to_py<'py>(
 ///   dir: Output directory path
 ///   data: Dict with keys matching the output of `read_colmap_binary`, plus
 ///     `keypoints_per_image` as list of (K,2) float64 arrays (x, y positions).
+///
+/// Raises:
+///   ValueError: an array whose rows have the wrong width, or `rig_frame_data`
+///     whose arrays disagree in length or name a rig, frame or sensor it does
+///     not hold.
+///   OSError: per-image, per-point or per-observation arrays that disagree in
+///     length, or a camera or track image index out of range, before any file
+///     is written; or a failure to write a file.
 #[pyfunction]
 pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<()> {
     let cameras: Vec<SfmrCamera> = extract_cameras_as_sfmr(&get_item(data, "cameras")?)?;
@@ -386,15 +394,9 @@ pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<(
     })?;
 
     let mut keypoints_per_image: Vec<Vec<[f64; 2]>> = Vec::with_capacity(kp_py_list.len());
-    for item in kp_py_list.iter() {
+    for (i, item) in kp_py_list.iter().enumerate() {
         let arr: PyReadonlyArray2<f64> = item.extract()?;
-        let view = arr.as_array();
-        let k = view.shape()[0];
-        let mut kps = Vec::with_capacity(k);
-        for i in 0..k {
-            kps.push([view[[i, 0]], view[[i, 1]]]);
-        }
-        keypoints_per_image.push(kps);
+        keypoints_per_image.push(fixed_rows(&arr, &format!("keypoints_per_image[{i}]"))?);
     }
 
     // Convert 2D arrays to slices of fixed-size arrays
@@ -403,39 +405,21 @@ pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<(
     let track_feat_slice = track_feature_indexes.as_slice()?;
     let track_pt_slice = track_point3d_indexes.as_slice()?;
 
-    // Convert 2D ndarray views to Vec of fixed-size arrays
-    let quat_view = quaternions_wxyz.as_array();
-    let trans_view = translations_xyz.as_array();
-    let pos_view = positions_xyz.as_array();
-    let col_view = colors_rgb.as_array();
-    let err_view = reprojection_errors.as_array();
-
-    let n = image_names.len();
-    let quats: Vec<[f64; 4]> = (0..n)
-        .map(|i| {
-            [
-                quat_view[[i, 0]],
-                quat_view[[i, 1]],
-                quat_view[[i, 2]],
-                quat_view[[i, 3]],
-            ]
-        })
+    // Convert 2D arrays to Vecs of fixed-size rows. The writer checks that
+    // the per-image and per-point arrays each hold one row per image or point.
+    let quats: Vec<[f64; 4]> = fixed_rows(&quaternions_wxyz, "quaternions_wxyz")?;
+    let trans: Vec<[f64; 3]> = fixed_rows(&translations_xyz, "translations_xyz")?;
+    let positions: Vec<[f64; 3]> = fixed_rows(&positions_xyz, "positions_xyz")?;
+    let colors: Vec<[u8; 3]> = fixed_rows(&colors_rgb, "colors_rgb")?;
+    let errors: Vec<f64> = reprojection_errors
+        .as_array()
+        .iter()
+        .map(|&e| e as f64)
         .collect();
-    let trans: Vec<[f64; 3]> = (0..n)
-        .map(|i| [trans_view[[i, 0]], trans_view[[i, 1]], trans_view[[i, 2]]])
-        .collect();
-
-    let p = pos_view.shape()[0];
-    let positions: Vec<[f64; 3]> = (0..p)
-        .map(|i| [pos_view[[i, 0]], pos_view[[i, 1]], pos_view[[i, 2]]])
-        .collect();
-    let colors: Vec<[u8; 3]> = (0..p)
-        .map(|i| [col_view[[i, 0]], col_view[[i, 1]], col_view[[i, 2]]])
-        .collect();
-    let errors: Vec<f64> = (0..p).map(|i| err_view[i] as f64).collect();
 
     // Extract optional rig/frame data
-    let (colmap_rigs, colmap_frames) = extract_colmap_rigs_frames(data, &quats, &trans)?;
+    let (colmap_rigs, colmap_frames) =
+        extract_colmap_rigs_frames(data, image_names.len(), &quats, &trans)?;
 
     let write_data = colmap_io::ColmapWriteData {
         cameras: &cameras,
@@ -461,9 +445,13 @@ pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<(
 /// Extract optional rig_frame_data from the Python dict and convert to ColmapRig/ColmapFrame.
 ///
 /// Returns (None, None) if the dict has no "rig_frame_data" key.
+///
+/// `image_quats` and `image_trans` are the images' poses as the caller gave
+/// them; the writer refuses them unless each holds `image_count` rows.
 #[allow(clippy::type_complexity)]
 fn extract_colmap_rigs_frames(
     data: &Bound<'_, PyDict>,
+    image_count: usize,
     image_quats: &[[f64; 4]],
     image_trans: &[[f64; 3]],
 ) -> PyResult<(
@@ -496,11 +484,40 @@ fn extract_colmap_rigs_frames(
         get_item(rfd, "image_frame_indexes")?.extract()?;
 
     let sensor_cam_slice = sensor_camera_indexes.as_slice()?;
-    let sensor_quat_view = sensor_quats.as_array();
-    let sensor_trans_view = sensor_trans.as_array();
+    let sensor_quat_rows: Vec<[f64; 4]> = fixed_rows(&sensor_quats, "sensor_quaternions_wxyz")?;
+    let sensor_trans_rows: Vec<[f64; 3]> = fixed_rows(&sensor_trans, "sensor_translations_xyz")?;
     let rig_idx_slice = rig_indexes.as_slice()?;
     let img_sensor_slice = image_sensor_indexes.as_slice()?;
     let img_frame_slice = image_frame_indexes.as_slice()?;
+
+    let sensor_count = sensor_cam_slice.len();
+    for (name, len) in [
+        ("sensor_quaternions_wxyz", sensor_quat_rows.len()),
+        ("sensor_translations_xyz", sensor_trans_rows.len()),
+    ] {
+        if len != sensor_count {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "{name} length {len} != sensor_camera_indexes length {sensor_count}"
+            )));
+        }
+    }
+    for (name, len) in [
+        ("image_sensor_indexes", img_sensor_slice.len()),
+        ("image_frame_indexes", img_frame_slice.len()),
+    ] {
+        if len != image_count {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "{name} length {len} != image_names length {image_count}"
+            )));
+        }
+    }
+    // The pose of image `idx`. A pose array of another length than
+    // `image_count` is refused by the writer, so the identity stand-in for a
+    // missing row is never written.
+    let image_pose = |idx: usize| match (image_quats.get(idx), image_trans.get(idx)) {
+        (Some(&q), Some(&t)) => (q, t),
+        _ => ([1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
+    };
 
     // Extract rigs_metadata
     let rigs_metadata = get_item(rfd, "rigs_metadata")?;
@@ -549,17 +566,8 @@ fn extract_colmap_rigs_frames(
                 )));
             }
             let camera_id = sensor_cam_slice[gs_idx] + 1;
-            let quat = [
-                sensor_quat_view[[gs_idx, 0]],
-                sensor_quat_view[[gs_idx, 1]],
-                sensor_quat_view[[gs_idx, 2]],
-                sensor_quat_view[[gs_idx, 3]],
-            ];
-            let trans = [
-                sensor_trans_view[[gs_idx, 0]],
-                sensor_trans_view[[gs_idx, 1]],
-                sensor_trans_view[[gs_idx, 2]],
-            ];
+            let quat = sensor_quat_rows[gs_idx];
+            let trans = sensor_trans_rows[gs_idx];
 
             // Check if pose is identity (no sensor_from_rig)
             let is_identity = (quat[0] - 1.0).abs() < 1e-12
@@ -638,11 +646,11 @@ fn extract_colmap_rigs_frames(
             .map(|(_, img_idx)| *img_idx);
 
         let (quat, trans) = match ref_img_idx {
-            Some(idx) => (image_quats[idx], image_trans[idx]),
+            Some(idx) => image_pose(idx),
             None => {
                 // Fallback: use first image in the frame
                 if let Some(&(_, idx)) = frame_images[frame_idx].first() {
-                    (image_quats[idx], image_trans[idx])
+                    image_pose(idx)
                 } else {
                     ([1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
                 }

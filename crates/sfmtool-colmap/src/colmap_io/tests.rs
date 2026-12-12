@@ -980,3 +980,62 @@ fn simple_radial_fisheye_import_claims_zero_k_and_keeps_the_rest() {
     assert_eq!(loaded[1].model, "SIMPLE_RADIAL_FISHEYE");
     assert_eq!(loaded[1].parameters["radial_distortion_k1"], -0.017);
 }
+
+#[test]
+fn an_out_of_range_camera_or_track_image_index_is_refused_before_writing() {
+    let cameras = vec![make_pinhole_camera(640, 480, 500.0, 500.0, 320.0, 240.0)];
+    let image_names = vec!["a.jpg".to_string(), "b.jpg".to_string()];
+    let quaternions_wxyz = vec![[1.0, 0.0, 0.0, 0.0]; 2];
+    let translations_xyz = vec![[0.0, 0.0, 0.0]; 2];
+    let keypoints_per_image: Vec<Vec<[f64; 2]>> = vec![vec![[1.0, 2.0]], vec![[3.0, 4.0]]];
+    let positions_xyz = vec![[0.0, 0.0, 1.0]];
+    let colors_rgb = vec![[0u8, 0, 0]];
+    let reprojection_errors = vec![0.0];
+    let track_feature_indexes = vec![0u32, 0];
+    let track_point3d_indexes = vec![0u32, 0];
+
+    let cases: [(&[u32], &[u32], &str); 3] = [
+        (&[0, 0], &[0, 1], ""),
+        (
+            &[0, 1],
+            &[0, 1],
+            "camera_indexes[1] is 1, out of range for 1 cameras",
+        ),
+        (
+            &[0, 0],
+            &[0, 2],
+            "track_image_indexes[1] is 2, out of range for 2 images",
+        ),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    for (i, (camera_indexes, track_image_indexes, message)) in cases.into_iter().enumerate() {
+        let write_data = ColmapWriteData {
+            cameras: &cameras,
+            image_names: &image_names,
+            camera_indexes,
+            quaternions_wxyz: &quaternions_wxyz,
+            translations_xyz: &translations_xyz,
+            positions_xyz: &positions_xyz,
+            colors_rgb: &colors_rgb,
+            reprojection_errors: &reprojection_errors,
+            track_image_indexes,
+            track_feature_indexes: &track_feature_indexes,
+            track_point3d_indexes: &track_point3d_indexes,
+            keypoints_per_image: &keypoints_per_image,
+            rigs: None,
+            frames: None,
+        };
+        let dir = tmp.path().join(i.to_string());
+        let result = write_colmap_binary(&dir, &write_data);
+        if message.is_empty() {
+            result.unwrap();
+        } else {
+            let err = result.unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                ColmapIoError::InvalidData(message.into()).to_string()
+            );
+            assert!(!dir.exists(), "{message}");
+        }
+    }
+}

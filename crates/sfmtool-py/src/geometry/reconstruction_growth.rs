@@ -10,7 +10,7 @@
 //! ``batch-resection.md``).
 
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
-use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
+use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -58,23 +58,7 @@ pub(crate) fn read_rows<const W: usize>(
     arr: &PyReadonlyArray2<'_, f64>,
     name: &str,
 ) -> PyResult<Vec<[f64; W]>> {
-    if arr.shape()[1] != W {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "{name} must have shape (n, {W}), got (n, {})",
-            arr.shape()[1]
-        )));
-    }
-    let flat = to_contiguous!(arr);
-    Ok(flat
-        .as_chunks::<W>()
-        .0
-        .iter()
-        .map(|c| {
-            let mut row = [0.0; W];
-            row.copy_from_slice(c);
-            row
-        })
-        .collect())
+    crate::helpers::fixed_rows(arr, name)
 }
 
 /// The world-to-camera rotations of `(n, 4)` WXYZ rows, a posed image's taken
