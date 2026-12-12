@@ -24,6 +24,14 @@ sfm undistort <RECONSTRUCTION.sfmr> [OPTIONS...]
 
 `RECONSTRUCTION.sfmr` must be a `.sfmr` file. The command fails otherwise.
 
+The reconstruction must be a `sift_files` one, whose observations index rows
+of the `.sift` files beside its images, since the command transforms those
+features and remaps the tracks by feature index. An `embedded_patches`
+reconstruction stores each observation's keypoint in the file and has no
+feature indexes, so the command refuses it with a `ValueError` naming its
+feature source, before it reads any image or writes anything (see
+[Error behavior](#error-behavior)).
+
 ## Options
 
 | Option | Type | Default | Description |
@@ -338,7 +346,9 @@ fields as the workspace config.
 
 Any exception raised while the command runs is reported as a
 `ClickException` carrying the exception's message, and the command exits with
-status 1. The failures it can meet include a missing source image (a
+status 1. The failures it can meet include an `embedded_patches` input (see
+[Command Syntax](#command-syntax)), refused before any output is written, a
+missing source image (a
 `FileNotFoundError`, reported as "`Error: Image not found: …`"), a missing or
 unreadable source `.sift` file, a source image that cannot be decoded, an
 undistorted image that cannot be written (`write_image_rgb` /

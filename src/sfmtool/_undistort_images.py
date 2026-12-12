@@ -263,7 +263,9 @@ def undistort_reconstruction_images(
     builds a new .sfmr reconstruction with pinhole cameras.
 
     Args:
-        recon: The SfmrReconstruction containing camera parameters and image metadata
+        recon: The SfmrReconstruction containing camera parameters and image
+            metadata. It must be a ``sift_files`` reconstruction; any other
+            raises ``ValueError`` before anything is written.
         output_dir: Directory where the new workspace will be created
         fit: "inside" (no black borders) or "outside" (no cropping)
         resampling_filter: "aniso" (anisotropic, higher quality) or "bilinear"
@@ -293,6 +295,23 @@ def undistort_reconstruction_images(
         recorded_image_to_gray,
     )
     from ._workspace import require_version_2_workspace
+
+    # Each image's features are read from its .sift file and the tracks are
+    # remapped by feature index, so the input must be a sift_files
+    # reconstruction. An embedded_patches one stores each observation's
+    # keypoint inline and has no feature indexes. Checked before any work.
+    if recon.feature_source != "sift_files":
+        raise ValueError(
+            f"The reconstruction is an {recon.feature_source} reconstruction. "
+            "sfm undistort transforms the features in the .sift files a "
+            "reconstruction's observations index and remaps its tracks by "
+            "feature index, so it needs a sift_files reconstruction; an "
+            "embedded_patches one stores each observation's keypoint in the "
+            "file and has no feature indexes. No command turns an "
+            "embedded_patches reconstruction back into a sift_files one: "
+            "undistort the sift_files reconstruction it was made from, if you "
+            "have it."
+        )
 
     # The source .sift files are read from a version 2 workspace; checked
     # before any work.
