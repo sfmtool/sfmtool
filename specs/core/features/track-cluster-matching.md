@@ -67,8 +67,8 @@ and the orchestration for `sfm match --cluster` is in
 | `background_floor_clusters_from_neighbors(n, image_starts, params, neighbors)` | The clustering stage alone, over a `NeighborTable` computed elsewhere. Both functions above end by calling it. |
 | `NeighborTable { indexes, distances_sq, width }` | Row-major `N × width` k-NN table, nearest first, **squared** L2 distances, `u32::MAX` / `f32::INFINITY` padding unfilled slots. `width` must equal `d + 1`. |
 | `Clusters { cluster_starts, member_images, member_features }` | The output, in CSR form: cluster `c` owns members `cluster_starts[c] .. cluster_starts[c + 1]`. |
-| `clusters_to_pair_matches(clusters, descriptors, image_starts)` | The derived pairwise view, `PairMatches`: image pairs `[i, j]` with `i < j` sorted ascending, per-pair match counts, feature-index pairs grouped by image pair, and per-match L2 descriptor distances. `descriptors` and `image_starts` must be the ones the clusters came from. |
-| `ClusterMatchError` | Five variants: `EmptyCorpus`; `CorpusSmallerThanFloor` (`N ≤ d`, so the floor rank does not exist); `BadOffsets` (`image_starts` does not start at 0, is not non-decreasing, or does not end at `N`); and, from `_from_neighbors` only, `BadNeighborTable` (wrong width or length) and `BadNeighborIndex` (an index that is neither a row nor `u32::MAX`). |
+| `clusters_to_pair_matches(clusters, descriptors, image_starts)` | The derived pairwise view, `PairMatches`: image pairs `[i, j]` with `i < j` sorted ascending, per-pair match counts, feature-index pairs grouped by image pair, and per-match L2 descriptor distances. `descriptors` and `image_starts` must be the ones the clusters came from. Returns `ClusterMatchError` for input that disagrees with itself. |
+| `ClusterMatchError` | Eight variants: `EmptyCorpus`; `CorpusSmallerThanFloor` (`N ≤ d`, so the floor rank does not exist); `BadOffsets` (`image_starts` does not start at 0, is not non-decreasing, or does not end at `N`); from `_from_neighbors` only, `BadNeighborTable` (wrong width or length) and `BadNeighborIndex` (an index that is neither a row nor `u32::MAX`); and, from `clusters_to_pair_matches` only, `MemberLengthMismatch` (`member_images` and `member_features` differ in length), `BadClusterOffsets` (`cluster_starts` does not start at 0, is not non-decreasing, or does not end at the member count) and `MemberOutOfRange` (a member names an image past `image_starts` or a feature past its image's rows). |
 | `LazyClusterError` | `Cluster(ClusterMatchError)` or `Kdf(KdfError)` for a read failure or a cancel. |
 
 `image_starts` has length `n_images + 1`: image `i` owns corpus rows
@@ -93,7 +93,7 @@ use sfmtool_core::features::cluster_match::{
 
 // corpus: Array2<u8> of shape (N, 128); image_starts: Vec<u32> of length n_images + 1.
 let clusters = background_floor_clusters(corpus.view(), &image_starts, &BackgroundFloorParams::default())?;
-let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts);
+let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts)?;
 ```
 
 ### Contract the signatures do not show
@@ -117,10 +117,14 @@ let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts);
 - **Hard partition.** No feature is in two clusters, no cluster holds two
   features of one image, and every cluster spans at least `min_size` images.
   So the pair expansion is already one-to-one within each image pair.
-- **Input checks in the pair expansion.** `clusters_to_pair_matches` in Rust
-  trusts its input and panics on an out-of-range member. The binding checks the
-  CSR arrays and every member's image and feature index first, and raises
-  `ValueError`.
+- **Input checks in the pair expansion.** `clusters_to_pair_matches` checks
+  `image_starts` against the descriptor rows, the member arrays' lengths,
+  `cluster_starts` and every member's image and feature index before it
+  expands anything, and returns the first failure as a `ClusterMatchError`.
+  It reads the `Clusters` arrays in any memory layout. It does not check that
+  each cluster's members are sorted by image with at most one per image, as the
+  matcher's clusters are: it takes a member pair's images in the order the
+  cluster lists them, so a cluster out of that order gives a pair with `i ≥ j`.
 
 ### Python
 

@@ -128,7 +128,7 @@ fn conversion_expands_each_cluster_pairwise() {
     let n = corpus.len() / DIM;
     let view = corpus_view(&corpus);
     let clusters = background_floor_clusters(view, &image_starts, &exact_params(n)).unwrap();
-    let pairs = clusters_to_pair_matches(&clusters, view, &image_starts);
+    let pairs = clusters_to_pair_matches(&clusters, view, &image_starts).unwrap();
 
     // Exactly sum C(m, 2) emitted matches.
     let starts = clusters.cluster_starts.as_slice().unwrap();
@@ -261,6 +261,131 @@ fn validation_errors() {
     }
 }
 
+/// Two images of two rows each, so `image_starts = [0, 2, 4]`.
+fn two_image_corpus() -> (Vec<u8>, Vec<u32>) {
+    let corpus: Vec<u8> = (0..4 * DIM).map(|i| (i % 251) as u8).collect();
+    (corpus, vec![0, 2, 4])
+}
+
+fn clusters_of(starts: Vec<u32>, images: Vec<u32>, features: Vec<u32>) -> Clusters {
+    Clusters {
+        cluster_starts: Array1::from_vec(starts),
+        member_images: Array1::from_vec(images),
+        member_features: Array1::from_vec(features),
+    }
+}
+
+#[test]
+fn conversion_refuses_inconsistent_clusters() {
+    let (corpus, image_starts) = two_image_corpus();
+    let view = corpus_view(&corpus);
+    let expand = |c: &Clusters| clusters_to_pair_matches(c, view, &image_starts).unwrap_err();
+
+    assert_eq!(
+        expand(&clusters_of(vec![0, 2], vec![0, 1], vec![0])),
+        ClusterMatchError::MemberLengthMismatch {
+            images: 2,
+            features: 1
+        }
+    );
+    for bad_starts in [
+        vec![],        // no offsets
+        vec![1, 2],    // does not start at 0
+        vec![0, 3],    // ends past M
+        vec![0, 1],    // ends before M
+        vec![0, 2, 1], // decreasing
+    ] {
+        assert_eq!(
+            expand(&clusters_of(bad_starts, vec![0, 1], vec![0, 0])),
+            ClusterMatchError::BadClusterOffsets { members: 2 }
+        );
+    }
+    // An image past `image_starts`.
+    assert_eq!(
+        expand(&clusters_of(vec![0, 2], vec![0, 2], vec![0, 0])),
+        ClusterMatchError::MemberOutOfRange {
+            member: 1,
+            image: 2,
+            feature: 0
+        }
+    );
+    // A feature one past its image's rows, which is a row of the next image.
+    assert_eq!(
+        expand(&clusters_of(vec![0, 2], vec![0, 1], vec![2, 0])),
+        ClusterMatchError::MemberOutOfRange {
+            member: 0,
+            image: 0,
+            feature: 2
+        }
+    );
+    // A feature whose row would overflow `u32` when added to its image's start.
+    assert_eq!(
+        expand(&clusters_of(vec![0, 2], vec![0, 1], vec![0, u32::MAX])),
+        ClusterMatchError::MemberOutOfRange {
+            member: 1,
+            image: 1,
+            feature: u32::MAX
+        }
+    );
+}
+
+#[test]
+fn conversion_refuses_offsets_that_disagree_with_the_descriptors() {
+    let (corpus, _) = two_image_corpus();
+    let view = corpus_view(&corpus);
+    let clusters = clusters_of(vec![0, 2], vec![0, 1], vec![0, 0]);
+    for bad in [vec![0u32, 2, 5], vec![0u32, 2], vec![0u32], vec![]] {
+        assert_eq!(
+            clusters_to_pair_matches(&clusters, view, &bad).unwrap_err(),
+            ClusterMatchError::BadOffsets { n: 4 }
+        );
+    }
+}
+
+#[test]
+fn conversion_reads_clusters_of_any_layout() {
+    let (corpus, image_starts) = two_image_corpus();
+    let view = corpus_view(&corpus);
+    let expected = clusters_to_pair_matches(
+        &clusters_of(vec![0, 2], vec![0, 1], vec![1, 0]),
+        view,
+        &image_starts,
+    )
+    .unwrap();
+
+    // The same clusters held with negative strides: `cluster_starts` and
+    // `member_images` reversed, `member_features` every second entry of a
+    // reversed array.
+    let mut starts = Array1::from_vec(vec![2u32, 0]);
+    starts.invert_axis(ndarray::Axis(0));
+    let mut images = Array1::from_vec(vec![1u32, 0]);
+    images.invert_axis(ndarray::Axis(0));
+    let mut features = Array1::from_vec(vec![0u32, 9, 1, 9]);
+    features.invert_axis(ndarray::Axis(0));
+    let features_strided = features.slice_move(ndarray::s![1..;2]);
+    assert!(starts.as_slice().is_none() && images.as_slice().is_none());
+    assert!(features_strided.as_slice().is_none());
+    assert_eq!(features_strided.to_vec(), vec![1, 0]);
+
+    let pairs = clusters_to_pair_matches(
+        &Clusters {
+            cluster_starts: starts,
+            member_images: images,
+            member_features: features_strided,
+        },
+        view,
+        &image_starts,
+    )
+    .unwrap();
+    assert_eq!(pairs.image_index_pairs, expected.image_index_pairs);
+    assert_eq!(pairs.match_counts, expected.match_counts);
+    assert_eq!(pairs.match_feature_indexes, expected.match_feature_indexes);
+    assert_eq!(
+        pairs.match_descriptor_distances,
+        expected.match_descriptor_distances
+    );
+}
+
 #[test]
 fn deterministic_across_runs() {
     let (corpus, image_starts) = synthetic_corpus(17);
@@ -274,8 +399,8 @@ fn deterministic_across_runs() {
     assert_eq!(c1.member_images, c2.member_images);
     assert_eq!(c1.member_features, c2.member_features);
 
-    let p1 = clusters_to_pair_matches(&c1, view, &image_starts);
-    let p2 = clusters_to_pair_matches(&c2, view, &image_starts);
+    let p1 = clusters_to_pair_matches(&c1, view, &image_starts).unwrap();
+    let p2 = clusters_to_pair_matches(&c2, view, &image_starts).unwrap();
     assert_eq!(p1.image_index_pairs, p2.image_index_pairs);
     assert_eq!(p1.match_counts, p2.match_counts);
     assert_eq!(p1.match_feature_indexes, p2.match_feature_indexes);
