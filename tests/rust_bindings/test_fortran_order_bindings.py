@@ -437,8 +437,8 @@ def _reversed_view_of(a):
 
 
 class TestReversed1dArguments:
-    """1-D arguments that bindings read through `as_slice()`, which refuses a
-    reversed or strided array, each passed as a reversed view."""
+    """1-D arguments, each passed as a reversed view, that a binding reading
+    them through `as_slice()` would refuse."""
 
     @staticmethod
     def _cameras(count):
