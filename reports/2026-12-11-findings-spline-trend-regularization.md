@@ -13,9 +13,11 @@ fisheye reach rule and the out-of-domain fisheye inverse, on branch
 - Effort: small for the equidistant model; medium with the polynomial family.
 - Risk: low — only pixels farther than `f·π` from the principal point change.
 
-**The reconstruction-level adjustment cannot ask for the trend regularization**
-- Location: `crates/sfmtool-core/src/reconstruction/bundle_adjust.rs` (`Problem::run` passes `bspline_trend: None`), and so `EditedReconstruction.bundle_adjust`, the viewer's Bundle Adjust dialog, the MCP `bundle_adjust` tool and `sfm xform --bundle-adjust`.
-- Problem: the kernel's `BaCameras::bspline_trend` is reachable only through the kernel and its binding. The measurements that motivate it (saturated relaxed fisheye solves, the `dino_dog_toy` tail) are of reconstructions a person adjusts through the reconstruction-level adjustment, which has no option to turn it on.
-- Proposed fix: a needs-decision item: whether `BundleAdjustOptions` carries a `bspline_trend` (default `None`) through to the kernel, and whether the dialog, the MCP tool and the CLI expose it.
-- Effort: medium (the option, the binding keyword, the dialog, the wire field and their specs).
+## GUI
+
+**The viewer cannot ask for the trend regularization**
+- Location: `crates/sfm-explorer/src/bundle_adjust_prompt.rs` (`BundleAdjustAnswer::options`) and the MCP `bundle_adjust` tool in `crates/sfm-explorer/src/mcp/mod.rs`, both of which take `BundleAdjustOptions::default()` for `bspline_trend`.
+- Problem: the reconstruction-level adjustment takes `BundleAdjustOptions::bspline_trend`, and `EditedReconstruction.bundle_adjust(bspline_trend=True)` and `sfm xform --bundle-adjust trend=on` turn it on, but the Bundle Adjust dialog and the MCP tool have no control for it, so a solve adjusted in the viewer runs with it off. The measurements that motivate it (saturated relaxed fisheye solves, the `dino_dog_toy` tail) are of reconstructions a person adjusts in the viewer.
+- Proposed fix: a needs-decision item: a *Trend regularization* checkbox in the dialog and a `bspline_trend` field on the MCP tool, or neither until the option is the default.
+- Effort: small to medium (the checkbox, the wire field, their specs and the `ui_basic` menu listing if it changes).
 - Risk: low — off by default.

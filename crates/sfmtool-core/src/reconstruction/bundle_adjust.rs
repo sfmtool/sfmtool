@@ -25,7 +25,7 @@ use crate::camera::distortion::bspline::MIN_BSPLINE_COEFFS;
 use crate::camera::{CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines};
 use crate::geometry::bundle_adjust::{
     rho, rounds_run, BaCameras, BaSchedule, BundleAdjustment, DistanceReference, FreePointDecision,
-    FreePointPolicy, PointConstraints, PointConstraintsError, RoundEnd,
+    FreePointPolicy, PointConstraints, PointConstraintsError, RoundEnd, SplineTrendOptions,
     DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE, INVALID_RESIDUAL,
 };
 pub use crate::geometry::bundle_adjust::{
@@ -99,6 +99,10 @@ pub struct BundleAdjustOptions {
     /// cannot plausibly catch up is stopped; off, both run to the end, one
     /// after the other.
     pub scanlines_early_stop: ScanlinesEarlyStopOptions,
+    /// The kernel's trend regularization of every released spline
+    /// ([`BaCameras::bspline_trend`]), or `None`, the default, for the
+    /// second-difference penalty alone.
+    pub bspline_trend: Option<SplineTrendOptions>,
 }
 
 /// How the scanlines of a camera that releases its images' rolling-shutter
@@ -172,6 +176,7 @@ impl Default for BundleAdjustOptions {
             free_points: FreePointPolicy::default(),
             image_prior: ImagePriorOptions::default(),
             scanlines_early_stop: ScanlinesEarlyStopOptions::default(),
+            bspline_trend: None,
         }
     }
 }
@@ -1491,7 +1496,7 @@ impl Problem<'_> {
                 || state.adjustments.iter().any(|a| !a.is_zero()))
             .then(|| state.adjustments.as_slice().into()),
             rolling_shutter_scanlines: scanlines.iter().any(Option::is_some).then_some(scanlines),
-            bspline_trend: None,
+            bspline_trend: options.bspline_trend,
         };
         let mut next = state.clone();
         let result = crate::geometry::bundle_adjust::bundle_adjust(

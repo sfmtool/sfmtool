@@ -82,8 +82,13 @@ class Geometry:
             self.obs[p] = [(int(imgs[r]), kps[r]) for r in rows]
 
     def ray(self, image: int, uv) -> np.ndarray:
+        """World-frame unit ray through `uv`; NaN where the lens maps no ray
+        to the pixel."""
         cam = self.cams[self.cam_idx[image]]
-        d = self.R[image].T @ np.asarray(cam.pixel_to_ray(float(uv[0]), float(uv[1])))
+        ray = cam.pixel_to_ray(float(uv[0]), float(uv[1]))
+        if ray is None:
+            return np.full(3, np.nan)
+        d = self.R[image].T @ np.asarray(ray)
         return d / np.linalg.norm(d)
 
     def project(self, image: int, X) -> np.ndarray | None:

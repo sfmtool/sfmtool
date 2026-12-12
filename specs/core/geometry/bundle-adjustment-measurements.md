@@ -748,6 +748,25 @@ reach their outermost coefficients with few observations, as a real lens's rim
 is reached, but the observations are exact, so the coefficients' data are
 right and the trend, which the planted curve does not follow, is not.
 
+The reference `d_ref` is not what pulls those coefficients. On the pinhole
+scene whose far field carries the spline, the outermost coefficient's data
+diagonal is 0.1% to 1.5% of the largest and the one before it 8% to 42%,
+with no dense cluster setting the largest. Taking `d_ref` as the median or
+the lower quartile of the supported coefficients' diagonals, with the trend
+on in every solve:
+
+| Test (bound) | `d_ref` the largest | the median | the lower quartile |
+|---|---|---|---|
+| pinhole far field carries the spline (map) | 11.8 px | 8.7 px | 3.5 px |
+| pinhole focal and spline released together (focal 250) | 263.3, map 5.0 px | 245.5, map 2.1 px | 248.9, map 0.53 px |
+| planted pinhole spline (map, 0.3 px) | 1.06 px | 0.61 px | passes |
+| fisheye far field carries the spline (map, 1.0 px) | 1.49 px | 1.46 px | passes |
+| tail fixture, four draws | passes | 25.9 px off the shape at the corner (bound 25) | end slope 1.95 (bound 1.25) |
+
+A lower reference pulls the pinhole rims less, and in the same measure
+leaves the tail fixture's one-observation coefficient where its noise puts
+it: no reference does both.
+
 ## Per-image intrinsic adjustments
 
 These measurements are behind the per-image release

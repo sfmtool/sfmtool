@@ -433,6 +433,40 @@ def test_bundle_adjust_option_takes_cross():
         parse_transform_args(["--bundle-adjust", "cross=sometimes"])
 
 
+def test_bundle_adjust_option_takes_trend():
+    from sfmtool.xform._arg_parser import parse_transform_args
+
+    (bare,) = parse_transform_args(["--bundle-adjust"])
+    assert bare.trend is False
+    assert "trend" not in bare.description()
+    (on,) = parse_transform_args(["--bundle-adjust", "trend=on"])
+    assert on.trend is True
+    assert on.description().endswith(", trend=on)")
+
+
+def test_bundle_adjust_trend_on_is_refused_on_the_pycolmap_path(
+    seoul_bull_ground_truth_sfmr,
+):
+    from sfmtool.xform import BundleAdjustTransform
+
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    with pytest.raises(click.UsageError, match="trend=on applies to sfmtool"):
+        BundleAdjustTransform(trend=True).apply(recon)
+
+
+def test_bundle_adjust_trend_on_reaches_the_kernel(seoul_bull_ground_truth_sfmr):
+    """``trend=on`` runs sfmtool's adjustment with the trend regularization,
+    which moves the released spline differently from the adjustment without
+    it."""
+    from sfmtool.xform import BundleAdjustTransform
+
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    switched, _ = recon.switch_camera_model("SFMTOOL_PINHOLE", coeff_count=6)
+    off = BundleAdjustTransform().apply(switched)
+    on = BundleAdjustTransform(trend=True).apply(switched)
+    assert off.cameras[0].to_dict() != on.cameras[0].to_dict()
+
+
 def test_bundle_adjust_cameras_releases_those_and_holds_the_rest(
     seoul_bull_ground_truth_sfmr, capsys
 ):

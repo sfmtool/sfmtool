@@ -1747,7 +1747,12 @@ Python's point of view).
     the target or does not retreat, and refuses one short of both; the target
     is 5% past the farthest observation, capped at the farthest corner. A
     support weight of zero, below zero, `NaN` or infinite is refused before
-    the solve, with the state as it was.
+    the solve, with the state as it was. In a solve, on a fisheye scene shot
+    through a lens whose map flattens so that its reach (241 px) is short of
+    the reach target (250 px), a release from a zero spline without the
+    option ends short of the target, and with it (at a support weight too
+    small to move the spline) settles at the guard with the map reaching the
+    target.
 - **Round endings**: the folded-rim round run to its end reports
   `[RoundEnd::SettledAtGuard]`, the same round cut off after one iteration
   `[RoundEnd::Stopped]`, and the unfolded scene with the focal and the spline

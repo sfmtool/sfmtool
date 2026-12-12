@@ -560,7 +560,7 @@ order and the cameras where `cameras=` was given, `Drop per-image adjustments
 
 ### Optimization
 
-#### `--bundle-adjust [cameras=0+1,cross=off,principal_point=on,image_focal=on,...,scanlines=rows]`
+#### `--bundle-adjust [cameras=0+1,cross=off,principal_point=on,image_focal=on,...,scanlines=rows,trend=on]`
 
 Applies bundle adjustment via pycolmap to refine camera poses and 3D point positions.
 The value is optional, as for `--refine-normals`: bare `--bundle-adjust` takes no
@@ -621,6 +621,17 @@ pycolmap path (every camera a COLMAP model, no image with a per-image
 adjustment, and no per-image key) `cross=off` is a usage error rather than a
 setting that would be ignored. Such a run goes through pycolmap as described
 below, unchanged.
+
+`trend=on` (`off` is the default) runs sfmtool's adjustment with the trend
+regularization of a released spline at the kernel's default setting: a
+coefficient the observations barely reach is placed on a global trend the
+supported coefficients decide, and an `SFMTOOL_FISHEYE` map is kept reaching
+its farthest observation
+([../../../core/geometry/bundle-adjustment.md](../../../core/geometry/bundle-adjustment.md)
+§ "The solve", "The trend regularization"). It reaches the reconstruction-level
+adjustment as `bspline_trend=True`, and the description ends `, trend=on)`.
+On a run that takes the pycolmap path, which has no spline camera to
+release, `trend=on` is a usage error, as `cross=off` is.
 
 `cameras=0+1` releases the lens of the named cameras (camera indexes,
 joined by `+`) and holds every other camera's intrinsics exactly as they are,

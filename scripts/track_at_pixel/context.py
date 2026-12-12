@@ -96,9 +96,12 @@ class Camera:
         return px if np.all(np.isfinite(px)) else None
 
     def ray(self, pixel) -> np.ndarray:
-        """World-frame unit ray through a pixel."""
-        d = np.asarray(self.intrinsics.pixel_to_ray(float(pixel[0]), float(pixel[1])))
-        return self.R.T @ d
+        """World-frame unit ray through a pixel; NaN where the lens maps no ray
+        to it."""
+        d = self.intrinsics.pixel_to_ray(float(pixel[0]), float(pixel[1]))
+        if d is None:
+            return np.full(3, np.nan)
+        return self.R.T @ np.asarray(d)
 
 
 # The bitmap resolution the bench's reading and fit render at: the localizer's

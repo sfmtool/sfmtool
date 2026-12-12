@@ -511,7 +511,8 @@ def _descriptors(ctx, image) -> np.ndarray:
 
 
 def _rays(ctx, image) -> np.ndarray:
-    """World-frame unit rays through every keypoint of ``image``."""
+    """World-frame unit rays through every keypoint of ``image``; a NaN row
+    where the lens maps no ray to the keypoint, which matches nothing."""
     c = _cache(ctx)["rays"]
     if image not in c:
         xy, _ = ctx.keypoints(image)
@@ -972,6 +973,8 @@ def read_patch(ctx, image, pixel, radius, depths, views=None, samples=False):
     ii, jj = np.meshgrid(np.arange(n), np.arange(n))
     middle = ((abs(ii - c) <= h) & (abs(jj - c) <= h)).ravel()
     rays = np.asarray(cam.intrinsics.pixel_to_ray_batch(grid), float) @ cam.R
+    if not np.all(np.isfinite(rays)):
+        return None  # a grid pixel the lens maps no ray to
     rays /= np.linalg.norm(rays, axis=1, keepdims=True)
     along = rays @ rays[(n * n) // 2]
     if views is None:
@@ -1114,6 +1117,8 @@ def _zncc_along(ctx, image, pixel, views, depths, opts):
     if not np.all(np.isfinite(template)) or template.std() < 1e-3:
         return None
     rays = np.asarray(cam.intrinsics.pixel_to_ray_batch(grid), float) @ cam.R
+    if not np.all(np.isfinite(rays)):
+        return None  # a grid pixel the lens maps no ray to
     rays /= np.linalg.norm(rays, axis=1, keepdims=True)
     along = rays @ rays[(n * n) // 2]
     out = []

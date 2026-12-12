@@ -269,6 +269,89 @@ fn the_reach_target_reads_the_farthest_observation() {
     );
 }
 
+/// A spline release of `s` with the focal held, one plain least-squares
+/// round, and the trend regularization `trend`.
+fn run_reach(s: &mut Scene, trend: Option<SplineTrendOptions>) -> BundleAdjustment {
+    bundle_adjust(
+        &BaCameras {
+            bspline_trend: trend,
+            ..BaCameras::shared(&s.cam, s.quats.len())
+        },
+        &mut s.quats,
+        &mut s.trans,
+        &mut s.points,
+        &s.uv,
+        &s.obs_img,
+        &s.obs_pt,
+        None,
+        None,
+        FreePointPolicy::default(),
+        None,
+        DEFAULT_PROTECTED_LOSS_SCALE,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        None,
+        &[BaSchedule {
+            trim_px: 1e6,
+            loss_scale: 1e4,
+        }],
+        60,
+        2,
+        12,
+        &Progress::none(),
+    )
+    .unwrap()
+}
+
+/// The reach rule in a solve. The scene is shot through a fisheye whose map
+/// flattens past its observations, so its reach (about 241 px) is short of
+/// the reach target, 5% past the farthest observation (about 250 px). From a
+/// zero spline, whose reach is `f·π ≈ 408` px, the release without the trend
+/// follows the data down to a map that falls short of the target; with the
+/// trend on (at a support weight too small to move the spline), the steps
+/// that would pull the reach under the target are held, the round settles at
+/// the guard, and the map still reaches the target.
+#[test]
+fn a_fisheye_release_does_not_pull_its_reach_under_the_target() {
+    let f = 130.0;
+    // δ(θ_max) = −0.17 and an end slope of 0.02: θ_d(π) ≈ 1.85.
+    let truth = [0.0, 0.0, -0.005, -0.012, -0.022, -0.035, -0.0767, -0.17];
+    assert!(bspline_is_monotone(&truth, THETA_MAX, THETA_MAX));
+    let (mut s, _) = make_fisheye_scene_for(sfmtool_fisheye(f, &truth), 8, 140);
+    s.cam = sfmtool_fisheye(f, &[0.0; 8]);
+    let farthest =
+        s.uv.iter()
+            .map(|p| (p[0] - 240.0).hypot(p[1] - 240.0))
+            .fold(0.0, f64::max);
+    let target = 1.05 * farthest;
+    assert!(
+        spline_reach(f, &truth, THETA_MAX) < target - 5.0,
+        "the truth reaches the target: {} against {target}",
+        spline_reach(f, &truth, THETA_MAX)
+    );
+
+    let off = run_reach(&mut s.clone(), None);
+    let reach_off = spline_reach(f, &ba_bspline(&off), THETA_MAX);
+    assert!(reach_off < target, "{reach_off} against {target}");
+
+    let on = run_reach(
+        &mut s,
+        Some(SplineTrendOptions {
+            support_weight: 1e-9,
+            cubic: true,
+        }),
+    );
+    let reach_on = spline_reach(f, &ba_bspline(&on), THETA_MAX);
+    assert!(reach_on >= target, "{reach_on} against {target}");
+    assert_eq!(on.round_ends, [RoundEnd::SettledAtGuard]);
+}
+
 /// A support weight that is not positive and finite is refused before the
 /// solve.
 #[test]

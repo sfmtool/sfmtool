@@ -986,6 +986,11 @@ impl PyEditedReconstruction {
     ///         it as a position or a direction by the storage decision at the
     ///         end of the solve (default ``True``). ``False`` keeps each point
     ///         in the representation it has.
+    ///     bspline_trend: Turn on the trend regularization of a released
+    ///         spline at the kernel's default setting (default ``False``): a
+    ///         weakly supported coefficient is placed on a global trend the
+    ///         supported coefficients decide, and an ``SFMTOOL_FISHEYE`` map
+    ///         is kept reaching its farthest observation.
     ///
     /// Returns:
     ///     ``(EditedReconstruction, report)``. The report carries ``images``,
@@ -1048,7 +1053,7 @@ impl PyEditedReconstruction {
     /// camera, ``switch_camera_model`` to its own spline model with
     /// ``coeff_count`` and ``spline_domain_deg``.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (*, opt_f=false, opt_distortion=false, opt_pp=false, opt_image_f=false, opt_image_pp=false, opt_image_radial_bspline=false, opt_image_rolling_shutter=false, image_prior=None, releases=None, schedule=None, max_iters=60, min_track=2, min_obs=12, free_points_cross=true))]
+    #[pyo3(signature = (*, opt_f=false, opt_distortion=false, opt_pp=false, opt_image_f=false, opt_image_pp=false, opt_image_radial_bspline=false, opt_image_rolling_shutter=false, image_prior=None, releases=None, schedule=None, max_iters=60, min_track=2, min_obs=12, free_points_cross=true, bspline_trend=false))]
     fn bundle_adjust(
         &self,
         py: Python<'_>,
@@ -1066,6 +1071,7 @@ impl PyEditedReconstruction {
         min_track: usize,
         min_obs: usize,
         free_points_cross: bool,
+        bspline_trend: bool,
     ) -> PyResult<(PyEditedReconstruction, Py<PyDict>)> {
         let value = materialised(&self.inner);
         let (releases, rolling_shutter_scanlines) = match releases {
@@ -1113,6 +1119,7 @@ impl PyEditedReconstruction {
             },
             image_prior: crate::geometry::bundle_adjust::image_prior_from_py(image_prior.as_ref())?,
             scanlines_early_stop: Default::default(),
+            bspline_trend: bspline_trend.then(sfmtool_core::geometry::SplineTrendOptions::default),
         };
         let (next, report) = py
             .detach(|| core_bundle_adjust(&value, &options, &Progress::none()))
