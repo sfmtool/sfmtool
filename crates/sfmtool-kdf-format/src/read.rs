@@ -1194,6 +1194,10 @@ impl<S: KdfScalar> KdfFile<S> {
         }
         let mut frame = vec![0u8; length];
         read_at_exact(corpus.reader(), &mut frame, corpus.data_start + from)?;
+        // The decoder below would expand every frame in the range and skip a
+        // skippable one, so the one-frame rule of a `.frames` block is checked
+        // first.
+        sfmtool_archive_io::check_one_block_frame(&format!("{label} block {block}"), &frame)?;
         // Bound the decode by what the caller declared: a frame that expands
         // beyond its block's row count is malformed, and refusing it here keeps
         // the cache's reservation honest.

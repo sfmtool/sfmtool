@@ -107,6 +107,9 @@ pub fn read_uint128_array<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &st
 // The one-frame rule of a `.zst` entry, which every reader above applies and
 // the `.kdf` crate calls before it decodes a `.zst` entry itself.
 pub fn check_one_zst_frame(name: &str, stored: &[u8]) -> Result<(), ArchiveIoError>;
+// The same rule for one block of a `.frames` entry, which the `.kdf` crate
+// calls before it decodes a corpus block.
+pub fn check_one_block_frame(block: &str, stored: &[u8]) -> Result<(), ArchiveIoError>;
 
 // Reading a whole archive: one sequential pass, then parallel decompression
 pub struct DecodedEntries { /* … */ }
@@ -212,7 +215,9 @@ frame, and refuses any other entry with an `InvalidFormat` error naming it:
 two frames, or a skippable frame before, after or instead of the frame
 ([archive-container.md § An entry is zstandard frames](archive-container.md#an-entry-is-zstandard-frames-and-its-suffix-says-how-many)).
 Bytes whose first frame does not parse are left to the decoder, so a damaged
-entry keeps the stream path's error.
+entry keeps the stream path's error. `check_one_block_frame` applies the same
+rule to the byte range of one block of a `.frames` entry, which this crate
+does not read itself, and names the block in its `InvalidFormat` error.
 
 **Hash strings are parsed strictly.** `parse_hash` accepts exactly 32
 characters from `0-9a-f` and nothing else: no uppercase, no sign, no other

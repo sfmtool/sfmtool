@@ -757,6 +757,8 @@ Found by the fix round of 2026-12-08 to 2026-12-10 (branches `fix-1208-*`, PRs #
 - Effort: low.
 - Risk: low — the check runs once per block read, on bytes already in memory.
 
+> _Status (2026-12-12): **Done** — the new `sfmtool_archive_io::check_one_block_frame`, beside `check_one_zst_frame` and sharing its predicate, refuses a `.frames` block whose byte range is two frames or holds a skippable frame, as `InvalidFormat` naming the block (`descriptor block 0`); `read_corpus_frame` runs it before decoding, so reading the block, `verify_kdf_counts` and `verify_kdf` (as a `(false, [message])` verdict) all refuse such a file, for the descriptor and geometry corpora alike. `.kdf` is the only format with `.frames` entries, so no other reader had the gap. The container, archive-io crate and `.kdf` specs say so; a test in `sfmtool-kdf-format` covers both rewrites, branch `fix-1212-07-kdf-corpus-one-zstd-frame`._
+
 ## Dropped for lack of evidence
 
 Suspected by a reader and not shown with a line that was read, so not reported as findings:
