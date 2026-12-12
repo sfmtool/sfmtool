@@ -87,7 +87,7 @@ def undistort(
     The output workspace contains:
         .sfm-workspace.json, undistorted images, .sift files, sfmr/undistorted.sfmr
 
-    RECONSTRUCTION_PATH must be a .sfmr file.
+    RECONSTRUCTION_PATH must be a sift_files .sfmr file.
 
     Example:
         sfm undistort reconstruction.sfmr
