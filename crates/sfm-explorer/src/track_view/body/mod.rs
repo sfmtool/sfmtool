@@ -45,7 +45,7 @@ use std::sync::Arc;
 
 use sfmtool_core::bench::{
     bar_checks, verdicts_if_unpinned, BarChecks, EditableTrack, Observation, Provenance, Stage,
-    StageKind, Thresholds, Verdict,
+    StageKind, Thresholds, Unmeasured, Verdict,
 };
 use sfmtool_core::camera::{PhotographReadError, TileKey, TiledPhotograph};
 use sfmtool_core::patch::self_similarity::{
@@ -1243,6 +1243,11 @@ impl TrackBody {
                 Some(Judgement {
                     checks: bar_checks(observation, stage, &self.thresholds)?,
                     proposal: proposal?,
+                    grazing: stage == StageKind::Track
+                        && matches!(
+                            observation.track.as_ref().and_then(|m| m.reason),
+                            Some(Unmeasured::Grazing { .. })
+                        ),
                 })
             })
             .collect();
@@ -2202,6 +2207,10 @@ pub(crate) struct Judgement {
     pub(crate) checks: BarChecks,
     /// The verdict the bars propose, with one `in` per image kept.
     pub(crate) proposal: Verdict,
+    /// Whether the reading found the row's ray grazing the patch plane
+    /// (`Unmeasured::Grazing`), which the bars propose `out` whatever its
+    /// readings.
+    pub(crate) grazing: bool,
 }
 
 /// The two three-by-three grids a row draws: the ZNCC grid and the

@@ -2014,7 +2014,11 @@ away an out-of-focus view: a blurred view of the right place is one to keep,
 and the blur-matched score is the one the bars were measured on
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md)
 § "Parameters"). A row with no score prints `-`, its Status
-cell says why, and the bars leave its verdict where it is. At the cluster
+cell says why, and the bars leave its verdict where it is, except a row found
+off its photograph or whose ray grazes the patch plane, which they propose
+`out`.
+A row the localizer could not read but that has a score is judged by that
+score and its other readings; with no shift, the shift bar does not judge it. At the cluster
 stage the ZNCC is the member's against the reference's template.
 
 **Hovering the numbers shows the comparison behind the score**
@@ -2058,8 +2062,9 @@ the stored patch bitmap: there is no bitmap to score it against.* before the
 first render, *the bitmap is to be rendered again before the row is scored*
 between an unpin that hands the reference on and the render). Where the
 localizer could not align the row to the reference's render (no
-`seed_shift_px`), the hover ends with the sentence that it could not, so the
-bars do not judge the row. The blurred bitmaps are uploaded the first time a
+`seed_shift_px`), the hover ends with the sentence that it could not, so it
+has no shift for the max shift bar to judge; the other bars judge its score.
+The blurred bitmaps are uploaded the first time a
 row's hover needs one, cached per row, and dropped when the track moves, as
 the tiles are.
 
@@ -2369,7 +2374,9 @@ the switch and the pin say, then why the bars propose what they do: that the
 row clears every bar, or which bars it fails, named as the headings name the
 readings (`ZNCC whole is under the bar`, `ZNCC mid is under the bar`, `Shift is
 over the bar`, `Self-similarity whole is over the bar`, `Proj. err is over the
-bar`), or, for a row that
+bar`), that its ray grazes the patch plane, so its view cannot read the patch
+(the bars propose such a row `out` whatever its readings, and name any bar it
+also fails after that), or, for a row that
 clears every bar and is still proposed `out`, that another sighting in the same
 image is kept, naming the image.
 
@@ -2386,11 +2393,12 @@ it until that render). It is the proposal the *Keep* cell is tinted by, in the s
 red, which for the viewed track's pinned rows is the verdict the bench's own
 evaluation would give each row once the point is on the bench and the row
 unpinned. Its hover text is the *Keep* switch's second half: that the row
-clears every bar, which bars it fails, named as above, or which other sighting
+clears every bar, which bars it fails, named as above, that its ray grazes
+the patch plane, or which other sighting
 holds its image. An `out` row that fails bars says how many after the word,
 `out (2)`, which is the number the column is ordered by; an `out` row that
 fails none says `out` alone, since what turned it out is another sighting of
-its image. The cell takes the pointer for its hover text and no click, so
+its image or its ray grazing the patch plane. The cell takes the pointer for its hover text and no click, so
 a click on it is the row's. There is no switch, no pin and no heading pin.
 *Keep* has no room for the count beside its switch and pin; the red readings
 and the switch's hover text say which bars a row fails.

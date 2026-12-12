@@ -153,8 +153,9 @@ impl std::error::Error for CreateTrackError {}
 /// `float32` scores against the bitmap, or else the blur-matched score
 /// (`blur_matched_zncc`) read back out of `observation_confidence`'s byte
 /// scale, and everything else an evaluation would compute is left
-/// unmeasured. With no localizer reading
-/// (`seed_shift_px`) the bars judge no row until the first evaluation. The point's stored reference
+/// unmeasured. The bars judge a row by the readings it carries, so a row with a
+/// stored score is judged before the first evaluation, its pin keeping its
+/// verdict. The point's stored reference
 /// observation comes on as the track's reference, and with every row pinned it is held until a
 /// person unpins its row. So putting a track on the bench and doing nothing shows the numbers the
 /// reconstruction already holds, plus the verdict column, with one exception: a point stored at
@@ -3014,7 +3015,10 @@ pub struct ThresholdReport {
 /// **A row the reading found off its photograph is unpinned first**, and the
 /// painting then turns it `out` (`proposed_verdict`): its keypoint names no
 /// place on the photograph, so a commit could not write it, and a pin was a
-/// ruling on a place the sighting no longer holds.
+/// ruling on a place the sighting no longer holds. A row whose ray grazes the
+/// patch plane ([`Unmeasured::Grazing`]) is proposed `out` too, but keeps its
+/// pin: its keypoint still names a place on the photograph that a commit can
+/// write, so the pin still rules on the sighting the person judged.
 pub fn apply_thresholds(track: &EditableTrack) -> (EditableTrack, ThresholdReport) {
     let mut report = ThresholdReport {
         turned_in: 0,
@@ -3065,6 +3069,16 @@ pub fn apply_thresholds(track: &EditableTrack) -> (EditableTrack, ThresholdRepor
 fn found_off_photograph(observation: &Observation, stage: StageKind) -> bool {
     stage == StageKind::Track
         && observation.track.as_ref().and_then(|m| m.reason) == Some(Unmeasured::OffSensor)
+}
+
+/// Whether the track stage's reading found `observation`'s ray grazing the
+/// patch plane ([`Unmeasured::Grazing`]).
+fn found_grazing(observation: &Observation, stage: StageKind) -> bool {
+    stage == StageKind::Track
+        && matches!(
+            observation.track.as_ref().and_then(|m| m.reason),
+            Some(Unmeasured::Grazing { .. })
+        )
 }
 
 /// The verdict each observation of `track` would take were its own verdict
@@ -3200,7 +3214,9 @@ pub struct BarChecks {
     /// The middle ZNCC against [`Thresholds::min_zncc_middle`], not judged
     /// when the bar is off at `0`.
     pub min_zncc_middle: BarCheck,
-    /// The observation's own shift against [`Thresholds::max_shift_px`].
+    /// The observation's own shift against [`Thresholds::max_shift_px`], not
+    /// judged at the track stage on a row the keypoint localizer could not
+    /// read, which has no shift.
     pub max_shift_px: BarCheck,
     /// The whole tile's ZNCC self-similarity radius against
     /// [`Thresholds::max_zncc_self_similarity_radius`].
@@ -3240,13 +3256,11 @@ impl BarChecks {
 
 /// What each bar of `thresholds` says about `observation` at `stage`, or
 /// `None` when nothing at that stage has measured it, which is when it carries
-/// no whole-patch ZNCC. At the track stage a row the keypoint localizer could
-/// not read (no
-/// [`seed_shift_px`](super::track::TrackMeasurement::seed_shift_px): its seed
-/// too far from the projection, a grazing view, no reference render to align
-/// it to, or nothing to score) is unmeasured as
-/// well, even where it has a score against the bitmap: its status cell shows
-/// the localizer's refusal, and a bitmap score alone does not turn it `in`.
+/// no whole-patch ZNCC: at the track stage, no blur-matched score against the
+/// bitmap. A track-stage row the keypoint localizer could not read (no
+/// [`seed_shift_px`](super::track::TrackMeasurement::seed_shift_px)) but that
+/// has a score is judged by the bars that have readings, and the shift bar,
+/// with nothing to read, does not judge it.
 ///
 /// This is the whole of what the thresholds judge a row by, so the verdict
 /// they propose and anything that shows a reading as passing or failing its
@@ -3283,7 +3297,6 @@ pub fn bar_checks(
         }
         StageKind::Track => {
             let m = observation.track.as_ref()?;
-            m.seed_shift_px?;
             (
                 m.blur_matched_zncc?,
                 m.blur_matched_zncc_middle,
@@ -3317,13 +3330,15 @@ pub fn bar_checks(
 /// per image is settled: `in` when no bar of [`bar_checks`] fails it, and
 /// `None` when nothing at that stage has measured it. An observation the track
 /// stage's evaluation found off its photograph ([`Unmeasured::OffSensor`]) is
-/// `out` without a reading: it names no place on the photograph to keep.
+/// `out` whatever its readings: it names no place on the photograph to keep.
+/// So is one whose ray grazes the patch plane ([`Unmeasured::Grazing`]): its
+/// view cannot read the patch.
 fn proposed_verdict(
     observation: &Observation,
     stage: StageKind,
     thresholds: &Thresholds,
 ) -> Option<Verdict> {
-    if found_off_photograph(observation, stage) {
+    if found_off_photograph(observation, stage) || found_grazing(observation, stage) {
         return Some(Verdict::Out);
     }
     bar_checks(observation, stage, thresholds).map(|checks| {

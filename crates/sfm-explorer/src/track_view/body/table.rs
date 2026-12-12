@@ -951,9 +951,9 @@ fn keep_hover(
 }
 
 /// Why the bars propose what they do for a row in `image`: which bars it
-/// fails, named as the column headings name the readings, or, for a row that
-/// clears every bar and is still proposed `out`, that another sighting of its
-/// image keeps the image's one `in`.
+/// fails, named as the column headings name the readings, that its ray grazes
+/// the patch plane, or, for a row that clears every bar and is still proposed
+/// `out`, that another sighting of its image keeps the image's one `in`.
 pub(super) fn proposal_reason(judged: Option<&Judgement>, image: u32, waits: bool) -> String {
     let Some(judged) = judged else {
         if waits {
@@ -980,7 +980,16 @@ pub(super) fn proposal_reason(judged: Option<&Judgement>, image: u32, waits: boo
     .filter(|&(check, _)| check == BarCheck::Fail)
     .map(|(_, why)| why)
     .collect();
-    if failed.is_empty() {
+    if judged.grazing {
+        let grazing = "its ray grazes the patch plane, so its view cannot read the patch";
+        format!(
+            "The bars propose turning it out: {}.",
+            std::iter::once(grazing)
+                .chain(failed)
+                .collect::<Vec<_>>()
+                .join("; ")
+        )
+    } else if failed.is_empty() {
         format!(
             "The bars propose turning it out: it clears every bar, but another sighting in \
              image {image} is kept, and a track keeps one sighting per image."

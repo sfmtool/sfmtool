@@ -172,7 +172,10 @@ fn a_row_with_no_score_gives_its_reason() {
     unread.seed_shift_px = None;
     let (_, text) = drawn(&unread, false);
     assert!(
-        text.contains("could not align this row to the reference's render"),
+        text.contains(
+            "could not align this row to the reference's render, so it has no shift for the \
+             max shift bar to judge"
+        ),
         "{text}"
     );
 }

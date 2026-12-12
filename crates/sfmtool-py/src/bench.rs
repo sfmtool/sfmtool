@@ -1939,8 +1939,8 @@ fn parse_stage(word: &str) -> PyResult<StageKind> {
 ///
 /// Returns ``(EditableTrack, report)``. The report carries ``stage``,
 /// ``measured`` and ``unmeasured`` (the rows the localizer read and did not),
-/// ``scored`` (the measured rows that also carry a score against the bitmap,
-/// which are the ones the bars judge), and ``turned_in`` and ``turned_out`` for
+/// ``scored`` (the rows that carry a score against the bitmap, which are the
+/// ones the bars judge), and ``turned_in`` and ``turned_out`` for
 /// what the repaint moved; ``reference`` at the cluster stage; and
 /// ``position`` and ``condition_number`` at the track stage. Raises
 /// ``ValueError`` with the reason when the reading is refused.

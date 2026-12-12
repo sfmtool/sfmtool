@@ -961,9 +961,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                              The bench's default is 0.70. An observation with no \
                              blur_matched_zncc, as one has before the first render of \
                              the bitmap and while an unpin leaves the bitmap to be rendered \
-                             again (its reason says which), or with no seed_shift_px, because \
-                             the keypoint localizer could not read it, is not judged and keeps \
-                             its verdict.",
+                             again (its reason says which), is not judged and keeps its \
+                             verdict. One with a blur_matched_zncc and no seed_shift_px, \
+                             because the keypoint localizer could not read it, is judged by \
+                             every bar but max_shift_px; one whose ray grazes the patch plane \
+                             is turned out whatever its readings.",
                         ),
                     ),
                     (

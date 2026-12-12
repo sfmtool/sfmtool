@@ -364,9 +364,9 @@ pub struct EvaluateReport {
     pub unmeasured: usize,
     /// How many the bars can judge ([`bar_checks`](super::steps::bar_checks)
     /// answers for): at the cluster stage the measured ones, and at the track
-    /// stage the measured ones that also have a score against the stored
-    /// bitmap. Fewer than [`Self::measured`] on a track with no bitmap to
-    /// score against.
+    /// stage the ones with a score against the stored bitmap, whether or not
+    /// the localizer read them. None on a track with no bitmap to score
+    /// against.
     pub scored: usize,
     /// At the cluster stage, the observation the template was cut around. The
     /// kernel picks it -- the largest-scale usable member -- so this is where
@@ -1051,7 +1051,7 @@ fn verdicts_moved(before: &EditableTrack, after: &EditableTrack) -> (usize, usiz
 
 /// How many of `track`'s rows the bars can judge, the ones
 /// [`bar_checks`](super::steps::bar_checks) answers for: at the track stage,
-/// those with both a localizer reading and a score against the stored bitmap.
+/// those with a score against the stored bitmap.
 fn judged_count(track: &EditableTrack) -> usize {
     let stage = track.stage_kind();
     track

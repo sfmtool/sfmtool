@@ -62,7 +62,7 @@ pub(crate) enum ZnccHoverText {
 /// The sentence under the pictures where the localizer could not read the
 /// row.
 const UNALIGNED: &str = "The localizer could not align this row to the reference's render, so \
-    the bars do not judge it.";
+    it has no shift for the max shift bar to judge.";
 
 /// What the hover says about `m`. `is_reference` says the bitmap is this
 /// row's own render.

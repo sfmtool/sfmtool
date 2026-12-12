@@ -132,8 +132,8 @@ fn a_committed_point_put_on_the_bench_reads_its_stored_readings_back() {
         );
         let angle = m.viewing_angle_deg.expect("read back");
         assert!((angle - evaluated.viewing_angle_deg.expect("evaluated")).abs() < 1e-3);
-        // Nothing an evaluation alone reads is carried, so the bars judge no
-        // row until the first evaluation.
+        // Nothing an evaluation alone reads is carried, so no row has a shift
+        // until the first evaluation.
         assert_eq!(m.seed_shift_px, None);
         // Committing the row as read back writes the row it was read from.
         assert_eq!(measurement_reading(m, true), rows[k]);

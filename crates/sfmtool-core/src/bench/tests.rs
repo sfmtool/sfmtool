@@ -401,8 +401,9 @@ fn a_point_put_on_the_bench_is_a_track_with_every_observation_in() {
 
 /// `observation_confidence` is the blur-matched score against the stored
 /// bitmap, so putting a point on the bench carries it into
-/// `blur_matched_zncc`, with no plain score beside it; with no localizer
-/// reading the bars judge no row until the first evaluation.
+/// `blur_matched_zncc`, with no plain score beside it. The bars judge that
+/// score before the first evaluation, and with no localizer reading the shift
+/// bar does not judge the row.
 #[test]
 fn the_stored_confidence_is_carried_as_the_score_against_the_bitmap() {
     let scene = Scene::new();
@@ -415,7 +416,10 @@ fn the_stored_confidence_is_carried_as_the_score_against_the_bitmap() {
         assert!((zncc - 200.0 / 255.0).abs() < 1e-9);
         assert_eq!(m.plain_zncc, None);
         assert_eq!(m.seed_shift_px, None);
-        assert!(bar_checks(observation, StageKind::Track, &track.thresholds).is_none());
+        let checks =
+            bar_checks(observation, StageKind::Track, &track.thresholds).expect("a stored score");
+        assert_eq!(checks.min_zncc, BarCheck::Pass);
+        assert_eq!(checks.max_shift_px, BarCheck::NotJudged);
     }
 }
 
@@ -977,8 +981,6 @@ fn scored_track(zncc: [f64; 2]) -> EditableTrack {
         observation.verdict = Verdict::Out;
         observation.pinned = false;
         let measurement = observation.track.as_mut().expect("a track slot");
-        // The localizer read the row (`seed_shift_px`, below): a row it
-        // refused is not judged.
         measurement.blur_matched_zncc = Some(score);
         measurement.seed_shift_px = Some(0.5);
         measurement.zncc_self_similarity_radius = Some(0.5);
@@ -987,19 +989,101 @@ fn scored_track(zncc: [f64; 2]) -> EditableTrack {
 }
 
 /// A row the keypoint localizer refused carries no shift to its correlation
-/// peak; a score against the bitmap alone does not let the bars turn it in,
-/// and they leave it where it is.
+/// peak, but a score against the bitmap and a projection error are readings
+/// all the same: the bars that have readings judge it, and the shift bar,
+/// with nothing to read, does not.
 #[test]
-fn a_row_the_localizer_refused_is_not_judged_on_its_bitmap_score() {
-    let mut track = scored_track([0.95, 0.95]);
-    slot(&mut track, 1).seed_shift_px = None;
-    slot(&mut track, 1).reason = Some(Unmeasured::Grazing { cosine: 0.05 });
-    let stage = track.stage_kind();
+fn a_row_the_localizer_refused_is_judged_by_the_readings_it_has() {
+    let refused = |zncc: f64, error: f64| {
+        let mut track = scored_track([0.95, zncc]);
+        let m = slot(&mut track, 1);
+        m.seed_shift_px = None;
+        m.reason = Some(Unmeasured::NoReference);
+        m.reprojection_error = Some(error);
+        track
+    };
+    let stage = StageKind::Track;
+
+    // Every bar that has a reading passes: the row is turned `in`.
+    let track = refused(0.95, 10.0);
+    let checks = bar_checks(&track.observations[1], stage, &track.thresholds).expect("measured");
+    assert_eq!(checks.min_zncc, BarCheck::Pass);
+    assert_eq!(checks.max_shift_px, BarCheck::NotJudged);
+    assert_eq!(checks.max_projection_error_px, BarCheck::Pass);
+    let (painted, report) = apply_thresholds(&track);
+    assert_eq!(painted.observations[1].verdict, Verdict::In);
+    assert_eq!((report.turned_in, report.unmeasured), (2, 0));
+
+    // A ZNCC under its bar turns it `out`.
+    let track = refused(0.27, 10.0);
+    let checks = bar_checks(&track.observations[1], stage, &track.thresholds).expect("measured");
+    assert_eq!(checks.min_zncc, BarCheck::Fail);
+    let (painted, _) = apply_thresholds(&track);
+    assert_eq!(painted.observations[1].verdict, Verdict::Out);
+
+    // So does a projection error past its bar.
+    let track = refused(0.95, 55.8);
+    let checks = bar_checks(&track.observations[1], stage, &track.thresholds).expect("measured");
+    assert_eq!(checks.max_projection_error_px, BarCheck::Fail);
+    let mut was_in = track.clone();
+    was_in.observations[1].verdict = Verdict::In;
+    let (painted, report) = apply_thresholds(&was_in);
+    assert_eq!(painted.observations[1].verdict, Verdict::Out);
+    assert_eq!(report.turned_out, 1);
+
+    // And a `NaN` score is a reading that fails, not a missing one.
+    let track = refused(f64::NAN, 10.0);
+    let checks = bar_checks(&track.observations[1], stage, &track.thresholds).expect("measured");
+    assert_eq!(checks.min_zncc, BarCheck::Fail);
+
+    // Without a score there is nothing to judge, and the row is left alone.
+    let mut track = refused(0.95, 10.0);
+    slot(&mut track, 1).blur_matched_zncc = None;
     assert!(bar_checks(&track.observations[1], stage, &track.thresholds).is_none());
+    let (painted, report) = apply_thresholds(&track);
+    assert_eq!(painted.observations[1].verdict, Verdict::Out);
+    assert_eq!(report.unmeasured, 1);
+}
+
+/// A row whose ray grazes the patch plane is proposed `out` even where every
+/// bar that has a reading passes it, since its view cannot read the patch. A
+/// pin on it holds, as every pin does, and handing it back to the bars turns
+/// it `out`.
+#[test]
+fn a_row_whose_ray_grazes_the_patch_is_proposed_out() {
+    let mut track = scored_track([0.95, 0.95]);
+    track.observations[1].verdict = Verdict::In;
+    let m = slot(&mut track, 1);
+    m.seed_shift_px = None;
+    m.reason = Some(Unmeasured::Grazing { cosine: 0.099 });
+    m.reprojection_error = Some(10.0);
+    let stage = StageKind::Track;
+    let checks = bar_checks(&track.observations[1], stage, &track.thresholds).expect("measured");
+    assert!(checks.clears_every_bar());
     let (painted, report) = apply_thresholds(&track);
     assert_eq!(painted.observations[0].verdict, Verdict::In);
     assert_eq!(painted.observations[1].verdict, Verdict::Out);
-    assert_eq!(report.unmeasured, 1);
+    assert_eq!(report.turned_out, 1);
+
+    // Pinned `in`, it stays `in` and pinned; the bars say `out`.
+    track.observations[1].pinned = true;
+    let (painted, report) = apply_thresholds(&track);
+    assert_eq!(painted.observations[1].verdict, Verdict::In);
+    assert!(painted.observations[1].pinned);
+    assert_eq!((report.pinned, report.turned_out), (1, 0));
+    assert_eq!(verdicts_if_unpinned(&track)[1], Some(Verdict::Out));
+
+    // The observed case: pinned `in`, grazing, with a score and a projection
+    // error that both fail and no shift. Unpinning every row turns it `out`.
+    track.observations[0].pinned = true;
+    track.observations[0].verdict = Verdict::In;
+    let m = slot(&mut track, 1);
+    m.blur_matched_zncc = Some(0.27);
+    m.reprojection_error = Some(55.8);
+    let (unpinned, report) = unpin_verdicts(&track, &[0, 1]).expect("live observations");
+    assert_eq!(unpinned.observations[0].verdict, Verdict::In);
+    assert_eq!(unpinned.observations[1].verdict, Verdict::Out);
+    assert_eq!(report.turned_out, 1);
 }
 
 /// A row the evaluation found off its photograph has no reading for the bars
@@ -1741,10 +1825,12 @@ fn bar_checks_judge_no_missing_reading_and_no_bar_that_is_off() {
 
     let mut unread = track.clone();
     slot(&mut unread, 0).seed_shift_px = None;
+    let checks = bar_checks(&unread.observations[0], stage, &unread.thresholds)
+        .expect("a row the localizer could not read is judged on its score");
     assert_eq!(
-        bar_checks(&unread.observations[0], stage, &unread.thresholds),
-        None,
-        "a row the localizer could not read is unmeasured"
+        checks.max_shift_px,
+        BarCheck::NotJudged,
+        "and its missing shift is not judged"
     );
 
     slot(&mut track, 0).blur_matched_zncc = None;
