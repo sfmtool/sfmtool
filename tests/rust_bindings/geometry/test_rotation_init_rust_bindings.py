@@ -19,6 +19,7 @@ import numpy.testing as npt
 import pytest
 
 from sfmtool.geometry import rotation_init
+from tests.conftest import cancel_as_called
 
 W, H = 1000, 1000
 F0 = 800.0
@@ -380,18 +381,28 @@ def test_a_cancelled_progress_raises_interrupted_error():
         )
 
 
-def test_a_cancel_during_the_adjustment_raises_interrupted_error():
-    from sfmtool.progress import Event, Progress
+def test_a_cancel_while_the_call_runs_raises_interrupted_error():
+    """A cancel that lands while the call runs stops it, which answers
+    ``Cancelled``, raised as ``InterruptedError``, rather than handing back
+    what it reached. A SIGINT pending as the call is entered runs a handler
+    that cancels the ``Progress``. With no ``on_event`` the call runs on the
+    calling thread and runs the handlers at its first event, its first stage
+    opening, so the cancel lands inside that stage however fast the call is,
+    and no later stage starts. A cancel as each later stage starts is checked
+    in Rust, by ``a_cancel_during_a_stage_stops_the_call``."""
+    from sfmtool.progress import Progress
 
     sc = _far_field_scene(11)
-    progress = None
-
-    def on_event(event):
-        if isinstance(event, Event.Enter) and event.phase == "Finishing adjustment":
-            progress.cancel()
-
-    progress = Progress(on_event=on_event)
-    with pytest.raises(InterruptedError):
-        rotation_init(
+    progress = Progress()
+    ended = cancel_as_called(
+        "rotation_init",
+        progress,
+        lambda: rotation_init(
             sc["cluster"], sc["image"], sc["pos"], W, H, F0, progress=progress
-        )
+        ),
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
+    assert [
+        phase.name for phase in progress.collected().phases() if phase.depth == 0
+    ] == ["Rotation edges"]

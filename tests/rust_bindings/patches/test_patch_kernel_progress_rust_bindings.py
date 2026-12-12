@@ -29,6 +29,7 @@ from sfmtool.fileio import read_image_rgb
 from sfmtool.patches import CameraViews, PatchCloud, spawn_candidate_tracks
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
+from tests.conftest import cancel_as_called
 
 GROUND_TRUTH = (
     Path(__file__).parents[3]
@@ -68,14 +69,10 @@ KERNELS = {
     ),
 }
 
-# Settings under which a patch takes long enough that a run cancelled at its
-# first count has counted a small part of the 280 patches (6 of the
-# localizer's and 30 to 60 of the read's on the development machine), from
-# the patches the workers had under way.
-CANCEL = {
-    "localize_keypoints": {"resolution": 96, "search": 24},
-    "read_observations": {"resolution": 128},
-}
+# The kernels the cancel test runs, one of each kind of batch: the
+# localizer, whose errors are a ``PhotographReadError``, and the observation
+# read, whose errors are a ``CloudRenderError``.
+CANCEL = ["localize_keypoints", "read_observations"]
 
 # How many copies of the ground truth's 280 points the ``many`` cloud holds:
 # the localizer takes about 4 s over its 16800 patches on the development
@@ -151,18 +148,25 @@ def test_each_kernel_counts_its_patches_in_order(scene, name):
     assert (count.done, count.total, count.unit) == (n, n, "patches")
 
 
-@pytest.mark.parametrize("name", list(CANCEL))
+@pytest.mark.parametrize("name", CANCEL)
 def test_cancelling_the_progress_stops_the_kernel(scene, name):
-    """Cancelling the ``Progress`` at its first count stops the run before it
-    has counted every patch, and the call raises ``InterruptedError``."""
+    """A cancel made once the binding has accepted the ``Progress`` stops the
+    kernel before it has finished a patch, and the call raises
+    ``InterruptedError``. A SIGINT pending as the call is entered runs a
+    handler that cancels the ``Progress``; the binding runs the handlers once
+    after its own check of the cancel and before it starts the kernel on a
+    thread of its own, so the kernel starts with the cancel set however fast
+    it is, and its check before each patch stops it."""
     recon, cloud, images = scene
-    progress = Progress(
-        on_event=lambda e: progress.cancel() if isinstance(e, Event.Count) else None
+    progress = Progress()
+    ended = cancel_as_called(
+        name,
+        progress,
+        lambda: KERNELS[name](cloud, recon, images, progress=progress),
     )
-    with pytest.raises(InterruptedError):
-        KERNELS[name](cloud, recon, images, progress=progress, **CANCEL[name])
+    assert ended == ["c_exception"]
     assert progress.is_cancelled
-    assert progress.collected().count().done < len(cloud)
+    assert progress.collected().count() is None
 
 
 class _Interrupted(Exception):
@@ -284,37 +288,40 @@ def test_each_cloud_build_reports_its_phases(scene, many, name):
     assert names.index("patch spatial index") < names.index("finite patch frames")
 
 
-# How many copies of the ground truth's 280 points the cancelled build holds:
-# framing them with mean-viewing normals takes about 0.35 s on the
-# development machine, polling the cancel flag at 200 boundaries, so the
-# cancel its first event's handler asks for, delivered within 50 ms, lands
-# well before it ends.
-BUILD_COPIES = 3000
-
-
 def test_cancelling_the_progress_stops_a_cloud_build(scene, many):
-    """Cancelling the ``Progress`` at its first event stops ``from_tracks``
-    before it has built the cloud, and the call raises
-    ``InterruptedError``."""
+    """A cancel that lands while ``from_tracks`` runs stops it before it has
+    built the cloud, and the call raises ``InterruptedError``. A SIGINT
+    pending as the call is entered runs a handler that cancels the
+    ``Progress``. With no ``on_event`` the build runs on the calling thread
+    and runs the handlers at its first event, the ``finite patch frames``
+    phase opening (mean-viewing normals need no spatial index), so the cancel
+    lands inside the build however fast it is, and the build stops before it
+    frames a patch."""
     recon, _, _ = scene
     views = many[1]
-    n = recon.point_count
+    positions = np.asarray(recon.positions_xyzw, np.float64)
     points = np.asarray(recon.track_point_indexes, np.uint32)
-    progress = Progress(on_event=lambda e: progress.cancel())
-    with pytest.raises(InterruptedError):
-        PatchCloud.from_tracks(
+    images = np.asarray(recon.track_image_indexes, np.uint32)
+    progress = Progress()
+    ended = cancel_as_called(
+        "from_tracks",
+        progress,
+        lambda: PatchCloud.from_tracks(
             views,
-            np.tile(np.asarray(recon.positions_xyzw, np.float64), (BUILD_COPIES, 1)),
-            np.concatenate([points + k * n for k in range(BUILD_COPIES)]).astype(
-                np.uint32
-            ),
-            np.tile(np.asarray(recon.track_image_indexes, np.uint32), BUILD_COPIES),
+            positions,
+            points,
+            images,
             normal="mean_viewing",
             extent="pixel_radius",
             extent_value=4.0,
             progress=progress,
-        )
+        ),
+    )
+    assert ended == ["c_exception"]
     assert progress.is_cancelled
+    assert [phase.name for phase in progress.collected().phases()] == [
+        "finite patch frames"
+    ]
 
 
 # How many times the spawn test spawns a candidate of each finite patch of
