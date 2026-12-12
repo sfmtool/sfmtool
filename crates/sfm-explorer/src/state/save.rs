@@ -41,7 +41,7 @@
 //! display thumbnails never reach a value, and patch bitmaps the open rendered
 //! for display are left out by the writer.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -270,6 +270,18 @@ impl AppState {
             ));
         }
         None
+    }
+
+    /// The directory the `Save As...` and `Save As Minimal...` dialogs for `id`
+    /// open in: the directory of the node's own file, the one it was opened
+    /// from or last saved to with Save As.
+    ///
+    /// `None`, leaving the platform's dialog where it last was, for a node
+    /// with no path or one that is not loaded. The viewer makes no node
+    /// without a path, so that is a test's node, and a workspace directory
+    /// put there instead would be a rule no user reaches.
+    pub(crate) fn save_dialog_directory(&self, id: ReconId) -> Option<PathBuf> {
+        self.node(id).and_then(SceneNode::file_directory)
     }
 
     /// The workspace path the `Save As Minimal...` prompt offers for a copy of

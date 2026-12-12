@@ -20,7 +20,8 @@ pub(crate) const SAVE_AS_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortc
 );
 
 /// Ask for a path and write `id` to it, through the same native dialog
-/// `File ▸ Open` uses.
+/// `File ▸ Open` uses, opened in the directory of the node's own file
+/// ([`crate::state::AppState::save_dialog_directory`]).
 ///
 /// `Ok(())` with nothing written when the dialog was dismissed: choosing not to
 /// choose a file is not a failure, and a log line saying so would be noise.
@@ -32,11 +33,13 @@ pub(super) fn save_as_with_dialog(
         .node(id)
         .map(|node| format!("{}.sfmr", node.label))
         .unwrap_or_else(|| "reconstruction.sfmr".to_string());
-    let Some(path) = rfd::FileDialog::new()
+    let mut dialog = rfd::FileDialog::new()
         .add_filter("SfM Reconstruction", &["sfmr"])
-        .set_file_name(suggested)
-        .save_file()
-    else {
+        .set_file_name(suggested);
+    if let Some(directory) = state.save_dialog_directory(id) {
+        dialog = dialog.set_directory(directory);
+    }
+    let Some(path) = dialog.save_file() else {
         return Ok(());
     };
     // The dialog has no field for a workspace path, and measuring it from where
@@ -97,7 +100,8 @@ pub(super) fn save_outcome(
 }
 
 /// Ask for a path for a minimal copy of `id`, through the same native dialog
-/// Save As uses, and then ask what workspace path it should record.
+/// Save As uses and in the same directory, and then ask what workspace path it
+/// should record.
 ///
 /// The suggested name is the node's label with `-minimal`, so the dialog does
 /// not open on the node's own file, which a minimal copy never replaces.
@@ -116,11 +120,13 @@ pub(super) fn save_minimal_with_dialog(
         .node(id)
         .map(|node| format!("{}-minimal.sfmr", node.label))
         .unwrap_or_else(|| "reconstruction-minimal.sfmr".to_string());
-    let Some(path) = rfd::FileDialog::new()
+    let mut dialog = rfd::FileDialog::new()
         .add_filter("SfM Reconstruction", &["sfmr"])
-        .set_file_name(suggested)
-        .save_file()
-    else {
+        .set_file_name(suggested);
+    if let Some(directory) = state.save_dialog_directory(id) {
+        dialog = dialog.set_directory(directory);
+    }
+    let Some(path) = dialog.save_file() else {
         return Ok(());
     };
     if let Some(why) = state.minimal_copy_refusal(id, &path) {
