@@ -630,7 +630,8 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   few observations are exact, the trend moves it off them: on the kernel's
   noise-free planted-spline scenes, the recovered map lands 0.3 to 1.5 px off
   the planted one on the fisheye scenes and 1.1 to 11.8 px off on the pinhole
-  ones, and a co-released pinhole focal at 263.3 against 250. Real
+  ones, a co-released pinhole focal at 263.3 against 250, and a co-released
+  pinhole principal point 0.12 px off the planted one. Real
   observations carry noise, and at 0.3 px of keypoint noise the two settings
   are close: on the planted pinhole scene the map's error, free of the
   focal–depth trade, is 0.15 to 0.39 px with the trend and 0.03 to 0.23 px

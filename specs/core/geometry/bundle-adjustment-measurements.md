@@ -751,8 +751,12 @@ co-released pinhole focal at 263.3 against 250, where the release without the
 trend recovers them exactly. Those scenes reach their outermost coefficients
 with few observations, as a real lens's rim is reached, but the observations
 are exact, so the coefficients' data are right and the trend, which the
-planted curve does not follow, is not. Those tests check exact recovery with
-the trend off.
+planted curve does not follow, is not. With the principal point
+co-released as well (`opt_f_opt_bspline_and_opt_pp_recover_together_on_a_*`),
+the trend leaves the pinhole's principal point 0.12 px off the planted one,
+where without it the recovery is within 0.01 px, and the fisheye's map
+0.071 px off, its principal point still within 0.01 px. Those tests check
+exact recovery with the trend off.
 
 With 0.3 px of keypoint noise (`add_noise`, draws 3, 7, 11, 19 and 23;
 `noisy_recovery_measurement`), the largest pixel-map error over the field the

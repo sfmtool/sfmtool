@@ -8606,7 +8606,7 @@ fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_pinhole() {
     // zero spline and the centre. The trend regularization is off: the exact
     // recovery is this test's subject, and on noise-free data the trend moves
     // the nearly unobservable focal–depth–spline trade, and the principal
-    // point with it, by a few hundredths of a pixel.
+    // point with it, by 0.12 px.
     let f_true = 250.0;
     let truth = sfmtool_pinhole(f_true, &PLANTED_PINHOLE_BSPLINE)
         .with_principal_point(PLANTED_PP.0, PLANTED_PP.1);
@@ -8638,7 +8638,8 @@ fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_pinhole() {
 #[test]
 fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_fisheye() {
     // The same on SFMTOOL_FISHEYE, past 90° included, with the trend
-    // regularization off for the same reason.
+    // regularization off for the same reason: with it on, the principal point
+    // still comes back within 0.01 px, but the pixel map lands 0.071 px off.
     let f_true = 130.0;
     let truth =
         sfmtool_fisheye(f_true, &PLANTED_BSPLINE).with_principal_point(PLANTED_PP.0, PLANTED_PP.1);
