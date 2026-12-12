@@ -159,11 +159,11 @@ and cross unchanged. Keypoint coordinates are also copied unchanged.
   Keypoints are stored as two `f32` columns (x, y); descriptors must have
   `keypoints × descriptor_dim` bytes per image or the call is refused.
   `prior_focal_length` is always 0. COLMAP's `images` table has no pose
-  columns, so the per-image poses in `ColmapDbWriteData` are not stored. Frames are written only when rigs are.
-  `write_colmap_db_matches` refuses a `MatchesData` without an image-pairs
-  section (a cluster-only `.matches` must be expanded to pairs first), and
-  stores an all-zero F, E or H matrix, an identity rotation and a zero
-  translation as SQL `NULL`.
+  columns, so the per-image poses in `ColmapDbWriteData` are not stored.
+  Frames are written only when rigs are. `write_colmap_db_matches` refuses a
+  `MatchesData` without an image-pairs section (a cluster-only `.matches`
+  must be expanded to pairs first), and stores an all-zero F, E or H matrix,
+  an identity rotation and a zero translation as SQL `NULL`.
 - **Database read** skips pairs with no match rows and pairs that name an image
   missing from the `images` table, and refuses a match blob whose length does
   not equal `rows × 8` bytes. COLMAP does not store descriptor distances, SIFT
