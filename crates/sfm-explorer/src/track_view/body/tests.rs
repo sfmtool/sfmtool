@@ -4054,6 +4054,7 @@ fn readings_no_bar_judges_are_drawn_plain() {
     let judged = super::Judgement {
         checks: bar_checks(&row, StageKind::Track, &Thresholds::default()).expect("measured"),
         proposal: Verdict::In,
+        grazing: false,
     };
     let current = crate::bench::live::Evaluation::Current;
     let checks = super::table::cell_checks(Some(&judged), &current);
@@ -5397,6 +5398,7 @@ fn the_verdict_text_counts_the_bars_an_out_row_fails() {
     let judged = |fail, proposal| Judgement {
         checks: checks(fail),
         proposal,
+        grazing: false,
     };
     assert_eq!(verdict_text(None), "-");
     assert_eq!(verdict_text(Some(&judged(0, Verdict::In))), "in");
@@ -6573,6 +6575,66 @@ fn the_held_reference_s_verdict_hover_says_the_bars_wait_for_the_render() {
     assert!(!waits.contains("Nothing at this stage"), "{waits}");
     let unmeasured = super::table::proposal_reason(None, 3, false);
     assert!(unmeasured.contains("Nothing at this stage has measured it"));
+}
+
+/// A row whose ray grazes the patch plane is proposed `out` for that, and its
+/// hover says so rather than that another sighting took its image; a bar it
+/// also fails is named after it.
+#[test]
+fn a_grazing_row_s_verdict_hover_says_its_ray_grazes_the_patch() {
+    use super::Judgement;
+    use sfmtool_core::bench::{BarCheck, BarChecks};
+    let mut checks = BarChecks {
+        min_zncc: BarCheck::Pass,
+        min_zncc_middle: BarCheck::NotJudged,
+        max_shift_px: BarCheck::NotJudged,
+        max_zncc_self_similarity_radius: BarCheck::Pass,
+        max_projection_error_px: BarCheck::Pass,
+    };
+    let judged = |checks| Judgement {
+        checks,
+        proposal: Verdict::Out,
+        grazing: true,
+    };
+    let hover = super::table::proposal_reason(Some(&judged(checks)), 3, false);
+    assert_eq!(
+        hover,
+        "The bars propose turning it out: its ray grazes the patch plane, so its view \
+         cannot read the patch."
+    );
+    checks.min_zncc = BarCheck::Fail;
+    let hover = super::table::proposal_reason(Some(&judged(checks)), 3, false);
+    assert!(
+        hover.ends_with("the patch; ZNCC whole is under the bar."),
+        "{hover}"
+    );
+}
+
+/// The panel's judgement marks a grazing row as such, from the row's reason,
+/// and no other row.
+#[test]
+fn the_judgement_marks_the_row_whose_ray_grazes_the_patch() {
+    use sfmtool_core::bench::Unmeasured;
+    let (mut state, id, label, mut panel, _ctx) = on_the_bench();
+    state.settle_bench_evaluation();
+    let mut track = (**state.bench_track(id, &label).expect("on the bench")).clone();
+    let m = track.observations[1].track.as_mut().expect("a track slot");
+    m.blur_matched_zncc = Some(0.95);
+    m.reason = Some(Unmeasured::Grazing { cosine: 0.099 });
+    panel.rejudge_if_stale(super::BodyMode::Edited, &label, &Arc::new(track));
+    let grazing: Vec<Option<bool>> = panel
+        .judged
+        .iter()
+        .map(|judged| judged.map(|j| j.grazing))
+        .collect();
+    assert_eq!(grazing[1], Some(true), "{grazing:?}");
+    assert!(
+        grazing
+            .iter()
+            .enumerate()
+            .all(|(i, g)| i == 1 || *g != Some(true)),
+        "{grazing:?}"
+    );
 }
 
 /// *Surface Tiling Mode* starts clear and is a tool setting like *Lock*:

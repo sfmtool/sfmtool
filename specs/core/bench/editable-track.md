@@ -949,8 +949,8 @@ pub struct EvaluateReport {
     pub stage: StageKind,
     pub measured: usize,                 // track stage: rows the localizer read (a seed_shift_px)
     pub unmeasured: usize,
-    pub scored: usize,                   // rows the bars can judge: track stage, measured
-                                         // and with a score against the bitmap
+    pub scored: usize,                   // rows the bars can judge: track stage, those
+                                         // with a score against the bitmap
     pub reference: Option<usize>,        // the cluster stage's
     pub elongated: usize,                // the cluster stage's rows not evaluated for a seed
                                          // shape elongated past MAX_PATCH_ELONGATION
@@ -1873,9 +1873,11 @@ render replaces it (`TrackPayload::bitmap_pending`, below): no row is scored
 against that bitmap, not even by an `evaluate` that renders nothing, and its
 `reason` is `BitmapPending`. A
 row the localizer could not read (`SeedTooFar`, `Grazing`, `NoReference`,
-`Unscorable`) has no `seed_shift_px`, and the bars leave its verdict where it is too, even where it has
-a score against the bitmap: `bar_checks` judges a track-stage row only when it
-has both readings, and `EvaluateReport::scored` counts those rows. A
+`Unscorable`) has no `seed_shift_px`, but where it has a score against the
+bitmap the bars judge it all the same: `bar_checks` judges a track-stage row
+whenever it has that score, the shift bar does not judge a row with no shift,
+and `EvaluateReport::scored` counts the rows it judges. A row whose ray grazes
+the patch plane is proposed `out` whatever its readings (§ "Evaluating"). A
 step that moves verdicts afterwards leaves the scores, since they are read
 against the bitmap, which a verdict does not change, except where it turns the
 bitmap's own row `out`, or unpins the held reference's row where the rule
@@ -2151,8 +2153,10 @@ writes the same rows again, so the commit changes nothing.
 In a reconstruction that holds patch surfaces the track also carries the
 point's patch surface, stated against its stored frame (§ "The patch
 surface").
-With no localizer reading (`seed_shift_px`) the bars judge no row until the
-first evaluation. So putting a track on the bench and doing
+The bars judge the stored score from the start, and with no localizer reading
+(`seed_shift_px`) the shift bar does not judge a row until the first
+evaluation; every row arrives pinned, so nothing moves its verdict until a
+person unpins it. So putting a track on the bench and doing
 nothing shows the numbers the reconstruction already holds plus the verdict
 column, with one exception: a point stored at `-1` whose bitmap names no row
 has that bitmap rendered from the reference-view rule's pick at the first
@@ -2258,8 +2262,10 @@ would pass, the best takes the `in` and the rest are turned `out`.
 thresholds, whether one observation's reading passes it, fails it, or was not
 judged, and returns `None` for an observation nothing at the stage has
 measured: at the cluster stage one with no whole-patch ZNCC, and at the track
-stage one with no blur-matched score against the bitmap or no `seed_shift_px`
-(a row the keypoint localizer could not read, § "The reference view"). A bar
+stage one with no blur-matched score against the bitmap. A row the keypoint
+localizer could not read (§ "The reference view") but that has a score is
+judged: it has no `seed_shift_px`, so the shift bar does not judge it, and
+the other bars judge the readings it has. A bar
 does not judge a reading that is not there, and the middle bar at `0` judges nothing; a reading nobody judged clears
 its bar. A `NaN` reading fails. The thresholds propose `in` for an observation
 exactly when no bar fails it (`BarChecks::clears_every_bar`) and its image is
@@ -2847,10 +2853,15 @@ the track when its first reading clears every bar, a row a step moved past a bar
 is turned out by the evaluation that follows, and one a fit moved back within
 the bars is turned in again. A pinned verdict is never moved, which is why a
 point's rows arrive pinned, with the one exception below. The bars judge the scores against the bitmap, so a
-row with no score, on a track with no bitmap, is left where it is; the one
-exception is a row the reading found off its photograph (`OffSensor`), which
+row with no score, on a track with no bitmap, is left where it is, except the
+two below. The one
+exception to a pin is a row the reading found off its photograph (`OffSensor`), which
 the bars unpin and turn `out` even where it was pinned, since it names no place
-a commit could write and its pin was a ruling on a place it has left;
+a commit could write and its pin was a ruling on a place it has left. A row
+whose ray grazes the patch plane (`Grazing`) is proposed `out` too, since its
+view cannot read the patch, but keeps its pin: its keypoint still names a
+place a commit can write, so the pin still rules on the sighting the person
+judged;
 `evaluate_rendering_bitmap` renders the bitmap first where it is missing or
 moves to the rule's pick, and repaints after the scores against it are read.
 Where that repaint moves the rule's pick to another row on a track whose
@@ -2942,7 +2953,7 @@ stored bitmap for its score. What lands in each slot is:
 | `blur_matched_zncc_middle` | The same over the middle square of the tile only (§ "The middle ZNCC"). What `min_zncc_middle` paints on. |
 | `blur_matched_zncc_grid` | The same over each ninth of the tile (§ "The ZNCC grid"). |
 | `plain_zncc`, `plain_zncc_middle`, `plain_zncc_grid`, `bitmap_blur_sigma`, `sharper_than_bitmap` | The whole, middle and grid scores against the bitmap as stored, the blur's width (`0` where read plain), and whether the row is sharper than the bitmap. No bar judges them; they show what blur matching changed. |
-| `seed_shift_px` | How far the localizer's correlation peak against the reference render, searched within the track's `max_shift_px` of where the sighting is, sits from the observation's own keypoint, in patch-grid px on the patch's plane, both ends through the unprojection the localizer seeds from; `0` on the reference's own row. The **sighting's** own evidence, and what `max_shift_px` paints on. In the unit of the self-similarity radius, so a shift inside the radius is within what the patch cannot tell apart. Present is also the statement that the localizer read the row: `None` where it could not, and the bars then do not judge the row. |
+| `seed_shift_px` | How far the localizer's correlation peak against the reference render, searched within the track's `max_shift_px` of where the sighting is, sits from the observation's own keypoint, in patch-grid px on the patch's plane, both ends through the unprojection the localizer seeds from; `0` on the reference's own row. The **sighting's** own evidence, and what `max_shift_px` paints on. In the unit of the self-similarity radius, so a shift inside the radius is within what the patch cannot tell apart. Present is also the statement that the localizer read the row: `None` where it could not, and the shift bar then does not judge the row. |
 | `walked_px`, `walked_to`, `walked_plain_zncc*`, `walked_blur_matched_zncc*` | Where a fit's bound refused to walk the row, and the scores against the bitmap of the tile there, plain and blur-matched, whole, middle and grid (§ "The fit's walk is bounded by the person's bar"). Set and cleared by a fit; the scores are read again by every reading that scores the rows. |
 | `clamped_at_reach` | Whether the last fit took the keypoint the step through the track's measured surface held at its reach (§ "The fit's walk is bounded by the person's bar"). Set and cleared by a fit. |
 | `projection_offset_px` | How far the observation's keypoint sits from the point's projection. A statement about the **point**: a mis-triangulated track shows a column of large offsets beside a column of zero shifts. What `max_projection_error_px` paints on before the track is triangulated. |
@@ -4464,8 +4475,8 @@ bench versions are listed in [`bench.md`](bench.md) § "Testing".
 **Putting a point on the bench.**
 - The track is at the track stage with every observation `in` and pinned, and
   carries the stored numbers; the stored confidence is carried as each row's
-  score against the bitmap, and with no localizer reading the bars judge no row
-  until the first evaluation.
+  score against the bitmap, which the bars judge, and with no localizer
+  reading the shift bar does not judge it until the first evaluation.
 - A commit writes each row's blur-matched score against the bitmap as its confidence,
   `255` on the reference row, and the plain score plays no part.
 - A `sift_files` point can be put on the bench for inspection; a point that is
@@ -4489,8 +4500,11 @@ bench versions are listed in [`bench.md`](bench.md) § "Testing".
   score does not is kept, and a row whose plain score clears a bar and whose
   blur-matched score does not is turned out. The track stage's bars default
   to `0.70` and `0.50`. A row
-  the localizer could not read (no `seed_shift_px`) is not judged on its score
-  against the bitmap.
+  the localizer could not read (no `seed_shift_px`) is judged by the bars that
+  have readings, a failing score or projection error turning it `out` and
+  passing ones `in`, and the shift bar does not judge it. A row whose ray
+  grazes the patch plane is proposed `out` whatever its readings, and a pin
+  on it holds.
 - On a track with no bitmap no row has a score, each row the localizer read
   says `NoBitmap`, and the evaluation's repaint moves no verdict.
 - After an unpin that hands the reference on, each row the localizer read says

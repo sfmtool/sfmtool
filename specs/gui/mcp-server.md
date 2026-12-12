@@ -6439,7 +6439,9 @@ track's reference observation, and `seed_shift_px` is how far the peak of that
 alignment sits from the row's keypoint, `0` on the reference's own row. Where
 the localizer could not read the row `seed_shift_px` is null and `reason` names
 its refusal, whether or not
-the row has a score, and the bars leave its verdict where it is. The
+the row has a score; where it has a score every bar but `max_shift_px` judges
+it, and a row whose ray grazes the patch plane is painted `out` whatever its
+readings. The
 `thresholds` block and `apply_bench_track_thresholds` carry the matching bars,
 eight in all: at the track stage `min_zncc`, `0.70` on a new track, and
 `min_zncc_middle`, `0.50` on a new track, which judge the blur-matched score
