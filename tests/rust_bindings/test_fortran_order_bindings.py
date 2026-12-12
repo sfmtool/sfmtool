@@ -318,13 +318,50 @@ class TestNegativeStride:
         assert not reversed_view.flags["C_CONTIGUOUS"]
 
         out = tmp_path / "rev1d.sfmr"
-        recon.clone_with_changes(
-            rms_reprojection_errors=np.ascontiguousarray(reversed_view)
-        ).save(out, operation="t")
+        recon.clone_with_changes(rms_reprojection_errors=reversed_view).save(
+            out, operation="t"
+        )
         np.testing.assert_array_equal(
             np.asarray(SfmrReconstruction.load(out).rms_reprojection_errors),
             reversed_view,
         )
+
+    def test_reversed_1d_fields_are_read_in_order(self, seoul_bull_workspace):
+        """The other 1-D fields of `clone_with_changes`, each a reversed view."""
+        from sfmtool.reconstruction import SfmrReconstruction
+
+        def reversed_view_of(a):
+            """`a`'s values, held by a reversed view of a reversed copy."""
+            view = np.asarray(a)[::-1].copy()[::-1]
+            assert not view.flags["C_CONTIGUOUS"]
+            return view
+
+        recon = SfmrReconstruction.load(seoul_bull_workspace)
+        n_points = recon.point_count
+        n_obs = len(recon.track_image_indexes)
+        # Two copies of the one camera, so the camera indexes are not all equal
+        # and a misread order shows.
+        cameras = recon.cameras
+        fields = {
+            "camera_indexes": (np.arange(recon.image_count) % 2).astype(np.uint32),
+            "track_image_indexes": recon.track_image_indexes,
+            "track_feature_indexes": recon.track_feature_indexes,
+            "track_point_indexes": recon.track_point_indexes,
+            "normal_confidence": (np.arange(n_points) % 251).astype(np.uint8),
+            "observation_confidence": (np.arange(n_obs) % 241).astype(np.uint8),
+        }
+        out = recon.clone_with_changes(
+            cameras=cameras + cameras,
+            **{k: reversed_view_of(v) for k, v in fields.items()},
+        )
+        for key, expected in fields.items():
+            np.testing.assert_array_equal(getattr(out, key), expected, err_msg=key)
+
+        # Replacing the tracks derives the counts from them, so the counts are
+        # passed in a call of their own.
+        counts = recon.observation_counts
+        out = recon.clone_with_changes(observation_counts=reversed_view_of(counts))
+        np.testing.assert_array_equal(out.observation_counts, counts)
 
     def test_reversed_2d_thumbnails_round_trip(self, seoul_bull_workspace, tmp_path):
         from sfmtool.reconstruction import SfmrReconstruction

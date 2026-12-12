@@ -951,6 +951,8 @@ Found by the implementers and auditors of the fix round of 2026-12-08 to 2026-12
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-12): **Done** — the test passes `reversed_view` itself, and `clone_with_changes` reads every 1-D array argument through `to_contiguous!`, so a reversed or strided array is read in order rather than refused: `rms_reprojection_errors`, `normal_confidence`, `camera_indexes`, `observation_counts`, `observation_confidence` and the three track index columns, which are eight of the 27 bare `as_slice()` reads in `2026-12-08-spec-audit.md` (`reconstruction/clone.rs` 302, 359, 536, 762, 791, 1849, 1854, 1859). The new `test_reversed_1d_fields_are_read_in_order` passes each of the other seven as a reversed view, branch `fix-1212-05-reversed-1d-field-test`._
+
 **Write the per-observation pose residual once, with one rule for "in front"**
 - Location: `crates/sfmtool-core/src/geometry/reconstruction_growth.rs:240` (`residual_norm`, called at `:574`, `:1222` and `reconstruction_growth/steps.rs:468`), `geometry/resect_translation.rs:118` (`residual_norm`, called at `:201`, `:240`), `geometry/pose_refine.rs:46` (`residual_norms`).
 - Problem: three private functions compute the pixel residual of an observation under a pose, and differ:
