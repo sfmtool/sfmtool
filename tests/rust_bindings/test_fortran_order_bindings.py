@@ -339,11 +339,13 @@ class TestNegativeStride:
         recon = SfmrReconstruction.load(seoul_bull_workspace)
         n_points = recon.point_count
         n_obs = len(recon.track_image_indexes)
-        # Two copies of the one camera, so the camera indexes are not all equal
-        # and a misread order shows.
+        # Two copies of the one camera, with the first third of the images on
+        # the second copy: the indexes are not a palindrome, so reading them
+        # in reverse order changes them.
         cameras = recon.cameras
+        n_images = recon.image_count
         fields = {
-            "camera_indexes": (np.arange(recon.image_count) % 2).astype(np.uint32),
+            "camera_indexes": (np.arange(n_images) < n_images // 3).astype(np.uint32),
             "track_image_indexes": recon.track_image_indexes,
             "track_feature_indexes": recon.track_feature_indexes,
             "track_point_indexes": recon.track_point_indexes,
