@@ -85,7 +85,7 @@ fn by_hand(
         .cam
         .pixel_to_ray_batch(&s.uv)
         .into_iter()
-        .map(Vector3::from)
+        .map(|r| Vector3::from(r.unwrap()))
         .collect();
     let points: Vec<Point3<f64>> = s.points.iter().map(|x| Point3::from(*x)).collect();
     let (fx, fy) = s.cam.focal_lengths();

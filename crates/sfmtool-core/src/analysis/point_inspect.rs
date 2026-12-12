@@ -126,12 +126,15 @@ impl SfmrReconstruction {
                 feature_index,
                 incidence_deg: f64::NAN,
             };
-            if !(u.is_finite() && v.is_finite()) {
+            // A keypoint the lens maps no ray to has no incidence and casts
+            // no ray.
+            let Some(ray_cam) = (u.is_finite() && v.is_finite())
+                .then(|| camera.pixel_to_ray(u, v))
+                .flatten()
+            else {
                 obs_out.push(inspection);
                 continue;
-            }
-
-            let ray_cam = camera.pixel_to_ray(u, v);
+            };
             let ray_cam = Vector3::new(ray_cam[0], ray_cam[1], ray_cam[2]);
             let rc_norm = ray_cam.norm();
             // Angle off the optical axis, which is −Z in the canonical frame.

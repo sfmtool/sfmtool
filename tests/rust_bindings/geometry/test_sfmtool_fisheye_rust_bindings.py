@@ -229,6 +229,28 @@ def test_the_radial_map_continues_linearly_past_theta_max():
     np.testing.assert_allclose(back, rays, atol=1e-12)
 
 
+def test_a_pixel_past_the_reach_has_no_ray():
+    """The map takes theta = pi to its reach; a pixel past it has no ray.
+
+    The scalar inverse returns None there and the batch inverse a NaN row,
+    while a pixel inside the reach keeps its ray.
+    """
+    cam = CameraIntrinsics.from_dict(SFMTOOL)
+    cx, cy = cam.principal_point
+    reach_uv = cam.ray_to_pixel([0.0, 1e-9, 1.0])
+    assert reach_uv is not None
+    reach = math.hypot(reach_uv[0] - cx, reach_uv[1] - cy)
+    past = (cx + reach + 3.0, cy)
+    inside = (cx + reach - 3.0, cy)
+    assert cam.pixel_to_ray(*past) is None
+    assert cam.pixel_to_ray(*inside) is not None
+    rows = np.asarray(
+        cam.pixel_to_ray_batch(np.array([past, inside], dtype=np.float64))
+    )
+    assert np.isnan(rows[0]).all()
+    assert np.isfinite(rows[1]).all()
+
+
 def test_zero_bspline_equals_equidistant_fisheye_exactly():
     """Empty and all-zero splines short-circuit to the equidistant kernels.
 

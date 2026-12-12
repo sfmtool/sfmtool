@@ -1297,7 +1297,7 @@ fn a_search_candidate_draws_its_tile_where_the_seed_put_it() {
 
     // The seed's ray meets the plane behind a perspective camera.
     assert!(!camera.model.needs_ray_path(), "a perspective camera");
-    let ray = camera.pixel_to_ray(site[0], site[1]);
+    let ray = camera.pixel_to_ray(site[0], site[1]).unwrap();
     let dir = cam_from_world.to_rotation_matrix().transpose()
         * nalgebra::Vector3::new(ray[0], ray[1], ray[2]);
     let eye = cam_from_world.inverse_translation_origin();

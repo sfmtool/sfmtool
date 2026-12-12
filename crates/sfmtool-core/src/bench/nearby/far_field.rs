@@ -442,7 +442,11 @@ pub fn far_field_sweep(
         return Ok(FarFieldSweep::default());
     };
     let cq = &cameras[image as usize];
-    let ray = cq.ray(pixel).normalize();
+    // A pixel the lens maps no ray to has no far field to sweep.
+    let Some(ray) = cq.ray(pixel) else {
+        return Ok(FarFieldSweep::default());
+    };
+    let ray = ray.normalize();
     // Pixels of shift per unit of inverse distance: parallax is linear in
     // inverse distance, so the shift between infinity and a point far out,
     // times that point's distance, is the rate.

@@ -17,7 +17,7 @@ use sfmtool_core::camera::{
 use sfmtool_core::geometry::{
     bundle_adjust as core_bundle_adjust, BaCameras, BaSchedule, DistanceReference,
     FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions, ImagePriorWidths,
-    PointConstraints,
+    PointConstraints, RoundEnd, SplineTrendOptions,
 };
 use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::bundle_adjust::focal_is_releasable;
@@ -304,6 +304,15 @@ fn check_releases(
 ///         rates are read on. A camera whose images have non-zero rates, or
 ///         that releases them, needs one; for any other camera it is not
 ///         read.
+///     bspline_trend: The support weight ``κ`` (positive and finite, default
+///         ``0.01``) of the trend regularization of a released spline: a
+///         coefficient with much less data than ``κ`` of the camera's
+///         best-supported one is placed by a global ``a·τ² + b·τ³`` trend that
+///         the well-supported coefficients decide, and an ``SFMTOOL_FISHEYE``
+///         step must keep the camera's farthest observation within reach.
+///         ``None`` turns it off, leaving the second-difference penalty alone.
+///     bspline_trend_cubic: Whether the trend carries the ``τ³`` term (default
+///         ``True``); read only with ``bspline_trend``.
 ///     image_prior: Optional dict choosing the widths of the prior on a
 ///         per-image release: ``loose`` and ``floor`` (each a dict of
 ///         ``focal``, ``principal_point``, ``radial_bspline`` and
@@ -323,7 +332,7 @@ fn check_releases(
 ///     A dict ``{"cameras", "quaternions_wxyz" (n_img, 4), "translations"
 ///     (n_img, 3), "points" (n_pt, 3), "residual_norms" (n_obs,),
 ///     "point_at_infinity" (n_pt,), "free_point_decision", "image_adjustments"
-///     (n_img, 3), "image_priors"}``. ``cameras`` holds one
+///     (n_img, 3), "image_priors", "round_ends"}``. ``cameras`` holds one
 ///     ``CameraIntrinsics`` per input camera, in order, with its released
 ///     parameters replaced by the solved ones. ``point_at_infinity`` is
 ///     ``True`` where the returned row is a direction and ``False`` where it
@@ -343,7 +352,11 @@ fn check_releases(
 ///     per image), ``derived`` and ``spread`` (the last derivation's spread
 ///     before it was clamped, ``NaN`` where nothing was derived), each widths
 ///     dict holding ``focal``, ``principal_point``, ``radial_bspline`` and
-///     ``rolling_shutter``.
+///     ``rolling_shutter``. ``round_ends`` holds how each round that ran its
+///     solve ended, in schedule order: ``"converged"``,
+///     ``"settled_at_guard"`` (the poses and points settled with a camera's
+///     distortion held at its step guard) or ``"stopped"`` (the iteration
+///     budget ran out).
 ///
 /// Raises:
 ///     ValueError: On a shape mismatch, an empty ``cameras`` or ``schedule``,
@@ -395,6 +408,8 @@ fn check_releases(
     image_radial_bspline_adjustments=None,
     image_rolling_shutter_rates=None,
     rolling_shutter_scanlines=None,
+    bspline_trend=Some(SplineTrendOptions::default().support_weight),
+    bspline_trend_cubic=true,
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn bundle_adjust<'py>(
@@ -431,6 +446,8 @@ pub fn bundle_adjust<'py>(
     image_radial_bspline_adjustments: Option<PyReadonlyArray2<'py, f64>>,
     image_rolling_shutter_rates: Option<PyReadonlyArray2<'py, f64>>,
     rolling_shutter_scanlines: Option<Vec<Option<String>>>,
+    bspline_trend: Option<f64>,
+    bspline_trend_cubic: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     if quaternions_wxyz.shape()[1] != 4 {
         return Err(pyo3::exceptions::PyValueError::new_err(
@@ -683,6 +700,10 @@ pub fn bundle_adjust<'py>(
                 releases: None,
                 image_adjustments: adjustments.map(Into::into),
                 rolling_shutter_scanlines: Some(&scanlines),
+                bspline_trend: bspline_trend.map(|support_weight| SplineTrendOptions {
+                    support_weight,
+                    cubic: bspline_trend_cubic,
+                }),
             },
             &mut quats,
             &mut trans,
@@ -796,7 +817,19 @@ pub fn bundle_adjust<'py>(
         priors.append(image_prior_to_py(py, prior.as_ref())?)?;
     }
     d.set_item("image_priors", priors)?;
+    let ends: Vec<&str> = out.round_ends.iter().map(|&e| round_end_name(e)).collect();
+    d.set_item("round_ends", ends)?;
     Ok(d)
+}
+
+/// The name a round's ending is reported under: ``converged``,
+/// ``settled_at_guard`` or ``stopped``.
+pub(crate) fn round_end_name(end: RoundEnd) -> &'static str {
+    match end {
+        RoundEnd::Converged => "converged",
+        RoundEnd::SettledAtGuard => "settled_at_guard",
+        RoundEnd::Stopped => "stopped",
+    }
 }
 
 /// One camera's prior widths as the dict every binding reports them in:

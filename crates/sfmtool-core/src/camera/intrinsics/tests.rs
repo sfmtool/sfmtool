@@ -1915,8 +1915,8 @@ fn scaled_maps_each_scaled_pixel_to_the_same_ray() {
         let (cx, cy) = cam.principal_point();
         for (du, dv) in [(0.0, 0.0), (40.0, -25.0), (-60.0, 30.0)] {
             let (u, v) = (cx + du, cy + dv);
-            let a = cam.pixel_to_ray(u, v);
-            let b = small.pixel_to_ray(u * scale, v * scale);
+            let a = cam.pixel_to_ray(u, v).unwrap();
+            let b = small.pixel_to_ray(u * scale, v * scale).unwrap();
             for k in 0..3 {
                 assert!(
                     (a[k] - b[k]).abs() < 1e-9,

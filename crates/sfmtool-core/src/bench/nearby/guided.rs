@@ -117,6 +117,8 @@ impl KeypointRays {
     }
 
     /// Image `image`'s rays, built from `views[image]`'s lens the first time.
+    /// A keypoint the lens maps no ray to has a `NaN` ray, which no
+    /// closest-approach test accepts, so it matches nothing.
     fn get(
         &self,
         views: &[ProjectedImage<'_>],
@@ -129,7 +131,9 @@ impl KeypointRays {
                 .positions
                 .iter()
                 .map(|p| {
-                    let d = camera.pixel_to_ray(f64::from(p[0]), f64::from(p[1]));
+                    let d = camera
+                        .pixel_to_ray(f64::from(p[0]), f64::from(p[1]))
+                        .unwrap_or([f64::NAN; 3]);
                     Vector3::new(d[0], d[1], d[2])
                 })
                 .collect()

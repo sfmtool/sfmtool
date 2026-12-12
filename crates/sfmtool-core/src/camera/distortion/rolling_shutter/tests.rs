@@ -116,7 +116,7 @@ fn rays_over_image(camera: &CameraIntrinsics) -> Vec<[f64; 3]> {
     };
     pixel_grid(&lens, 15)
         .into_iter()
-        .map(|[u, v]| lens.pixel_to_ray(u, v))
+        .map(|[u, v]| lens.pixel_to_ray(u, v).unwrap())
         .collect()
 }
 
@@ -135,15 +135,15 @@ fn zero_rates_project_unproject_and_differentiate_bit_for_bit() {
         for [u, v] in pixel_grid(&plain, 9) {
             let bits = |r: [f64; 3]| r.map(f64::to_bits);
             assert_eq!(
-                bits(zero.pixel_to_ray(u, v)),
-                bits(plain.pixel_to_ray(u, v))
+                bits(zero.pixel_to_ray(u, v).unwrap()),
+                bits(plain.pixel_to_ray(u, v).unwrap())
             );
             let (a, b) = (zero.unproject(u, v), plain.unproject(u, v));
             assert_eq!(
                 (a.0.to_bits(), a.1.to_bits()),
                 (b.0.to_bits(), b.1.to_bits())
             );
-            let ray = plain.pixel_to_ray(u, v);
+            let ray = plain.pixel_to_ray(u, v).unwrap();
             assert_eq!(zero.ray_to_pixel(ray), plain.ray_to_pixel(ray));
             assert_eq!(
                 zero.ray_to_pixel_with_jacobian(ray),
@@ -225,7 +225,7 @@ fn pixel_to_ray_inverts_ray_to_pixel_over_the_image() {
         let camera = image_camera(scanlines);
         let mut worst = 0.0f64;
         for [u, v] in pixel_grid(&camera, 21) {
-            let ray = camera.pixel_to_ray(u, v);
+            let ray = camera.pixel_to_ray(u, v).unwrap();
             let (u2, v2) = camera.ray_to_pixel(ray).expect("in front");
             worst = worst.max((u2 - u).hypot(v2 - v));
             let (x, y) = camera.unproject(u, v);
@@ -273,6 +273,7 @@ fn the_batch_forms_and_the_ray_grid_agree_with_the_scalar_forms() {
         for (p, r) in pixels.iter().zip(&rays) {
             assert_eq!(*r, camera.pixel_to_ray(p[0], p[1]));
         }
+        let rays: Vec<[f64; 3]> = rays.into_iter().map(Option::unwrap).collect();
         let back = camera.ray_to_pixel_batch(&rays);
         for (r, b) in rays.iter().zip(&back) {
             assert_eq!(*b, camera.ray_to_pixel(*r).map(|(u, v)| [u, v]));
@@ -323,7 +324,7 @@ fn a_point_at_infinity_projects_as_its_direction() {
         .unwrap();
     assert_eq!(projected, [u, v]);
     // The translation does not move a direction, and the ray round-trips.
-    let back = camera.pixel_to_ray(u, v);
+    let back = camera.pixel_to_ray(u, v).unwrap();
     let back = nalgebra::Vector3::new(back[0], back[1], back[2]);
     assert!((back - rotated).norm() < 1e-12);
     assert!(camera.project_homogeneous(&pose, -direction, 0.0).is_none());

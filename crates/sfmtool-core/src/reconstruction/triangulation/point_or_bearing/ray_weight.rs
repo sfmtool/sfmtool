@@ -58,7 +58,7 @@ pub fn observed_ray(
     if !sigma_px.is_finite() || sigma_px <= 0.0 {
         return None;
     }
-    let ray = camera.pixel_to_ray(pixel[0], pixel[1]);
+    let ray = camera.pixel_to_ray(pixel[0], pixel[1])?;
     let ray_cam = Vector3::new(ray[0], ray[1], ray[2]);
     let n = ray_cam.norm();
     if !n.is_finite() || n <= 0.0 {

@@ -65,7 +65,7 @@ impl Scene {
         let pose = &self.poses[i];
         let r_wc = pose.to_rotation_matrix().transpose();
         let centre = -(r_wc * pose.translation);
-        let d = self.cam.pixel_to_ray(pixel.x, pixel.y);
+        let d = self.cam.pixel_to_ray(pixel.x, pixel.y).unwrap();
         let d = r_wc * Vector3::new(d[0], d[1], d[2]);
         let s = -centre.dot(&self.normal) / d.dot(&self.normal);
         centre + s * d

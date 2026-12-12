@@ -173,8 +173,11 @@ pub fn plot_epipolar_curve(
         return Vec::new();
     }
 
-    // Back-projected ray of p1 in world coordinates.
-    let d1_cam = Vector3::from(cam1.pixel_to_ray(p1[0], p1[1]));
+    // Back-projected ray of p1 in world coordinates; a pixel the lens maps no
+    // ray to has no curve.
+    let Some(d1_cam) = cam1.pixel_to_ray(p1[0], p1[1]).map(Vector3::from) else {
+        return Vec::new();
+    };
     let d1_world = pose1.rotation.inverse().rotate_vector(&d1_cam);
 
     let width = cam2.width as f64;

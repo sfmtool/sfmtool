@@ -584,7 +584,7 @@ fn guided_matching_refuses_an_ambiguous_match() {
     let views = scene.views();
     let camera = ViewCamera::new(&views[0]);
     let pixel = scene.project(0, ON_PLANE);
-    let decoy = Point3::from(camera.center + camera.ray(pixel).normalize() * 6.5);
+    let decoy = Point3::from(camera.center + camera.ray(pixel).unwrap().normalize() * 6.5);
     let at = scene.project(1, decoy);
     f.keypoints[1].positions.push([at[0] as f32, at[1] as f32]);
     f.keypoints[1].affine_shapes.push([[1.0, 0.0], [0.0, 1.0]]);

@@ -215,7 +215,9 @@ impl Scene {
                 let mut data = Vec::with_capacity((camera.width * camera.height) as usize);
                 for row in 0..camera.height {
                     for col in 0..camera.width {
-                        let ray = camera.pixel_to_ray(col as f64 + 0.5, row as f64 + 0.5);
+                        let ray = camera
+                            .pixel_to_ray(col as f64 + 0.5, row as f64 + 0.5)
+                            .unwrap();
                         let d = world_from_cam * Vector3::from(ray);
                         let v = surface(c, [d.x, d.y, d.z]);
                         data.push(v.clamp(0.0, 255.0).round() as u8);

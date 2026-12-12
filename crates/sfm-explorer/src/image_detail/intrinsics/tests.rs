@@ -894,6 +894,35 @@ fn the_readout_is_only_for_pixels_that_exist() {
     assert!(super::hover::readout(&camera, None, [0.0, 0.0]).is_some());
 }
 
+/// Over a pixel past an `SFMTOOL_FISHEYE` spline's reach, which no ray
+/// projects to, the readout says so and gives no ray or angle; a pixel inside
+/// the reach reads as usual.
+#[test]
+fn the_readout_says_a_pixel_past_the_reach_has_no_ray() {
+    // At f = 60 the map reaches about 60·π ≈ 188 px, inside the 240·√2 px
+    // corners of the 480 × 480 frame.
+    let camera = CameraIntrinsics {
+        model: CameraModel::SfmtoolFisheye {
+            focal_length: 60.0,
+            principal_point_x: 240.0,
+            principal_point_y: 240.0,
+            bspline_theta_max: 2.0,
+            bspline: vec![0.0, 0.0, 0.0, 0.01],
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    };
+    let corner = super::hover::readout(&camera, None, [2.0, 2.0]).expect("on the image");
+    assert!(
+        corner.ends_with("no ray: past the reach of the lens"),
+        "{corner:?}"
+    );
+    assert!(!corner.contains("off-axis"), "{corner:?}");
+    let middle = super::hover::readout(&camera, None, [250.0, 250.0]).expect("on the image");
+    assert!(middle.contains("off-axis"), "{middle:?}");
+}
+
 #[test]
 fn the_readout_names_no_displacement_where_the_model_is_extrapolating() {
     let camera = kerry_park_camera();

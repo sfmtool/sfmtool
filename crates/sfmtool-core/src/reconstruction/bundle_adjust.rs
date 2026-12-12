@@ -25,8 +25,8 @@ use crate::camera::distortion::bspline::MIN_BSPLINE_COEFFS;
 use crate::camera::{CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines};
 use crate::geometry::bundle_adjust::{
     rho, rounds_run, BaCameras, BaSchedule, BundleAdjustment, DistanceReference, FreePointDecision,
-    FreePointPolicy, PointConstraints, PointConstraintsError, DEFAULT_PROTECTED_LOSS_SCALE,
-    DEFAULT_SCHEDULE, INVALID_RESIDUAL,
+    FreePointPolicy, PointConstraints, PointConstraintsError, RoundEnd, SplineTrendOptions,
+    DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE, INVALID_RESIDUAL,
 };
 pub use crate::geometry::bundle_adjust::{
     CameraRelease, ImagePrior, ImagePriorOptions, ImagePriorWidths,
@@ -99,6 +99,10 @@ pub struct BundleAdjustOptions {
     /// cannot plausibly catch up is stopped; off, both run to the end, one
     /// after the other.
     pub scanlines_early_stop: ScanlinesEarlyStopOptions,
+    /// The kernel's trend regularization of every released spline
+    /// ([`BaCameras::bspline_trend`]): [`SplineTrendOptions::default`] by
+    /// default, or `None` for the second-difference penalty alone.
+    pub bspline_trend: Option<SplineTrendOptions>,
 }
 
 /// How the scanlines of a camera that releases its images' rolling-shutter
@@ -172,6 +176,7 @@ impl Default for BundleAdjustOptions {
             free_points: FreePointPolicy::default(),
             image_prior: ImagePriorOptions::default(),
             scanlines_early_stop: ScanlinesEarlyStopOptions::default(),
+            bspline_trend: Some(SplineTrendOptions::default()),
         }
     }
 }
@@ -292,6 +297,12 @@ pub enum BundleAdjustError {
     NoObservations,
     /// The schedule has no rounds, so there is nothing to run.
     EmptySchedule,
+    /// [`BundleAdjustOptions::bspline_trend`]'s support weight is not
+    /// positive and finite.
+    SplineTrendWeight {
+        /// The weight given.
+        support_weight: f64,
+    },
     /// A round's trim is not a positive number of pixels or `f64::INFINITY`.
     ScheduleTrim {
         /// The round, counted from 1.
@@ -403,6 +414,10 @@ impl std::fmt::Display for BundleAdjustError {
             BundleAdjustError::EmptySchedule => {
                 write!(f, "the schedule has no rounds to run")
             }
+            BundleAdjustError::SplineTrendWeight { support_weight } => write!(
+                f,
+                "the spline trend's support weight {support_weight} is not positive and finite"
+            ),
             BundleAdjustError::ScheduleTrim { round, trim_px } => write!(
                 f,
                 "round {round} of the schedule has trim {trim_px}; a trim is a positive \
@@ -462,6 +477,9 @@ pub struct BundleAdjustReport {
     /// decided at, whether the final round converged, and how many crossed in
     /// each direction. `None` under [`FreePointPolicy::NO_CROSS`].
     pub free_point_decision: Option<FreePointDecision>,
+    /// How each round of the solve whose result is written back ended
+    /// ([`BundleAdjustment::round_ends`]).
+    pub round_ends: Vec<RoundEnd>,
 }
 
 /// What one adjustment did to one camera.
@@ -760,6 +778,13 @@ pub fn bundle_adjust(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, BundleAdjustReport), BundleAdjustError> {
     check_schedule(&options.schedule)?;
+    if let Some(trend) = options.bspline_trend {
+        if !(trend.support_weight.is_finite() && trend.support_weight > 0.0) {
+            return Err(BundleAdjustError::SplineTrendWeight {
+                support_weight: trend.support_weight,
+            });
+        }
+    }
     // Every observation states a pixel, or there is nothing to reproject
     // against. The inline column answers for `sift_files` too.
     let keypoints = recon
@@ -1419,6 +1444,7 @@ pub fn bundle_adjust(
         median_residual_after: median_residual(&solved.residual_norms, &obs_pt, &keep),
         cameras: camera_reports,
         free_point_decision: solved.free_point_decision,
+        round_ends: solved.round_ends.clone(),
     };
     Ok((out, report))
 }
@@ -1487,6 +1513,7 @@ impl Problem<'_> {
                 || state.adjustments.iter().any(|a| !a.is_zero()))
             .then(|| state.adjustments.as_slice().into()),
             rolling_shutter_scanlines: scanlines.iter().any(Option::is_some).then_some(scanlines),
+            bspline_trend: options.bspline_trend,
         };
         let mut next = state.clone();
         let result = crate::geometry::bundle_adjust::bundle_adjust(

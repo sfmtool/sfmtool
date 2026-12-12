@@ -81,11 +81,31 @@ forms (`r = tan θ` in, `r_d = θ_d` out and back), meaningful only for `θ < 90
 where the tangent plane exists; the ray-space entry points are what the
 projection pipeline calls.
 
+## Reach
+
+A ray's incidence angle runs from `0` on the axis to `π` at the antipode, so
+the forward map takes every ray to a distorted radius no larger than
+`θ_d(π) = π + δ(π)`, read on the linear tail when `θ_max < π`. That radius is
+the map's **reach**: in pixels `f·θ_d(π)`, the farthest any ray lands from
+the principal point. A monotone spline whose end slope is small reaches
+little past `θ_max`, so a pixel of the image, a corner of a full-frame fisheye
+or anything past the rim of a circular one, can lie past the reach; no ray
+projects there. The bundle adjustment's spline release asks a released map to
+reach the camera's observations
+([bundle-adjustment.md](../geometry/bundle-adjustment.md) § "The solve", "The
+trend regularization").
+
 ## Inverse
 
 `sfmtool_fisheye_to_ray` recovers the unit ray from the distorted coordinate by
 inverting `r_d = θ + δ(θ)` in `recover_radial_bspline`, then returning
-`(x_d·sin θ/r_d, y_d·sin θ/r_d, cos θ)`.
+`(x_d·sin θ/r_d, y_d·sin θ/r_d, cos θ)`. It returns `Option`: `None` where
+the forward map reaches no ray to the radius, which is past the reach (the
+recovered `θ` is above `π`) and wherever `recover_radial_bspline` reports no
+preimage. `CameraModel::undistort_to_ray`, `CameraIntrinsics::pixel_to_ray`
+and `pixel_to_ray_batch` carry that `None`, and the Python `pixel_to_ray`
+returns `None` and `pixel_to_ray_batch` a `NaN` row for it, as
+`ray_to_pixel_batch` does for a ray out of domain.
 
 - `r_d ≤ 0` is `θ = 0`.
 - On the **linear tail** (`r_d ≥ r_end = θ_max + δ(θ_max)`) the map is affine
@@ -103,9 +123,22 @@ inverting `r_d = θ + δ(θ)` in `recover_radial_bspline`, then returning
   `θ` is convergence, not a reason to bisect away from the root.
 - Non-convergence is reported where the radius has no preimage at all —
   `θ_d(θ_max) ≤ 0` (a spline folded so far that nothing is representable), or a
-  radius past `r_end` under a non-positive end slope — and is answered with the
-  identity equidistant ray, since there is no inverse to return. Both need a
-  spline that violates the monotonicity invariant.
+  radius past `r_end` under a non-positive end slope — and the ray is `None`,
+  since there is no inverse to return; the forward map's fold gate takes the
+  same spline out of domain. Both need a spline that violates the
+  monotonicity invariant.
+- A radius past the reach recovers a `θ` above `π` on the linear tail, which
+  no ray has, and the ray is `None`.
+
+A caller drawing an image as a surface needs a vertex at every pixel.
+`CameraIntrinsics::pixel_to_ray_within_reach` gives `pixel_to_ray`'s ray where
+there is one, and otherwise the ray of the farthest pixel on the segment from
+the principal point that has one, found by bisection: for a monotone spline
+the rim of the reach, near `θ = π`. The viewer's camera frustums and its
+undistorted background mesh, the web export's lens grid and the reported
+field of view and off-axis angle read it, so a pixel past the reach is drawn
+and measured on the rim of what the lens sees. A caller that triangulates,
+resects or matches reads `pixel_to_ray` and leaves out a pixel with no ray.
 
 There is **no wide-angle blend**: the map is monotone by construction, so the
 recovery is the exact inverse at every angle. A blend would drop the spline
@@ -176,7 +209,8 @@ Enforcement sites:
   one root because of it. The iteration is bisection-safeguarded anyway, so a
   spline that violates the invariant still converges to *a* root of the folded
   map rather than diverging, and the forward map's fold gate keeps projection
-  and derivative out of domain together.
+  and derivative out of domain together, as the inverse's `None` keeps a
+  radius with no preimage out.
 
 ## The zero-spline short-circuit
 
@@ -223,6 +257,10 @@ which is what delivers the format spec's promotion contract.
 - **Round trip with a live spline**: project → unproject returns the ray past
   90° and across the `θ_max` seam, exercising both the Newton branch and the
   closed-form tail.
+- **The reach**: on a monotone spline whose map reaches `θ = π` inside the
+  frame, a pixel past the reach has no ray in the scalar and the batch
+  inverse, its within-reach ray is near `θ = π`, and a pixel just inside the
+  reach round-trips.
 - **Jacobian against a central difference** of the projection over a field
   sampled past 90°, and the on-axis Jacobian equal to the pinhole
   `diag(1/rz, 1/rz)` limit.

@@ -114,7 +114,12 @@ impl CameraIntrinsics {
     /// avoiding the `tan(theta)` singularity that causes [`Self::unproject`] to break
     /// down at and beyond 90° from the optical axis. This makes it suitable for
     /// wide-angle fisheye lenses with field of view approaching or exceeding 180°.
-    pub fn pixel_to_ray(&self, u: f64, v: f64) -> [f64; 3] {
+    ///
+    /// `None` where no ray projects to the pixel
+    /// ([`CameraModel::undistort_to_ray`]): past the reach of an
+    /// `SFMTOOL_FISHEYE` spline, the radius it maps `θ = π` to, and where a
+    /// spline that violates the monotonicity invariant has no preimage.
+    pub fn pixel_to_ray(&self, u: f64, v: f64) -> Option<[f64; 3]> {
         if let Some(step) = self.rolling_shutter_step() {
             let (x_d, y_d) = self.invert_rolling_shutter(step, u, v);
             return self.model.undistort_to_ray(x_d, y_d);
@@ -124,6 +129,36 @@ impl CameraIntrinsics {
         let x_d = (u - cx) / fx;
         let y_d = (v - cy) / fy;
         self.model.undistort_to_ray(x_d, y_d)
+    }
+
+    /// The ray through pixel `(u, v)`, or where the lens maps no ray to it
+    /// (past the reach of an `SFMTOOL_FISHEYE` spline), the ray of the
+    /// farthest pixel on the segment from the principal point to `(u, v)`
+    /// that has one, found by bisection to `2⁻³⁰` of the segment.
+    ///
+    /// For reading a pixel of a camera's image as a surface or an angle: a
+    /// pixel past the reach is read on the rim of what the lens sees, `θ = π`
+    /// for a monotone spline, rather than at a ray no pixel has.
+    pub fn pixel_to_ray_within_reach(&self, u: f64, v: f64) -> [f64; 3] {
+        if let Some(ray) = self.pixel_to_ray(u, v) {
+            return ray;
+        }
+        let (cx, cy) = self.principal_point();
+        let at = |s: f64| self.pixel_to_ray(cx + s * (u - cx), cy + s * (v - cy));
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        // The principal point maps to the optical axis on every model.
+        let mut best = at(0.0).unwrap_or([0.0, 0.0, -1.0]);
+        for _ in 0..30 {
+            let mid = 0.5 * (lo + hi);
+            match at(mid) {
+                Some(ray) => {
+                    lo = mid;
+                    best = ray;
+                }
+                None => hi = mid,
+            }
+        }
+        best
     }
 
     /// Project a ray direction in canonical camera space (−Z forward, +Y up)
@@ -508,8 +543,9 @@ impl CameraIntrinsics {
             .collect()
     }
 
-    /// Convert a batch of pixel coordinates to unit ray directions.
-    pub fn pixel_to_ray_batch(&self, pixels: &[[f64; 2]]) -> Vec<[f64; 3]> {
+    /// Convert a batch of pixel coordinates to unit ray directions, `None`
+    /// where [`Self::pixel_to_ray`] is.
+    pub fn pixel_to_ray_batch(&self, pixels: &[[f64; 2]]) -> Vec<Option<[f64; 3]>> {
         if self.rolling_shutter_step().is_some() {
             return pixels
                 .par_iter()

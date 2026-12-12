@@ -605,7 +605,10 @@ fn surface_hypotheses(
 ) -> Vec<Hypothesis> {
     let opts = &options.sweep;
     let cam = &ctx.cameras[image as usize];
-    let ray = cam.ray(pixel);
+    // A pixel the lens maps no ray to has no surface along it.
+    let Some(ray) = cam.ray(pixel) else {
+        return Vec::new();
+    };
     let center = cam.center;
     let near = ctx.observations_near(image, pixel, opts.prior_radius_px);
     let modes = depth_modes(&near, opts.depth_mode_gap);

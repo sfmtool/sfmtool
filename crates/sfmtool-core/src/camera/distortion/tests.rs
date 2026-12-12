@@ -523,7 +523,7 @@ fn fisheye_round_trip_wide_angle() {
 fn undistort_to_ray_at_origin_is_optical_axis() {
     // The canonical optical axis is −Z.
     for cam in all_cameras() {
-        let ray = cam.model.undistort_to_ray(0.0, 0.0);
+        let ray = cam.model.undistort_to_ray(0.0, 0.0).unwrap();
         assert_relative_eq!(ray[0], 0.0, epsilon = 1e-15);
         assert_relative_eq!(ray[1], 0.0, epsilon = 1e-15);
         assert_relative_eq!(ray[2], -1.0, epsilon = 1e-15);
@@ -534,7 +534,7 @@ fn undistort_to_ray_at_origin_is_optical_axis() {
 fn undistort_to_ray_produces_unit_vectors() {
     for cam in all_cameras() {
         for &[x_d, y_d] in &test_points() {
-            let ray = cam.model.undistort_to_ray(x_d, y_d);
+            let ray = cam.model.undistort_to_ray(x_d, y_d).unwrap();
             let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
             assert_relative_eq!(len, 1.0, epsilon = 1e-10);
         }
@@ -555,7 +555,7 @@ fn undistort_to_ray_agrees_with_undistort_for_perspective() {
         full_opencv(),
     ] {
         for &[x_d, y_d] in &test_points() {
-            let ray = cam.model.undistort_to_ray(x_d, y_d);
+            let ray = cam.model.undistort_to_ray(x_d, y_d).unwrap();
             let (x, y) = cam.model.undistort(x_d, y_d);
             let len = (x * x + y * y + 1.0).sqrt();
             assert_relative_eq!(ray[0], x / len, epsilon = 1e-10);
@@ -580,7 +580,7 @@ fn undistort_to_ray_agrees_with_undistort_for_small_angles() {
     ];
     for cam in fisheye_cameras {
         for &[x_d, y_d] in &small_points {
-            let ray = cam.model.undistort_to_ray(x_d, y_d);
+            let ray = cam.model.undistort_to_ray(x_d, y_d).unwrap();
             let (x, y) = cam.model.undistort(x_d, y_d);
             let len = (x * x + y * y + 1.0).sqrt();
             assert_relative_eq!(ray[0], x / len, epsilon = 1e-6);
@@ -614,13 +614,13 @@ fn undistort_to_ray_fisheye_beyond_90_degrees() {
 
     // At exactly 90°: theta = π/2, r_d = π/2 in normalized coords
     let r_d_90 = std::f64::consts::FRAC_PI_2;
-    let ray = cam.model.undistort_to_ray(r_d_90, 0.0);
+    let ray = cam.model.undistort_to_ray(r_d_90, 0.0).unwrap();
     assert_relative_eq!(ray[2], 0.0, epsilon = 1e-10); // z ≈ 0 at 90°
     assert!(ray[0] > 0.0); // pointing rightward
 
     // Beyond 90°: theta > π/2, canonical z should be positive (behind)
     let r_d_120 = std::f64::consts::FRAC_PI_3 * 2.0; // 120° = 2π/3
-    let ray = cam.model.undistort_to_ray(r_d_120, 0.0);
+    let ray = cam.model.undistort_to_ray(r_d_120, 0.0).unwrap();
     assert!(
         ray[2] > 0.0,
         "Ray beyond 90° should have positive canonical z, got {}",
@@ -671,7 +671,7 @@ fn thin_prism_fisheye_undistort_to_ray_wide_angle() {
         let x_d = uu + duu;
         let y_d = vv + dvv;
 
-        let ray = cam.undistort_to_ray(x_d, y_d);
+        let ray = cam.undistort_to_ray(x_d, y_d).unwrap();
         let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
 
         assert!(
@@ -748,7 +748,7 @@ fn rad_tan_thin_prism_fisheye_undistort_to_ray_wide_angle() {
         let x_d = uu_r + duu;
         let y_d = vv_r + dvv;
 
-        let ray = cam.undistort_to_ray(x_d, y_d);
+        let ray = cam.undistort_to_ray(x_d, y_d).unwrap();
         let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
 
         assert!(
@@ -815,7 +815,7 @@ fn recover_theta_equidistant_out_of_range() {
         rolling_shutter: None,
     };
     // Corner pixel — beyond valid distortion range
-    let ray = cam.pixel_to_ray(3840.0, 3840.0);
+    let ray = cam.pixel_to_ray(3840.0, 3840.0).unwrap();
     let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
     assert!(
         (len - 1.0).abs() < 0.01,
@@ -857,7 +857,7 @@ fn kerry_park_pixel_to_ray_smooth_across_blend_region() {
     let (cx, cy) = (240.0, 240.0);
     let mut rays = Vec::with_capacity(240);
     for du in 0..240 {
-        rays.push(cam.pixel_to_ray(cx + du as f64, cy));
+        rays.push(cam.pixel_to_ray(cx + du as f64, cy).unwrap());
     }
 
     // 1. Every ray must be a finite unit vector. The blend exists precisely
@@ -920,7 +920,7 @@ fn pixel_to_ray_at_principal_point() {
     // The principal point looks down the canonical optical axis, −Z.
     for cam in all_cameras() {
         let (cx, cy) = cam.principal_point();
-        let ray = cam.pixel_to_ray(cx, cy);
+        let ray = cam.pixel_to_ray(cx, cy).unwrap();
         assert_relative_eq!(ray[0], 0.0, epsilon = 1e-15);
         assert_relative_eq!(ray[1], 0.0, epsilon = 1e-15);
         assert_relative_eq!(ray[2], -1.0, epsilon = 1e-15);
@@ -932,7 +932,7 @@ fn pixel_to_ray_produces_unit_vectors() {
     for cam in all_cameras() {
         let pixels = [[0.0, 0.0], [320.0, 240.0], [639.0, 479.0], [100.0, 200.0]];
         for &[u, v] in &pixels {
-            let ray = cam.pixel_to_ray(u, v);
+            let ray = cam.pixel_to_ray(u, v).unwrap();
             let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
             assert_relative_eq!(len, 1.0, epsilon = 1e-10);
         }
@@ -945,10 +945,11 @@ fn pixel_to_ray_batch_matches_single() {
         let pixels = [[0.0, 0.0], [320.0, 240.0], [639.0, 479.0], [100.0, 200.0]];
         let batch = cam.pixel_to_ray_batch(&pixels);
         for (i, &[u, v]) in pixels.iter().enumerate() {
-            let ray = cam.pixel_to_ray(u, v);
-            assert_relative_eq!(batch[i][0], ray[0], epsilon = 1e-15);
-            assert_relative_eq!(batch[i][1], ray[1], epsilon = 1e-15);
-            assert_relative_eq!(batch[i][2], ray[2], epsilon = 1e-15);
+            let ray = cam.pixel_to_ray(u, v).unwrap();
+            let from_batch = batch[i].unwrap();
+            assert_relative_eq!(from_batch[0], ray[0], epsilon = 1e-15);
+            assert_relative_eq!(from_batch[1], ray[1], epsilon = 1e-15);
+            assert_relative_eq!(from_batch[2], ray[2], epsilon = 1e-15);
         }
     }
 }
@@ -983,7 +984,7 @@ fn pixel_to_ray_round_trip_fisheye() {
             // Project to pixel
             let (u, v) = cam.project(x, y);
             // Recover ray
-            let ray = cam.pixel_to_ray(u, v);
+            let ray = cam.pixel_to_ray(u, v).unwrap();
             let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
             assert_relative_eq!(len, 1.0, epsilon = 1e-10);
             assert_relative_eq!(ray[0], dir[0], epsilon = 1e-8);
@@ -1018,7 +1019,7 @@ fn pixel_to_ray_simple_radial_fisheye_corners() {
             [320.0, 240.0],
         ];
         for &[u, v] in &corners {
-            let ray = cam.pixel_to_ray(u, v);
+            let ray = cam.pixel_to_ray(u, v).unwrap();
             let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
             assert!(
                 len.is_finite(),
@@ -1056,12 +1057,12 @@ fn pixel_to_ray_simple_radial_fisheye_wide_angle() {
     };
 
     // Principal point → straight ahead (canonical −Z)
-    let ray = cam.pixel_to_ray(500.0, 500.0);
+    let ray = cam.pixel_to_ray(500.0, 500.0).unwrap();
     assert_relative_eq!(ray[2], -1.0, epsilon = 1e-10);
 
     // Edge midpoint: r_d = 500/300 ≈ 1.667 rad ≈ 95° → just past 90°,
     // so the ray points behind the camera (canonical z > 0).
-    let ray = cam.pixel_to_ray(1000.0, 500.0);
+    let ray = cam.pixel_to_ray(1000.0, 500.0).unwrap();
     let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
     assert_relative_eq!(len, 1.0, epsilon = 1e-10);
     assert!(ray[0] > 0.0, "should point rightward");
@@ -1072,7 +1073,7 @@ fn pixel_to_ray_simple_radial_fisheye_wide_angle() {
     );
 
     // Corner: r_d ≈ 2.36 rad ≈ 135° → well past 90°
-    let ray = cam.pixel_to_ray(1000.0, 1000.0);
+    let ray = cam.pixel_to_ray(1000.0, 1000.0).unwrap();
     let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
     assert_relative_eq!(len, 1.0, epsilon = 1e-10);
     assert!(ray[0] > 0.0, "corner should point right");
@@ -1130,7 +1131,7 @@ fn pixel_to_ray_simple_radial_fisheye_wide_angle_with_distortion() {
             continue;
         }
 
-        let ray = cam.pixel_to_ray(u, v);
+        let ray = cam.pixel_to_ray(u, v).unwrap();
         let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
         assert_relative_eq!(len, 1.0, epsilon = 1e-10);
 
@@ -1165,7 +1166,7 @@ fn ray_to_pixel_round_trip_all_models() {
         ];
 
         for pt in &test_points {
-            let ray = cam.pixel_to_ray(pt[0], pt[1]);
+            let ray = cam.pixel_to_ray(pt[0], pt[1]).unwrap();
             if let Some((u, v)) = cam.ray_to_pixel(ray) {
                 // Thin prism / rad-tan fisheye models have larger round-trip
                 // errors due to blending in pixel_to_ray at moderate angles.
@@ -1228,7 +1229,7 @@ fn ray_to_pixel_jacobian_matches_central_difference() {
         // perspective-divide (1/rz) columns.
         for du in [-60.0, -25.0, 0.0, 25.0, 60.0] {
             for dv in [-60.0, -25.0, 0.0, 25.0, 60.0] {
-                let base = cam.pixel_to_ray(cx + du, cy + dv);
+                let base = cam.pixel_to_ray(cx + du, cy + dv).unwrap();
                 for scale in [0.5_f64, 1.0, 2.5] {
                     let ray = [base[0] * scale, base[1] * scale, base[2] * scale];
                     let Some((_, jac)) = cam.ray_to_pixel_with_jacobian(ray) else {
@@ -1378,7 +1379,7 @@ fn ray_to_pixel_batch_matches_single() {
 fn equirectangular_pixel_to_ray_center() {
     let cam = equirectangular();
     let (cx, cy) = cam.principal_point();
-    let ray = cam.pixel_to_ray(cx, cy);
+    let ray = cam.pixel_to_ray(cx, cy).unwrap();
     // Center (longitude 0) points along the canonical forward axis, −Z
     assert_relative_eq!(ray[0], 0.0, epsilon = 1e-10);
     assert_relative_eq!(ray[1], 0.0, epsilon = 1e-10);
@@ -1389,7 +1390,9 @@ fn equirectangular_pixel_to_ray_center() {
 fn equirectangular_pixel_to_ray_right_edge() {
     // Right edge is at longitude = π (pointing backward, canonical +Z)
     let cam = equirectangular();
-    let ray = cam.pixel_to_ray(cam.width as f64, cam.height as f64 / 2.0);
+    let ray = cam
+        .pixel_to_ray(cam.width as f64, cam.height as f64 / 2.0)
+        .unwrap();
     assert_relative_eq!(ray[0], 0.0, epsilon = 1e-10);
     assert_relative_eq!(ray[1], 0.0, epsilon = 1e-10);
     assert_relative_eq!(ray[2], 1.0, epsilon = 1e-10);
@@ -1399,7 +1402,7 @@ fn equirectangular_pixel_to_ray_right_edge() {
 fn equirectangular_pixel_to_ray_top() {
     // Top is at latitude = +π/2 (pointing along +Y)
     let cam = equirectangular();
-    let ray = cam.pixel_to_ray(cam.width as f64 / 2.0, 0.0);
+    let ray = cam.pixel_to_ray(cam.width as f64 / 2.0, 0.0).unwrap();
     assert_relative_eq!(ray[0], 0.0, epsilon = 1e-10);
     assert_relative_eq!(ray[1], 1.0, epsilon = 1e-10);
     assert_relative_eq!(ray[2], 0.0, epsilon = 1e-6);
@@ -1416,7 +1419,7 @@ fn equirectangular_round_trip() {
         [639.0, 319.0],
     ];
     for pt in &test_pixels {
-        let ray = cam.pixel_to_ray(pt[0], pt[1]);
+        let ray = cam.pixel_to_ray(pt[0], pt[1]).unwrap();
         let (u, v) = cam.ray_to_pixel(ray).unwrap();
         assert_relative_eq!(u, pt[0], epsilon = 1e-8);
         assert_relative_eq!(v, pt[1], epsilon = 1e-8);
@@ -1480,7 +1483,7 @@ fn ray_to_pixel_fisheye_round_trip_wide_angle() {
         let theta = angle_deg.to_radians();
         let ray_in = [theta.sin(), 0.0, -theta.cos()];
         if let Some((u, v)) = cam.ray_to_pixel(ray_in) {
-            let ray_out = cam.pixel_to_ray(u, v);
+            let ray_out = cam.pixel_to_ray(u, v).unwrap();
             let len = (ray_out[0] * ray_out[0] + ray_out[1] * ray_out[1] + ray_out[2] * ray_out[2])
                 .sqrt();
             assert_relative_eq!(len, 1.0, epsilon = 1e-10);
@@ -1989,7 +1992,7 @@ fn equidistant_seed_is_exactly_theta_over_f() {
                 assert_relative_eq!(v - cy, -f * theta * phi.sin(), epsilon = 1e-9);
             }
             // Inverse: back to the same unit ray, exactly.
-            let back = cam.pixel_to_ray(u, v);
+            let back = cam.pixel_to_ray(u, v).unwrap();
             for c in 0..3 {
                 assert_relative_eq!(back[c], ray[c], epsilon = 1e-9);
             }
@@ -2008,7 +2011,7 @@ fn equidistant_seed_round_trips_over_the_whole_sensor() {
     for iy in 0..48 {
         for ix in 0..48 {
             let (u, v) = (5.0 + 10.0 * ix as f64, 5.0 + 10.0 * iy as f64);
-            let ray = cam.pixel_to_ray(u, v);
+            let ray = cam.pixel_to_ray(u, v).unwrap();
             assert_relative_eq!(
                 (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt(),
                 1.0,
@@ -2137,10 +2140,14 @@ fn equidistant_seed_batch_maps_match_the_scalar_ones_past_90_degrees() {
             pixels.push([u, v]);
         }
     }
-    let back = cam.pixel_to_ray_batch(&pixels);
+    let back: Vec<[f64; 3]> = cam
+        .pixel_to_ray_batch(&pixels)
+        .into_iter()
+        .map(Option::unwrap)
+        .collect();
     let fwd = cam.ray_to_pixel_batch(&rays);
     for i in 0..rays.len() {
-        let s = cam.pixel_to_ray(pixels[i][0], pixels[i][1]);
+        let s = cam.pixel_to_ray(pixels[i][0], pixels[i][1]).unwrap();
         for c in 0..3 {
             assert_relative_eq!(back[i][c], s[c], epsilon = 0.0);
             assert_relative_eq!(back[i][c], rays[i][c], epsilon = 1e-9);
@@ -2197,7 +2204,7 @@ fn equidistant_native_is_exactly_theta_over_f_both_ways() {
                 assert_relative_eq!(v - cy, -f * theta * phi.sin(), epsilon = 1e-9);
             }
             // Inverse: exactly back to the same unit ray — no Newton, no blend.
-            let back = cam.pixel_to_ray(u, v);
+            let back = cam.pixel_to_ray(u, v).unwrap();
             for c in 0..3 {
                 assert_relative_eq!(back[c], ray[c], epsilon = 1e-12);
             }
@@ -2223,8 +2230,8 @@ fn equidistant_native_agrees_with_the_k1_zero_convention() {
             let (ul, vl) = legacy.ray_to_pixel(ray).unwrap();
             assert_relative_eq!(un, ul, epsilon = 1e-12);
             assert_relative_eq!(vn, vl, epsilon = 1e-12);
-            let rn = native.pixel_to_ray(un, vn);
-            let rl = legacy.pixel_to_ray(ul, vl);
+            let rn = native.pixel_to_ray(un, vn).unwrap();
+            let rl = legacy.pixel_to_ray(ul, vl).unwrap();
             for c in 0..3 {
                 assert_relative_eq!(rn[c], rl[c], epsilon = 1e-12);
             }
@@ -2310,7 +2317,7 @@ fn equidistant_native_jacobian_matches_central_difference_over_the_sensor() {
             if (u - cx).hypot(v - cy) > 239.0 {
                 continue; // outside the image circle
             }
-            let base = cam.pixel_to_ray(u, v);
+            let base = cam.pixel_to_ray(u, v).unwrap();
             for scale in [0.5f64, 1.0, 3.0] {
                 let ray = [base[0] * scale, base[1] * scale, base[2] * scale];
                 samples += check(ray, &mut past_90, &mut worst);
@@ -2569,7 +2576,7 @@ fn simple_radial_fisheye_pixel_to_ray_inverts_the_projection_past_90_degrees() {
             for phi_deg in [0.0f64, 47.0, 133.0, 271.0] {
                 let ray = ray_at(theta, phi_deg.to_radians());
                 let (u, v) = cam.ray_to_pixel(ray).unwrap();
-                let back = cam.pixel_to_ray(u, v);
+                let back = cam.pixel_to_ray(u, v).unwrap();
                 let dot = (0..3).map(|c| back[c] * ray[c]).sum::<f64>();
                 worst_rad = worst_rad.max(dot.clamp(-1.0, 1.0).acos());
                 let (u2, v2) = cam.ray_to_pixel(back).unwrap();
@@ -2686,8 +2693,8 @@ fn assert_bitwise_equidistant(cam: &CameraIntrinsics, native: &CameraIntrinsics)
                 }
             }
             // pixel_to_ray from the shared pixel.
-            let rs = cam.pixel_to_ray(us, vs);
-            let rn = native.pixel_to_ray(un, vn);
+            let rs = cam.pixel_to_ray(us, vs).unwrap();
+            let rn = native.pixel_to_ray(un, vn).unwrap();
             for c in 0..3 {
                 assert_eq!(rs[c].to_bits(), rn[c].to_bits());
             }
@@ -2771,7 +2778,7 @@ fn sfmtool_fisheye_round_trips_with_a_live_bspline_past_90_degrees() {
         for phi_deg in [0.0f64, 47.0, 133.0, 271.0] {
             let ray = ray_at(theta, phi_deg.to_radians());
             let (u, v) = cam.ray_to_pixel(ray).unwrap();
-            let back = cam.pixel_to_ray(u, v);
+            let back = cam.pixel_to_ray(u, v).unwrap();
             let dot = (0..3).map(|c| back[c] * ray[c]).sum::<f64>();
             worst_rad = worst_rad.max(dot.clamp(-1.0, 1.0).acos());
             let (u2, v2) = cam.ray_to_pixel(back).unwrap();
@@ -3007,8 +3014,8 @@ fn assert_bitwise_simple_pinhole(cam: &CameraIntrinsics, native: &CameraIntrinsi
                     );
                 }
             }
-            let rs = cam.pixel_to_ray(us, vs);
-            let rn = native.pixel_to_ray(un, vn);
+            let rs = cam.pixel_to_ray(us, vs).unwrap();
+            let rn = native.pixel_to_ray(un, vn).unwrap();
             for c in 0..3 {
                 assert_eq!(rs[c].to_bits(), rn[c].to_bits());
             }
@@ -3019,8 +3026,8 @@ fn assert_bitwise_simple_pinhole(cam: &CameraIntrinsics, native: &CameraIntrinsi
     // The frame's own boundary, where a spline would depart most: corners and
     // edge midpoints of the 480² image.
     for &(u, v) in &CameraIntrinsics::boundary_samples(cam.width, cam.height) {
-        let rs = cam.pixel_to_ray(u, v);
-        let rn = native.pixel_to_ray(u, v);
+        let rs = cam.pixel_to_ray(u, v).unwrap();
+        let rn = native.pixel_to_ray(u, v).unwrap();
         for c in 0..3 {
             assert_eq!(rs[c].to_bits(), rn[c].to_bits(), "pixel ({u}, {v})");
         }
@@ -3105,7 +3112,7 @@ fn sfmtool_pinhole_round_trips_with_a_live_bspline_across_the_rho_max_seam() {
         for phi_deg in [0.0f64, 47.0, 133.0, 271.0] {
             let ray = ray_at(theta, phi_deg.to_radians());
             let (u, v) = cam.ray_to_pixel(ray).unwrap();
-            let back = cam.pixel_to_ray(u, v);
+            let back = cam.pixel_to_ray(u, v).unwrap();
             let dot = (0..3).map(|c| back[c] * ray[c]).sum::<f64>();
             worst_rad = worst_rad.max(dot.clamp(-1.0, 1.0).acos());
             let (u2, v2) = cam.ray_to_pixel(back).unwrap();
@@ -3354,7 +3361,7 @@ fn sfmtool_pinhole_one_spline_evaluation_gates_distorts_and_differentiates() {
 }
 
 #[test]
-fn sfmtool_pinhole_inverse_falls_back_to_the_identity_with_no_invertible_radius() {
+fn sfmtool_pinhole_inverse_reports_no_ray_with_no_invertible_radius() {
     // A spline folded so far that ρ_max + δ(ρ_max) ≤ 0: the distorted radius
     // is non-positive at the domain end, so no positive r_d is reachable and
     // `recover_radial_bspline` reports non-convergence. The last coefficient
@@ -3373,16 +3380,18 @@ fn sfmtool_pinhole_inverse_falls_back_to_the_identity_with_no_invertible_radius(
         assert_eq!(rho, 0.0, "the report carries the axis radius");
     }
 
-    // The kernel answers that report with the identity, not with the reported
-    // radius — which would scale every pixel onto the optical axis.
+    // The tangent-plane kernel answers that report with the identity, not with
+    // the reported radius — which would scale every pixel onto the optical
+    // axis.
     for &(x_d, y_d) in &[(0.3f64, 0.0f64), (-0.4, 0.7), (1.2, -0.9), (0.02, 0.03)] {
         let (x, y) = undistort_sfmtool_pinhole(x_d, y_d, &coeffs, BSPLINE_RHO_MAX);
         assert_eq!(x.to_bits(), x_d.to_bits(), "({x_d}, {y_d}) moved in x");
         assert_eq!(y.to_bits(), y_d.to_bits(), "({x_d}, {y_d}) moved in y");
     }
 
-    // End to end: distinct pixels unproject to distinct rays, each one the
-    // base pinhole's, and none of them collapsed onto the axis.
+    // End to end, no pixel off the principal point has a ray: the forward map
+    // reaches no point to its radius. The principal point keeps the axis, and
+    // the tangent-plane `unproject` keeps the base pinhole's inverse.
     let f = 250.0;
     let cam = sfmtool_pinhole_at(f, coeffs);
     let plain = simple_pinhole_at(f);
@@ -3392,14 +3401,46 @@ fn sfmtool_pinhole_inverse_falls_back_to_the_identity_with_no_invertible_radius(
         (410.0, 300.0),
         (479.0, 479.0),
     ] {
-        let back = cam.pixel_to_ray(u, v);
-        let want = plain.pixel_to_ray(u, v);
-        for c in 0..3 {
-            assert_relative_eq!(back[c], want[c], epsilon = 1e-12);
-        }
-        let off_axis = back[0].hypot(back[1]);
-        assert!(off_axis > 1e-3, "({u}, {v}) collapsed onto the axis");
+        assert_eq!(cam.pixel_to_ray(u, v), None, "({u}, {v}) has a ray");
+        assert_eq!(cam.pixel_to_ray_batch(&[[u, v]]), [None]);
+        assert_eq!(cam.unproject(u, v), plain.unproject(u, v));
     }
+    assert_eq!(cam.pixel_to_ray(240.0, 240.0), Some([0.0, 0.0, -1.0]));
+}
+
+/// A monotone `SFMTOOL_FISHEYE` spline maps `θ = π` to a finite reach. A pixel past the reach has no ray, in the
+/// scalar and the batch inverse alike; a pixel inside it round-trips; and the
+/// within-reach ray of a pixel past it is the rim's, `θ` near `π`.
+#[test]
+fn sfmtool_fisheye_inverse_reports_no_ray_past_the_reach() {
+    let f = 100.0;
+    // Close to the equidistant base, whose reach at f = 100 is 100·π ≈ 314
+    // px, inside the frame's corner (240·√2 ≈ 339 px).
+    let coeffs = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.01];
+    assert!(bspline::bspline_is_monotone(
+        &coeffs,
+        BSPLINE_THETA_MAX,
+        BSPLINE_THETA_MAX
+    ));
+    let cam = sfmtool_fisheye_at(f, coeffs.clone());
+    let reach = f
+        * (std::f64::consts::PI
+            + bspline::delta_and_deriv(&coeffs, BSPLINE_THETA_MAX, std::f64::consts::PI).0);
+    assert!(
+        reach < 240.0 * std::f64::consts::SQRT_2 - 10.0,
+        "the fixture reaches the corner: {reach}"
+    );
+    let past = [240.0 + reach + 2.0, 240.0];
+    assert_eq!(cam.pixel_to_ray(past[0], past[1]), None);
+    assert_eq!(cam.pixel_to_ray_batch(&[past]), [None]);
+    let rim = cam.pixel_to_ray_within_reach(past[0], past[1]);
+    assert!(rim[2] > 0.999, "the rim ray is not near θ = π: {rim:?}");
+    let inside = [240.0 + reach - 2.0, 240.0];
+    let ray = cam
+        .pixel_to_ray(inside[0], inside[1])
+        .expect("a ray inside the reach");
+    let (u, v) = cam.ray_to_pixel(ray).expect("the ray projects");
+    assert!((u - inside[0]).abs() < 1e-6 && (v - inside[1]).abs() < 1e-6);
 }
 
 #[test]
@@ -3595,7 +3636,7 @@ fn sfmtool_fisheye_round_trips_beyond_theta_max_with_a_live_bspline() {
         for phi_deg in [0.0f64, 97.0, 241.0] {
             let ray = ray_at(theta, phi_deg.to_radians());
             let (u, v) = cam.ray_to_pixel(ray).unwrap();
-            let back = cam.pixel_to_ray(u, v);
+            let back = cam.pixel_to_ray(u, v).unwrap();
             let (u2, v2) = cam.ray_to_pixel(back).unwrap();
             assert!(
                 (u2 - u).hypot(v2 - v) < 1e-9,
@@ -3616,7 +3657,7 @@ fn sfmtool_pinhole_round_trips_beyond_rho_max_with_a_live_bspline() {
         for phi_deg in [0.0f64, 97.0, 241.0] {
             let ray = ray_at(rho.atan(), phi_deg.to_radians());
             let (u, v) = cam.ray_to_pixel(ray).unwrap();
-            let back = cam.pixel_to_ray(u, v);
+            let back = cam.pixel_to_ray(u, v).unwrap();
             let (u2, v2) = cam.ray_to_pixel(back).unwrap();
             assert!(
                 (u2 - u).hypot(v2 - v) < 1e-9,
@@ -4223,7 +4264,7 @@ fn thin_prism_family_ray_round_trips_at_zero_and_live_coefficients() {
                 let (x_d, y_d) = model
                     .distort_ray(ray)
                     .unwrap_or_else(|| panic!("{label}: no projection for {ray:?}"));
-                let back = model.undistort_to_ray(x_d, y_d);
+                let back = model.undistort_to_ray(x_d, y_d).unwrap();
                 let err = (back[0] - ray[0])
                     .hypot(back[1] - ray[1])
                     .hypot(back[2] - ray[2]);

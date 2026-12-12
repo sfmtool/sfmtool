@@ -88,7 +88,7 @@ impl Pair {
         world: World,
         camera: &CameraIntrinsics,
     ) -> Option<Self> {
-        let ray = camera.pixel_to_ray(uv[0], uv[1]);
+        let ray = camera.pixel_to_ray(uv[0], uv[1])?;
         let ray = Vector3::new(ray[0], ray[1], ray[2]);
         let norm = ray.norm();
         (norm > 0.0 && norm.is_finite()).then(|| Pair {

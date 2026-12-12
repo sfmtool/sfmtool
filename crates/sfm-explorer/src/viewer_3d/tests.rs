@@ -983,7 +983,9 @@ fn feature_bearing(
     let recon = node.recon();
     let photo = &recon.image_set.images[image.index()];
     let lens = &recon.image_set.cameras[photo.camera_index as usize];
-    let ray = lens.pixel_to_ray(f64::from(pixel[0]), f64::from(pixel[1]));
+    let ray = lens
+        .pixel_to_ray(f64::from(pixel[0]), f64::from(pixel[1]))
+        .unwrap();
     let (world_pose, _) = super::transformed_pose(photo, node.transform());
     world_pose.inverse() * Vector3::new(ray[0], ray[1], ray[2])
 }

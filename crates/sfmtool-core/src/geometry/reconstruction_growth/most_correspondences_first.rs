@@ -377,7 +377,9 @@ fn gather_for_resection(
     let bearings = found
         .uv
         .iter()
-        .map(|p| Vector3::from(camera.pixel_to_ray(p[0], p[1])))
+        // A keypoint the lens maps no ray to has a `NaN` bearing, which the
+        // resection never counts as an inlier.
+        .map(|p| Vector3::from(camera.pixel_to_ray(p[0], p[1]).unwrap_or([f64::NAN; 3])))
         .collect();
     (found, bearings)
 }

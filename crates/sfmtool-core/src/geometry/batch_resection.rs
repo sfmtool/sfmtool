@@ -516,12 +516,11 @@ pub(crate) fn resect_checked_images(
             if uv.len() < options.min_obs {
                 return (UnitQuaternion::identity(), Vector3::zeros(), 0.0, false);
             }
+            // A keypoint the lens maps no ray to has a `NaN` bearing, which
+            // the resection never counts as an inlier.
             let bearings: Vec<Vector3<f64>> = uv
                 .iter()
-                .map(|p| {
-                    let d = camera.pixel_to_ray(p[0], p[1]);
-                    Vector3::new(d[0], d[1], d[2])
-                })
+                .map(|p| Vector3::from(camera.pixel_to_ray(p[0], p[1]).unwrap_or([f64::NAN; 3])))
                 .collect();
             let inits: Vec<(UnitQuaternion<f64>, Vector3<f64>)> = match &covis {
                 Some(c) => c

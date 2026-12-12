@@ -1059,8 +1059,8 @@ fn start_view(
     let depth = if along > 0.05 * radius { along } else { radius };
     let target = eye + forward * depth;
     let (w, h) = (camera.width as f64, camera.height as f64);
-    let top = camera.pixel_to_ray(w / 2.0, 0.0);
-    let bottom = camera.pixel_to_ray(w / 2.0, h);
+    let top = camera.pixel_to_ray_within_reach(w / 2.0, 0.0);
+    let bottom = camera.pixel_to_ray_within_reach(w / 2.0, h);
     let cos = top[0] * bottom[0] + top[1] * bottom[1] + top[2] * bottom[2];
     let fov = cos.clamp(-1.0, 1.0).acos().to_degrees();
     let fov = if fov.is_finite() {

@@ -514,7 +514,7 @@ pub(super) fn surface_place(
     pose: &RigidTransform,
     pixel: [f64; 2],
 ) -> Option<(f64, f64)> {
-    let ray = camera.pixel_to_ray(pixel[0], pixel[1]);
+    let ray = camera.pixel_to_ray(pixel[0], pixel[1])?;
     let direction = pose.to_rotation_matrix().transpose() * Vector3::from(ray);
     let met = patch_frame.meet_surface(
         heights,

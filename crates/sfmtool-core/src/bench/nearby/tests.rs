@@ -155,7 +155,7 @@ fn the_patch_reads_best_at_the_planes_distance() {
     let scene = Scene::from_centers(&CENTERS, depth);
     let views = scene.views();
     let camera = ViewCamera::new(&views[0]);
-    let ray = camera.ray(PIXEL).normalize();
+    let ray = camera.ray(PIXEL).unwrap().normalize();
     // The plane z = depth, along the pixel's ray.
     let t = (depth - camera.center.z) / ray.z;
     let patch = RayPatch {
@@ -451,7 +451,7 @@ fn the_sweep_refuses_a_query_that_names_no_place() {
 /// The pixel's ray in image 0: its camera centre and unit direction.
 fn query_ray(views: &[ProjectedImage<'_>]) -> (Vector3<f64>, Vector3<f64>) {
     let camera = ViewCamera::new(&views[0]);
-    (camera.center, camera.ray(PIXEL).normalize())
+    (camera.center, camera.ray(PIXEL).unwrap().normalize())
 }
 
 /// The point `t` along the queried ray, sighted where it lands in every image.

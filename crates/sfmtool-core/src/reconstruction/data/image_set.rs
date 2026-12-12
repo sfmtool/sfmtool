@@ -341,7 +341,7 @@ impl ImageSet {
         let image = self.images.get(image_index)?;
         self.cameras.get(image.camera_index as usize)?;
         let camera = self.image_intrinsics(image_index);
-        let ray = camera.pixel_to_ray(pixel[0], pixel[1]);
+        let ray = camera.pixel_to_ray(pixel[0], pixel[1])?;
         let cam = nalgebra::Vector3::new(ray[0], ray[1], ray[2]);
         if !cam.iter().all(|c| c.is_finite()) || cam.norm() <= 0.0 {
             return None;

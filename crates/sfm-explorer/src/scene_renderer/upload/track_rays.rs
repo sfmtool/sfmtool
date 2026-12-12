@@ -108,7 +108,8 @@ pub(super) fn track_ray_instances(
 
             // Unproject the keypoint to a camera-local unit ray, then rotate
             // to world space: d_world = R^T * d_cam.
-            let d_cam = camera.pixel_to_ray(obs_pixel[0], obs_pixel[1]);
+            // A keypoint the lens maps no ray to draws no ray.
+            let d_cam = camera.pixel_to_ray(obs_pixel[0], obs_pixel[1])?;
             let r_flat = image.camera_to_world_rotation_flat();
             let d_world = nalgebra::Vector3::new(
                 r_flat[0] * d_cam[0] + r_flat[1] * d_cam[1] + r_flat[2] * d_cam[2],

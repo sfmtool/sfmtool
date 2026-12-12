@@ -196,7 +196,7 @@ pub fn measure_essential_split(
     let (r1, r2): (Vec<Vector3<f64>>, Vec<Vector3<f64>>) = rays_a
         .iter()
         .zip(&rays_b)
-        .filter_map(|(a, b)| Some((unit(a)?, unit(b)?)))
+        .filter_map(|(a, b)| Some((unit(a.as_ref()?)?, unit(b.as_ref()?)?)))
         .unzip();
     let matches = r1.len();
     let not_measured = |reason| Ok(EssentialSplitOutcome::NotMeasured { matches, reason });

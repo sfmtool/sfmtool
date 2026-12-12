@@ -59,7 +59,7 @@ fn scene() -> Scene {
 fn plane_distance(scene: &Scene) -> f64 {
     let views = scene.views();
     let camera = ViewCamera::new(&views[0]);
-    let ray = camera.ray(PIXEL).normalize();
+    let ray = camera.ray(PIXEL).unwrap().normalize();
     (PLANE - camera.center.z) / ray.z
 }
 
@@ -236,7 +236,7 @@ fn candidates(scene: &Scene) -> Vec<Owned> {
     [t, t * 0.75]
         .iter()
         .map(|&t| {
-            let x = Point3::from(camera.center + camera.ray(PIXEL).normalize() * t);
+            let x = Point3::from(camera.center + camera.ray(PIXEL).unwrap().normalize() * t);
             let sightings: Vec<(u32, [f64; 2])> = (0..CENTERS.len() as u32)
                 .map(|i| (i, scene.project(i as usize, x)))
                 .collect();
@@ -318,7 +318,7 @@ fn the_far_field_sweep_is_the_same_on_every_read_path() {
         // The version's one point, which only the refit's fit reads: where
         // the pixel's ray meets the plane.
         let camera = ViewCamera::new(&views[0]);
-        let ray = camera.ray(PIXEL).normalize();
+        let ray = camera.ray(PIXEL).unwrap().normalize();
         let world = camera.center + ray * ((far_depth() - camera.center.z) / ray.z);
         let found = far_field_sweep(
             &edited(scene, Point3::from(world)),

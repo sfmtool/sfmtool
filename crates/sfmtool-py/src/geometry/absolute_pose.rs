@@ -197,9 +197,11 @@ pub fn estimate_absolute_pose(
             let view = points2d_or_bearings.as_array();
             let pixels: Vec<[f64; 2]> = view.rows().into_iter().map(|r| [r[0], r[1]]).collect();
             let rays = cam.inner.pixel_to_ray_batch(&pixels);
+            // A pixel the lens maps no ray to has a NaN bearing, which is
+            // never an inlier.
             let bearings: Vec<Vector3<f64>> = rays
                 .iter()
-                .map(|r| Vector3::new(r[0], r[1], r[2]))
+                .map(|r| Vector3::from(r.unwrap_or([f64::NAN; 3])))
                 .collect();
             let angular = match max_angular_error {
                 Some(a) => a,

@@ -36,7 +36,9 @@ pub(super) fn generate_bg_distorted_mesh(
         for i in 0..n {
             let s = i as f64 / (n - 1) as f64;
             let t = j as f64 / (n - 1) as f64;
-            let ray = camera.pixel_to_ray(s * w, t * h);
+            // A pixel past the lens's reach is drawn on the rim of what it
+            // sees.
+            let ray = camera.pixel_to_ray_within_reach(s * w, t * h);
 
             // Transform ray direction from camera space to world space
             let rx = r_world_from_cam[0] * ray[0]

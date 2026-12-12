@@ -64,7 +64,7 @@ fn synthetic_pair(
     let (w, h) = (f64::from(camera.width), f64::from(camera.height));
     while pair.a.len() < n {
         let pixel = [rng.random_range(0.0..w), rng.random_range(0.0..h)];
-        let ray = Vector3::from(camera.pixel_to_ray(pixel[0], pixel[1]));
+        let ray = Vector3::from(camera.pixel_to_ray(pixel[0], pixel[1]).unwrap());
         let x1 = ray * rng.random_range(2.0..20.0);
         let x2 = rotation * x1 + translation;
         let Some((u, v)) = camera.ray_to_pixel([x2.x, x2.y, x2.z]) else {
@@ -143,7 +143,7 @@ fn a_fisheye_pair_past_the_hemisphere_gives_its_rotation_and_parallax() {
     let behind = pair
         .a
         .iter()
-        .filter(|p| camera.pixel_to_ray(p[0], p[1])[2] > 0.0)
+        .filter(|p| camera.pixel_to_ray(p[0], p[1]).unwrap()[2] > 0.0)
         .count();
     assert!(behind > 20, "{behind} rays behind the image plane");
     assert_recovers(camera, 15.0, Vector3::new(0.8, -0.1, 0.3));

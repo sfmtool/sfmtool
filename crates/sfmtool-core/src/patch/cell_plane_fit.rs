@@ -71,7 +71,7 @@ impl<'a> PosedView<'a> {
     /// The world ray through `pixel` of this view, with pixel-noise floor
     /// `floor_px`; `None` when the camera model returns no finite direction.
     pub(crate) fn ray_through(&self, pixel: [f64; 2], floor_px: f64) -> Option<CellRay> {
-        let d = self.camera.pixel_to_ray(pixel[0], pixel[1]);
+        let d = self.camera.pixel_to_ray(pixel[0], pixel[1])?;
         let d = self.r_wc * Vector3::new(d[0], d[1], d[2]);
         let len = d.norm();
         if !(len.is_finite() && len > 0.0) {

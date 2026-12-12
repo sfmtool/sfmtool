@@ -365,7 +365,7 @@ fn near_and_far(turn_deg: f64, travel: f64, near: f64) -> (Vec<[f64; 2]>, Vec<[f
     let (mut a, mut b) = (Vec::new(), Vec::new());
     while a.len() < 400 {
         let pixel = [rng.random_range(0.0..640.0), rng.random_range(0.0..480.0)];
-        let ray = Vector3::from(camera.pixel_to_ray(pixel[0], pixel[1]));
+        let ray = Vector3::from(camera.pixel_to_ray(pixel[0], pixel[1]).unwrap());
         let depth = if rng.random_range(0.0..1.0) < near {
             rng.random_range(4.0..8.0)
         } else {

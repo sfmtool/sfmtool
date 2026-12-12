@@ -997,7 +997,9 @@ fn triangulate_groups(
                 ),
             };
             let camera = &intrinsics[image];
-            let ray = camera.pixel_to_ray(uv[0], uv[1]);
+            let Some(ray) = camera.pixel_to_ray(uv[0], uv[1]) else {
+                continue;
+            };
             let world = rotation.inverse() * Vector3::new(ray[0], ray[1], ray[2]);
             let norm = world.norm();
             if norm <= 0.0 || norm.is_nan() {
@@ -1053,7 +1055,9 @@ fn held_out_bearings(
                 continue;
             };
             let camera = &intrinsics[image];
-            let ray = camera.pixel_to_ray(uv[0], uv[1]);
+            let Some(ray) = camera.pixel_to_ray(uv[0], uv[1]) else {
+                continue;
+            };
             let world = recon.image_set.images[image].quaternion_wxyz.inverse()
                 * Vector3::new(ray[0], ray[1], ray[2]);
             let norm = world.norm();

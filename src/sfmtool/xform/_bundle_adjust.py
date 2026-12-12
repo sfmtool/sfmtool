@@ -196,6 +196,12 @@ class BundleAdjustTransform:
             cost). ``None``, the default, is each camera's stored setting, or
             ``"UNKNOWN"`` where it has none. Given only with
             ``image_rolling_shutter``.
+        trend: Whether sfmtool's adjustment places a released spline's
+            weakly supported coefficients on a global trend and keeps a
+            fisheye map reaching its farthest observation, at the kernel's
+            default setting (default ``True``; ``--bundle-adjust trend=off``
+            clears it). pycolmap's adjustment releases no spline, so it does
+            not apply there.
 
     Any per-image release runs sfmtool's adjustment, which refuses one on a
     camera that cannot take it, naming the camera.
@@ -217,6 +223,7 @@ class BundleAdjustTransform:
         image_radial_bspline: bool = False,
         image_rolling_shutter: bool = False,
         scanlines: str | None = None,
+        trend: bool = True,
     ):
         if scanlines is not None:
             if scanlines not in SCANLINES_CHOICES:
@@ -239,6 +246,7 @@ class BundleAdjustTransform:
         self.image_radial_bspline = image_radial_bspline
         self.image_rolling_shutter = image_rolling_shutter
         self.scanlines = scanlines
+        self.trend = trend
 
     @property
     def releases_per_image(self) -> bool:
@@ -331,7 +339,10 @@ class BundleAdjustTransform:
             for camera, released in zip(recon.cameras, self._released(recon))
         ]
         adjusted, report = EditedReconstruction(recon).bundle_adjust(
-            releases=releases, free_points_cross=self.cross
+            releases=releases,
+            free_points_cross=self.cross,
+            # Leaving the keyword out keeps the binding's default trend.
+            **({} if self.trend else {"bspline_trend": None}),
         )
         print(
             f"    {report['images']} images, {report['points']} points, "
@@ -653,4 +664,6 @@ class BundleAdjustTransform:
                 params += f", {key}=on"
         if self.scanlines is not None:
             params += f", scanlines={self.scanlines.lower()}"
+        if not self.trend:
+            params += ", trend=off"
         return f"Bundle adjustment (release: {opt_str}{params})"

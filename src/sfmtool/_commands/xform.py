@@ -70,7 +70,9 @@ from ..xform._arg_parser import (
         "'image_principal_point=on', 'image_radial_bspline=on' and "
         "'image_rolling_shutter=on' release that field of each image, by "
         "sfmtool's adjustment, and 'scanlines=rows|columns|unknown' chooses the "
-        "scanlines the rolling-shutter rates are solved on."
+        "scanlines the rolling-shutter rates are solved on. A released spline's "
+        "weakly supported coefficients are placed on a global trend; "
+        "'trend=off' turns that off."
     ),
 )
 @click.option(
@@ -475,7 +477,7 @@ def xform(ctx, input_path, output_path, **kwargs):
 
     \b
     Optimization:
-      --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=)
+      --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=, trend=)
       --refine-normals [method=NAME]      Turn each patch to its masked-plane, grown-plane or pairwise-flow normal (reads source images)
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)

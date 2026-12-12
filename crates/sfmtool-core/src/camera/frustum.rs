@@ -376,7 +376,9 @@ pub struct DistortedFrustumGrid {
 ///
 /// Each grid vertex `(i, j)` maps to a pixel position on the image boundary
 /// and interior, is unprojected through the camera's distortion model to get
-/// the true ray direction, then placed at the frustum's far plane distance.
+/// the true ray direction, then placed at the frustum's far plane distance. A
+/// pixel the lens maps no ray to takes the ray at the edge of its reach
+/// ([`CameraIntrinsics::pixel_to_ray_within_reach`]).
 ///
 /// For pinhole cameras (no distortion), the result is a flat quad identical to
 /// `compute_frustum_corners()`.
@@ -420,7 +422,7 @@ pub fn compute_distorted_frustum_grid(
             let v = (j as f64 / (n - 1) as f64) * h;
 
             // Get unit ray direction (works correctly for fisheye beyond 180°)
-            let ray = camera.pixel_to_ray(u, v);
+            let ray = camera.pixel_to_ray_within_reach(u, v);
             let dir = Vector3::new(ray[0], ray[1], ray[2]);
 
             // Camera-space point on far surface

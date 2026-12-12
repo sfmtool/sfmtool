@@ -74,7 +74,10 @@ pub(crate) fn compute_observation_metrics(
 
     // Ray angle: angle between the observation ray and the actual point direction
     // Both computed in camera space.
-    let obs_ray = camera.pixel_to_ray(feature_xy[0] as f64, feature_xy[1] as f64);
+    // A keypoint the lens maps no ray to has no angle.
+    let Some(obs_ray) = camera.pixel_to_ray(feature_xy[0] as f64, feature_xy[1] as f64) else {
+        return (reproj_error, f32::NAN);
+    };
     let obs_ray = Vector3::new(obs_ray[0], obs_ray[1], obs_ray[2]);
 
     let dot = obs_ray.dot(&point_dir).clamp(-1.0, 1.0);

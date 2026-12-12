@@ -73,7 +73,9 @@ fn synthetic_sources(n: usize) -> SourceList {
             let mut data = vec![0u8; (w * w * 3) as usize];
             for row in 0..w {
                 for col in 0..w {
-                    let ray = cam.pixel_to_ray(col as f64 + 0.5, row as f64 + 0.5);
+                    let ray = cam
+                        .pixel_to_ray(col as f64 + 0.5, row as f64 + 0.5)
+                        .unwrap();
                     let world = r_inv * Vector3::new(ray[0], ray[1], ray[2]);
                     let base = ((row * w + col) * 3) as usize;
                     data[base] = ((0.5 + 0.4 * world.x).clamp(0.0, 1.0) * 255.0).round() as u8;

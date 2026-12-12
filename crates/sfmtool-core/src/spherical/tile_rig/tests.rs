@@ -520,7 +520,7 @@ fn tile_camera_centre_pixel_unprojects_to_tile_direction() {
     for i in 0..rig.len() {
         // Centre pixel = (cx, cy); the canonical tile-camera ray must be
         // (0, 0, −1).
-        let ray = cam.pixel_to_ray(half, half);
+        let ray = cam.pixel_to_ray(half, half).unwrap();
         // Rotate to world via R_world_from_tile_camera · (0,0,−1): the third
         // column is −direction, so the world ray is the tile direction.
         let rc = rig.tile_rotation(i);

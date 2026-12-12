@@ -129,10 +129,11 @@ impl<'a> ViewCamera<'a> {
         self.rotation.transpose() * direction
     }
 
-    /// The world-frame unit ray through a pixel.
-    pub(crate) fn ray(&self, pixel: [f64; 2]) -> Vector3<f64> {
-        let d = self.view.camera.pixel_to_ray(pixel[0], pixel[1]);
-        self.rotation.transpose() * Vector3::new(d[0], d[1], d[2])
+    /// The world-frame unit ray through a pixel, `None` where the lens maps
+    /// no ray to it.
+    pub(crate) fn ray(&self, pixel: [f64; 2]) -> Option<Vector3<f64>> {
+        let d = self.view.camera.pixel_to_ray(pixel[0], pixel[1])?;
+        Some(self.rotation.transpose() * Vector3::new(d[0], d[1], d[2]))
     }
 
     /// Whether `pixel` lies at least `margin` px inside the frame.

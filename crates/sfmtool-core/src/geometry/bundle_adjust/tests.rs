@@ -1054,7 +1054,7 @@ fn nan_direction_reborn_as_mean_back_rotated_ray() {
             continue;
         }
         let i = s.obs_img[k] as usize;
-        let ray = s.cam.pixel_to_ray(s.uv[k][0], s.uv[k][1]);
+        let ray = s.cam.pixel_to_ray(s.uv[k][0], s.uv[k][1]).unwrap();
         sum += s.quats[i].inverse() * Vector3::new(ray[0], ray[1], ray[2]);
     }
     let expected = (sum / n_victim_obs as f64).normalize();
@@ -2927,15 +2927,36 @@ fn sfmtool_fisheye(f: f64, bspline: &[f64]) -> CameraIntrinsics {
     }
 }
 
-/// [`run`] with the focal and spline releases.
+/// [`run`] with the focal and spline releases, under the default trend
+/// regularization.
 fn run_bspline(
     s: &mut Scene,
     opt_f: bool,
     opt_bspline: bool,
     schedule: &[BaSchedule],
 ) -> BundleAdjustment {
+    run_bspline_trend(
+        s,
+        opt_f,
+        opt_bspline,
+        schedule,
+        Some(SplineTrendOptions::default()),
+    )
+}
+
+/// [`run_bspline`] under the trend regularization `trend`, `None` for off.
+fn run_bspline_trend(
+    s: &mut Scene,
+    opt_f: bool,
+    opt_bspline: bool,
+    schedule: &[BaSchedule],
+    trend: Option<SplineTrendOptions>,
+) -> BundleAdjustment {
     bundle_adjust(
-        &BaCameras::shared(&s.cam, s.quats.len()),
+        &BaCameras {
+            bspline_trend: trend,
+            ..BaCameras::shared(&s.cam, s.quats.len())
+        },
         &mut s.quats,
         &mut s.trans,
         &mut s.points,
@@ -2965,16 +2986,20 @@ fn run_bspline(
     .unwrap()
 }
 
-/// [`run_bspline`] with a `point_at_infinity` mask.
-fn run_bspline_masked(
+/// [`run_bspline_trend`] with a `point_at_infinity` mask.
+fn run_bspline_masked_trend(
     s: &mut Scene,
     mask: &[bool],
     opt_f: bool,
     opt_bspline: bool,
     schedule: &[BaSchedule],
+    trend: Option<SplineTrendOptions>,
 ) -> BundleAdjustment {
     bundle_adjust(
-        &BaCameras::shared(&s.cam, s.quats.len()),
+        &BaCameras {
+            bspline_trend: trend,
+            ..BaCameras::shared(&s.cam, s.quats.len())
+        },
         &mut s.quats,
         &mut s.trans,
         &mut s.points,
@@ -3013,6 +3038,70 @@ fn worst_map_err_px(f: f64, a: &[f64], b: &[f64], lo: f64, hi: f64) -> f64 {
             f * (bspline_delta(a, THETA_MAX, theta) - bspline_delta(b, THETA_MAX, theta)).abs()
         })
         .fold(0.0f64, f64::max)
+}
+
+/// Largest difference in pixels between two `SFMTOOL_FISHEYE` maps' radii,
+/// `f_a·(θ + δ_a(θ))` against `f_b·(θ + δ_b(θ))`, over `θ ∈ [lo, hi]`: the
+/// pixel map itself, so a focal traded against the spline costs nothing where
+/// the map is the same.
+fn fisheye_map_px(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) -> f64 {
+    (0..=200)
+        .map(|s| {
+            let theta = lo + (hi - lo) * s as f64 / 200.0;
+            (f_a * (theta + bspline_delta(a, THETA_MAX, theta))
+                - f_b * (theta + bspline_delta(b, THETA_MAX, theta)))
+            .abs()
+        })
+        .fold(0.0f64, f64::max)
+}
+
+/// The keypoint noise of the noisy recovery tests, px, and their draws. The
+/// far-field and focal-and-spline scenes take a third of it (see their tests).
+const RECOVERY_NOISE_PX: f64 = 0.3;
+const RECOVERY_SEEDS: [u64; 3] = [3, 7, 11];
+
+/// The trend settings every noisy recovery test runs both of: the default
+/// and off.
+const TREND_ON_OFF: [Option<SplineTrendOptions>; 2] = [
+    Some(SplineTrendOptions {
+        support_weight: 1e-2,
+        cubic: true,
+    }),
+    None,
+];
+
+/// The noisy recovery check: for each of [`RECOVERY_SEEDS`], the scene
+/// `build` gives with `noise` px of keypoint noise, released under
+/// each of [`TREND_ON_OFF`] (`opt_f` with the spline; `mask` the directions,
+/// if any), and `error` read off the result must be at most `bound`. Every
+/// value is in the failure message, labelled by draw and setting. Each
+/// caller's bound sits under the error of a release that recovers nothing
+/// (the zero spline it starts from), so the check fails on one.
+fn assert_noisy_recovery(
+    build: impl Fn() -> (Scene, Option<Vec<bool>>),
+    noise: f64,
+    opt_f: bool,
+    bound: f64,
+    error: impl Fn(&BundleAdjustment) -> f64,
+) {
+    let mut seen = Vec::new();
+    for seed in RECOVERY_SEEDS {
+        for trend in TREND_ON_OFF {
+            let (mut s, mask) = build();
+            add_noise(&mut s, noise, seed);
+            let out = match &mask {
+                Some(m) => {
+                    run_bspline_masked_trend(&mut s, m, opt_f, true, &DEFAULT_SCHEDULE, trend)
+                }
+                None => run_bspline_trend(&mut s, opt_f, true, &DEFAULT_SCHEDULE, trend),
+            };
+            seen.push((seed, trend.is_some(), error(&out)));
+        }
+    }
+    assert!(
+        seen.iter().all(|&(_, _, e)| e <= bound),
+        "(seed, trend on, px) past {bound} px: {seen:?}"
+    );
 }
 
 /// `∂(u, v)/∂cᵢ` as the kernel computes it, against a central difference of
@@ -3098,14 +3187,19 @@ fn bspline_columns_match_a_central_difference() {
 /// A scene shot through a flattening lens, handed to the solver with a zero
 /// spline: the release recovers the planted coefficients — coefficient-wise
 /// and, what actually matters, composite-map-wise — and the fit comes back
-/// sub-pixel.
+/// sub-pixel. The exact recovery runs with the trend regularization off: the
+/// observations are noise-free, so the thinly reached outer coefficients'
+/// data are exact and the trend would move them off it. With 0.3 px of noise,
+/// the release with the trend on and off both keep the map within 2 px over
+/// the field (measured 0.66 to 1.55 px), where the zero spline it starts from
+/// is 8.52 px off.
 #[test]
 fn opt_bspline_recovers_a_planted_spline() {
     let f = 130.0;
     let (mut s, n_behind) = make_fisheye_scene_for(sfmtool_fisheye(f, &PLANTED_BSPLINE), 8, 140);
     assert!(n_behind >= 50, "scene is not wide enough: {n_behind}");
     s.cam = sfmtool_fisheye(f, &[0.0; 8]);
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
     assert_eq!(
         ba_focal(&out).to_bits(),
         f.to_bits(),
@@ -3129,10 +3223,23 @@ fn opt_bspline_recovers_a_planted_spline() {
         worst < 0.5,
         "worst reprojection {worst} px after the release"
     );
+    assert_noisy_recovery(
+        || {
+            let (mut s, _) = make_fisheye_scene_for(sfmtool_fisheye(f, &PLANTED_BSPLINE), 8, 140);
+            s.cam = sfmtool_fisheye(f, &[0.0; 8]);
+            (s, None)
+        },
+        RECOVERY_NOISE_PX,
+        false,
+        2.0,
+        |out| fisheye_map_px(f, &ba_bspline(out), f, &PLANTED_BSPLINE, 0.05, 1.85),
+    );
 }
 
 /// The staged release the callers actually run: focal and spline together,
-/// from a focal several percent off and no spline.
+/// from a focal several percent off and no spline. The pixel map comes back:
+/// the focal and the spline trade against each other, so the map
+/// `f·(θ + δ(θ))` is what the data fix, not either part.
 #[test]
 fn opt_f_and_opt_bspline_recover_together() {
     let f_true = 130.0;
@@ -3149,10 +3256,16 @@ fn opt_f_and_opt_bspline_recover_together() {
         *t *= f_start / f_true;
     }
     let out = run_bspline(&mut s, true, true, &DEFAULT_SCHEDULE);
-    let f_err = (ba_focal(&out) - f_true).abs() / f_true;
-    let map_err = worst_map_err_px(f_true, &ba_bspline(&out), &PLANTED_BSPLINE, 0.05, 1.85);
+    let map_err = fisheye_map_px(
+        ba_focal(&out),
+        &ba_bspline(&out),
+        f_true,
+        &PLANTED_BSPLINE,
+        0.05,
+        1.85,
+    );
     assert!(
-        f_err < 0.01 && map_err < 0.5,
+        map_err < 0.1,
         "co-released f = {} (want {f_true}), composite map off by {map_err} px ({:?})",
         ba_focal(&out),
         ba_bspline(&out)
@@ -3308,9 +3421,12 @@ fn off_linear_continuation(c: &[f64], first: usize) -> f64 {
 }
 
 /// Coefficients whose basis spans no surviving observation reaches have
-/// exactly-zero data columns, and the spline penalty alone places them: past
-/// the outermost supported coefficient they continue the supported ones in a
-/// straight line, whatever they started at.
+/// exactly-zero data columns, and with the trend regularization off the
+/// spline penalty alone places them: past the outermost supported coefficient
+/// they continue the supported ones in a straight line, whatever they started
+/// at. With the trend on (the default) they follow the trend instead, and the
+/// supported coefficients still recover the map over the field and the
+/// sentinels are still left.
 #[test]
 fn unsupported_bspline_tail_continues_the_supported_coefficients() {
     let f = 130.0;
@@ -3339,7 +3455,8 @@ fn unsupported_bspline_tail_continues_the_supported_coefficients() {
         }
     }
     assert!(s.uv.len() >= 100, "narrow scene too small: {}", s.uv.len());
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let start = s.clone();
+    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
     // The solve is not degenerate…
     let finite = out.residual_norms.iter().filter(|r| r.is_finite()).count();
     assert!(
@@ -3358,6 +3475,15 @@ fn unsupported_bspline_tail_continues_the_supported_coefficients() {
     let off = off_linear_continuation(&c, 5);
     assert!(off < 1e-6, "tail off the continuation by {off}: {c:?}");
     assert!((c[6] - sentinels[6]).abs() > 0.01, "{c:?}");
+    let mut s = start;
+    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let c = ba_bspline(&out);
+    let inner_err = worst_map_err_px(f, &c, &PLANTED_BSPLINE, 0.05, 1.0);
+    assert!(
+        inner_err < 0.2,
+        "trend on: drifted by {inner_err} px: {c:?}"
+    );
+    assert!((c[6] - sentinels[6]).abs() > 0.01, "trend on: {c:?}");
 }
 
 /// The released spline's second-difference penalty is exactly quadratic, so its
@@ -3441,12 +3567,11 @@ fn a_spline_moves_only_with_two_supported_coefficients() {
     assert!(spline_anchored(&[2.0, 5.0, 0.0, 0.0, 0.0, 0.0]));
 }
 
-/// Direction rows carry the spline release. A point at infinity projects
-/// through the very same map, so `∂/∂cᵢ` applies to it unchanged — and where
-/// the finite cloud sits near the axis (no basis signal), the far field is the
-/// only thing that can recover the spline.
-#[test]
-fn directions_participate_in_the_bspline_release() {
+/// The fisheye far-field scene: a near-axis finite cloud in front of an arc of
+/// cameras, and 60 directions spread out to θ = 105°, imaged noise-free
+/// through [`PLANTED_BSPLINE`] at `f = 130`; the camera starts with a zero
+/// spline. Returns the scene, its direction mask and the finite point count.
+fn fisheye_direction_scene() -> (Scene, Vec<bool>, usize) {
     let f = 130.0;
     let cam_true = sfmtool_fisheye(f, &PLANTED_BSPLINE);
 
@@ -3514,10 +3639,27 @@ fn directions_participate_in_the_bspline_release() {
         obs_pt,
     };
     let mask = dir_mask(&scene, &dir_ids);
+    (scene, mask, n_finite)
+}
+
+/// Direction rows carry the spline release. A point at infinity projects
+/// through the very same map, so `∂/∂cᵢ` applies to it unchanged — and where
+/// the finite cloud sits near the axis (no basis signal), the far field is the
+/// only thing that can recover the spline. The noise-free recovery and its
+/// control run with the trend regularization off, whose pull would move the
+/// exact, thinly reached outer coefficients. With 0.1 px of noise both
+/// settings keep the map within 3 px over the directions' field: measured 0.90
+/// to 1.31 px off and 1.49 to 2.03 px on, where the zero spline is 6.56 px
+/// off. At 0.3 px a trend-off draw comes within 0.2 px of the zero spline, so
+/// this scene's noise is a third of the planted scenes'.
+#[test]
+fn directions_participate_in_the_bspline_release() {
+    let f = 130.0;
+    let (scene, mask, n_finite) = fisheye_direction_scene();
 
     // With the directions in the solve, the release recovers the composite map.
     let mut with_dirs = scene.clone();
-    let out = run_bspline_masked(&mut with_dirs, &mask, false, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline_masked_trend(&mut with_dirs, &mask, false, true, &DEFAULT_SCHEDULE, None);
     let err = worst_map_err_px(f, &ba_bspline(&out), &PLANTED_BSPLINE, 0.5, 1.7);
     assert!(
         err < 1.0,
@@ -3534,12 +3676,22 @@ fn directions_participate_in_the_bspline_release() {
     finite_only.uv = keep.iter().map(|&k| finite_only.uv[k]).collect();
     finite_only.obs_img = keep.iter().map(|&k| finite_only.obs_img[k]).collect();
     finite_only.obs_pt = keep.iter().map(|&k| finite_only.obs_pt[k]).collect();
-    let out_finite = run_bspline(&mut finite_only, false, true, &DEFAULT_SCHEDULE);
+    let out_finite = run_bspline_trend(&mut finite_only, false, true, &DEFAULT_SCHEDULE, None);
     let err_finite = worst_map_err_px(f, &ba_bspline(&out_finite), &PLANTED_BSPLINE, 0.5, 1.7);
     assert!(
         err_finite > 3.0 * err,
         "the near-axis control recovered the spline too well ({err_finite} \
          vs {err} px) - the test no longer isolates the direction rows"
+    );
+    assert_noisy_recovery(
+        || {
+            let (s, mask, _) = fisheye_direction_scene();
+            (s, Some(mask))
+        },
+        RECOVERY_NOISE_PX / 3.0,
+        false,
+        3.0,
+        |out| fisheye_map_px(f, &ba_bspline(out), f, &PLANTED_BSPLINE, 0.5, 1.7),
     );
 }
 
@@ -3660,6 +3812,78 @@ fn make_pinhole_scene_for(cam: CameraIntrinsics, n_img: usize, n_pt: usize) -> (
     )
 }
 
+/// The pinhole counterpart of [`fisheye_map_px`]: `f·(ρ + δ(ρ))` over
+/// `ρ ∈ [lo, hi]`.
+fn pinhole_map_px(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) -> f64 {
+    (0..=200)
+        .map(|s| {
+            let rho = lo + (hi - lo) * s as f64 / 200.0;
+            (f_a * (rho + bspline_delta(a, RHO_MAX, rho))
+                - f_b * (rho + bspline_delta(b, RHO_MAX, rho)))
+            .abs()
+        })
+        .fold(0.0f64, f64::max)
+}
+
+/// [`pinhole_map_px`] free of the pinhole's focal–depth trade: the smallest,
+/// over a rescaling `s` of the truth's radial coordinate within ±15%, of the
+/// largest `|r_a(ρ) − r_b(s·ρ)|` over `ρ ∈ [lo, hi]`, with
+/// `r = f·(ρ + δ(ρ))`. A scene whose depth along the axis trades against the
+/// focal images the same pixels through `r_b(s·ρ)` for some `s`, so this is
+/// the error the pixels can see.
+fn pinhole_map_px_scale_free(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) -> f64 {
+    let r = |f: f64, c: &[f64], rho: f64| f * (rho + bspline_delta(c, RHO_MAX, rho));
+    let worst = |scale: f64| {
+        (0..=100)
+            .map(|k| {
+                let rho = lo + (hi - lo) * k as f64 / 100.0;
+                (r(f_a, a, rho) - r(f_b, b, scale * rho)).abs()
+            })
+            .fold(0.0f64, f64::max)
+    };
+    (0..=3000)
+        .map(|k| worst(0.85 + 0.3 * k as f64 / 3000.0))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The largest departure, in pixels over `[lo, hi]`, of one radial map from
+/// another once the best-fitting linear term `k·x` is taken out of their
+/// difference: the shape of the map, which neither a focal nor the focal's
+/// trade with the scene's depth changes. `r_a` and `r_b` read the two maps at
+/// a radial coordinate `x`.
+fn map_shape_px(r_a: impl Fn(f64) -> f64, r_b: impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
+    let xs: Vec<f64> = (0..=200)
+        .map(|k| lo + (hi - lo) * k as f64 / 200.0)
+        .collect();
+    let d: Vec<f64> = xs.iter().map(|&x| r_a(x) - r_b(x)).collect();
+    let k =
+        xs.iter().zip(&d).map(|(x, d)| x * d).sum::<f64>() / xs.iter().map(|x| x * x).sum::<f64>();
+    xs.iter()
+        .zip(&d)
+        .map(|(x, d)| (d - k * x).abs())
+        .fold(0.0f64, f64::max)
+}
+
+/// [`map_shape_px`] of two `SFMTOOL_PINHOLE` maps `f·(ρ + δ(ρ))`.
+fn pinhole_shape_px(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) -> f64 {
+    map_shape_px(
+        |x| f_a * (x + bspline_delta(a, RHO_MAX, x)),
+        |x| f_b * (x + bspline_delta(b, RHO_MAX, x)),
+        lo,
+        hi,
+    )
+}
+
+/// [`map_shape_px`] of two `SFMTOOL_FISHEYE` maps `f·(θ + δ(θ))`.
+fn fisheye_shape_px(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) -> f64 {
+    map_shape_px(
+        |x| f_a * (x + bspline_delta(a, THETA_MAX, x)),
+        |x| f_b * (x + bspline_delta(b, THETA_MAX, x)),
+        lo,
+        hi,
+    )
+}
+
 /// The composite-map metric on the pinhole's radial coordinate: the largest
 /// `f·|δ_a(ρ) − δ_b(ρ)|` in pixels over `[lo, hi]`.
 fn pinhole_map_err_px(f: f64, a: &[f64], b: &[f64], lo: f64, hi: f64) -> f64 {
@@ -3741,7 +3965,13 @@ fn pinhole_bspline_columns_match_a_central_difference() {
 
 /// A scene shot through an expanding lens, handed to the solver with a zero
 /// spline: the release recovers the planted coefficients — composite-map-wise
-/// above all — and the fit comes back sub-pixel.
+/// above all — and the fit comes back sub-pixel. The exact recovery runs with
+/// the trend regularization off, since the noise-free outer coefficients'
+/// data are exact. With 0.3 px of noise both settings keep the map's shape
+/// (the map less its best-fitting linear term, which the focal–depth trade
+/// moves) within 1.0 px over the field: measured 0.25 to 0.49 px off and 0.36
+/// to 0.58 px on, the trend's cost here, where the zero spline is 3.03 px
+/// off.
 #[test]
 fn opt_bspline_recovers_a_planted_pinhole_spline() {
     let f = 250.0;
@@ -3749,7 +3979,7 @@ fn opt_bspline_recovers_a_planted_pinhole_spline() {
         make_pinhole_scene_for(sfmtool_pinhole(f, &PLANTED_PINHOLE_BSPLINE), 10, 500);
     assert!(n_wide >= 100, "scene is not wide enough: {n_wide}");
     s.cam = sfmtool_pinhole(f, &[0.0; 6]);
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
     assert_eq!(
         ba_focal(&out).to_bits(),
         f.to_bits(),
@@ -3777,10 +4007,33 @@ fn opt_bspline_recovers_a_planted_pinhole_spline() {
         worst < 0.5,
         "worst reprojection {worst} px after the release"
     );
+    assert_noisy_recovery(
+        || {
+            let (mut s, _) =
+                make_pinhole_scene_for(sfmtool_pinhole(f, &PLANTED_PINHOLE_BSPLINE), 10, 500);
+            s.cam = sfmtool_pinhole(f, &[0.0; 6]);
+            (s, None)
+        },
+        RECOVERY_NOISE_PX,
+        false,
+        1.0,
+        |out| pinhole_shape_px(f, &ba_bspline(out), f, &PLANTED_PINHOLE_BSPLINE, 0.05, 0.8),
+    );
 }
 
 /// The staged release the callers actually run: focal and spline together,
-/// from a focal several percent off and no spline.
+/// from a focal several percent off and no spline. The exact recovery of the
+/// focal runs with the trend regularization off: noise-free data pin down the
+/// nearly unobservable trade of the focal, the scene's depth and the spline,
+/// and the trend moves it (to 263 against 250). With 0.1 px of noise both
+/// settings keep the map's shape (the map less its best-fitting linear term,
+/// which neither the focal nor its trade with the depth changes) within
+/// 2.5 px: measured 0.12 to 0.92 px off and 1.26 to 2.06 px on, where a
+/// release that holds the spline at zero and moves only the focal is 3.03 px
+/// off. The trend recovers only part of this scene's spline (its focal ends at
+/// 242.9 to 263.0), which leaves the bound 0.44 px over the worst draw and
+/// 0.53 px under the zero spline; at 0.3 px the trend-on release comes within
+/// 0.2 px of the zero spline's shape error, and no bound separates them.
 #[test]
 fn opt_f_and_opt_bspline_recover_together_on_a_pinhole() {
     let f_true = 250.0;
@@ -3797,7 +4050,7 @@ fn opt_f_and_opt_bspline_recover_together_on_a_pinhole() {
     for t in s.trans.iter_mut() {
         *t *= f_start / f_true;
     }
-    let out = run_bspline(&mut s, true, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline_trend(&mut s, true, true, &DEFAULT_SCHEDULE, None);
     let f_err = (ba_focal(&out) - f_true).abs() / f_true;
     let map_err = pinhole_map_err_px(
         f_true,
@@ -3814,6 +4067,28 @@ fn opt_f_and_opt_bspline_recover_together_on_a_pinhole() {
     );
     let worst = out.residual_norms.iter().cloned().fold(0.0f64, f64::max);
     assert!(worst < 0.5, "worst reprojection {worst} px");
+    assert_noisy_recovery(
+        || {
+            let (mut s, _) =
+                make_pinhole_scene_for(sfmtool_pinhole(f_true, &PLANTED_PINHOLE_BSPLINE), 10, 500);
+            s.cam = sfmtool_pinhole(f_start, &[0.0; 6]);
+            scale_structure(&mut s, f_start / f_true);
+            (s, None)
+        },
+        RECOVERY_NOISE_PX / 3.0,
+        true,
+        2.5,
+        |out| {
+            pinhole_shape_px(
+                ba_focal(out),
+                &ba_bspline(out),
+                f_true,
+                &PLANTED_PINHOLE_BSPLINE,
+                0.05,
+                0.8,
+            )
+        },
+    );
 }
 
 /// The fixed point that matters for the promotion
@@ -3959,9 +4234,12 @@ fn pinhole_bspline_step_guard_rejects_a_folded_spline() {
     );
 }
 
-/// The pinhole's half of the unsupported-tail contract: coefficients whose
-/// basis spans no surviving observation reaches continue the supported ones
-/// in a straight line, whatever they started at.
+/// The pinhole's half of the unsupported-tail contract: with the trend
+/// regularization off, coefficients whose basis spans no surviving
+/// observation reaches continue the supported ones in a straight line,
+/// whatever they started at. With the trend on (the default) the supported
+/// coefficients still recover the map over the field and the sentinels are
+/// still left.
 #[test]
 fn unsupported_pinhole_bspline_tail_continues_the_supported_coefficients() {
     let f = 250.0;
@@ -3991,7 +4269,8 @@ fn unsupported_pinhole_bspline_tail_continues_the_supported_coefficients() {
         }
     }
     assert!(s.uv.len() >= 100, "narrow scene too small: {}", s.uv.len());
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let start = s.clone();
+    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
     // The solve is not degenerate…
     let finite = out.residual_norms.iter().filter(|r| r.is_finite()).count();
     assert!(
@@ -4010,6 +4289,15 @@ fn unsupported_pinhole_bspline_tail_continues_the_supported_coefficients() {
     let off = off_linear_continuation(&c, 4);
     assert!(off < 1e-6, "tail off the continuation by {off}: {c:?}");
     assert!((c[4] - sentinels[4]).abs() > 0.01, "{c:?}");
+    let mut s = start;
+    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let c = ba_bspline(&out);
+    let inner_err = pinhole_map_err_px(f, &c, &PLANTED_PINHOLE_BSPLINE, 0.02, FIELD);
+    assert!(
+        inner_err < 0.2,
+        "trend on: drifted by {inner_err} px: {c:?}"
+    );
+    assert!((c[5] - sentinels[5]).abs() > 0.01, "trend on: {c:?}");
 }
 
 /// A pinhole scene through `truth` with every observation whose pixel radius
@@ -4040,10 +4328,13 @@ fn pinhole_scene_within(truth: &CameraIntrinsics, keep: impl Fn(f64) -> bool) ->
     s
 }
 
-/// An unsupported coefficient between supported ones is placed by the
-/// penalty as the smoothest curve through its neighbours: the fourth
-/// difference centred on it vanishes, so it is the cubic through the two
-/// coefficients on each side.
+/// With the trend regularization off, an unsupported coefficient between
+/// supported ones is placed by the penalty as the smoothest curve through its
+/// neighbours: the fourth difference centred on it vanishes, so it is the
+/// cubic through the two coefficients on each side. With the trend on (the
+/// default) it follows the trend the supported coefficients fit instead, and
+/// still leaves its start for the truth: 0.00724 against 0.008, where the
+/// cubic gives 0.00792.
 #[test]
 fn an_unsupported_interior_coefficient_interpolates_its_neighbours() {
     let f = 250.0;
@@ -4063,7 +4354,8 @@ fn an_unsupported_interior_coefficient_interpolates_its_neighbours() {
         !(3.0 * h - 0.01..7.0 * h + 0.04).contains(&rho)
     });
     s.cam = sfmtool_pinhole(f, &start);
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let scene = s.clone();
+    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
     let c = ba_bspline(&out);
     let cubic = (-c[2] + 4.0 * c[3] + 4.0 * c[5] - c[6]) / 6.0;
     assert!(
@@ -4072,11 +4364,21 @@ fn an_unsupported_interior_coefficient_interpolates_its_neighbours() {
         c[4]
     );
     assert!((c[4] - start[4]).abs() > 0.01, "{c:?}");
+    let mut s = scene;
+    let on = ba_bspline(&run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE));
+    assert!(
+        (on[4] - truth[4]).abs() < 1e-3,
+        "trend on: c4 {} (truth {}): {on:?}",
+        on[4],
+        truth[4]
+    );
 }
 
-/// A continuation of the supported coefficients that would fold the spline
-/// is a step the guard holds: the solve returns a monotone spline short of
-/// the straight-line continuation the penalty asks for.
+/// With the trend regularization off, a continuation of the supported
+/// coefficients that would fold the spline is a step the guard holds: the
+/// solve returns a monotone spline short of the straight-line continuation
+/// the penalty asks for. With the trend on (the default) the spline comes
+/// back monotone too.
 #[test]
 fn an_unsupported_tail_that_would_fold_is_held() {
     let f = 250.0;
@@ -4090,18 +4392,24 @@ fn an_unsupported_tail_that_would_fold_is_held() {
     continued[5] = 3.0 * truth[3] - 2.0 * truth[2];
     assert!(!bspline_is_monotone(&continued, RHO_MAX, RHO_MAX));
     let mut s = pinhole_scene_within(&sfmtool_pinhole(f, &truth), |rho| rho <= 0.45);
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let scene = s.clone();
+    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
     let c = ba_bspline(&out);
     assert!(bspline_is_monotone(&c, RHO_MAX, RHO_MAX), "{c:?}");
     assert!(off_linear_continuation(&c, 4) > 0.01, "{c:?}");
+    let mut s = scene;
+    let on = ba_bspline(&run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE));
+    assert!(
+        bspline_is_monotone(&on, RHO_MAX, RHO_MAX),
+        "trend on: {on:?}"
+    );
 }
 
-/// Direction rows carry the pinhole's spline release. A point at infinity
-/// projects through the very same map, so `∂/∂cᵢ` applies to it unchanged, and
-/// where the finite cloud sits near the axis (no basis signal) the far field
-/// is the only thing that can recover the spline.
-#[test]
-fn directions_participate_in_the_pinhole_bspline_release() {
+/// The pinhole far-field scene: a near-axis finite cloud and 60 directions
+/// out to [`RHO_LIMIT`], imaged noise-free through
+/// [`PLANTED_PINHOLE_BSPLINE`] at `f = 250`; the camera starts with a zero
+/// spline. Returns the scene, its direction mask and the finite point count.
+fn pinhole_direction_scene() -> (Scene, Vec<bool>, usize) {
     let f = 250.0;
     let cam_true = sfmtool_pinhole(f, &PLANTED_PINHOLE_BSPLINE);
 
@@ -4171,10 +4479,28 @@ fn directions_participate_in_the_pinhole_bspline_release() {
         obs_pt,
     };
     let mask = dir_mask(&scene, &dir_ids);
+    (scene, mask, n_finite)
+}
+
+/// Direction rows carry the pinhole's spline release. A point at infinity
+/// projects through the very same map, so `∂/∂cᵢ` applies to it unchanged, and
+/// where the finite cloud sits near the axis (no basis signal) the far field
+/// is the only thing that can recover the spline. The noise-free recovery and
+/// its control run with the trend regularization off, whose pull would move
+/// the exact, thinly reached outermost coefficient. With 0.1 px of noise both
+/// settings keep the map, free of the focal–depth trade, within 1.4 px over
+/// the directions' field: measured 0.18 to 0.38 px off and 0.81 to 1.12 px on,
+/// where the zero spline is 1.58 px off. The trend recovers only part of this
+/// scene's spline, which leaves the bound 0.28 px over the worst draw and
+/// 0.18 px under the zero spline.
+#[test]
+fn directions_participate_in_the_pinhole_bspline_release() {
+    let f = 250.0;
+    let (scene, mask, n_finite) = pinhole_direction_scene();
 
     // With the directions in the solve, the release recovers the composite map.
     let mut with_dirs = scene.clone();
-    let out = run_bspline_masked(&mut with_dirs, &mask, false, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline_masked_trend(&mut with_dirs, &mask, false, true, &DEFAULT_SCHEDULE, None);
     let err = pinhole_map_err_px(
         f,
         &ba_bspline(&out),
@@ -4198,7 +4524,7 @@ fn directions_participate_in_the_pinhole_bspline_release() {
     finite_only.uv = keep.iter().map(|&k| finite_only.uv[k]).collect();
     finite_only.obs_img = keep.iter().map(|&k| finite_only.obs_img[k]).collect();
     finite_only.obs_pt = keep.iter().map(|&k| finite_only.obs_pt[k]).collect();
-    let out_finite = run_bspline(&mut finite_only, false, true, &DEFAULT_SCHEDULE);
+    let out_finite = run_bspline_trend(&mut finite_only, false, true, &DEFAULT_SCHEDULE, None);
     let err_finite = pinhole_map_err_px(
         f,
         &ba_bspline(&out_finite),
@@ -4211,6 +4537,25 @@ fn directions_participate_in_the_pinhole_bspline_release() {
         err_finite > 3.0 * err,
         "the near-axis control recovered the spline too well ({err_finite} \
          vs {err} px) - the test no longer isolates the direction rows"
+    );
+    assert_noisy_recovery(
+        || {
+            let (s, mask, _) = pinhole_direction_scene();
+            (s, Some(mask))
+        },
+        RECOVERY_NOISE_PX / 3.0,
+        false,
+        1.4,
+        |out| {
+            pinhole_map_px_scale_free(
+                f,
+                &ba_bspline(out),
+                f,
+                &PLANTED_PINHOLE_BSPLINE,
+                0.15,
+                RHO_LIMIT,
+            )
+        },
     );
 }
 
@@ -4747,6 +5092,7 @@ fn the_storage_decision_measures_its_noise_and_decides_on_the_test() {
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,
@@ -5840,6 +6186,7 @@ fn try_run_cameras(
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,
@@ -7097,7 +7444,7 @@ fn a_change_of_representation_needs_min_track_observations_under_the_trim() {
     let ray = Vector3::new(0.0, 0.0, 0.0)
         + (0..5)
             .map(|i| {
-                let r = s.cam.pixel_to_ray(s.uv[i][0], s.uv[i][1]);
+                let r = s.cam.pixel_to_ray(s.uv[i][0], s.uv[i][1]).unwrap();
                 s.quats[i].inverse() * Vector3::new(r[0], r[1], r[2]).normalize()
             })
             .sum::<Vector3<f64>>();
@@ -7429,6 +7776,7 @@ fn run_at_the_guard(
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,
@@ -7565,6 +7913,7 @@ fn a_round_settled_at_the_guard_is_not_converged() {
     let (out, said) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 60);
     let decision = out.free_point_decision.expect("a decision");
     assert!(!decision.converged, "{decision:?}");
+    assert_eq!(out.round_ends, [RoundEnd::SettledAtGuard]);
     assert!(
         said.iter().any(|t| t
             .starts_with("the round settled with a distortion held at its step guard: camera 0 (spline end slope ")),
@@ -7580,6 +7929,25 @@ fn a_round_settled_at_the_guard_is_not_converged() {
     );
     // The retry never returns a folded spline.
     assert!(bspline_is_monotone(&ba_bspline(&out), THETA_MAX, THETA_MAX));
+}
+
+/// The result tells a round that settled at the guard from one that ran out
+/// of iterations and from one that converged: the folded-rim round cut off
+/// after one iteration is `Stopped`, and the same scene unfolded, its focal
+/// and spline released, converges.
+#[test]
+fn round_ends_tell_a_round_at_the_guard_from_one_out_of_iterations() {
+    let f = 130.0;
+    let cam = sfmtool_fisheye(f, &[0.0; 8]);
+    let (mut s, _) = make_fisheye_scene_for(cam.clone(), 8, 140);
+    let mut folded = s.clone();
+    fold_the_rim(&mut folded, |_| true, 170.0);
+    perturb_scene(&mut folded);
+    let image_camera = vec![0u32; s.quats.len()];
+    let (out, _) = run_at_the_guard(&mut folded, std::slice::from_ref(&cam), &image_camera, 1);
+    assert_eq!(out.round_ends, [RoundEnd::Stopped]);
+    let (out, _) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 60);
+    assert_eq!(out.round_ends, [RoundEnd::Converged]);
 }
 
 // ── A released spline's weakly supported tail ───────────────────────────────
@@ -8127,6 +8495,7 @@ fn releasing_the_principal_point_needs_no_focal_and_narrows_per_camera() {
             releases: Some(&releases),
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,
@@ -8180,8 +8549,32 @@ fn run_released(
     opt_bspline: bool,
     opt_pp: bool,
 ) -> BundleAdjustment {
+    run_released_trend(
+        s,
+        start,
+        opt_f,
+        opt_k1,
+        opt_bspline,
+        opt_pp,
+        Some(SplineTrendOptions::default()),
+    )
+}
+
+/// [`run_released`] under the trend regularization `trend`, `None` for off.
+fn run_released_trend(
+    s: &mut Scene,
+    start: &CameraIntrinsics,
+    opt_f: bool,
+    opt_k1: bool,
+    opt_bspline: bool,
+    opt_pp: bool,
+    trend: Option<SplineTrendOptions>,
+) -> BundleAdjustment {
     bundle_adjust(
-        &BaCameras::shared(start, s.quats.len()),
+        &BaCameras {
+            bspline_trend: trend,
+            ..BaCameras::shared(start, s.quats.len())
+        },
         &mut s.quats,
         &mut s.trans,
         &mut s.points,
@@ -8269,7 +8662,10 @@ fn opt_f_opt_k1_and_opt_pp_recover_together() {
 fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_pinhole() {
     // SFMTOOL_PINHOLE observed through an expanding spline and an off-centre
     // principal point, noise-free; the solve starts from a focal 5% short, a
-    // zero spline and the centre.
+    // zero spline and the centre. The trend regularization is off: the exact
+    // recovery is this test's subject, and on noise-free data the trend moves
+    // the nearly unobservable focal–depth–spline trade, and the principal
+    // point with it, by 0.12 px.
     let f_true = 250.0;
     let truth = sfmtool_pinhole(f_true, &PLANTED_PINHOLE_BSPLINE)
         .with_principal_point(PLANTED_PP.0, PLANTED_PP.1);
@@ -8278,7 +8674,7 @@ fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_pinhole() {
     let f_start = 238.0;
     scale_structure(&mut s, f_start / f_true);
     let start = sfmtool_pinhole(f_start, &[0.0; 6]);
-    let out = run_released(&mut s, &start, true, false, true, true);
+    let out = run_released_trend(&mut s, &start, true, false, true, true, None);
     assert_planted_pp(&out, 0.01, "f + spline + pp");
     let f_err = (ba_focal(&out) - f_true).abs() / f_true;
     let map_err = pinhole_map_err_px(
@@ -8300,7 +8696,9 @@ fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_pinhole() {
 
 #[test]
 fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_fisheye() {
-    // The same on SFMTOOL_FISHEYE, past 90° included.
+    // The same on SFMTOOL_FISHEYE, past 90° included, with the trend
+    // regularization off for the same reason: with it on, the principal point
+    // still comes back within 0.01 px, but the pixel map lands 0.071 px off.
     let f_true = 130.0;
     let truth =
         sfmtool_fisheye(f_true, &PLANTED_BSPLINE).with_principal_point(PLANTED_PP.0, PLANTED_PP.1);
@@ -8309,12 +8707,19 @@ fn opt_f_opt_bspline_and_opt_pp_recover_together_on_a_fisheye() {
     let f_start = 124.0;
     scale_structure(&mut s, f_start / f_true);
     let start = sfmtool_fisheye(f_start, &[0.0; 8]);
-    let out = run_released(&mut s, &start, true, false, true, true);
+    let out = run_released_trend(&mut s, &start, true, false, true, true, None);
     assert_planted_pp(&out, 0.01, "f + spline + pp");
-    let f_err = (ba_focal(&out) - f_true).abs() / f_true;
-    let map_err = worst_map_err_px(f_true, &ba_bspline(&out), &PLANTED_BSPLINE, 0.05, 1.85);
+    // The pixel map, which the focal and the spline trade within.
+    let map_err = fisheye_map_px(
+        ba_focal(&out),
+        &ba_bspline(&out),
+        f_true,
+        &PLANTED_BSPLINE,
+        0.05,
+        1.85,
+    );
     assert!(
-        f_err < 1e-3 && map_err < 0.05,
+        map_err < 0.05,
         "co-released f = {} (want {f_true}), composite map off by {map_err} px ({:?})",
         ba_focal(&out),
         ba_bspline(&out)
@@ -8678,6 +9083,7 @@ fn held_image_adjustments_are_read_by_every_observation() {
                 releases: None,
                 image_adjustments: adjustments.map(Cow::Borrowed),
                 rolling_shutter_scanlines: None,
+                bspline_trend: Some(SplineTrendOptions::default()),
             },
             &mut s.quats,
             &mut s.trans,
@@ -8781,6 +9187,7 @@ fn a_spline_is_recovered_under_held_image_adjustments() {
             releases: None,
             image_adjustments: Some(Cow::Borrowed(&adjustments)),
             rolling_shutter_scanlines: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,
@@ -8859,6 +9266,9 @@ fn solve_under_held_lens_corrections(
     reproject(&mut s, |i| &images[i]);
     let start = sfmtool_pinhole(f * 1.02, &[0.0; 6]);
     let scanlines = [Some(scanlines)];
+    // The trend regularization is off: the subject is that held corrections
+    // are read exactly, which noise-free data recover to 1e-3, and the trend's
+    // pull on the thinly reached outer coefficients would move that.
     let run = |mut s: Scene, adjustments: &[IntrinsicAdjustment]| {
         bundle_adjust(
             &BaCameras {
@@ -8867,6 +9277,7 @@ fn solve_under_held_lens_corrections(
                 releases: None,
                 image_adjustments: Some(Cow::Borrowed(adjustments)),
                 rolling_shutter_scanlines: Some(&scanlines),
+                bspline_trend: None,
             },
             &mut s.quats,
             &mut s.trans,
@@ -9006,6 +9417,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
             releases: Some(&releases),
             image_adjustments: Some(Cow::Borrowed(&adjustments)),
             rolling_shutter_scanlines: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,
@@ -9066,6 +9478,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
 }
 
 mod per_image;
+mod trend;
 
 #[test]
 fn rates_without_a_scanlines_setting_are_refused_before_the_solve() {
@@ -9086,6 +9499,7 @@ fn rates_without_a_scanlines_setting_are_refused_before_the_solve() {
             releases: None,
             image_adjustments: Some(Cow::Borrowed(&adjustments)),
             rolling_shutter_scanlines: None,
+            bspline_trend: Some(SplineTrendOptions::default()),
         },
         &mut s.quats,
         &mut s.trans,

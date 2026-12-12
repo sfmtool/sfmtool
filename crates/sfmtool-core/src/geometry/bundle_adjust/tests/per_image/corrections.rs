@@ -64,6 +64,7 @@ fn run_corrections(
         scanlines,
         prior,
         schedule,
+        Some(SplineTrendOptions::default()),
         &Progress::none(),
     )
     .unwrap()
@@ -79,6 +80,7 @@ fn run_corrections_to(
     scanlines: Option<RollingShutterScanlines>,
     prior: Option<&ImagePriorOptions>,
     schedule: &[BaSchedule],
+    trend: Option<SplineTrendOptions>,
     progress: &Progress<'_>,
 ) -> Result<BundleAdjustment, BaInputError> {
     let n_img = s.quats.len();
@@ -96,6 +98,7 @@ fn run_corrections_to(
             releases: Some(&releases),
             image_adjustments: Some(Cow::Owned(adjustments)),
             rolling_shutter_scanlines: Some(&scanlines),
+            bspline_trend: trend,
         },
         &mut s.quats,
         &mut s.trans,
@@ -379,7 +382,21 @@ fn the_camera_spline_takes_a_common_radial_correction() {
         image_radial_bspline: true,
         ..CameraRelease::HELD
     };
-    let out = run_corrections(&mut s, &truth, &[], release, None, None, &DEFAULT_SCHEDULE);
+    // The trend regularization is off: the subject is that the mean
+    // correction moves into the spline to 0.3 px, and the trend's pull on the
+    // thinly reached outer coefficients would move the spline it is read in.
+    let out = run_corrections_to(
+        &mut s,
+        &truth,
+        &[],
+        release,
+        None,
+        None,
+        &DEFAULT_SCHEDULE,
+        None,
+        &Progress::none(),
+    )
+    .unwrap();
     let (c_out, _) = spline_of(&out.cameras[0]);
     let mean_e = mean_of(&out.image_adjustments, |a| a.radial_bspline);
     assert!(
@@ -849,6 +866,7 @@ fn releasing_rates_without_a_scanlines_setting_is_refused() {
         None,
         None,
         &DEFAULT_SCHEDULE,
+        Some(SplineTrendOptions::default()),
         &Progress::none(),
     );
     assert_eq!(
@@ -889,6 +907,7 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
             Some(RollingShutterScanlines::Rows),
             None,
             &DEFAULT_SCHEDULE,
+            Some(SplineTrendOptions::default()),
             progress,
         )
         .unwrap()

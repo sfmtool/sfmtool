@@ -386,8 +386,13 @@ fn seed_baseline(
         if c.far_field[k] {
             continue;
         }
-        let d1 = cam.pixel_to_ray(c.positions_a[k][0], c.positions_a[k][1]);
-        let d2 = cam.pixel_to_ray(c.positions_b[k][0], c.positions_b[k][1]);
+        // A row whose keypoint the lens maps no ray to is not a row.
+        let (Some(d1), Some(d2)) = (
+            cam.pixel_to_ray(c.positions_a[k][0], c.positions_a[k][1]),
+            cam.pixel_to_ray(c.positions_b[k][0], c.positions_b[k][1]),
+        ) else {
+            continue;
+        };
         r1.push(Vector3::new(d1[0], d1[1], d1[2]).normalize());
         r2.push(Vector3::new(d2[0], d2[1], d2[2]).normalize());
         cids.push(c.cluster_indexes[k]);
@@ -469,7 +474,9 @@ fn retriangulate_posed(
         let r_inv = quats[i].inverse();
         let center = Point3::from(-(r_inv * trans[i]));
         for &(cid, pos) in obs {
-            let d = cam.pixel_to_ray(pos[0], pos[1]);
+            let Some(d) = cam.pixel_to_ray(pos[0], pos[1]) else {
+                continue;
+            };
             rows.push((cid, r_inv * Vector3::new(d[0], d[1], d[2]), center));
         }
     }

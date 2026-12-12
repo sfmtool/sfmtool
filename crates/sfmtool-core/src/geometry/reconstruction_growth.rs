@@ -701,12 +701,11 @@ pub fn grow_reconstruction(
         image_obs[i as usize].push(k);
     }
     let covis = build_covisibility(cluster_indexes, image_indexes, n_img, n_cl);
+    // A keypoint the lens maps no ray to has a `NaN` bearing, which the
+    // resection never counts as an inlier.
     let bearings: Vec<Vector3<f64>> = positions_xy
         .iter()
-        .map(|p| {
-            let d = camera.pixel_to_ray(p[0], p[1]);
-            Vector3::new(d[0], d[1], d[2])
-        })
+        .map(|p| Vector3::from(camera.pixel_to_ray(p[0], p[1]).unwrap_or([f64::NAN; 3])))
         .collect();
     let inp = GrowInputs {
         camera,

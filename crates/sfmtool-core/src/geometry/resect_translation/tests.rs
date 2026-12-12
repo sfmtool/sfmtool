@@ -355,7 +355,7 @@ fn floor_reads_the_final_kept_set_not_an_intermediate_round() {
     let rays: Vec<Vector3<f64>> = uv
         .iter()
         .map(|p| {
-            let q = cam.pixel_to_ray(p[0], p[1]);
+            let q = cam.pixel_to_ray(p[0], p[1]).unwrap();
             Vector3::new(q[0], q[1], q[2]).normalize()
         })
         .collect();
@@ -386,7 +386,7 @@ fn rays_and_rotated(
     let rays = uv
         .iter()
         .map(|p| {
-            let q = cam.pixel_to_ray(p[0], p[1]);
+            let q = cam.pixel_to_ray(p[0], p[1]).unwrap();
             Vector3::new(q[0], q[1], q[2]).normalize()
         })
         .collect();

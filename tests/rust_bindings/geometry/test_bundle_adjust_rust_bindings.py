@@ -893,6 +893,25 @@ def test_opt_f_and_opt_bspline_release_together():
     npt.assert_allclose(_bspline(out), _PLANTED_BSPLINE, atol=0.02)
 
 
+def test_round_ends_and_the_trend_regularization():
+    # One name per round that ran, the trend on by default at 0.01, None
+    # turning it off, and a support weight that is not positive and finite
+    # refused by the kernel.
+    f = 130.0
+    s = _wide_scene(f=f, cam=_sfmtool_fisheye_cam(f, _PLANTED_BSPLINE))
+    s["cam"] = _sfmtool_fisheye_cam(f, [0.0] * 8)
+    default = _run(s, opt_bspline=True)
+    assert len(default["round_ends"]) == 3
+    assert set(default["round_ends"]) <= {"converged", "settled_at_guard", "stopped"}
+    on = _run(s, opt_bspline=True, bspline_trend=0.01)
+    npt.assert_array_equal(_bspline(on), _bspline(default))
+    off = _run(s, opt_bspline=True, bspline_trend=None)
+    assert not np.array_equal(_bspline(on), _bspline(off))
+    for bad in (0.0, -0.01, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="support weight"):
+            _run(s, opt_bspline=True, bspline_trend=bad)
+
+
 def test_opt_f_accepts_the_sfmtool_fisheye_model():
     f_true = 130.0
     s = _wide_scene(f=f_true, cam=_sfmtool_fisheye_cam(f_true, _PLANTED_BSPLINE))
@@ -1073,7 +1092,10 @@ def test_opt_f_and_opt_bspline_release_together_on_a_pinhole():
     s["cam"] = _sfmtool_pinhole_cam(f_start, [0.0] * 6)
     s["points"] = s["points"] * (f_start / f_true)
     s["trans"] = s["trans"] * (f_start / f_true)
-    out = _run(s, opt_f=True, opt_bspline=True)
+    # The trend regularization is off: this is the kernel's exact recovery
+    # from noise-free data, where the thinly reached outer coefficients' data
+    # are exact and the trend moves the focal-depth-spline trade off them.
+    out = _run(s, opt_f=True, opt_bspline=True, bspline_trend=None)
     assert abs(_focal(out) - f_true) / f_true < 0.01, _focal(out)
     npt.assert_allclose(_bspline(out), _PLANTED_PINHOLE_BSPLINE, atol=0.01)
 

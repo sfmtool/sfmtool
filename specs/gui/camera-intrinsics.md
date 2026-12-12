@@ -275,6 +275,8 @@ pub fn displacement_at(cam: &CameraIntrinsics, u: f64, v: f64)
 pub fn equiv_focal_length_35mm(cam: &CameraIntrinsics) -> Option<f64>;
 /// The incidence angle of the ray through a pixel — the frame convention,
 /// spelled once, for the overlay's hover readout and the plot's edge markers.
+/// A pixel past an `SFMTOOL_FISHEYE` spline's reach, which has no ray, is
+/// read on the rim of the reach (`pixel_to_ray_within_reach`): 180°.
 pub fn off_axis_angle_deg(cam: &CameraIntrinsics, u: f64, v: f64) -> f64;
 /// The largest incidence angle at which the model still describes a lens,
 /// or `None` when it does so at every angle. See "The trustworthy domain".
@@ -659,7 +661,11 @@ it — which is the natural way to ask whether a suspicious observation is a
 rim-distortion artefact.
 
 The intrinsics readout is suppressed entirely when the layer is off, so the
-feature tooltip is byte-for-byte what the panel draws without the layer.
+feature tooltip is byte-for-byte what the panel draws without the layer. Over
+a pixel the lens maps no ray to, past the reach of an `SFMTOOL_FISHEYE` spline
+([../core/camera/sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#reach)),
+the readout is the pixel and `no ray: past the reach of the lens`, with no
+ray, angle or displacement.
 
 The tooltip sits right of the pointer with its first line just above it where
 that fits, and on another side of the pointer where it does not, inside the

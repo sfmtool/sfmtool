@@ -1424,7 +1424,9 @@ fn a_member_behind_its_camera_or_outside_its_frame_does_not_agree() {
 
     // In front of the camera, but where the frame does not reach: past its left
     // edge.
-    let ray = truth.image_set.cameras[0].pixel_to_ray(-50.0, 240.0);
+    let ray = truth.image_set.cameras[0]
+        .pixel_to_ray(-50.0, 240.0)
+        .unwrap();
     let outside =
         centre + image.quaternion_wxyz.inverse() * Vector3::new(ray[0], ray[1], ray[2]) * 4.0;
     assert_eq!(residual(outside, [10.0, 240.0]), f64::INFINITY);

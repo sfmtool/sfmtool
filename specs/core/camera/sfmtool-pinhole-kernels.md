@@ -107,14 +107,20 @@ it:
   case is therefore never reached from this kernel.
 - Where `recover_radial_bspline` returns `converged = false` (a spline folded
   so far that `ρ_max + δ(ρ_max) ≤ 0`, or a radius past `r_end` under a
-  non-positive end slope), the kernel answers with the **identity** `ρ = r_d`,
-  the base pinhole's inverse, so the distorted point passes through
-  unchanged. Taking the reported radius instead would scale every pixel in the
-  image onto the optical axis. `sfmtool_fisheye_to_ray` answers the same
-  report with its own base model's inverse, `equidistant_to_ray` (`θ = r_d`).
-  Both cases need a spline that violates the monotonicity invariant, so they
-  are unreachable through a solve, which cannot persist a spline that folded
-  ([Monotonicity enforcement](#monotonicity-enforcement)).
+  non-positive end slope), the forward map reaches no point to the radius.
+  `checked_undistort_sfmtool_pinhole` reports that as `None`, and the ray path
+  (`undistort_to_ray`, `pixel_to_ray` and its batch form) carries it, as
+  `sfmtool_fisheye_to_ray` does for the same report. The tangent-plane
+  `undistort_sfmtool_pinhole`, which `CameraModel::undistort` and `unproject`
+  read and which has no way to say "no point", answers with the **identity**
+  `ρ = r_d`, the base pinhole's inverse; taking the reported radius instead
+  would scale every pixel in the image onto the optical axis. Both cases need
+  a spline that violates the monotonicity invariant, so they are unreachable
+  through a solve, which cannot persist a spline that folded
+  ([Monotonicity enforcement](#monotonicity-enforcement)). A monotone spline's
+  map is onto every radius, since its linear tail rises without bound, so the
+  pinhole has no reach short of the image the way the fisheye has
+  ([sfmtool-fisheye-kernels.md](sfmtool-fisheye-kernels.md#reach)).
 - The linear tail carries the periphery of every real image: `ρ` grows without
   bound toward `θ = 90°`, so a calibrated `ρ_max` is crossed well inside the
   frame. That is why the tail follows the fitted end slope rather than
@@ -427,6 +433,7 @@ short-circuits every map to the `SIMPLE_PINHOLE` arithmetic:
 | `checked_distort_sfmtool_pinhole` | the identity `(x, y)`, in domain |
 | `checked_distort_sfmtool_pinhole_with_radial_factor` | the identity `(x, y)` with `(g, dg/d(r²)) = (1, 0)` |
 | `undistort_sfmtool_pinhole` | the identity `(x_d, y_d)` |
+| `checked_undistort_sfmtool_pinhole` | the identity `(x_d, y_d)`, in domain |
 | `sfmtool_pinhole_radial_factor` | `(g, dg/d(r²)) = (1, 0)` |
 | `ray_to_pixel_with_jacobian` | the undistorted-pinhole fast path |
 
@@ -465,9 +472,11 @@ holds on the derivative as well as the projection.
   finite (zero, negative, infinite, NaN), with no NaN ever produced.
 - **Round trip with a live spline**: project → unproject returns the ray across
   the `ρ_max` seam, exercising both the Newton branch and the closed-form tail.
-- **No invertible radius**: a spline with `ρ_max + δ(ρ_max) ≤ 0` unprojects to
-  the identity across the field, leaving each distorted point where it is
-  rather than collapsing the image onto the optical axis.
+- **No invertible radius**: a spline with `ρ_max + δ(ρ_max) ≤ 0` leaves every
+  pixel off the principal point with no ray, in the scalar and the batch
+  inverse, keeps the axis at the principal point, and `unproject`s to the
+  identity across the field, leaving each distorted point where it is rather
+  than collapsing the image onto the optical axis.
 - **Jacobian against a central difference** of the projection over a field
   crossing `ρ_max`, at several ray scales, and the on-axis Jacobian equal to
   the pinhole limit with no NaN as `ρ → 0`.

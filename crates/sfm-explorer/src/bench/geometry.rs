@@ -449,7 +449,7 @@ pub(crate) fn pixel_ray(
     pose: &RigidTransform,
     pixel: [f64; 2],
 ) -> Option<(Point3<f64>, Vector3<f64>)> {
-    let ray = camera.pixel_to_ray(pixel[0], pixel[1]);
+    let ray = camera.pixel_to_ray(pixel[0], pixel[1])?;
     let direction = pose.to_rotation_matrix().transpose() * Vector3::new(ray[0], ray[1], ray[2]);
     Some((pose.inverse_translation_origin(), unit(direction)?))
 }

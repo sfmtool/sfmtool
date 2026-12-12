@@ -986,6 +986,13 @@ impl PyEditedReconstruction {
     ///         it as a position or a direction by the storage decision at the
     ///         end of the solve (default ``True``). ``False`` keeps each point
     ///         in the representation it has.
+    ///     bspline_trend: The support weight ``κ`` of the trend
+    ///         regularization of a released spline (default ``0.01``, the
+    ///         kernel's default setting), as ``geometry.bundle_adjust`` takes
+    ///         it: a weakly supported coefficient is placed on a global trend
+    ///         the supported coefficients decide, and an ``SFMTOOL_FISHEYE``
+    ///         map is kept reaching its farthest observation. ``None`` turns
+    ///         it off.
     ///
     /// Returns:
     ///     ``(EditedReconstruction, report)``. The report carries ``images``,
@@ -1037,7 +1044,9 @@ impl PyEditedReconstruction {
     ///     ``geometry.bundle_adjust`` reports it (``sigma_px``,
     ///     ``observation_count``, ``outlier_count``, ``decided``,
     ///     ``converged``, ``to_finite``, ``to_direction``, ``unscored``), or
-    ///     ``None`` with ``free_points_cross=False``.
+    ///     ``None`` with ``free_points_cross=False``, and ``round_ends``, how
+    ///     each round of the solve ended as ``geometry.bundle_adjust`` reports
+    ///     it (``"converged"``, ``"settled_at_guard"`` or ``"stopped"``).
     ///     Raises ``ValueError`` with the reason when the adjustment is
     ///     refused.
     ///
@@ -1046,7 +1055,7 @@ impl PyEditedReconstruction {
     /// camera, ``switch_camera_model`` to its own spline model with
     /// ``coeff_count`` and ``spline_domain_deg``.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (*, opt_f=false, opt_distortion=false, opt_pp=false, opt_image_f=false, opt_image_pp=false, opt_image_radial_bspline=false, opt_image_rolling_shutter=false, image_prior=None, releases=None, schedule=None, max_iters=60, min_track=2, min_obs=12, free_points_cross=true))]
+    #[pyo3(signature = (*, opt_f=false, opt_distortion=false, opt_pp=false, opt_image_f=false, opt_image_pp=false, opt_image_radial_bspline=false, opt_image_rolling_shutter=false, image_prior=None, releases=None, schedule=None, max_iters=60, min_track=2, min_obs=12, free_points_cross=true, bspline_trend=Some(sfmtool_core::geometry::SplineTrendOptions::default().support_weight)))]
     fn bundle_adjust(
         &self,
         py: Python<'_>,
@@ -1064,6 +1073,7 @@ impl PyEditedReconstruction {
         min_track: usize,
         min_obs: usize,
         free_points_cross: bool,
+        bspline_trend: Option<f64>,
     ) -> PyResult<(PyEditedReconstruction, Py<PyDict>)> {
         let value = materialised(&self.inner);
         let (releases, rolling_shutter_scanlines) = match releases {
@@ -1111,6 +1121,12 @@ impl PyEditedReconstruction {
             },
             image_prior: crate::geometry::bundle_adjust::image_prior_from_py(image_prior.as_ref())?,
             scanlines_early_stop: Default::default(),
+            bspline_trend: bspline_trend.map(|support_weight| {
+                sfmtool_core::geometry::SplineTrendOptions {
+                    support_weight,
+                    ..Default::default()
+                }
+            }),
         };
         let (next, report) = py
             .detach(|| core_bundle_adjust(&value, &options, &Progress::none()))
@@ -1174,6 +1190,12 @@ impl PyEditedReconstruction {
                 report.free_point_decision.as_ref(),
             )?,
         )?;
+        let ends: Vec<&str> = report
+            .round_ends
+            .iter()
+            .map(|&e| crate::geometry::bundle_adjust::round_end_name(e))
+            .collect();
+        d.set_item("round_ends", ends)?;
         Ok((
             PyEditedReconstruction {
                 inner: EditedReconstruction::new(Arc::new(next)),

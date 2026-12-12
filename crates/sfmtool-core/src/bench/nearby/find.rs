@@ -451,6 +451,14 @@ pub enum NearbyTracksError {
         /// The photograph's height, in px.
         height: u32,
     },
+    /// The queried image's lens maps no ray to the pixel: it is past the
+    /// reach of the lens's map ([`DistanceRangeError::NoRay`]).
+    NoRay {
+        /// The queried image.
+        image: u32,
+        /// The pixel asked about.
+        pixel: [f64; 2],
+    },
     /// An input does not have one entry per image of the reconstruction.
     InputMismatch {
         /// Which input.
@@ -501,6 +509,11 @@ impl std::fmt::Display for NearbyTracksError {
             } => write!(
                 f,
                 "the pixel ({:.1}, {:.1}) is not on the {width}x{height} photograph",
+                pixel[0], pixel[1]
+            ),
+            Self::NoRay { image, pixel } => write!(
+                f,
+                "image {image}'s lens maps no ray to the pixel ({:.1}, {:.1})",
                 pixel[0], pixel[1]
             ),
             Self::InputMismatch {
@@ -635,6 +648,7 @@ impl From<DistanceRangeError> for NearbyTracksError {
             DistanceRangeError::NoSuchImage { image, image_count } => {
                 Self::NoSuchImage { image, image_count }
             }
+            DistanceRangeError::NoRay { image, pixel } => Self::NoRay { image, pixel },
         }
     }
 }

@@ -573,7 +573,7 @@ fn colour_photograph(
             for k in 0..16 {
                 let x = u as f64 + (f64::from(k % 4) + 0.5) / 4.0;
                 let y = v as f64 + (f64::from(k / 4) + 0.5) / 4.0;
-                let d = world_from_cam * Vector3::from(camera.pixel_to_ray(x, y));
+                let d = world_from_cam * Vector3::from(camera.pixel_to_ray(x, y).unwrap());
                 let rgb = if d.z > 1e-9 {
                     let s = (4.0 - c.z) / d.z;
                     paint(c.x + s * d.x, c.y + s * d.y)

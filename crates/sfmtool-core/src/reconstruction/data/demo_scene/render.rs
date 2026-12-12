@@ -139,14 +139,17 @@ pub(super) fn cube_hit(origin: [f64; 3], direction: [f64; 3]) -> Option<(Surface
 
 /// The world direction of the ray through the pixel position `(u, v)` of a
 /// camera with intrinsics `camera` and world-to-camera rotation `rotation`:
-/// `Rᵀ · pixel_to_ray(u, v)`.
+/// `Rᵀ · pixel_to_ray(u, v)`. The demo scene's camera is a pinhole, which has
+/// a ray at every pixel.
 pub(super) fn pixel_ray(
     camera: &CameraIntrinsics,
     rotation: &[[f64; 3]; 3],
     u: f64,
     v: f64,
 ) -> [f64; 3] {
-    let ray = camera.pixel_to_ray(u, v);
+    let ray = camera
+        .pixel_to_ray(u, v)
+        .expect("a pinhole camera has a ray at every pixel");
     let [r, up, back] = rotation;
     [
         ray[0] * r[0] + ray[1] * up[0] + ray[2] * back[0],

@@ -101,7 +101,7 @@ def image_correction_sizes(recon) -> dict[str, np.ndarray]:
             )
             _, u, v = edges[c]
             ray = without.pixel_to_ray(u, v)
-            moved = with_rates.ray_to_pixel(ray)
+            moved = None if ray is None else with_rates.ray_to_pixel(ray)
             sizes["rolling_shutter"][i] = (
                 np.nan if moved is None else float(np.hypot(moved[0] - u, moved[1] - v))
             )

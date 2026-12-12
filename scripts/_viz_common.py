@@ -217,9 +217,12 @@ def slid_center(cam, rot, t, kpt, center, w=1.0):
     `center` facing the camera, so the centre keeps its depth along the line of
     sight; `None` for a ray at or past a right angle to it. Point at infinity
     (`w == 0`): every ray to it is parallel to its direction, so the slid
-    "center" is simply the world ray direction the keypoint points along."""
-    ray_cam = np.asarray(cam.pixel_to_ray(float(kpt[0]), float(kpt[1])))
-    dir_world = rot.T @ ray_cam
+    "center" is simply the world ray direction the keypoint points along.
+    `None` too where the lens maps no ray to the keypoint."""
+    ray_cam = cam.pixel_to_ray(float(kpt[0]), float(kpt[1]))
+    if ray_cam is None:
+        return None
+    dir_world = rot.T @ np.asarray(ray_cam)
     if w == 0.0:
         n = float(np.linalg.norm(dir_world))
         return dir_world / n if n > 0.0 else None
@@ -237,9 +240,12 @@ def plane_point(cam, rot, t, kpt, center, normal, w=1.0):
 
     For a point at infinity (`w == 0`) the tile is on the tangent sphere and
     the reading is the ray's own direction, as in :func:`slid_center`. `None`
-    where the ray is parallel to the plane or meets it behind the camera."""
-    ray_cam = np.asarray(cam.pixel_to_ray(float(kpt[0]), float(kpt[1])))
-    dir_world = rot.T @ ray_cam
+    where the ray is parallel to the plane or meets it behind the camera, and
+    where the lens maps no ray to the keypoint."""
+    ray_cam = cam.pixel_to_ray(float(kpt[0]), float(kpt[1]))
+    if ray_cam is None:
+        return None
+    dir_world = rot.T @ np.asarray(ray_cam)
     if w == 0.0:
         n = float(np.linalg.norm(dir_world))
         return dir_world / n if n > 0.0 else None

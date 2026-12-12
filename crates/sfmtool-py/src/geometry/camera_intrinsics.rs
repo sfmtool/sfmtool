@@ -484,8 +484,11 @@ impl PyCameraIntrinsics {
     ///     v: Pixel y coordinate
     ///
     /// Returns:
-    ///     List [rx, ry, rz] unit ray direction in camera space.
-    fn pixel_to_ray(&self, u: f64, v: f64) -> [f64; 3] {
+    ///     List [rx, ry, rz] unit ray direction in camera space, or None
+    ///     where the lens maps no ray to the pixel: past the reach of an
+    ///     ``SFMTOOL_FISHEYE`` spline (the radius it maps 180° off the axis
+    ///     to), or where a spline that is not monotone has no preimage.
+    fn pixel_to_ray(&self, u: f64, v: f64) -> Option<[f64; 3]> {
         self.inner.pixel_to_ray(u, v)
     }
 
@@ -495,7 +498,8 @@ impl PyCameraIntrinsics {
     ///     pixels: Nx2 numpy array of (u, v) pixel coordinates.
     ///
     /// Returns:
-    ///     Nx3 numpy array of unit ray directions in camera space.
+    ///     Nx3 numpy array of unit ray directions in camera space, with a
+    ///     NaN row where ``pixel_to_ray`` returns None.
     fn pixel_to_ray_batch<'py>(
         &self,
         py: Python<'py>,
@@ -509,7 +513,10 @@ impl PyCameraIntrinsics {
         }
         let input: Vec<[f64; 2]> = arr.rows().into_iter().map(|r| [r[0], r[1]]).collect();
         let output = self.inner.pixel_to_ray_batch(&input);
-        let rows: Vec<Vec<f64>> = output.iter().map(|[x, y, z]| vec![*x, *y, *z]).collect();
+        let rows: Vec<Vec<f64>> = output
+            .iter()
+            .map(|ray| ray.map_or_else(|| vec![f64::NAN; 3], |r| r.to_vec()))
+            .collect();
         numpy::PyArray2::from_vec2(py, &rows)
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
     }

@@ -149,6 +149,8 @@ def sweep(ctx, image: int, pixel, radius_px: float, opts: dict, depths=None):
     if not np.all(np.isfinite(template)) or template.std() < 1e-3:
         return None
     rays = np.asarray(cam.intrinsics.pixel_to_ray_batch(grid_px), float) @ cam.R
+    if not np.all(np.isfinite(rays)):
+        return None  # a grid pixel the lens maps no ray to
     rays /= np.linalg.norm(rays, axis=1, keepdims=True)
     axis = rays[(n * n) // 2]
     if depths is None:
