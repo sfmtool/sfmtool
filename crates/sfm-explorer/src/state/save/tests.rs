@@ -802,6 +802,26 @@ fn the_save_dialog_follows_the_node_after_a_save_as_elsewhere() {
     assert_eq!(state.save_dialog_directory(id), Some(elsewhere));
 }
 
+/// A node opened by a bare or relative path, as the command line gives one,
+/// names the absolute directory that path is in, which the native dialog can
+/// open.
+#[test]
+fn the_save_dialog_of_a_node_from_a_relative_path_names_an_absolute_directory() {
+    let cwd = std::env::current_dir().unwrap();
+    let mut state = AppState::new();
+    let bare = state.append_node(SceneNode::from_path(
+        std::path::Path::new("recon.sfmr"),
+        SfmrReconstruction::demo(16),
+    ));
+    let nested = state.append_node(SceneNode::from_path(
+        std::path::Path::new("sub/recon.sfmr"),
+        SfmrReconstruction::demo(16),
+    ));
+
+    assert_eq!(state.save_dialog_directory(bare), Some(cwd.clone()));
+    assert_eq!(state.save_dialog_directory(nested), Some(cwd.join("sub")));
+}
+
 /// A node that came from no file names no directory, so the platform's dialog
 /// opens where it last was.
 #[test]

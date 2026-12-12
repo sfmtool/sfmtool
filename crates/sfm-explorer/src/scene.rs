@@ -550,14 +550,16 @@ impl SceneNode {
         Self::new("demo".to_string(), None, recon)
     }
 
-    /// The directory holding the node's file, or `None` for a node with no
-    /// path or a path with no directory part.
+    /// The directory holding the node's file, made absolute against the
+    /// current directory, or `None` for a node with no path.
+    ///
+    /// A path given on the command line is kept as typed, so it can be a bare
+    /// file name, whose directory part is empty, or relative, which the
+    /// Windows native dialog does not open in; the absolute directory is the
+    /// one either names.
     pub(crate) fn file_directory(&self) -> Option<PathBuf> {
-        self.path
-            .as_deref()
-            .and_then(Path::parent)
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .map(Path::to_path_buf)
+        let path = std::path::absolute(self.path.as_deref()?).ok()?;
+        path.parent().map(Path::to_path_buf)
     }
 
     /// The file name shown in the window title, or `None` for a node with no
