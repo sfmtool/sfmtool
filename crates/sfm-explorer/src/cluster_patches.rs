@@ -16,8 +16,7 @@
 //! a cluster-patches file is only as current as the index it was built from.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ndarray::{Array1, Array2, Array3, ArrayView2, ArrayView3};
 use rayon::prelude::*;
@@ -606,7 +605,9 @@ pub(crate) fn build(
 /// metadata, which is where `sfm match --cluster` reads them.
 fn image_facts(plan: &ClusterPlan, progress: &Progress<'_>) -> Result<Vec<ImageFacts>, Stopped> {
     let phase = progress.phase("count features");
-    let done = AtomicU64::new(0);
+    // Counted and reported under one lock, so the counts arrive in increasing
+    // order.
+    let done = Mutex::new(0u64);
     let total = plan.sift_files.len() as u64;
     let read: Vec<Result<Option<ImageFacts>, String>> = plan
         .sift_files
@@ -640,8 +641,9 @@ fn image_facts(plan: &ClusterPlan, progress: &Progress<'_>) -> Result<Vec<ImageF
                     }
                 }
             };
-            let finished = done.fetch_add(1, Ordering::Relaxed) + 1;
-            phase.count(finished, Some(total), "image");
+            let mut finished = done.lock().unwrap_or_else(PoisonError::into_inner);
+            *finished += 1;
+            phase.count(*finished, Some(total), "image");
             Ok(Some(facts))
         })
         .collect();

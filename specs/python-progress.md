@@ -292,15 +292,17 @@ caller that wants the counts of one unit keeps them in `on_event`.
 Since the collector keeps the latest count, a call reports its counts in
 order, and a kernel that would report them out of order is put right in Rust,
 where the counts are made, rather than by a collector that guesses which count
-is current. A kernel that counts from rayon workers counts through
+is current. A kernel that counts from several threads either counts through
 `PatchCounter` (in `sfmtool_core::patch`), which reports about every hundredth
-of the way under a lock and drops a count lower than one it has reported:
-`refine_normals`' points, the patch kernels' patches, the cluster
-refinement's clusters, `read_cloud_observations`, `render_patch_cloud_bitmaps`,
-the focals of `bundle_adjust_point_subset_at_focals` and the image readings a
-save gathers. `check_mipmaps` and
-`PhotographCache::get_many` count, and report the value `mipmaps_made`, under
-one lock.
+of the way under a lock and drops a count lower than one it has reported --
+`refine_normals`' and `refit_points`' points, the patch kernels' patches, the
+cluster refinement's clusters, `read_cloud_observations`,
+`render_patch_cloud_bitmaps`, the focals of
+`bundle_adjust_point_subset_at_focals`, the candidates of
+`add_image_to_tracks` and the image readings a save gathers -- or takes each
+count and reports it under one lock, as `build_sift_files`, `check_mipmaps`
+and `PhotographCache::get_many` do. `check_mipmaps` and `get_many` also report
+the value `mipmaps_made` under that lock.
 
 The collector records each event as it arrives, on whatever thread reports it,
 so `collected()` is current while a call runs: a thread that echoes progress

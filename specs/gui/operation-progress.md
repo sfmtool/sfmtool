@@ -449,6 +449,14 @@ as well as emitting the words, so the deepest call that knows a total is what
 drives the bar, and everything above it only decides how much of the bar that
 call owns. `count(done, None)` reports a number and moves nothing.
 
+**The counts one call reports arrive in increasing order.** Nothing clamps a
+count as the fraction is clamped, and a panel shows the newest count it was
+sent, so a loop whose items finish on several threads takes each count and
+reports it under one lock, or drops a report smaller than one already made.
+A thread that took its count with an atomic increment and reported it after
+another thread reported a larger one would leave the panel at `1 of 2` once
+both items were done.
+
 ### What the weights are, and are not
 
 They are constants, chosen by whoever wrote the call, and they are an estimate

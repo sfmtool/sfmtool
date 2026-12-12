@@ -37,8 +37,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use ndarray::{Array3, Array4, ArrayView3, Axis};
 use rayon::prelude::*;
@@ -169,7 +169,9 @@ impl DisplayThumbnails {
     ) -> Result<(Option<Arc<Self>>, BuiltFrom), Cancelled> {
         let images = &recon.image_set.images;
         let total = images.len();
-        let landed = AtomicUsize::new(0);
+        // Counted and reported under one lock, so the counts arrive in
+        // increasing order.
+        let landed = Mutex::new(0u64);
         let rows: Vec<(Vec<u8>, ThumbnailSource)> = (0..total)
             .into_par_iter()
             .map(|index| {
@@ -179,8 +181,9 @@ impl DisplayThumbnails {
                 let Ok(row) = build_row(recon, index, photographs, progress) else {
                     return (Vec::new(), ThumbnailSource::Placeholder);
                 };
-                let n = landed.fetch_add(1, Ordering::Relaxed) + 1;
-                progress.count(n as u64, Some(total as u64), "images");
+                let mut n = landed.lock().unwrap_or_else(PoisonError::into_inner);
+                *n += 1;
+                progress.count(*n, Some(total as u64), "images");
                 row
             })
             .collect();

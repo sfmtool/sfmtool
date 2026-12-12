@@ -712,7 +712,9 @@ fn thumbnail_rows(
             .collect();
         return Ok(Some(rows));
     }
-    let landed = std::sync::atomic::AtomicUsize::new(0);
+    // Counted and reported under one lock, so the counts arrive in increasing
+    // order.
+    let landed = std::sync::Mutex::new(0u64);
     let built: Vec<(Vec<u8>, ThumbnailSource)> = (0..total)
         .into_par_iter()
         .map(|i| {
@@ -724,8 +726,11 @@ fn thumbnail_rows(
             else {
                 return (Vec::new(), ThumbnailSource::Placeholder);
             };
-            let n = landed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            progress.count(n as u64, Some(total as u64), "images");
+            let mut n = landed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *n += 1;
+            progress.count(*n, Some(total as u64), "images");
             row
         })
         .collect();

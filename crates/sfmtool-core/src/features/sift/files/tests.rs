@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 use super::*;
 use crate::features::sift::{image_readings_from_rgb, ImageToGray};
@@ -198,11 +199,22 @@ fn an_up_to_date_file_is_skipped_and_a_newer_image_rebuilt() {
 }
 
 #[test]
-fn progress_counts_each_image_and_says_how_many_were_skipped() {
+fn progress_counts_each_image_in_order_and_says_how_many_were_skipped() {
     let (_dir, images) = workspace_with_images(3);
-    let options = BuildSiftFilesOptions::sfmtool_defaults();
+    // Two images at once, so the two counts come from two workers.
+    let options = BuildSiftFilesOptions {
+        concurrent_images: Some(2),
+        ..BuildSiftFilesOptions::sfmtool_defaults()
+    };
     build_sift_files(&images[..1], &options, &Progress::none()).unwrap();
 
+    // The sink holds the count of 1 back until the count of 2 has been
+    // recorded, or for at most `HOLD`. A build that took a count and reported
+    // it separately would let the other worker report 2 in that time, and the
+    // last count recorded would be 1. One that reports under the lock it
+    // counts with keeps the other worker waiting until the sink returns.
+    const HOLD: Duration = Duration::from_millis(250);
+    let second = (Mutex::new(false), Condvar::new());
     let events = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         let line = match event {
@@ -211,14 +223,39 @@ fn progress_counts_each_image_and_says_how_many_were_skipped() {
             Event::Count { done, total, unit } => format!("count {done}/{total:?} {unit}"),
             _ => return,
         };
-        events.lock().unwrap().push(line);
+        let (recorded, arrived) = &second;
+        match event {
+            Event::Count { done: 1, .. } => {
+                let recorded = recorded.lock().unwrap();
+                drop(arrived.wait_timeout_while(recorded, HOLD, |recorded| !*recorded));
+                events.lock().unwrap().push(line);
+            }
+            Event::Count { done: 2, .. } => {
+                events.lock().unwrap().push(line);
+                *recorded.lock().unwrap() = true;
+                arrived.notify_all();
+            }
+            _ => events.lock().unwrap().push(line),
+        }
     };
     let report = build_sift_files(&images, &options, &Progress::to(&sink)).unwrap();
     assert_eq!((report.extracted, report.skipped), (2, 1));
     let events = events.into_inner().unwrap();
     assert_eq!(events[0], "enter build_sift_files");
     assert!(events.contains(&"message 1 of 3 images already have an up-to-date .sift file".into()));
-    assert!(events.contains(&"count 0/Some(2) image".into()));
+    let counts: Vec<&str> = events
+        .iter()
+        .map(String::as_str)
+        .filter(|line| line.starts_with("count "))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            "count 0/Some(2) image",
+            "count 1/Some(2) image",
+            "count 2/Some(2) image"
+        ]
+    );
     assert_eq!(events.last().unwrap(), "count 2/Some(2) image");
 }
 
