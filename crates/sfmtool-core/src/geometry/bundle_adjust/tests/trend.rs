@@ -434,6 +434,20 @@ fn noisy_recovery_measurement() {
                 0.05,
                 1.85,
             );
+            let (mut s, _) = make_fisheye_scene_for(sfmtool_fisheye(ff, &PLANTED_BSPLINE), 8, 140);
+            s.cam = sfmtool_fisheye(124.0, &[0.0; 8]);
+            scale_structure(&mut s, 124.0 / ff);
+            add_noise(&mut s, noise, seed);
+            let out = run_bspline_trend(&mut s, true, true, &DEFAULT_SCHEDULE, trend);
+            fish(
+                "fisheye_f_spline",
+                seed,
+                on,
+                ba_focal(&out),
+                &ba_bspline(&out),
+                0.05,
+                1.85,
+            );
             let (mut s, mask, _) = fisheye_direction_scene();
             add_noise(&mut s, noise, seed);
             let out =

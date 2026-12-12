@@ -636,7 +636,13 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   are close: on the planted pinhole scene the map's error, free of the
   focal–depth trade, is 0.15 to 0.39 px with the trend and 0.03 to 0.23 px
   without it over five draws, and on the pinhole far-field scene 0.97 to
-  1.31 px against 0.66 to 1.10 px: the measured cost of the default. On the
+  1.31 px against 0.66 to 1.10 px: the measured cost of the default. That
+  error is free of the trade, which also absorbs most of the planted pinhole
+  spline; read as the map's shape (the map less its best-fitting linear
+  term), the trend recovers only part of the spline where the pinhole's
+  focal is co-released: at 0.1 px of noise over eight draws the shape error
+  is 1.26 to 2.39 px with the trend and 0.12 to 0.92 px without it, where a
+  zero spline is 3.03 px off, and it is no smaller than at 0.3 px. On the
   fisheye scenes the trend is better on some draws and worse on others. Against that, it places the rims the observations
   reach thinly and noisily: the tail fixture, the `dino_dog_toy` releases,
   which converge, and the saturated relaxed fisheye solves, whose maps reach

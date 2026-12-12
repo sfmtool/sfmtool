@@ -806,8 +806,11 @@ At 0.3 px the far-field scenes and the pinhole's focal-and-spline scene leave
 no bound that both settings meet with a margin under the zero spline, so their
 tests take 0.1 px. There the two pinhole scenes show the trend's cost: it
 recovers only part of their spline (the shape error at 0.1 px is 1.26 to
-2.39 px with it and 0.12 to 0.92 px without it), which leaves their bounds a
-margin of a fifth to a third of a pixel on each side. The tests check both
+2.39 px with it and 0.12 to 0.92 px without it), and its error does not
+shrink with the noise, from 1.26 to 2.86 px at 0.3 px, so it is the trend's
+bias rather than the noise. That leaves their bounds a margin of 0.18 to
+0.53 px on each side over draws 3, 7 and 11, and 0.11 px over the worst of
+the eight draws on the focal-and-spline scene. The tests check both
 settings on draws 3, 7 and 11, with bounds of 2 px, 1.0 px, 2.5 px, 3 px and
 1.4 px for the fisheye focal-held, pinhole focal-held, pinhole
 focal-and-spline, fisheye far-field and pinhole far-field scenes, each of
