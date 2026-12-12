@@ -3055,7 +3055,8 @@ fn fisheye_map_px(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) ->
         .fold(0.0f64, f64::max)
 }
 
-/// The keypoint noise of the noisy recovery tests, px, and their draws.
+/// The keypoint noise of the noisy recovery tests, px, and their draws. The
+/// far-field and focal-and-spline scenes take a third of it (see their tests).
 const RECOVERY_NOISE_PX: f64 = 0.3;
 const RECOVERY_SEEDS: [u64; 3] = [3, 7, 11];
 
@@ -3070,12 +3071,15 @@ const TREND_ON_OFF: [Option<SplineTrendOptions>; 2] = [
 ];
 
 /// The noisy recovery check: for each of [`RECOVERY_SEEDS`], the scene
-/// `build` gives with [`RECOVERY_NOISE_PX`] of keypoint noise, released under
+/// `build` gives with `noise` px of keypoint noise, released under
 /// each of [`TREND_ON_OFF`] (`opt_f` with the spline; `mask` the directions,
 /// if any), and `error` read off the result must be at most `bound`. Every
-/// value is in the failure message, labelled by draw and setting.
+/// value is in the failure message, labelled by draw and setting. Each
+/// caller's bound sits under the error of a release that recovers nothing
+/// (the zero spline it starts from), so the check fails on one.
 fn assert_noisy_recovery(
     build: impl Fn() -> (Scene, Option<Vec<bool>>),
+    noise: f64,
     opt_f: bool,
     bound: f64,
     error: impl Fn(&BundleAdjustment) -> f64,
@@ -3084,7 +3088,7 @@ fn assert_noisy_recovery(
     for seed in RECOVERY_SEEDS {
         for trend in TREND_ON_OFF {
             let (mut s, mask) = build();
-            add_noise(&mut s, RECOVERY_NOISE_PX, seed);
+            add_noise(&mut s, noise, seed);
             let out = match &mask {
                 Some(m) => {
                     run_bspline_masked_trend(&mut s, m, opt_f, true, &DEFAULT_SCHEDULE, trend)
@@ -3187,7 +3191,8 @@ fn bspline_columns_match_a_central_difference() {
 /// observations are noise-free, so the thinly reached outer coefficients'
 /// data are exact and the trend would move them off it. With 0.3 px of noise,
 /// the release with the trend on and off both keep the map within 2 px over
-/// the field (measured 0.66 to 1.55 px).
+/// the field (measured 0.66 to 1.55 px), where the zero spline it starts from
+/// is 8.52 px off.
 #[test]
 fn opt_bspline_recovers_a_planted_spline() {
     let f = 130.0;
@@ -3224,6 +3229,7 @@ fn opt_bspline_recovers_a_planted_spline() {
             s.cam = sfmtool_fisheye(f, &[0.0; 8]);
             (s, None)
         },
+        RECOVERY_NOISE_PX,
         false,
         2.0,
         |out| fisheye_map_px(f, &ba_bspline(out), f, &PLANTED_BSPLINE, 0.05, 1.85),
@@ -3641,9 +3647,11 @@ fn fisheye_direction_scene() -> (Scene, Vec<bool>, usize) {
 /// the finite cloud sits near the axis (no basis signal), the far field is the
 /// only thing that can recover the spline. The noise-free recovery and its
 /// control run with the trend regularization off, whose pull would move the
-/// exact, thinly reached outer coefficients. With 0.3 px of noise both
-/// settings keep the map within 7 px over the directions' field (measured 2.1
-/// to 6.4 px).
+/// exact, thinly reached outer coefficients. With 0.1 px of noise both
+/// settings keep the map within 3 px over the directions' field: measured 0.90
+/// to 1.31 px off and 1.49 to 2.03 px on, where the zero spline is 6.56 px
+/// off. At 0.3 px a trend-off draw comes within 0.2 px of the zero spline, so
+/// this scene's noise is a third of the planted scenes'.
 #[test]
 fn directions_participate_in_the_bspline_release() {
     let f = 130.0;
@@ -3680,8 +3688,9 @@ fn directions_participate_in_the_bspline_release() {
             let (s, mask, _) = fisheye_direction_scene();
             (s, Some(mask))
         },
+        RECOVERY_NOISE_PX / 3.0,
         false,
-        7.0,
+        3.0,
         |out| fisheye_map_px(f, &ba_bspline(out), f, &PLANTED_BSPLINE, 0.5, 1.7),
     );
 }
@@ -3837,6 +3846,44 @@ fn pinhole_map_px_scale_free(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, 
         .fold(f64::INFINITY, f64::min)
 }
 
+/// The largest departure, in pixels over `[lo, hi]`, of one radial map from
+/// another once the best-fitting linear term `k·x` is taken out of their
+/// difference: the shape of the map, which neither a focal nor the focal's
+/// trade with the scene's depth changes. `r_a` and `r_b` read the two maps at
+/// a radial coordinate `x`.
+fn map_shape_px(r_a: impl Fn(f64) -> f64, r_b: impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
+    let xs: Vec<f64> = (0..=200)
+        .map(|k| lo + (hi - lo) * k as f64 / 200.0)
+        .collect();
+    let d: Vec<f64> = xs.iter().map(|&x| r_a(x) - r_b(x)).collect();
+    let k =
+        xs.iter().zip(&d).map(|(x, d)| x * d).sum::<f64>() / xs.iter().map(|x| x * x).sum::<f64>();
+    xs.iter()
+        .zip(&d)
+        .map(|(x, d)| (d - k * x).abs())
+        .fold(0.0f64, f64::max)
+}
+
+/// [`map_shape_px`] of two `SFMTOOL_PINHOLE` maps `f·(ρ + δ(ρ))`.
+fn pinhole_shape_px(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) -> f64 {
+    map_shape_px(
+        |x| f_a * (x + bspline_delta(a, RHO_MAX, x)),
+        |x| f_b * (x + bspline_delta(b, RHO_MAX, x)),
+        lo,
+        hi,
+    )
+}
+
+/// [`map_shape_px`] of two `SFMTOOL_FISHEYE` maps `f·(θ + δ(θ))`.
+fn fisheye_shape_px(f_a: f64, a: &[f64], f_b: f64, b: &[f64], lo: f64, hi: f64) -> f64 {
+    map_shape_px(
+        |x| f_a * (x + bspline_delta(a, THETA_MAX, x)),
+        |x| f_b * (x + bspline_delta(b, THETA_MAX, x)),
+        lo,
+        hi,
+    )
+}
+
 /// The composite-map metric on the pinhole's radial coordinate: the largest
 /// `f·|δ_a(ρ) − δ_b(ρ)|` in pixels over `[lo, hi]`.
 fn pinhole_map_err_px(f: f64, a: &[f64], b: &[f64], lo: f64, hi: f64) -> f64 {
@@ -3920,9 +3967,11 @@ fn pinhole_bspline_columns_match_a_central_difference() {
 /// spline: the release recovers the planted coefficients — composite-map-wise
 /// above all — and the fit comes back sub-pixel. The exact recovery runs with
 /// the trend regularization off, since the noise-free outer coefficients'
-/// data are exact. With 0.3 px of noise both settings keep the map, free of
-/// the focal–depth trade, within 0.5 px over the field (measured 0.09 to
-/// 0.23 px off and 0.33 to 0.39 px on: the trend's cost here).
+/// data are exact. With 0.3 px of noise both settings keep the map's shape
+/// (the map less its best-fitting linear term, which the focal–depth trade
+/// moves) within 1.0 px over the field: measured 0.25 to 0.49 px off and 0.36
+/// to 0.58 px on, the trend's cost here, where the zero spline is 3.03 px
+/// off.
 #[test]
 fn opt_bspline_recovers_a_planted_pinhole_spline() {
     let f = 250.0;
@@ -3965,11 +4014,10 @@ fn opt_bspline_recovers_a_planted_pinhole_spline() {
             s.cam = sfmtool_pinhole(f, &[0.0; 6]);
             (s, None)
         },
+        RECOVERY_NOISE_PX,
         false,
-        0.5,
-        |out| {
-            pinhole_map_px_scale_free(f, &ba_bspline(out), f, &PLANTED_PINHOLE_BSPLINE, 0.05, 0.8)
-        },
+        1.0,
+        |out| pinhole_shape_px(f, &ba_bspline(out), f, &PLANTED_PINHOLE_BSPLINE, 0.05, 0.8),
     );
 }
 
@@ -3977,9 +4025,15 @@ fn opt_bspline_recovers_a_planted_pinhole_spline() {
 /// from a focal several percent off and no spline. The exact recovery of the
 /// focal runs with the trend regularization off: noise-free data pin down the
 /// nearly unobservable trade of the focal, the scene's depth and the spline,
-/// and the trend moves it (to 263 against 250). With 0.3 px of noise the focal
-/// spreads under either setting (235.6 to 256.5), and both keep the map, free
-/// of that trade, within 1.0 px (measured 0.18 to 0.79 px).
+/// and the trend moves it (to 263 against 250). With 0.1 px of noise both
+/// settings keep the map's shape (the map less its best-fitting linear term,
+/// which neither the focal nor its trade with the depth changes) within
+/// 2.5 px: measured 0.12 to 0.92 px off and 1.26 to 2.06 px on, where a
+/// release that holds the spline at zero and moves only the focal is 3.03 px
+/// off. The trend recovers only part of this scene's spline (its focal ends at
+/// 242.9 to 263.0), which leaves the bound 0.44 px over the worst draw and
+/// 0.53 px under the zero spline; at 0.3 px the trend-on release comes within
+/// 0.2 px of the zero spline's shape error, and no bound separates them.
 #[test]
 fn opt_f_and_opt_bspline_recover_together_on_a_pinhole() {
     let f_true = 250.0;
@@ -4021,10 +4075,11 @@ fn opt_f_and_opt_bspline_recover_together_on_a_pinhole() {
             scale_structure(&mut s, f_start / f_true);
             (s, None)
         },
+        RECOVERY_NOISE_PX / 3.0,
         true,
-        1.0,
+        2.5,
         |out| {
-            pinhole_map_px_scale_free(
+            pinhole_shape_px(
                 ba_focal(out),
                 &ba_bspline(out),
                 f_true,
@@ -4432,9 +4487,12 @@ fn pinhole_direction_scene() -> (Scene, Vec<bool>, usize) {
 /// where the finite cloud sits near the axis (no basis signal) the far field
 /// is the only thing that can recover the spline. The noise-free recovery and
 /// its control run with the trend regularization off, whose pull would move
-/// the exact, thinly reached outermost coefficient. With 0.3 px of noise both
-/// settings keep the map, free of the focal–depth trade, within 1.5 px over
-/// the directions' field (measured 0.66 to 1.16 px).
+/// the exact, thinly reached outermost coefficient. With 0.1 px of noise both
+/// settings keep the map, free of the focal–depth trade, within 1.4 px over
+/// the directions' field: measured 0.18 to 0.38 px off and 0.81 to 1.12 px on,
+/// where the zero spline is 1.58 px off. The trend recovers only part of this
+/// scene's spline, which leaves the bound 0.28 px over the worst draw and
+/// 0.18 px under the zero spline.
 #[test]
 fn directions_participate_in_the_pinhole_bspline_release() {
     let f = 250.0;
@@ -4485,8 +4543,9 @@ fn directions_participate_in_the_pinhole_bspline_release() {
             let (s, mask, _) = pinhole_direction_scene();
             (s, Some(mask))
         },
+        RECOVERY_NOISE_PX / 3.0,
         false,
-        1.5,
+        1.4,
         |out| {
             pinhole_map_px_scale_free(
                 f,

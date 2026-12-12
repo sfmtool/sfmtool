@@ -377,114 +377,118 @@ fn a_bad_trend_support_weight_is_refused() {
 }
 
 /// The noisy recovery scenes of the spline tests, each released with the
-/// trend on and off over `TREND_SEEDS` (default 3, 7, 11, 19, 23) at 0.3 px of
-/// keypoint noise, printed as one line per scene, draw and setting: the
-/// largest pixel-map error over the field the data reach, and the focal. A
-/// measurement, not a check: run with `cargo test -p sfmtool-core --release
-/// noisy_recovery_measurement -- --ignored --nocapture`.
+/// trend on and off over `TREND_SEEDS` (default 3, 7, 11, 19, 23) at
+/// `TREND_NOISE` px of keypoint noise (default 0.3), printed as one line per
+/// scene, draw and setting with three map errors over the field the data
+/// reach: the absolute one, the one free of the focal–depth trade
+/// (`pinhole_map_px_scale_free`, pinhole only) and the shape (`map_shape_px`);
+/// `zero` is the zero spline at the true focal, a release that recovers
+/// nothing. A measurement, not a check: run with `cargo test -p sfmtool-core
+/// --release noisy_recovery_measurement -- --ignored --nocapture`.
 #[test]
 #[ignore = "measurement; prints a table"]
 fn noisy_recovery_measurement() {
     let seeds: Vec<u64> = std::env::var("TREND_SEEDS")
         .map(|v| v.split(',').map(|x| x.trim().parse().unwrap()).collect())
         .unwrap_or_else(|_| vec![3, 7, 11, 19, 23]);
-    let ff = 130.0;
-    let fp = 250.0;
+    let noise: f64 = std::env::var("TREND_NOISE")
+        .map(|v| v.parse().unwrap())
+        .unwrap_or(RECOVERY_NOISE_PX);
+    let (ff, fp) = (130.0, 250.0);
+    let fish = |name: &str, seed: u64, on: &str, f: f64, c: &[f64], lo: f64, hi: f64| {
+        let abs = fisheye_map_px(f, c, ff, &PLANTED_BSPLINE, lo, hi);
+        let shape = fisheye_shape_px(f, c, ff, &PLANTED_BSPLINE, lo, hi);
+        println!("NOISY {name} {seed} {on} abs {abs:.3} shape {shape:.3} f {f:.2}");
+    };
+    let pin = |name: &str, seed: u64, on: &str, f: f64, c: &[f64], lo: f64, hi: f64| {
+        let abs = pinhole_map_px(f, c, fp, &PLANTED_PINHOLE_BSPLINE, lo, hi);
+        let sf = pinhole_map_px_scale_free(f, c, fp, &PLANTED_PINHOLE_BSPLINE, lo, hi);
+        let shape = pinhole_shape_px(f, c, fp, &PLANTED_PINHOLE_BSPLINE, lo, hi);
+        println!("NOISY {name} {seed} {on} abs {abs:.3} sf {sf:.3} shape {shape:.3} f {f:.2}");
+    };
+    fish("fisheye_planted", 0, "zero", ff, &[0.0; 8], 0.05, 1.85);
+    fish("fisheye_directions", 0, "zero", ff, &[0.0; 8], 0.5, 1.7);
+    pin("pinhole_planted", 0, "zero", fp, &[0.0; 6], 0.05, 0.8);
+    pin(
+        "pinhole_directions",
+        0,
+        "zero",
+        fp,
+        &[0.0; 6],
+        0.15,
+        RHO_LIMIT,
+    );
     for &seed in &seeds {
         for trend in TREND_ON_OFF {
             let on = if trend.is_some() { "on" } else { "off" };
-            // Fisheye, the focal held.
             let (mut s, _) = make_fisheye_scene_for(sfmtool_fisheye(ff, &PLANTED_BSPLINE), 8, 140);
             s.cam = sfmtool_fisheye(ff, &[0.0; 8]);
-            add_noise(&mut s, RECOVERY_NOISE_PX, seed);
+            add_noise(&mut s, noise, seed);
             let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, trend);
-            let e = fisheye_map_px(ff, &ba_bspline(&out), ff, &PLANTED_BSPLINE, 0.05, 1.85);
-            println!("NOISY fisheye_planted {seed} {on} {e:.3} {ff:.3}");
-            // Fisheye, focal and spline.
-            let (mut s, _) = make_fisheye_scene_for(sfmtool_fisheye(ff, &PLANTED_BSPLINE), 8, 140);
-            s.cam = sfmtool_fisheye(124.0, &[0.0; 8]);
-            scale_structure(&mut s, 124.0 / ff);
-            add_noise(&mut s, RECOVERY_NOISE_PX, seed);
-            let out = run_bspline_trend(&mut s, true, true, &DEFAULT_SCHEDULE, trend);
-            let f = ba_focal(&out);
-            let e = fisheye_map_px(f, &ba_bspline(&out), ff, &PLANTED_BSPLINE, 0.05, 1.85);
-            println!("NOISY fisheye_f_spline {seed} {on} {e:.3} {f:.3}");
-            // Pinhole, the focal held.
+            fish(
+                "fisheye_planted",
+                seed,
+                on,
+                ff,
+                &ba_bspline(&out),
+                0.05,
+                1.85,
+            );
+            let (mut s, mask, _) = fisheye_direction_scene();
+            add_noise(&mut s, noise, seed);
+            let out =
+                run_bspline_masked_trend(&mut s, &mask, false, true, &DEFAULT_SCHEDULE, trend);
+            fish(
+                "fisheye_directions",
+                seed,
+                on,
+                ff,
+                &ba_bspline(&out),
+                0.5,
+                1.7,
+            );
             let (mut s, _) =
                 make_pinhole_scene_for(sfmtool_pinhole(fp, &PLANTED_PINHOLE_BSPLINE), 10, 500);
             s.cam = sfmtool_pinhole(fp, &[0.0; 6]);
-            add_noise(&mut s, RECOVERY_NOISE_PX, seed);
+            add_noise(&mut s, noise, seed);
             let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, trend);
-            let e = pinhole_map_px(
+            pin(
+                "pinhole_planted",
+                seed,
+                on,
                 fp,
                 &ba_bspline(&out),
-                fp,
-                &PLANTED_PINHOLE_BSPLINE,
                 0.05,
                 0.8,
             );
-            let sf = pinhole_map_px_scale_free(
-                fp,
-                &ba_bspline(&out),
-                fp,
-                &PLANTED_PINHOLE_BSPLINE,
-                0.05,
-                0.8,
-            );
-            println!("NOISY pinhole_planted {seed} {on} {e:.3} sf {sf:.3} {fp:.3}");
-            // Pinhole, focal and spline.
             let (mut s, _) =
                 make_pinhole_scene_for(sfmtool_pinhole(fp, &PLANTED_PINHOLE_BSPLINE), 10, 500);
             s.cam = sfmtool_pinhole(238.0, &[0.0; 6]);
             scale_structure(&mut s, 238.0 / fp);
-            add_noise(&mut s, RECOVERY_NOISE_PX, seed);
+            add_noise(&mut s, noise, seed);
             let out = run_bspline_trend(&mut s, true, true, &DEFAULT_SCHEDULE, trend);
-            let f = ba_focal(&out);
-            let e = pinhole_map_px(
-                f,
+            pin(
+                "pinhole_f_spline",
+                seed,
+                on,
+                ba_focal(&out),
                 &ba_bspline(&out),
-                fp,
-                &PLANTED_PINHOLE_BSPLINE,
                 0.05,
                 0.8,
             );
-            let sf = pinhole_map_px_scale_free(
-                f,
-                &ba_bspline(&out),
-                fp,
-                &PLANTED_PINHOLE_BSPLINE,
-                0.05,
-                0.8,
-            );
-            println!("NOISY pinhole_f_spline {seed} {on} {e:.3} sf {sf:.3} {f:.3}");
-            // Far-field directions, fisheye and pinhole.
-            let (mut s, mask, _) = fisheye_direction_scene();
-            add_noise(&mut s, RECOVERY_NOISE_PX, seed);
-            let out =
-                run_bspline_masked_trend(&mut s, &mask, false, true, &DEFAULT_SCHEDULE, trend);
-            let e = fisheye_map_px(ff, &ba_bspline(&out), ff, &PLANTED_BSPLINE, 0.5, 1.7);
-            println!("NOISY fisheye_directions {seed} {on} {e:.3} {ff:.3}");
             let (mut s, mask, _) = pinhole_direction_scene();
-            add_noise(&mut s, RECOVERY_NOISE_PX, seed);
+            add_noise(&mut s, noise, seed);
             let out =
                 run_bspline_masked_trend(&mut s, &mask, false, true, &DEFAULT_SCHEDULE, trend);
-            let e = pinhole_map_px(
+            pin(
+                "pinhole_directions",
+                seed,
+                on,
                 fp,
                 &ba_bspline(&out),
-                fp,
-                &PLANTED_PINHOLE_BSPLINE,
                 0.15,
                 RHO_LIMIT,
             );
-            let sf = pinhole_map_px_scale_free(
-                fp,
-                &ba_bspline(&out),
-                fp,
-                &PLANTED_PINHOLE_BSPLINE,
-                0.15,
-                RHO_LIMIT,
-            );
-            println!("NOISY pinhole_directions {seed} {on} {e:.3} sf {sf:.3} {fp:.3}");
         }
     }
 }

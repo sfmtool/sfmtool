@@ -780,8 +780,38 @@ scene under either setting, whose focal spreads from 235.6 to 264.4: a
 noisy, narrow pinhole scene does not fix its focal against its depth. The
 pinhole's maps are the default's cost, a fraction of a pixel where the pixels
 can see it (0.12 against 0.29 px on the focal-held scene, 0.88 against
-1.12 px in the far field); the fisheye's are a wash. The tests check both
-settings on draws 3, 7 and 11 against bounds both meet.
+1.12 px in the far field); the fisheye's are a wash.
+
+The rescaling that takes out the focal–depth trade also absorbs most of the
+planted pinhole spline (the zero spline is 9.89 px off it read directly and
+1.42 px after the rescaling), so the tests read the pinhole's **shape**
+instead: the map less the best-fitting linear term of its difference from
+the truth (`map_shape_px`), which neither a focal nor its trade with the
+depth changes, and on which the zero spline is 3.03 px off. Over eight draws
+(3, 7, 11, 19, 23, 29, 31 and 37), the error of each setting against that of
+the zero spline, a release that recovers nothing:
+
+| Scene, noise, metric | Off, px | `κ = 10⁻²`, px | Zero spline, px |
+|---|---|---|---|
+| fisheye, focal held, 0.3 px, pixel map | 0.26 to 1.41 | 0.18 to 1.55 | 8.52 |
+| pinhole, focal held, 0.3 px, shape | 0.05 to 0.49 | 0.36 to 0.70 | 3.03 |
+| pinhole, focal and spline, 0.3 px, shape | 0.49 to 2.17 | 1.26 to 2.86 | 3.03 |
+| pinhole, focal and spline, 0.1 px, shape | 0.12 to 0.92 | 1.26 to 2.39 | 3.03 |
+| fisheye far field, 0.3 px, pixel map | 2.18 to 6.41 | 2.07 to 3.63 | 6.56 |
+| fisheye far field, 0.1 px, pixel map | 0.84 to 1.31 | 1.38 to 2.03 | 6.56 |
+| pinhole far field, 0.3 px, without the trade | 0.14 to 1.10 | 0.97 to 1.31 | 1.58 |
+| pinhole far field, 0.1 px, without the trade | 0.06 to 0.38 | 0.81 to 1.19 | 1.58 |
+
+At 0.3 px the far-field scenes and the pinhole's focal-and-spline scene leave
+no bound that both settings meet with a margin under the zero spline, so their
+tests take 0.1 px. There the two pinhole scenes show the trend's cost: it
+recovers only part of their spline (the shape error at 0.1 px is 1.26 to
+2.39 px with it and 0.12 to 0.92 px without it), which leaves their bounds a
+margin of a fifth to a third of a pixel on each side. The tests check both
+settings on draws 3, 7 and 11, with bounds of 2 px, 1.0 px, 2.5 px, 3 px and
+1.4 px for the fisheye focal-held, pinhole focal-held, pinhole
+focal-and-spline, fisheye far-field and pinhole far-field scenes, each of
+which a release holding the spline at zero fails.
 
 The reference `d_ref` is not what pulls those coefficients. On the pinhole
 scene whose far field carries the spline, the outermost coefficient's data

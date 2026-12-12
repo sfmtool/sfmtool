@@ -1683,11 +1683,14 @@ Python's point of view).
   the focal fixed and again with the focal co-released from a
   several-percent error, and with the trend on (the default) the
   co-released fisheye's pixel map `f·(θ + δ(θ))` comes back within 0.1 px;
-  with 0.3 px of keypoint noise on draws 3, 7 and 11, the releases with the
-  trend on and off both keep the pixel map over the field the data reach
-  within a bound both meet (2 px on the fisheye with the focal held; on the
-  pinhole, free of the focal–depth trade, 0.5 px with the focal held and
-  1.0 px with it co-released; 7 px and 1.5 px in the far-field scenes); on a scene that really is the base model the
+  with keypoint noise on draws 3, 7 and 11, the releases with the trend on
+  and off both keep the map over the field the data reach within a bound
+  both meet and a release holding the spline at zero fails (at 0.3 px, 2 px
+  of pixel map on the fisheye with the focal held and 1.0 px of the
+  pinhole's shape, the map less its best linear term; at 0.1 px, 2.5 px of
+  shape with the pinhole's focal co-released, 3 px of pixel map in the
+  fisheye far field and 1.4 px in the pinhole's, free of the focal–depth
+  trade); on a scene that really is the base model the
   released spline stays at zero and the reconstruction is the fixed-spline
   one (the fixed point the `EQUIDISTANT_FISHEYE` → `SFMTOOL_FISHEYE`(zero
   spline) and `SIMPLE_PINHOLE` → `SFMTOOL_PINHOLE`(zero spline) promotions
