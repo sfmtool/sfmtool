@@ -53,31 +53,44 @@ pub(in crate::camera::distortion) fn distort_sfmtool_pinhole(
 /// coefficient magnitude.
 ///
 /// Inactive splines short-circuit to the identity (bit-identity with
-/// `SIMPLE_PINHOLE`). A spline folded so far that `ρ_max + δ(ρ_max) ≤ 0` has
-/// no invertible radius at all, and [`recover_radial_bspline`] reports that
-/// as `converged = false`; this returns the identity `ρ = r_d` there, the
-/// base pinhole's inverse, rather than scaling every distorted point onto the
-/// optical axis. [`sfmtool_fisheye_to_ray`](super::sfmtool_fisheye_to_ray) answers the same report
-/// with its own base model's inverse, `equidistant_to_ray` (`θ = r_d`).
+/// `SIMPLE_PINHOLE`). Where [`checked_undistort_sfmtool_pinhole`] finds no
+/// preimage this returns the identity `ρ = r_d`, the base pinhole's inverse,
+/// rather than scaling every distorted point onto the optical axis; the ray
+/// path reads the checked form and reports the pixel out of domain instead.
 pub(in crate::camera::distortion) fn undistort_sfmtool_pinhole(
     x_d: f64,
     y_d: f64,
     coeffs: &[f64],
     rho_max: f64,
 ) -> (f64, f64) {
+    checked_undistort_sfmtool_pinhole(x_d, y_d, coeffs, rho_max).unwrap_or((x_d, y_d))
+}
+
+/// [`undistort_sfmtool_pinhole`] with no fallback: `None` where the forward
+/// map reaches no point to the radius. A monotone spline's map is onto every
+/// radius, since its linear tail rises without bound, so only a spline that
+/// violates the monotonicity invariant has such a radius: one folded so far
+/// that `ρ_max + δ(ρ_max) ≤ 0`, or a radius past the tail's start under a
+/// non-positive end slope, both of which [`recover_radial_bspline`] reports.
+pub(in crate::camera::distortion) fn checked_undistort_sfmtool_pinhole(
+    x_d: f64,
+    y_d: f64,
+    coeffs: &[f64],
+    rho_max: f64,
+) -> Option<(f64, f64)> {
     if bspline::bspline_is_inactive(coeffs, rho_max) {
-        return (x_d, y_d);
+        return Some((x_d, y_d));
     }
     let r_d = (x_d * x_d + y_d * y_d).sqrt();
     if r_d < PINHOLE_AXIS_EPS {
-        return (x_d, y_d);
+        return Some((x_d, y_d));
     }
     let (rho, converged) = recover_radial_bspline(r_d, coeffs, rho_max);
     if !converged {
-        return (x_d, y_d);
+        return None;
     }
     let scale = rho / r_d;
-    (x_d * scale, y_d * scale)
+    Some((x_d * scale, y_d * scale))
 }
 
 /// The radial factor `g` of the `SFMTOOL_PINHOLE` map and its derivative

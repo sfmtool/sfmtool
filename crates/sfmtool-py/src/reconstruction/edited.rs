@@ -1037,7 +1037,9 @@ impl PyEditedReconstruction {
     ///     ``geometry.bundle_adjust`` reports it (``sigma_px``,
     ///     ``observation_count``, ``outlier_count``, ``decided``,
     ///     ``converged``, ``to_finite``, ``to_direction``, ``unscored``), or
-    ///     ``None`` with ``free_points_cross=False``.
+    ///     ``None`` with ``free_points_cross=False``, and ``round_ends``, how
+    ///     each round of the solve ended as ``geometry.bundle_adjust`` reports
+    ///     it (``"converged"``, ``"settled_at_guard"`` or ``"stopped"``).
     ///     Raises ``ValueError`` with the reason when the adjustment is
     ///     refused.
     ///
@@ -1174,6 +1176,12 @@ impl PyEditedReconstruction {
                 report.free_point_decision.as_ref(),
             )?,
         )?;
+        let ends: Vec<&str> = report
+            .round_ends
+            .iter()
+            .map(|&e| crate::geometry::bundle_adjust::round_end_name(e))
+            .collect();
+        d.set_item("round_ends", ends)?;
         Ok((
             PyEditedReconstruction {
                 inner: EditedReconstruction::new(Arc::new(next)),

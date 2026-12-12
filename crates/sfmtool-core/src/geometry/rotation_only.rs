@@ -1194,7 +1194,9 @@ pub fn fit_rotation_only(
         };
         let cam = &cameras[camera_indexes[image] as usize];
         let [x, y] = positions_xy[k];
-        let ray = cam.pixel_to_ray(x, y);
+        let Some(ray) = cam.pixel_to_ray(x, y) else {
+            continue;
+        };
         sums[cluster_indexes[k] as usize] += r.transpose() * Vector3::from(ray).normalize();
     }
     let bearings: Vec<[f64; 3]> = sums

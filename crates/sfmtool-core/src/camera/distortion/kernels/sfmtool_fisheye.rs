@@ -174,29 +174,33 @@ pub(in crate::camera::distortion) fn distort_ray_sfmtool_fisheye(
 /// exactly the [`simple_radial_fisheye_to_ray`](super::simple_radial_fisheye_to_ray) policy: the spline is
 /// largest at the periphery, which is where a blend would drop it.
 ///
+/// `None` where the forward map [`distort_ray_sfmtool_fisheye`] reaches no
+/// ray to the radius: past the reach `θ_d(π)`, the radius of the antipode,
+/// which no ray maps beyond, and where [`recover_radial_bspline`] reports no
+/// preimage at all (a spline violating the monotonicity invariant, which the
+/// forward map's fold gate takes out of domain).
+///
 /// Inactive splines short-circuit to [`equidistant_to_ray`] (bit-identity
-/// with `EQUIDISTANT_FISHEYE`). Past a fold (a spline violating the
-/// monotonicity invariant so badly that no radius is representable) the
-/// identity extrapolation is kept: there is no inverse to return there.
+/// with `EQUIDISTANT_FISHEYE`).
 pub(in crate::camera::distortion) fn sfmtool_fisheye_to_ray(
     x_d: f64,
     y_d: f64,
     coeffs: &[f64],
     theta_max: f64,
-) -> [f64; 3] {
+) -> Option<[f64; 3]> {
     if bspline::bspline_is_inactive(coeffs, theta_max) {
-        return equidistant_to_ray(x_d, y_d);
+        return Some(equidistant_to_ray(x_d, y_d));
     }
     let r_d = (x_d * x_d + y_d * y_d).sqrt();
     if r_d < 1e-15 {
-        return [0.0, 0.0, 1.0];
+        return Some([0.0, 0.0, 1.0]);
     }
     let (theta, converged) = recover_radial_bspline(r_d, coeffs, theta_max);
-    if !converged {
-        return equidistant_to_ray(x_d, y_d);
+    if !converged || theta.is_nan() || theta > std::f64::consts::PI {
+        return None;
     }
     let s = theta.sin() / r_d;
-    [x_d * s, y_d * s, theta.cos()]
+    Some([x_d * s, y_d * s, theta.cos()])
 }
 
 /// Distorted coordinate and analytic `∂(x_d, y_d)/∂(rx, ry, rz)` of the

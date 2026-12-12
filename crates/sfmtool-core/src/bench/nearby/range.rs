@@ -87,6 +87,14 @@ pub enum DistanceRangeError {
         /// How many images `views` holds.
         image_count: usize,
     },
+    /// The queried image's lens maps no ray to the pixel: it is past the
+    /// reach of the lens's map.
+    NoRay {
+        /// The queried image.
+        image: u32,
+        /// The pixel.
+        pixel: [f64; 2],
+    },
 }
 
 impl std::fmt::Display for DistanceRangeError {
@@ -95,6 +103,11 @@ impl std::fmt::Display for DistanceRangeError {
             Self::NoSuchImage { image, image_count } => write!(
                 f,
                 "image {image} is not one of the reconstruction's {image_count} images"
+            ),
+            Self::NoRay { image, pixel } => write!(
+                f,
+                "image {image}'s lens maps no ray to pixel ({}, {})",
+                pixel[0], pixel[1]
             ),
         }
     }
@@ -149,7 +162,10 @@ pub fn distance_range(
         .filter(|&&(i, _)| i != image)
         .map(|&(i, p)| Ok((camera(i)?, p)))
         .collect::<Result<Vec<_>, DistanceRangeError>>()?;
-    let ray = cq.ray(pixel).normalize();
+    let ray = cq
+        .ray(pixel)
+        .ok_or(DistanceRangeError::NoRay { image, pixel })?
+        .normalize();
     let error = RayError {
         center: cq.center,
         ray,

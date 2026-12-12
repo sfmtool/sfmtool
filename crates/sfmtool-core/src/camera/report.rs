@@ -159,7 +159,8 @@ pub fn field_of_view(cam: &CameraIntrinsics) -> Option<FieldOfView> {
     }
     let w = f64::from(cam.width);
     let h = f64::from(cam.height);
-    let ray = |u: f64, v: f64| cam.pixel_to_ray(u, v);
+    // A pixel past the reach of the lens is read on its rim.
+    let ray = |u: f64, v: f64| cam.pixel_to_ray_within_reach(u, v);
 
     // Each span is swept in two hops through the image centre, which is the
     // midpoint of all three of them — see the type's docs for why the single
@@ -411,9 +412,10 @@ fn grid_rows(cam: &CameraIntrinsics, cols: usize) -> usize {
 /// field it is drawing rather than a second spelling of the ideal map.
 ///
 /// `None` on the same domain the model's own [`CameraIntrinsics::ray_to_pixel`]
-/// refuses, or where the family's ideal map does.
+/// refuses, where the family's ideal map does, and where the lens maps no ray
+/// to the pixel ([`CameraIntrinsics::pixel_to_ray`]).
 pub fn displacement_at(cam: &CameraIntrinsics, u: f64, v: f64) -> Option<DistortionSample> {
-    let ray = cam.pixel_to_ray(u, v);
+    let ray = cam.pixel_to_ray(u, v)?;
     let (pu, pv) = cam.ray_to_pixel(ray)?;
     let (ru, rv) = reference_project(cam, ray)?;
     Some(DistortionSample {
@@ -456,8 +458,12 @@ pub fn equiv_focal_length_35mm(cam: &CameraIntrinsics) -> Option<f64> {
 /// disagree about which direction is forward. `(w/2, h/2)` is generally not
 /// 0°: the angle is measured from the **optical axis**, which is where the
 /// principal point is, not where the image centre is.
+///
+/// A pixel the lens maps no ray to is read on the rim of its reach
+/// ([`CameraIntrinsics::pixel_to_ray_within_reach`]): 180° for an
+/// `SFMTOOL_FISHEYE` spline, which covers every angle before that radius.
 pub fn off_axis_angle_deg(cam: &CameraIntrinsics, u: f64, v: f64) -> f64 {
-    angle_between_deg(cam.pixel_to_ray(u, v), FORWARD)
+    angle_between_deg(cam.pixel_to_ray_within_reach(u, v), FORWARD)
 }
 
 /// The largest incidence angle, in degrees, at which the model still describes

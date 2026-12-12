@@ -172,7 +172,9 @@ pub fn resect_translation(
     let mut rot_pts = Vec::with_capacity(n);
     let mut valid = vec![true; n];
     for i in 0..n {
-        let r = cam.pixel_to_ray(uv[i][0], uv[i][1]);
+        let r = cam
+            .pixel_to_ray(uv[i][0], uv[i][1])
+            .unwrap_or([f64::NAN; 3]);
         let mut ray = Vector3::new(r[0], r[1], r[2]);
         let norm = ray.norm();
         if !norm.is_finite() || norm < 1e-12 {

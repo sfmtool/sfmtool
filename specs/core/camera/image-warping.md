@@ -324,7 +324,11 @@ y-down image-plane coordinates), sidestepping `tan(theta)`.
 The forward direction — ray to pixel — is what the warp map needs: for each
 destination pixel, we call `pixel_to_ray` on the destination camera to get a
 ray, then project that ray into the source camera to get the source pixel
-coordinates.
+coordinates. `pixel_to_ray` returns `None` for a pixel no ray projects to,
+past the reach of an `SFMTOOL_FISHEYE` spline
+([sfmtool-fisheye-kernels.md](sfmtool-fisheye-kernels.md#reach)), and the
+warp map leaves such a destination pixel `NaN`, as it does one whose ray the
+source does not see.
 
 **The `ray_to_pixel` method**
 

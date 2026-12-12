@@ -445,7 +445,7 @@ struct Ray {
 /// no ray there.
 fn ray(camera: &ImageCamera, pixel: [f64; 2]) -> Option<Ray> {
     let read = |u: f64, v: f64| {
-        let r = camera.intrinsics.pixel_to_ray(u, v);
+        let r = camera.intrinsics.pixel_to_ray(u, v)?;
         let r = Vector3::new(r[0], r[1], r[2]);
         (r.iter().all(|c| c.is_finite()) && r.norm() > 0.0).then(|| r.normalize())
     };

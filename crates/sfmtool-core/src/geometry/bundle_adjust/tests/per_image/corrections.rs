@@ -96,6 +96,7 @@ fn run_corrections_to(
             releases: Some(&releases),
             image_adjustments: Some(Cow::Owned(adjustments)),
             rolling_shutter_scanlines: Some(&scanlines),
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,

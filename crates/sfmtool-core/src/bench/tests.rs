@@ -6230,7 +6230,7 @@ fn a_drag_through_a_perspective_sighting_whose_ray_meets_the_plane_behind_its_ca
     let behind = (0..IMG_H)
         .flat_map(|y| (0..IMG_W).map(move |x| [f64::from(x) + 0.5, f64::from(y) + 0.5]))
         .find(|px| {
-            let r = camera.pixel_to_ray(px[0], px[1]);
+            let r = camera.pixel_to_ray(px[0], px[1]).unwrap();
             let dir = pose.to_rotation_matrix().transpose() * Vector3::new(r[0], r[1], r[2]);
             (patch.center - eye).dot(&n) / dir.dot(&n) < 0.0
         })

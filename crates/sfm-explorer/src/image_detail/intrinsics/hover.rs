@@ -41,7 +41,13 @@ pub(super) fn readout(
         return None;
     }
 
-    let ray = camera.pixel_to_ray(u, v);
+    let Some(ray) = camera.pixel_to_ray(u, v) else {
+        return Some(format!(
+            "pixel  ({}, {})\nno ray: past the reach of the lens",
+            decimals(u, 1),
+            decimals(v, 1),
+        ));
+    };
     let off_axis = report::off_axis_angle_deg(camera, u, v);
     let mut text = format!(
         "pixel  ({}, {})\nray    ({}, {}, {})\noff-axis {off_axis:.1}{DEGREE}",

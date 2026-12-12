@@ -633,13 +633,16 @@ impl PosedObservations {
             if !poses.posed[img] {
                 continue;
             }
+            let uv = positions_xy[k];
+            // A keypoint the lens maps no ray to observes nothing.
+            let Some(d) = camera.pixel_to_ray(uv[0], uv[1]) else {
+                continue;
+            };
             let c = cluster_indexes[k];
             if seg_cluster.last() != Some(&c) {
                 seg_cluster.push(c);
                 seg_offsets.push(obs_image.len());
             }
-            let uv = positions_xy[k];
-            let d = camera.pixel_to_ray(uv[0], uv[1]);
             dirs.push(poses.quats[img].inverse() * Vector3::new(d[0], d[1], d[2]));
             obs_center.push(poses.centers[img]);
             obs_image.push(img as u32);

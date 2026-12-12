@@ -107,8 +107,11 @@ impl ChangeLayer {
                     past += 1;
                     continue;
                 }
-                let ray = current.pixel_to_ray(u, v);
-                let Some((pu, pv)) = proposed.ray_to_pixel(ray) else {
+                // A pixel the current lens maps no ray to has no arrow.
+                let Some((pu, pv)) = current
+                    .pixel_to_ray(u, v)
+                    .and_then(|ray| proposed.ray_to_pixel(ray))
+                else {
                     continue;
                 };
                 max_px = max_px.max((pu - u).hypot(pv - v));

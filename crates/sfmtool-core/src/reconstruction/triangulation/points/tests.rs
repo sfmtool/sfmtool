@@ -146,7 +146,7 @@ fn the_two_forms_agree_on_the_same_geometry() {
     let mut dirs = Vec::new();
     let mut centres = Vec::new();
     for (i, c) in PAIR.iter().enumerate() {
-        let d = cam.pixel_to_ray(uv[2 * i], uv[2 * i + 1]);
+        let d = cam.pixel_to_ray(uv[2 * i], uv[2 * i + 1]).unwrap();
         dirs.extend_from_slice(&d);
         centres.extend_from_slice(c);
     }

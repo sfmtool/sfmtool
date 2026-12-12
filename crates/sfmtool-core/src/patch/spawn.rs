@@ -471,7 +471,10 @@ pub fn spawn_candidate_tracks(
     for (obs_views, keypoints) in &observations {
         for (&image, &kp) in obs_views.iter().zip(keypoints) {
             let view = &views[image as usize];
-            let ray = view.camera.pixel_to_ray(kp[0], kp[1]);
+            // A keypoint the lens maps no ray to casts none.
+            let Some(ray) = view.camera.pixel_to_ray(kp[0], kp[1]) else {
+                continue;
+            };
             // Camera-to-world rotation carries the canonical (-Z forward) ray into
             // the world frame the triangulator solves in.
             let rot = view.cam_from_world.to_rotation_matrix();

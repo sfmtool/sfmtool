@@ -253,7 +253,14 @@ pub(super) fn read_checked(
             .map(|(&v, _)| v),
     );
 
-    let rays: Vec<Vector3<f64>> = grid.iter().map(|&p| cam.ray(p).normalize()).collect();
+    // A grid pixel the lens maps no ray to leaves nothing to read.
+    let Some(rays) = grid
+        .iter()
+        .map(|&p| cam.ray(p).map(|r| r.normalize()))
+        .collect::<Option<Vec<Vector3<f64>>>>()
+    else {
+        return Ok(None);
+    };
     let axis = rays[centre];
     let along: Vec<f64> = rays.iter().map(|ray| ray.dot(&axis)).collect();
 

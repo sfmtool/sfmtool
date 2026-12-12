@@ -539,12 +539,15 @@ pub(super) fn fill_unplaced_points(
         if !posed[i] {
             continue;
         }
+        // A keypoint the lens maps no ray to casts none.
+        let Some(d) = cam.pixel_to_ray(uv[k][0], uv[k][1]) else {
+            continue;
+        };
         if track_cid.last() != Some(&cid) {
             offsets.push(dirs.len());
             track_cid.push(cid);
         }
         let r_inv = quats[i].inverse();
-        let d = cam.pixel_to_ray(uv[k][0], uv[k][1]);
         dirs.push(r_inv * Vector3::new(d[0], d[1], d[2]));
         centers.push(Point3::from(-(r_inv * trans[i])));
     }

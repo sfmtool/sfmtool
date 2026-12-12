@@ -25,8 +25,8 @@ use crate::camera::distortion::bspline::MIN_BSPLINE_COEFFS;
 use crate::camera::{CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines};
 use crate::geometry::bundle_adjust::{
     rho, rounds_run, BaCameras, BaSchedule, BundleAdjustment, DistanceReference, FreePointDecision,
-    FreePointPolicy, PointConstraints, PointConstraintsError, DEFAULT_PROTECTED_LOSS_SCALE,
-    DEFAULT_SCHEDULE, INVALID_RESIDUAL,
+    FreePointPolicy, PointConstraints, PointConstraintsError, RoundEnd,
+    DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE, INVALID_RESIDUAL,
 };
 pub use crate::geometry::bundle_adjust::{
     CameraRelease, ImagePrior, ImagePriorOptions, ImagePriorWidths,
@@ -462,6 +462,9 @@ pub struct BundleAdjustReport {
     /// decided at, whether the final round converged, and how many crossed in
     /// each direction. `None` under [`FreePointPolicy::NO_CROSS`].
     pub free_point_decision: Option<FreePointDecision>,
+    /// How each round of the solve whose result is written back ended
+    /// ([`BundleAdjustment::round_ends`]).
+    pub round_ends: Vec<RoundEnd>,
 }
 
 /// What one adjustment did to one camera.
@@ -1419,6 +1422,7 @@ pub fn bundle_adjust(
         median_residual_after: median_residual(&solved.residual_norms, &obs_pt, &keep),
         cameras: camera_reports,
         free_point_decision: solved.free_point_decision,
+        round_ends: solved.round_ends.clone(),
     };
     Ok((out, report))
 }
@@ -1487,6 +1491,7 @@ impl Problem<'_> {
                 || state.adjustments.iter().any(|a| !a.is_zero()))
             .then(|| state.adjustments.as_slice().into()),
             rolling_shutter_scanlines: scanlines.iter().any(Option::is_some).then_some(scanlines),
+            bspline_trend: None,
         };
         let mut next = state.clone();
         let result = crate::geometry::bundle_adjust::bundle_adjust(

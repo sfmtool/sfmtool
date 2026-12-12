@@ -469,14 +469,15 @@ impl View<'_> {
     }
 
     /// The world direction of canvas pixel `(x, y)`'s ray, or `None` where
-    /// the pixel is outside the lens model's domain: its ray does not project
-    /// back to it within [`RAY_ROUND_TRIP_PX`], as past the edge of a
-    /// fisheye's image circle, where the unprojection has no true inverse
-    /// and returns a ray the photograph does not see.
+    /// the pixel is outside the lens model's domain: the lens maps no ray to
+    /// it, or its ray does not project back to it within
+    /// [`RAY_ROUND_TRIP_PX`], as past the edge of a polynomial fisheye's
+    /// image circle, where the unprojection has no true inverse and returns a
+    /// ray the photograph does not see.
     fn ray(&self, x: usize, y: usize) -> Option<Vector3<f64>> {
         let ps = self.options.pixel_scale;
         let (u, v) = ((x as f64 + 0.5) / ps, (y as f64 + 0.5) / ps);
-        let ray_cam = self.camera.pixel_to_ray(u, v);
+        let ray_cam = self.camera.pixel_to_ray(u, v)?;
         let (pu, pv) = self.camera.ray_to_pixel(ray_cam)?;
         // Written so that a NaN fails it.
         let back = (pu - u).abs() <= RAY_ROUND_TRIP_PX && (pv - v).abs() <= RAY_ROUND_TRIP_PX;

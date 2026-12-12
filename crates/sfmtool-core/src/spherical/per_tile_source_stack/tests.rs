@@ -63,7 +63,9 @@ fn render_synthetic(intrinsics: &CameraIntrinsics, r_src_from_world: &RotQuatern
     let r_inv = r_src_from_world.inverse().to_rotation_matrix();
     for row in 0..h {
         for col in 0..w {
-            let ray = intrinsics.pixel_to_ray(col as f64 + 0.5, row as f64 + 0.5);
+            let ray = intrinsics
+                .pixel_to_ray(col as f64 + 0.5, row as f64 + 0.5)
+                .unwrap();
             let world = r_inv * Vector3::new(ray[0], ray[1], ray[2]);
             // Per-channel pattern in [0, 255].
             let r = (0.5 + 0.4 * world.x).clamp(0.0, 1.0);

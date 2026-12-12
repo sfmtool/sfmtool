@@ -1624,8 +1624,9 @@ for j in 0..n {
 
         let p_cam = if camera.model.is_fisheye() {
             // Spherical: place on sphere of radius far_z along the
-            // canonical unit ray
-            let dir = camera.pixel_to_ray(u, v);
+            // canonical unit ray; a pixel past the lens's reach takes the
+            // ray at the rim of it
+            let dir = camera.pixel_to_ray_within_reach(u, v);
             dir * far_z
         } else {
             // Flat: perspective projection, place on plane at depth far_z
@@ -1678,11 +1679,16 @@ degrees.
 
 #### Unit-sphere mesh generation
 
-`generate_bg_distorted_mesh` calls `pixel_to_ray` of the image's intrinsics
-for each grid vertex to get a unit ray direction in camera local space:
+`generate_bg_distorted_mesh` calls `pixel_to_ray_within_reach` of the
+image's intrinsics for each grid vertex to get a unit ray direction in camera
+local space: `pixel_to_ray`'s ray, or for a pixel past the reach of an
+`SFMTOOL_FISHEYE` spline, which has none, the ray at the rim of that reach
+([sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#inverse)),
+so the image's corners past the reach are drawn folded onto the rim of what
+the lens sees:
 
 ```rust
-let ray = camera.pixel_to_ray(s * w, t * h);
+let ray = camera.pixel_to_ray_within_reach(s * w, t * h);
 vertices.push(BgDistortedVertex {
     position: [ray[0] as f32, ray[1] as f32, ray[2] as f32],
     uv: [s as f32, t as f32],

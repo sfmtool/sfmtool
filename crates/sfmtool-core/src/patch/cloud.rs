@@ -608,7 +608,7 @@ impl OrientedPatch {
         // The pixel's bearing in world, and the plane it anchors: centred at the
         // ray point, normal back along the ray toward the camera centre.
         let bearing = |pixel: [f64; 2]| -> Option<Vector3<f64>> {
-            let ray = camera.pixel_to_ray(pixel[0], pixel[1]);
+            let ray = camera.pixel_to_ray(pixel[0], pixel[1])?;
             let cam = Vector3::new(ray[0], ray[1], ray[2]);
             let norm = cam.norm();
             if !norm.is_finite() || norm <= 0.0 {
@@ -826,7 +826,7 @@ impl OrientedPatch {
         if self.w == 0.0 {
             return self.keypoint_plane_offset(camera, cam_from_world, keypoint);
         }
-        let ray_cam = camera.pixel_to_ray(keypoint[0], keypoint[1]);
+        let ray_cam = camera.pixel_to_ray(keypoint[0], keypoint[1])?;
         let dir = cam_from_world.to_rotation_matrix().transpose()
             * Vector3::new(ray_cam[0], ray_cam[1], ray_cam[2]);
         let eye = cam_from_world.inverse_translation_origin();
@@ -863,7 +863,7 @@ impl OrientedPatch {
         cam_from_world: &RigidTransform,
         pixel: [f64; 2],
     ) -> Option<Vector3<f64>> {
-        let ray_cam = camera.pixel_to_ray(pixel[0], pixel[1]);
+        let ray_cam = camera.pixel_to_ray(pixel[0], pixel[1])?;
         let r = cam_from_world.to_rotation_matrix();
         // World ray direction: R^T · ray_cam (camera-to-world rotation).
         let dir = r.transpose() * Vector3::new(ray_cam[0], ray_cam[1], ray_cam[2]);

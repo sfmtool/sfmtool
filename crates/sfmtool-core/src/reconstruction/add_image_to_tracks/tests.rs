@@ -88,7 +88,9 @@ fn render(
     let mut data = Vec::with_capacity((IMG * IMG) as usize);
     for row in 0..IMG {
         for col in 0..IMG {
-            let ray = camera.pixel_to_ray(f64::from(col) + 0.5, f64::from(row) + 0.5);
+            let ray = camera
+                .pixel_to_ray(f64::from(col) + 0.5, f64::from(row) + 0.5)
+                .unwrap();
             let d = rinv.rotate_vector(&Vector3::new(ray[0], ray[1], ray[2]));
             let lambda = (PLANE_Z - c.z) / d.z;
             let x = c.x + lambda * d.x;

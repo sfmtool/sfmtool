@@ -364,7 +364,7 @@ fn a_camera_adds_the_essential_split_of_the_matches() {
     let mut rng = StdRng::seed_from_u64(12);
     let positions = random_pixels(&mut rng, 400, 1.0);
     let (a, b) = mapped_pair(&mut rng, positions, |p| {
-        let ray = turn * nalgebra::Vector3::from(camera.pixel_to_ray(p[0], p[1]));
+        let ray = turn * nalgebra::Vector3::from(camera.pixel_to_ray(p[0], p[1]).unwrap());
         camera
             .ray_to_pixel([ray.x, ray.y, ray.z])
             .map(|(u, v)| [u, v])

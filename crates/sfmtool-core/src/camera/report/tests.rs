@@ -909,7 +909,7 @@ fn the_bound_is_where_the_blend_starts() {
     let round_trip = |theta_deg: f64| {
         let (s, c) = theta_deg.to_radians().sin_cos();
         let (u, v) = cam.ray_to_pixel([s, 0.0, -c]).unwrap();
-        let back = cam.ray_to_pixel(cam.pixel_to_ray(u, v)).unwrap();
+        let back = cam.ray_to_pixel(cam.pixel_to_ray(u, v).unwrap()).unwrap();
         (back.0 - u).hypot(back.1 - v)
     };
     assert!(round_trip(limit - 1.0) < 1e-6);

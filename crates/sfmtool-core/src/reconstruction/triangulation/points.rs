@@ -516,7 +516,10 @@ fn from_observations(
             prev = Some(p);
         }
         let i = obs.obs_image[k] as usize;
-        let d = lenses.of(i).pixel_to_ray(obs.uv[2 * k], obs.uv[2 * k + 1]);
+        // A keypoint the lens maps no ray to casts none.
+        let Some(d) = lenses.of(i).pixel_to_ray(obs.uv[2 * k], obs.uv[2 * k + 1]) else {
+            continue;
+        };
         let world = inv[i] * Vector3::new(d[0], d[1], d[2]);
         if !world.x.is_finite() || !world.y.is_finite() || !world.z.is_finite() {
             continue;

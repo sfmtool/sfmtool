@@ -579,8 +579,9 @@ fn a_point_ranged_at_infinity_stays_a_bearing_at_the_mean_of_its_rays() {
     for (k, observation) in observing.iter().enumerate() {
         let image = &image_set.images[observation.image_index as usize];
         let [u, v] = keypoint_of(&out, 0, k);
-        let d =
-            image_set.cameras[image.camera_index as usize].pixel_to_ray(f64::from(u), f64::from(v));
+        let d = image_set.cameras[image.camera_index as usize]
+            .pixel_to_ray(f64::from(u), f64::from(v))
+            .unwrap();
         sum += image.quaternion_wxyz.inverse() * Vector3::new(d[0], d[1], d[2]);
     }
     let mean = (sum / observing.len() as f64).normalize();

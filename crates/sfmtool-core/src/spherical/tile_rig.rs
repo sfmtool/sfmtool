@@ -665,8 +665,11 @@ impl SphericalTileRig {
                     let in_col = col - tile_col * patch_size;
                     let u_tile_pix = in_col as f64 + 0.5;
 
-                    // tile-camera-frame ray (canonical: −Z forward, +Y up)
-                    let t_ray = tile_cam.pixel_to_ray(u_tile_pix, v_tile_pix);
+                    // tile-camera-frame ray (canonical: −Z forward, +Y up);
+                    // a tile pixel with no ray stays NaN.
+                    let Some(t_ray) = tile_cam.pixel_to_ray(u_tile_pix, v_tile_pix) else {
+                        continue;
+                    };
 
                     // tile camera → world via R_world_from_tile =
                     // [e_right | e_up | −direction] (see `tile_rotation`).
@@ -792,7 +795,12 @@ impl SphericalTileRig {
                 let v_pix = row as f64 + 0.5;
                 for col in 0..dst_w {
                     let u_pix = col as f64 + 0.5;
-                    let d_dst = dst.pixel_to_ray(u_pix, v_pix);
+                    // A destination pixel with no ray sees nothing: NaN.
+                    let Some(d_dst) = dst.pixel_to_ray(u_pix, v_pix) else {
+                        let base = col as usize * channels;
+                        row_data[base..base + channels].fill(f32::NAN);
+                        continue;
+                    };
                     let world = r_wd * Vector3::new(d_dst[0], d_dst[1], d_dst[2]);
 
                     // KD-tree k-nearest. The query is f32 unit vectors.
@@ -937,7 +945,10 @@ impl SphericalTileRig {
                 let v_pix = row as f64 + 0.5;
                 for col in 0..dst_w {
                     let u_pix = col as f64 + 0.5;
-                    let d_dst = dst.pixel_to_ray(u_pix, v_pix);
+                    // A destination pixel with no ray stays NaN.
+                    let Some(d_dst) = dst.pixel_to_ray(u_pix, v_pix) else {
+                        continue;
+                    };
                     let world = r_wd * Vector3::new(d_dst[0], d_dst[1], d_dst[2]);
 
                     // KD-tree NN as f32 unit vectors.

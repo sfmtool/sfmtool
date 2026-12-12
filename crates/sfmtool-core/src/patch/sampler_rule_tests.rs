@@ -255,7 +255,7 @@ fn plane_photograph(
     let mut data = Vec::with_capacity((w * h * 3) as usize);
     for y in 0..h {
         for x in 0..w {
-            let ray = camera.pixel_to_ray(x as f64 + 0.5, y as f64 + 0.5);
+            let ray = camera.pixel_to_ray(x as f64 + 0.5, y as f64 + 0.5).unwrap();
             let dir = world_from_cam * Vector3::new(ray[0], ray[1], ray[2]);
             let t = (patch.center.coords - origin).dot(&normal) / dir.dot(&normal);
             let p = origin + dir * t - patch.center.coords;

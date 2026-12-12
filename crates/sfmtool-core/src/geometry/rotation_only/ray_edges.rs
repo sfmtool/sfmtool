@@ -86,10 +86,10 @@ fn stride_indexes(n: usize, cap: usize) -> Vec<usize> {
     idx
 }
 
-/// `ray` scaled to unit length, or `None` when it is not finite or has no
-/// length.
-fn unit_ray(ray: [f64; 3]) -> Option<Vector3<f64>> {
-    let v = Vector3::from(ray);
+/// `ray` scaled to unit length, or `None` when there is no ray (the lens maps
+/// none to the pixel) or it is not finite or has no length.
+fn unit_ray(ray: Option<[f64; 3]>) -> Option<Vector3<f64>> {
+    let v = Vector3::from(ray?);
     let n = v.norm();
     (n.is_finite() && n > 0.0).then(|| v / n)
 }

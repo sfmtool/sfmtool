@@ -40,8 +40,8 @@ pub use batch_resection::{
 pub use bundle_adjust::{
     bundle_adjust, BaCameras, BaInputError, BaSchedule, BundleAdjustment, CameraRelease,
     DistanceReference, FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions,
-    ImagePriorWidths, PointConstraint, PointConstraints, PointConstraintsError,
-    DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
+    ImagePriorWidths, PointConstraint, PointConstraints, PointConstraintsError, RoundEnd,
+    SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
 pub use estimate_intrinsics::{
     escalation_reasons, estimate_intrinsics, ColumnPolicy, EscalationReason, IntrinsicsEstimate,

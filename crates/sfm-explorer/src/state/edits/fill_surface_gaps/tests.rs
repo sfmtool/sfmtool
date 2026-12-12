@@ -171,7 +171,9 @@ fn photographs() -> &'static Vec<Vec<u8>> {
                 let mut data = Vec::with_capacity((SIZE * SIZE * 3) as usize);
                 for row in 0..SIZE {
                     for col in 0..SIZE {
-                        let ray = camera.pixel_to_ray(f64::from(col) + 0.5, f64::from(row) + 0.5);
+                        let ray = camera
+                            .pixel_to_ray(f64::from(col) + 0.5, f64::from(row) + 0.5)
+                            .unwrap();
                         let d = world_from_cam * Vector3::from(ray);
                         let t = (DEPTH - centre.z) / d.z;
                         let grey = texture(centre.x + t * d.x, centre.y + t * d.y)

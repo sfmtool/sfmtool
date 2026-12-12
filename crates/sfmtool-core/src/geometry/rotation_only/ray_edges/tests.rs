@@ -272,7 +272,7 @@ fn ray_edges_compose_into_a_fisheye_rotation_only_start() {
             e.image_b
         );
         for (p, &far) in c.positions_a.iter().zip(&c.far_field) {
-            past_90 += (far && cam.pixel_to_ray(p[0], p[1])[2] > 0.0) as usize;
+            past_90 += (far && cam.pixel_to_ray(p[0], p[1]).unwrap()[2] > 0.0) as usize;
         }
     }
     assert!(past_90 > 0);
@@ -343,7 +343,7 @@ fn ray_edges_read_each_image_through_its_own_camera() {
     for k in 0..scene.cluster.len() {
         let mut pos = scene.pos[k];
         if scene.image[k] == 1 {
-            let ray = fish.pixel_to_ray(pos[0], pos[1]);
+            let ray = fish.pixel_to_ray(pos[0], pos[1]).unwrap();
             if ray[2] >= 0.0 {
                 continue;
             }

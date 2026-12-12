@@ -127,6 +127,8 @@ pub struct BundleAdjustReport {
     pub cameras: Vec<CameraAdjustment>, // one per camera in the solve
     /// The kernel's storage decision; `None` under `FreePointPolicy::NO_CROSS`.
     pub free_point_decision: Option<FreePointDecision>,
+    /// How each round of the solve written back ended (`BundleAdjustment::round_ends`).
+    pub round_ends: Vec<RoundEnd>,
 }
 
 pub struct CameraAdjustment {
@@ -377,7 +379,11 @@ neighbours instead of following those few pixels, and one that no observation
 reaches is placed by the penalty alone, as the straight-line continuation of
 the supported coefficients before it
 ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
-§ "The solve"). The residuals this function reports are the data's alone.
+§ "The solve"). The kernel's trend regularization is off here
+(`BaCameras::bspline_trend: None`), as it is by default
+([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
+§ "The solve", "The trend regularization", says why). The residuals this
+function reports are the data's alone.
 
 **A distortion at its step guard does not stop the poses and points.** When
 a released `k1` or spline would fold under a step, the kernel solves that step
@@ -386,7 +392,8 @@ points still move
 ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
 § "Step guards and the held-distortion retry"). A final round that settles
 that way is not converged: `report.free_point_decision` carries
-`converged: false`, and the kernel's progress names the held camera. Whether
+`converged: false`, `report.round_ends` ends with
+`RoundEnd::SettledAtGuard`, and the kernel's progress names the held camera. Whether
 the report carries the held state per camera is an
 [open question](#open-questions).
 
@@ -927,7 +934,8 @@ pairs as `(x, y)`, its radial correction's as `(e_0, e_1)` and its rates' as
 the dict the kernel binding reports (`sigma_px`, `observation_count`,
 `outlier_count`, `decided`, `converged`, `to_finite`, `to_direction`,
 `unscored`) or
-`None` with the crossing off, and every refusal is a
+`None` with the crossing off, `round_ends` a list of `"converged"`,
+`"settled_at_guard"` or `"stopped"`, and every refusal is a
 `ValueError` carrying the sentence the error writes.
 
 ```python

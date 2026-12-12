@@ -166,10 +166,12 @@ pub fn resect_pose(
     }) {
         return Err(ResectPoseError::NonFiniteInitPose { index });
     }
+    // A keypoint the lens maps no ray to has a `NaN` bearing, which the
+    // resection never counts as an inlier.
     let bearings: Vec<Vector3<f64>> = camera
         .pixel_to_ray_batch(uv)
         .into_iter()
-        .map(Vector3::from)
+        .map(|r| Vector3::from(r.unwrap_or([f64::NAN; 3])))
         .collect();
     Ok(resect_one(
         camera, uv, points, &bearings, init_poses, options,

@@ -681,7 +681,11 @@ impl SfmrReconstruction {
                 }
                 let u = sift.positions_xy[[f, 0]] as f64;
                 let v = sift.positions_xy[[f, 1]] as f64;
-                let ray_cam = camera.pixel_to_ray(u, v);
+                // A keypoint the lens maps no ray to has no direction to
+                // match on.
+                let Some(ray_cam) = camera.pixel_to_ray(u, v) else {
+                    continue;
+                };
                 let world = cam_to_world * Vector3::new(ray_cam[0], ray_cam[1], ray_cam[2]);
                 let norm = world.norm();
                 let unit = if norm > 0.0 { world / norm } else { world };

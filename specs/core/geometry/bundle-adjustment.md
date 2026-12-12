@@ -61,7 +61,8 @@ The kernel lives in
 (`bundle_adjust`, `BaCameras`, `BaSchedule`, `BundleAdjustment`,
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
 `ImagePrior`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
-`FreePointPolicy`, `FreePointDecision`), bound as `sfmtool.geometry.bundle_adjust`.
+`FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundEnd`),
+bound as `sfmtool.geometry.bundle_adjust`.
 
 ```rust
 pub struct BaSchedule {
@@ -78,6 +79,15 @@ pub struct BaCameras<'a> {
     // n_cam: the scanlines each camera's images' rolling-shutter rates are
     // read on; None = no camera has a setting
     pub rolling_shutter_scanlines: Option<&'a [Option<RollingShutterScanlines>]>,
+    // the trend regularization of every released spline; None (the
+    // default) = the second-difference penalty alone
+    pub bspline_trend: Option<SplineTrendOptions>,
+}
+
+/// How a released spline is placed where its data are thin.
+pub struct SplineTrendOptions {
+    pub support_weight: f64, // κ, positive and finite; default 1e-2
+    pub cubic: bool,         // the trend carries b·τ³ as well as a·τ²; default true
 }
 
 /// What one camera may release; `Default` and `HELD` release nothing.
@@ -151,6 +161,13 @@ pub struct BundleAdjustment {
     pub image_priors: Vec<Option<ImagePrior>>,       // n_cam; None without a per-image release
     pub moved_radial_bspline: Vec<[f64; 2]>,         // n_cam, the mean radial correction moved into each spline
     pub final_round: Option<FinalRound>,             // the final round's cost; None with no round or on a degenerate exit
+    pub round_ends: Vec<RoundEnd>,                   // how each round that ran its solve ended, in order
+}
+
+pub enum RoundEnd {
+    Converged,      // two small full steps, or a ladder exhausted with no held retry
+    SettledAtGuard, // the poses and points settled with a distortion held at its step guard
+    Stopped,        // the iteration budget ran out, or the solve was cancelled
 }
 
 pub struct FinalRound {
@@ -184,7 +201,8 @@ and `image_adjustments` to `quats`; `obs_pt`, `uv` and `protected` to
 `releases` and `rolling_shutter_scanlines` to `cameras`), an `image_camera`,
 `obs_img` or `obs_pt` entry out of range, an empty camera list, a camera or
 image adjustment the projection cannot apply, a camera releasing its rates
-with no scanlines setting, and a constraint the solve cannot honour (the
+with no scanlines setting, a trend support weight that is not positive and
+finite (`BaInputError::SplineTrendWeight`), and a constraint the solve cannot honour (the
 `PointConstraintsError` variants, carried in `BaInputError::PointConstraint`).
 A stopped solve is not an error: it returns the state it reached, and the
 caller asks the `Progress` whether it was cancelled.
@@ -484,7 +502,8 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
     ([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#a-weakly-supported-spline-tail)).
     What a heavier weight would cost a well-supported tail is not measured,
     and the weight may be changed once there is more experience with real
-    reconstructions.
+    reconstructions. The trend regularization below, which a caller asks
+    for, places that last coefficient instead.
 
   **The penalty places an unsupported coefficient.** A coefficient whose basis
   span no surviving observation touches has an exactly-zero data column, hence
@@ -532,6 +551,118 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   whatever value an earlier model left there, which on that fixture leaves a
   wild starting end slope in place, between 0.0001 and 9.3, on 12 of 60 runs
   ([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#a-weakly-supported-spline-tail)).
+
+  **The trend regularization.** The second-difference rows place a
+  coefficient the data barely reach by continuing its neighbours, and one or
+  two observations in the last span still pull it where their noise puts it.
+  `BaCameras::bspline_trend`, off (`None`) unless the caller asks for it,
+  places such a coefficient on a global trend that the well-supported
+  coefficients decide:
+
+  ```
+  δ(d) = a·τ² + b·τ³ + r(d),   τ = d / d_max
+  ```
+
+  Both trend terms keep the gauge `δ(0) = δ'(0) = 0`, and the clamped cubic
+  basis represents them exactly (the columns of `radial_bspline_insertion`,
+  `T`), so the trend is a fixed subspace of the coefficients the camera
+  already stores and nothing new is stored. `cubic: false` keeps `a·τ²`
+  alone. At the round's first linearization, with `dᵢ` each coefficient's
+  data diagonal (the support test's) and `d_ref` the camera's largest:
+
+  - *The trend is fitted, not profiled.* `t = L·c`, `L = (TᵀDT)⁻¹TᵀD`, the
+    least-squares fit of the trend to the coefficients weighed by `D =
+    diag(dᵢ)`, so the coefficients with data decide it and one with none
+    does not move it. The residual is `r = P·c`, `P = I − T·L`.
+  - *The pull falls off with support.* Each residual coefficient is pulled
+    toward zero with the weight
+
+    ```
+    wᵢ = t_κ / (1 + dᵢ/t_κ)³,   t_κ = κ · d_ref,   κ = support_weight (10⁻² by default)
+    ```
+
+    A coefficient with much less data than `t_κ` is pulled with weight `t_κ`
+    and lands on the trend; at `dᵢ = t_κ` the weight is `t_κ/8`; past it the
+    weight falls as `t_κ⁴/dᵢ³`, so its share of the coefficient's own
+    curvature falls as `(t_κ/dᵢ)⁴`, under `10⁻⁴` at ten times `t_κ`. A
+    well-supported spline therefore comes back as it would without the
+    option.
+  - *The penalty.* `E_pen,j = rᵀ(W + s·ΔᵀΔ)r = cᵀQc`,
+    `Q = Pᵀ(W + s·ΔᵀΔ)P`, with `W = diag(wᵢ)` and `s·ΔᵀΔ` the
+    second-difference rows above at their weight, so the smoothing acts on
+    the residual and does not bend the trend. `Q` is fixed for the round, as
+    the rows are, and enters the normal equations and the cost the ladder
+    compares the same way; the cost is restated with it before the first
+    step. When no coefficient has data, or too few to fit the trend to
+    (`TᵀDT` singular), the round keeps the second-difference rows alone.
+  - *With the support rules.* A coefficient with no data at the round's start
+    has `dᵢ = 0`, the full pull, and no say in the trend: the trend, the
+    residual's smoothing and its neighbours place it. A coefficient that loses
+    its support within the round is pinned until the next round as before;
+    the pinned slot's row and column of `Q` drop out with it. A spline with
+    fewer than two supported coefficients is held, as before.
+
+  *Why these choices.* The weight must vanish on supported coefficients and
+  still leave the trend to them. A trend profiled out of the penalty
+  (`min over (a, b)` of the weighted rows, the trend read through the same
+  weights as the pull) cannot do both: with a weight that falls off, only the
+  weak coefficients weigh in the trend, it follows them, and the pull on them
+  vanishes. On a saturated relaxed fisheye member of the measurements the
+  profiled form with a weight falling as `t_κ/(1 + dᵢ/t_κ)²` left the map
+  reaching 1068 px, short of its farthest observation at 1190 px, where the
+  fitted form reaches 1640 px with the same weight. A pull of `κ·d_ref·d_ref/(d_ref
+  + dᵢ)`, which falls by at most half across the coefficients, moved
+  `kerry_park_ground_truth_v02`'s two dense lenses 1.6% and 1.4% in focal and
+  0.4 and 0.8 px in their curve; the cubic fall-off moves them 0.02% and 0.07%
+  and 0.00 and 0.04 px, within what the adjustment without the option moves
+  them from their stored lenses (0.11% and 0.04%, 0.05 and 0.01 px), and on
+  the tail fixture the end slope over 60 runs falls in 0.90 to 1.13 against
+  0.002 to 3.16 without the option. `κ = 10⁻²` because `10⁻³` leaves end
+  slopes from 0.004 to 2.38, and `10⁻¹` bends the dense lenses (focals 6.5%
+  and 5.4% lower, and median residuals of 0.188 and 0.184 px against 0.153
+  and 0.142)
+  ([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#the-trend-regularization)).
+
+  *Why it is off by default.* The pull reads how much data a coefficient has,
+  not whether those data are right. Where a thinly reached rim coefficient's
+  few observations are exact, the trend moves it off them: on the kernel's
+  noise-free planted-spline scenes of the testing requirements, a release
+  with the default options leaves the recovered map 0.3 to 1.5 px off the
+  planted one on the fisheye scenes and 1.1 to 11.8 px off on the pinhole
+  ones, and a co-released pinhole focal 5% off (263.3 against 250), where
+  without it each is within its test's bound. The option is for a lens whose
+  rim the observations reach thinly and noisily: a solve whose released tail
+  ends at the monotonicity limit or far from the curve the dense field fixes,
+  as on the tail fixture and the `dino_dog_toy` case, and a relaxed solve whose
+  fisheye map flattens short of its farthest observations, as on the
+  saturated pick-suite members of the measurements.
+
+  **The reach.** An `SFMTOOL_FISHEYE` spline maps `θ = π` to a finite
+  radius, its reach `f·(π + δ(π))`
+  ([`../camera/sfmtool-fisheye-kernels.md`](../camera/sfmtool-fisheye-kernels.md#reach)),
+  and no ray lands past it. A map that flattens toward its rim can fold its
+  reach inside the image's observed area, and an observation past it has no
+  ray to triangulate. Under the trend regularization a fisheye camera's map is
+  asked to reach, by `θ = π`, its round's target
+
+  ```
+  target = min(1.05 · r_obs, r_corner)
+  ```
+
+  where `r_obs` is the largest distance from the camera's principal point, at
+  the round's start, of any observation supplied for it (kept or not, since a
+  map that falls short trims the observations past it), and `r_corner` that of
+  the farthest image corner. The farthest observation rather than the corner,
+  because a circular fisheye's corners are black and its image circle ends
+  well inside them; the 5% margin keeps the farthest observation off the
+  steep end of the inverse. The camera states no image circle, so the
+  observations are the measure. A candidate spline (with the candidate focal)
+  is admissible when its reach is at least the target, or at least the reach
+  of the map the step starts from, so a map short of the target may still
+  move as long as it does not retreat (`reach_target`, `reach_admissible`).
+  A held spline is not checked again. A failure is handled as a fold is, by
+  the held-distortion retry. `SFMTOOL_PINHOLE` has no reach short of the
+  image: its monotone map is onto every radius.
 
   **Step guard.** A candidate spline is admissible when it is
   finite and keeps the model's monotonicity invariant `1 + δ'(d) > 0`
@@ -721,7 +852,10 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   `the round settled with a distortion held at its step guard: camera 0
   (spline end slope 0.013)`, naming each camera the latest retry held, with
   its end slope `1 + δ'(d_max)` for a spline and its value for a `k1`
-  (`camera 1 (k1 -0.1234)`). Only the final round's ending reaches
+  (`camera 1 (k1 -0.1234)`). Each round's ending is
+  `BundleAdjustment::round_ends`, one `RoundEnd` per round that ran its
+  solve, so a caller tells a round that settled at the guard from one that ran
+  out of iterations. Only the final round's ending reaches
   `FreePointDecision::converged`, which is true for *converged* alone.
 
 ## Several cameras
@@ -1364,6 +1498,9 @@ bundle_adjust(
     image_radial_bspline_adjustments=None,  # (n_img, 2) [e_0, e_1]; None = 0
     image_rolling_shutter_rates=None,       # (n_img, 3) [wx, wy, wz]; None = 0
     rolling_shutter_scanlines=None,  # one "ROWS" / "COLUMNS" / None per camera
+    bspline_trend=None,        # κ of the trend regularization (0.01 is
+                               # the kernel's default setting); None = off
+    bspline_trend_cubic=True,  # the trend carries τ³; read only with a κ
 ) -> dict                      # cameras (list of CameraIntrinsics),
                                # quaternions_wxyz (n_img, 4),
                                # translations (n_img, 3), points (n_pt, 3),
@@ -1373,7 +1510,9 @@ bundle_adjust(
                                # image_adjustments (n_img, 3),
                                # image_radial_bspline_adjustments (n_img, 2),
                                # image_rolling_shutter_rates (n_img, 3),
-                               # image_priors (list of dict or None)
+                               # image_priors (list of dict or None),
+                               # round_ends (list of "converged",
+                               # "settled_at_guard" or "stopped")
 ```
 
 `cameras` in the result holds one `CameraIntrinsics` per input camera, in
@@ -1416,6 +1555,12 @@ with no setting) raises naming the image. `image_prior` is
 positive and finite, raises. `image_priors` holds one entry per camera, `None`
 where it released nothing per image, and otherwise a dict of `widths`,
 `derived` and `spread`, each widths dict with the four keys.
+`bspline_trend` and `bspline_trend_cubic` are `BaCameras::bspline_trend`: a
+support weight `κ` (`SplineTrendOptions::default()` is `0.01` with the cubic
+term), or `None`, the default, for the second-difference penalty alone; a
+weight that is not positive and finite raises the kernel's refusal as a
+`ValueError`. `round_ends` is `BundleAdjustment::round_ends`, one
+name per round that ran its solve.
 
 `held`, `distance` and `distance_from` are the flat form of the kernel's
 `PointConstraints`: the binding assembles them, so a caller states each point's
@@ -1587,6 +1732,26 @@ Python's point of view).
     of 0.000 and reported convergence there. The end slope itself is not
     bounded away from 0 on this family; the measurements say why
     ([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#a-weakly-supported-spline-tail)).
+  - *The trend regularization*
+    ([`bundle_adjust/tests/trend.rs`](../../../crates/sfmtool-core/src/geometry/bundle_adjust/tests/trend.rs)).
+    Over four draws on which the release without it ends with an end slope of
+    0.18, 0.14, 3.16 and 2.73 and the map 105 to 292 px off its scale-free
+    shape at the frame's far corner, the release with the default options
+    returns a monotone spline, every end slope in `[0.8, 1.25]`, the four
+    within 0.25 of each other, and the map within 25 px of its shape at the
+    corner. The weight is `t` on a coefficient with no data, `t/8` at `t`,
+    and under `10⁻⁴` of the coefficient's data at ten times `t`; on a spline
+    whose every coefficient has data far above `t` the penalty's curvature on
+    each is under `10⁻⁶` of its data's, and one coefficient below `t` takes a
+    pull of the order of `t`. The reach rule admits a candidate that reaches
+    the target or does not retreat, and refuses one short of both; the target
+    is 5% past the farthest observation, capped at the farthest corner. A
+    support weight of zero, below zero, `NaN` or infinite is refused before
+    the solve, with the state as it was.
+- **Round endings**: the folded-rim round run to its end reports
+  `[RoundEnd::SettledAtGuard]`, the same round cut off after one iteration
+  `[RoundEnd::Stopped]`, and the unfolded scene with the focal and the spline
+  released `[RoundEnd::Converged]`.
 - **The principal-point release**: on every model, the `cx` and `cy` columns
   match a central difference of the projection in the principal point to
   `10⁻⁶`, and point at the camera's `cx` and `cy` slots; on a distortion-free

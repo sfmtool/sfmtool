@@ -74,15 +74,18 @@ fn affine_shape_through(
             return None;
         }
         let center = image.camera_center();
-        let ray_cam = camera.pixel_to_ray(keypoint_xy[0] as f64, keypoint_xy[1] as f64);
-        let ray_world = r.transpose() * Vector3::new(ray_cam[0], ray_cam[1], ray_cam[2]);
         let sight = point.position.coords - center.coords;
-        let along = ray_world.dot(&sight);
-        if !(along.is_finite() && along > 0.0) {
-            point.position.coords
-        } else {
-            center.coords + ray_world * (sight.norm_squared() / along)
-        }
+        // A keypoint the lens maps no ray to has no ray to slide along, and
+        // the frame is read at the point itself.
+        camera
+            .pixel_to_ray(keypoint_xy[0] as f64, keypoint_xy[1] as f64)
+            .and_then(|ray_cam| {
+                let ray_world = r.transpose() * Vector3::new(ray_cam[0], ray_cam[1], ray_cam[2]);
+                let along = ray_world.dot(&sight);
+                (along.is_finite() && along > 0.0)
+                    .then(|| center.coords + ray_world * (sight.norm_squared() / along))
+            })
+            .unwrap_or(point.position.coords)
     };
 
     // Project the anchor and the two half-axis tips. `w` folds out the

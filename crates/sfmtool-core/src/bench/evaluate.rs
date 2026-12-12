@@ -2192,7 +2192,10 @@ pub(super) fn observation_metrics(
         return (f64::NAN, f64::NAN);
     };
     let error = (u - keypoint[0]).hypot(v - keypoint[1]);
-    let ray = view.camera.pixel_to_ray(keypoint[0], keypoint[1]);
+    // A keypoint the lens maps no ray to has no angle to measure.
+    let Some(ray) = view.camera.pixel_to_ray(keypoint[0], keypoint[1]) else {
+        return (error, f64::NAN);
+    };
     let ray = Vector3::new(ray[0], ray[1], ray[2]);
     // Homogeneous, because `w` is the whole difference between a place and a
     // direction: the camera-frame vector toward a finite point carries the

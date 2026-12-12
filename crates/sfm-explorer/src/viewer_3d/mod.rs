@@ -2203,20 +2203,22 @@ impl Viewer3D {
         let reconstruction = node.recon();
         let image = &reconstruction.image_set.images[image_ref.index()];
         let lens = reconstruction.image_set.image_intrinsics(image_ref.index());
-        let ray = lens.pixel_to_ray(f64::from(pixel[0]), f64::from(pixel[1]));
         let (world_pose, _) = transformed_pose(image, node.transform());
-        let bearing = world_pose.inverse() * Vector3::new(ray[0], ray[1], ray[2]);
-
         let aspect = self.panel_aspect().unwrap_or(16.0 / 9.0);
         let tan_y = (camera::vertical_fov(fov, aspect) / 2.0).tan();
-        let orientation = orientation_bringing_into(
-            orientation,
-            world_up,
-            bearing,
-            tan_y,
-            aspect,
-            TURN_INTO_FRACTION,
-        );
+        // A pixel the lens maps no ray to has no bearing to turn toward, and
+        // the view keeps the image's own orientation.
+        let orientation = match lens.pixel_to_ray(f64::from(pixel[0]), f64::from(pixel[1])) {
+            Some(ray) => orientation_bringing_into(
+                orientation,
+                world_up,
+                world_pose.inverse() * Vector3::new(ray[0], ray[1], ray[2]),
+                tan_y,
+                aspect,
+                TURN_INTO_FRACTION,
+            ),
+            None => orientation,
+        };
 
         EnterCameraViewState {
             position,

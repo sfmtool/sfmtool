@@ -2,10 +2,11 @@
 
 This file records the measurements behind the free-point choices of
 [bundle-adjustment.md](bundle-adjustment.md#free-points-inverse-depth-and-the-storage-decision),
-and, in its last three sections, those behind the regularization and the
-step-guard retry of a released spline, those behind the per-image release
-of each image's focal and principal point, and those behind each image's
-radial correction and rolling-shutter rates.
+and, in its last four sections, those behind the regularization and the
+step-guard retry of a released spline, those behind its trend regularization
+and reach rule, those behind the per-image release of each image's focal and
+principal point, and those behind each image's radial correction and
+rolling-shutter rates.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -613,7 +614,139 @@ one observation), so the rule changes nothing there: under the default
 schedule A goes from 0.674 to 0.6761 px with a tail of 0.0130, 0.0164 and
 0.0159 and an end slope of 0.97, and B from 0.7928 to 0.6760 px with a tail
 of 0.0131, 0.0163 and 0.0158 and an end slope of 0.96, both converged: the
-medians and tails of the run with both changes above.
+medians and tails of the run with both changes above. With the trend
+regularization every one of these releases converges in every round, at an
+end slope near 1.03 ([The trend regularization](#the-trend-regularization)).
+
+## The trend regularization
+
+These measurements are behind the trend regularization of a released spline
+and the reach rule of its fisheye step guard
+([bundle-adjustment.md](bundle-adjustment.md) § "The solve", "The trend
+regularization" and "The reach"): its weight, its support weight `κ`, and why
+it is off by default. "Off" is `bspline_trend: None`, the kernel's default;
+"`κ`" is `SplineTrendOptions { support_weight: κ, cubic: true }`.
+
+**A dense lens.** `test-data/images/kerry_park/kerry_park_ground_truth_v02.sfmr`
+(48 images, two `SFMTOOL_FISHEYE` cameras of 480 × 480 pixels with six
+coefficients each, 3602 observations out to 243 px from the principal point),
+released from its own lenses through the kernel binding with the focal and the
+spline, schedule `[(12, 2), (4, 1)]`, 30 iterations a round, free points kept
+in their representation. Every run's rounds converge. The adjustment off moves
+the stored lenses 0.11% and 0.04% in focal and 0.05 and 0.01 px in the curve,
+the largest difference in the radius at one incidence angle over the observed
+radii; the rows below are against it.
+
+| Setting | Focal, camera 0 / 1 | Curve moved, px | Median residual, px, camera 0 / 1 |
+|---|---|---|---|
+| off | 130.10 / 128.93 | | 0.1534 / 0.1415 |
+| `κ = 10⁻³` | −0.00% / −0.00% | 0.00 / 0.00 | 0.1534 / 0.1415 |
+| `κ = 10⁻²` | −0.02% / −0.07% | 0.00 / 0.04 | 0.1535 / 0.1420 |
+| `κ = 10⁻¹` | −6.49% / −5.35% | 1.83 / 0.54 | 0.1878 / 0.1836 |
+| `κ = 10⁻²`, weight `κ·d_ref·d_ref/(d_ref + dᵢ)`, trend profiled | −1.64% / −1.38% | 0.40 / 0.76 | 0.1551 / 0.1456 |
+
+The last row is the weight that falls by at most half across the
+coefficients, with the trend profiled out of the penalty: it pulls the
+outermost coefficients, whose data diagonals are 3% to 7% and 29% to 34% of
+the camera's largest, by several percent of their data, and moves both lenses
+past what the adjustment moves them on its own. The kernel's weight leaves
+them within it at `κ = 10⁻²`.
+
+**Saturated relaxed fisheye solves.** The relax-on members of the pick-suite
+runs under `C:/DataSets/workspace-prep/pick-suite/runs/relax-on/` whose
+`SFMTOOL_FISHEYE` map flattens short of its observations: OmniTemple1's
+`h17` to `h25` (1920 × 1920 circular fisheye images whose black corners are
+1358 px from the principal point, four coefficients, `θ_max` near 117°) and
+OmniHilltop's `h24`, released from their own lenses as the dense lens is. The
+reach is the radius `θ = 179.9°` maps to; the farthest observation is 1190 px
+from the principal point on every OmniTemple1 member (the 99th percentile is
+960 px) and 1002 px on OmniHilltop's. Every round of every run stops on its
+iteration budget, except the first round of `h23`, which converges, off and
+on: these are poorly converged solves (medians of 2.6 to 6.8 px), and the
+table reads where their maps go, not how well they fit.
+
+| Member | Reach off, px | Reach at `κ = 10⁻²`, px | Median off → on, px |
+|---|---|---|---|
+| OmniTemple1 h17 | 1060 | 1639 | 6.21 → 6.10 |
+| OmniTemple1 h18 | 1273 | 1579 | 2.58 → 2.63 |
+| OmniTemple1 h19 | 1083 | 1590 | 6.76 → 7.12 |
+| OmniTemple1 h20 | 1081 | 1579 | 6.07 → 6.03 |
+| OmniTemple1 h21 | 1088 | 1672 | 5.83 → 6.22 |
+| OmniTemple1 h22 | 1049 | 1600 | 5.62 → 6.32 |
+| OmniTemple1 h23 | 1334 | 1338 | 4.66 → 4.66 |
+| OmniTemple1 h24 | 1058 | 1711 | 5.79 → 6.32 |
+| OmniTemple1 h25 | 1082 | 1596 | 6.62 → 7.08 |
+| OmniHilltop h24 | 1308 | 1316 | 4.62 → 4.60 |
+
+Off, seven of the ten maps reach less far than their farthest observation, so
+the observations past the reach have no ray; at `κ = 10⁻²` every map reaches
+past its farthest observation, and all but OmniTemple1's `h23` and
+OmniHilltop's `h24` past the 1358 px corners. With the trend profiled and the
+weight that falls off as `t/(1 + d/t)²`, `h17`'s map reached 1068 px: the
+outermost coefficient's data diagonal is 0.1% of the camera's largest and the
+one before it 20%, so only the outermost weighed in the profiled trend, which
+followed it. Fitting the trend to the coefficients by their data instead
+reaches 1640 px with the same weight.
+
+**The tail fixture.** The 60 runs of "A weakly supported spline tail" above,
+released with the trend off and at three support weights
+(`trend_tail_fixture_measurement`). "End slope" is `1 + δ'(d_max)`, where the
+truth's is 1; "shape off at the corner" is how far the map lands from the
+truth's straight line at the frame's far corner (`ρ = 1.358`) after the
+least-squares scale over `ρ ≤ 0.7` takes out the focal's trade with the scene's
+depth.
+
+| Setting | End slope, min / median / max | Runs outside `[0.5, 2]` | Largest coefficient | Shape off at the corner, px, median / max | Median rise against a held adjustment, px, max | Final round at the guard |
+|---|---|---|---|---|---|---|
+| off | 0.002 / 1.010 / 3.161 | 21 | 0.112 | 71.4 / 292.0 | +0.0003 | 6 |
+| `κ = 10⁻³` | 0.004 / 0.999 / 2.378 | 13 | 0.095 | 27.2 / 203.7 | +0.0004 | 5 |
+| `κ = 10⁻²` | 0.898 / 0.999 / 1.134 | 0 | 0.029 | 3.8 / 18.9 | +0.0004 | 0 |
+| `κ = 10⁻¹` | 0.902 / 0.990 / 1.083 | 0 | 0.027 | 3.0 / 13.0 | +0.0010 | 0 |
+
+Every final round that does not converge settles at the guard; none runs out
+of iterations. On the 20 runs with an observation in the last span at the
+fixture's start, the end slope off runs from 0.143 to 3.161, and at
+`κ = 10⁻²` from 0.954 to 1.076. `κ = 10⁻³` leaves a third of the runs
+outside `[0.5, 2]`, too weak a pull for the one observation in the last
+span; `10⁻¹` places the tail no better than `10⁻²` here, and bends the dense
+lens above.
+
+**The `dino_dog_toy` case.** The reconstructions A and B of "A weakly
+supported spline tail" above, released with the focal and the spline through
+the kernel binding with the trend off and at `κ = 10⁻²` (free points crossing,
+as the reconstruction-level adjustment does). The rows off reproduce that
+section's medians, tails and end slopes; "Rounds" is
+`BundleAdjustment::round_ends`.
+
+| Start | Schedule | Trend | Median residual (px), before → after | Last three coefficients | End slope | Focal | Rounds |
+|---|---|---|---|---|---|---|---|
+| A | default | off | 0.674 → 0.6761 | 0.0130, 0.0164, 0.0159 | 0.97 | 1461.7 | guard, guard, converged |
+| A | default | `10⁻²` | 0.674 → 0.6754 | 0.0116, 0.0127, 0.0132 | 1.03 | 1465.8 | converged ×3 |
+| A | `[(50, 5)]` only | off | 0.674 → 0.7990 | unchanged | 5.47 | 1458.6 | guard |
+| A | `[(50, 5)]` only | `10⁻²` | 0.674 → 0.7986 | 0.0122, 0.0134, 0.0138 | 1.02 | 1462.1 | converged |
+| A | `[(12, 2)]` only | off | 0.674 → 0.7496 | 0.0123, 0.0224, 0.0074 | 0.006 | 1459.2 | guard |
+| A | `[(12, 2)]` only | `10⁻²` | 0.674 → 0.7501 | 0.0121, 0.0132, 0.0136 | 1.03 | 1463.1 | converged |
+| A | `[(4, 1)]` only | off | 0.674 → 0.6664 | 0.0137, 0.0160, 0.0168 | 1.05 | 1461.4 | converged |
+| A | `[(4, 1)]` only | `10⁻²` | 0.674 → 0.6662 | 0.0114, 0.0124, 0.0129 | 1.03 | 1466.5 | converged |
+| B | default | off | 0.7928 → 0.6760 | 0.0131, 0.0163, 0.0158 | 0.96 | 1461.8 | guard, guard, converged |
+| B | default | `10⁻²` | 0.7928 → 0.6754 | 0.0116, 0.0127, 0.0132 | 1.03 | 1465.8 | converged ×3 |
+
+With the trend every release converges in every round, from either start and
+under every schedule, at an end slope of 1.02 to 1.03, and A and B end on the
+same lens. The medians move by at most 0.0007 px, and the focal ends 0.2% to
+0.4% above the release without it, which the curve's outer coefficients
+absorbed before: the trend reads a lower, straighter tail than the one
+observation in the last span gave it.
+
+**Why it is off by default.** On the kernel's noise-free planted-spline scenes
+(`opt_bspline_recovers_a_planted_spline` and the tests beside it), a release
+with `κ = 10⁻²` leaves the recovered map 0.3 to 1.5 px off the planted one on
+the four fisheye scenes and 1.1 to 11.8 px off on the pinhole ones, and the
+co-released pinhole focal at 263.3 against 250, each outside its test's bound,
+where the release without the trend is within it. Those scenes
+reach their outermost coefficients with few observations, as a real lens's rim
+is reached, but the observations are exact, so the coefficients' data are
+right and the trend, which the planted curve does not follow, is not.
 
 ## Per-image intrinsic adjustments
 

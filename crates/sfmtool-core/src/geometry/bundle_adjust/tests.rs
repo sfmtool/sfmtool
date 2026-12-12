@@ -1054,7 +1054,7 @@ fn nan_direction_reborn_as_mean_back_rotated_ray() {
             continue;
         }
         let i = s.obs_img[k] as usize;
-        let ray = s.cam.pixel_to_ray(s.uv[k][0], s.uv[k][1]);
+        let ray = s.cam.pixel_to_ray(s.uv[k][0], s.uv[k][1]).unwrap();
         sum += s.quats[i].inverse() * Vector3::new(ray[0], ray[1], ray[2]);
     }
     let expected = (sum / n_victim_obs as f64).normalize();
@@ -4747,6 +4747,7 @@ fn the_storage_decision_measures_its_noise_and_decides_on_the_test() {
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,
@@ -5840,6 +5841,7 @@ fn try_run_cameras(
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,
@@ -7097,7 +7099,7 @@ fn a_change_of_representation_needs_min_track_observations_under_the_trim() {
     let ray = Vector3::new(0.0, 0.0, 0.0)
         + (0..5)
             .map(|i| {
-                let r = s.cam.pixel_to_ray(s.uv[i][0], s.uv[i][1]);
+                let r = s.cam.pixel_to_ray(s.uv[i][0], s.uv[i][1]).unwrap();
                 s.quats[i].inverse() * Vector3::new(r[0], r[1], r[2]).normalize()
             })
             .sum::<Vector3<f64>>();
@@ -7429,6 +7431,7 @@ fn run_at_the_guard(
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,
@@ -7565,6 +7568,7 @@ fn a_round_settled_at_the_guard_is_not_converged() {
     let (out, said) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 60);
     let decision = out.free_point_decision.expect("a decision");
     assert!(!decision.converged, "{decision:?}");
+    assert_eq!(out.round_ends, [RoundEnd::SettledAtGuard]);
     assert!(
         said.iter().any(|t| t
             .starts_with("the round settled with a distortion held at its step guard: camera 0 (spline end slope ")),
@@ -7580,6 +7584,25 @@ fn a_round_settled_at_the_guard_is_not_converged() {
     );
     // The retry never returns a folded spline.
     assert!(bspline_is_monotone(&ba_bspline(&out), THETA_MAX, THETA_MAX));
+}
+
+/// The result tells a round that settled at the guard from one that ran out
+/// of iterations and from one that converged: the folded-rim round cut off
+/// after one iteration is `Stopped`, and the same scene unfolded, its focal
+/// and spline released, converges.
+#[test]
+fn round_ends_tell_a_round_at_the_guard_from_one_out_of_iterations() {
+    let f = 130.0;
+    let cam = sfmtool_fisheye(f, &[0.0; 8]);
+    let (mut s, _) = make_fisheye_scene_for(cam.clone(), 8, 140);
+    let mut folded = s.clone();
+    fold_the_rim(&mut folded, |_| true, 170.0);
+    perturb_scene(&mut folded);
+    let image_camera = vec![0u32; s.quats.len()];
+    let (out, _) = run_at_the_guard(&mut folded, std::slice::from_ref(&cam), &image_camera, 1);
+    assert_eq!(out.round_ends, [RoundEnd::Stopped]);
+    let (out, _) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 60);
+    assert_eq!(out.round_ends, [RoundEnd::Converged]);
 }
 
 // ── A released spline's weakly supported tail ───────────────────────────────
@@ -8127,6 +8150,7 @@ fn releasing_the_principal_point_needs_no_focal_and_narrows_per_camera() {
             releases: Some(&releases),
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,
@@ -8678,6 +8702,7 @@ fn held_image_adjustments_are_read_by_every_observation() {
                 releases: None,
                 image_adjustments: adjustments.map(Cow::Borrowed),
                 rolling_shutter_scanlines: None,
+                bspline_trend: None,
             },
             &mut s.quats,
             &mut s.trans,
@@ -8781,6 +8806,7 @@ fn a_spline_is_recovered_under_held_image_adjustments() {
             releases: None,
             image_adjustments: Some(Cow::Borrowed(&adjustments)),
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,
@@ -8867,6 +8893,7 @@ fn solve_under_held_lens_corrections(
                 releases: None,
                 image_adjustments: Some(Cow::Borrowed(adjustments)),
                 rolling_shutter_scanlines: Some(&scanlines),
+                bspline_trend: None,
             },
             &mut s.quats,
             &mut s.trans,
@@ -9006,6 +9033,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
             releases: Some(&releases),
             image_adjustments: Some(Cow::Borrowed(&adjustments)),
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,
@@ -9066,6 +9094,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
 }
 
 mod per_image;
+mod trend;
 
 #[test]
 fn rates_without_a_scanlines_setting_are_refused_before_the_solve() {
@@ -9086,6 +9115,7 @@ fn rates_without_a_scanlines_setting_are_refused_before_the_solve() {
             releases: None,
             image_adjustments: Some(Cow::Borrowed(&adjustments)),
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         },
         &mut s.quats,
         &mut s.trans,

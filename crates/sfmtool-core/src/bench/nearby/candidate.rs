@@ -318,7 +318,8 @@ pub(super) fn ray_angle(
 }
 
 /// The distance along `pixel`'s unit ray from `camera`'s centre to
-/// `position`, a place, or infinite when `at_infinity`, for a bearing.
+/// `position`, a place, or infinite when `at_infinity`, for a bearing; `NaN`
+/// where the lens maps no ray to the pixel.
 pub(super) fn ray_distance(
     camera: &ViewCamera<'_>,
     pixel: [f64; 2],
@@ -328,7 +329,9 @@ pub(super) fn ray_distance(
     if at_infinity {
         return f64::INFINITY;
     }
-    let ray = camera.ray(pixel);
+    let Some(ray) = camera.ray(pixel) else {
+        return f64::NAN;
+    };
     (position - camera.center).dot(&(ray / ray.norm()))
 }
 

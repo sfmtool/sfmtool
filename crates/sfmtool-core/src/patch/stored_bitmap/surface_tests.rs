@@ -118,7 +118,7 @@ impl Scene {
                 for k in 0..9 {
                     let u = f64::from(px) + (f64::from(k % 3) + 0.5) / 3.0;
                     let v = f64::from(py) + (f64::from(k / 3) + 0.5) / 3.0;
-                    let d = rot_t * Vector3::from(camera.pixel_to_ray(u, v));
+                    let d = rot_t * Vector3::from(camera.pixel_to_ray(u, v).unwrap());
                     // Newton on z(λ) = depth(x(λ), y(λ)) from the plane z = 4.
                     let mut lambda = (CENTRE[2] - centre.z) / d.z;
                     for _ in 0..30 {

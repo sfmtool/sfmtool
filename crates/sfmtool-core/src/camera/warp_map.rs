@@ -235,8 +235,11 @@ impl WarpMap {
                 for col in 0..dst_w {
                     let u = col as f64 + 0.5;
                     let (sx, sy) = if use_ray_path {
-                        let ray = dst_camera.pixel_to_ray(u, v);
-                        match src_camera.ray_to_pixel(ray) {
+                        // A destination pixel with no ray samples nothing.
+                        match dst_camera
+                            .pixel_to_ray(u, v)
+                            .and_then(|ray| src_camera.ray_to_pixel(ray))
+                        {
                             Some((px, py)) => (px, py),
                             None => (f64::NAN, f64::NAN),
                         }
@@ -359,16 +362,16 @@ impl WarpMap {
             let v = row as f64 + 0.5;
             for col in 0..dst_w {
                 let u = col as f64 + 0.5;
-                let d_dst = dst_camera.pixel_to_ray(u, v);
-                let d_dst_vec = Vector3::new(d_dst[0], d_dst[1], d_dst[2]);
-
-                let p_src_vec = match t_sd {
-                    Some(t) => r_sd * (depth * d_dst_vec) + t,
-                    None => r_sd * d_dst_vec,
-                };
-                let ray_src = [p_src_vec.x, p_src_vec.y, p_src_vec.z];
-
-                let (sx, sy) = match src_camera.ray_to_pixel(ray_src) {
+                // A destination pixel with no ray samples nothing.
+                let source = dst_camera.pixel_to_ray(u, v).and_then(|d_dst| {
+                    let d_dst_vec = Vector3::new(d_dst[0], d_dst[1], d_dst[2]);
+                    let p_src_vec = match t_sd {
+                        Some(t) => r_sd * (depth * d_dst_vec) + t,
+                        None => r_sd * d_dst_vec,
+                    };
+                    src_camera.ray_to_pixel([p_src_vec.x, p_src_vec.y, p_src_vec.z])
+                });
+                let (sx, sy) = match source {
                     Some((px, py)) => (px, py),
                     None => (f64::NAN, f64::NAN),
                 };

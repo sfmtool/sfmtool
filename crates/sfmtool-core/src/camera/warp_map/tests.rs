@@ -538,7 +538,7 @@ fn from_cameras_with_pose_known_depth_synthetic_sphere() {
             }
             let u = col as f64 + 0.5;
             let v = row as f64 + 0.5;
-            let d_dst = dst.pixel_to_ray(u, v);
+            let d_dst = dst.pixel_to_ray(u, v).unwrap();
             let d_dst_vec = Vector3::new(d_dst[0], d_dst[1], d_dst[2]);
             let p_dst = radius * d_dst_vec;
             let p_src = r_sd * p_dst + t_sd;

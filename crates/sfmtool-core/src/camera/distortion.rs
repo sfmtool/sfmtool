@@ -741,7 +741,13 @@ impl CameraModel {
     /// The returned vector is unit-length and points in the direction the
     /// camera pixel is looking (a pixel at the principal point maps to
     /// `(0, 0, −1)`).
-    pub fn undistort_to_ray(&self, x_d: f64, y_d: f64) -> [f64; 3] {
+    ///
+    /// `None` where no ray maps to the point: past the reach of an
+    /// `SFMTOOL_FISHEYE` spline (the radius it maps `θ = π` to), and where a
+    /// spline model's map has no preimage for the radius at all (a spline
+    /// that violates the monotonicity invariant). Every other model has a ray
+    /// for every point.
+    pub fn undistort_to_ray(&self, x_d: f64, y_d: f64) -> Option<[f64; 3]> {
         // Equirectangular is derived directly in the canonical frame; every
         // other model runs the legacy optical-frame kernels and maps the
         // result back through S = diag(1, −1, −1) (module docs, D7).
@@ -751,36 +757,47 @@ impl CameraModel {
             let longitude = x_d;
             let latitude = -y_d;
             let cos_lat = latitude.cos();
-            return [
+            return Some([
                 longitude.sin() * cos_lat,
                 latitude.sin(),
                 -(longitude.cos() * cos_lat),
-            ];
+            ]);
         }
-        let [x, y, z] = self.undistort_to_ray_optical(x_d, y_d);
-        [x, -y, -z]
+        let [x, y, z] = self.undistort_to_ray_optical(x_d, y_d)?;
+        Some([x, -y, -z])
     }
 
     /// Optical-frame (+Z forward, y down) body of [`Self::undistort_to_ray`]: the
     /// unchanged COLMAP/OpenCV kernel math. Callers outside the D7 boundary
     /// must use [`Self::undistort_to_ray`].
-    fn undistort_to_ray_optical(&self, x_d: f64, y_d: f64) -> [f64; 3] {
-        match self {
+    fn undistort_to_ray_optical(&self, x_d: f64, y_d: f64) -> Option<[f64; 3]> {
+        Some(match self {
             CameraModel::Equirectangular { .. } => {
                 unreachable!("equirectangular is handled canonically in undistort_to_ray")
             }
 
-            // Perspective models: undistort then normalize (x, y, 1). The
-            // spline pinhole's `undistort` arm is its exact Newton inverse, so
-            // this is the exact inverse of `distort_ray` for it too.
+            // Perspective models: undistort then normalize (x, y, 1).
             CameraModel::Pinhole { .. }
             | CameraModel::SimplePinhole { .. }
             | CameraModel::SimpleRadial { .. }
             | CameraModel::Radial { .. }
             | CameraModel::OpenCV { .. }
-            | CameraModel::FullOpenCV { .. }
-            | CameraModel::SfmtoolPinhole { .. } => {
+            | CameraModel::FullOpenCV { .. } => {
                 let (x, y) = self.undistort(x_d, y_d);
+                let len = (x * x + y * y + 1.0).sqrt();
+                [x / len, y / len, 1.0 / len]
+            }
+
+            // The spline pinhole's exact Newton inverse, so this is the exact
+            // inverse of `distort_ray`; a radius its map reaches from no point
+            // has no ray.
+            CameraModel::SfmtoolPinhole {
+                bspline,
+                bspline_rho_max,
+                ..
+            } => {
+                let (x, y) =
+                    checked_undistort_sfmtool_pinhole(x_d, y_d, bspline, *bspline_rho_max)?;
                 let len = (x * x + y * y + 1.0).sqrt();
                 [x / len, y / len, 1.0 / len]
             }
@@ -798,7 +815,7 @@ impl CameraModel {
                 bspline,
                 bspline_theta_max,
                 ..
-            } => sfmtool_fisheye_to_ray(x_d, y_d, bspline, *bspline_theta_max),
+            } => sfmtool_fisheye_to_ray(x_d, y_d, bspline, *bspline_theta_max)?,
 
             // Equidistant fisheye family: recover theta, build ray directly
             CameraModel::OpenCVFisheye {
@@ -836,7 +853,7 @@ impl CameraModel {
             } => {
                 let r_d = (x_d * x_d + y_d * y_d).sqrt();
                 if r_d < 1e-15 {
-                    return [0.0, 0.0, 1.0];
+                    return Some([0.0, 0.0, 1.0]);
                 }
                 let (uu, vv) = recover_equidistant_thin_prism(
                     x_d, y_d, *k1, *k2, *p1, *p2, *k3, *k4, *sx1, *sy1,
@@ -863,7 +880,7 @@ impl CameraModel {
             } => {
                 let r_d = (x_d * x_d + y_d * y_d).sqrt();
                 if r_d < 1e-15 {
-                    return [0.0, 0.0, 1.0];
+                    return Some([0.0, 0.0, 1.0]);
                 }
                 let (uu, vv) = recover_equidistant_rad_tan_thin_prism(
                     x_d, y_d, *k0, *k1, *k2, *k3, *k4, *k5, *p0, *p1, *s0, *s1, *s2, *s3,
@@ -872,7 +889,7 @@ impl CameraModel {
                 let undistorted = equidistant_to_ray(x_d, y_d);
                 blend_fisheye_ray(r_d, recovered, undistorted)
             }
-        }
+        })
     }
 }
 

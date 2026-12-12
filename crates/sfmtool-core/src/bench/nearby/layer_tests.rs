@@ -57,7 +57,7 @@ impl Owned {
 fn at_distance(scene: &Scene, t: f64, images: &[u32], distance_px: f64) -> Owned {
     let views = scene.views();
     let camera = ViewCamera::new(&views[0]);
-    let x = Point3::from(camera.center + camera.ray(PIXEL).normalize() * t);
+    let x = Point3::from(camera.center + camera.ray(PIXEL).unwrap().normalize() * t);
     let sightings: Vec<(u32, [f64; 2])> = images
         .iter()
         .map(|&i| (i, scene.project(i as usize, x)))

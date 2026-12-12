@@ -88,7 +88,7 @@ fn meet<'c, 'v: 'c>(
     let mut b = Vector3::<f64>::zeros();
     for &(image, pixel) in sightings {
         let cam = camera(image);
-        let d = cam.ray(pixel);
+        let d = cam.ray(pixel)?;
         let p = Matrix3::identity() - d * d.transpose();
         a += p;
         b += p * cam.center;

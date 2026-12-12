@@ -666,7 +666,7 @@ fn a_perspective_keypoint_behind_the_camera(
     let keypoint = [[cx + 150.0, cy], [cx - 150.0, cy]]
         .into_iter()
         .find(|kp| {
-            let r = cam.pixel_to_ray(kp[0], kp[1]);
+            let r = cam.pixel_to_ray(kp[0], kp[1]).unwrap();
             let dir = pose.to_rotation_matrix().transpose() * Vector3::new(r[0], r[1], r[2]);
             (patch.center - eye).dot(&n) / dir.dot(&n) < 0.0
         })

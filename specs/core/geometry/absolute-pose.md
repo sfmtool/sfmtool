@@ -173,7 +173,8 @@ use sfmtool_core::geometry::refine_absolute_pose;
 // world: &[[f64; 3]] the matching world points.
 let bearings: Vec<Vector3<f64>> = uv
     .iter()
-    .map(|p| Vector3::from(cam.pixel_to_ray(p[0], p[1])))
+    // A pixel the lens maps no ray to has a NaN bearing, never an inlier.
+    .map(|p| Vector3::from(cam.pixel_to_ray(p[0], p[1]).unwrap_or([f64::NAN; 3])))
     .collect();
 let points: Vec<Point3<f64>> = world.iter().map(|x| Point3::from(*x)).collect();
 let (fx, fy) = cam.focal_lengths();

@@ -893,6 +893,24 @@ def test_opt_f_and_opt_bspline_release_together():
     npt.assert_allclose(_bspline(out), _PLANTED_BSPLINE, atol=0.02)
 
 
+def test_round_ends_and_the_trend_regularization():
+    # One name per round that ran, the trend off by default, and a support
+    # weight that is not positive and finite refused by the kernel.
+    f = 130.0
+    s = _wide_scene(f=f, cam=_sfmtool_fisheye_cam(f, _PLANTED_BSPLINE))
+    s["cam"] = _sfmtool_fisheye_cam(f, [0.0] * 8)
+    off = _run(s, opt_bspline=True)
+    assert len(off["round_ends"]) == 3
+    assert set(off["round_ends"]) <= {"converged", "settled_at_guard", "stopped"}
+    explicit_off = _run(s, opt_bspline=True, bspline_trend=None)
+    npt.assert_array_equal(_bspline(explicit_off), _bspline(off))
+    on = _run(s, opt_bspline=True, bspline_trend=0.01)
+    assert not np.array_equal(_bspline(on), _bspline(off))
+    for bad in (0.0, -0.01, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="support weight"):
+            _run(s, opt_bspline=True, bspline_trend=bad)
+
+
 def test_opt_f_accepts_the_sfmtool_fisheye_model():
     f_true = 130.0
     s = _wide_scene(f=f_true, cam=_sfmtool_fisheye_cam(f_true, _PLANTED_BSPLINE))

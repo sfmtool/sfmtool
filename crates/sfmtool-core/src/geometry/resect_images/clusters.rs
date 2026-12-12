@@ -262,7 +262,10 @@ pub(super) fn member_residual(
     let stored = &recon.image_set.images[image];
     let local = stored.quaternion_wxyz * Vector3::new(world[0], world[1], world[2])
         + stored.translation_xyz;
-    let ray = camera.pixel_to_ray(uv[0], uv[1]);
+    // A keypoint the lens maps no ray to sees nothing.
+    let Some(ray) = camera.pixel_to_ray(uv[0], uv[1]) else {
+        return f64::INFINITY;
+    };
     let along = local.dot(&Vector3::new(ray[0], ray[1], ray[2]));
     if along.is_nan() || along <= 0.0 {
         return f64::INFINITY;

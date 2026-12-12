@@ -153,7 +153,9 @@ impl Scene {
             for row in 0..IMAGE_SIDE {
                 for col in 0..IMAGE_SIDE {
                     let ray_cam = Vector3::from(
-                        camera.pixel_to_ray(f64::from(col) + 0.5, f64::from(row) + 0.5),
+                        camera
+                            .pixel_to_ray(f64::from(col) + 0.5, f64::from(row) + 0.5)
+                            .expect("a pinhole camera has a ray at every pixel"),
                     );
                     let ray = r.transpose() * ray_cam;
                     let along = normal.dot(&ray);

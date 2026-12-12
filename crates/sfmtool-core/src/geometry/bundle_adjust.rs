@@ -460,6 +460,12 @@ pub enum BaInputError {
     /// A point constraint the solve cannot honour; the variants are those
     /// [`PointConstraints::from_arrays`] returns.
     PointConstraint(PointConstraintsError),
+    /// [`BaCameras::bspline_trend`]'s support weight is not positive and
+    /// finite.
+    SplineTrendWeight {
+        /// The weight given.
+        support_weight: f64,
+    },
 }
 
 impl std::fmt::Display for BaInputError {
@@ -507,6 +513,10 @@ impl std::fmt::Display for BaInputError {
                  rolling_shutter_scanlines setting to read them on"
             ),
             Self::PointConstraint(e) => e.fmt(f),
+            Self::SplineTrendWeight { support_weight } => write!(
+                f,
+                "the spline trend's support weight {support_weight} is not positive and finite"
+            ),
         }
     }
 }
@@ -669,6 +679,58 @@ pub struct BaCameras<'a> {
     /// adjustment its camera cannot take (`CameraIntrinsics::check_adjustment`),
     /// and a camera whose own rolling shutter it could not apply.
     pub rolling_shutter_scanlines: Option<&'a [Option<RollingShutterScanlines>]>,
+    /// How a released spline is regularized toward a global trend, or `None`
+    /// (the default, and what [`BaCameras::shared`] sets) for the
+    /// second-difference penalty alone. Applies to every camera whose spline
+    /// the solve releases. A support weight that is not positive and finite is
+    /// a caller error, checked with the others.
+    pub bspline_trend: Option<SplineTrendOptions>,
+}
+
+/// The trend regularization of a released radial spline: how a coefficient
+/// that the data barely reach is placed.
+///
+/// The correction is read as a global trend `a·τ² + b·τ³` (`τ = d/d_max`)
+/// plus a residual spline. Both trend terms keep the gauge
+/// `δ(0) = δ'(0) = 0`, and the clamped cubic basis represents them exactly,
+/// so the trend lives in the coefficient space the camera already stores and
+/// nothing new is stored. At each round's first linearization the trend is
+/// fitted to the coefficients by least squares weighed by each coefficient's
+/// data diagonal `dᵢ`, so the well-supported coefficients decide it, and each
+/// coefficient's departure from it is pulled toward zero with the weight
+///
+/// ```text
+/// wᵢ = t / (1 + dᵢ/t)³,   t = κ · d_ref
+/// ```
+///
+/// where `d_ref` is the camera's largest data diagonal. A coefficient with
+/// much less data than `t` is placed by the trend; one with ten times `t` is
+/// pulled with a weight under `10⁻⁴` of its own data's, so a well-supported
+/// spline comes back as it would without the option. The second-difference
+/// rows apply to the residual rather than to the coefficients, so they do not
+/// bend the trend.
+///
+/// Under this option the spline step guard also asks an `SFMTOOL_FISHEYE`
+/// map to reach, by `θ = π`, 5% past the camera's farthest observation from
+/// its principal point (capped at the farthest image corner), or to reach no
+/// less far than the current map does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplineTrendOptions {
+    /// `κ`: the share of the camera's largest data diagonal below which a
+    /// coefficient is placed by the trend. Positive and finite.
+    pub support_weight: f64,
+    /// Whether the trend carries the cubic term `b·τ³` as well as `a·τ²`.
+    pub cubic: bool,
+}
+
+impl Default for SplineTrendOptions {
+    /// `κ = 10⁻²` with the cubic term.
+    fn default() -> Self {
+        Self {
+            support_weight: 1e-2,
+            cubic: true,
+        }
+    }
 }
 
 /// What the solve may move of one camera's lens, besides the poses and points
@@ -850,6 +912,7 @@ impl<'a> BaCameras<'a> {
             releases: None,
             image_adjustments: None,
             rolling_shutter_scanlines: None,
+            bspline_trend: None,
         }
     }
 
@@ -857,10 +920,18 @@ impl<'a> BaCameras<'a> {
     /// on a camera whose rolling shutter the projection cannot apply, on an
     /// image adjustment its camera cannot take, and on a camera that releases
     /// its images' rolling-shutter rates under `opt_image_rolling_shutter`
-    /// with no scanlines setting to read them on.
+    /// with no scanlines setting to read them on, and on a trend support
+    /// weight that is not positive and finite.
     fn check(&self, n_img: usize, opt_image_rolling_shutter: bool) -> Result<(), BaInputError> {
         if self.cameras.is_empty() {
             return Err(BaInputError::NoCamera);
+        }
+        if let Some(trend) = self.bspline_trend {
+            if !(trend.support_weight.is_finite() && trend.support_weight > 0.0) {
+                return Err(BaInputError::SplineTrendWeight {
+                    support_weight: trend.support_weight,
+                });
+            }
         }
         let n_cam = self.cameras.len();
         check_length("image_camera", self.image_camera.len(), "quats", n_img)?;
@@ -964,6 +1035,12 @@ pub struct BundleAdjustment {
     /// What the final round ended with, for comparing two solves of one
     /// problem; `None` when no round ran or the solve exited degenerate.
     pub final_round: Option<FinalRound>,
+    /// How each round that ran its solve ended, in schedule order: one entry
+    /// per round up to the last one solved, so a degenerate exit or a
+    /// cancellation between rounds leaves it shorter than the schedule. A
+    /// round that settled at a step guard is told apart here from one that
+    /// ran out of iterations.
+    pub round_ends: Vec<RoundEnd>,
 }
 
 /// The final round of a solve as the cost its damping ladder compares: the
@@ -1405,6 +1482,63 @@ fn bspline_step_admissible(bspline: &[f64], d_max: f64) -> bool {
     bspline.iter().all(|c| c.is_finite()) && bspline_is_monotone(bspline, d_max, d_max)
 }
 
+/// The pixel radius an `SFMTOOL_FISHEYE` camera of focal `f` and spline
+/// `bspline` on `[0, d_max]` maps the antipode `θ = π` to: `f·(π + δ(π))`, the
+/// farthest any ray reaches from the principal point.
+fn spline_reach(f: f64, bspline: &[f64], d_max: f64) -> f64 {
+    f * (std::f64::consts::PI + bspline_delta_and_deriv(bspline, d_max, std::f64::consts::PI).0)
+}
+
+/// The reach half of the spline step guard under [`SplineTrendOptions`]: a
+/// candidate `SFMTOOL_FISHEYE` map of focal `f` and spline `bspline` is
+/// admissible when its reach ([`spline_reach`]) is at least `target`, the
+/// round's [`reach_target`], or at least `current`, the reach of the map the
+/// step starts from, so a map that does not yet reach the target may still
+/// move as long as it does not retreat.
+fn reach_admissible(f: f64, bspline: &[f64], d_max: f64, target: f64, current: f64) -> bool {
+    let reach = spline_reach(f, bspline, d_max);
+    reach >= target || reach >= current
+}
+
+/// The distance in pixels from the principal point `pp` to `camera`'s
+/// farthest image corner.
+fn corner_radius(camera: &CameraIntrinsics, pp: [f64; 2]) -> f64 {
+    let (w, h) = (f64::from(camera.width), f64::from(camera.height));
+    let dx = pp[0].max(w - pp[0]);
+    let dy = pp[1].max(h - pp[1]);
+    dx.hypot(dy)
+}
+
+/// How far past its farthest observation a camera's map is asked to reach:
+/// a fraction of that observation's radius.
+const REACH_MARGIN: f64 = 0.05;
+
+/// The pixel radius each camera's map is asked to reach by `θ = π` in a
+/// round: its farthest supplied observation's distance from the principal
+/// point, widened by [`REACH_MARGIN`] and capped at the farthest image corner.
+/// Zero for a camera with no observation.
+fn reach_target(
+    lenses: &[Lens<'_>],
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    image_camera: &[u32],
+) -> Vec<f64> {
+    let mut farthest = vec![0.0f64; lenses.len()];
+    for (p, &i) in uv.iter().zip(obs_img) {
+        let j = image_camera[i as usize] as usize;
+        let pp = lenses[j].pp;
+        let r = (p[0] - pp[0]).hypot(p[1] - pp[1]);
+        if r.is_finite() {
+            farthest[j] = farthest[j].max(r);
+        }
+    }
+    farthest
+        .iter()
+        .zip(lenses)
+        .map(|(&r, lens)| (r * (1.0 + REACH_MARGIN)).min(corner_radius(lens.base, lens.pp)))
+        .collect()
+}
+
 /// The spline an image with radial correction `e` reads at its camera's
 /// coefficients `c`: `c + K·e`, as `CameraIntrinsics::with_adjustment` builds
 /// it. `c` has at least two coefficients (the spline release requires it).
@@ -1644,6 +1778,7 @@ pub fn bundle_adjust(
         cameras.image_adjustments.as_deref(),
         cameras.rolling_shutter_scanlines.unwrap_or_default(),
         cameras.releases,
+        cameras.bspline_trend,
         quats,
         trans,
         points,
@@ -2765,6 +2900,13 @@ struct Lens<'a> {
     bspline: Vec<f64>,
     /// The principal point, `(cx, cy)`.
     pp: [f64; 2],
+    /// The trend regularization of the released spline, where the solve
+    /// asks for it and this camera releases its spline.
+    trend: Option<SplineTrendOptions>,
+    /// The pixel radius the round asks an `SFMTOOL_FISHEYE` spline under
+    /// [`Self::trend`] to reach by `θ = π` ([`reach_target`]); set before
+    /// each round.
+    reach_px: f64,
 }
 
 impl<'a> Lens<'a> {
@@ -2834,6 +2976,8 @@ impl<'a> Lens<'a> {
             k1,
             bspline,
             pp: [cx, cy],
+            trend: None,
+            reach_px: 0.0,
         }
     }
 
@@ -2912,6 +3056,12 @@ struct SplinePenalty {
     n_coeffs: usize,
     /// `w · f_ref²`, the squared weight of each row.
     scale: f64,
+    /// Under [`SplineTrendOptions`], the penalty's whole quadratic form `Q`
+    /// over the coefficients (`N × N`), built by [`Self::set_trend`]: the cost
+    /// is `cᵀQc`, in place of the second-difference rows on `c`. Set at the
+    /// round's first linearization, where the data diagonal it reads is
+    /// known.
+    trend: Option<DMatrix<f64>>,
 }
 
 impl SplinePenalty {
@@ -2934,6 +3084,7 @@ impl SplinePenalty {
             slot,
             n_coeffs,
             scale: smoothing_weight(2 * n_obs, n_coeffs) * f_ref * f_ref,
+            trend: None,
         })
     }
 
@@ -2944,6 +3095,10 @@ impl SplinePenalty {
 
     /// The penalty at coefficients `c`.
     fn cost(&self, c: &[f64]) -> f64 {
+        if let Some(q) = &self.trend {
+            let c = DVector::from_column_slice(c);
+            return c.dot(&(q * &c));
+        }
         self.scale
             * self
                 .rows()
@@ -2951,8 +3106,73 @@ impl SplinePenalty {
                 .sum::<f64>()
     }
 
+    /// Replaces the penalty with the trend regularization of `opts`, read off
+    /// the spline's data diagonal `data_diag` (one entry per coefficient, from
+    /// the data alone) at the round's first linearization.
+    ///
+    /// The trend `T·t` is the weighted least-squares fit of the trend basis
+    /// `T` (the coefficients of `τ²` and `τ³`) to the coefficients, each
+    /// weighed by its data diagonal `dᵢ`: `t = L·c` with
+    /// `L = (TᵀDT)⁻¹TᵀD`, so the well-supported coefficients decide it. The
+    /// residual is `r = P·c` with `P = I − T·L`, and the penalty is
+    /// `rᵀ(W + s·ΔᵀΔ)r = cᵀQc`, `Q = Pᵀ(W + s·ΔᵀΔ)P`, with `W` the diagonal
+    /// of [`trend_weight`] and `s·ΔᵀΔ` the second-difference rows at
+    /// [`Self::scale`]. With no supported coefficient, or too few to fit the
+    /// trend to, the second-difference penalty is left as it is.
+    fn set_trend(&mut self, data_diag: &[f64], opts: SplineTrendOptions) {
+        let n = self.n_coeffs;
+        let d: Vec<f64> = data_diag.iter().map(|&d| d.max(0.0)).collect();
+        let d_ref = d.iter().copied().fold(0.0, f64::max);
+        if !(d_ref > 0.0 && d_ref.is_finite()) {
+            return;
+        }
+        // `radial_bspline_insertion`'s columns are `3τ²(1 − τ)` and `τ³`, which
+        // span `τ²` and `τ³`; `τ² = col₀/3 + col₁`.
+        let k = radial_bspline_insertion(n);
+        let trend = if opts.cubic {
+            DMatrix::from_fn(n, 2, |i, a| k[i][a])
+        } else {
+            DMatrix::from_fn(n, 1, |i, _| k[i][0] / 3.0 + k[i][1])
+        };
+        let dw = DMatrix::from_diagonal(&DVector::from_column_slice(&d));
+        let Some(fit) = (trend.transpose() * &dw * &trend).try_inverse() else {
+            return;
+        };
+        let projection = DMatrix::<f64>::identity(n, n) - &trend * (fit * trend.transpose() * &dw);
+        let t = opts.support_weight * d_ref;
+        let mut a = DMatrix::from_diagonal(&DVector::from_iterator(
+            n,
+            d.iter().map(|&di| trend_weight(di, t)),
+        ));
+        for i in self.rows() {
+            let mut row = DVector::<f64>::zeros(n);
+            row[i - 1] = 1.0;
+            row[i] = -2.0;
+            row[i + 1] = 1.0;
+            a.ger(self.scale, &row, &row, 1.0);
+        }
+        let q = projection.transpose() * a * projection;
+        if !q.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        // Symmetrize against rounding.
+        self.trend = Some((&q + q.transpose()) * 0.5);
+    }
+
     /// Adds the penalty's `PᵀP` to `h` and `PᵀP·c` to `g`, at coefficients `c`.
     fn accumulate(&self, c: &[f64], h: &mut DMatrix<f64>, g: &mut DVector<f64>) {
+        if let Some(q) = &self.trend {
+            let n = self.n_coeffs;
+            let cv = DVector::from_column_slice(c);
+            let qc = q * cv;
+            for a in 0..n {
+                g[self.slot + a] += qc[a];
+                for b in 0..n {
+                    h[(self.slot + a, self.slot + b)] += q[(a, b)];
+                }
+            }
+            return;
+        }
         const STENCIL: [f64; 3] = [1.0, -2.0, 1.0];
         for i in self.rows() {
             let r = c[i - 1] - 2.0 * c[i] + c[i + 1];
@@ -2978,9 +3198,19 @@ fn spline_anchored(data_diag: &[f64]) -> bool {
     data_diag.iter().filter(|&&d| d > 0.0).count() >= 2
 }
 
-/// How one round's Levenberg–Marquardt solve ended.
+/// The pull toward the trend on a coefficient with data diagonal `d`, for the
+/// threshold `t = κ·d_ref`: `t/(1 + d/t)³`. A coefficient with much less data
+/// than `t` is pulled with weight `t` and placed by the trend; at `d = t` the
+/// weight is `t/8`, and past it the weight falls as `t⁴/d³`, so its share of
+/// the coefficient's curvature, `w/d`, falls as `(t/d)⁴`.
+fn trend_weight(d: f64, t: f64) -> f64 {
+    t / (1.0 + d / t).powi(3)
+}
+
+/// How one round's Levenberg–Marquardt solve ended, as
+/// [`BundleAdjustment::round_ends`] reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RoundEnd {
+pub enum RoundEnd {
     /// Two accepted full steps in a row each improved the cost by less than
     /// `1e-8` relative, or no rung of a damping ladder found a downhill step
     /// and none of them had to hold a distortion.
@@ -3710,7 +3940,7 @@ fn solve_lm<const CAM_COLS: usize>(
     let mut cams: Vec<CameraIntrinsics> = lenses.iter().map(Lens::camera).collect();
     // The spline penalties, fixed for the round, and the cost the ladder
     // compares: the data's plus theirs.
-    let penalties: Vec<SplinePenalty> = (0..n_cam)
+    let mut penalties: Vec<SplinePenalty> = (0..n_cam)
         .filter(|&j| live[j] && lenses[j].opt_bspline)
         .filter_map(|j| {
             let n_obs = obs_cam.iter().filter(|&&c| c == j).count();
@@ -3891,6 +4121,16 @@ fn solve_lm<const CAM_COLS: usize>(
         // of a step that moved its observations out of its span.
         if iter == 0 {
             round_support = data_diag.iter().map(|&d| d > 0.0).collect();
+            // A trend-regularized spline's penalty reads the data diagonal, so
+            // it is set here, once for the round, and the cost the ladder
+            // compares is restated with it.
+            for p in penalties.iter_mut() {
+                if let Some(opts) = lenses[p.cam].trend {
+                    let before = p.cost(&bsplines[p.cam]);
+                    p.set_trend(&data_diag[p.slot..p.slot + p.n_coeffs], opts);
+                    prev_cost += p.cost(&bsplines[p.cam]) - before;
+                }
+            }
         }
         for p in &penalties {
             p.accumulate(&bsplines[p.cam], &mut h_cc, &mut g_c);
@@ -4280,7 +4520,20 @@ fn solve_lm<const CAM_COLS: usize>(
                                     shapes[j].1,
                                 )
                             });
-                        if bspline_step_admissible(&pc, shapes[j].1) && images_admissible {
+                        // Under the trend option a fisheye map also has to
+                        // reach the round's reach target by `θ = π`, or
+                        // reach no less far than the current map does.
+                        let reaches = lens.trend.is_none()
+                            || shapes[j].2 != SplineRadial::IncidenceAngle
+                            || reach_admissible(
+                                f_cand[j],
+                                &pc,
+                                shapes[j].1,
+                                lens.reach_px,
+                                spline_reach(fs[j], &bsplines[j], shapes[j].1),
+                            );
+                        if bspline_step_admissible(&pc, shapes[j].1) && images_admissible && reaches
+                        {
                             bspline_cand[j] = Some(pc);
                         } else {
                             inadmissible.push(j);
@@ -4936,6 +5189,7 @@ fn bundle_adjust_staged(
     adjustments: Option<&[IntrinsicAdjustment]>,
     scanlines: &[Option<RollingShutterScanlines>],
     releases: Option<&[CameraRelease]>,
+    bspline_trend: Option<SplineTrendOptions>,
     quats: &mut [UnitQuaternion<f64>],
     trans: &mut [Vector3<f64>],
     points: &mut [[f64; 3]],
@@ -4980,7 +5234,7 @@ fn bundle_adjust_staged(
         .enumerate()
         .map(|(j, c)| {
             let r = releases.map_or(CameraRelease::ALL, |r| r[j]);
-            Lens::new(
+            let mut lens = Lens::new(
                 c,
                 scanlines.get(j).copied().flatten(),
                 opt_f && r.focal,
@@ -4991,7 +5245,9 @@ fn bundle_adjust_staged(
                 opt_image_pp && r.image_principal_point,
                 opt_image_radial_bspline && r.image_radial_bspline,
                 opt_image_rolling_shutter && r.image_rolling_shutter,
-            )
+            );
+            lens.trend = bspline_trend.filter(|_| lens.opt_bspline);
+            lens
         })
         .collect();
     // `BaCameras::check` refused a camera that releases its rates with no
@@ -5066,6 +5322,7 @@ fn bundle_adjust_staged(
     // measures, and how that round ended.
     let mut prev_kept: Vec<usize> = Vec::new();
     let mut last_end = RoundEnd::Stopped;
+    let mut round_ends: Vec<RoundEnd> = Vec::with_capacity(schedule.len());
     // The last round's loss scale and the cost of its prior (in units of its
     // `σ_n²`) and its spline penalty, and the radial correction each camera's
     // re-centring has moved into its spline.
@@ -5084,6 +5341,13 @@ fn bundle_adjust_staged(
         // unbounded trim.
         let trim_px = stage.trim_px.min(INVALID_RESIDUAL);
         let cams_now: Vec<CameraIntrinsics> = lenses.iter().map(Lens::camera).collect();
+        // The reach the trend regularization asks of each fisheye map.
+        if lenses.iter().any(|l| l.trend.is_some()) {
+            let reach = reach_target(&lenses, uv, obs_img, image_camera);
+            for (lens, r) in lenses.iter_mut().zip(reach) {
+                lens.reach_px = r;
+            }
+        }
         // Every image's intrinsics at the round's cameras: what the
         // re-estimation casts rays through and the trim measures with.
         let intrinsics_now =
@@ -5166,6 +5430,7 @@ fn bundle_adjust_staged(
                 image_priors: image_priors_of(&lenses, &round_widths, derive, &spreads),
                 moved_radial_bspline: moved_radial,
                 final_round: None,
+                round_ends,
             };
         }
         let anchors_now = anchors.as_deref();
@@ -5237,6 +5502,7 @@ fn bundle_adjust_staged(
             (true, _, true, true) => round_at!(BSPLINE_CORR_CAM_COLS),
         };
         last_end = end;
+        round_ends.push(end);
         if image_cols {
             // Before every round after the first, each camera's widths are
             // derived from the round just finished; then the camera takes its
@@ -5457,6 +5723,7 @@ fn bundle_adjust_staged(
         image_priors: image_priors_of(&lenses, &round_widths, derive, &spreads),
         moved_radial_bspline: moved_radial,
         final_round,
+        round_ends,
     }
 }
 
