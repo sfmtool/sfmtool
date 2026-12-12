@@ -1,0 +1,552 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The camera rule of `choose_camera`, and `add_images` on the seoul_bull
+//! ground truth: an image taken out in memory and added back from a copy of
+//! its photograph, the rows it gets, the file it saves to, and each refusal.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use ndarray::{s, Array4};
+use tempfile::TempDir;
+
+use super::{add_images, choose_camera, AddImagesError, CameraChoice, ImageToAdd};
+use crate::camera::image::ImageU8;
+use crate::progress::Progress;
+use crate::reconstruction::thumbnail::thumbnail_from_rgb;
+use crate::{ImageSet, SfmrReconstruction, THUMBNAIL_SIZE};
+
+// ── The camera rule ───────────────────────────────────────────────────────
+
+/// An image set of `cameras`, each `(width, height)`, and of `images`, each
+/// `(name, camera)`: the demo's first camera and image with those changed.
+/// Only the cameras and the images' names and cameras are meaningful.
+fn image_set(cameras: &[(u32, u32)], images: &[(&str, u32)]) -> ImageSet {
+    let demo = SfmrReconstruction::demo(4).image_set;
+    let mut set = demo.clone();
+    set.cameras = cameras
+        .iter()
+        .map(|&(width, height)| {
+            let mut camera = demo.cameras[0].clone();
+            camera.width = width;
+            camera.height = height;
+            camera
+        })
+        .collect();
+    set.images = images
+        .iter()
+        .map(|&(name, camera)| {
+            let mut image = demo.images[0].clone();
+            image.name = name.to_string();
+            image.camera_index = camera;
+            image
+        })
+        .collect();
+    set
+}
+
+const SIZE: (u32, u32) = (640, 480);
+
+fn choose(set: &ImageSet, name: &str) -> CameraChoice {
+    choose_camera(set, name, SIZE.0, SIZE.1)
+}
+
+#[test]
+fn the_nearest_number_of_the_sequence_gives_the_camera() {
+    let set = image_set(
+        &[SIZE, SIZE, SIZE],
+        &[("f_0001.jpg", 0), ("f_0010.jpg", 1), ("f_0020.jpg", 2)],
+    );
+    assert_eq!(
+        choose(&set, "f_0012.jpg"),
+        CameraChoice::Sequence {
+            camera: 1,
+            image: 1
+        }
+    );
+    assert_eq!(
+        choose(&set, "f_0018.jpg"),
+        CameraChoice::Sequence {
+            camera: 2,
+            image: 2
+        }
+    );
+    // Past either end, the nearest end.
+    assert_eq!(choose(&set, "f_0300.jpg").camera(), Some(2));
+    assert_eq!(choose(&set, "f_0000.jpg").camera(), Some(0));
+}
+
+#[test]
+fn a_tie_takes_the_image_before_then_the_image_name_order() {
+    let set = image_set(&[SIZE, SIZE], &[("f_0010.jpg", 0), ("f_0020.jpg", 1)]);
+    assert_eq!(
+        choose(&set, "f_0015.jpg"),
+        CameraChoice::Sequence {
+            camera: 0,
+            image: 0
+        }
+    );
+    // The same set listed the other way round chooses the same image.
+    let set = image_set(&[SIZE, SIZE], &[("f_0020.jpg", 1), ("f_0010.jpg", 0)]);
+    assert_eq!(choose(&set, "f_0015.jpg").camera(), Some(0));
+
+    // Two images with one number: the first in the image name order, which
+    // puts `f_01.jpg` before `f_1.jpg`, whatever the images' order.
+    let set = image_set(&[SIZE, SIZE], &[("f_1.jpg", 1), ("f_01.jpg", 0)]);
+    assert_eq!(
+        choose(&set, "f_2.jpg"),
+        CameraChoice::Sequence {
+            camera: 0,
+            image: 1
+        }
+    );
+}
+
+#[test]
+fn the_sequence_is_the_same_prefix_and_suffix() {
+    let set = image_set(
+        &[SIZE, SIZE, SIZE],
+        &[
+            ("a/f_0001.jpg", 0),
+            ("b/f_0012.jpg", 1),
+            ("a/f_0012.png", 2),
+        ],
+    );
+    // Another directory and another suffix are other sequences, however near
+    // their numbers.
+    assert_eq!(
+        choose(&set, "a/f_0013.jpg"),
+        CameraChoice::Sequence {
+            camera: 0,
+            image: 0
+        }
+    );
+}
+
+#[test]
+fn a_sequence_image_of_another_size_is_passed_over() {
+    let set = image_set(&[SIZE, (480, 640)], &[("f_0001.jpg", 0), ("f_0012.jpg", 1)]);
+    assert_eq!(
+        choose(&set, "f_0013.jpg"),
+        CameraChoice::Sequence {
+            camera: 0,
+            image: 0
+        }
+    );
+}
+
+#[test]
+fn with_no_sequence_the_cameras_of_the_size_decide() {
+    let other = (100, 100);
+    // One camera of the size, and an unnumbered name, which has no sequence.
+    let set = image_set(&[other, SIZE], &[("f_0001.jpg", 0)]);
+    assert_eq!(
+        choose(&set, "cover.jpg"),
+        CameraChoice::OnlyCameraOfSize { camera: 1 }
+    );
+    // Its only sequence image is of another size.
+    assert_eq!(
+        choose(&set, "f_0002.jpg"),
+        CameraChoice::OnlyCameraOfSize { camera: 1 }
+    );
+    // Several cameras of the size.
+    let set = image_set(&[SIZE, other, SIZE], &[("g_0001.jpg", 1)]);
+    let choice = choose(&set, "f_0002.jpg");
+    assert_eq!(
+        choice,
+        CameraChoice::Ambiguous {
+            cameras: vec![0, 2]
+        }
+    );
+    assert_eq!(choice.camera(), None);
+    // None of the size.
+    let set = image_set(&[other], &[("f_0001.jpg", 0)]);
+    assert_eq!(choose(&set, "f_0002.jpg"), CameraChoice::NoCameraOfSize);
+}
+
+// ── The edit on the seoul_bull ground truth ─────────────────────────────────
+
+/// The seoul_bull images directory, whose `.sfm-workspace.json` makes it the
+/// workspace of its ground truths.
+fn seoul_bull_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/images/seoul_bull_sculpture")
+}
+
+/// The image taken out and added back.
+const NAME: &str = "seoul_bull_sculpture_08.jpg";
+
+/// The seoul_bull v02 ground truth, whose camera varies all four per-image
+/// parameters, with its workspace moved to a new temporary directory holding a
+/// copy of [`NAME`]'s photograph; and the index of that image.
+fn ground_truth() -> (SfmrReconstruction, usize, TempDir) {
+    let dir = seoul_bull_dir();
+    let mut recon = SfmrReconstruction::load(
+        &dir.join("seoul_bull_sculpture_ground_truth_v02.sfmr"),
+        &Progress::none(),
+    )
+    .expect("the ground truth loads");
+    let index = recon
+        .image_set
+        .images
+        .iter()
+        .position(|image| image.name == NAME)
+        .expect("the ground truth holds the image");
+    let workspace = tempfile::tempdir().unwrap();
+    for file in [NAME, ".sfm-workspace.json"] {
+        std::fs::copy(dir.join(file), workspace.path().join(file)).unwrap();
+    }
+    recon.workspace_dir = workspace.path().to_path_buf();
+    (recon, index, workspace)
+}
+
+/// `recon` without image `index`, its observations dropped and its points
+/// kept.
+fn without(recon: &SfmrReconstruction, index: usize) -> SfmrReconstruction {
+    let kept: Vec<u32> = (0..recon.image_count() as u32)
+        .filter(|&i| i as usize != index)
+        .collect();
+    recon.subset_by_image_indices(&kept, false).unwrap()
+}
+
+fn add(name: &str, camera: Option<u32>) -> ImageToAdd {
+    ImageToAdd {
+        name: name.to_string(),
+        camera,
+    }
+}
+
+#[test]
+fn an_image_taken_out_is_added_back_unposed_with_its_photographs_values() {
+    let (original, index, workspace) = ground_truth();
+    let flags = original.image_set.camera_per_image_adjustments(0);
+    assert!(
+        flags.focal && flags.principal_point && flags.radial_bspline && flags.rolling_shutter,
+        "the fixture's camera varies every per-image parameter"
+    );
+    assert!(!original.image_set.images[index]
+        .intrinsic_adjustment
+        .is_zero());
+    let removed = without(&original, index);
+    let n = removed.image_count();
+
+    let added = add_images(&removed, &[add(NAME, None)], &Progress::none()).unwrap();
+    assert_eq!(added.image_count(), n + 1);
+    let image = &added.image_set.images[n];
+    assert_eq!(image.name, NAME);
+    // Its sequence's nearest images, 07 and 09, both have camera 0.
+    assert_eq!(image.camera_index, 0);
+    assert!(!image.is_posed());
+    assert!(image.intrinsic_adjustment.is_zero());
+    assert_eq!(added.image_set.depth_statistics.images[n].observed.count, 0);
+    assert_eq!(
+        added.image_set.depth_statistics.images[n].histogram_min_z,
+        None
+    );
+    assert_eq!(
+        added.image_set.depth_histogram_counts[n],
+        vec![0; added.image_set.depth_statistics.num_histogram_buckets as usize]
+    );
+    assert!(added
+        .point_set
+        .tracks
+        .iter()
+        .all(|t| t.image_index as usize != n));
+    // Every other image and every point and observation is as it was.
+    for (before, after) in removed.image_set.images.iter().zip(&added.image_set.images) {
+        assert_eq!(before.name, after.name);
+        assert_eq!(before.quaternion_wxyz, after.quaternion_wxyz);
+        assert_eq!(before.intrinsic_adjustment, after.intrinsic_adjustment);
+        assert_eq!(before.readings, after.readings);
+    }
+    assert_eq!(added.point_set.points, removed.point_set.points);
+    assert_eq!(added.point_set.tracks, removed.point_set.tracks);
+    assert_eq!(added.point_set.image_feature_to_point.len(), n + 1);
+    assert!(added.content_hash.content_xxh128.is_empty());
+    assert_eq!(
+        added.image_file_hashes().unwrap()[n],
+        original.image_file_hashes().unwrap()[index]
+    );
+
+    // It saves and reads back, with the readings the ground truth stored for
+    // the photograph and a zero row in each per-image adjustment column.
+    let path = workspace.path().join("added.sfmr");
+    added.save(&path, &Progress::none()).unwrap();
+    let (valid, errors) = sfmtool_sfmr_format::verify_sfmr(&path).unwrap();
+    assert!(valid, "{errors:?}");
+    let read = SfmrReconstruction::load(&path, &Progress::none()).unwrap();
+    assert_eq!(read.image_count(), n + 1);
+    let image = &read.image_set.images[n];
+    assert!(!image.is_posed());
+    assert_eq!(image.readings, original.image_set.images[index].readings);
+    assert!(image.readings.is_some());
+    assert_eq!(
+        read.image_file_hashes().unwrap()[n],
+        original.image_file_hashes().unwrap()[index]
+    );
+    let data = read.to_sfmr_data();
+    assert_eq!(data.focal_adjustments.unwrap()[n], 0.0);
+    assert_eq!(
+        data.principal_point_adjustments_xy.unwrap().row(n).to_vec(),
+        [0.0; 2]
+    );
+    assert_eq!(
+        data.radial_bspline_adjustments.unwrap().row(n).to_vec(),
+        [0.0; 2]
+    );
+    assert_eq!(
+        data.rolling_shutter_rates_xyz.unwrap().row(n).to_vec(),
+        [0.0; 3]
+    );
+    assert_eq!(read.point_set.points.len(), removed.point_set.points.len());
+}
+
+#[test]
+fn a_reconstruction_with_thumbnails_gets_the_photographs_thumbnail() {
+    let (original, index, _workspace) = ground_truth();
+    let mut removed = without(&original, index);
+    let n = removed.image_count();
+    let old =
+        Array4::<u8>::from_shape_fn((n, THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3), |(i, y, x, c)| {
+            (i * 7 + y + x + c) as u8
+        });
+    removed.image_set.thumbnails_y_x_rgb = Some(Arc::new(old.clone()));
+
+    let added = add_images(&removed, &[add(NAME, None)], &Progress::none()).unwrap();
+    let column = added.image_set.thumbnails_y_x_rgb.as_ref().unwrap();
+    assert_eq!(column.shape(), [n + 1, THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3]);
+    assert_eq!(column.slice(s![..n, .., .., ..]), old);
+    let photograph = ImageU8::read_rgb(&seoul_bull_dir().join(NAME)).unwrap();
+    let expected = thumbnail_from_rgb(
+        photograph.data(),
+        photograph.width() as usize,
+        photograph.height() as usize,
+    );
+    let row: Vec<u8> = column.slice(s![n, .., .., ..]).iter().copied().collect();
+    assert_eq!(row, expected);
+}
+
+#[test]
+fn a_value_that_records_no_conversion_gets_no_readings_row() {
+    let (original, index, _workspace) = ground_truth();
+    let mut removed = without(&original, index);
+    removed.image_set.image_to_gray = None;
+    for image in &mut removed.image_set.images {
+        image.readings = None;
+    }
+    let added = add_images(&removed, &[add(NAME, None)], &Progress::none()).unwrap();
+    let n = removed.image_count();
+    assert_eq!(added.image_set.images[n].readings, None);
+    assert_eq!(added.image_set.image_to_gray, None);
+    assert_eq!(
+        added.image_file_hashes().unwrap()[n],
+        original.image_file_hashes().unwrap()[index]
+    );
+}
+
+#[test]
+fn a_named_camera_overrides_the_rule() {
+    let (original, index, _workspace) = ground_truth();
+    let mut removed = without(&original, index);
+    let second = removed.image_set.cameras[0].clone();
+    removed.image_set.cameras.push(second);
+    let n = removed.image_count();
+    let by_rule = add_images(&removed, &[add(NAME, None)], &Progress::none()).unwrap();
+    assert_eq!(by_rule.image_set.images[n].camera_index, 0);
+    let named = add_images(&removed, &[add(NAME, Some(1))], &Progress::none()).unwrap();
+    assert_eq!(named.image_set.images[n].camera_index, 1);
+}
+
+#[test]
+fn nothing_to_add_returns_the_value_unchanged() {
+    let (original, _, _workspace) = ground_truth();
+    let same = add_images(&original, &[], &Progress::none()).unwrap();
+    assert_eq!(same.image_count(), original.image_count());
+    assert_eq!(
+        same.content_hash.content_xxh128,
+        original.content_hash.content_xxh128
+    );
+    assert!(!same.content_hash.content_xxh128.is_empty());
+}
+
+// ── Refusals ────────────────────────────────────────────────────────────
+
+/// The error `add_images` gives for `images` on `recon`, which must refuse.
+fn refusal(recon: &SfmrReconstruction, images: &[ImageToAdd]) -> AddImagesError {
+    match add_images(recon, images, &Progress::none()) {
+        Ok(_) => panic!("{images:?} should be refused"),
+        Err(e) => e,
+    }
+}
+
+#[test]
+fn a_rig_and_a_sift_files_value_are_refused() {
+    let kerry = SfmrReconstruction::load(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/images/kerry_park/kerry_park_ground_truth_v01.sfmr"),
+        &Progress::none(),
+    )
+    .unwrap();
+    assert!(kerry.image_set.rig_frame_data.is_some());
+    assert_eq!(refusal(&kerry, &[add("x.jpg", None)]), AddImagesError::Rig);
+
+    let demo = SfmrReconstruction::demo(4);
+    assert_eq!(demo.feature_source(), "sift_files");
+    let error = refusal(&demo, &[add("x.jpg", None)]);
+    assert_eq!(error, AddImagesError::SiftFiles);
+    assert!(error.to_string().contains("embedded patches"), "{error}");
+}
+
+#[test]
+fn a_value_with_no_workspace_is_refused() {
+    let (mut recon, _, _workspace) = ground_truth();
+    recon.workspace_dir = PathBuf::new();
+    assert_eq!(
+        refusal(&recon, &[add(NAME, None)]),
+        AddImagesError::NoWorkspace
+    );
+}
+
+#[test]
+fn each_bad_name_is_refused() {
+    let (original, index, _workspace) = ground_truth();
+    let removed = without(&original, index);
+    assert!(matches!(
+        refusal(&removed, &[add("../outside.jpg", None)]),
+        AddImagesError::InvalidName { name, .. } if name == "../outside.jpg"
+    ));
+    let present = removed.image_set.images[0].name.clone();
+    assert_eq!(
+        refusal(&removed, &[add(&present, None)]),
+        AddImagesError::AlreadyPresent { name: present }
+    );
+    assert_eq!(
+        refusal(&removed, &[add(NAME, None), add(NAME, None)]),
+        AddImagesError::Repeated {
+            name: NAME.to_string()
+        }
+    );
+}
+
+/// Write `bytes` as the photograph `name` of `workspace`.
+fn write_photograph(workspace: &Path, name: &str, bytes: &[u8]) {
+    let path = workspace.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn a_missing_or_unreadable_photograph_is_refused_and_refuses_the_call() {
+    let (original, index, workspace) = ground_truth();
+    let removed = without(&original, index);
+    // The good image first: one bad image refuses the whole call.
+    let error = refusal(&removed, &[add(NAME, None), add("missing_01.jpg", None)]);
+    assert!(
+        matches!(&error, AddImagesError::Photograph { name, .. } if name == "missing_01.jpg"),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("does not exist"), "{error}");
+
+    write_photograph(workspace.path(), "garbage.jpg", b"not a photograph");
+    let error = refusal(&removed, &[add("garbage.jpg", None)]);
+    assert!(
+        matches!(&error, AddImagesError::Photograph { name, .. } if name == "garbage.jpg"),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("cannot be read"), "{error}");
+}
+
+#[test]
+fn a_photograph_that_does_not_decode_is_refused() {
+    let (original, index, workspace) = ground_truth();
+    let removed = without(&original, index);
+    // The photograph as a PNG cut off half way: its header states its size,
+    // so a camera fits, and its pixels do not decode.
+    let photograph = ImageU8::read_rgb(&seoul_bull_dir().join(NAME)).unwrap();
+    let png = photograph
+        .encode(image::ImageFormat::Png, &Default::default())
+        .unwrap();
+    write_photograph(workspace.path(), "truncated.png", &png[..png.len() / 2]);
+    let error = refusal(&removed, &[add("truncated.png", None)]);
+    assert!(
+        matches!(&error, AddImagesError::Photograph { name, .. } if name == "truncated.png"),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("cannot be decoded"), "{error}");
+}
+
+#[test]
+fn a_camera_that_does_not_fit_is_refused() {
+    let (original, index, workspace) = ground_truth();
+    let mut removed = without(&original, index);
+    let (width, height) = (
+        removed.image_set.cameras[0].width,
+        removed.image_set.cameras[0].height,
+    );
+    assert_eq!(
+        refusal(&removed, &[add(NAME, Some(1))]),
+        AddImagesError::UnknownCamera {
+            name: NAME.to_string(),
+            camera: 1,
+            count: 1
+        }
+    );
+
+    // A second camera of another size, named.
+    let mut other = removed.image_set.cameras[0].clone();
+    other.width = width + 2;
+    removed.image_set.cameras.push(other);
+    assert_eq!(
+        refusal(&removed, &[add(NAME, Some(1))]),
+        AddImagesError::CameraSize {
+            name: NAME.to_string(),
+            camera: 1,
+            camera_size: (width + 2, height),
+            photograph_size: (width, height),
+        }
+    );
+
+    // Two cameras of the size and a name with no sequence: the caller
+    // chooses.
+    let cover = "other/cover.jpg";
+    std::fs::create_dir_all(workspace.path().join("other")).unwrap();
+    std::fs::copy(seoul_bull_dir().join(NAME), workspace.path().join(cover)).unwrap();
+    let mut two = without(&original, index);
+    let same = two.image_set.cameras[0].clone();
+    two.image_set.cameras.push(same);
+    assert_eq!(
+        refusal(&two, &[add(cover, None)]),
+        AddImagesError::AmbiguousCamera {
+            name: cover.to_string(),
+            cameras: vec![0, 1]
+        }
+    );
+
+    // No camera of the size.
+    let mut none = without(&original, index);
+    none.image_set.cameras[0].width = width + 2;
+    assert_eq!(
+        refusal(&none, &[add(cover, None)]),
+        AddImagesError::NoCameraOfSize {
+            name: cover.to_string(),
+            photograph_size: (width, height)
+        }
+    );
+}
+
+#[test]
+fn a_cancelled_call_adds_nothing() {
+    let (original, index, _workspace) = ground_truth();
+    let removed = without(&original, index);
+    let cancel = AtomicBool::new(true);
+    assert_eq!(
+        add_images(
+            &removed,
+            &[add(NAME, None)],
+            &Progress::none().cancelled_by(&cancel)
+        )
+        .err(),
+        Some(AddImagesError::Cancelled)
+    );
+}

@@ -589,7 +589,9 @@ fn decode_footprint(dimensions: impl IntoIterator<Item = Option<(u32, u32)>>) ->
 /// fit in half of physical memory at the largest one's
 /// [`decode_footprint`], at most the core count and at least 1, the rule
 /// `.sift` building is sized by.
-fn concurrent_decodes_for(dimensions: impl IntoIterator<Item = Option<(u32, u32)>>) -> usize {
+pub(super) fn concurrent_decodes_for(
+    dimensions: impl IntoIterator<Item = Option<(u32, u32)>>,
+) -> usize {
     crate::features::sift::concurrent_images_in_memory(decode_footprint(dimensions))
 }
 
@@ -604,7 +606,11 @@ fn concurrent_decodes_for(dimensions: impl IntoIterator<Item = Option<(u32, u32)
 /// the scope, which a rayon thread waits on by running the pool's work, so it
 /// can be called from inside the rayon pool, even one of a single thread, and
 /// it adds no threads of its own.
-fn map_at_most<T: Sync, R: Send>(items: &[T], k: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(super) fn map_at_most<T: Sync, R: Send>(
+    items: &[T],
+    k: usize,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let found = Mutex::new(Vec::with_capacity(items.len()));
     rayon::scope(|scope| {

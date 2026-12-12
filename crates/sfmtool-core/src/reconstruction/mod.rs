@@ -5,6 +5,7 @@
 //! operations (triangulation, filtering, correspondence).
 
 pub mod add_image_to_tracks;
+pub mod add_images;
 pub(crate) mod bulk_point_order;
 pub mod bundle_adjust;
 pub(crate) mod data;

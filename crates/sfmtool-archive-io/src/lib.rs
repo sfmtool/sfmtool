@@ -41,8 +41,8 @@ mod workspace;
 
 pub use canonical_json::canonical_json_bytes;
 pub use image_name::{
-    compare_image_names, file_number_span, image_name_order, validate_image_name,
-    validate_image_names,
+    compare_image_names, file_number_span, image_name_order, image_name_parts, validate_image_name,
+    validate_image_names, ImageNameParts,
 };
 pub use workspace::{find_workspace_for_path, resolve_workspace_dir, WORKSPACE_MARKER};
 
