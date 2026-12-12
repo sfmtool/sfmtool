@@ -2853,10 +2853,10 @@ the track when its first reading clears every bar, a row a step moved past a bar
 is turned out by the evaluation that follows, and one a fit moved back within
 the bars is turned in again. A pinned verdict is never moved, which is why a
 point's rows arrive pinned, with the one exception below. The bars judge the scores against the bitmap, so a
-row with no score, on a track with no bitmap, is left where it is, except the
-two below. The one
-exception to a pin is a row the reading found off its photograph (`OffSensor`), which
-the bars unpin and turn `out` even where it was pinned, since it names no place
+row with no score, on a track with no bitmap, is left where it is, unless the
+reading found it off its photograph or its ray grazing the patch plane. A row
+the reading found off its photograph (`OffSensor`) is the one exception to a
+pin: the bars unpin it and turn it `out` even where it was pinned, since it names no place
 a commit could write and its pin was a ruling on a place it has left. A row
 whose ray grazes the patch plane (`Grazing`) is proposed `out` too, since its
 view cannot read the patch, but keeps its pin: its keypoint still names a

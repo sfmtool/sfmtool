@@ -2017,7 +2017,8 @@ and the blur-matched score is the one the bars were measured on
 cell says why, and the bars leave its verdict where it is, except a row found
 off its photograph or whose ray grazes the patch plane, which they propose
 `out`.
-A row the localizer could not read but that has a score is judged by it. At the cluster
+A row the localizer could not read but that has a score is judged by that
+score and its other readings; with no shift, the shift bar does not judge it. At the cluster
 stage the ZNCC is the member's against the reference's template.
 
 **Hovering the numbers shows the comparison behind the score**

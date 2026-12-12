@@ -368,9 +368,9 @@ pub struct TrackMeasurement {
     /// inside the radius is within what the patch cannot tell apart.
     ///
     /// Present is also the statement that the localizer read the row: `None`
-    /// where it could not ([`Self::reason`] says why), and such a row is
-    /// unmeasured to the bars ([`bar_checks`](super::steps::bar_checks)) even
-    /// where it has a score against the bitmap.
+    /// where it could not ([`Self::reason`] says why), and the shift bar then
+    /// does not judge the row ([`bar_checks`](super::steps::bar_checks)),
+    /// while the other bars judge the readings it has.
     pub seed_shift_px: Option<f64>,
     /// How far the observation's keypoint sits from the point's projection, in
     /// source-image px: the number that says how far the **point** is off,
