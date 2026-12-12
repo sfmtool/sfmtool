@@ -15,7 +15,9 @@ files. `add_images` appends the images. The viewer calls the first to fill its
 dialog and the second with the cameras chosen there, and pushes the result as
 a version of the node, as it does every edit that returns a whole value
 ([edited-reconstruction.md](edited-reconstruction.md),
-[../../gui/document-model.md](../../gui/document-model.md)).
+[../../gui/document-model.md](../../gui/document-model.md)). The viewer's
+*Add Images* entry and its dialog are specified in
+[../../drafts/hand-driven-reconstruction.md](../../drafts/hand-driven-reconstruction.md).
 
 ## Rust API
 
@@ -86,9 +88,10 @@ calls the edit alone.
 which a person undoes as one step. A call that added the images it could and
 dropped the others would push a version that is not what was asked for, and
 the caller would have to read a report to find out which were left out. Every
-refusal is found before any photograph is decoded, from the names, the
-cameras and each photograph's header, so a refused call costs a header read
-per image. The error names the image and says what is wrong with it.
+refusal but a photograph whose pixels do not decode, or decode to another size
+than its header states, is found before any photograph is decoded, from the
+names, the cameras and each photograph's header, so such a refused call costs
+a header read per image. The error names the image and says what is wrong with it.
 
 **An error enum, not a string**, so that the viewer can tell a choice the
 person has to make (`AmbiguousCamera`) from an input that cannot be added.
@@ -166,7 +169,7 @@ Each per-image column grows by one row per new image, holding:
 | `sharpness`, `gradient_structure_tensors_xx_yy_xy` | computed from the photograph through the reconstruction's `image_to_gray` |
 | `image_file_hashes` | the XXH128 of the photograph's bytes |
 | `thumbnails_y_x_rgb`, when the reconstruction has it | the photograph resized to 128 x 128 by `thumbnail_from_rgb`, the resize a `.sift` thumbnail is made with |
-| `derived/depth_statistics` | a count of zero, no infinity count, no depths, as for an image that observes nothing |
+| `derived/depth_statistics` | a count of zero, an infinity count of zero, no depths, as for an image that observes nothing |
 | `derived/observed_depth_histogram_counts` | zeros |
 
 A value that records no `image_to_gray`, as one a solve or an import built,

@@ -358,9 +358,10 @@ struct FromPhotograph {
 /// index (the tracks, the point constraints, the measurements) changes, and
 /// every point and observation is carried over as it is.
 ///
-/// Every refusal is checked before any photograph is decoded, from the names,
-/// the cameras and each photograph's header, and the first refusal refuses the
-/// whole call, naming its image. An empty `images` returns `recon` unchanged,
+/// Every refusal but a photograph whose pixels do not decode, or decode to
+/// another size than its header states, is checked before any photograph is
+/// decoded, from the names, the cameras and each photograph's header, and the
+/// first refusal refuses the whole call, naming its image. An empty `images` returns `recon` unchanged,
 /// with its content hashes.
 ///
 /// Each photograph is decoded once, for its readings and thumbnail, at most as

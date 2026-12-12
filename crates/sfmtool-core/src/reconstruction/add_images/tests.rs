@@ -166,6 +166,27 @@ fn with_no_sequence_the_cameras_of_the_size_decide() {
     assert_eq!(choose(&set, "f_0002.jpg"), CameraChoice::NoCameraOfSize);
 }
 
+#[test]
+fn a_number_too_large_for_u128_is_outside_every_sequence() {
+    let huge = format!("f_{}.jpg", "9".repeat(40));
+    let set = image_set(&[SIZE, SIZE], &[(&huge, 1), ("g_0001.jpg", 0)]);
+    // The only sequence image has a number past u128, so it gives no camera.
+    assert_eq!(
+        choose(&set, "f_0002.jpg"),
+        CameraChoice::Ambiguous {
+            cameras: vec![0, 1]
+        }
+    );
+    // A new name with such a number has no sequence either.
+    let set = image_set(&[SIZE, SIZE], &[("f_0001.jpg", 1)]);
+    assert_eq!(
+        choose(&set, &huge),
+        CameraChoice::Ambiguous {
+            cameras: vec![0, 1]
+        }
+    );
+}
+
 // ── The edit on the seoul_bull ground truth ─────────────────────────────────
 
 /// The seoul_bull images directory, whose `.sfm-workspace.json` makes it the
