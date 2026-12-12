@@ -432,7 +432,7 @@ the rule that the penalty places a coefficient no observation supports, and
 the held-distortion retry at the step guard
 ([bundle-adjustment.md](bundle-adjustment.md) § "The solve"), and they were
 taken with the second-difference penalty alone: the trend regularization,
-now the default, was off, as `bspline_trend: None` turns it off. The same
+which is the default, was off, as `bspline_trend: None` turns it off. The same
 `dino_dog_toy` releases and tail fixture runs under the default are in
 [The trend regularization](#the-trend-regularization), beside these. They were taken
 on a reconstruction of the `dino_dog_toy` images through one `SFMTOOL_PINHOLE`
