@@ -254,13 +254,10 @@ impl AppState {
     /// The directory a patch dialog for `node` opens in: the one
     /// [`SavePatchState::directory`] holds, else the node's file's.
     fn patch_dialog_directory(&self, node: &SceneNode) -> Option<PathBuf> {
-        self.save_patch.directory.clone().or_else(|| {
-            node.path
-                .as_deref()
-                .and_then(Path::parent)
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .map(Path::to_path_buf)
-        })
+        self.save_patch
+            .directory
+            .clone()
+            .or_else(|| node.file_directory())
     }
 
     /// Where the load dialog for `recon` opens: the directory a patch file was

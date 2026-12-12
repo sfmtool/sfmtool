@@ -776,3 +776,38 @@ fn a_save_writes_the_value_s_own_measurements() {
         5
     );
 }
+
+/// The Save As dialogs open beside the file the node was opened from.
+#[test]
+fn the_save_dialog_opens_in_the_directory_of_the_node_s_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (state, id, _) = state_from_file(tmp.path());
+
+    assert_eq!(state.save_dialog_directory(id).as_deref(), Some(tmp.path()));
+}
+
+/// After a Save As to another directory, the next Save As dialog opens there,
+/// since the node now names the file it wrote.
+#[test]
+fn the_save_dialog_follows_the_node_after_a_save_as_elsewhere() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut state, id, _) = state_from_file(tmp.path());
+    let elsewhere = tmp.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+
+    state
+        .save_node_as(id, &elsewhere.join("moved.sfmr"), None)
+        .expect("a writable path");
+
+    assert_eq!(state.save_dialog_directory(id), Some(elsewhere));
+}
+
+/// A node that came from no file names no directory, so the platform's dialog
+/// opens where it last was.
+#[test]
+fn the_save_dialog_of_a_node_from_no_file_names_no_directory() {
+    let mut state = AppState::new();
+    let id = state.append_node(SceneNode::demo(SfmrReconstruction::demo(16)));
+
+    assert_eq!(state.save_dialog_directory(id), None);
+}

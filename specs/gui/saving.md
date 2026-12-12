@@ -51,6 +51,9 @@ that directory is deleted it opens without photographs, as an
 
 **Save As asks for the path through the platform's native save dialog**, the
 counterpart of the native open dialog `File > Open` uses, filtered to `.sfmr`.
+It opens in the directory of the node's own file, the one the node was opened
+from or last saved to (`AppState::save_dialog_directory`), and for a node with
+no path, which only a test makes, wherever the platform's dialog last was.
 On a chosen path it writes, then sets the node's `path` to that path and the node's
 `label` to the new file's stem, so the tree row, the window title and every
 label-addressed operation name the file the node is now attached to. **A
@@ -139,7 +142,8 @@ disk, and the Edit History panel's disk mark follows it
 
 `File > Save As Minimal...` writes the file `sfm xform --minimal` writes, as an
 export of the value at the cursor (`AppState::save_minimal_copy`). It asks for
-the path through the same native save dialog, suggesting `{label}-minimal.sfmr`.
+the path through the same native save dialog, opened in the same directory as
+Save As's and suggesting `{label}-minimal.sfmr`.
 
 **One definition of minimal.** The copy is
 `SfmrReconstruction::to_minimal`
@@ -488,6 +492,8 @@ whole tree has moved and its absolute path names nothing; that a Save As beside
 the file it was read from measures the same path and mints nothing; that a Save
 As stating a workspace path records it in place of the measured one and mints
 the version that carries it, so the value the session holds hashes to the file;
+that the Save As dialogs open in the directory of the node's file, follow it to
+the directory a Save As wrote to, and name no directory for a node with no path;
 that a save of a value without image readings, or of a `sift_files` value
 without inline keypoints, gathers them into the version it mints, whose hash
 is the written file's; that a

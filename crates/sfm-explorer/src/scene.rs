@@ -550,6 +550,16 @@ impl SceneNode {
         Self::new("demo".to_string(), None, recon)
     }
 
+    /// The directory holding the node's file, or `None` for a node with no
+    /// path or a path with no directory part.
+    pub(crate) fn file_directory(&self) -> Option<PathBuf> {
+        self.path
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+    }
+
     /// The file name shown in the window title, or `None` for a node with no
     /// path.
     pub(crate) fn file_name(&self) -> Option<String> {
