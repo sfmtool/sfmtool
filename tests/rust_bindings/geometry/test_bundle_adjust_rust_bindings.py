@@ -1092,7 +1092,10 @@ def test_opt_f_and_opt_bspline_release_together_on_a_pinhole():
     s["cam"] = _sfmtool_pinhole_cam(f_start, [0.0] * 6)
     s["points"] = s["points"] * (f_start / f_true)
     s["trans"] = s["trans"] * (f_start / f_true)
-    out = _run(s, opt_f=True, opt_bspline=True)
+    # The trend regularization is off: this is the kernel's exact recovery
+    # from noise-free data, where the thinly reached outer coefficients' data
+    # are exact and the trend moves the focal-depth-spline trade off them.
+    out = _run(s, opt_f=True, opt_bspline=True, bspline_trend=None)
     assert abs(_focal(out) - f_true) / f_true < 0.01, _focal(out)
     npt.assert_allclose(_bspline(out), _PLANTED_PINHOLE_BSPLINE, atol=0.01)
 

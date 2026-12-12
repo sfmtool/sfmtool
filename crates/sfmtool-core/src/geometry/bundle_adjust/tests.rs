@@ -2986,25 +2986,7 @@ fn run_bspline_trend(
     .unwrap()
 }
 
-/// [`run_bspline`] with a `point_at_infinity` mask.
-fn run_bspline_masked(
-    s: &mut Scene,
-    mask: &[bool],
-    opt_f: bool,
-    opt_bspline: bool,
-    schedule: &[BaSchedule],
-) -> BundleAdjustment {
-    run_bspline_masked_trend(
-        s,
-        mask,
-        opt_f,
-        opt_bspline,
-        schedule,
-        Some(SplineTrendOptions::default()),
-    )
-}
-
-/// [`run_bspline_masked`] under the trend regularization `trend`.
+/// [`run_bspline_trend`] with a `point_at_infinity` mask.
 fn run_bspline_masked_trend(
     s: &mut Scene,
     mask: &[bool],
