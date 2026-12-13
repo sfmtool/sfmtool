@@ -1466,3 +1466,197 @@ fn images_are_read_in_the_image_name_order() {
         Array2::from_shape_vec((2, 2), vec![0, 3, 2, 1]).unwrap()
     );
 }
+
+// ── Inconsistent write data ─────────────────────────────────────────────
+
+/// The owned arrays of a valid two-image, one-camera write, for a test to
+/// break one at a time.
+struct OwnedWriteData {
+    cameras: Vec<SfmrCamera>,
+    image_names: Vec<String>,
+    camera_indexes: Vec<u32>,
+    quaternions_wxyz: Vec<[f64; 4]>,
+    translations_xyz: Vec<[f64; 3]>,
+    keypoints_per_image: Vec<Vec<[f64; 2]>>,
+    descriptors_per_image: Vec<Vec<u8>>,
+    pose_priors: Vec<PosePrior>,
+    two_view_geometries: Vec<TwoViewGeometry>,
+    rigs: Vec<DbRig>,
+    frames: Vec<DbFrame>,
+}
+
+impl OwnedWriteData {
+    fn valid() -> Self {
+        let prior = PosePrior {
+            position: [0.0, 0.0, 0.0],
+            position_covariance: [0.0; 9],
+            coordinate_system: 2,
+        };
+        Self {
+            cameras: vec![make_pinhole_camera(640, 480, 500.0, 500.0, 320.0, 240.0)],
+            image_names: vec!["a.jpg".to_string(), "b.jpg".to_string()],
+            camera_indexes: vec![0, 0],
+            quaternions_wxyz: vec![[1.0, 0.0, 0.0, 0.0]; 2],
+            translations_xyz: vec![[0.0, 0.0, 0.0]; 2],
+            keypoints_per_image: vec![vec![], vec![]],
+            descriptors_per_image: vec![vec![], vec![]],
+            pose_priors: vec![prior.clone(), prior],
+            two_view_geometries: vec![TwoViewGeometry {
+                image_idx1: 0,
+                image_idx2: 1,
+                matches: vec![],
+                config: TwoViewGeometryConfig::Calibrated,
+                f_matrix: None,
+                e_matrix: None,
+                h_matrix: None,
+                qvec_wxyz: None,
+                tvec: None,
+            }],
+            rigs: vec![DbRig {
+                ref_sensor: DbSensor {
+                    sensor_type: DbSensorType::Camera,
+                    id: 1,
+                },
+                sensors: vec![],
+            }],
+            frames: vec![DbFrame {
+                rig_index: 0,
+                data_ids: vec![DbFrameDataId {
+                    sensor_type: DbSensorType::Camera,
+                    sensor_id: 1,
+                    data_id: 1,
+                }],
+            }],
+        }
+    }
+
+    fn write_data(&self) -> ColmapDbWriteData<'_> {
+        ColmapDbWriteData {
+            cameras: &self.cameras,
+            image_names: &self.image_names,
+            camera_indexes: &self.camera_indexes,
+            quaternions_wxyz: &self.quaternions_wxyz,
+            translations_xyz: &self.translations_xyz,
+            keypoints_per_image: &self.keypoints_per_image,
+            descriptors_per_image: &self.descriptors_per_image,
+            descriptor_dim: 128,
+            pose_priors: Some(&self.pose_priors),
+            two_view_geometries: Some(&self.two_view_geometries),
+            rigs: Some(&self.rigs),
+            frames: Some(&self.frames),
+        }
+    }
+
+    fn feature_data(&self) -> ColmapDbFeatureData<'_> {
+        ColmapDbFeatureData {
+            cameras: &self.cameras,
+            image_names: &self.image_names,
+            camera_indexes: &self.camera_indexes,
+            keypoints_per_image: &self.keypoints_per_image,
+            descriptors_per_image: &self.descriptors_per_image,
+            descriptor_dim: 128,
+            pose_priors: Some(&self.pose_priors),
+            rigs: Some(&self.rigs),
+            frames: Some(&self.frames),
+        }
+    }
+}
+
+/// Each way of breaking the write data, with the message the writers refuse
+/// it with and whether `write_colmap_db_features`, which takes no poses or
+/// two-view geometries, sees the break too.
+#[allow(clippy::type_complexity)]
+fn broken_write_data_cases() -> Vec<(fn(&mut OwnedWriteData), &'static str, bool)> {
+    vec![
+        (
+            |d| d.camera_indexes.truncate(1),
+            "camera_indexes length 1 != image_names length 2",
+            true,
+        ),
+        (
+            |d| d.camera_indexes[1] = 5,
+            "camera_indexes[1] is 5, out of range for 1 cameras",
+            true,
+        ),
+        (
+            |d| d.keypoints_per_image.truncate(1),
+            "keypoints_per_image length 1 != image_names length 2",
+            true,
+        ),
+        (
+            |d| d.descriptors_per_image.push(vec![]),
+            "descriptors_per_image length 3 != image_names length 2",
+            true,
+        ),
+        (
+            |d| d.pose_priors.truncate(1),
+            "pose_priors length 1 != image_names length 2",
+            true,
+        ),
+        (
+            |d| d.frames[0].rig_index = 1,
+            "frames[0].rig_index is 1, out of range for 1 rigs",
+            true,
+        ),
+        (
+            |d| d.frames[0].data_ids[0].data_id = 2,
+            "frames[0].data_ids[0].data_id is 2, out of range for 2 images",
+            true,
+        ),
+        (
+            |d| d.quaternions_wxyz.truncate(1),
+            "quaternions_wxyz length 1 != image_names length 2",
+            false,
+        ),
+        (
+            |d| d.translations_xyz.truncate(1),
+            "translations_xyz length 1 != image_names length 2",
+            false,
+        ),
+        (
+            |d| d.two_view_geometries[0].image_idx1 = 2,
+            "two_view_geometries[0].image_idx1 is 2, out of range for 2 images",
+            false,
+        ),
+        (
+            |d| d.two_view_geometries[0].image_idx2 = 7,
+            "two_view_geometries[0].image_idx2 is 7, out of range for 2 images",
+            false,
+        ),
+    ]
+}
+
+#[test]
+fn the_unbroken_write_data_is_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = OwnedWriteData::valid();
+    write_colmap_db(&tmp.path().join("all.db"), &data.write_data()).unwrap();
+    write_colmap_db_features(&tmp.path().join("features.db"), &data.feature_data()).unwrap();
+}
+
+#[test]
+fn write_data_with_a_wrong_length_or_index_is_refused_before_the_file_is_touched() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (break_data, message, features_see_it) in broken_write_data_cases() {
+        let mut data = OwnedWriteData::valid();
+        break_data(&mut data);
+        let expected = ColmapDbError::InvalidData(message.into()).to_string();
+
+        // A file already at the path is left as it was.
+        let db_path = tmp.path().join("existing.db");
+        std::fs::write(&db_path, b"not a database").unwrap();
+        let err = write_colmap_db(&db_path, &data.write_data()).unwrap_err();
+        assert_eq!(err.to_string(), expected);
+        assert_eq!(std::fs::read(&db_path).unwrap(), b"not a database");
+
+        let features_path = tmp.path().join("features.db");
+        let result = write_colmap_db_features(&features_path, &data.feature_data());
+        if features_see_it {
+            assert_eq!(result.err().map(|e| e.to_string()), Some(expected));
+            assert!(!features_path.exists(), "{message}");
+        } else {
+            assert!(result.is_ok(), "{message}");
+            std::fs::remove_file(&features_path).unwrap();
+        }
+    }
+}

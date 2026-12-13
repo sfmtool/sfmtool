@@ -31,6 +31,10 @@ const INVALID_POINT3D_ID: u64 = u64::MAX;
 /// carry intrinsic adjustments passes one camera per image of each camera with
 /// a non-zero adjustment, each that image's intrinsics, as the Python
 /// `save_colmap_binary` does.
+///
+/// Data whose per-image, per-point or per-observation arrays disagree in
+/// length, or whose camera or track image indexes are out of range, is
+/// [`ColmapIoError::InvalidData`], returned before any file is written.
 pub fn write_colmap_binary(dir: &Path, data: &ColmapWriteData) -> Result<(), ColmapIoError> {
     validate_write_data(data)?;
     std::fs::create_dir_all(dir)?;
@@ -92,7 +96,8 @@ fn implicit_rigs_frames(data: &ColmapWriteData) -> (Vec<ColmapRig>, Vec<ColmapFr
     (rigs, frames)
 }
 
-/// Validate that all arrays in `ColmapWriteData` have consistent lengths.
+/// Validate that all arrays in `ColmapWriteData` have consistent lengths and
+/// that its camera and track image indexes are in range.
 fn validate_write_data(data: &ColmapWriteData) -> Result<(), ColmapIoError> {
     let n = data.image_names.len();
     if data.camera_indexes.len() != n {
@@ -154,6 +159,24 @@ fn validate_write_data(data: &ColmapWriteData) -> Result<(), ColmapIoError> {
             data.track_point3d_indexes.len(),
             m
         )));
+    }
+
+    // The 1-based camera and image IDs are these indexes plus one, so an
+    // index out of range would name a camera or image the files do not hold.
+    for (i, &cam_idx) in data.camera_indexes.iter().enumerate() {
+        if cam_idx as usize >= data.cameras.len() {
+            return Err(ColmapIoError::InvalidData(format!(
+                "camera_indexes[{i}] is {cam_idx}, out of range for {} cameras",
+                data.cameras.len()
+            )));
+        }
+    }
+    for (i, &img_idx) in data.track_image_indexes.iter().enumerate() {
+        if img_idx as usize >= n {
+            return Err(ColmapIoError::InvalidData(format!(
+                "track_image_indexes[{i}] is {img_idx}, out of range for {n} images"
+            )));
+        }
     }
 
     Ok(())

@@ -11,7 +11,10 @@ use std::path::PathBuf;
 use sfmtool_colmap::colmap_db;
 
 use crate::fileio::matches::matches_data_to_py;
-use crate::helpers::{extract_cameras_as_sfmr, extract_optional_3x3_matrix, get_item};
+use crate::helpers::{
+    extract_cameras_as_sfmr, extract_optional_3x3_matrix, fixed_rows, fixed_vector, get_item,
+    matrix_3x3,
+};
 
 /// Create a COLMAP SQLite database from reconstruction data.
 ///
@@ -37,6 +40,12 @@ use crate::helpers::{extract_cameras_as_sfmr, extract_optional_3x3_matrix, get_i
 ///
 /// Returns:
 ///   `list[int]`: Database image IDs (1-based), indexed by 0-based image index.
+///
+/// Raises:
+///   ValueError: an array whose shape is not the one listed above.
+///   OSError: per-image arrays or lists that do not hold one entry per image,
+///     or a camera or image index out of range, before the file is touched;
+///     or a failure to write the database.
 #[pyfunction]
 pub fn write_colmap_db(
     py: Python<'_>,
@@ -55,15 +64,9 @@ pub fn write_colmap_db(
         pyo3::exceptions::PyTypeError::new_err("keypoints_per_image must be a list")
     })?;
     let mut keypoints_per_image: Vec<Vec<[f64; 2]>> = Vec::with_capacity(kp_py_list.len());
-    for item in kp_py_list.iter() {
+    for (i, item) in kp_py_list.iter().enumerate() {
         let arr: PyReadonlyArray2<f64> = item.extract()?;
-        let view = arr.as_array();
-        let k = view.shape()[0];
-        let mut kps = Vec::with_capacity(k);
-        for i in 0..k {
-            kps.push([view[[i, 0]], view[[i, 1]]]);
-        }
-        keypoints_per_image.push(kps);
+        keypoints_per_image.push(fixed_rows(&arr, &format!("keypoints_per_image[{i}]"))?);
     }
 
     // Extract per-image descriptor arrays: list of (K,D) uint8
@@ -86,24 +89,11 @@ pub fn write_colmap_db(
         .transpose()?
         .unwrap_or(128);
 
-    // Convert numpy arrays to Rust vecs
+    // Convert numpy arrays to Rust vecs. The writer checks that each holds
+    // one row per image.
     let cam_idx_slice = camera_indexes.as_slice()?;
-    let quat_view = quaternions_wxyz.as_array();
-    let trans_view = translations_xyz.as_array();
-    let n = image_names.len();
-    let quats: Vec<[f64; 4]> = (0..n)
-        .map(|i| {
-            [
-                quat_view[[i, 0]],
-                quat_view[[i, 1]],
-                quat_view[[i, 2]],
-                quat_view[[i, 3]],
-            ]
-        })
-        .collect();
-    let trans: Vec<[f64; 3]> = (0..n)
-        .map(|i| [trans_view[[i, 0]], trans_view[[i, 1]], trans_view[[i, 2]]])
-        .collect();
+    let quats: Vec<[f64; 4]> = fixed_rows(&quaternions_wxyz, "quaternions_wxyz")?;
+    let trans: Vec<[f64; 3]> = fixed_rows(&translations_xyz, "translations_xyz")?;
 
     // Extract optional pose priors
     let pose_priors: Option<Vec<colmap_db::PosePrior>> = if let Some(priors_obj) =
@@ -113,26 +103,20 @@ pub fn write_colmap_db(
             .cast::<PyList>()
             .map_err(|_| pyo3::exceptions::PyTypeError::new_err("pose_priors must be a list"))?;
         let mut priors = Vec::with_capacity(priors_list.len());
-        for item in priors_list.iter() {
+        for (i, item) in priors_list.iter().enumerate() {
             let dict = item.cast::<PyDict>().map_err(|_| {
                 pyo3::exceptions::PyTypeError::new_err("pose_prior entries must be dicts")
             })?;
             let pos: PyReadonlyArray1<f64> = get_item(dict, "position")?.extract()?;
-            let pos_slice = pos.as_slice()?;
             let cov: PyReadonlyArray2<f64> = get_item(dict, "position_covariance")?.extract()?;
-            let cov_view = cov.as_array();
             let coord_sys: i32 = get_item(dict, "coordinate_system")?.extract()?;
 
-            let mut cov_arr = [0.0f64; 9];
-            for r in 0..3 {
-                for c in 0..3 {
-                    cov_arr[r * 3 + c] = cov_view[[r, c]];
-                }
-            }
-
             priors.push(colmap_db::PosePrior {
-                position: [pos_slice[0], pos_slice[1], pos_slice[2]],
-                position_covariance: cov_arr,
+                position: fixed_vector(&pos, &format!("pose_priors[{i}].position"))?,
+                position_covariance: matrix_3x3(
+                    &cov,
+                    &format!("pose_priors[{i}].position_covariance"),
+                )?,
                 coordinate_system: coord_sys,
             });
         }
@@ -149,7 +133,7 @@ pub fn write_colmap_db(
             pyo3::exceptions::PyTypeError::new_err("two_view_geometries must be a list")
         })?;
         let mut tvgs = Vec::with_capacity(tvg_list.len());
-        for item in tvg_list.iter() {
+        for (i, item) in tvg_list.iter().enumerate() {
             let dict = item.cast::<PyDict>().map_err(|_| {
                 pyo3::exceptions::PyTypeError::new_err("two_view_geometry entries must be dicts")
             })?;
@@ -161,14 +145,8 @@ pub fn write_colmap_db(
             // Matches: (M,2) uint32 array, flatten to interleaved
             let matches: Vec<u32> = if let Some(matches_obj) = dict.get_item("matches")? {
                 let arr: PyReadonlyArray2<u32> = matches_obj.extract()?;
-                let view = arr.as_array();
-                let m = view.shape()[0];
-                let mut flat = Vec::with_capacity(m * 2);
-                for i in 0..m {
-                    flat.push(view[[i, 0]]);
-                    flat.push(view[[i, 1]]);
-                }
-                flat
+                fixed_rows::<u32, 2>(&arr, &format!("two_view_geometries[{i}].matches"))?
+                    .into_flattened()
             } else {
                 vec![]
             };
@@ -179,16 +157,20 @@ pub fn write_colmap_db(
 
             let qvec_wxyz: Option<[f64; 4]> = if let Some(q_obj) = dict.get_item("qvec_wxyz")? {
                 let arr: PyReadonlyArray1<f64> = q_obj.extract()?;
-                let s = arr.as_slice()?;
-                Some([s[0], s[1], s[2], s[3]])
+                Some(fixed_vector(
+                    &arr,
+                    &format!("two_view_geometries[{i}].qvec_wxyz"),
+                )?)
             } else {
                 None
             };
 
             let tvec: Option<[f64; 3]> = if let Some(t_obj) = dict.get_item("tvec")? {
                 let arr: PyReadonlyArray1<f64> = t_obj.extract()?;
-                let s = arr.as_slice()?;
-                Some([s[0], s[1], s[2]])
+                Some(fixed_vector(
+                    &arr,
+                    &format!("two_view_geometries[{i}].tvec"),
+                )?)
             } else {
                 None
             };

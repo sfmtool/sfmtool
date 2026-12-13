@@ -470,6 +470,104 @@ fn tvec_to_optional_blob(t: &[f64; 3]) -> Option<Vec<u8>> {
     }
 }
 
+/// An error unless an array of length `len` named `name` holds one entry per
+/// image of `image_count`.
+fn check_image_count(name: &str, len: usize, image_count: usize) -> Result<(), ColmapDbError> {
+    if len != image_count {
+        return Err(ColmapDbError::InvalidData(format!(
+            "{name} length {len} != image_names length {image_count}"
+        )));
+    }
+    Ok(())
+}
+
+/// An error unless `index`, the image index `name` holds, names one of
+/// `image_count` images.
+fn check_image_index(name: &str, index: u32, image_count: usize) -> Result<(), ColmapDbError> {
+    if index as usize >= image_count {
+        return Err(ColmapDbError::InvalidData(format!(
+            "{name} is {index}, out of range for {image_count} images"
+        )));
+    }
+    Ok(())
+}
+
+/// Check the arrays of a [`ColmapDbFeatureData`] before the database is
+/// touched: each per-image array holds one entry per image, and each camera,
+/// image and rig index is in range. The writers index by these without
+/// further checks.
+fn validate_feature_data(data: &ColmapDbFeatureData) -> Result<(), ColmapDbError> {
+    let n = data.image_names.len();
+    check_image_count("camera_indexes", data.camera_indexes.len(), n)?;
+    check_image_count("keypoints_per_image", data.keypoints_per_image.len(), n)?;
+    check_image_count("descriptors_per_image", data.descriptors_per_image.len(), n)?;
+    if let Some(priors) = data.pose_priors {
+        check_image_count("pose_priors", priors.len(), n)?;
+    }
+    for (i, &cam_idx) in data.camera_indexes.iter().enumerate() {
+        if cam_idx as usize >= data.cameras.len() {
+            return Err(ColmapDbError::InvalidData(format!(
+                "camera_indexes[{i}] is {cam_idx}, out of range for {} cameras",
+                data.cameras.len()
+            )));
+        }
+    }
+    // `write_frames` runs only when rigs are given, so frames without rigs
+    // are not written and not checked.
+    if let (Some(rigs), Some(frames)) = (data.rigs, data.frames) {
+        for (f, frame) in frames.iter().enumerate() {
+            if frame.rig_index as usize >= rigs.len() {
+                return Err(ColmapDbError::InvalidData(format!(
+                    "frames[{f}].rig_index is {}, out of range for {} rigs",
+                    frame.rig_index,
+                    rigs.len()
+                )));
+            }
+            for (d, did) in frame.data_ids.iter().enumerate() {
+                check_image_index(
+                    &format!("frames[{f}].data_ids[{d}].data_id"),
+                    did.data_id,
+                    n,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Check the arrays of a [`ColmapDbWriteData`] before the database is
+/// touched: those [`validate_feature_data`] checks, the poses, and the image
+/// indexes of the two-view geometries.
+fn validate_write_data(data: &ColmapDbWriteData) -> Result<(), ColmapDbError> {
+    validate_feature_data(&ColmapDbFeatureData {
+        cameras: data.cameras,
+        image_names: data.image_names,
+        camera_indexes: data.camera_indexes,
+        keypoints_per_image: data.keypoints_per_image,
+        descriptors_per_image: data.descriptors_per_image,
+        descriptor_dim: data.descriptor_dim,
+        pose_priors: data.pose_priors,
+        rigs: data.rigs,
+        frames: data.frames,
+    })?;
+    let n = data.image_names.len();
+    check_image_count("quaternions_wxyz", data.quaternions_wxyz.len(), n)?;
+    check_image_count("translations_xyz", data.translations_xyz.len(), n)?;
+    for (k, tvg) in data.two_view_geometries.unwrap_or(&[]).iter().enumerate() {
+        check_image_index(
+            &format!("two_view_geometries[{k}].image_idx1"),
+            tvg.image_idx1,
+            n,
+        )?;
+        check_image_index(
+            &format!("two_view_geometries[{k}].image_idx2"),
+            tvg.image_idx2,
+            n,
+        )?;
+    }
+    Ok(())
+}
+
 // ── Public API ──────────────────────────────────────────────────────────
 
 /// Create a COLMAP SQLite database and populate it with reconstruction data.
@@ -478,11 +576,14 @@ fn tvec_to_optional_blob(t: &[f64; 3]) -> Option<Vec<u8>> {
 /// populates it with cameras, images, keypoints, descriptors, and optionally
 /// pose priors and two-view geometries.
 ///
-/// If the file already exists, it will be overwritten.
+/// If the file already exists, it will be overwritten. Data whose arrays
+/// disagree in length, or whose camera, image or rig indexes are out of range,
+/// is [`ColmapDbError::InvalidData`], returned before the file is touched.
 pub fn write_colmap_db(
     db_path: &Path,
     data: &ColmapDbWriteData,
 ) -> Result<Vec<i64>, ColmapDbError> {
+    validate_write_data(data)?;
     if db_path.exists() {
         std::fs::remove_file(db_path)?;
     }
@@ -531,11 +632,14 @@ pub fn write_colmap_db(
 /// Does NOT write matches or two-view geometries. Returns an [`ImageIdMap`]
 /// for use with [`write_colmap_db_matches`].
 ///
-/// If the file already exists, it will be overwritten.
+/// If the file already exists, it will be overwritten. Data whose arrays
+/// disagree in length, or whose camera, image or rig indexes are out of range,
+/// is [`ColmapDbError::InvalidData`], returned before the file is touched.
 pub fn write_colmap_db_features(
     db_path: &Path,
     data: &ColmapDbFeatureData,
 ) -> Result<ImageIdMap, ColmapDbError> {
+    validate_feature_data(data)?;
     if db_path.exists() {
         std::fs::remove_file(db_path)?;
     }
