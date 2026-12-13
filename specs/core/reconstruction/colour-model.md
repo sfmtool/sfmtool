@@ -39,6 +39,7 @@ bound in Python.
 // sfmtool_core::reconstruction::colour_model
 
 pub const CHANNEL_OFFSET_SUM_TOLERANCE: f32 = 1e-4;
+pub const COVERED_RADIUS_QUANTILE: f64 = 0.99;
 
 pub struct ImageColourRecord {
     pub exposure_offset: f32,      // Δt, stops
@@ -52,6 +53,7 @@ impl ImageColourRecord {
 
 pub struct CameraVignetting {
     pub coefficients_rgb: [[f32; 3]; 3], // [channel][α_1, α_2, α_3]
+    pub covered_radius: f32,             // R: the curve is held past it
 }
 impl CameraVignetting {
     pub fn log2_gains(&self, radius: f32) -> [f32; 3];
@@ -64,6 +66,7 @@ pub enum ColourModelError {
     ConnectedSets { sets: usize, images: usize },
     ImageOutOfRange { image: usize, images: usize },
     CameraOutOfRange { camera: usize, cameras: usize },
+    CoveredRadius { camera: usize, radius: f32 },
     ImageSize { width: u32, height: u32 },
     SamplePositions { positions: usize, samples: usize },
     TileShape { shape: [usize; 3], valid: usize },
@@ -289,7 +292,8 @@ brighter the photograph is than the common space.
 |---|---|---|---|
 | Exposure | per image | `Δt_i` (`exposure_offset`) | The photograph's overall brightness: exposure time, aperture, gain and the camera's own tone processing together |
 | Channel offsets | per image | `c_i,R`, `c_i,G`, `c_i,B` (`channel_offsets`), summing to 0 | The photograph's colour balance, as a gain per channel |
-| Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` (`coefficients_rgb`) | `log2 v(r) = α_1 r² + α_2 r⁴ + α_3 r⁶`: lens falloff that the camera's processing leaves in the photograph |
+| Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` (`coefficients_rgb`) | `log2 v(r) = α_1 ρ² + α_2 ρ⁴ + α_3 ρ⁶` with `ρ = min(r, R)`: lens falloff that the camera's processing leaves in the photograph |
+| Covered radius | per camera | `R` (`covered_radius`) | The largest radius the curve was fitted on data for. Past it the curve keeps its value at `R` |
 
 - **The decode** is the sRGB decode of IEC 61966-2-1, per channel, with
   `v = S / 255`: `L = v / 12.92` where `v ≤ 0.04045`, and
@@ -299,7 +303,21 @@ brighter the photograph is than the common space.
   `(width / 2, height / 2)`, divided by the centre-to-corner distance, so it
   is `0` at the centre and `1` at a corner. Positions are in pixels with a
   pixel's centre at its index plus `0.5`.
-- **`v(0) = 1`** by the curve's form, so vignetting holds no exposure.
+- **`v(0) = 1`** by the curve's form, so vignetting holds no exposure. The
+  hold changes nothing inside the covered radius and adds no constant term,
+  so it leaves the gauge as it is.
+- **The curve is held past the covered radius** because a polynomial fitted
+  to observations says nothing beyond them. Left to run on, the curve
+  `seattle_backyard` keeps would rise by 0.6 stops in green between
+  `r = 0.8` and the corner while falling by as much in red, and the ones
+  `kerry_park`'s two cameras keep would reach two to four stops of gain at
+  a corner that no observation is near. Held, they stay at their values at
+  the covered radii, 0.73 and 0.69: about −0.9 stops and +0.1 to +0.2.
+  `ColourModel::new` accepts a covered radius that is finite and not
+  negative; a corner is at `1`, and a larger value holds nothing inside the
+  photograph. A covered radius of `0` holds the curve at its centre value,
+  `1`, so a camera with no data, and `CameraVignetting::default()`, have no
+  vignetting whatever their coefficients; `is_zero` is true of both.
 - **A photograph with fewer than three channels** is read as grey: its
   first channel is taken for R, G and B.
 
@@ -405,13 +423,24 @@ The used points are split in two halves, by one bit of a hash of each
 point's index, so the split is the same on every run and follows no pattern
 in the order of the points. A model fitted on one half is read on the other:
 the **held-out residuals** of a point are its views' `y` through that model,
-less their median per channel. Three decisions are taken from them, and a
-floor on the data comes from each rather than from a fixed count:
+less their median per channel. What is kept is decided from them, and a
+floor on the data comes from each decision rather than from a fixed count;
+a camera's covered radius is the one thing below taken from the views alone:
 
 - **A camera's vignetting** is kept where the robust standard deviation of
   that camera's held-out residuals is lower with vignetting fitted for
   every camera than with none. A camera that does not keep it holds zero
   coefficients.
+- **A camera's covered radius** is the `COVERED_RADIUS_QUANTILE` (0.99)
+  quantile of the radii of its used views, a view's radius being the root
+  mean square of its used texels' radii. It is taken from the views before
+  any fit, so every fit holds the curve at the same radius, and it is set
+  whether or not the camera keeps its vignetting. A quantile and not the
+  largest radius, so that a stray view at a corner does not extend the
+  curve to the corner: the outermost hundredth of a camera's views does not
+  fix three coefficients per channel. Those views stay in the fit and are
+  read with the curve held at the covered radius, in the gains and in the
+  fit's regressors. A camera with no used view has a covered radius of `0`.
 - **An image is calibrated** where the data determine its record, whether
   or not the record differs from the identity: a photograph that already
   matches the others is measured as well as one that does not, and its
@@ -472,24 +501,24 @@ cameras keep their vignetting, so for each camera it is the lower of two
 readings and reads a little low. Scored instead on a split nested inside
 that decision (each half's own points split again to decide, and the other
 half read through the model that decision gives), the per-channel leftover
-is higher by 0.003 to 0.004 stops on `seoul_bull_sculpture`, where the
-nested halves keep no vignetting, by 0.001 to 0.004 on `kerry_park`, and by
+is higher by 0.004 to 0.005 stops on `seoul_bull_sculpture`, where the
+nested halves keep no vignetting, by 0.002 to 0.009 on `kerry_park`, and by
 nothing on `dino_dog_toy` and `seattle_backyard`. The per-image decision
 does not select on the residuals' size in this way: it keeps the record of
 every image the data determine.
 
 Measured on `seoul_bull_sculpture`'s first ground truth (17 photographs, 259
 points and 1,235 observations used) with the default options: the held-out
-leftover is 0.086, 0.076 and 0.114 stops in R, G and B, 0.086 common and
+leftover is 0.086, 0.075 and 0.113 stops in R, G and B, 0.084 common and
 0.048 chromatic, where the gains spread by 0.153, 0.139 and 0.176 stops
 with no model. The exposure offsets run from −0.42 to +0.66 stops and no
 channel offset is past 0.12. All seventeen images are calibrated, the
-largest standard error being 0.020 stops, a fifth of its channel's
-leftover; the camera keeps its vignetting, and 5,969 of the 148,985 texels
-every view of a point sees are left out as clipped. Every image of the
-other three checked-in ground truths is calibrated too, with a largest
-standard error of 0.060 stops on `dino_dog_toy`, 0.118 on `kerry_park` and
-0.044 on `seattle_backyard`, at most 0.8 of the channel's leftover.
+largest standard error being 0.023 stops, under a quarter of its channel's
+leftover; the camera keeps its vignetting, with a covered radius of 0.83,
+and 5,969 of the 148,985 texels every view of a point sees are left out as
+clipped. Every image of the other three checked-in ground truths is
+calibrated too, with a largest standard error of 0.060 stops on
+`dino_dog_toy`, 0.117 on `kerry_park` and 0.047 on `seattle_backyard`.
 
 ### Robustness before masks exist
 
@@ -528,8 +557,9 @@ channel offsets.
 - **Within a tile the calibration takes vignetting at the tile's mean
   radius powers**, one factor per view and channel, not one per texel. A
   tile spans a small part of the radius, and a gain is one number per tile
-  either way. `tile_in_common_colour` applies the curve at each sample's own
-  position.
+  either way. A tile whose radius is past the covered radius takes the
+  powers of the covered radius instead. `tile_in_common_colour` applies the
+  curve at each sample's own position.
 - **The median of a point's other views is read from one sort.** For each
   texel and channel the views' values are sorted once and every view's
   leave-one-out median taken from the sorted order
@@ -580,9 +610,15 @@ point order; the fit itself is sequential.
 holds:
 
 - the model: the decode and encode, a record's factors at the centre and
-  half way to the corner, the errors for parameters that are not finite,
-  offsets that do not sum to zero and indexes out of range, and recentring
-  over two sets with an image that is not calibrated;
+  half way to the corner, a curve equal to its polynomial inside the
+  covered radius and to its value there at every radius past it, in each
+  channel and through a photograph's record at a corner, the errors for
+  parameters that are not finite, a negative covered radius, offsets that
+  do not sum to zero and indexes out of range, and recentring over two sets
+  with an image that is not calibrated;
+- a calibration whose views stop at 0.7 of the corner radius reporting the
+  0.99 quantile of their radii as the covered radius, recovering the curve
+  inside it and giving a corner sample the value at it;
 - the calibration on synthetic tiles, which enter at the step after the
   render: recovery of a known model of twelve images and two cameras up to
   the gauge, with the held-out leftover near an injected gain error; two
@@ -620,10 +656,9 @@ and `leave_one_out_medians` in
   the image centre, and a smooth gain field within a photograph. The model
   has none of them.
 - Starting values from EXIF. Every fit starts at the identity.
-- A bound on where a vignetting curve holds. The curve is fitted over the
-  radii a camera's used observations cover, and past them it is an
-  extrapolation of a sixth-degree polynomial; the calibration does not
-  report the radius covered.
+- A rule on a vignetting curve's shape. A curve is kept where it lowers the
+  held-out leftover and held past its covered radius; nothing requires it
+  to fall with the radius.
 - A leftover per photograph or per viewing angle. The calibration reports
   one set of figures per reconstruction.
 - Changing any reading. No score, mask or search reads the model.

@@ -49,6 +49,7 @@ mod tests;
 pub use calibrate::{
     calibrate_colour_model, calibrate_colour_model_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState,
+    COVERED_RADIUS_QUANTILE,
 };
 
 /// How far the three channel offsets of one image may sum from zero, in
@@ -87,26 +88,43 @@ impl ImageColourRecord {
 }
 
 /// One camera's vignetting: per channel, the coefficients `α_1`, `α_2`,
-/// `α_3` of `log2 v(r) = α_1 r² + α_2 r⁴ + α_3 r⁶`, where `r` is the distance
-/// from the image centre divided by the centre-to-corner distance. `v(0)` is
-/// `1` by the curve's form, so the curve holds no exposure.
+/// `α_3` of `log2 v(r) = α_1 ρ² + α_2 ρ⁴ + α_3 ρ⁶` with
+/// `ρ = min(r, covered_radius)`, where `r` is the distance from the image
+/// centre divided by the centre-to-corner distance. `v(0)` is `1` by the
+/// curve's form, so the curve holds no exposure.
+///
+/// Past the covered radius the curve is held at its value there: a
+/// polynomial fitted to observations says nothing beyond them, and left to
+/// run on it can reach stops of gain at a corner no observation is near.
+/// The default has zero coefficients and a covered radius of `0`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CameraVignetting {
     /// `[channel][power]`: for each of R, G and B, `α_1`, `α_2`, `α_3`.
     pub coefficients_rgb: [[f32; 3]; 3],
+    /// The largest normalised radius the curve was fitted on data for; at
+    /// every larger radius the curve keeps its value at this one. `0` for a
+    /// camera with no data, which holds the curve at its centre value, `1`,
+    /// so such a camera has no vignetting whatever its coefficients. A
+    /// calibration sets it to the [`COVERED_RADIUS_QUANTILE`] quantile of
+    /// the radii of the camera's used views. Finite and not negative; a
+    /// corner is at `1`.
+    pub covered_radius: f32,
 }
 
 impl CameraVignetting {
-    /// `log2 v(r)` for each channel at normalised radius `radius`.
+    /// `log2 v(r)` for each channel at normalised radius `radius`, held at
+    /// its value at [`Self::covered_radius`] for every radius past it.
     pub fn log2_gains(&self, radius: f32) -> [f32; 3] {
-        let r2 = radius * radius;
+        let held = radius.min(self.covered_radius);
+        let r2 = held * held;
         self.coefficients_rgb
             .map(|[a1, a2, a3]| r2 * (a1 + r2 * (a2 + r2 * a3)))
     }
 
-    /// Whether every coefficient is zero, so the camera has no vignetting.
+    /// Whether the curve is `1` at every radius, so the camera has no
+    /// vignetting: every coefficient is zero, or the covered radius is `0`.
     pub fn is_zero(&self) -> bool {
-        self.coefficients_rgb.iter().flatten().all(|&a| a == 0.0)
+        self.covered_radius == 0.0 || self.coefficients_rgb.iter().flatten().all(|&a| a == 0.0)
     }
 }
 
@@ -125,6 +143,8 @@ pub enum ColourModelError {
     ImageOutOfRange { image: usize, images: usize },
     /// Camera `camera` is past the model's `cameras` cameras.
     CameraOutOfRange { camera: usize, cameras: usize },
+    /// Camera `camera`'s covered radius is `radius`, which is negative.
+    CoveredRadius { camera: usize, radius: f32 },
     /// A photograph of `width` by `height` pixels has no centre-to-corner
     /// distance to measure a radius in.
     ImageSize { width: u32, height: u32 },
@@ -157,6 +177,10 @@ impl std::fmt::Display for ColourModelError {
             Self::CameraOutOfRange { camera, cameras } => write!(
                 f,
                 "camera {camera} is out of range for a colour model of {cameras} cameras"
+            ),
+            Self::CoveredRadius { camera, radius } => write!(
+                f,
+                "the covered radius of camera {camera} is {radius}; it must be 0 or more"
             ),
             Self::ImageSize { width, height } => write!(
                 f,
@@ -231,6 +255,17 @@ impl ColourModel {
             if v.coefficients_rgb.iter().flatten().any(|a| !a.is_finite()) {
                 return Err(ColourModelError::NonFinite {
                     what: format!("a vignetting coefficient of camera {camera}"),
+                });
+            }
+            if !v.covered_radius.is_finite() {
+                return Err(ColourModelError::NonFinite {
+                    what: format!("the covered radius of camera {camera}"),
+                });
+            }
+            if v.covered_radius < 0.0 {
+                return Err(ColourModelError::CoveredRadius {
+                    camera,
+                    radius: v.covered_radius,
                 });
             }
         }

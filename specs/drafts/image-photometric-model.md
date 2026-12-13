@@ -454,10 +454,15 @@ brighter the photograph is than the common space.
 |---|---|---|---|
 | Exposure | per image | `Δt_i`, 1 value | The photograph's overall brightness: exposure time, aperture, gain and the camera's own tone processing together |
 | Channel offsets | per image | `c_i,R`, `c_i,G`, `c_i,B`, summing to 0 | The photograph's colour balance, as a gain per channel. A white-point shift in diagonal form |
-| Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` per channel, 9 values | `log2 v(r) = α_1 r² + α_2 r⁴ + α_3 r⁶`, with `r` the distance from the image centre divided by the centre-to-corner distance. Lens falloff that the camera's processing leaves in the photograph |
+| Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` per channel, 9 values, and the covered radius `R`, 1 value per camera | `log2 v(r) = α_1 ρ² + α_2 ρ⁴ + α_3 ρ⁶` with `ρ = min(r, R)`, and `r` the distance from the image centre divided by the centre-to-corner distance. Lens falloff that the camera's processing leaves in the photograph. `R` is the largest radius the calibration had data for, and past it the curve keeps its value at `R` |
 
 *Decided (2026-12-12):* the first version holds these three stages, and the
-parts listed under "Deferred" below are left out of it.
+parts listed under "Deferred" below are left out of it. *Decided
+(2026-12-13):* the model records each camera's covered radius and holds the
+vignetting curve constant past it, since a curve left to run on reached
+more than a stop of gain at a corner no observation was near
+([The model](../core/reconstruction/colour-model.md#the-model) gives the
+rule as built).
 
 **Why these three are the first version.** Each was fitted on three datasets
 and judged on points held out of the fit
@@ -648,8 +653,10 @@ states the rest as not calibrated, rather than refusing:
   the record differs from the identity
   ([What is kept](../core/reconstruction/colour-model.md#what-is-kept)).
 - A camera's vignetting is fitted only where its observations cover the
-  radius: on `seoul_bull_sculpture` 12 observations lie beyond `r = 0.8`
-  and the fitted corner values are extrapolations. A camera whose
+  radius: on `seoul_bull_sculpture` 12 observations lie beyond `r = 0.8`.
+  The model records the radius covered, the 0.99 quantile of the radii of
+  the camera's used views, and past it the curve keeps its value there, so
+  no corner value is an extrapolation. A camera whose
   vignetting does not lower the held-out leftover keeps zero coefficients.
 - Images that share no track with the rest form their own connected set and
   are recentred on their own. Their exposure relative to the other sets is
@@ -687,10 +694,16 @@ this section is for the maintainer to decide on.
 | `colour_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | `c_i,R`, `c_i,G`, `c_i,B`, stops, each row summing to 0 |
 | `colour_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | A code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
 | `colour_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel, `α_1`, `α_2`, `α_3` |
+| `colour_model/camera_vignetting_covered_radius.{C}.float32.zst` | `(C,)` `float32` | Per camera, the covered radius `R`, finite and not negative, in units of the centre-to-corner distance. The curve is evaluated at `min(r, R)`. `0` for a camera with no data, which has no vignetting |
+
+The covered radius is proposed as an entry of its own and not as a tenth
+value in each camera's row of the coefficients, because it is one value per
+camera where the coefficients are three per channel, and an array of mixed
+meaning would need its layout stated in words.
 
 `float32` is the precision the fit works in. The leftover the values are
 judged against is 0.07 stops or more, and the arrays hold four values per
-image and nine per camera, so a narrower type would save nothing that
+image and ten per camera, so a narrower type would save nothing that
 matters and would need a rounding rule.
 
 **Where the entries go.** *Decided (2026-12-12):* in a section of their
@@ -751,7 +764,7 @@ adjusted when a need for a change shows. A sketch:
       { "name": "channel_offsets", "scope": "image",
         "definition": "channel_offset per R, G, B, stops, summing to 0 over the channels" },
       { "name": "vignetting", "scope": "camera",
-        "definition": "log2_vignetting = a1*r^2 + a2*r^4 + a3*r^6 per channel, r the distance of the pixel centre from the image centre divided by the centre-to-corner distance" }
+        "definition": "log2_vignetting = a1*p^2 + a2*p^4 + a3*p^6 per channel, p = min(r, covered_radius), r the distance of the pixel centre from the image centre divided by the centre-to-corner distance, covered_radius per camera" }
     ],
     "recentring": "over the images of each connected set, the mean exposure_offset is 0 and the mean channel_offset is 0 per channel",
     "clipped": "a sample with a photograph pixel of 0 or 255 in any channel under its taps is left out of the fit"
@@ -1173,7 +1186,9 @@ after the colour model.
     centre; the camera's principal point. Choices for the channels: one
     curve per channel; one curve for all three. Recommended: one curve is
     the simplification to test, since the one camera with clear falloff
-    showed the same curve in all three channels.
+    showed the same curve in all three channels. The covered radius is
+    measured from the same centre as the curve, so a change of centre
+    changes both.
 13. **Whether the sampler applies the record when it renders a tile,** so
     that every consumer of a tile receives the common colour space, or
     whether each reading applies it. Recommended: each reading applies it

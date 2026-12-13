@@ -65,7 +65,8 @@ fn random_model(
     ColourModel::new(records, vignetting).unwrap()
 }
 
-/// One vignetting curve in the three channels, a little apart.
+/// One vignetting curve in the three channels, a little apart, covered out
+/// to the corner.
 fn vignetting(a1: f32, a2: f32) -> CameraVignetting {
     CameraVignetting {
         coefficients_rgb: [
@@ -73,6 +74,7 @@ fn vignetting(a1: f32, a2: f32) -> CameraVignetting {
             [1.05 * a1, a2, 0.0],
             [0.95 * a1, 1.1 * a2, 0.0],
         ],
+        covered_radius: 1.0,
     }
 }
 
@@ -94,6 +96,8 @@ struct Synthetic {
     /// bound them puts the error into those images' records; spread evenly
     /// over every image it would move only the gauge.
     wrong_surface_share: f64,
+    /// The views' radii are uniform from 0 to this.
+    max_radius: f32,
     seed: u64,
 }
 
@@ -123,7 +127,7 @@ fn synthetic_tiles(truth: &ColourModel, spec: &Synthetic) -> Rendered {
             .iter()
             .map(|&image| {
                 let camera = spec.image_cameras[image as usize];
-                let radius = uniform(&mut state) as f32;
+                let radius = spec.max_radius * uniform(&mut state) as f32;
                 let r2 = radius * radius;
                 let record = truth.images()[image as usize].log2_gains();
                 let falloff = truth.vignetting()[camera as usize].log2_gains(radius);
@@ -244,6 +248,7 @@ fn a_record_divides_by_its_exposure_channel_offsets_and_vignetting() {
         ],
         vec![CameraVignetting {
             coefficients_rgb: [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
+            covered_radius: 1.0,
         }],
     )
     .unwrap();
@@ -284,6 +289,135 @@ fn a_record_divides_by_its_exposure_channel_offsets_and_vignetting() {
 }
 
 #[test]
+fn past_its_covered_radius_a_vignetting_curve_keeps_its_value_there() {
+    let coefficients_rgb = [[-0.5, -0.2, 0.3], [1.4, -4.9, 4.9], [0.0, 0.0, -1.0]];
+    let curve = CameraVignetting {
+        coefficients_rgb,
+        covered_radius: 0.6,
+    };
+    let polynomial = |radius: f32| {
+        coefficients_rgb
+            .map(|[a1, a2, a3]| a1 * radius.powi(2) + a2 * radius.powi(4) + a3 * radius.powi(6))
+    };
+    // Inside the covered radius, and at it, the curve is the polynomial.
+    for radius in [0.0, 0.2, 0.45, 0.6] {
+        for (got, want) in curve.log2_gains(radius).iter().zip(polynomial(radius)) {
+            assert!(
+                (got - want).abs() < 1e-6,
+                "at {radius}: {got} against {want}"
+            );
+        }
+    }
+    // Past it, in every channel, the value at the covered radius, which is
+    // not the polynomial's: in green that runs on to +1.4 stops at a corner.
+    let at_cover = curve.log2_gains(0.6);
+    for radius in [0.6001, 0.8, 1.0, 1.4, f32::INFINITY] {
+        assert_eq!(curve.log2_gains(radius), at_cover, "at {radius}");
+    }
+    assert!((polynomial(1.0)[1] - 1.4).abs() < 1e-5);
+    assert!((at_cover[1] - polynomial(1.0)[1]).abs() > 1.0);
+    assert!(!curve.is_zero());
+
+    // A photograph's record holds it too: a sample at a corner is corrected
+    // as a sample at the covered radius is.
+    let model = ColourModel::new(
+        vec![ImageColourRecord {
+            exposure_offset: 0.25,
+            channel_offsets: [0.0; 3],
+            calibrated: true,
+        }],
+        vec![curve],
+    )
+    .unwrap();
+    let record = model.photograph_record(0, 0, 400, 300).unwrap();
+    // 150 px from the centre of a photograph whose corner is 250 px away.
+    let on_cover = [350.0, 150.0];
+    assert!((record.normalised_radius(on_cover) - 0.6).abs() < 1e-6);
+    for corner in [[0.0, 0.0], [400.0, 300.0], [400.0, 0.0]] {
+        let (held, cover) = (record.log2_gains(corner), record.log2_gains(on_cover));
+        for ((held, cover), curve) in held.iter().zip(cover).zip(at_cover) {
+            assert!((held - cover).abs() < 1e-6, "{held} against {cover}");
+            assert!((held - (0.25 + curve)).abs() < 1e-6);
+        }
+        let (a, b) = (
+            record.to_common_linear([90, 120, 200], corner),
+            record.to_common_linear([90, 120, 200], on_cover),
+        );
+        for c in 0..3 {
+            assert!((a[c] - b[c]).abs() < 1e-6);
+        }
+    }
+
+    // A covered radius of zero holds the curve at the centre, where it is
+    // 1: no vignetting, whatever the coefficients.
+    let uncovered = CameraVignetting {
+        coefficients_rgb,
+        covered_radius: 0.0,
+    };
+    assert_eq!(uncovered.log2_gains(0.9), [0.0; 3]);
+    assert!(uncovered.is_zero());
+    assert!(ColourModel::new(vec![], vec![uncovered])
+        .unwrap()
+        .is_identity());
+}
+
+#[test]
+fn a_calibration_covers_the_radii_its_views_reach_and_holds_the_curve_past_them() {
+    // The views of camera 0 stop at 0.7 of the corner radius. Camera 1 has
+    // no view.
+    let image_cameras = vec![0u32; 10];
+    let truth = random_model(
+        10,
+        0.5,
+        0.1,
+        vec![vignetting(-0.9, -0.4), CameraVignetting::default()],
+        23,
+    );
+    let spec = Synthetic {
+        image_sets: vec![(0..10).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 400,
+        views: 5,
+        noise_stops: 0.0,
+        wrong_surface_share: 0.0,
+        max_radius: 0.7,
+        seed: 41,
+    };
+    let rendered = synthetic_tiles(&truth, &spec);
+    let calibration = calibrate_tiles(&rendered, &image_cameras, 2, &converged());
+    let fitted = calibration.model.vignetting()[0];
+    // The covered radius is the 0.99 quantile of the views' radii: under
+    // 0.7, the largest, and near 0.99 of it.
+    let radii: Vec<f64> = (rendered.points.iter().flat_map(|p| &p.views))
+        .map(|view| f64::from(view.radius_powers[0].sqrt()))
+        .collect();
+    let expected = crate::numeric::quantile(&radii, COVERED_RADIUS_QUANTILE) as f32;
+    assert_eq!(fitted.covered_radius, expected);
+    assert!((0.68..0.7).contains(&expected), "{expected}");
+    assert!(!fitted.is_zero());
+    // Inside it the truth's curve is recovered.
+    let inside = vignetting_difference(&truth.vignetting()[0], &fitted, 6);
+    assert!(inside < 0.02, "vignetting differs by {inside} stops");
+    // A sample at a corner gets the value at the covered radius, not the
+    // polynomial's there, which the truth puts 0.6 stops lower.
+    let record = calibration.model.photograph_record(0, 0, 640, 480).unwrap();
+    let cover = fitted.log2_gains(expected);
+    let image = calibration.model.images()[0].log2_gains();
+    let corner = record.log2_gains([640.0, 480.0]);
+    for c in 0..3 {
+        assert!((corner[c] - (image[c] + cover[c])).abs() < 1e-6);
+        let truth_at_cover = truth.vignetting()[0].log2_gains(expected)[c];
+        assert!((cover[c] - truth_at_cover).abs() < 0.02);
+        assert!(truth.vignetting()[0].log2_gains(1.0)[c] < cover[c] - 0.5);
+    }
+    // The camera with no view covers nothing and has no vignetting.
+    assert_eq!(
+        calibration.model.vignetting()[1],
+        CameraVignetting::default()
+    );
+}
+
+#[test]
 fn invalid_parameters_and_indexes_are_errors() {
     let record = |exposure_offset: f32, channel_offsets: [f32; 3]| ImageColourRecord {
         exposure_offset,
@@ -311,6 +445,37 @@ fn invalid_parameters_and_indexes_are_errors() {
         ColourModel::new(vec![], vec![falloff]),
         Err(ColourModelError::NonFinite { .. })
     ));
+    let covered = |covered_radius: f32| {
+        ColourModel::new(
+            vec![],
+            vec![
+                CameraVignetting::default(),
+                CameraVignetting {
+                    covered_radius,
+                    ..Default::default()
+                },
+            ],
+        )
+    };
+    assert!(matches!(
+        covered(f32::NAN),
+        Err(ColourModelError::NonFinite { .. })
+    ));
+    assert!(matches!(
+        covered(f32::INFINITY),
+        Err(ColourModelError::NonFinite { .. })
+    ));
+    assert_eq!(
+        covered(-0.25),
+        Err(ColourModelError::CoveredRadius {
+            camera: 1,
+            radius: -0.25
+        })
+    );
+    // Zero, the corner and past the corner are all accepted.
+    for radius in [0.0, 1.0, 1.5] {
+        covered(radius).unwrap();
+    }
 
     let mut model = ColourModel::identity(3, 1);
     assert_eq!(
@@ -398,6 +563,7 @@ fn the_calibration_recovers_a_known_model_up_to_the_gauge() {
         views: 5,
         noise_stops,
         wrong_surface_share: 0.0,
+        max_radius: 1.0,
         seed: 5,
     };
     let exact = calibrate_tiles(
@@ -423,7 +589,10 @@ fn the_calibration_recovers_a_known_model_up_to_the_gauge() {
     centred.recentre(&exact.image_connected_sets).unwrap();
     let records = record_difference(&centred, &exact.model);
     assert!(records < 0.01, "records differ by {records} stops");
-    let falloff = vignetting_difference(&centred.vignetting()[0], &exact.model.vignetting()[0], 10);
+    // The views' radii run up to the corner, and the curve is covered to
+    // within a hundredth of it.
+    assert!(exact.model.vignetting()[0].covered_radius > 0.98);
+    let falloff = vignetting_difference(&centred.vignetting()[0], &exact.model.vignetting()[0], 9);
     assert!(falloff < 0.02, "vignetting differs by {falloff} stops");
     // The camera with no falloff has none fitted to speak of, kept or not.
     let none = vignetting_difference(
@@ -486,6 +655,7 @@ fn each_connected_set_is_recentred_and_an_image_the_data_do_not_determine_is_not
         views: 4,
         noise_stops: 0.02,
         wrong_surface_share: 0.0,
+        max_radius: 1.0,
         seed: 9,
     };
     let mut rendered = synthetic_tiles(&truth, &spec);
@@ -581,6 +751,7 @@ fn photographs_that_already_match_are_calibrated_at_the_identity() {
         views: 4,
         noise_stops: 0.03,
         wrong_surface_share: 0.0,
+        max_radius: 1.0,
         seed: 31,
     };
     let calibration = calibrate_tiles(
@@ -625,6 +796,7 @@ fn the_factor_on_a_view_s_gain_ends_a_fit_of_three_view_points_in_three_rounds()
         views: 3,
         noise_stops: 0.0,
         wrong_surface_share: 0.0,
+        max_radius: 1.0,
         seed: 13,
     };
     let options = ColourCalibrationOptions {
@@ -689,6 +861,7 @@ fn brighter_views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_
         views: 6,
         noise_stops: 0.02,
         wrong_surface_share,
+        max_radius: 1.0,
         seed: 2,
     };
     let clean = calibrate_tiles(
@@ -751,6 +924,7 @@ fn too_little_data_is_not_calibrated_and_not_an_error() {
         views: 1,
         noise_stops: 0.0,
         wrong_surface_share: 0.0,
+        max_radius: 1.0,
         seed: 1,
     };
     let one = calibrate_tiles(&synthetic_tiles(&truth, &spec), &[0], 1, &options);
@@ -899,13 +1073,12 @@ fn the_calibration_recovers_a_record_applied_to_the_demo_photographs() {
     centred.recentre(&calibration.image_connected_sets).unwrap();
     let records = record_difference(&centred, &calibration.model);
     assert!(records < 0.03, "records differ by {records} stops");
-    // The scene's points lie within eight tenths of the corner radius, and
-    // past the observations the curve is an extrapolation.
-    let falloff = vignetting_difference(
-        &centred.vignetting()[0],
-        &calibration.model.vignetting()[0],
-        8,
-    );
+    // The curve is recovered over the radii the scene's views cover, which
+    // is most of the way to the corner; past them it is held.
+    let fitted = calibration.model.vignetting()[0];
+    assert!((0.6..1.0).contains(&fitted.covered_radius), "{fitted:?}");
+    let tenths = (10.0 * fitted.covered_radius).floor() as u8;
+    let falloff = vignetting_difference(&centred.vignetting()[0], &fitted, tenths);
     assert!(falloff < 0.03, "vignetting differs by {falloff} stops");
     // The scene's surfaces are diffuse and its poses exact, so what is left
     // is resampling and JPEG noise, far under the spread before the fit.

@@ -16,7 +16,7 @@
 
 use crate::numeric::{leave_one_out_medians, quantile_in_place};
 
-use super::{srgb_decode, ColourModel};
+use super::{srgb_decode, CameraVignetting, ColourModel};
 
 /// The passes of the trimmed gain fit: a fit over every texel, then two over
 /// the texels the pass before kept.
@@ -38,17 +38,36 @@ pub(super) struct TileView {
 }
 
 impl TileView {
+    /// The view's radius: the root mean square of its used texels'
+    /// normalised radii.
+    pub(super) fn radius(&self) -> f32 {
+        self.radius_powers[0].sqrt()
+    }
+
+    /// The radius powers `vignetting`'s curve is evaluated at for this
+    /// view: its own means, or the powers of the covered radius where the
+    /// view's radius is past it, so that the view reads the held value.
+    pub(super) fn held_radius_powers(&self, vignetting: &CameraVignetting) -> [f32; 3] {
+        if self.radius() > vignetting.covered_radius {
+            let r2 = vignetting.covered_radius * vignetting.covered_radius;
+            [r2, r2 * r2, r2 * r2 * r2]
+        } else {
+            self.radius_powers
+        }
+    }
+
     /// `log2 g` of this view under `model`, per channel: its image's
     /// offsets plus its camera's vignetting at the tile's mean radius
-    /// powers.
+    /// powers, held past the camera's covered radius.
     pub(super) fn log2_gains(&self, model: &ColourModel) -> [f32; 3] {
         let record = model.images()[self.image as usize].log2_gains();
-        let vignetting = model.vignetting()[self.camera as usize].coefficients_rgb;
+        let vignetting = &model.vignetting()[self.camera as usize];
+        let powers = self.held_radius_powers(vignetting);
         [0, 1, 2].map(|c| {
             record[c]
-                + vignetting[c]
+                + vignetting.coefficients_rgb[c]
                     .iter()
-                    .zip(self.radius_powers)
+                    .zip(powers)
                     .map(|(a, p)| a * p)
                     .sum::<f32>()
         })

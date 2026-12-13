@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
 use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
 use crate::geometry::RigidTransform;
-use crate::numeric::{median_in_place, splitmix64};
+use crate::numeric::{median_in_place, quantile_in_place, splitmix64};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::reference_view::{source_clipped_samples, view_tile_sample_positions};
 use crate::patch::stored_bitmap::{render_observation_tile, BitmapSurface};
@@ -32,6 +32,18 @@ use super::{CameraVignetting, ColourModel, ImageColourRecord};
 /// point. The fits whose result is already known are counted without being
 /// run.
 const FIT_COUNT: u64 = 7;
+
+/// The quantile of the radii of a camera's used views that a calibration
+/// takes as the camera's covered radius
+/// ([`CameraVignetting::covered_radius`]), a view's radius being the root
+/// mean square of its used texels' normalised radii.
+///
+/// A quantile and not the largest radius, so that a stray view at a corner
+/// does not extend the curve to the corner: three coefficients per channel
+/// are not fixed by the outermost hundredth of a camera's views, which the
+/// fit reads with the curve held at this radius. On `seoul_bull_sculpture`
+/// it gives 0.83, the radius past which a dozen of 1,235 views lie.
+pub const COVERED_RADIUS_QUANTILE: f64 = 0.99;
 
 /// The settings of [`calibrate_colour_model`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -158,7 +170,7 @@ pub struct ColourCalibration {
     ///
     /// The figure is read on the same two half fits whose residuals decided
     /// which cameras keep their vignetting, so it is the lower of two
-    /// readings for each camera and reads a little low: by at most 0.004
+    /// readings for each camera and reads a little low: by at most 0.009
     /// stops on the four checked-in datasets, against the same figure
     /// scored on a split nested inside that choice
     /// (`specs/core/reconstruction/colour-model.md` § "The held-out
@@ -706,11 +718,28 @@ pub(super) fn calibrate_from_tiles(
         finished(FIT_COUNT);
         return Ok(calibration);
     }
+    // Each camera's covered radius, from the radii of its used views. It
+    // depends on the views alone, so every fit, the half fits included,
+    // holds the curve at the same radius.
+    let mut radii: Vec<Vec<f64>> = vec![Vec::new(); camera_count];
+    for view in points.iter().flat_map(|p| &p.views) {
+        radii[view.camera as usize].push(f64::from(view.radius()));
+    }
+    let covered_radii: Vec<f32> = radii
+        .iter_mut()
+        .map(|radii| {
+            if radii.is_empty() {
+                0.0
+            } else {
+                quantile_in_place(radii, COVERED_RADIUS_QUANTILE) as f32
+            }
+        })
+        .collect();
     let fitter = Fitter {
         points,
         sets: &calibration.image_connected_sets,
         image_count,
-        camera_count,
+        covered_radii: &covered_radii,
         options,
         progress,
     };
@@ -922,7 +951,8 @@ struct Fitter<'a, 'p> {
     points: &'a [PointTiles],
     sets: &'a [u32],
     image_count: usize,
-    camera_count: usize,
+    /// Per camera, its covered radius.
+    covered_radii: &'a [f32],
     options: &'a ColourCalibrationOptions,
     progress: &'a Progress<'p>,
 }
@@ -968,7 +998,12 @@ impl Fitter<'_, '_> {
         }
         let mut model = ColourModel {
             images,
-            vignetting: vec![CameraVignetting::default(); self.camera_count],
+            vignetting: (self.covered_radii.iter())
+                .map(|&covered_radius| CameraVignetting {
+                    coefficients_rgb: [[0.0; 3]; 3],
+                    covered_radius,
+                })
+                .collect(),
         };
         let mut rounds = 0;
         while rounds < self.options.max_rounds {
@@ -991,7 +1026,9 @@ impl Fitter<'_, '_> {
                         rows.push(FitRow {
                             image: view.image,
                             camera: view.camera,
-                            radius_powers: view.radius_powers.map(f64::from),
+                            radius_powers: view
+                                .held_radius_powers(&model.vignetting[view.camera as usize])
+                                .map(f64::from),
                             y: y.map(|y| scale * f64::from(y)),
                         });
                     }
