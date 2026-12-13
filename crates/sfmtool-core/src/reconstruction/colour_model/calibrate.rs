@@ -188,9 +188,9 @@ pub struct ColourCalibration {
     pub uncorrected_spread_stops_rgb: [f32; 3],
     /// Per image and channel, the standard error of the image's record
     /// (`Δt + c_ch`), in stops: `s / sqrt(n)`, with `n` the image's used
-    /// views that have a gain and `s` the larger of the robust standard
-    /// deviation of those views' held-out residuals in the channel and the
-    /// pooled held-out leftover of the channel. An image is calibrated where
+    /// views that have a gain in every channel and `s` the larger of the
+    /// robust standard deviation of those views' held-out residuals in the
+    /// channel and the pooled held-out leftover of the channel. An image is calibrated where
     /// this is below the pooled leftover in all three channels. `INFINITY`
     /// for an image with no such view, and for every image where fewer than
     /// two points are usable.

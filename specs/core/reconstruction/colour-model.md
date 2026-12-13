@@ -457,10 +457,10 @@ a camera's covered radius is the one thing below taken from the views alone:
   e_i,ch = max(s_i,ch, L_ch) / sqrt(n_i)
   ```
 
-  with `n_i` the number of the image's used views that have a gain, `s_i,ch`
-  the robust standard deviation of those views' held-out residuals in the
-  channel, and `L_ch` the pooled held-out leftover of the channel over
-  every image. The image is calibrated where `e_i,ch < L_ch` in all three
+  with `n_i` the number of the image's used views that have a gain in every
+  channel, `s_i,ch` the robust standard deviation of those views' held-out
+  residuals in the channel, and `L_ch` the pooled held-out leftover of the
+  channel over every image. The image is calibrated where `e_i,ch < L_ch` in all three
   channels, which is `n_i > (max(s_i,ch, L_ch) / L_ch)²`. The larger of the
   two spreads is taken so that a few views that happen to agree do not
   count as a tight measurement. One view never passes, two pass where they
