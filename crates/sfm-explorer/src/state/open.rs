@@ -227,7 +227,7 @@ pub(crate) fn opened_sentence(state: &AppState, made: &[ReconId]) -> String {
 ///
 /// A missing path, a directory and anything else that is not a file are
 /// refused, and so is a file that is neither named `.sfmr` nor starts as a ZIP
-/// archive does, such as a photograph, which the reader would refuse with a
+/// archive, such as a photograph, which the reader would refuse with a
 /// ZIP error that says nothing of what the viewer opens. The refusal says that
 /// the viewer opens `.sfmr` reconstruction files, and either names the ones a
 /// directory holds or says how to make one from photographs. A file named
