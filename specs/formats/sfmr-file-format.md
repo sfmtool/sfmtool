@@ -3945,13 +3945,36 @@ step:
 - one that adds an image adds a row at the identity, not calibrated, with
   `NaN` standard errors and a connected set of its own, and one that adds a
   camera adds a row of zero coefficients and a covered radius of `0`;
-- one that replaces an image's photograph, or pairs an image with another
-  camera, resets the image's row to the identity, not calibrated, and one
-  that gives a camera another width or height, which makes it the camera of
-  other pictures, resets the camera's row and the rows of its images;
+- one that replaces an image's photograph resets the image's row to the
+  identity, not calibrated;
+- a calibrated image stays with the curve its record was fitted with,
+  since its correction is the two together: a writer that renumbers the
+  cameras moves each camera's row with its images, and one that pairs an
+  image with a camera holding another curve, or gives a camera another
+  width or height, resets the image's row, and resets a camera's row where
+  its images were fitted with more than one curve;
 - none of these changes the record of another image or recentres, and none
   changes the counts, the leftover or the options of `calibration`, which
   goes to the state `not_calibrated` only when no calibrated image is left.
+
+#### One spelling per value
+
+Two files that hold the same colour model hold the same bytes, and so the
+same `colour_model_xxh128` and `content_xxh128`. A number has one spelling
+except for zero and `NaN`, so the format fixes those two:
+
+- **zero is `+0`**, bits `0x00000000`, in every column and in the
+  metadata's numbers. `-0` compares equal to it and has other bits;
+- **`NaN` is the one bit pattern `0x7FC00000`**, in
+  `image_record_standard_errors_rgb`, the only column that holds one,
+  whether the row is that of an image that is not calibrated or of a
+  calibrated image whose standard error is not known.
+
+A writer brings the values it is handed to this spelling before it writes
+and hashes them, as it sorts the tracks it is handed. A reader refuses a
+file that stores `-0` or another `NaN`, and a verifier reports it, as each
+does for a `per_image_adjustments` list out of its one order: the file was
+not written by a conforming writer.
 
 #### Presence and validity of the colour model
 
@@ -3972,6 +3995,9 @@ the reader and the verifier all enforce them:
 - every exposure offset, channel offset and vignetting coefficient is
   finite, each image's three channel offsets sum to `0` within `10⁻⁴`, and
   every covered radius is finite and not negative;
+- every value has its one spelling
+  ([One spelling per value](#one-spelling-per-value)): no value is `-0`,
+  and every `NaN` has the bit pattern `0x7FC00000`;
 - an image that is not calibrated has an exposure offset of `0`, channel
   offsets of `0` and standard errors of `NaN`;
 - a calibrated image's standard errors are three finite values that are not
@@ -4706,11 +4732,15 @@ describes. Other parts of this spec are implemented by:
   image and camera counts, and read, write and verify all route through it;
   the metadata's keys, its `model` and `applied_to` objects and its legend
   are checked by the parser in the same file, which read and verify share.
+  `ColourModelColumns::canonicalize` brings a value to
+  [one spelling](#one-spelling-per-value), and `write_sfmr` calls it on the
+  value it is handed.
   `ColourModelColumns::identity` is the identity model, which `read_sfmr`
   returns for a file older than version 19 and `write_sfmr` stores for a
   value whose `SfmrData::colour_model` is `None`. `write_sfmr` stores it
   too for a value that holds an identity model of other counts
-  (`ColourModelColumns::is_identity`), as a value whose images or cameras
+  (`ColourModelColumns::is_identity`: each column of its shape for some
+  image count and some camera count, with nothing fitted), as a value whose images or cameras
   were replaced after it was read does, since an identity model of any
   counts says only that nothing was fitted; a model with a fitted value
   and other counts is refused. The strings of the `model`

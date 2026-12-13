@@ -59,6 +59,7 @@ pub enum AddImagesError {
     CameraSize { name: String, camera: u32, camera_size: (u32, u32), photograph_size: (u32, u32) },
     AmbiguousCamera { name: String, cameras: Vec<u32> },
     NoCameraOfSize { name: String, photograph_size: (u32, u32) },
+    ColourModel { reason: String },
     Cancelled,
 }
 ```
@@ -203,6 +204,13 @@ The call is refused, adding nothing, when:
   added, and an image added with no hashes could not be saved. The message
   suggests converting the reconstruction to embedded patches first;
 - it has **no workspace directory** to find photographs in (`NoWorkspace`);
+- its **colour model** holds a calibrated image or a camera's curve and is
+  not one record per image and one curve per camera (`ColourModel`), so
+  its records cannot be carried to the result. No operation makes such a
+  value: it is one whose `ImageSet::images` or `ImageSet::cameras` a
+  caller changed in place. An added image is not calibrated, and every
+  other image keeps its colour record
+  ([colour-model.md § The operations](colour-model.md#the-operations));
 
 and, for the first image in the order given that breaks a rule, when its name
 is **not an image name** (`InvalidName`, by `validate_image_name`), is

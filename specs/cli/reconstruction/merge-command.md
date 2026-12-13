@@ -115,10 +115,27 @@ name.
 
 The merged file keeps the
 [colour model](../../formats/sfmr-file-format.md#11-colour-model-version-19)
-of the first input only: that input's images keep their colour records and
-its calibration record stays, and every image another input brings is not
-calibrated, whatever record it had there. The command prints nothing about
-it
+of the first input only, and does not combine it with another input's:
+
+- a camera of the first input that the merge leaves with its own images
+  keeps its vignetting curve, at whatever index it has in the merged file,
+  and its images keep their colour records;
+- a camera the merge fuses from two cameras of the first input has no
+  curve, since no one curve was fitted with all of its images, and its
+  images are not calibrated;
+- every image another input brings is not calibrated, whatever record it
+  had there;
+- the first input's calibration record stays while one of its images is
+  still calibrated.
+
+When an input other than the first holds a calibrated image or a camera's
+curve, the command prints, in its last step:
+
+```
+  Colour model: kept from the first reconstruction only. The images the other reconstructions bring are not calibrated, whatever colour records they had.
+```
+
+It prints nothing about the colour model otherwise
 ([core/reconstruction/colour-model.md § The operations](../../core/reconstruction/colour-model.md#the-operations)).
 
 ## Usage Examples

@@ -277,7 +277,6 @@ impl StoredColourModel {
         images: &[Option<usize>],
         cameras: &[Option<usize>],
     ) -> Result<Self, ColourModelError>;
-    pub fn with_images_reset(&self, reset: &[bool]) -> Result<Self, ColourModelError>;
     pub fn to_columns(&self) -> ColourModelColumns;
     pub fn from_columns(
         columns: &ColourModelColumns,
@@ -307,7 +306,6 @@ impl ImageSet {
     pub fn colour_model(&self) -> &StoredColourModel;
     pub fn colour_model_in_step(&self) -> Cow<'_, StoredColourModel>;
     pub fn set_colour_model(&mut self, model: StoredColourModel) -> Result<(), ColourModelError>;
-    pub fn reset_colour_model(&mut self);
 }
 
 // sfmtool_core::patch::reference_view
@@ -641,6 +639,10 @@ calibrated.save("scene-calibrated.sfmr".as_ref(), &Progress::none())?;
 - `StoredColourModel::new` takes the three parts from a caller and checks
   them by the format's rules (`ColourModelError::Stored`, with the rule in
   its message).
+- `to_columns` gives the model in the one spelling a file stores: a `-0`
+  the model holds is written `+0`, and a `NaN` standard error as the one
+  `NaN` bit pattern, so two models that compare equal are the same file
+  content.
 
 **What the calibration record says after an edit.** The counts, the
 leftover and the options are those of the last joint calibration as it
@@ -688,9 +690,9 @@ The rule of each operation:
 | A change of pose: bundle adjustment, `move_camera`, the resection of an unposed image | Carried as it is |
 | A change to a camera's lens model in place: `switch_camera_model`, `drop_image_adjustments`, a bundle adjustment that refines intrinsics | Carried as it is: the camera is the same lens and its photographs the same pictures |
 | `subset_by_image_indices`: removing images, an image filter, and `sort_images_by_name`, which reorders through it | `rearranged`: each kept image keeps its record, its standard error and its connected set in its new place, each camera keeps its curve, no record changes and nothing is recentred |
-| `add_images` | `rearranged`: every image and camera kept as it is, and each added image not calibrated, with no standard error and a connected set of its own |
-| The Python binding's `clone_with_changes` | A camera keeps its curve while it is at the same index with the same width and height. An image keeps its record where the source holds an image of its name with the same camera index and that camera kept its curve. Every other image is not calibrated (one of another name, another camera index, or a camera of another size) and every other camera has no curve |
-| `sfm merge`, which builds its result with `clone_with_changes` on its first reconstruction | The images of the first reconstruction keep their records and its calibration record stays; the images the other reconstructions bring are not calibrated. Two models are not combined |
+| `add_images` | `rearranged`: every image and camera kept as it is, and each added image not calibrated, with no standard error and a connected set of its own. A fitted model that is not in step with the images and cameras, which only an edit of the lists in place leaves, is `AddImagesError::ColourModel`, returned before any photograph is read |
+| The Python binding's `clone_with_changes` | An image is carried by name where the source holds an image of its name. A camera takes the curve and covered radius of a source camera where at least one image carried by name uses it, every such image used that one source camera, and the two have the same width and height, whatever the two indexes are; any other camera has no curve. An image carried by name keeps its record where its camera took a curve, which is then the curve the record was fitted with; every other image is not calibrated. So a renumbering of the cameras moves each curve with its images, and a camera that takes the images of two source cameras has no curve and its images are not calibrated |
+| `sfm merge`, which builds its result with `clone_with_changes` on its first reconstruction | By that rule: a camera of the first reconstruction that the merge leaves with its own images keeps its curve, at whatever index the merge gives it, and its images keep their records; a camera the merge fuses from two of the first reconstruction's cameras has no curve, and its images are not calibrated; the images the other reconstructions bring are not calibrated. Two models are not combined, and the command says so when another input holds a fitted model |
 | Writing a COLMAP model, a web export or a `.sfmr-patch.json` | The model is not written: those formats have no place for it |
 
 - **A merge does not combine two colour models.** Each input's records are
@@ -700,10 +702,21 @@ The rule of each operation:
   built on, and the other images are in the state of any added image:
   not calibrated, to be fitted against the settled records by
   `calibrate_uncalibrated_images` or with them by a joint calibration.
-- **`clone_with_changes` resets an image whose camera index changed** even
-  where the caller only renumbered the cameras, because the binding sees
-  two lists and cannot tell a renumbering from a change of lens. Not
-  calibrated is the state that claims nothing.
+- **`clone_with_changes` keeps each calibrated image with the curve its
+  record was fitted with, or resets it.** A calibrated image's correction
+  is its own record and its camera's curve together, so a record is right
+  only beside that curve. The binding is handed two camera lists and
+  cannot tell from them which camera of the result is which camera of the
+  source: an index says nothing, since a caller may renumber, drop or fuse
+  cameras. The images carried by name say it. Where every carried image of
+  a camera used one source camera, giving the camera that source camera's
+  curve leaves the correction of each of those images exactly what the
+  calibration fitted. Where they used two, no one curve does, so the
+  camera has none and its images are not calibrated. A camera with no
+  carried image has no curve either, since nothing says which lens it is.
+  So no curve is left on a camera whose images were fitted with another,
+  which keeping curves by index did when a merge fused two cameras ahead
+  of a third.
 
 ## The calibration
 
@@ -1307,8 +1320,7 @@ holds the stored model and the reconstruction's handling of it:
 - `rearranged` moving each record with its standard error and its
   connected set, giving each added image a set of its own, keeping the
   counts, leftover and options, and dropping the record when no calibrated
-  image is left; `with_images_reset`; and the columns of a stored model
-  giving it back;
+  image is left; and the columns of a stored model giving it back;
 - a reconstruction with a calibrated model saved and read again with every
   value the same to the bit, its content hash differing from that of the
   same reconstruction with the identity model, and a model of another size
@@ -1321,7 +1333,10 @@ holds the stored model and the reconstruction's handling of it:
 
 [add_images/tests.rs](../../../crates/sfmtool-core/src/reconstruction/add_images/tests.rs)
 checks that an added image is not calibrated, in a connected set of its
-own, with every other record and the leftover kept.
+own, with every other record and the leftover kept, and that a fitted
+model out of step with the cameras refuses the call. A bundle adjustment,
+`move_camera`, `switch_camera_model` and `drop_image_adjustments` each have
+a test in their own module that a fitted model comes out bit for bit.
 The file's rules, the section's hash and the reading of older versions are
 tested in the format crate
 ([tests/colour_model.rs](../../../crates/sfmtool-sfmr-format/src/tests/colour_model.rs)),

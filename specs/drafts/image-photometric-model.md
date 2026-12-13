@@ -857,104 +857,54 @@ is the reason the other records are held fixed.
 ### What the `.sfmr` file stores
 
 Built. A `.sfmr` file of version 19 stores the colour model in a section of
-its own, `colour_model/`, which
-[formats/sfmr-file-format.md](../formats/sfmr-file-format.md#11-colour-model-version-19)
-specifies: per image an exposure offset, three channel offsets, a status
-and the standard error of the record, per camera three vignetting
-coefficients per channel and a covered radius, and a metadata object with
-the model's definition, the record of the last joint calibration and the
-`applied_to` flags. Its hash, `colour_model_xxh128`, is part of
-`content_xxh128`, as decided: the colour model is primary data. A
-reconstruction holds the section's contents as a `StoredColourModel` and
-carries it through every operation that changes its images
-([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-colour-model-of-a-reconstruction)).
-
-Where the format as built differs from what this draft proposed, and why:
-
-- **The section is in every version 19 file,** where the draft proposed an
-  optional section that a file without a fitted model leaves out. A
-  required section gives a reconstruction with no fitted model one
-  spelling and one content hash: the identity model, every image not
-  calibrated. A file older than version 19 reads as that model.
-- **An image that is not calibrated holds the identity record, and the
-  format checks it,** with `NaN` standard errors. A calibrated image's
-  standard errors are three finite values or three `NaN`, where they are
-  not known, which is what a record set by hand would store.
-- **The covered radii's entry is
-  `colour_model/camera_vignetting_covered_radii`,** plural as the other
-  per-row columns of the format are.
-- **The `calibration` object has the keys of its state.** In the state
-  `not_calibrated` it holds `state` alone; in the state `calibrated` it
-  holds the counts, the connected sets, the three leftover figures and
-  every option of the fit, the sampler and its threshold among them. The
-  state is `calibrated` exactly when some image is.
-- **`model` holds exactly the text the format states,** and a reader
-  refuses any other, as it refuses another `patch_height_coding`.
+its own, `colour_model/`, in every file, with its hash part of
+`content_xxh128`.
+[formats/sfmr-file-format.md § Colour model](../formats/sfmr-file-format.md#11-colour-model-version-19)
+specifies the entries, the model, the metadata object and what a writer
+that changes the images does, and
+[core/reconstruction/colour-model.md § The colour model of a reconstruction](../core/reconstruction/colour-model.md#the-colour-model-of-a-reconstruction)
+how a reconstruction holds the model and the rule each operation carries
+it by.
 
 #### The metadata object
 
-The three adjustments this draft listed as proposed are settled in the
-format spec as follows:
+The metadata object's `model`, `calibration` and `applied_to` parts are as
+the format spec
+[states them](../formats/sfmr-file-format.md#colour_modelmetadatajsonzst).
+Two things about it are still proposals:
 
-- **The wording of `model`'s `recentring`** is the string the format
-  states: a joint calibration leaves the means zero over the calibrated
-  images of each connected set, and a later change that calibrates, adds
-  or removes images changes no other record, so the means over the
-  calibrated images of a file need not be zero. A reader does not check
-  the means.
-- **What `calibration` describes after later calibrations:** the last
-  joint calibration, as it ran. Adding, removing or reordering images, or
-  calibrating an image on its own, changes `image_connected_sets` only,
-  which always has one entry per image; the counts, the leftover and the
-  options stay. A file whose last calibrated image was removed has the
-  state `not_calibrated`.
-- **What a `true` flag of `applied_to` covers** is not part of version 19:
-  every flag is `false` and a reader refuses any other value, so no file
-  can carry a claim the format does not define. The proposal for the
-  version that first writes `true` stays here:
-
-  A flag that is `true` means: computed through the colour model the file
-  holds, for the observations of calibrated images. For the observations
-  of an image that is not calibrated the content is computed by the rules
-  that need no colour model, whatever the flag, and the per-image status
-  says which images those are. A later calibration does not clear a flag
-  or leave it describing an earlier record: when a record changes, what
-  was computed through it is computed again in the same edit
+- **What a `true` flag of `applied_to` covers.** In version 19 every flag
+  is `false` and a reader refuses any other value. Proposed for the
+  version that first writes `true`: a flag that is `true` means computed
+  through the colour model the file holds, for the observations of
+  calibrated images. For the observations of an image that is not
+  calibrated the content is computed by the rules that need no colour
+  model, whatever the flag, and the per-image status says which images
+  those are. A later calibration does not clear a flag or leave it
+  describing an earlier record: when a record changes, what was computed
+  through it is computed again in the same edit
   ([Images that are not calibrated](#images-that-are-not-calibrated)), so a
   `true` flag is always about the records in the file. Stage 2 writes
   `true` for `visibility_bits` and for the readings it adds, and stage 4
   for `keypoints`. A reader then knows whether a stored bit means "sees
   the surface" or "sees the surface and agrees in colour" without knowing
   which tool wrote it.
-
-Still open: the format does not rule out values adjusted by hand, so the
-calibration metadata will have to be able to say that a value did not come
-from the automatic fit. Version 19 has no mark for it, and the form it
-takes is not decided. A record set by hand today is a calibrated image
-with `NaN` standard errors beside the figures of the last joint
-calibration.
+- **Values adjusted by hand.** The format does not rule them out, so the
+  calibration metadata will have to be able to say that a value did not
+  come from the automatic fit. Version 19 has no mark for it, and the form
+  it takes is not decided.
 
 #### What `format-versions.md` requires
 
-Done as
+The version change is made as
 [format-versions.md § What a version change consists of](../formats/format-versions.md#what-a-version-change-consists-of)
-lists it: the constant is 19 and the writer writes only that version; the
-reader accepts versions 16 to 19, reads an older file as the identity
-model, and refuses an older file that carries the section or its hash and
-a version 19 file that lacks either; `sfm ws upgrade` rewrites an older
-file by loading and saving it; tests read a file of each older version and
-check what it converts to; the format spec has its "Version 18 → Version
-19" subsection, the tag on the section and a Version History line. The
-checked-in files under `test-data/` are not rewritten. The release notes
-of the release that ships version 19 are still to be written.
+lists it, apart from the release notes of the release that ships version
+19, which are still to be written.
 
 *Decided (2026-12-12):* the colour model is a new format version. The
 reason given when it was decided: development builds have written version
 18 files with measured surfaces, and a version 18 reader built before the
 change would drop the section from a file that claims a version it reads.
-That the section is required, so that the three checked-in version 18
-files, which hold none, could not be files of the version that requires
-it, came with the format as built and was not part of that decision.
 
 ### Proposed interface
 

@@ -481,21 +481,52 @@ and `sfm embed-patches` passes it.
 
 ### The colour model
 
-`SfmrReconstruction` has no getter or setter for the colour model and no
-keyword argument of `clone_with_changes` sets it. A `load` followed by a
-`save` writes the file's `colour_model/` section as it was read, and the
-dict of `read_sfmr`, `write_sfmr` and `from_data` holds it under
-`colour_model` ([`fileio`](#fileio)). `clone_with_changes` carries it by
-this rule, applied after every keyword argument:
+`SfmrReconstruction` has one read-only property for the colour model,
+`colour_model_is_identity`: `True` where no image is calibrated and no
+camera has a vignetting curve, which `sfm merge` reads to say when it
+leaves an input's colour model out. It has no getter for the model's
+values and no setter, and no keyword argument of `clone_with_changes` sets
+the model. A `load` followed by a `save` writes the file's `colour_model/`
+section as it was read, and the dict of `read_sfmr`, `write_sfmr` and
+`from_data` holds it under `colour_model` ([`fileio`](#fileio)).
 
-- a camera keeps its vignetting curve while it is at the same index with
-  the same width and height, and any other camera has no curve;
-- an image keeps its colour record, with its standard error and its
-  connected set, where the source holds an image of its name with the same
-  camera index and that camera kept its curve. Where a name occurs twice in
-  the source, the first image of that name gives its record, to one image;
-- every other image is not calibrated, and the calibration record is
-  dropped when no calibrated image is left.
+**The dict.** `colour_model` is a dict of the section's six columns, under
+the names of their entries, and `calibration`, a dict or `None`:
+
+- a key the dict, its `calibration` or the calibration's `options` does
+  not define raises `ValueError`, and a column that is not an array of its
+  rank and dtype raises `TypeError`;
+- the columns have the shapes the file's image and camera counts give.
+  One other form is taken: an identity model of other counts, each column
+  of its shape for some image count and some camera count with nothing
+  fitted in it. It stands for the identity model of the file's counts, so
+  a dict that `read_sfmr` returned still writes after its `cameras` or
+  images were replaced. Columns of any other shape, zeros in a column of
+  another trailing dimension among them, are refused, as are columns of
+  other counts that hold a fitted value: `write_sfmr` and `from_data`
+  raise `ValueError`, as each does for any other entry the format refuses;
+- a `-0` and a `NaN` of any bit pattern are taken and written as `+0` and
+  the format's one `NaN`.
+
+**`clone_with_changes`** carries the model by this rule, applied after
+every keyword argument. A calibrated image's correction is its own record
+and its camera's curve together, so the rule keeps each image with the
+curve its record was fitted with, or resets it:
+
+- an image is **carried by name** where the source holds an image of its
+  name. Where a name occurs twice in the source, the first image of that
+  name is carried, to one image;
+- a camera takes the vignetting curve and covered radius of a source
+  camera where at least one image carried by name uses it, every such
+  image used that one source camera, and the two cameras have the same
+  width and height. The cameras' indexes play no part, so a call that
+  renumbers the cameras moves each curve with its images. Any other camera
+  has no curve: one that no carried image uses, one whose carried images
+  used two source cameras, and one of another size;
+- an image carried by name keeps its colour record, with its standard
+  error and its connected set, where its camera took a curve. Every other
+  image is not calibrated, and the calibration record is dropped when no
+  calibrated image is left.
 
 [core/reconstruction/colour-model.md § The operations](core/reconstruction/colour-model.md#the-operations)
 gives the rule of every other operation.
