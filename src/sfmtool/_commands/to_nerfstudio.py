@@ -17,6 +17,28 @@ from ._range_options import (
 )
 
 
+def _echo_images(log):
+    """The ``on_event`` handler that prints each image's line once it is
+    placed, as ``  [<done>/<total>] <image>``: the name of the phase
+    :func:`export_to_nerfstudio` opens for the image, with the count of
+    ``images`` it reports after that phase ends."""
+    from ..progress import Event
+
+    finished = None
+
+    def on_event(event: Event) -> None:
+        nonlocal finished
+        match event:
+            case Event.Leave(phase=name, depth=0):
+                finished = name
+            case Event.Count(done=done, total=total, unit="images"):
+                name, finished = finished, None
+                if name is not None:
+                    log(f"  [{done}/{total}] {name}")
+
+    return on_event
+
+
 @click.command("to-nerfstudio")
 @timed_command
 @click.help_option("--help", "-h")
@@ -77,6 +99,7 @@ def to_nerfstudio(
     """
     from .._sfmtool.reconstruction import SfmrReconstruction
     from .._to_nerfstudio import export_to_nerfstudio
+    from ..progress import Progress
 
     input_path = check_sfmr_path(input_sfmr, "Input path")
 
@@ -97,10 +120,6 @@ def to_nerfstudio(
     except Exception as e:
         raise click.ClickException(str(e))
 
-    def _progress(current: int, total: int, name: str) -> None:
-        if name:
-            click.echo(f"  [{current + 1}/{total}] {name}")
-
     try:
         summary = export_to_nerfstudio(
             recon,
@@ -108,7 +127,7 @@ def to_nerfstudio(
             num_downscales=num_downscales,
             jpeg_quality=jpeg_quality,
             include_colmap=include_colmap,
-            progress_callback=_progress,
+            progress=Progress(on_event=_echo_images(click.echo)),
         )
     except (ValueError, FileNotFoundError, RuntimeError) as e:
         raise click.ClickException(str(e))

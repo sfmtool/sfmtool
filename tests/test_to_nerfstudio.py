@@ -18,6 +18,7 @@ from sfmtool._to_nerfstudio import (
     write_sparse_ply,
 )
 from sfmtool.cli import main
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 
 
@@ -169,6 +170,16 @@ class TestToNerfstudioE2E:
             ],
         )
         assert result.exit_code == 0, result.output
+
+        # One line per image, in order, printed from the progress handler.
+        names = SfmrReconstruction.load(pinhole_sfmr_17_images).image_names
+        n = len(names)
+        image_lines = [
+            line for line in result.output.splitlines() if line.startswith("  [")
+        ]
+        assert image_lines == [
+            f"  [{i + 1}/{n}] {name}" for i, name in enumerate(names)
+        ]
 
         assert (out / "transforms.json").exists()
         assert (out / "sparse_pc.ply").exists()
@@ -440,3 +451,64 @@ class TestToNerfstudioE2E:
         np.testing.assert_allclose(written, expected[0], rtol=1e-6, atol=1e-5)
         assert np.linalg.norm(written) > 10.0
         assert "Nerfstudio export: materializing 1 point(s)" in capsys.readouterr().out
+
+
+class TestExportProgress:
+    """``export_to_nerfstudio`` reports into the ``Progress`` it is given."""
+
+    @staticmethod
+    def _three_images(pinhole_sfmr_17_images):
+        recon = SfmrReconstruction.load(pinhole_sfmr_17_images)
+        return recon.subset_by_image_indices(np.arange(3, dtype=np.uint32))
+
+    def test_a_phase_and_a_count_per_image(self, pinhole_sfmr_17_images, tmp_path):
+        """Each image gets a phase named by it, and after it a count of the
+        ``images`` placed."""
+        from sfmtool._to_nerfstudio import export_to_nerfstudio
+
+        recon = self._three_images(pinhole_sfmr_17_images)
+        events = []
+
+        def record(event):
+            match event:
+                case Event.Leave(phase=name, depth=0):
+                    events.append(("phase", name))
+                case Event.Count(done=done, total=total, unit="images"):
+                    events.append(("count", done, total))
+
+        export_to_nerfstudio(
+            recon,
+            tmp_path / "ns",
+            num_downscales=0,
+            progress=Progress(on_event=record),
+        )
+
+        expected = []
+        for i, name in enumerate(recon.image_names):
+            expected += [("phase", name), ("count", i + 1, 3)]
+        assert events == expected
+
+    def test_a_cancel_stops_the_export_before_the_next_image(
+        self, pinhole_sfmr_17_images, tmp_path
+    ):
+        """A cancel after the second image's count stops the export with
+        InterruptedError before the third image is placed or transforms.json
+        is written."""
+        from sfmtool._to_nerfstudio import export_to_nerfstudio
+
+        recon = self._three_images(pinhole_sfmr_17_images)
+        progress = None
+
+        def cancel_after_two(event):
+            match event:
+                case Event.Count(done=2, unit="images"):
+                    progress.cancel()
+
+        progress = Progress(on_event=cancel_after_two)
+        out = tmp_path / "ns"
+        with pytest.raises(InterruptedError):
+            export_to_nerfstudio(recon, out, num_downscales=0, progress=progress)
+
+        placed = sorted(p.name for p in (out / "images").iterdir())
+        assert placed == sorted(Path(n).name for n in recon.image_names[:2])
+        assert not (out / "transforms.json").exists()

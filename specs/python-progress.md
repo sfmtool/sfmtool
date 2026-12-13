@@ -364,6 +364,11 @@ reports nothing.
   `<w>x<h> -> <w>x<h> (<kept>/<total> features)` once its files are written,
   a count of the `images` undistorted, and the save of the output `.sfmr`
   under the same `Progress`.
+- `export_to_nerfstudio` in
+  [`_to_nerfstudio.py`](../src/sfmtool/_to_nerfstudio.py)
+  ([cli/colmap-interop/to-nerfstudio-command.md § 5](cli/colmap-interop/to-nerfstudio-command.md#5-image-placement-and-filenames)):
+  a phase per image, named by the image, in which it is copied and its
+  pyramid written, and a count of the `images` placed.
 
 The command that calls one builds the `Progress` and prints from its
 `on_event` handler. `_StageEcho` in

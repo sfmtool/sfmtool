@@ -248,6 +248,17 @@ If two source images would collapse to the same destination basename
 duplicate files; the duplicate-naming behavior in `ns-process-data`'s
 output is not replicated.
 
+Once each image is copied and its pyramid written, the command prints its line,
+`  [<done>/<total>] <image name>`. The exporter, `export_to_nerfstudio` in
+[`_to_nerfstudio.py`](../../../src/sfmtool/_to_nerfstudio.py), reports into
+the `sfmtool.progress.Progress` it is given
+([python-progress.md](../../python-progress.md)): a phase per image, named by
+the image, in which the image is placed and its pyramid written, and after
+each image a count of the `images` placed. The command prints each image's
+line from its `on_event` handler, pairing the phase's name with the count that
+follows it. Cancelling the `Progress` stops the export before the next image
+with `InterruptedError`, and the files already written are left.
+
 ### 6. COLMAP Export (`--include-colmap`)
 
 When set, the command writes `sparse/{cameras,images,points3D,rigs,frames}.bin`
