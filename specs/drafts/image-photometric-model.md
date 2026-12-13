@@ -318,10 +318,17 @@ readings and the bars that judge them
 ([gui/track-view.md](../gui/track-view.md)). With some images calibrated
 and some not, its rows are not all read the same way. The proposal:
 
-- **ZNCC does not depend on the colour model.** It removes each window's
-  level and contrast, so rows of calibrated images and rows of images that
-  are not calibrated are on one ZNCC scale at every stage. Shift,
-  projection error and self-similarity do not involve colour.
+- **ZNCC is not computed through the colour model.** At every stage it is
+  read on the tiles as rendered, with no record applied, so over the same
+  texels a row's ZNCC is the same number whether or not its image is
+  calibrated, and calibrating an image changes no ZNCC except through the
+  visibility bits, as the next item says. ZNCC itself removes most of what
+  a record corrects, and not all of it: it takes out each channel's mean
+  and contrast over the window, on stored values. A gain in linear light is
+  close to a gain of the stored values and is not one exactly, since the
+  sRGB encoding is not a pure power, and vignetting changes a little across
+  a tile. Shift, projection error and self-similarity are not read through
+  the colour model either.
 - **A row has a single ZNCC, taken through that row's own visibility
   bits.** *Decided (2026-12-13):* there is no second ZNCC computed alike
   for every row for the sake of comparing them. The consequence: from stage
@@ -912,7 +919,13 @@ its formula and `patch_visibility_coding` states its packing.
 *Decided (2026-12-12):* the object's three parts, `model`, `calibration`
 and `applied_to`, are as proposed here for the first version, including
 `applied_to`'s four flags and the two calibration states, and they are
-adjusted when a need for a change shows. A sketch:
+adjusted when a need for a change shows. Three adjustments are proposed
+since and are not decided, each for
+[images that are not calibrated](#images-that-are-not-calibrated) and each
+described in the list below: the wording of `model`'s `recentring`, what
+the `calibration` part describes once images were calibrated after the
+last joint calibration, and what a `true` flag of `applied_to` covers. A
+sketch, with the proposed wording of `recentring`:
 
 ```json
 {

@@ -829,7 +829,13 @@ others is `b_p` and what the settled model leaves, and their median is
   0.036, 0.008 and 0.037 ([below](#what-it-reports)). `b_p` for a view
   against the median of `R` views and for one of those against the median
   of the `R − 1` others is not the same amount exactly; the difference is
-  not modelled.
+  not modelled. `s_p,ch` is also what the calibrated views read low by, not
+  the added view: where the added image's views are registered or focused
+  worse than the calibrated views of the same points, their `y` is off by
+  more than `s_p,ch`, and the rest is in the image's record, which then
+  reads the image brighter than it is. The joint fit puts the same excess
+  in an image's record, since its term per point is shared by the point's
+  views.
 - **No factor.** In the joint calibration a view is compared with views
   whose records are unknowns of the same fit, so its `y` is its offset
   from a mean that holds its own unknown, `n / (n − 1) · (a_j − ā)`, which
@@ -1071,8 +1077,9 @@ holds:
   calibrated view each left not calibrated while another succeeds, with
   each one's standard error, and two calibrated views required of a point
   whatever the options ask; an added image whose views compare with two
-  connected sets fitted in the frame of the one with more of them, and a
-  point with calibrated views of both sets not used; one view in five of
+  connected sets fitted in the frame of the one with more of them, and in
+  the lowest-numbered where two have as many, and a point with calibrated
+  views of both sets not used; one view in five of
   three added images replaced by another surface a stop brighter leaving
   each record within 0.05 stops, where the mean of the same measurements
   is more than 0.15 off; the Huber location of close values, of values

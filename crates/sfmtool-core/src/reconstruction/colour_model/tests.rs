@@ -2021,6 +2021,30 @@ fn an_added_image_is_fitted_in_the_connected_set_most_of_its_views_compare_with(
     assert!((in_first[0] - in_second[0]).abs() > 1.0);
     let error = record_error(&added.model, 12, in_first);
     assert!(error < 0.03, "image 12 is {error} stops off");
+
+    // With as many views against each set, the lowest-numbered set is
+    // taken. Image 4 is in two of the three groups of points that compare
+    // image 12 with the first set, so without its points image 12 has ten
+    // views against each set.
+    let tied = Rendered {
+        points: (rendered.points.iter())
+            .filter(|point| {
+                let has = |image| point.views.iter().any(|view| view.image == image);
+                !(has(12) && has(4))
+            })
+            .cloned()
+            .collect(),
+        ..rendered.clone()
+    };
+    let added = calibrate_uncalibrated_tiles(&tied, &settled(&joint));
+    assert_eq!(
+        added.image_outcomes[12],
+        ImageCalibrationOutcome::NewlyCalibrated
+    );
+    assert_eq!(added.image_observation_counts[12], 10);
+    assert_eq!(added.image_connected_sets[12], 0);
+    let error = record_error(&added.model, 12, in_first);
+    assert!(error < 0.05, "image 12 is {error} stops off");
 }
 
 #[test]
