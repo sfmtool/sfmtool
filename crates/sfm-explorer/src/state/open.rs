@@ -5,8 +5,9 @@
 //! does not carry for display, and hands the GUI thread a node to append.
 //!
 //! See `specs/gui/background-tasks.md` section "Opening a file". File > Open,
-//! a path on the command line and the MCP `open_reconstruction` tool all start
-//! the same [`Operation::OPEN`] task. For each file it runs, on the worker:
+//! a file dropped on the window, a path on the command line and the MCP
+//! `open_reconstruction` tool all start the same [`Operation::OPEN`] task.
+//! For each file it runs, on the worker:
 //!
 //! - **the read**, `SfmrReconstruction::load`, whose `read`, `derive` and
 //!   `keypoints` stages nest under the file's `open` phase;
@@ -132,9 +133,9 @@ impl AppState {
         )
     }
 
-    /// Open `paths` for the File menu and the command line: every path
-    /// [`Self::start_open`] would refuse is a failed row of its own, and the
-    /// rest open as one task.
+    /// Open `paths` for the File menu, a drop on the window and the command
+    /// line: every path [`Self::start_open`] would refuse is a failed row of
+    /// its own, and the rest open as one task.
     ///
     /// The difference from [`Self::start_open`] is only who writes the
     /// refusals. A person who picked five files, one of them since deleted,
@@ -153,6 +154,21 @@ impl AppState {
         if let Err(message) = self.start_open(found) {
             self.action_log.fail(Kind::File, message);
         }
+    }
+
+    /// Open the files dropped on the window since the last frame, as File ▸
+    /// Open opens the files picked in its dialog ([`Self::open_files`]), and
+    /// empty `dropped`.
+    ///
+    /// Returns whether there was a drop to open. Each `.sfmr` file appends a
+    /// node, and a photograph, a directory or a missing path is refused on a
+    /// failed row of its own.
+    pub(crate) fn open_dropped(&mut self, dropped: &mut Vec<PathBuf>) -> bool {
+        if dropped.is_empty() {
+            return false;
+        }
+        self.open_files(std::mem::take(dropped));
+        true
     }
 
     /// Append each file an open read as a node, in order, and write a failed

@@ -393,6 +393,7 @@ pub fn run_with_args(args: impl IntoIterator<Item = String>) -> Result<(), RunEr
         prev_ray_source: None,
         prev_hidden_image: None,
         quit_requested: false,
+        dropped_files: Vec::new(),
         startup_error: None,
         applied_title: String::new(),
         system_fonts: fonts::SystemFallback::new(),
@@ -574,6 +575,12 @@ pub(crate) struct App {
     /// unsaved, which exits at once.
     /// Once it is set, `mcp::apply_as_agent` refuses every later tool call.
     pub(crate) quit_requested: bool,
+    /// The files dropped on the window since the last frame, in the order the
+    /// window system reported them. Winit reports each file of a drop as a
+    /// `WindowEvent::DroppedFile` of its own, all before the redraw the drop
+    /// asks for, so the next frame opens them together
+    /// (`AppState::open_dropped`).
+    pub(crate) dropped_files: Vec<std::path::PathBuf>,
     /// Why the window could not be created, set by `resumed` as it ends the
     /// event loop, and returned by [`run_with_args`] once `run_app` has
     /// returned.
@@ -731,6 +738,15 @@ impl ApplicationHandler<UserEvent> for App {
                 } else if let Some(window) = self.window.as_ref() {
                     window.set_minimized(false);
                     window.focus_window();
+                    window.request_redraw();
+                }
+            }
+            // A file dropped on the window. Kept for the next frame, which
+            // opens every file of the drop as File ▸ Open opens the files
+            // picked in its dialog (`App::run_ui_and_paint`).
+            WindowEvent::DroppedFile(path) => {
+                self.dropped_files.push(path);
+                if let Some(window) = self.window.as_ref() {
                     window.request_redraw();
                 }
             }
