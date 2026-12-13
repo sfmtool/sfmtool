@@ -315,6 +315,16 @@ display suffix the scene adds, so the suggestion is `solve_v02 (2).sfmr`
 *Version+* is the planned answer for the first case; the second should strip
 the suffix.
 
+> _Status (2026-12-12): **Done** — Save As now suggests the next version of
+> the node's file, built from its stem and never its label: a `_vNN`/`-vNN`
+> ending goes up by one keeping its width, any other stem, a solve's
+> `…_10-17` included, gets `_v01`, and the number skips the versions already
+> in the directory (`next_version_file_name`, `AppState::save_as_suggestion`);
+> Save As Minimal suggests `<stem>-minimal.sfmr`. The rule is in
+> `specs/gui/saving.md` § "The suggested name", which the file-browser
+> draft's *Version+* now cites in place of its own digits-before-the-extension
+> rule, branch `bugbash-fix-07-save-as-suggested-name`._
+
 ## 11. No drag-and-drop and no recent files
 
 The File menu has *Open...*, *Save*, *Save As...*, *Save As Minimal...*, *Save

@@ -831,3 +831,111 @@ fn the_save_dialog_of_a_node_from_no_file_names_no_directory() {
 
     assert_eq!(state.save_dialog_directory(id), None);
 }
+
+/// The next version of a stem, with no files beside it.
+fn next(stem: &str) -> String {
+    super::next_version_file_name(stem, [])
+}
+
+/// A `_v` or `-v` version at the end of the stem goes up by one and keeps its
+/// number of digits, growing only when it must.
+#[test]
+fn the_next_version_raises_a_version_ending_and_keeps_its_width() {
+    assert_eq!(next("bull_v03"), "bull_v04.sfmr");
+    assert_eq!(next("bull-v7"), "bull-v8.sfmr");
+    assert_eq!(next("bull_V009"), "bull_V010.sfmr");
+    assert_eq!(next("bull_v99"), "bull_v100.sfmr");
+    // Digits elsewhere in the name are not read.
+    assert_eq!(next("bull_2024_v03"), "bull_2024_v04.sfmr");
+}
+
+/// A stem with no version ending gets `_v01`, so the image range of a solve's
+/// name and other trailing digits are left as they are.
+#[test]
+fn the_next_version_of_a_stem_with_no_version_ending_appends_v01() {
+    assert_eq!(next("bull"), "bull_v01.sfmr");
+    assert_eq!(
+        next("20261212-00-solve-seoul_10-17"),
+        "20261212-00-solve-seoul_10-17_v01.sfmr"
+    );
+    assert_eq!(next("bull-003"), "bull-003_v01.sfmr");
+    assert_eq!(next("scan9"), "scan9_v01.sfmr");
+    // A `v` not after `_` or `-` is part of the name.
+    assert_eq!(next("bullv03"), "bullv03_v01.sfmr");
+    assert_eq!(next("bull_v"), "bull_v_v01.sfmr");
+    // Too many digits to read is no version either.
+    let long = format!("bull_v{}", "9".repeat(30));
+    assert_eq!(next(&long), format!("{long}_v01.sfmr"));
+}
+
+/// The number skips past every version already beside the file, whatever its
+/// case or width, and ignores names that differ in more than the number.
+#[test]
+fn the_next_version_skips_the_versions_that_exist() {
+    let existing = [
+        "bull_v03.sfmr",
+        "BULL_V05.SFMR",
+        "bull_v9.sfmr.bak",
+        "bull_v12a.sfmr",
+        "bull_v.sfmr",
+        "other_v40.sfmr",
+        "bull_v08.matches",
+    ];
+    assert_eq!(
+        super::next_version_file_name("bull_v03", existing),
+        "bull_v06.sfmr"
+    );
+    assert_eq!(
+        super::next_version_file_name("bull", ["bull.sfmr", "bull_v01.sfmr", "bull_v2.sfmr"]),
+        "bull_v03.sfmr"
+    );
+    // A file newer than the existing ones keeps its own number as the floor.
+    assert_eq!(
+        super::next_version_file_name("bull_v07", ["bull_v03.sfmr"]),
+        "bull_v08.sfmr"
+    );
+}
+
+/// Save As suggests the next version of the node's file, skipping the files
+/// in its directory, and never the file it would write over.
+#[test]
+fn save_as_suggests_the_next_version_of_the_node_s_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut state, id, path) = state_from_file(tmp.path());
+    std::fs::write(&path, b"").unwrap();
+    assert_eq!(state.save_as_suggestion(id), "recon_v01.sfmr");
+
+    std::fs::write(tmp.path().join("recon_v01.sfmr"), b"").unwrap();
+    assert_eq!(state.save_as_suggestion(id), "recon_v02.sfmr");
+
+    state
+        .save_node_as(id, &tmp.path().join("recon_v02.sfmr"), None)
+        .expect("a writable path");
+    assert_eq!(state.save_as_suggestion(id), "recon_v03.sfmr");
+}
+
+/// A file opened twice is labelled `recon (2)` the second time, and neither
+/// dialog's suggestion carries that suffix.
+#[test]
+fn the_save_suggestions_of_a_file_opened_twice_carry_no_label_suffix() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut state, _, path) = state_from_file(tmp.path());
+    let second = state.append_node(SceneNode::from_path(&path, SfmrReconstruction::demo(16)));
+    assert_eq!(state.node(second).unwrap().label, "recon (2)");
+
+    assert_eq!(state.save_as_suggestion(second), "recon_v01.sfmr");
+    assert_eq!(state.save_minimal_suggestion(second), "recon-minimal.sfmr");
+}
+
+/// A node with no file has nothing to version and suggests a plain name.
+#[test]
+fn the_save_suggestions_of_a_node_from_no_file_are_plain_names() {
+    let mut state = AppState::new();
+    let id = state.append_node(SceneNode::demo(SfmrReconstruction::demo(16)));
+
+    assert_eq!(state.save_as_suggestion(id), "reconstruction.sfmr");
+    assert_eq!(
+        state.save_minimal_suggestion(id),
+        "reconstruction-minimal.sfmr"
+    );
+}
