@@ -1,0 +1,606 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The colour model of a reconstruction: per image an exposure offset and
+//! three channel offsets, per camera a radial vignetting curve per channel,
+//! all in stops, and the calibration that fits them from the
+//! reconstruction's own tracks.
+//!
+//! Applying the model maps a photograph's stored 8-bit values into one colour
+//! space common to the reconstruction's photographs, in linear light:
+//!
+//! ```text
+//! L        = decode(S / 255)                      the sRGB decode
+//! log2 g   = Δt_i + c_i,ch + log2 v_k,ch(r(x))
+//! L_common = L / g
+//! ```
+//!
+//! [`ColourModel`] holds the parameters, [`PhotographColourRecord`] applies
+//! them to the samples of one image, [`tile_in_common_colour`] to a rendered
+//! tile, and [`calibrate_colour_model`] fits them. No reading uses the model:
+//! every score and mask in the crate is computed on the tiles as rendered.
+//! `specs/core/reconstruction/colour-model.md` specifies all of it.
+//!
+//! ## Precision
+//!
+//! The parameters are `f32`, in stops. The calibration's held-out leftover,
+//! what the values are judged against, is 0.06 stops or more in every
+//! channel of the four checked-in datasets, and an `f32` near 1 resolves
+//! `1.2e-7`. Applying the
+//! model is `f32` arithmetic too: its input is an 8-bit sample, and the
+//! decode, one power of two and one multiplication each round by about
+//! `6e-8` of the value, under 1/60,000 of a grey level after re-encoding.
+//! [`srgb_encode`] of [`srgb_decode`] gives each of the 256 stored values
+//! back to within 0.01, so it rounds to the value it started from, which a
+//! test checks.
+
+use std::sync::LazyLock;
+
+use ndarray::Array3;
+
+use crate::patch::reference_view::ViewTile;
+
+mod calibrate;
+mod fit;
+mod gains;
+#[cfg(test)]
+mod tests;
+
+pub use calibrate::{
+    calibrate_colour_model, calibrate_colour_model_at_views, ColourCalibration,
+    ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState,
+    COVERED_RADIUS_QUANTILE,
+};
+
+/// How far the three channel offsets of one image may sum from zero, in
+/// stops, before [`ColourModel::new`] refuses them: `f32` rounding of three
+/// offsets of a few stops is under `1e-6`, so a sum past this is a caller's
+/// offsets that were never centred.
+pub const CHANNEL_OFFSET_SUM_TOLERANCE: f32 = 1e-4;
+
+/// One image's part of the colour model: how much brighter the photograph is
+/// than the common colour space, in stops (base-2 logarithms of a gain).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ImageColourRecord {
+    /// `Δt`: the photograph's overall brightness, in stops.
+    pub exposure_offset: f32,
+    /// `c_R`, `c_G`, `c_B`: the photograph's colour balance as a gain per
+    /// channel, in stops, summing to zero so they hold no exposure.
+    pub channel_offsets: [f32; 3],
+    /// Whether a calibration fitted this record. An image that is not
+    /// calibrated keeps the identity record.
+    pub calibrated: bool,
+}
+
+impl ImageColourRecord {
+    /// The record that changes nothing, not calibrated.
+    pub const IDENTITY: Self = Self {
+        exposure_offset: 0.0,
+        channel_offsets: [0.0; 3],
+        calibrated: false,
+    };
+
+    /// `Δt + c_ch` for each channel: the base-2 logarithm of the image's
+    /// gain, before its camera's vignetting.
+    pub fn log2_gains(&self) -> [f32; 3] {
+        self.channel_offsets.map(|c| self.exposure_offset + c)
+    }
+}
+
+/// One camera's vignetting: per channel, the coefficients `α_1`, `α_2`,
+/// `α_3` of `log2 v(r) = α_1 ρ² + α_2 ρ⁴ + α_3 ρ⁶` with
+/// `ρ = min(r, covered_radius)`, where `r` is the distance from the image
+/// centre divided by the centre-to-corner distance. `v(0)` is `1` by the
+/// curve's form, so the curve holds no exposure.
+///
+/// Past the covered radius the curve is held at its value there: a
+/// polynomial fitted to observations says nothing beyond them, and left to
+/// run on it can reach stops of gain at a corner no observation is near.
+/// The default has zero coefficients and a covered radius of `0`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CameraVignetting {
+    /// `[channel][power]`: for each of R, G and B, `α_1`, `α_2`, `α_3`.
+    pub coefficients_rgb: [[f32; 3]; 3],
+    /// The largest normalised radius the curve was fitted on data for; at
+    /// every larger radius the curve keeps its value at this one. `0` for a
+    /// camera with no data, which holds the curve at its centre value, `1`,
+    /// so such a camera has no vignetting whatever its coefficients. A
+    /// calibration sets it to the [`COVERED_RADIUS_QUANTILE`] quantile of
+    /// the radii of the camera's used views. Finite and not negative; a
+    /// corner is at `1`.
+    pub covered_radius: f32,
+}
+
+impl CameraVignetting {
+    /// `log2 v(r)` for each channel at normalised radius `radius`, held at
+    /// its value at [`Self::covered_radius`] for every radius past it.
+    pub fn log2_gains(&self, radius: f32) -> [f32; 3] {
+        let held = radius.min(self.covered_radius);
+        let r2 = held * held;
+        self.coefficients_rgb
+            .map(|[a1, a2, a3]| r2 * (a1 + r2 * (a2 + r2 * a3)))
+    }
+
+    /// Whether the curve is `1` at every radius, so the camera has no
+    /// vignetting: every coefficient is zero, or the covered radius is `0`.
+    pub fn is_zero(&self) -> bool {
+        self.covered_radius == 0.0 || self.coefficients_rgb.iter().flatten().all(|&a| a == 0.0)
+    }
+}
+
+/// Why a [`ColourModel`] was refused or could not be applied.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ColourModelError {
+    /// A parameter is not finite: `what` names it.
+    NonFinite { what: String },
+    /// Image `image`'s channel offsets sum to `sum` stops, further from zero
+    /// than [`CHANNEL_OFFSET_SUM_TOLERANCE`].
+    ChannelOffsetSum { image: usize, sum: f32 },
+    /// `image_connected_sets` has `sets` entries where the model has `images`
+    /// images.
+    ConnectedSets { sets: usize, images: usize },
+    /// Image `image` is past the model's `images` images.
+    ImageOutOfRange { image: usize, images: usize },
+    /// Camera `camera` is past the model's `cameras` cameras.
+    CameraOutOfRange { camera: usize, cameras: usize },
+    /// Camera `camera`'s covered radius is `radius`, which is negative.
+    CoveredRadius { camera: usize, radius: f32 },
+    /// A photograph of `width` by `height` pixels has no centre-to-corner
+    /// distance to measure a radius in.
+    ImageSize { width: u32, height: u32 },
+    /// `positions` sample positions were given for a tile of `samples`
+    /// samples.
+    SamplePositions { positions: usize, samples: usize },
+    /// A tile's samples have the shape `shape`, which is not `(R, R, C)`
+    /// with `C` at least 1, or its `valid` holds `valid` flags where the
+    /// tile has `R × R` samples.
+    TileShape { shape: [usize; 3], valid: usize },
+}
+
+impl std::fmt::Display for ColourModelError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NonFinite { what } => write!(f, "{what} is not a finite number"),
+            Self::ChannelOffsetSum { image, sum } => write!(
+                f,
+                "the channel offsets of image {image} sum to {sum} stops; they must sum to 0 \
+                 (within {CHANNEL_OFFSET_SUM_TOLERANCE})"
+            ),
+            Self::ConnectedSets { sets, images } => write!(
+                f,
+                "image_connected_sets has {sets} entries but the colour model has {images} images"
+            ),
+            Self::ImageOutOfRange { image, images } => write!(
+                f,
+                "image {image} is out of range for a colour model of {images} images"
+            ),
+            Self::CameraOutOfRange { camera, cameras } => write!(
+                f,
+                "camera {camera} is out of range for a colour model of {cameras} cameras"
+            ),
+            Self::CoveredRadius { camera, radius } => write!(
+                f,
+                "the covered radius of camera {camera} is {radius}; it must be 0 or more"
+            ),
+            Self::ImageSize { width, height } => write!(
+                f,
+                "a photograph of {width} x {height} pixels has no radius to measure vignetting in"
+            ),
+            Self::SamplePositions { positions, samples } => write!(
+                f,
+                "{positions} sample positions were given for a tile of {samples} samples"
+            ),
+            Self::TileShape { shape, valid } => write!(
+                f,
+                "the tile's samples have the shape {shape:?} and it has {valid} valid flags; \
+                 a tile is (R, R, C) samples with C at least 1 and R x R flags"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ColourModelError {}
+
+/// The colour model of a reconstruction: one [`ImageColourRecord`] per image
+/// and one [`CameraVignetting`] per camera.
+///
+/// The fields are private so that every value holds finite parameters and
+/// channel offsets that sum to zero: [`Self::new`] checks a caller's, and
+/// [`Self::identity`] and the calibration make their own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColourModel {
+    images: Vec<ImageColourRecord>,
+    vignetting: Vec<CameraVignetting>,
+}
+
+impl ColourModel {
+    /// The model that changes nothing: every image at
+    /// [`ImageColourRecord::IDENTITY`] and every camera without vignetting.
+    pub fn identity(image_count: usize, camera_count: usize) -> Self {
+        Self {
+            images: vec![ImageColourRecord::IDENTITY; image_count],
+            vignetting: vec![CameraVignetting::default(); camera_count],
+        }
+    }
+
+    /// A model of a caller's parameters: `images` in image order and
+    /// `vignetting` in camera order.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::NonFinite`] for a parameter that is not finite,
+    /// and [`ColourModelError::ChannelOffsetSum`] for an image whose channel
+    /// offsets do not sum to zero.
+    pub fn new(
+        images: Vec<ImageColourRecord>,
+        vignetting: Vec<CameraVignetting>,
+    ) -> Result<Self, ColourModelError> {
+        for (image, record) in images.iter().enumerate() {
+            if !record.exposure_offset.is_finite() {
+                return Err(ColourModelError::NonFinite {
+                    what: format!("the exposure offset of image {image}"),
+                });
+            }
+            if record.channel_offsets.iter().any(|c| !c.is_finite()) {
+                return Err(ColourModelError::NonFinite {
+                    what: format!("a channel offset of image {image}"),
+                });
+            }
+            let sum: f32 = record.channel_offsets.iter().sum();
+            if sum.abs() > CHANNEL_OFFSET_SUM_TOLERANCE {
+                return Err(ColourModelError::ChannelOffsetSum { image, sum });
+            }
+        }
+        for (camera, v) in vignetting.iter().enumerate() {
+            if v.coefficients_rgb.iter().flatten().any(|a| !a.is_finite()) {
+                return Err(ColourModelError::NonFinite {
+                    what: format!("a vignetting coefficient of camera {camera}"),
+                });
+            }
+            if !v.covered_radius.is_finite() {
+                return Err(ColourModelError::NonFinite {
+                    what: format!("the covered radius of camera {camera}"),
+                });
+            }
+            if v.covered_radius < 0.0 {
+                return Err(ColourModelError::CoveredRadius {
+                    camera,
+                    radius: v.covered_radius,
+                });
+            }
+        }
+        Ok(Self { images, vignetting })
+    }
+
+    /// The per-image records, in image order.
+    pub fn images(&self) -> &[ImageColourRecord] {
+        &self.images
+    }
+
+    /// The per-camera vignetting, in camera order.
+    pub fn vignetting(&self) -> &[CameraVignetting] {
+        &self.vignetting
+    }
+
+    /// Whether applying the model changes no value: every exposure offset
+    /// and channel offset is zero and no camera has vignetting
+    /// ([`CameraVignetting::is_zero`]).
+    pub fn is_identity(&self) -> bool {
+        self.images
+            .iter()
+            .all(|r| r.exposure_offset == 0.0 && r.channel_offsets == [0.0; 3])
+            && self.vignetting.iter().all(CameraVignetting::is_zero)
+    }
+
+    /// Fix the model's gauge by recentring: over the calibrated images of
+    /// each connected set, make the mean exposure offset zero and the mean
+    /// channel offset zero in each channel, after moving the mean of each
+    /// image's three channel offsets into its exposure offset so that they
+    /// sum to zero.
+    ///
+    /// `image_connected_sets[i]` names the connected set of image `i`; any
+    /// numbering does. Adding one constant to the exposure offsets of a set,
+    /// or to one channel's offsets, changes no comparison between its
+    /// photographs, so the recentred model corrects every pair of
+    /// photographs of a set exactly as the model before it did. An image that
+    /// is not calibrated is left as it is and counts in no mean.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::ConnectedSets`] where `image_connected_sets` does
+    /// not hold one entry per image.
+    pub fn recentre(&mut self, image_connected_sets: &[u32]) -> Result<(), ColourModelError> {
+        let means = self.set_means(image_connected_sets)?;
+        for (record, set) in self.images.iter_mut().zip(image_connected_sets) {
+            if !record.calibrated {
+                continue;
+            }
+            // The means were taken with each image's own channel mean moved
+            // into its exposure, so move it here too.
+            let own = (record
+                .channel_offsets
+                .iter()
+                .map(|&c| f64::from(c))
+                .sum::<f64>()
+                / 3.0) as f32;
+            let [exposure, channels @ ..] = means[set];
+            record.exposure_offset += own - exposure as f32;
+            for (c, mean) in record.channel_offsets.iter_mut().zip(channels) {
+                *c -= own + mean as f32;
+            }
+        }
+        Ok(())
+    }
+
+    /// How far the model is from recentred: the largest absolute value, over
+    /// the connected sets, of the mean exposure offset and the mean channel
+    /// offset of each channel of its calibrated images, and over the
+    /// calibrated images of the sum of each one's channel offsets, in stops.
+    /// `0` for a model with no calibrated image.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::recentre`].
+    pub fn recentring_residual(
+        &self,
+        image_connected_sets: &[u32],
+    ) -> Result<f32, ColourModelError> {
+        let means = self.set_means(image_connected_sets)?;
+        let sets = means
+            .values()
+            .flat_map(|m| m.iter().map(|v| v.abs() as f32))
+            .fold(0.0_f32, f32::max);
+        let sums = self
+            .images
+            .iter()
+            .filter(|r| r.calibrated)
+            .map(|r| r.channel_offsets.iter().sum::<f32>().abs())
+            .fold(0.0_f32, f32::max);
+        Ok(sets.max(sums))
+    }
+
+    /// Per connected set, the mean over its calibrated images of the
+    /// exposure offset and of the three channel offsets, each taken with the
+    /// image's own channel mean moved into its exposure. `f64` sums, since a
+    /// set can hold many thousands of images.
+    fn set_means(
+        &self,
+        image_connected_sets: &[u32],
+    ) -> Result<std::collections::BTreeMap<u32, [f64; 4]>, ColourModelError> {
+        if image_connected_sets.len() != self.images.len() {
+            return Err(ColourModelError::ConnectedSets {
+                sets: image_connected_sets.len(),
+                images: self.images.len(),
+            });
+        }
+        let mut sums: std::collections::BTreeMap<u32, ([f64; 4], usize)> = Default::default();
+        for (record, &set) in self.images.iter().zip(image_connected_sets) {
+            let (sum, count) = sums.entry(set).or_insert(([0.0; 4], 0));
+            if !record.calibrated {
+                continue;
+            }
+            let channels = record.channel_offsets.map(f64::from);
+            let own = channels.iter().sum::<f64>() / 3.0;
+            sum[0] += f64::from(record.exposure_offset) + own;
+            for (s, c) in sum[1..].iter_mut().zip(channels) {
+                *s += c - own;
+            }
+            *count += 1;
+        }
+        Ok(sums
+            .into_iter()
+            .map(|(set, (sum, count))| (set, sum.map(|s| s / count.max(1) as f64)))
+            .collect())
+    }
+
+    /// The colour record of one photograph: image `image`'s record with the
+    /// vignetting of its camera `camera`, for a photograph of `width` by
+    /// `height` pixels, ready to apply to samples of that photograph.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::ImageOutOfRange`] and
+    /// [`ColourModelError::CameraOutOfRange`] for an index past the model,
+    /// and [`ColourModelError::ImageSize`] for a photograph with no pixels.
+    pub fn photograph_record(
+        &self,
+        image: usize,
+        camera: usize,
+        width: u32,
+        height: u32,
+    ) -> Result<PhotographColourRecord, ColourModelError> {
+        let record = *self
+            .images
+            .get(image)
+            .ok_or(ColourModelError::ImageOutOfRange {
+                image,
+                images: self.images.len(),
+            })?;
+        let vignetting =
+            *self
+                .vignetting
+                .get(camera)
+                .ok_or(ColourModelError::CameraOutOfRange {
+                    camera,
+                    cameras: self.vignetting.len(),
+                })?;
+        if width == 0 || height == 0 {
+            return Err(ColourModelError::ImageSize { width, height });
+        }
+        Ok(PhotographColourRecord::new(
+            record, vignetting, width, height,
+        ))
+    }
+}
+
+/// The colour record of one photograph: its image's record and its camera's
+/// vignetting, with the photograph's size, so it gives the correction for a
+/// sample at any position of the photograph. Made by
+/// [`ColourModel::photograph_record`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PhotographColourRecord {
+    log2_gains: [f32; 3],
+    vignetting: CameraVignetting,
+    centre: [f32; 2],
+    /// One over the centre-to-corner distance, in pixels.
+    inverse_corner_distance: f32,
+}
+
+impl PhotographColourRecord {
+    fn new(
+        record: ImageColourRecord,
+        vignetting: CameraVignetting,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        let centre = [0.5 * width as f32, 0.5 * height as f32];
+        Self {
+            log2_gains: record.log2_gains(),
+            vignetting,
+            centre,
+            inverse_corner_distance: 1.0 / centre[0].hypot(centre[1]),
+        }
+    }
+
+    /// The radius the vignetting curve is evaluated at for photograph
+    /// position `position`, `[x, y]` in pixels with a pixel's centre at its
+    /// index plus `0.5`: the distance from the image centre divided by the
+    /// centre-to-corner distance, so `0` at the centre and `1` at a corner.
+    pub fn normalised_radius(&self, position: [f32; 2]) -> f32 {
+        (position[0] - self.centre[0]).hypot(position[1] - self.centre[1])
+            * self.inverse_corner_distance
+    }
+
+    /// `log2 g` for each channel at `position`: by how many stops the
+    /// photograph is brighter there than the common colour space,
+    /// `Δt + c_ch + log2 v_ch(r)`.
+    pub fn log2_gains(&self, position: [f32; 2]) -> [f32; 3] {
+        let v = self.vignetting.log2_gains(self.normalised_radius(position));
+        [0, 1, 2].map(|c| self.log2_gains[c] + v[c])
+    }
+
+    /// The correction factor for a sample at `position`, per channel: what a
+    /// linear-light value of the photograph is multiplied by to give its
+    /// value in the common colour space, `1 / g = 2^(−log2 g)`.
+    pub fn correction_factors(&self, position: [f32; 2]) -> [f32; 3] {
+        self.log2_gains(position).map(|g| (-g).exp2())
+    }
+
+    /// A stored 8-bit colour of the photograph at `position`, in the common
+    /// colour space, in linear light: `decode(S / 255) / g` per channel.
+    pub fn to_common_linear(&self, stored_rgb: [u8; 3], position: [f32; 2]) -> [f32; 3] {
+        let factors = self.correction_factors(position);
+        [0, 1, 2].map(|c| srgb_decode(stored_rgb[c]) * factors[c])
+    }
+}
+
+/// The sRGB decode of IEC 61966-2-1 of a stored 8-bit value `S`, to linear
+/// light in `0 ..= 1`: `v / 12.92` where `v = S / 255` is at most `0.04045`,
+/// and `((v + 0.055) / 1.055)^2.4` above. Read from a table of the 256
+/// values.
+pub fn srgb_decode(stored: u8) -> f32 {
+    static TABLE: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|s| {
+            let v = s as f32 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    TABLE[usize::from(stored)]
+}
+
+/// The sRGB encode of a linear-light value, on the stored scale `0 ..= 255`
+/// as a real number: the inverse of [`srgb_decode`]. A value at or below `0`
+/// encodes to `0`. A value above `1`, which a corrected sample of a
+/// photograph darker than the common space can be, follows the same curve
+/// past `255` and is not clamped, so a difference of two encoded values
+/// keeps its size there; a caller that stores bytes rounds and clamps.
+pub fn srgb_encode(linear: f32) -> f32 {
+    let v = if linear <= 0.0 {
+        0.0
+    } else if linear <= 0.003_130_8 {
+        12.92 * linear
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    };
+    255.0 * v
+}
+
+/// A rendered tile in the common colour space, made by
+/// [`tile_in_common_colour`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommonColourTile {
+    /// The `(R, R, 3)` samples in linear light, R, G and B, each the tile's
+    /// stored value decoded and divided by its photograph's gain at the
+    /// sample's position. `0` where the sample carries no data.
+    pub linear_rgb: Array3<f32>,
+    /// Per sample, row-major: whether it carries data: the tile's
+    /// [`ViewTile::valid`], and `false` for a sample given no position.
+    pub valid: Vec<bool>,
+}
+
+impl CommonColourTile {
+    /// The samples re-encoded to the stored encoding ([`srgb_encode`]), on
+    /// the scale `0 ..= 255` as real numbers and not clamped.
+    pub fn encoded_rgb(&self) -> Array3<f32> {
+        self.linear_rgb.mapv(srgb_encode)
+    }
+}
+
+/// A rendered tile mapped into the common colour space: each sample that
+/// carries data, decoded to linear light and divided by `record`'s gain at
+/// the photograph position the sample was read at.
+///
+/// `positions` are the tile's sample positions on its photograph, row-major
+/// ([`view_tile_sample_positions`](crate::patch::reference_view::view_tile_sample_positions)
+/// for the same patch, surface, keypoint and resolution), and `record` the
+/// colour record of that photograph. A tile of one or two channels is grey,
+/// and its one colour channel is read for R, G and B, as a stored bitmap
+/// reads it. The tile itself is not changed: every reading of it is taken as
+/// before.
+///
+/// # Errors
+///
+/// [`ColourModelError::SamplePositions`] where `positions` does not hold one
+/// entry per sample of the tile, and [`ColourModelError::TileShape`] for a
+/// tile a caller built whose samples are not square with a channel, or
+/// whose `valid` does not hold one flag per sample.
+pub fn tile_in_common_colour(
+    tile: &ViewTile,
+    positions: &[Option<[f32; 2]>],
+    record: &PhotographColourRecord,
+) -> Result<CommonColourTile, ColourModelError> {
+    let r = tile.resolution();
+    let shape = tile.samples.shape();
+    if shape[1] != r || shape[2] == 0 || tile.valid.len() != r * r {
+        return Err(ColourModelError::TileShape {
+            shape: [shape[0], shape[1], shape[2]],
+            valid: tile.valid.len(),
+        });
+    }
+    if positions.len() != r * r {
+        return Err(ColourModelError::SamplePositions {
+            positions: positions.len(),
+            samples: r * r,
+        });
+    }
+    let colour = tile.channels() >= 3;
+    let mut linear_rgb = Array3::<f32>::zeros((r, r, 3));
+    let mut valid = tile.valid.clone();
+    for k in 0..r * r {
+        let (row, col) = (k / r, k % r);
+        let Some(position) = positions[k].filter(|_| valid[k]) else {
+            valid[k] = false;
+            continue;
+        };
+        let stored = [0, 1, 2].map(|c| tile.samples[[row, col, if colour { c } else { 0 }]]);
+        let common = record.to_common_linear(stored, position);
+        for c in 0..3 {
+            linear_rgb[[row, col, c]] = common[c];
+        }
+    }
+    Ok(CommonColourTile { linear_rgb, valid })
+}

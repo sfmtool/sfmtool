@@ -27,7 +27,7 @@ the entry points, the kept regions, the pool and the tile path in
 [sampler/source.rs](../../../crates/sfmtool-core/src/camera/sampler/source.rs),
 [sampler/pool.rs](../../../crates/sfmtool-core/src/camera/sampler/pool.rs) and
 [sampler/tile_window.rs](../../../crates/sfmtool-core/src/camera/sampler/tile_window.rs),
-`source_clipped_share` beside `clipped_share` in
+`source_clipped_share` and `source_clipped_samples` beside `clipped_share` in
 [reference_view/tile.rs](../../../crates/sfmtool-core/src/patch/reference_view/tile.rs),
 and `sample_source_member_grid` beside `sample_member_grid` in
 [cluster_refine.rs](../../../crates/sfmtool-core/src/patch/cluster_refine.rs).
@@ -140,6 +140,8 @@ pub fn read_source_rect<'p>(source: &TiledPhotograph, pool: &'p RegionPool, leve
     rect: LevelRect, progress) -> Result<SourceRect<'p>, PhotographReadError>;
 pub fn source_clipped_share(source: &TiledPhotograph,
     outline: &[[f64; 2]], progress) -> Result<Option<f64>, PhotographReadError>;
+pub fn source_clipped_samples(source: &TiledPhotograph, positions: &[Option<[f32; 2]>],
+    jacobian: Option<[[f64; 2]; 2]>, progress) -> Result<Vec<bool>, PhotographReadError>;
 pub fn sample_source_member_grid(view, position: [f64; 2], affine_shape: [[f64; 2]; 2],
     params: &ClusterRefineParams, progress) -> Result<Option<Vec<f32>>, PhotographReadError>;
 
@@ -177,6 +179,7 @@ impl SourceRect<'_> { pub fn image(&self) -> &ImageU8; }
 | `read_source_samples` | for a `border` of 0 or 1, each position's `(2 + 2 · border)²` pixels from `floor(x − 0.5) − border` and `floor(y − 0.5) − border`, each address clamped to the level, and the bilinear in-cell fractions | the windows, or `OutOfRange` for a `border` over 1; from the windows the grown plane's value and Sobel gradient blend as `sample_bilinear_u8` and `sobel_gradient` do |
 | `read_source_rect` | a rectangle the kernel's own arithmetic defines | its pixels, copied whether or not the reservation succeeds |
 | `source_clipped_share` | [`clipped_share`](../patch/reference-view.md): the share of level-0 pixel centres inside a tile's outline that are clipped | the same share as over the whole level 0, or `None` for an outline of fewer than three points |
+| `source_clipped_samples` | for each sample position of a tile, the level-0 pixels under the sample's footprint ([reference-view.md](../patch/reference-view.md)), read from one copy of the level-0 rectangle that bounds every footprint | per sample, whether any of those pixels is clipped; `false` for a sample with no position or off the photograph |
 | `sample_source_member_grid` | `sample_member_grid`: a cluster member's `R x R` grid at its position and shape, its level and map by the cluster refinement's own rules, read through `sample_source_grid` with `GridEdge::Clamp` | the raw samples, interleaved, or `None` where `sample_member_grid` gives `None` |
 
 **Why it is shaped this way.** A kernel never computes a region or touches a
@@ -234,8 +237,9 @@ regions are opaque to the kernel: it never asks whether a read reused them,
 and reuse changes no value. `read_source_rect` takes the pool itself, since
 its rectangle is the kernel's and the `SourceRect` it returns is what the
 kernel keeps; `source_clipped_share` takes no pool, since it holds one tile at
-a time and copies nothing. The panels' reads on the GUI thread are not one
-kernel call but many small ones a frame, so each panel owns one pool of
+a time and copies nothing, and `source_clipped_samples` takes none, since its
+one copy, the level-0 rectangle under a tile, is dropped before it returns.
+The panels' reads on the GUI thread are not one kernel call but many small ones a frame, so each panel owns one pool of
 `REGION_POOL_BYTES_PER_THREAD` that all of them share, and makes a
 `ViewRegions` for each picture it cuts, dropped once the picture is cut: a
 panel keeps the picture, not the regions. A panel renders on the GUI thread,

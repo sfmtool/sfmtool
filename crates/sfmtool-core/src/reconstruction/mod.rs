@@ -8,6 +8,7 @@ pub mod add_image_to_tracks;
 pub mod add_images;
 pub(crate) mod bulk_point_order;
 pub mod bundle_adjust;
+pub mod colour_model;
 pub(crate) mod data;
 pub mod drop_image_adjustments;
 mod edit;

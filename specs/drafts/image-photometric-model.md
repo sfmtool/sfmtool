@@ -1,8 +1,14 @@
 # Image Photometric Model
 
 **Status:** Draft. A proposal for a per-photograph colour model stored in the
-`.sfmr` file, introduced in four stages. Nothing in it is built: no code, no
-format change and no standing spec changes with this draft.
+`.sfmr` file, introduced in four stages. One part of stage 1 is built and has
+a standing spec,
+[core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md):
+the model, the function that applies it to a sample and to a rendered tile,
+and the calibration, in `sfmtool-core`. That spec describes them, and this
+draft stays the proposal for everything else: the `.sfmr` section and its
+format version, the binding, the `sfm xform` options and the viewer edit of
+stage 1, and stages 2 to 4.
 
 Decided by the maintainer (2026-10-10 and 2026-12-12):
 
@@ -50,14 +56,20 @@ Decided by the maintainer (2026-10-10 and 2026-12-12):
   format version, the next after 18
   ([What `format-versions.md` requires](#what-format-versionsmd-requires));
 - the new names this draft proposes spell `colour`, in identifiers as in
-  prose ([Proposed interface](#proposed-interface)).
+  prose ([Proposed interface](#proposed-interface));
+- the leftover is one set of figures per reconstruction
+  ([open question 10](#open-questions)), the calibration's clipping rule is
+  the photograph rule ([open question 16](#open-questions)), and its floors
+  are derived from the held-out leftover and not from a fixed count
+  ([open question 17](#open-questions)).
 
 Not decided: the questions under [Open questions](#open-questions), each
 stated as a choice with a recommendation. Some of them are not wholly open:
-question 1 records a decision; questions 4, 11, 12 and 18 record what the
-first version holds and stay open for a later version; and question 3 asks
-the maintainer to confirm the decision against a per-tile term in the light
-of its measured cost, and that decision stands until he answers.
+questions 1, 10, 16 and 17 record decisions; questions 4, 11, 12 and 18
+record what the first version holds and stay open for a later version; and
+question 3 asks the maintainer to confirm the decision against a per-tile
+term in the light of its measured cost, and that decision stands until he
+answers.
 
 Amends, once built (stage by stage in [The four stages](#the-four-stages)):
 
@@ -175,8 +187,9 @@ the [file layout](#what-the-sfmr-file-stores) and the
 
 - **Amends:** [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
   and the version table of
-  [formats/format-versions.md](../formats/format-versions.md); a new spec
-  for the calibration in `core/`; [python-bindings.md](../python-bindings.md);
+  [formats/format-versions.md](../formats/format-versions.md);
+  [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md),
+  the calibration's spec; [python-bindings.md](../python-bindings.md);
   the `xform` command's spec; a new edit spec under `gui/edits/`.
 - **Measured before stage 2 begins:**
   - the held-out leftover per channel on the four checked-in datasets and on
@@ -441,10 +454,15 @@ brighter the photograph is than the common space.
 |---|---|---|---|
 | Exposure | per image | `Δt_i`, 1 value | The photograph's overall brightness: exposure time, aperture, gain and the camera's own tone processing together |
 | Channel offsets | per image | `c_i,R`, `c_i,G`, `c_i,B`, summing to 0 | The photograph's colour balance, as a gain per channel. A white-point shift in diagonal form |
-| Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` per channel, 9 values | `log2 v(r) = α_1 r² + α_2 r⁴ + α_3 r⁶`, with `r` the distance from the image centre divided by the centre-to-corner distance. Lens falloff that the camera's processing leaves in the photograph |
+| Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` per channel, 9 values, and the covered radius `R`, 1 value per camera | `log2 v(r) = α_1 ρ² + α_2 ρ⁴ + α_3 ρ⁶` with `ρ = min(r, R)`, and `r` the distance from the image centre divided by the centre-to-corner distance. Lens falloff that the camera's processing leaves in the photograph. `R` is the largest radius the calibration had data for, and past it the curve keeps its value at `R` |
 
 *Decided (2026-12-12):* the first version holds these three stages, and the
-parts listed under "Deferred" below are left out of it.
+parts listed under "Deferred" below are left out of it. *Decided
+(2026-12-13):* the model records each camera's covered radius and holds the
+vignetting curve constant past it, since a curve left to run on reached
+more than a stop of gain at a corner no observation was near
+([The model](../core/reconstruction/colour-model.md#the-model) gives the
+rule as built).
 
 **Why these three are the first version.** Each was fitted on three datasets
 and judged on points held out of the fit
@@ -519,17 +537,26 @@ core's `clipped_share` reads them, since the sampler's blending moves a
 clipped value off the limit. A texel that is clipped in any view is left
 out of the fit for the whole point, and the count is reported. The
 2026-12-12 measurement read clipping on tile values (at or above 250, at or
-below 3) instead, and reports the photograph-level share beside it; which
-rule the calibration uses is [open question 16](#open-questions).
+below 3) instead, and reports the photograph-level share beside it.
+*Decided (2026-12-12):* the calibration uses the photograph rule
+([open question 16](#open-questions)).
 
 ### Calibration from the reconstruction's own tracks
 
 The calibration reads the photographs and the reconstruction, and fits the
 record so that each view of a point agrees with the point's other views.
-*Decided (2026-12-12):* the calibration is as specified here. Its floors
-([open question 17](#open-questions)), its clipping rule
-([open question 16](#open-questions)) and the settings of the fit (the trim
-share, the tolerance on an increment, the number of rounds) stay open.
+*Decided (2026-12-12):* the calibration is as specified here, its clipping
+rule is the photograph rule ([open question 16](#open-questions)) and its
+floors are derived from the held-out leftover
+([open question 17](#open-questions)). It is built, and
+[core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
+specifies it as built, with the settings of the fit (the trim share, the
+tolerance on an increment, the number of rounds) and their defaults. The
+code differs from the steps below in two places, and that spec states both:
+in step 4 each `y` is multiplied by `(n − 1) / n`, with `n` the number of
+the point's views, before it is fitted
+([The fit](../core/reconstruction/colour-model.md#the-fit)), and in step 6
+each half of the points is read through a model fitted on the other half.
 
 **Run more than once.** Calibration is an operation run more than once over
 a reconstruction's life. The first run has only the masks the file already
@@ -619,11 +646,17 @@ states the rest as not calibrated, rather than refusing:
   is `not_calibrated`.
 - An image with fewer usable observations than a floor keeps `Δt = 0` and
   zero channel offsets and is marked not calibrated in the per-image status
-  ([file layout](#what-the-sfmr-file-stores)). The floor is
-  [open question 17](#open-questions).
+  ([file layout](#what-the-sfmr-file-stores)). The floor is derived from
+  the held-out leftover ([open question 17](#open-questions)): an image is
+  calibrated where the data determine its record, that is, where the
+  record's standard error is below the held-out leftover, whether or not
+  the record differs from the identity
+  ([What is kept](../core/reconstruction/colour-model.md#what-is-kept)).
 - A camera's vignetting is fitted only where its observations cover the
-  radius: on `seoul_bull_sculpture` 12 observations lie beyond `r = 0.8`
-  and the fitted corner values are extrapolations. A camera whose
+  radius: on `seoul_bull_sculpture` 12 observations lie beyond `r = 0.8`.
+  The model records the radius covered, the 0.99 quantile of the radii of
+  the camera's used views, and past it the curve keeps its value there, so
+  no corner value is an extrapolation. A camera whose
   vignetting does not lower the held-out leftover keeps zero coefficients.
 - Images that share no track with the rest form their own connected set and
   are recentred on their own. Their exposure relative to the other sets is
@@ -661,10 +694,16 @@ this section is for the maintainer to decide on.
 | `colour_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | `c_i,R`, `c_i,G`, `c_i,B`, stops, each row summing to 0 |
 | `colour_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | A code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
 | `colour_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel, `α_1`, `α_2`, `α_3` |
+| `colour_model/camera_vignetting_covered_radius.{C}.float32.zst` | `(C,)` `float32` | Per camera, the covered radius `R`, finite and not negative, in units of the centre-to-corner distance. The curve is evaluated at `min(r, R)`. `0` for a camera with no data, which has no vignetting |
+
+The covered radius is proposed as an entry of its own and not as a tenth
+value in each camera's row of the coefficients, because it is one value per
+camera where the coefficients are three per channel, and an array of mixed
+meaning would need its layout stated in words.
 
 `float32` is the precision the fit works in. The leftover the values are
 judged against is 0.07 stops or more, and the arrays hold four values per
-image and nine per camera, so a narrower type would save nothing that
+image and ten per camera, so a narrower type would save nothing that
 matters and would need a rounding rule.
 
 **Where the entries go.** *Decided (2026-12-12):* in a section of their
@@ -725,7 +764,7 @@ adjusted when a need for a change shows. A sketch:
       { "name": "channel_offsets", "scope": "image",
         "definition": "channel_offset per R, G, B, stops, summing to 0 over the channels" },
       { "name": "vignetting", "scope": "camera",
-        "definition": "log2_vignetting = a1*r^2 + a2*r^4 + a3*r^6 per channel, r the distance of the pixel centre from the image centre divided by the centre-to-corner distance" }
+        "definition": "log2_vignetting = a1*p^2 + a2*p^4 + a3*p^6 per channel, p = min(r, covered_radius), r the distance of the pixel centre from the image centre divided by the centre-to-corner distance, covered_radius per camera" }
     ],
     "recentring": "over the images of each connected set, the mean exposure_offset is 0 and the mean channel_offset is 0 per channel",
     "clipped": "a sample with a photograph pixel of 0 or 255 in any channel under its taps is left out of the fit"
@@ -821,25 +860,20 @@ The new names this draft proposes spell `colour`, in identifiers as in
 prose, by the maintainer's decision (2026-12-12), so the feature is spelled
 one way; names that exist today, such as `colors_rgb`, keep their spelling.
 A settings struct is `*Options`
-([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"). The glossary gets
+([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"). The glossary holds
 entries for **colour model**, **colour record** and **held-out leftover**
-when stage 1 is built.
+([GLOSSARY.md](../GLOSSARY.md) § "The colour model").
 
 ```rust
-/// The colour model of a reconstruction: one record per image, the
-/// vignetting of each camera, and the calibration that wrote them.
+/// The colour model of a reconstruction: one record per image and the
+/// vignetting of each camera.
 pub struct ColourModel { /* … */ }
 
 /// One image's part: its exposure offset and channel offsets, in stops,
 /// and whether it was calibrated.
 pub struct ImageColourRecord { /* … */ }
 
-pub struct ColourCalibrationOptions {
-    pub min_observations: usize, // 3
-    pub trim_share: f32,         // 0.8
-    pub max_rounds: usize,       // 6
-    pub sampler: SamplerChoice,  // per view
-}
+pub struct ColourCalibrationOptions { /* … */ }
 
 /// The fitted model with what the fit measured: the held-out leftover and
 /// the per-image counts.
@@ -848,25 +882,32 @@ pub struct ColourCalibration { /* … */ }
 pub fn calibrate_colour_model(
     reconstruction: &SfmrReconstruction,
     photographs: &PhotographCache,
+    pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress,
 ) -> Result<ColourCalibration, ColourCalibrationError>;
 ```
 
-- **Core.** The calibration is one function in `sfmtool-core` that takes a
-  `&Progress`, since it renders every observation, and returns the model
-  with its report in one value, so a caller cannot keep the model and lose
-  the leftover that stage 2 needs. It returns an error for input it cannot
-  read; too little data is a `not_calibrated` result, not an error.
+- **Core.** Built:
+  [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
+  gives the interface as it is, with the options and their defaults. The
+  calibration takes a `&Progress`, since it renders every observation, and
+  the region pool its caller made for the call, as every render of a whole
+  reconstruction does. It returns the model with its report in one value,
+  so a caller cannot keep the model and lose the leftover that stage 2
+  needs. It returns an error for input it cannot read; too little data is a
+  `not_calibrated` result, not an error. The model type holds the
+  parameters only, and the calibration that wrote them is in the report.
 - **Format crate.** `sfmtool-sfmr-format` reads, writes and validates the
   section and its metadata.
 - **Binding.** `SfmrReconstruction.calibrate_colour_model(...)` returns a new
   reconstruction with the model set and the report as a dict; a read-only
   `colour_model` getter; `clone_with_changes(colour_model=...)`, with `None`
   to drop it. No Python wrapper repeats what the binding does.
-- **Applying the record.** A function that maps a rendered tile and its
-  sample positions into the common colour space, used by the viewer and by
-  measurements at stage 1 and by the readings from stage 2. Whether the
+- **Applying the record.** Built, in the same spec: a function that maps a
+  rendered tile and its sample positions into the common colour space, for
+  the viewer and for measurements at stage 1 and for the readings from
+  stage 2. Whether the
   sampler applies the record itself is
   [open question 13](#open-questions).
 - **CLI.** `sfm xform --calibrate-colour-model` and
@@ -1130,9 +1171,10 @@ after the colour model.
    [reference-view.md](../core/patch/reference-view.md) stores the view
    with the most detail rather than a mean. Revisit with stage 3's results.
 10. **Whether the leftover is one number per reconstruction, or per
-    photograph and per viewing-angle bin.** Recommended: per reconstruction
-    in the stage 1 file (per channel, with its common and chromatic parts),
-    and angle bins added at stage 2 if the bars measured there need them.
+    photograph and per viewing-angle bin.** *Decided (2026-12-12):* one
+    figure per reconstruction (per channel, with its common and chromatic
+    parts). Angle bins are added at stage 2 if the bars measured there need
+    them.
 11. **The response curve.** *Decided (2026-12-12) for the first version:*
     sRGB's decode, fixed. Open for a second version. Choices: a
     highlight-compression term per camera; PPISP's four-parameter curve per
@@ -1144,7 +1186,9 @@ after the colour model.
     centre; the camera's principal point. Choices for the channels: one
     curve per channel; one curve for all three. Recommended: one curve is
     the simplification to test, since the one camera with clear falloff
-    showed the same curve in all three channels.
+    showed the same curve in all three channels. The covered radius is
+    measured from the same centre as the curve, so a change of centre
+    changes both.
 13. **Whether the sampler applies the record when it renders a tile,** so
     that every consumer of a tile receives the common colour space, or
     whether each reading applies it. Recommended: each reading applies it
@@ -1159,12 +1203,16 @@ after the colour model.
 16. **Which clipping rule the calibration uses:** photograph pixels at `0`
     or `255` under a sample's taps (what the glossary's clipped share
     counts), or tile
-    values near the limits (as measured). Recommended: the photograph rule,
-    with the measurement repeated under it.
+    values near the limits (as measured). *Decided (2026-12-12):* the
+    photograph rule.
 17. **The floors of the calibration:** the fewest observations for an image
     to be calibrated, and the radius coverage for a camera's vignetting.
-    Recommended: derive each from the held-out leftover (an image or a
-    stage is kept where it lowers the leftover) and not from a fixed count.
+    *Decided (2026-12-12):* each is derived from the held-out leftover and
+    not from a fixed count. An image is calibrated where its record's
+    standard error is below the held-out leftover: taking the measurement
+    determines the calibration, not whether the image had to be adjusted,
+    so a well-measured record near the identity is kept. A model stage such
+    as a camera's vignetting is kept where it lowers the held-out leftover.
 18. **Rig cameras.** Whether the sensors of a rig share exposure per frame,
     which would halve the per-image parameters on `kerry_park`. Not
     measured. *Decided (2026-12-12) for the first version:* per image. Open

@@ -9,7 +9,7 @@ use ndarray::Array3;
 
 use crate::camera::image::ImageU8Pyramid;
 use crate::camera::sampler::{
-    check_source, render_phase, render_source_tile, Sampler, SamplerChoice, ViewRegions,
+    check_source, render_phase, render_source_tile, LevelRect, Sampler, SamplerChoice, ViewRegions,
 };
 use crate::camera::tiled_photograph::{
     PhotographReadError, PhotographTile, TileKey, TiledPhotograph,
@@ -187,13 +187,7 @@ pub fn render_view_tile_on_surface(
     );
     let sampler = sampler.for_jacobian(jacobian);
     let channels = view.source.channels() as usize;
-    let mut map = WarpMap::from_patch_surface(
-        &patch_frame,
-        surface,
-        view.camera,
-        view.cam_from_world,
-        resolution as u32,
-    );
+    let mut map = tile_warp_map(&patch_frame, surface, view, resolution);
     let r = resolution as u32;
     let valid: Vec<bool> = (0..r * r).map(|k| map.is_valid(k % r, k / r)).collect();
     let outline = tile_outline(&map);
@@ -232,6 +226,141 @@ pub fn render_view_tile_on_surface(
         coverage,
         render: TileRender::through(surface.is_some()),
     })
+}
+
+/// The warp a tile of `patch_frame` in `view` is rendered through: where each
+/// sample's place on `surface` projects on the photograph
+/// ([`WarpMap::from_patch_surface`]).
+fn tile_warp_map(
+    patch_frame: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>,
+    view: &ProjectedImage<'_>,
+    resolution: usize,
+) -> WarpMap {
+    WarpMap::from_patch_surface(
+        patch_frame,
+        surface,
+        view.camera,
+        view.cam_from_world,
+        resolution as u32,
+    )
+}
+
+/// Where on `view`'s photograph each sample of a tile is read: for each of
+/// the `R×R` samples, row-major, the photograph position `[x, y]` in pixels
+/// (a pixel's centre is at its index plus `0.5`) that
+/// [`render_view_tile_on_surface`] samples for the same `patch`, `surface`,
+/// `keypoint` and `resolution`, or `None` where the warp cannot place the
+/// sample. A position can lie off the photograph; the tile's
+/// [`ViewTile::valid`] says which samples carry image data.
+///
+/// The render does not keep its warp, so a caller that needs the positions,
+/// as applying a colour model's vignetting does
+/// ([`tile_in_common_colour`](crate::reconstruction::colour_model::tile_in_common_colour)),
+/// asks for them here; both build the same map.
+pub fn view_tile_sample_positions(
+    patch: &OrientedPatch,
+    surface: Option<&PatchSurfaceHeights>,
+    view: &ProjectedImage<'_>,
+    keypoint: Option<[f64; 2]>,
+    resolution: usize,
+) -> Vec<Option<[f32; 2]>> {
+    let resolution = resolution.max(2);
+    let patch_frame = patch.seen_at_keypoint(view.camera, view.cam_from_world, keypoint);
+    let map = tile_warp_map(&patch_frame, surface, view, resolution);
+    let r = resolution as u32;
+    (0..r * r)
+        .map(|k| {
+            let (col, row) = (k % r, k / r);
+            map.is_valid(col, row).then(|| {
+                let (x, y) = map.source_xy(col, row);
+                [x, y]
+            })
+        })
+        .collect()
+}
+
+/// Per sample of a tile, whether the photograph is clipped under it: whether
+/// any of the photograph's own full-resolution pixels under the sample's
+/// footprint is `0` or `255` in any of its first three channels, the pixel
+/// rule of [`clipped_share`].
+///
+/// `positions` are the samples' photograph positions
+/// ([`view_tile_sample_positions`]) and `jacobian` the tile's Jacobian
+/// ([`ViewTile::jacobian`]), in image px per grid px. A sample's footprint is
+/// the axis-aligned box one grid pixel maps to about its position, with half
+/// extents `(|J00| + |J01|) / 2` and `(|J10| + |J11|) / 2`, and never less
+/// than half a pixel, which makes it the two by two pixels a bilinear read
+/// takes; without a Jacobian it is those four pixels. The pixels are read
+/// from level 0 because the sampler's blending, and a coarser level's
+/// averaging, move a clipped value off the limit. A sample with no position,
+/// or whose footprint lies off the photograph, is not clipped.
+///
+/// # Errors
+///
+/// The [`PhotographReadError`] of the read of the photograph's level 0 under
+/// the samples, [`PhotographReadError::NeedsTiles`] included.
+pub fn source_clipped_samples(
+    source: &TiledPhotograph,
+    positions: &[Option<[f32; 2]>],
+    jacobian: Option<[[f64; 2]; 2]>,
+    progress: &Progress<'_>,
+) -> Result<Vec<bool>, PhotographReadError> {
+    check_source(source)?;
+    let (w, h) = source.layout().level_size(0);
+    let half = jacobian.map_or([0.5, 0.5], |j| {
+        [
+            (0.5 * (j[0][0].abs() + j[0][1].abs())).max(0.5),
+            (0.5 * (j[1][0].abs() + j[1][1].abs())).max(0.5),
+        ]
+    });
+    // The pixels `lo..=hi` of an axis `size` long under `at ± half`, or
+    // `None` where that span is off the axis or not a number.
+    let span = |at: f32, half: f64, size: u32| -> Option<(u32, u32)> {
+        let (lo, hi) = (
+            (f64::from(at) - half).floor(),
+            (f64::from(at) + half).floor(),
+        );
+        (hi >= 0.0 && lo < f64::from(size)).then(|| (lo.max(0.0) as u32, (hi as u32).min(size - 1)))
+    };
+    let boxes: Vec<Option<[(u32, u32); 2]>> = positions
+        .iter()
+        .map(|p| {
+            let [x, y] = (*p)?;
+            Some([span(x, half[0], w)?, span(y, half[1], h)?])
+        })
+        .collect();
+    let mut rect: Option<LevelRect> = None;
+    for [(x0, x1), (y0, y1)] in boxes.iter().flatten() {
+        let r = rect.get_or_insert(LevelRect {
+            x0: *x0,
+            y0: *y0,
+            x1: x1 + 1,
+            y1: y1 + 1,
+        });
+        r.x0 = r.x0.min(*x0);
+        r.y0 = r.y0.min(*y0);
+        r.x1 = r.x1.max(x1 + 1);
+        r.y1 = r.y1.max(y1 + 1);
+    }
+    let Some(rect) = rect else {
+        return Ok(vec![false; positions.len()]);
+    };
+    let region = source.region(0, rect, progress)?;
+    let ch = region.channels() as usize;
+    let width = region.width() as usize;
+    let clipped: Vec<bool> = region.data().chunks_exact(ch).map(clipped_pixel).collect();
+    Ok(boxes
+        .iter()
+        .map(|b| {
+            b.is_some_and(|[(x0, x1), (y0, y1)]| {
+                (y0..=y1).any(|y| {
+                    let row = (y - rect.y0) as usize * width;
+                    (x0..=x1).any(|x| clipped[row + (x - rect.x0) as usize])
+                })
+            })
+        })
+        .collect())
 }
 
 /// The tile's outline in the photograph: the photograph positions of the
