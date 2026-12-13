@@ -1031,18 +1031,103 @@ fn an_undo_puts_the_stored_pose_and_the_selection_back() {
 #[test]
 fn a_resection_that_cannot_be_attempted_pushes_no_version_and_logs_a_failure() {
     let (mut state, id) = resectable_state();
-    state.scene[0].recon_mut().image_set.images[1].translation_xyz =
-        nalgebra::Vector3::new(f64::NAN, 0.0, 0.0);
+    // A current file the estimate cannot read clusters from: the call itself
+    // is refused, rather than one target's estimate.
+    let path = state
+        .cluster_patches(id)
+        .map(|file| file.path.clone())
+        .expect("a file is open");
+    let mut data = sfmtool_matches_format::read_matches(&path).expect("the fixture reads");
+    data.cluster_patches = None;
+    data.metadata.has_cluster_patches = false;
+    sfmtool_matches_format::write_matches(&path, &data, 3).expect("it writes");
 
     let why = state
         .resect_image(id, 1)
-        .expect_err("an unposed target has no pose to re-estimate");
+        .expect_err("a file with no cluster patches section");
 
     assert!(why.contains("refused"), "{why}");
+    assert!(why.contains("cluster patches section"), "{why}");
     assert_eq!(state.scene[0].history.versions().len(), 1);
     let last = state.action_log.entries().last().expect("one entry");
     assert!(last.failed, "the refusal was logged as a success");
     assert_eq!(last.text, why);
+}
+
+/// `resectable_state` with image 1 as Add Images leaves an image: no pose and
+/// no observations. The node's cluster-patches file was written before, so its
+/// clusters still hold image 1's members.
+fn unposed_state() -> (AppState, ReconId) {
+    let (mut state, id) = resectable_state();
+    let recon = state.scene[0].recon_mut();
+    let keep_observation: Vec<bool> = recon
+        .point_set
+        .tracks
+        .iter()
+        .map(|t| t.image_index != 1)
+        .collect();
+    let mut remaining = vec![0usize; recon.point_set.points.len()];
+    for (t, &keep) in recon.point_set.tracks.iter().zip(&keep_observation) {
+        remaining[t.point_index as usize] += usize::from(keep);
+    }
+    let keep_point: Vec<bool> = remaining.iter().map(|&n| n > 0).collect();
+    let mut without = recon
+        .filter_observations_by_mask(
+            &keep_point,
+            &keep_observation,
+            &sfmtool_core::progress::Progress::none(),
+        )
+        .expect("every kept point keeps an observation");
+    let image = &mut without.image_set.images[1];
+    image.quaternion_wxyz = nalgebra::UnitQuaternion::new_unchecked(nalgebra::Quaternion::new(
+        f64::NAN,
+        f64::NAN,
+        f64::NAN,
+        f64::NAN,
+    ));
+    image.translation_xyz = nalgebra::Vector3::from_element(f64::NAN);
+    *recon = without;
+    (state, id)
+}
+
+#[test]
+fn resecting_an_unposed_image_registers_it_and_an_undo_takes_the_pose_away() {
+    let (mut state, id) = unposed_state();
+    assert!(!state.scene[0].recon().image_set.images[1].is_posed());
+    let points = state.scene[0].recon().point_set.points.len();
+    assert_eq!(state.resect_image_refusal(ImageRef::new(id, 1)), None);
+
+    state
+        .resect_image(id, 1)
+        .expect("the clusters place image 1");
+
+    let truth = crate::scene_graph::tests::resectable_node("/runs/truth.sfmr")
+        .recon()
+        .image_set
+        .images[1]
+        .camera_center();
+    assert_eq!(state.scene[0].history.versions().len(), 2);
+    let image = &state.scene[0].recon().image_set.images[1];
+    assert!(image.is_posed());
+    assert!(centre_offset(&state, 1, truth) < 0.01);
+    // It observes nothing yet, so no point moved or went.
+    assert_eq!(state.scene[0].recon().point_set.points.len(), points);
+    let serials = state.scene[0].history.versions();
+    let last = state.action_log.entries().last().expect("a row");
+    assert!(!last.failed, "{}", last.text);
+    assert_eq!(
+        last.text,
+        format!(
+            "Resected image_001.jpg (run_a): 120 pts (0 finite tracks, 0 tracks at infinity, \
+             120 clusters), inliers 120/120 (1.00; 0 finite tracks, 0 tracks at infinity, 120 \
+             clusters), registered, 0 re-triangulated; clusters 120 considered, 0 skipped, 0 \
+             untracked, 0 failed to triangulate, 0 inconsistent ({} → {})",
+            serials[0].serial, serials[1].serial
+        )
+    );
+
+    state.undo(id).expect("one version to undo");
+    assert!(!state.scene[0].recon().image_set.images[1].is_posed());
 }
 
 #[test]

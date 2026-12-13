@@ -554,6 +554,26 @@ fn resecting_pushes_a_version_and_reports_the_estimate() {
     assert!(report.contains(" clusters)"), "{report}");
 }
 
+/// A camera image with no pose is resected as any other, and given one.
+#[test]
+fn resecting_an_unposed_camera_image_registers_it() {
+    let (mut state, mut viewer) = editable();
+    let id = state.scene[0].id;
+    crate::resect::tests::give_cluster_patches(&mut state, id);
+    state.scene[0].recon_mut().image_set.images[1].translation_xyz =
+        nalgebra::Vector3::from_element(f64::NAN);
+    let reply = call(
+        &mut state,
+        &mut viewer,
+        "resect_camera_image",
+        json!({ "reconstruction_label": "run_a", "camera_image": 1 }),
+    );
+    assert_eq!(version_count(&state), 2);
+    assert!(state.scene[0].recon().image_set.images[1].is_posed());
+    let report = reply["report"].as_str().expect("a report");
+    assert!(report.contains(" clusters), registered, "), "{report}");
+}
+
 /// Without a current cluster-patches file the state refuses in its own words,
 /// which are the greyed menu entry's, and that refusal is the one row the log
 /// gets.

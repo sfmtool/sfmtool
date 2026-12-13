@@ -3481,7 +3481,9 @@ fn resect_is_greyed_on_a_reconstruction_with_too_few_posed_images() {
 }
 
 #[test]
-fn resect_is_greyed_on_an_image_that_is_not_posed() {
+fn resect_is_live_on_an_image_that_is_not_posed() {
+    // Resect Image is how an unposed image is given a pose, so it needs only
+    // what any target needs: three other posed images and a current file.
     let mut state = resectable_shoot();
     state.scene[0].recon_mut().image_set.images[1].translation_xyz =
         Vector3::new(f64::NAN, 0.0, 0.0);
@@ -3489,13 +3491,20 @@ fn resect_is_greyed_on_an_image_that_is_not_posed() {
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_1"));
     let response = click(&mut panel, &ctx, &mut state, row_id(id, "resect_1"));
-    assert_eq!(response.image_menu, None, "an unposed image was resectable");
+    assert_eq!(
+        response.image_menu,
+        Some((ImageRef::new(id, 1), ImageMenuAction::Resect))
+    );
 
-    // Its posed neighbours are unaffected -- and the menu is still standing on
-    // a greyed click, which is what `CloseOnClickOutside` is there for.
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_0"));
-    let response = click(&mut panel, &ctx, &mut state, row_id(id, "resect_0"));
-    assert!(response.image_menu.is_some());
+    // Without a current file it is greyed, with the file's reason.
+    state.mark_cluster_patches_stale(id, "It covers other images.");
+    let refusal = state
+        .resect_image_refusal(ImageRef::new(id, 1))
+        .expect("the file is stale");
+    assert!(refusal.contains("out of date"), "{refusal}");
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_1"));
+    let response = click(&mut panel, &ctx, &mut state, row_id(id, "resect_1"));
+    assert_eq!(response.image_menu, None, "a stale file was resected from");
 }
 
 #[test]

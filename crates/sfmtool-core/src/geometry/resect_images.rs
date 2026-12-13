@@ -221,20 +221,25 @@ pub struct ResectImageReport {
     /// applied to.
     pub inlier_fraction: f64,
     /// Whether the estimate cleared `ResectOptions::accept_gate`. When false,
-    /// this image keeps its stored pose while the rest of the set proceeds.
+    /// this image keeps its stored pose, or stays unposed, while the rest of
+    /// the set proceeds.
     pub accepted: bool,
+    /// Whether this image had no pose before the call and the accepted
+    /// estimate gave it one. The deltas below need a stored pose, so for an
+    /// image that had none they are NaN and `None`.
+    pub registered: bool,
     /// Why the estimate was refused, when it was.
     pub refusal: Option<String>,
     /// Angle between the stored and resected world-to-camera rotations,
-    /// degrees.
+    /// degrees; NaN for an image that had no stored pose.
     pub rotation_deg: f64,
     /// Distance between the stored and resected camera centres, in the
-    /// reconstruction's own units.
+    /// reconstruction's own units; NaN for an image that had no stored pose.
     pub translation: f64,
     /// [`ResectImageReport::translation`] in units of
     /// [`ResectImageReport::scene_scale`]; `None` when the scale is
     /// undefined (a rotation-only reconstruction has no camera-to-structure
-    /// distance).
+    /// distance) or the image had no stored pose.
     pub translation_scene: Option<f64>,
     /// The source's median over images of that image's median
     /// camera-to-structure distance — the unit the evaluation channels report
@@ -337,9 +342,6 @@ pub enum ResectImageError {
     },
     /// The same image was named twice in the target set.
     DuplicateTarget(usize),
-    /// A target image carries no usable pose (a non-finite quaternion or
-    /// translation).
-    NotPosed(usize),
     /// Fewer than [`MIN_OTHER_POSED_IMAGES`] non-target images are posed.
     TooFewPosedImages(usize),
     /// The 2D observations could not be read (a missing or short `.sift` file).
@@ -359,7 +361,6 @@ impl std::fmt::Display for ResectImageError {
             ResectImageError::DuplicateTarget(index) => {
                 write!(f, "image {index} is named twice in the target set")
             }
-            ResectImageError::NotPosed(index) => write!(f, "image {index} is not posed"),
             ResectImageError::TooFewPosedImages(n) => write!(
                 f,
                 "only {n} non-target posed image{} ({MIN_OTHER_POSED_IMAGES} needed)",
@@ -403,8 +404,11 @@ impl From<ReconstructionError> for ResectImageError {
 ///    path: its rotation is fit in closed form to the bearings (trimmed,
 ///    iterated) and its translation is left at its stored value. Each estimate
 ///    is accepted or refused on `ResectOptions::accept_gate`, independently of
-///    the others; a refusal keeps that image's stored pose and reports itself
-///    rather than failing the call.
+///    the others; a refusal keeps that image's stored pose, or leaves an
+///    unposed target unposed, and reports itself rather than failing the call.
+///    A target may be unposed: it is in no triangulation, and its pose comes
+///    from the finite path alone, since the rotation-only path keeps a stored
+///    translation it does not have.
 /// 3. **Re-triangulation.** With the accepted targets at their resected poses,
 ///    the finite points they observe are re-triangulated from *all* their
 ///    observations. A point that fails keeps its held-out position when it has
@@ -440,9 +444,6 @@ pub fn resect_images(
     for &t in image_indexes {
         if t >= count {
             return Err(ResectImageError::ImageOutOfRange { index: t, count });
-        }
-        if !posed[t] {
-            return Err(ResectImageError::NotPosed(t));
         }
         if std::mem::replace(&mut is_target[t], true) {
             return Err(ResectImageError::DuplicateTarget(t));
@@ -591,6 +592,21 @@ pub fn resect_images(
                 .collect();
             let estimate = if finite >= options.resect.min_obs {
                 finite_estimate(recon, t, pairs, camera, options)
+            } else if bearings.len() >= MIN_BEARINGS && !posed[t] {
+                // The rotation-only path keeps the stored translation, and an
+                // unposed image has none to keep.
+                Estimate::refused(
+                    recon,
+                    t,
+                    false,
+                    Counts::of(pairs, |_| true),
+                    format!(
+                        "an unposed image needs {} finite correspondences, and has {finite}; \
+                         its {} bearings would fix a rotation and leave it with no translation",
+                        options.resect.min_obs,
+                        bearings.len()
+                    ),
+                )
             } else if bearings.len() >= MIN_BEARINGS {
                 rotation_estimate(recon, t, &bearings, camera, options)
             } else {
@@ -619,8 +635,14 @@ pub fn resect_images(
         .collect();
     refit_points.sort_unstable();
     refit_points.dedup();
-    // Every posed image contributes, the accepted targets at their new poses.
-    let refit_list = triangulate_points(recon, &refit_points, &pixel_of, &posed, &replacement);
+    // Every posed image contributes, and every accepted target at its new
+    // pose, including one that had no pose before.
+    let mut contributes = posed.clone();
+    for &t in &accepted_targets {
+        contributes[t] = true;
+    }
+    let refit_list =
+        triangulate_points(recon, &refit_points, &pixel_of, &contributes, &replacement);
     let refit: HashMap<usize, [f64; 3]> = refit_points
         .iter()
         .zip(&refit_list)
@@ -693,8 +715,18 @@ pub fn resect_images(
             } else {
                 (stored.quaternion_wxyz, stored.translation_xyz)
             };
-            let centre_delta =
-                (world_centre(&rotation, &translation) - stored.camera_center()).norm();
+            // An unposed target has no stored pose to measure a move from.
+            let (rotation_deg, centre_delta) = if posed[t] {
+                (
+                    rotation
+                        .rotation_to(&stored.quaternion_wxyz)
+                        .angle()
+                        .to_degrees(),
+                    (world_centre(&rotation, &translation) - stored.camera_center()).norm(),
+                )
+            } else {
+                (f64::NAN, f64::NAN)
+            };
             let mine = &observed[&t];
             let from_clusters = cluster_support
                 .as_ref()
@@ -720,13 +752,15 @@ pub fn resect_images(
                 clusters_inconsistent: from_clusters.inconsistent,
                 inlier_fraction: estimate.inlier_fraction,
                 accepted: estimate.accepted,
+                registered: estimate.accepted && !posed[t],
                 refusal: estimate.refusal.clone(),
-                rotation_deg: rotation
-                    .rotation_to(&stored.quaternion_wxyz)
-                    .angle()
-                    .to_degrees(),
+                rotation_deg,
                 translation: centre_delta,
-                translation_scene: scale.map(|s| centre_delta / s),
+                translation_scene: if posed[t] {
+                    scale.map(|s| centre_delta / s)
+                } else {
+                    None
+                },
                 scene_scale: scale,
                 held_out_points: distinct(mine, |p| held_out.contains_key(&p)),
                 retriangulated: distinct(mine, |p| retriangulated.contains(&p)),
@@ -1359,6 +1393,7 @@ fn write_provenance(
                 "cluster_inliers": r.cluster_inliers,
                 "inlier_fraction": r.inlier_fraction,
                 "accepted": r.accepted,
+                "registered": r.registered,
             })
         })
         .collect();

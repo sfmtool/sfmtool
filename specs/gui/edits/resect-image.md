@@ -4,7 +4,10 @@ An action of the image menu that re-estimates one image's pose against the rest
 of its reconstruction and installs the answer as that reconstruction's next
 **version**, which an undo steps back out of. Its 2D-3D correspondences are the
 reconstruction's tracks and, beside them, the clusters of the node's
-cluster-patches index file, each cluster used as a track of its own.
+cluster-patches index file, each cluster used as a track of its own. On an
+image with no pose, such as one Add Images added
+([add-images.md](add-images.md)), the same action gives the image its first
+pose (§ "An unposed target").
 
 The shared primitive underneath takes a **set** of target images and holds all
 of them out together, so a group whose members corroborate each other is
@@ -35,6 +38,10 @@ re-triangulate, and the point track detail shows where the image's observations
 land under the new pose. `Ctrl+Z` puts the stored pose back when the answer is
 not the better one.
 
+An image with no pose has nothing to corroborate, and the same estimate is
+what registers it: a person adds photographs to a reconstruction without poses
+and poses each one with this action. `Ctrl+Z` takes the pose away again.
+
 ---
 
 ## Invocation
@@ -52,9 +59,8 @@ The action needs the node's **current** cluster-patches file
 entry is greyed out, with a hover explanation, for the first of these that
 holds:
 
-1. the image is not posed in its reconstruction;
-2. the source has fewer than three other posed images;
-3. the node's cluster-patches file is missing (state `none`) or out of date
+1. the source has fewer than three posed images other than this one;
+2. the node's cluster-patches file is missing (state `none`) or out of date
    (state `stale`). The explanation names the state, gives the stale file's own
    reason, and ends with what makes a current file, the first step of the
    chain still missing ([../index-files.md](../index-files.md) § "Naming the
@@ -64,7 +70,8 @@ holds:
    and otherwise the Index Files entry under its present name (`Build Index
    Files` or `Rebuild Index Files`).
 
-The step and the MCP tool refuse with the same sentence
+An unposed image is not greyed: the action is how it gets a pose. The step and
+the MCP tool refuse with the same sentence
 (`AppState::resect_image_refusal` in
 [image_menu.rs](../../../crates/sfm-explorer/src/image_menu.rs)). A missing or
 stale file is never replaced by the tracks alone: the rule is the same for every
@@ -119,9 +126,9 @@ a set rather than resected one after another. Every step below is over that
 set; the viewer's action passes a single image, which is the set of size one.
 
 The whole call refuses, producing nothing, when the set is empty, names an
-image twice, names an image that is not posed, or leaves fewer than three
-**non-target** posed images behind. Nothing else fails the call: an outcome
-that belongs to one target is that target's refusal.
+image twice, or leaves fewer than three **non-target** posed images behind. A
+target may be posed or unposed (§ "An unposed target"). Nothing else fails the
+call: an outcome that belongs to one target is that target's refusal.
 
 ### 1. Clone
 
@@ -214,8 +221,8 @@ of the others.
 - **Refusals.** A target that misses the gate, whose best pose hypothesis has
   fewer than 8 inliers, whose bearings span no resolvable angle, or that has
   support on neither path, is refused: it keeps
-  its stored pose, its report carries the reason, and the rest of the set
-  proceeds. The call still hands back its reconstruction, carrying the refused
+  its stored pose, or stays unposed, its report carries the reason, and the
+  rest of the set proceeds. The call still hands back its reconstruction, carrying the refused
   targets' stored poses and the held-out re-triangulation; what the viewer's
   single-target action does with that is step 6.
 
@@ -223,7 +230,7 @@ of the others.
 
 With the accepted targets at their resected poses, every finite point an
 accepted target observes is re-triangulated from **all** its observations,
-including the targets' own. Points no accepted target observes are left at
+including the targets' own, an accepted target that was unposed among them. Points no accepted target observes are left at
 their held-out positions, and points the set does not observe at all are
 untouched. Clusters are not re-triangulated and create no points: they change
 the result only through the poses. No bundle adjustment runs: the point of the
@@ -248,8 +255,8 @@ without the inline keypoint column keeps its stored errors.
 The resected reconstruction differs from the source only in the accepted
 targets' poses and in the points the set observes. Its metadata records
 `operation = "explorer_resect"`, the targets' relative paths, the correspondence
-source, and the estimates' inlier fractions, so a later save carries
-provenance.
+source, the estimates' inlier fractions and whether each target was
+registered, so a later save carries provenance.
 
 ### 6. Installing the answer
 
@@ -432,7 +439,48 @@ rotations and the translation delta is the distance the camera **centre** moved,
 in units of the source's median-over-images of that image's median
 camera-to-structure distance (the same unit the evaluation channels use). A
 rotation-only reconstruction has no such distance, so it reports the
-displacement in its own units and no ratio.
+displacement in its own units and no ratio. A target that had no pose has no
+stored one to measure from: its report says it was **registered**
+(`registered`, true when an unposed target's estimate was accepted), and its
+deltas are NaN with no ratio.
+
+### An unposed target
+
+An unposed target's pose comes from the same steps, and each of them already
+does the right thing with it:
+
+- **Step 2 changes no point for it.** An unposed image is in no
+  triangulation. One that Add Images added has no observations, so there is
+  nothing of it to hold out. A file can hold observations in an unposed image;
+  the points behind them are re-triangulated from the non-target observations
+  as for a posed target.
+- **Its correspondences are clusters.** With no observations it has no track
+  pairs, so under `TracksAndClusters` its pairs are the clusters with a kept
+  member in it, each triangulated from its members in the non-target posed
+  images that have tracks, and its member in the target is the pair's pixel.
+  With fewer than three finite track pairs, RANSAC samples from every finite
+  pair, here the clusters. Under `Tracks` it has no pairs at all and is
+  refused on its own with no support (`no support: 0 finite correspondences
+  …`), as any target with no support is; the call does not fail.
+- **The finite path only.** The rotation-only path keeps the stored
+  translation, which an unposed target does not have, so a target with too few
+  finite pairs and enough bearings for that path is refused, saying it needs
+  `min_obs` finite correspondences.
+- **Step 4 re-triangulates what it observes**, as for a posed target, with its
+  observations included at its new pose. One that Add Images added observes
+  nothing, so nothing is re-triangulated and the report's re-triangulated count
+  is 0: the pose is the whole change, and
+  [Add Image to Tracks](add-image-to-tracks.md) is the step that gives the
+  image its observations. One with observations has the points it observes
+  re-triangulated with them, including a point it shares with only one posed
+  image, which the hold-out could not place.
+- **A refusal leaves it unposed**, as one leaves a posed target at its stored
+  pose; the single-target action pushes no version.
+
+On the seoul_bull ground truth, each of its 17 images made unposed and stripped
+of its observations in turn, with clusters made from the ground truth's own
+tracks, registers within 0.21° and 5.7 mm of its ground-truth pose (the
+camera's 334 px focal makes a pixel 0.17°).
 
 ---
 
@@ -445,7 +493,13 @@ displacement in its own units and no ratio.
   infinity, 64 clusters), inliers 198/214 (0.93; 137 finite tracks, 3 tracks at
   infinity, 58 clusters), rotation 12.40°, translation 0.081 (scene-scale), 190
   re-triangulated; clusters 80 considered, 12 skipped, 2 untracked, 4 failed to
-  triangulate, 6 inconsistent (v3 → v4)`. A refusal is one **failed** entry:
+  triangulate, 6 inconsistent (v3 → v4)`. For an image that had no pose,
+  `registered` stands in place of the rotation and the translation:
+  `Resected IMG_0042.jpg (bull): 58 pts (0 finite tracks, 0 tracks at
+  infinity, 58 clusters), inliers 55/58 (0.95; 0 finite tracks, 0 tracks at
+  infinity, 55 clusters), registered, 0 re-triangulated; clusters 70
+  considered, 6 skipped, 0 untracked, 2 failed to triangulate, 4 inconsistent
+  (v4 → v5)`. A refusal is one **failed** entry:
   `Resect <image> in <node> refused: <reason>`. One entry either way, and it is
   also what the status line (viewport overlay, as `Align to…` reports) shows.
 - **Selection**: unchanged, but followed through the map: the node is the one
@@ -492,8 +546,17 @@ Core (`sfmtool-core`, headless):
   perturbed rotation and leaves the translation untouched.
 - Per-target refusals: too few held-out points, too few bearings, degenerate
   bearings — each reported rather than failing the call.
-- Whole-call refusals: an empty set, a target named twice, an unposed target, a
-  set leaving fewer than three non-target posed images.
+- Whole-call refusals: an empty set, a target named twice, a set leaving fewer
+  than three non-target posed images, counted the same with an unposed target.
+- Unposed targets: one with no observations is registered from the clusters,
+  with NaN deltas, `registered` in the report and in the provenance, and no
+  point moved; with the tracks alone it is refused with no support and stays
+  unposed, as it does when its cluster members agree with nothing; one whose
+  observations are all bearings is refused rather than given a rotation and no
+  translation; one with observations has a point it shares with a single posed
+  image re-triangulated at its new pose rather than removed. On the seoul_bull
+  ground truth every image, made unposed in turn, registers within two pixels'
+  worth of angle and 10 mm of its pose.
 - Determinism: the same input gives a bit-identical resected reconstruction.
 - Clusters: an image with no tracks is resected from clusters alone; the tracks
   and the clusters reach the estimate side by side, with the track pairs those
@@ -525,7 +588,8 @@ Core (`sfmtool-core`, headless):
 
 Bindings (`tests/rust_bindings/`): the name-to-index lookup and its
 `ValueError`, the report dict and its per-image list, a refusal returning a
-reconstruction rather than raising, a two-target call, that the input
+reconstruction rather than raising, an unposed target registered with NaN
+deltas and `registered` true, a two-target call, that the input
 reconstruction is unchanged, the source split with a written cluster-patches
 file, the totals' split, a cluster with a moved member counted in
 `clusters_inconsistent` at the default threshold and kept at
@@ -539,21 +603,24 @@ estimate moving that image alone while the value it came from stands.
 Explorer (`sfm-explorer` lib tests, headless egui):
 
 - The entry is on image rows and not on the reconstruction row, reports the
-  image it was chosen on, and is greyed for an unposed image, too few posed
-  images, and a missing or stale cluster-patches file, with the refusal as its
-  hover text; it is live on an embedded-patches node with a current file. The
+  image it was chosen on, and is greyed for too few posed images and a missing
+  or stale cluster-patches file, with the refusal as its hover text; it is live
+  on an embedded-patches node with a current file, and on an unposed image
+  with one. The
   Image Browser strip's copy of the menu is compared with the tree's
   (`image_menu/tests.rs`).
 - The refusal names the file's state and the build entry, or tells an unsaved
-  node to save first; an image's own reasons come first
-  (`resect/tests.rs`).
+  node to save first; an image's own reason comes first, and an unposed image
+  does not count itself among the posed (`resect/tests.rs`).
 - The version pushed and its new base, the image set standing still, the pose
   recovered from a perturbation, one Action Log entry naming the image, the
   source split and the serials, an undo putting the pose and the selection
   back, and the refusals -- one the call could not attempt, one the estimate
   declined, and a missing or stale file -- pushing no version and logging a
-  failure. Over MCP, `resect_camera_image` without a file is refused in the
-  same words.
+  failure. An unposed image with no observations is registered near its true
+  pose with no point moved, its Action Log row says `registered`, and an undo
+  takes the pose away. Over MCP, `resect_camera_image` without a file is
+  refused in the same words, and on an unposed camera image registers it.
 
 ---
 
