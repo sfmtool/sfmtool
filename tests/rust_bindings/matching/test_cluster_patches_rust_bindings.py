@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from sfmtool.matching import refine_cluster_patches
+from tests.conftest import cancel_as_called
 
 # sfmtool_matches_format::ClusterMemberStatus discriminants.
 STATUS_REFERENCE = 0
@@ -483,24 +484,33 @@ def cpu_seconds_per_cluster():
 
 
 class TestStopping:
-    N = 60000
+    # The size of the run the cancel test stops.
+    N = 200
     # The size of the run the signal test stops, which would take about 10
     # minutes of CPU time to finish.
     SIGNALLED_N = 600000
 
     def test_cancelling_the_progress_stops_the_refinement(self):
-        """Cancelling the ``Progress`` at its first count stops the run before
-        it has counted every cluster, and the call raises
-        ``InterruptedError``."""
-        from sfmtool.progress import Event, Progress
+        """A cancel made once the binding has accepted the ``Progress`` stops
+        the refinement before it has refined a cluster, and the call raises
+        ``InterruptedError``. A SIGINT pending as the call is entered runs a
+        handler that cancels the ``Progress``; the binding runs the handlers
+        once after its own check of the cancel and before it starts the
+        refinement on a thread of its own, so the refinement starts with the
+        cancel set however fast it is, and its check before each cluster
+        stops it."""
+        from sfmtool.progress import Progress
 
-        progress = Progress(
-            on_event=lambda e: progress.cancel() if isinstance(e, Event.Count) else None
+        inputs = _many_clusters(self.N)
+        progress = Progress()
+        ended = cancel_as_called(
+            "refine_cluster_patches",
+            progress,
+            lambda: refine_cluster_patches(*inputs, progress=progress),
         )
-        with pytest.raises(InterruptedError):
-            refine_cluster_patches(*_many_clusters(self.N), progress=progress)
+        assert ended == ["c_exception"]
         assert progress.is_cancelled
-        assert progress.collected().count().done < self.N
+        assert progress.collected().count() is None
 
     @pytest.mark.parametrize("given", [True, False], ids=["progress", "no_progress"])
     def test_a_signal_stops_the_refinement_promptly(

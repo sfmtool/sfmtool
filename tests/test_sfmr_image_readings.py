@@ -312,8 +312,8 @@ class TestWithoutReadings:
         )
         out = tmp_path / "resaved.sfmr"
         progress = Progress() if given else None
-        # The path is given as a str: a Path would run its `__fspath__`, and
-        # the handler with it, before the save begins.
+        # The path is given as a str, so the binding runs no Python code
+        # before its own check of the signals.
         ended = ctrl_c_as_called(
             "save", lambda: recon.save(str(out), progress=progress)
         )

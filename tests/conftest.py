@@ -159,55 +159,91 @@ class _Token:
     """An object that can be weakly referenced."""
 
 
-@contextlib.contextmanager
-def _sigint_as_called(name: str) -> Iterator[list[str]]:
-    """Set a SIGINT pending just as the C function or method called ``name``
-    is entered, while the block runs, and yield how that call ended, as the
-    profile hook saw it: ``"c_exception"`` when it raised and
-    ``"c_return"`` when it returned.
-
-    The SIGINT is set from C (``PyErr_SetInterruptEx``) by the weakref
-    callback of a token dropped in the hook, so no Python code runs between
-    it and the call: its handler first runs at the binding's first check of
-    the signals."""
+def _sigint_setter() -> Callable[[object], int]:
+    """``PyErr_SetInterruptEx(SIGINT)`` as a weakref callback, which sets a
+    SIGINT pending from C when the object it watches is dropped."""
     set_interrupt = ctypes.pythonapi.PyErr_SetInterruptEx
     # The weakref passes itself to its callback, so the C function is called
     # with a second argument, which it ignores: the 64-bit calling conventions
     # pass both in registers.
     set_interrupt.argtypes = [ctypes.c_int, ctypes.py_object]
     set_interrupt.restype = ctypes.c_int
-    rearm = functools.partial(set_interrupt, signal.SIGINT)
+    return functools.partial(set_interrupt, signal.SIGINT)
+
+
+@contextlib.contextmanager
+def _sigint_as_called(name: str, act: Callable[[], None]) -> Iterator[list[str]]:
+    """Set a SIGINT pending just as the C function or method called ``name``
+    is entered, while the block runs, under a SIGINT handler that calls
+    ``act`` once the binding runs the signal handlers, and yield how that
+    call ended, as the profile hook saw it: ``"c_exception"`` when it raised
+    and ``"c_return"`` when it returned. The previous handler is restored
+    whatever happens.
+
+    The SIGINT is set from C (``PyErr_SetInterruptEx``) by the weakref
+    callback of a token dropped in the hook, so no Python code runs between
+    it and the call. The handler then runs at the binding's first check of
+    the signals, in the frame the call was made from, unless the binding
+    runs Python code before that, such as the check of numpy's version that
+    rust-numpy makes the first time a process hands it an array. That code
+    runs the handler in a frame of its own, before the binding has checked
+    the cancel or started its call, so there the handler sets the SIGINT
+    pending again, from C as its last act so that it does not run again
+    before it returns, and ``act`` waits for the binding's check. Once the
+    call has ended the handler calls ``act`` wherever it runs."""
+    rearm = _sigint_setter()
+    caller = None
     ended: list[str] = []
 
+    def handler(signum, frame):
+        if caller is None or ended or frame is caller:
+            act()
+            return
+        token = _Token()
+        ref = weakref.ref(token, rearm)  # noqa: F841
+        del token
+
     def profile(frame, event, arg):
+        nonlocal caller
         if getattr(arg, "__name__", None) != name:
             return
         if event in ("c_return", "c_exception"):
             ended.append(event)
         elif event == "c_call":
+            caller = frame
             token = _Token()
             ref = weakref.ref(token, rearm)  # noqa: F841
             del token
 
-    sys.setprofile(profile)
+    previous = signal.signal(signal.SIGINT, handler)
     try:
-        yield ended
+        sys.setprofile(profile)
+        try:
+            yield ended
+        finally:
+            sys.setprofile(None)
     finally:
-        sys.setprofile(None)
+        signal.signal(signal.SIGINT, previous)
+
+
+def _interrupt() -> None:
+    """Raise ``KeyboardInterrupt``, as Python's own SIGINT handler does."""
+    raise KeyboardInterrupt
 
 
 def ctrl_c_as_called(name: str, call: Callable[[], object]) -> list[str]:
     """Run ``call`` with a SIGINT set pending just as the C function or
-    method called ``name`` is entered, and return how that call ended, as the
-    profile hook saw it: ``["c_exception"]`` when the binding raised the
-    signal handler's ``KeyboardInterrupt`` itself, and ``[]`` when it
-    returned without running the handler, which then runs as the hook is
-    entered for the return and raises from there.
+    method called ``name`` is entered, under a SIGINT handler that raises
+    ``KeyboardInterrupt`` as Python's own does, and return how that call
+    ended, as the profile hook saw it: ``["c_exception"]`` when the binding
+    raised the handler's ``KeyboardInterrupt`` itself, and ``["c_return"]``
+    when it returned without running the handler, which then raises once the
+    call has ended.
 
-    The handler first runs at the binding's first check of the signals.
-    ``call`` raises ``KeyboardInterrupt`` either way, and the test fails when
-    it does not."""
-    with _sigint_as_called(name) as ended:
+    The handler raises at the binding's first check of the signals
+    (:func:`_sigint_as_called`). ``call`` raises ``KeyboardInterrupt``
+    either way, and the test fails when it does not."""
+    with _sigint_as_called(name, _interrupt) as ended:
         with pytest.raises(KeyboardInterrupt):
             call()
     return ended
@@ -223,19 +259,17 @@ def cancel_as_called(name: str, progress, call: Callable[[], object]) -> list[st
     returned, which is the call's own answer to the cancel. That makes the
     cancel land at a known point, unlike a cancel from ``on_event``, which
     the calling thread delivers only after the event, while the call goes
-    on. A binding whose call runs on the calling thread (``Watch::AtEvents``
-    with no ``on_event``) runs the handler at its first event, so the cancel
-    lands while the call runs. One whose call runs on a thread of its own
-    (``Watch::Polled``) runs it once before starting the call, which then
-    starts with the cancel already set. The previous handler is restored
-    whatever happens."""
-    previous = signal.signal(signal.SIGINT, lambda signum, frame: progress.cancel())
-    try:
-        with _sigint_as_called(name) as ended:
-            with pytest.raises(InterruptedError):
-                call()
-    finally:
-        signal.signal(signal.SIGINT, previous)
+    on. The handler cancels at the binding's first check of the signals
+    (:func:`_sigint_as_called`), after its check of the cancel, so a binding
+    that refused a cancelled ``Progress`` before its call does not pass for
+    one whose call heeds the cancel. A binding whose call runs on the calling
+    thread (``Watch::AtEvents`` with no ``on_event``) runs the handler at its
+    first event, so the cancel lands while the call runs. One whose call
+    runs on a thread of its own (``Watch::Polled``) runs it once before
+    starting the call, which then starts with the cancel already set."""
+    with _sigint_as_called(name, progress.cancel) as ended:
+        with pytest.raises(InterruptedError):
+            call()
     return ended
 
 
