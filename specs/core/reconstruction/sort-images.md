@@ -123,8 +123,10 @@ read stale until they are built again, as after adding images
 
 [`sort_images/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/sort_images/tests.rs)
 takes the seoul_bull v02 ground truth, whose camera varies every per-image
-parameter, gives it in memory a thumbnail column whose rows differ, a distance
-measurement and a point measured from an image, and turns its images five
+parameter, gives it in memory a thumbnail column whose rows differ, an
+observation confidence and a patch surface whose values differ between
+observations, a distance measurement and a point measured from an image, and
+turns its images five
 places so that none keeps its index. The sort puts the names in order and
 moves all seventeen; read by name, every image's pose, camera, adjustment,
 lens, readings, hash, thumbnail, depth statistics and histogram are the ones it

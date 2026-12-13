@@ -18,6 +18,7 @@ use sfmtool_sfmr_format::{
 
 use super::{images_in_name_order, sort_images_by_name, SortImagesError};
 use crate::progress::Progress;
+use crate::reconstruction::data::test_support::with_test_patch_surface;
 use crate::reconstruction::PointConstraintColumns;
 use crate::{SfmrReconstruction, THUMBNAIL_SIZE};
 
@@ -30,7 +31,9 @@ fn test_data(path: &str) -> PathBuf {
 /// The seoul_bull v02 ground truth, whose camera varies all four per-image
 /// parameters, with what it does not carry given in memory so that every
 /// image reference has something to follow: a thumbnail column whose row `i`
-/// is filled with `i`, a distance measurement between images 1 and 15, and
+/// is filled with `i`, an observation confidence that differs between
+/// neighbouring observations, a patch surface whose visibility bits differ
+/// between observations, a distance measurement between images 1 and 15, and
 /// point 0 measured from image 2.
 fn ground_truth() -> SfmrReconstruction {
     let recon = SfmrReconstruction::load(
@@ -65,6 +68,10 @@ fn ground_truth() -> SfmrReconstruction {
     constraints.constraint_distances[0] = 4.0;
     constraints.constraint_reference_images[0] = 2;
     recon.point_set.point_constraints = Some(constraints);
+    let observations = recon.point_set.tracks.len();
+    recon.point_set.observation_confidence =
+        Some((0..observations).map(|j| (j * 37 % 251) as u8).collect());
+    with_test_patch_surface(&mut recon, 4);
     recon.validate_point_columns().unwrap();
     recon
 }
@@ -183,6 +190,8 @@ fn every_image_value_and_reference_follows_its_image() {
     assert!(ps.keypoints_xy.is_some());
     assert!(ps.reference_observations.is_some());
     assert!(ps.observation_readings.is_some());
+    assert!(ps.observation_confidence.is_some());
+    assert!(ps.patch_surface.is_some());
 
     let sorted = sort_images_by_name(&input).unwrap();
     let out = &sorted.reconstruction;
