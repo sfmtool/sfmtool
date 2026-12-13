@@ -40,11 +40,11 @@ length, camera frame) must be parallel to `R·X_k + t`:
 Three linear rows per observation (rank 2). An observation whose pixel
 has no ray (`pixel_to_ray` is `None`, as past the reach of an
 `SFMTOOL_FISHEYE` spline), whose ray is non-finite or has length below
-`1e-12`, or whose
-rotated world point `R·X_k` is non-finite, is excluded from every
-solve and every kept set; if fewer than `min_inliers` observations
-remain after that exclusion, the resection fails before the first
-round. The solve is trimmed iteratively reweighted least squares:
+`1e-12`, or whose rotated world point `R·X_k` is non-finite, is
+excluded from every solve and every kept set; if fewer than
+`min_inliers` observations remain after that exclusion, the resection
+fails before the first round. The solve is trimmed iteratively
+reweighted least squares:
 
 1. Least-squares solve over the current observation set (all valid
    observations, initially).

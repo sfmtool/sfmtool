@@ -113,9 +113,10 @@ fn solve_ls(
 /// kernel computed once: the half-space `z < 0` for the perspective family and
 /// positive range along the observed ray, `ray·(R·X + t) > 0`, for ray-path
 /// models. An observation whose pixel has no ray is never in front; the kernel
-/// excludes it from every kept set before it reaches here. The trim gate is where the chirality comes from, because the
-/// cross-product rows are sign-blind; see
-/// `specs/core/geometry/rotation-locked-resection.md` § Mechanism.
+/// excludes it from every kept set before it reaches here. The trim gate is
+/// where the chirality comes from, because the cross-product rows are
+/// sign-blind; see `specs/core/geometry/rotation-locked-resection.md` §
+/// Mechanism.
 fn residual_norm(
     cam: &CameraIntrinsics,
     uv: &[f64; 2],
