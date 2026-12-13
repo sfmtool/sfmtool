@@ -561,12 +561,17 @@ impl SfmrReconstruction {
 
         // The colour model, checked against the images and cameras: the
         // format reader has done so for a file, and the raw PyO3 `from_data`
-        // builder reaches here unchecked. A value that holds none is the
-        // identity model with no image calibrated.
+        // builder reaches here unchecked. A value that holds none, or an
+        // identity model of any counts, is the identity model with no image
+        // calibrated.
         let colour_model = match &data.colour_model {
-            Some(columns) => StoredColourModel::from_columns(columns, images.len(), cameras.len())
-                .map_err(|e| SfmrError::InvalidFormat(e.to_string()))?,
-            None => StoredColourModel::identity(images.len(), cameras.len()),
+            Some(columns) if !columns.is_identity() => {
+                StoredColourModel::from_columns(columns, images.len(), cameras.len())
+                    .map_err(|e| SfmrError::InvalidFormat(e.to_string()))?
+            }
+            // An identity model says only that nothing was fitted, whatever
+            // counts it was made for.
+            _ => StoredColourModel::identity(images.len(), cameras.len()),
         };
 
         let mut metadata = data.metadata;

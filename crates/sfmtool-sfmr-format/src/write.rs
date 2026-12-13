@@ -525,9 +525,20 @@ fn write_sfmr_into<S: EntrySink>(
         ));
     }
     // The colour model, against the image and camera counts. A value that
-    // holds none is written with the identity model, which the value holds
-    // after the write, as a reader of the file gets it back.
+    // holds none is written with the identity model, and so is a value that
+    // holds an identity model of other counts, as one whose images or
+    // cameras a caller replaced after reading it does: an identity model
+    // says only that nothing was fitted. The value holds after the write
+    // what a reader of the file gets back. A model with a fitted value and
+    // other counts is refused.
     let camera_count = data.cameras.len();
+    if data
+        .colour_model
+        .as_ref()
+        .is_some_and(ColourModelColumns::is_identity)
+    {
+        data.colour_model = None;
+    }
     let colour_model = data
         .colour_model
         .get_or_insert_with(|| ColourModelColumns::identity(image_count, camera_count));

@@ -173,12 +173,33 @@ fn a_value_without_a_model_is_written_with_the_identity_model() {
         stored_metadata(&path)["calibration"],
         serde_json::json!({ "state": "not_calibrated" })
     );
-    // An explicit identity model is the same file content.
-    let explicit = written(tmp.path(), "explicit.sfmr", Some(identity));
-    assert_eq!(
-        read_sfmr_content_hash(&explicit).unwrap().content_xxh128,
-        read_sfmr_content_hash(&path).unwrap().content_xxh128
-    );
+    // An explicit identity model is the same file content, and so is an
+    // identity model of other counts, which a value whose images or cameras
+    // were replaced after a read holds: it is written for the file's counts.
+    for model in [identity.clone(), ColourModelColumns::identity(7, 2)] {
+        let explicit = tmp.path().join("explicit.sfmr");
+        let mut data = make_test_data();
+        data.colour_model = Some(model);
+        write_sfmr(&explicit, &mut data).unwrap();
+        assert_eq!(data.colour_model.as_ref(), Some(&identity));
+        assert_eq!(
+            read_sfmr_content_hash(&explicit).unwrap().content_xxh128,
+            read_sfmr_content_hash(&path).unwrap().content_xxh128
+        );
+    }
+    assert!(identity.is_identity());
+    assert!(!calibrated_model().is_identity());
+    // One fitted value, a camera's covered radius, and the model of other
+    // counts is refused rather than replaced.
+    let mut curve = ColourModelColumns::identity(7, 2);
+    curve.camera_vignetting_covered_radii[1] = 0.5;
+    assert!(!curve.is_identity());
+    let mut data = make_test_data();
+    data.colour_model = Some(curve);
+    assert!(matches!(
+        write_sfmr(&tmp.path().join("refused.sfmr"), &mut data),
+        Err(SfmrError::InvalidFormat(m)) if m.contains("has shape [7], not [3]")
+    ));
 }
 
 #[test]

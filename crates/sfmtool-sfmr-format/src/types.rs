@@ -1371,6 +1371,9 @@ pub struct SfmrData {
     /// [`COLOUR_MODEL_FORMAT_VERSION`] reads as the identity model with no
     /// image calibrated. `None` in a value built in memory means that same
     /// identity model, for the value's image and camera counts, and a write
-    /// stores it and sets this field to it.
+    /// stores it and sets this field to it. An identity model of other
+    /// counts ([`crate::ColourModelColumns::is_identity`]) means it too, so a
+    /// value whose images or cameras were replaced after it was read still
+    /// writes; a model with a fitted value and other counts is refused.
     pub colour_model: Option<crate::ColourModelColumns>,
 }

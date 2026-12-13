@@ -262,6 +262,33 @@ impl ColourModelColumns {
         }
     }
 
+    /// Whether these columns hold an identity model: no image calibrated,
+    /// every exposure offset, channel offset, coefficient and covered radius
+    /// `0`, every standard error `NaN` and no calibration. Identity models of
+    /// different image and camera counts say the same thing, that nothing
+    /// was fitted.
+    pub fn is_identity(&self) -> bool {
+        self.calibration.is_none()
+            && self
+                .image_status
+                .iter()
+                .all(|&status| status == ColourImageStatus::NotCalibrated.code())
+            && self.image_exposure_offsets.iter().all(|&v| v == 0.0)
+            && self.image_channel_offsets_rgb.iter().all(|&v| v == 0.0)
+            && self
+                .image_record_standard_errors_rgb
+                .iter()
+                .all(|e| e.is_nan())
+            && self
+                .camera_vignetting_rgb_r2_r4_r6
+                .iter()
+                .all(|&v| v == 0.0)
+            && self
+                .camera_vignetting_covered_radii
+                .iter()
+                .all(|&v| v == 0.0)
+    }
+
     /// The `colour_model/metadata.json` object of these columns, for a file
     /// of `image_count` images and `camera_count` cameras.
     pub(crate) fn metadata_json(&self, image_count: usize, camera_count: usize) -> Value {
