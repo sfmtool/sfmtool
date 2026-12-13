@@ -87,6 +87,23 @@ class TestUndistortCLI:
         result = runner.invoke(main, ["undistort", str(tmp_path / "nonexistent.sfmr")])
         assert result.exit_code != 0
 
+    def test_an_embedded_patches_reconstruction_is_refused_before_any_output(
+        self, seoul_bull_ground_truth_sfmr, tmp_path
+    ):
+        output_dir = tmp_path / "undistorted"
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["undistort", str(seoul_bull_ground_truth_sfmr), "-o", str(output_dir)],
+        )
+        assert result.exit_code == 1
+        assert (
+            "The reconstruction is an embedded_patches reconstruction" in result.output
+        )
+        assert "needs a sift_files reconstruction" in result.output
+        assert "Undistorting" not in result.output
+        assert not output_dir.exists()
+
 
 # =============================================================================
 # Helper: run undistort and return all outputs

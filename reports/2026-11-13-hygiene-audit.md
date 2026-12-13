@@ -925,6 +925,8 @@ Found by the implementers and auditors of the fix round of 2026-12-08 to 2026-12
 - Effort: low to refuse.
 - Risk: low.
 
+> _Status (2026-12-12): **Done** — `undistort_reconstruction_images` raises `ValueError` for a reconstruction that is not `sift_files` before it checks the workspace or writes anything; `undistort-command.md` states the requirement under Command Syntax and Error behavior, and `test_an_embedded_patches_reconstruction_is_refused_before_any_output` runs the command on the seoul_bull ground truth, branch `fix-1212-02-undistort-refuse-embedded-patches`._
+
 **Give `export_to_nerfstudio` a `Progress` in place of its `progress_callback`**
 - Location: `src/sfmtool/_to_nerfstudio.py:216` (the parameter), `:267-268` and `:285-286` (its calls); `src/sfmtool/_commands/to_nerfstudio.py:100-111` (the CLI's callback).
 - Problem: the export loops over every image, copying it and building its downscaled pyramid, and reports through a `Callable[[int, int, str], None]` with no cancel. [Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress), and a callback beside or instead of a `Progress` is the second interface [One interface, no progress variants](../specs/STANDARDS.md#one-interface-no-progress-variants) rules out. It is the last `progress_callback` in `src/`: `sfm undistort` had the same parameter and was converted by PR #1607.
