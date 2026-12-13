@@ -2695,6 +2695,37 @@ fn the_cursor_moves_refuse_a_busy_node_on_the_wire() {
     state.finish_background_tasks();
 }
 
+/// A busy node with unsaved changes refuses a close, forced or not, with the
+/// busy sentence: no argument closes it, so the question about its unsaved
+/// changes does not come up.
+#[test]
+fn close_reconstruction_refuses_a_busy_dirty_node_with_the_busy_sentence() {
+    let (mut state, mut viewer) = editable();
+    call(
+        &mut state,
+        &mut viewer,
+        "delete_point",
+        json!({ "reconstruction_label": "run_a", "point": 3 }),
+    );
+    assert!(state.is_dirty(state.scene[0].id));
+    let open = running_operation(&mut state, |_| {});
+    let busy = "run_a is busy: Bundle adjust is still running.";
+
+    for arguments in [
+        json!({ "reconstruction_label": "run_a" }),
+        json!({ "reconstruction_label": "run_a", "force_close_no_confirmation_no_save": true }),
+        json!({ "all": true }),
+        json!({ "all": true, "force_close_no_confirmation_no_save": true }),
+    ] {
+        let error = refused_call(&mut state, &mut viewer, "close_reconstruction", arguments);
+        assert_eq!(error.0, busy);
+    }
+    assert_eq!(state.scene.len(), 1, "a refusal closed the node");
+
+    open.send(()).expect("the worker is waiting");
+    state.finish_background_tasks();
+}
+
 /// `get_reconstruction_history` is the Edit History panel's reading of the same
 /// list: every version in order, the cursor, the version on disk, and the
 /// released rows.
