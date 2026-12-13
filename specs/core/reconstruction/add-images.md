@@ -17,7 +17,7 @@ a version of the node, as it does every edit that returns a whole value
 ([edited-reconstruction.md](edited-reconstruction.md),
 [../../gui/document-model.md](../../gui/document-model.md)). The viewer's
 *Add Images* entry and its dialog are specified in
-[../../drafts/hand-driven-reconstruction.md](../../drafts/hand-driven-reconstruction.md).
+[../../gui/edits/add-images.md](../../gui/edits/add-images.md).
 
 ## Rust API
 

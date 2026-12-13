@@ -228,6 +228,38 @@ fn hovering_a_thumbnail_names_the_image_in_full() {
     );
 }
 
+/// An image with no pose, such as one Add Images appended after the posed
+/// ones, is drawn with the `no pose` mark in its thumbnail's corner, and the
+/// posed images are not.
+#[test]
+fn an_unposed_image_carries_the_no_pose_mark_on_its_thumbnail() {
+    let mut recon = SfmrReconstruction::demo(16);
+    let mut unposed = recon.image_set.images[7].clone();
+    unposed.name = "image_008.jpg".to_string();
+    unposed.translation_xyz.x = f64::NAN;
+    recon.image_set.images.push(unposed);
+    recon.metadata.image_count = recon.image_set.images.len() as u32;
+    recon.rebuild_derived_fields();
+
+    let size = egui::vec2(3000.0, 260.0);
+    let mut browser = ImageBrowser::new();
+    let ctx = egui::Context::default();
+    let id = ReconId::next();
+    frame(&mut browser, &ctx, &recon, id, size, Vec::new());
+    let texts = frame(&mut browser, &ctx, &recon, id, size, Vec::new());
+    let marks: Vec<&PaintedText> = texts
+        .iter()
+        .filter(|t| t.text == super::NO_POSE_MARK)
+        .collect();
+    assert_eq!(marks.len(), 1, "one unposed image, one mark: {texts:?}");
+    let thumbnail = browser.hit_rect(thumbnail_id(8)).expect("on screen");
+    assert!(
+        thumbnail.contains(marks[0].rect.center()),
+        "the mark {:?} is not on the unposed image's thumbnail {thumbnail:?}",
+        marks[0].rect
+    );
+}
+
 /// While animation plays, the image it shows next is the one after the
 /// selection in its direction, wrapping round when it loops; paused, or at
 /// the end of a sequence that does not loop, there is none.
@@ -362,6 +394,115 @@ fn rows_filled_in_after_the_open_are_loaded_again() {
     let output = run(&mut browser, &filled);
     assert_eq!(ids(&browser), after);
     assert!(output.is_empty(), "nothing loads again");
+}
+
+/// A column that gains a row for an added image is a new build, whose count
+/// of fills starts again; a mipmap fill of another row landing on it in the
+/// same frame must still reach the strip, whose thumbnails and barcode are
+/// then loaded again from the new column rather than kept from the old one.
+#[test]
+fn a_column_that_gains_rows_is_loaded_again_with_a_fill_landed_on_it() {
+    use crate::display_thumbnails::tests::{column_awaiting, flat_row};
+    use crate::display_thumbnails::DisplayThumbnails;
+    use crate::display_thumbnails::PLACEHOLDER_GREY;
+    use std::collections::HashMap;
+
+    let mut opened = SfmrReconstruction::demo(16);
+    opened.workspace_dir = std::path::PathBuf::from("ws");
+    let path = |i: usize| opened.workspace_dir.join(&opened.image_set.images[i].name);
+    let mut added = opened.clone();
+    let mut extra = added.image_set.images[7].clone();
+    extra.name = "image_008.jpg".to_string();
+    extra.translation_xyz.x = f64::NAN;
+    added.image_set.images.push(extra);
+    added.metadata.image_count = added.image_set.images.len() as u32;
+    added.rebuild_derived_fields();
+
+    let built = column_awaiting(&opened, &[2, 5]);
+    let mut browser = ImageBrowser::new();
+    let ctx = egui::Context::default();
+    let id = ReconId::next();
+    // Every texture a frame uploaded, by texture, so the pixels a thumbnail
+    // ends up drawn with can be read back.
+    let uploads: std::cell::RefCell<HashMap<egui::TextureId, [u8; 4]>> = Default::default();
+    let run =
+        |browser: &mut ImageBrowser, recon: &SfmrReconstruction, display: &DisplayThumbnails| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(2400.0, 200.0),
+                )),
+                ..Default::default()
+            };
+            let scroll = crate::platform::ScrollInput::default();
+            let mut log = ActionLog::default();
+            let mut output = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    browser.show(
+                        ui,
+                        recon,
+                        id,
+                        Some(display),
+                        None,
+                        &[],
+                        &[],
+                        &[],
+                        None,
+                        None,
+                        &[],
+                        &scroll,
+                        None,
+                        &mut log,
+                    );
+                });
+            });
+            for (texture, deltas) in std::mem::take(&mut output.textures_delta.set) {
+                for delta in deltas {
+                    let egui::ImageData::Color(image) = &delta.image;
+                    uploads
+                        .borrow_mut()
+                        .insert(texture, image.pixels[0].to_array());
+                }
+            }
+            output.textures_delta.clear();
+        };
+    let drawn = |browser: &ImageBrowser, i: usize| {
+        let texture = browser.thumbnail_cache.get(&i).expect("loaded").id();
+        uploads.borrow()[&texture]
+    };
+
+    // The open's column, then a fill of image 2, over the value as opened.
+    let once = built.with_rows(&[(path(2), flat_row([1, 2, 3]))]).unwrap();
+    for display in [&*built, &*built, &once, &once] {
+        run(&mut browser, &opened, display);
+    }
+    assert_eq!(
+        drawn(&browser, 5),
+        [PLACEHOLDER_GREY, PLACEHOLDER_GREY, PLACEHOLDER_GREY, 255]
+    );
+    // Images added: the version lands first, its new image with no row in the
+    // column yet.
+    for _ in 0..3 {
+        run(&mut browser, &added, &once);
+    }
+    assert!(!browser.has_barcode());
+    // Then the column gains the row, and image 5's fill lands on the grown
+    // column in the same frame.
+    let grown = once
+        .with_names(&[("image_008.jpg".to_string(), flat_row([7, 8, 9]))])
+        .unwrap();
+    let filled = grown.with_rows(&[(path(5), flat_row([4, 5, 6]))]).unwrap();
+    for _ in 0..3 {
+        run(&mut browser, &added, &filled);
+    }
+    assert!(browser.has_barcode());
+    assert_eq!(drawn(&browser, 2), [1, 2, 3, 255]);
+    assert_eq!(
+        drawn(&browser, 5),
+        [4, 5, 6, 255],
+        "image 5 kept its placeholder"
+    );
+    assert_eq!(drawn(&browser, 8), [7, 8, 9, 255]);
 }
 
 /// One frame of the strip below a one-line text field, with `events`

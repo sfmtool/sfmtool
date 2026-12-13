@@ -1539,6 +1539,11 @@ impl TabContext<'_> {
         if let Some(id) = response.bundle_adjust {
             self.state.open_bundle_adjust(id);
         }
+        // A question first as well: the dialog lists the photographs and
+        // starts the edit on `Add` (see `app/modals.rs`).
+        if let Some(id) = response.add_images {
+            self.state.open_add_images(id);
+        }
         // A bulk edit that goes to a worker: this returns as soon as the
         // operation is running, and the version it produces is pushed by the
         // frame that collects it, which drops the panel caches itself off

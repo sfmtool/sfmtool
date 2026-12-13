@@ -546,6 +546,22 @@ impl Operation {
         quiet: false,
     };
 
+    /// Photographs of the workspace appended to a node as unposed images
+    /// (`specs/gui/edits/add-images.md`).
+    ///
+    /// Cancellable because `sfmtool_core::reconstruction::add_images` polls
+    /// the flag before decoding each photograph and hands back
+    /// `AddImagesError::Cancelled` rather than a value with some of the
+    /// images added.
+    pub(crate) const ADD_IMAGES: Operation = Operation {
+        name: "Add images",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
     /// One bench track fitted: localized, re-triangulated, its reference
     /// view's tile stored as the patch bitmap, and read back
     /// (`specs/gui/track-view.md`).
@@ -936,7 +952,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 32] = [
+    pub(crate) const ALL: [Operation; 33] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -950,6 +966,7 @@ impl Operation {
         Operation::SWITCH_CAMERA_MODEL,
         Operation::PRUNE_COVERED_OBSERVATIONS,
         Operation::ADD_IMAGE_TO_TRACKS,
+        Operation::ADD_IMAGES,
         Operation::BENCH_FIT,
         Operation::BENCH_SET_STAGE,
         Operation::BENCH_GROWN_PLANE_NORMAL,

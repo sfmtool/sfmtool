@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and twenty-six tools. Twenty-seven read -- twenty-six that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- eighty-nine
+One hundred and twenty-eight tools. Twenty-eight read -- twenty-seven that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -208,6 +208,7 @@ spelling").
 | Tool | Kind | What it does |
 |------|------|--------------|
 | `list_camera_images` | read | One reconstruction's camera images, paginated |
+| `list_camera_image_candidates` | read | The photographs `add_camera_images` can add to one reconstruction, as its Add Images dialog lists them, each with the camera the rule chooses |
 | `get_camera_image` | read | One camera image: pose, intrinsics, observation stats |
 | `get_camera_intrinsics` | read | One intrinsics record, the camera images that use it, and the statistics of their per-image values |
 | `get_intrinsic_adjustments` | read | Every camera image of one intrinsics record with its intrinsic adjustment |
@@ -251,6 +252,7 @@ spelling").
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
 | `resect_camera_image` | write | Re-estimate one image's pose as the node's next version |
 | `add_camera_image_to_tracks` | write | Add one image's observations of the points it sees, as the node's next version, on a worker thread |
+| `add_camera_images` | write | Append photographs of the workspace to one reconstruction as images without poses, as the node's next version, on a worker thread |
 | `bundle_adjust` | write | Refine every pose and point of one reconstruction, on a worker thread |
 | `switch_camera_model` | write | Switch one camera to a model fitted to it, or refit its spline to another count or domain, as one version; or apply the open camera model proposal, retriangulating the camera's tracks |
 | `propose_camera_model` | write | Open or refit a camera model proposal on one camera, as the Camera Intrinsics panel's *Switch Model…* does; no version |
@@ -350,8 +352,8 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the twenty-six reads and `screenshot` carry
-`readOnlyHint: true`, the eighty-nine writes `destructiveHint: false` (none of
+Every tool is annotated: the twenty-seven reads and `screenshot` carry
+`readOnlyHint: true`, the ninety writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made or loses a change no undo
 brings back: `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
@@ -4392,7 +4394,7 @@ slot closes up and every point after it moves down, a replaced point goes back
 to the base slot it replaced, and a point new to the base follows the last
 surviving base point ([document-model.md](document-model.md) § "Two kinds of
 edit"). The fold moves no image index. So `move_camera_image`, `switch_camera_model`,
-`add_camera_image_to_tracks`, `retriangulate_all_points`, `refit_all_points`,
+`add_camera_image_to_tracks`, `add_camera_images`, `retriangulate_all_points`, `refit_all_points`,
 `refine_all_normals`, `fill_surface_gaps`, `convert_to_embedded_patches`,
 `convert_to_patch_surfaces`, `drop_patch_surfaces`,
 `bake_reconstruction_transform` and
@@ -4992,7 +4994,7 @@ got.
 
 **The tools that run on a worker** are the rows of § "The tool surface"'s
 table that say so: this one, `open_reconstruction`,
-`add_camera_image_to_tracks`, `prune_covered_observations`,
+`add_camera_image_to_tracks`, `add_camera_images`, `prune_covered_observations`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
 `fill_surface_gaps`,
 `convert_to_embedded_patches`, `convert_to_patch_surfaces`,
@@ -5290,6 +5292,44 @@ A call that adds nothing pushes no version and answers `changed: false` at the
 version the node still stands at. The Action Log row reads *"Added
 frame_23.jpg to 12 tracks (361 candidates refused: 306 not in frame, 32 peak at
 edge, 21 below bar, ...)"*.
+
+### `add_camera_images` / `list_camera_image_candidates`
+
+```jsonc
+// list_camera_image_candidates { "reconstruction_label": "dino" }
+// add_camera_images { "reconstruction_label": "dino",
+//                     "images": [{ "image_name": "images/dino_dog_toy_86.jpg" },
+//                                { "image_name": "extra/close_up.jpg",
+//                                  "camera_intrinsics_index": 1 }] }
+```
+
+The reconstruction row's `Add Images...` and the list its dialog shows
+([edits/add-images.md](edits/add-images.md)). `list_camera_image_candidates`
+reads the photographs in the node's image directories that it does not hold,
+in the image name order, each with its `image_name`, its `width` and `height`
+from the file's header, the `camera_intrinsics_index` the camera rule chooses
+and `camera_choice`, how: `sequence` (with `sequence_image`, the image of its
+numbered sequence whose camera it takes), `only_camera_of_size`, `ambiguous`
+(no camera; `cameras_of_size` lists the ones to name) or `no_camera_of_size`.
+A row that cannot be added carries the reason in `refusal`; the others carry
+`null`. `image_directories` names the directories listed.
+
+`add_camera_images` appends the named photographs, any inside the workspace
+and not only the listed ones, as images without poses, as the node's next
+version, in the order given and after the images it holds, so no image index
+moves, and no point index unless a point edit was pending, whose deleted slots
+close up first (§ "The editing family"). An image named without a
+`camera_intrinsics_index` takes the camera the rule chooses. Both tools refuse,
+in the greyed entry's words, a rig node, a `sift_files` node and a node with
+no workspace directory, and the write refuses a busy node too. A refusal of one
+image, a name already in the node or given twice, a photograph that cannot be
+read, a camera that is not its size or a choice of several or none, adds
+nothing and is the core edit's sentence. **It runs on a worker thread** and
+replies as `add_camera_image_to_tracks` does: with the version when it
+finishes within 200 ms, with a `running: true` handle otherwise, and
+`cancel_background_tasks` stops it. The Action Log row reads *"Added 2 images
+to dino, without poses"*.
+
 
 ### `convert_to_embedded_patches`
 
@@ -7812,7 +7852,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and twenty-six tools**, twenty-seven of them reads, six of the
+- **The catalog is one hundred and twenty-eight tools**, twenty-eight of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

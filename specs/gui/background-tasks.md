@@ -176,6 +176,7 @@ pub(crate) struct Operation {
 | Switch camera model | slow | yes | no |
 | Prune covered observations | slow | yes | no |
 | Add image to tracks | slow | yes | no |
+| Add images | slow | yes | no |
 | Build SIFT files | slow | yes | no |
 | Build index files | slow | yes | no |
 | Open | fast | no (it makes a new node) | no |

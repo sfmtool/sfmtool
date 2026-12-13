@@ -4012,6 +4012,34 @@ fn rates_alone_tessellate_the_image_s_frustum() {
         .all(|v| v.frustum_index == ADJUSTED as u32));
 }
 
+/// An image with no pose, as one Add Images appends after the posed ones,
+/// draws no frustum and no image quad, and every other image draws its own
+/// eight edges and quad.
+#[test]
+fn an_unposed_image_draws_no_frustum() {
+    let mut recon = demo(16);
+    let mut unposed = recon.image_set.images[0].clone();
+    unposed.name = "image_new.jpg".to_string();
+    unposed.translation_xyz = nalgebra::Vector3::from_element(f64::NAN);
+    recon.image_set.images.push(unposed);
+    recon.metadata.image_count = recon.image_set.images.len() as u32;
+    recon.rebuild_derived_fields();
+    let last = recon.image_set.images.len() as u32 - 1;
+
+    let geometry = super::frustums::frustum_geometry(&recon, 1.0, true);
+    assert_eq!(geometry.edges.len(), 8 * last as usize);
+    assert_eq!(geometry.pinhole_quads.len(), last as usize);
+    assert!(geometry.edges.iter().all(|e| e.frustum_index != last
+        && e.endpoint_a
+            .iter()
+            .chain(&e.endpoint_b)
+            .all(|c| c.is_finite())));
+    assert!(geometry
+        .pinhole_quads
+        .iter()
+        .all(|q| q.frustum_index != last));
+}
+
 /// The background photograph's mesh is laid along the rays of the image's
 /// corrected intrinsics, tessellated as a distorted lens's is.
 #[test]
