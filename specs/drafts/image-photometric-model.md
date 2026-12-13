@@ -16,10 +16,11 @@ Decided by the maintainer (2026-10-10 and 2026-12-12):
   that has the same colour from every viewpoint, and its neighbourhood has
   contrast that fixes its position. After the colour record, a texel of a
   diffuse surface has the same colour in every view that sees it;
-- once the photographs are in one colour space, two tiles are compared as
-  they are: no per-tile mean, gain or offset is fitted, free or penalised.
-  ZNCC's free mean exists only to compensate for a colour space that is not
-  consistent between photographs;
+- once the colour model is applied to a tile, no tile-specific adjustment
+  (a mean, gain or offset, free or penalised) is made before the tile is
+  compared: two tiles are compared as they are. The rule places no limit on
+  how the colour model is fitted. ZNCC's free mean exists only to compensate
+  for a colour space that is not consistent between photographs;
 - an occluder and view-dependent lighting (a highlight, glare, a reflection,
   sheen) are one case, a colour that is not consistent between views, and
   both are masked per view through the patch surface's visibility bits;
@@ -27,6 +28,18 @@ Decided by the maintainer (2026-10-10 and 2026-12-12):
 - clipped samples are left out of every fit and counted;
 - the model arrives in the [four stages](#the-four-stages) below, and
   keypoint localization is the last thing to leave ZNCC;
+- the first version of the colour model holds exposure per image, three
+  channel offsets per image summing to zero, and per-channel radial
+  vignetting per camera. The response curve, the chromaticity homography,
+  desaturation, a free vignetting centre and a smooth gain field per
+  photograph are deferred ([The model](#the-model));
+- the colour model's metadata object, with its `model`, `calibration` and
+  `applied_to` parts, is as [proposed](#the-metadata-object) for the first
+  version, and is adjusted when a need for a change shows;
+- the [calibration](#calibration-from-the-reconstructions-own-tracks) is as
+  specified, apart from the numeric choices its open questions hold. It is
+  run more than once over a reconstruction's life, with better masks each
+  time, and each run replaces the stored record;
 - the colour model's entries and their metadata object are a section of
   the `.sfmr` file of their own, `colour_model/`
   ([What the `.sfmr` file stores](#what-the-sfmr-file-stores)). The colour
@@ -40,10 +53,11 @@ Decided by the maintainer (2026-10-10 and 2026-12-12):
   prose ([Proposed interface](#proposed-interface)).
 
 Not decided: the questions under [Open questions](#open-questions), each
-stated as a choice with a recommendation. Two of them are not open choices:
-question 1 records a decision, and question 3 asks the maintainer to confirm
-the decision against a per-tile term in the light of its measured cost, and
-that decision stands until he answers.
+stated as a choice with a recommendation. Some of them are not wholly open:
+question 1 records a decision; questions 4, 11, 12 and 18 record what the
+first version holds and stay open for a later version; and question 3 asks
+the maintainer to confirm the decision against a per-tile term in the light
+of its measured cost, and that decision stands until he answers.
 
 Amends, once built (stage by stage in [The four stages](#the-four-stages)):
 
@@ -121,13 +135,17 @@ either, but it is not wrong and needs no masking.
 Two consequences follow from the principle and are stated here because the
 earlier form of this draft decided otherwise:
 
-- **No per-tile fit.** The earlier draft fitted, for each pair of tiles, the
-  smallest exposure and chromaticity difference that maps one onto the
-  other, and read the fitted parameters as a "local photometric deviation".
-  That fit is a per-tile term, and it is withdrawn. A mean difference that
-  remains between two tiles after the colour record is a shortfall of the
-  colour model. It is fixed in the model, and until then it is carried in
-  the reading's expected error for every texel. It is not absorbed per tile.
+- **No per-tile adjustment after the colour model.** Once the colour model
+  is applied to a tile, no tile-specific adjustment (a mean, gain or offset,
+  free or penalised) is made before the tile is compared. The rule places no
+  limit on how the colour model is fitted. The earlier draft fitted, for
+  each pair of tiles, the smallest exposure and chromaticity difference that
+  maps one onto the other, and read the fitted parameters as a "local
+  photometric deviation". That fit is a per-tile term, and it is withdrawn.
+  A mean difference that remains between two tiles after the colour record
+  is a shortfall of the colour model. It is fixed in the model, and until
+  then it is carried in the reading's expected error for every texel. It is
+  not absorbed per tile.
 - **View dependence is measured as disagreement, not tolerated.** A surface
   that is not diffuse anywhere (a mirror-like table top) is photometric
   evidence only as far as its views agree, and diffuse patches with
@@ -171,6 +189,10 @@ the [file layout](#what-the-sfmr-file-stores) and the
     tile, which includes texture;
   - whether a smooth per-photograph gain field lowers the held-out leftover
     ([open question 4](#open-questions));
+  - on `dino_dog_toy`, the record fitted with and without its grazing views,
+    comparing the per-image exposures, which sizes the
+    [limit](#calibration-from-the-reconstructions-own-tracks) of a view
+    dependence most of a photograph's tiles share;
   - a human review of tiles before and after the record, since no number
     here has been checked by a person looking at the pictures.
 
@@ -178,7 +200,8 @@ the [file layout](#what-the-sfmr-file-stores) and the
 
 At stage 2 the readings that judge a view, and the test that clears
 visibility bits, are computed on tiles in the common colour space, compared
-as they are. The proposal, in the present tense:
+as they are, with no tile-specific adjustment made after the colour model is
+applied. The proposal, in the present tense:
 
 - **The reading.** A view's tile is compared with the consensus of the
   point's other views, or with the stored bitmap, texel by texel. The
@@ -255,7 +278,10 @@ colour model is fitted on the texels whose bits are set, the bits are then
 read again through the refitted model, and the two steps repeat until the
 bits and the held-out leftover stop changing. The expected-error terms and
 every bar are estimated again each round, so they tighten as the model
-improves with no constant changed by hand.
+improves with no constant changed by hand. This alternation, the
+calibration run again through the masks of the last round
+([Run more than once](#calibration-from-the-reconstructions-own-tracks)), is
+the first form of solving the two together.
 
 - **Amends:** the calibration's spec from stage 1 and
   [core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md).
@@ -417,6 +443,9 @@ brighter the photograph is than the common space.
 | Channel offsets | per image | `c_i,R`, `c_i,G`, `c_i,B`, summing to 0 | The photograph's colour balance, as a gain per channel. A white-point shift in diagonal form |
 | Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` per channel, 9 values | `log2 v(r) = α_1 r² + α_2 r⁴ + α_3 r⁶`, with `r` the distance from the image centre divided by the centre-to-corner distance. Lens falloff that the camera's processing leaves in the photograph |
 
+*Decided (2026-12-12):* the first version holds these three stages, and the
+parts listed under "Deferred" below are left out of it.
+
 **Why these three are the first version.** Each was fitted on three datasets
 and judged on points held out of the fit
 ([Measured](#what-each-model-stage-explains)):
@@ -497,6 +526,21 @@ rule the calibration uses is [open question 16](#open-questions).
 
 The calibration reads the photographs and the reconstruction, and fits the
 record so that each view of a point agrees with the point's other views.
+*Decided (2026-12-12):* the calibration is as specified here. Its floors
+([open question 17](#open-questions)), its clipping rule
+([open question 16](#open-questions)) and the settings of the fit (the trim
+share, the tolerance on an increment, the number of rounds) stay open.
+
+**Run more than once.** Calibration is an operation run more than once over
+a reconstruction's life. The first run has only the masks the file already
+holds. Later runs use better masks, which exclude occluders and
+view-dependent lighting, so the texels and views that feed the fit improve;
+the record and the masks improve by alternating: calibrate, mask through the
+model, calibrate again. Each run replaces the stored record and its
+calibration metadata, which is consistent with the
+[metadata object](#the-metadata-object), whose `calibration` part describes
+the run that wrote it, and with the colour model being primary data, whose
+change changes the content hash as any edit does.
 
 1. **Observations.** Every observation of every point that has a patch and
    at least three observations. Each is rendered at its stored keypoint, at
@@ -509,7 +553,13 @@ record so that each view of a point agrees with the point's other views.
    linear tile onto the per-texel median of the point's other views, by a
    trimmed least-squares fit that keeps the 80% of texels with the smallest
    residuals. This gain is a measurement the calibration takes from a tile.
-   It is not stored and no reading uses it.
+   It is not stored and no reading uses it. It is within the rule against
+   tile-specific adjustment: it is input to the per-photograph fit, not an
+   adjustment of any tile before a comparison. The same fit can be written
+   with no per-tile number, fitting the model's terms and each texel's
+   colour directly to the texel values, where a tile's gain is the mean of
+   its texels' log ratios. That is the form stage 3's fit on the texels the
+   masks keep would take, with the masks deciding which texels count.
 4. **The fit.** `y = −log2(gain)` for every observation and channel is
    fitted as the sum of the model's terms and one term per point and
    channel, the surface's own colour, by iteratively reweighted least
@@ -538,6 +588,24 @@ the record. The five measured views whose whole tile was another surface had gai
 0.25 to 1.9 stops from the record, outliers whose weight the Huber loss
 bounds. Stage 3
 replaces this with the masks.
+
+**A limit: view dependence shared across a photograph.** Expected and not
+measured: the calibration counts view dependence that most of a
+photograph's tiles share as that photograph's exposure or channel offsets.
+A photograph that sees most of its patches at grazing angles on a surface
+that brightens toward grazing, or that looks at a glossy surface near the
+mirror direction of a light, has most of its tiles shifted the same way.
+The robustness above (the median over the other views, the trimmed fit, the
+Huber loss) handles a minority of bad tiles, not a shift that most of a
+photograph's tiles share. Two things limit it. A point's colour term is
+shared by its views, so only the differences between a point's views enter
+the fit. And the alternation of calibration and masking reduces it, as
+views the masks clear stop feeding the fit. On `dino_dog_toy` the toy reads
+brighter toward grazing views, a median of +0.18 stops at viewing angles of
+60° to 75° and +0.37 at 75° to 90°, and the table reads brighter and paler
+near the mirror direction of one light. How far that moves the per-image
+exposures is listed to be
+[measured before stage 2](#stage-1-the-model-in-the-file).
 
 **Too little data.** The calibration fits what the data constrain and
 states the rest as not calibrated, rather than refusing:
@@ -576,9 +644,9 @@ version starts every `Δt` at zero.
 
 ### What the `.sfmr` file stores
 
-This is a proposal, not a format. Where the entries go and that they are
-primary data are decided, as below; the rest of this section is for the
-maintainer to decide on.
+This is a proposal, not a format. Where the entries go, that they are
+primary data, and the metadata object are decided, as below; the rest of
+this section is for the maintainer to decide on.
 
 **The entries.** `N` is the image count and `C` the camera count:
 
@@ -634,7 +702,11 @@ record is the identity.
 
 `colour_model/metadata.json` states the model in the file, so that a reader
 with the file alone can apply the record, in the way `image_to_gray` states
-its formula and `patch_visibility_coding` states its packing. A sketch:
+its formula and `patch_visibility_coding` states its packing.
+*Decided (2026-12-12):* the object's three parts, `model`, `calibration`
+and `applied_to`, are as proposed here for the first version, including
+`applied_to`'s four flags and the two calibration states, and they are
+adjusted when a need for a change shows. A sketch:
 
 ```json
 {
@@ -686,9 +758,10 @@ numbers are placeholders of the right size.)
   chromatic parts, and the settings of the fit. A record set by hand or
   carried from another file is neither; no state or other mark for it is
   proposed.
-  Since the format does not rule out values adjusted by hand, the
-  calibration metadata has to be able to say that a value did not come
-  from the automatic fit. The form that takes is not decided.
+  A need noted for later: since the format does not rule out values
+  adjusted by hand, the calibration metadata will have to be able to say
+  that a value did not come from the automatic fit. The first version adds
+  nothing for it, and the form it takes is not decided.
 - **`applied_to`** says how the file's other contents treat the model: for
   each kind of content computed from the photographs, whether it was
   computed through the model. At stage 1 every value is `false`, and a
@@ -1014,11 +1087,14 @@ local deviation is closed by the ruling against a per-tile fit.
    the statistically efficient treatment of a shared shift and that without
    it the tile reading's spread is about 1. Recommended: it stays excluded,
    as ruled; the shared shift is reduced in the model (question 4), and the
-   wide spread is accepted until then.
+   wide spread is accepted until then. The exclusion is of an adjustment
+   made to a tile after the colour model is applied, and it stands.
 4. **Whether a smooth gain field per photograph joins the colour model.**
-   Nearby patches share 40% to 46% of the leftover's variance, so a field
-   could lower the leftover by about a quarter at best. Choices: not in the
-   model (the earlier draft's non-goal); or a stage of the second version.
+   *Decided (2026-12-12):* not in the first version. Open for a later
+   version. Nearby patches share 40% to 46% of the leftover's variance, so a
+   field could lower the leftover by about a quarter at best. Choices: not
+   in the model (the earlier draft's non-goal); or a stage of the second
+   version.
    Recommended: measure it during stage 1 on held-out points, and add it
    as a stage if the leftover falls by 15% or more.
 5. **The quantile for the cap and the bars, and the bar on the localization
@@ -1050,18 +1126,18 @@ local deviation is closed by the ruling against a per-tile fit.
     photograph and per viewing-angle bin.** Recommended: per reconstruction
     in the stage 1 file (per channel, with its common and chromatic parts),
     and angle bins added at stage 2 if the bars measured there need them.
-11. **The response curve.** Choices: sRGB's decode fixed (the first
-    version); a highlight-compression term per camera; PPISP's
-    four-parameter curve per camera and channel. Recommended: fixed in the
-    first version, and the one-parameter term measured on the datasets of
-    stage 1's validation before a second version.
-12. **The vignetting centre and channels.** Choices for the centre: the
-    image centre (as measured); the camera's principal point. Choices for
-    the channels: one curve per channel (as measured); one curve for all
-    three. Recommended: the image centre and per-channel curves in the
-    first version, since that is what was measured; one curve is the
-    simplification to test, since the one camera with clear falloff showed
-    the same curve in all three channels.
+11. **The response curve.** *Decided (2026-12-12) for the first version:*
+    sRGB's decode, fixed. Open for a second version. Choices: a
+    highlight-compression term per camera; PPISP's four-parameter curve per
+    camera and channel. Recommended: the one-parameter term measured on the
+    datasets of stage 1's validation before a second version.
+12. **The vignetting centre and channels.** *Decided (2026-12-12) for the
+    first version:* the image centre and one curve per channel, as
+    measured. Open for a later version. Choices for the centre: the image
+    centre; the camera's principal point. Choices for the channels: one
+    curve per channel; one curve for all three. Recommended: one curve is
+    the simplification to test, since the one camera with clear falloff
+    showed the same curve in all three channels.
 13. **Whether the sampler applies the record when it renders a tile,** so
     that every consumer of a tile receives the common colour space, or
     whether each reading applies it. Recommended: each reading applies it
@@ -1084,8 +1160,9 @@ local deviation is closed by the ruling against a per-tile fit.
     stage is kept where it lowers the leftover) and not from a fixed count.
 18. **Rig cameras.** Whether the sensors of a rig share exposure per frame,
     which would halve the per-image parameters on `kerry_park`. Not
-    measured. Recommended: per image in the first version, and measure on
-    `kerry_park` whether the two sensors' fitted `Δt` agree per frame.
+    measured. *Decided (2026-12-12) for the first version:* per image. Open
+    for a later version. Recommended: measure on `kerry_park` whether the
+    two sensors' fitted `Δt` agree per frame.
 
 ## Non-goals
 
