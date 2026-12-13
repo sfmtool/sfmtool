@@ -696,8 +696,9 @@ it reads.
 
 Identifiers spell `color`, as `colors_rgb` does, and prose spells colour,
 as the code and the specs do today. A settings struct is `*Options`
-([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"). The glossary gets entries for **colour model**, **colour
-record** and **held-out leftover** when stage 1 is built.
+([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"). The glossary gets
+entries for **colour model**, **colour record** and **held-out leftover**
+when stage 1 is built.
 
 ```rust
 /// The colour model of a reconstruction: one record per image, the
