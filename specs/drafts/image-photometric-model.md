@@ -26,8 +26,11 @@ Decided by the maintainer (2026-10-10, and 2026-12-12 to 2026-12-13):
 - the model arrives in the [four stages](#the-four-stages) below, and
   keypoint localization is the last thing to leave ZNCC.
 
-Not decided: everything under [Open questions](#open-questions), which
-states each as a choice with a recommendation.
+Not decided: the questions under [Open questions](#open-questions), each
+stated as a choice with a recommendation. Two of them are not open choices:
+question 1 records a decision, and question 3 asks the maintainer to confirm
+the decision against a per-tile term in the light of its measured cost, and
+that decision stands until he answers.
 
 Amends, once built (stage by stage in [The four stages](#the-four-stages)):
 
@@ -307,7 +310,8 @@ beside a texel without data has no gradient and is left out.
   additive offset and vanishes exactly.
 - **Encoding proposed: the stored encoding,** with the gain's effect carried
   in the expected error as `(δ·ln 2 / 2.4 · G^consensus)²`. That is the form
-  measured below. The photographs' noise is closest to level-independent in
+  of the localization measurement below; the occluder measurement divided
+  by the noise alone. The photographs' noise is closest to level-independent in
   the stored encoding, and the remaining gain sensitivity is a few percent
   of the gradient where the level comparison carries the whole gain. A
   logarithmic encoding makes the gain invariance exact but multiplies noise
@@ -391,7 +395,7 @@ and judged on points held out of the fit
 - Exposure is the large stage everywhere: it alone explains 65% to 84% of
   the variance of the gains between views.
 - Channel offsets matter where the white balance moves between shots: they
-  add 9.5 points on `dino_dog_toy`, and 1 to 2 points on the other two.
+  add 9.5 points on `dino_dog_toy`, and 1.1 and 2.4 points on the other two.
 - Vignetting matters where the lens has falloff the camera did not remove:
   it adds 8.0 points on the private phone capture, with the same curve in
   all three channels to within 0.05 stops, and 0.6 to 1.5 points on the
@@ -419,9 +423,11 @@ in the first version:
   ([Measured](#pairwise-colour-reading-2026-10-10)). It is deferred until a
   dataset with two different cameras shows a gamut difference the diagonal
   form leaves.
-- **Desaturation** (a blend toward luminance per image). Not fitted in any
-  measurement. One reviewed case showed a view less saturated than the
-  others. Deferred.
+- **Desaturation** (a blend toward luminance per image). Fitted per pair in
+  the 2026-10-10 measurement, where it did not separate right members from
+  wrong ones, and not fitted per image in any measurement. One case of the
+  2026-12-13 measurement showed a view less saturated than the others.
+  Deferred.
 - **The vignetting centre.** Fixed at the image centre, as it was in the
   measurement. [Open question 12](#open-questions).
 - **A smooth gain field per photograph.** Not in the earlier draft, whose
@@ -668,7 +674,8 @@ change consists of
   version first), with the writer writing only that version;
 - the reader accepting the older versions still read and converting a file
   of one to the in-memory form with no colour model, and refusing an older
-  file that carries the section;
+  file that carries the section, as it refuses a version 16 or 17 file that
+  carries a patch surface;
 - `sfm ws upgrade`, which rewrites a `.sfmr` by loading and saving, so it
   follows from the reader and the writer;
 - tests that read a file of each older version and check what it converts
@@ -687,9 +694,9 @@ it reads.
 
 ### Proposed interface
 
-Names follow [GLOSSARY.md](../GLOSSARY.md): identifiers spell `color`, as
-`colors_rgb` does, prose spells colour, and a settings struct is
-`*Options`. The glossary gets entries for **colour model**, **colour
+Identifiers spell `color`, as `colors_rgb` does, and prose spells colour,
+as the code and the specs do today. A settings struct is `*Options`
+([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"). The glossary gets entries for **colour model**, **colour
 record** and **held-out leftover** when stage 1 is built.
 
 ```rust
@@ -773,10 +780,9 @@ summary:
     it on most pairs.
   - The fitted desaturation, the white-point disagreement and the
     coincidence of clipped samples did not separate right from wrong
-    (0.30 to 0.53 on every population).
+    (0.34 to 0.53 on each of these populations).
   - The priors at the published weight outweighed the data on a pair, and
-    with no priors the homography was unconstrained on tiles with little
-    chromatic variety.
+    with no priors the homography's offsets were unconstrained.
 - **Step 2.** A second blind review of 40 members on which the colour
   residual and ZNCC disagreed. The reviewer sided with the colour reading
   on 22 and with ZNCC on 18. The gain-only residual gave the same verdict
@@ -814,7 +820,10 @@ explained, on points held out of the fit, as the stages are added in order:
 
 ### The leftover
 
-(2026-12-13.) After the three stages, held out:
+(2026-12-13.) After the three stages, read on the fit over all the sampled
+points. On points held out of the fit the per-channel robust standard
+deviation is 0.076, 0.140 and 0.082 stops; the other rows were not read
+held out.
 
 | | Private capture | `dino_dog_toy` | `seoul_bull_sculpture` |
 |---|---|---|---|
@@ -933,7 +942,7 @@ to 57% of observations have some included texel with bit `0`; the cleared
 share per such observation is 1.2% to 1.7% at the median. On `dino_dog_toy`
 and the private capture most cleared texels come from the cell-shift test.
 That test and per-view colour disagreement barely overlap: 97% of the
-texels it clears show no per-view disagreement in the renders, and 93% to
+cleared texels show no per-view disagreement in the renders, and 93% to
 97% of the texels where a view disagrees keep bit `1`. On the private
 capture the reference view is the occluded one at 52 of 218 points that
 have a disagreeing minority view.
@@ -1018,7 +1027,8 @@ local deviation is closed by the ruling against a per-tile fit.
     surface.** Recommended: none until hand labels show the three-plane
     test leaves them under half flagged.
 16. **Which clipping rule the calibration uses:** photograph pixels at `0`
-    or `255` under a sample's taps (the glossary's clipped share), or tile
+    or `255` under a sample's taps (what the glossary's clipped share
+    counts), or tile
     values near the limits (as measured). Recommended: the photograph rule,
     with the measurement repeated under it.
 17. **The floors of the calibration:** the fewest observations for an image
