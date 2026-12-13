@@ -395,6 +395,8 @@ From `reports/2026-12-11-findings-save-as-dialog-directory.md`, § GUI:
 - **Effort:** Small.
 - **Risk:** Low; only where a native dialog starts.
 
+> _Status (2026-12-12): **Done** — each *Open...* dialog now opens in the directory of the file of its kind open beside the node, else in the node's `.sfmr` directory, through `AppState::sift_index_dialog_directory` and `AppState::cluster_patches_dialog_directory`, with a headless test in `index_files/tests.rs`; `index-files.md` and `sift-index.md` say so. Not the workspace directory the proposed fix names: a build writes both files beside the `.sfmr` (`index-files.md` § "Where the files live"), not under the workspace, branch `bugbash-fix-08-index-chooser-directory`._
+
 ## Ruled out as by design
 
 - The window title shows `*` only for the first-opened reconstruction, so a

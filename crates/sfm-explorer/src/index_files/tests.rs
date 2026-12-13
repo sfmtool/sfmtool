@@ -507,3 +507,68 @@ fn the_remedy_names_the_first_missing_step() {
         "{resect}"
     );
 }
+
+/// Each row's *Open...* dialog opens in the directory of the file of its kind
+/// open beside the node, else beside the node's `.sfmr`, where a build writes
+/// both; a node from no file names no directory.
+#[test]
+fn the_open_dialogs_start_beside_the_open_file_else_beside_the_sfmr() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path());
+    assert!(state.sift_index(id).is_none() && state.cluster_patches(id).is_none());
+    assert_eq!(
+        state.sift_index_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+    assert_eq!(
+        state.cluster_patches_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+
+    // With both built, an index opened by hand from another directory moves
+    // the SIFT Index row's dialog there and leaves the Cluster Patches row's
+    // beside the `.sfmr`.
+    with_sift_files(&state, id, [900.0, 500.0]);
+    state.start_build_index_files(id).expect("it starts");
+    state.finish_background_tasks();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let moved = elsewhere.join("other-sift-index.kdf");
+    std::fs::copy(index_of(dir.path()), &moved).unwrap();
+    state
+        .open_index_files(id, Some(moved), None)
+        .expect("the copy opens");
+    assert_eq!(
+        state.sift_index_dialog_directory(id),
+        Some(elsewhere.clone())
+    );
+    assert!(
+        state.cluster_patches(id).is_some(),
+        "the beside file reopened"
+    );
+    assert_eq!(
+        state.cluster_patches_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+
+    // And the other way about: cluster patches opened from another directory
+    // move only the Cluster Patches row's dialog, the index beside the `.sfmr`
+    // being opened again with them.
+    let moved = elsewhere.join("other-cluster-patches.matches");
+    std::fs::copy(dir.path().join("demo-cluster-patches.matches"), &moved).unwrap();
+    state
+        .open_index_files(id, None, Some(moved))
+        .expect("the copy opens");
+    assert_eq!(
+        state.sift_index_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+    assert_eq!(state.cluster_patches_dialog_directory(id), Some(elsewhere));
+
+    let mut bare = crate::state::AppState::new();
+    let demo = bare.append_node(crate::scene::SceneNode::demo(
+        sfmtool_core::SfmrReconstruction::demo(16),
+    ));
+    assert_eq!(bare.sift_index_dialog_directory(demo), None);
+    assert_eq!(bare.cluster_patches_dialog_directory(demo), None);
+}
