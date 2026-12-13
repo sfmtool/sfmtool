@@ -2130,7 +2130,7 @@ fn the_huber_location_is_the_mean_of_close_values_and_bounds_a_far_one() {
 }
 
 #[test]
-fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_is_built_on() {
+fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_is_refused() {
     let model = random_model(3, 0.5, 0.1, vec![CameraVignetting::default()], 1);
     let run = |sets: &[u32], leftover: [f32; 3]| {
         calibrate_images_from_tiles(

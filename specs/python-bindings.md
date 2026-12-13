@@ -479,6 +479,27 @@ observations matched by image name, and a point that names none is
 unmeasured. The compaction behind `sfm xform --localize-keypoints`
 and `sfm embed-patches` passes it.
 
+### The colour model
+
+`SfmrReconstruction` has no getter or setter for the colour model and no
+keyword argument of `clone_with_changes` sets it. A `load` followed by a
+`save` writes the file's `colour_model/` section as it was read, and the
+dict of `read_sfmr`, `write_sfmr` and `from_data` holds it under
+`colour_model` ([`fileio`](#fileio)). `clone_with_changes` carries it by
+this rule, applied after every keyword argument:
+
+- a camera keeps its vignetting curve while it is at the same index with
+  the same width and height, and any other camera has no curve;
+- an image keeps its colour record, with its standard error and its
+  connected set, where the source holds an image of its name with the same
+  camera index and that camera kept its curve. Where a name occurs twice in
+  the source, the first image of that name gives its record, to one image;
+- every other image is not calibrated, and the calibration record is
+  dropped when no calibrated image is left.
+
+[core/reconstruction/colour-model.md § The operations](core/reconstruction/colour-model.md#the-operations)
+gives the rule of every other operation.
+
 ## Signal handlers during a run
 
 Every binding that takes `progress` runs Python's signal handlers while its

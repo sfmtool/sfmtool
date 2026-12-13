@@ -948,11 +948,13 @@ check what it converts to; the format spec has its "Version 18 → Version
 checked-in files under `test-data/` are not rewritten. The release notes
 of the release that ships version 19 are still to be written.
 
-*Decided (2026-12-12):* the colour model is a new format version. Three
-checked-in files are at version 18 and hold no colour model, so a version
-that requires the section could not be version 18, and a version 18 reader
-built before the change would drop the section from a file that claims a
-version it reads.
+*Decided (2026-12-12):* the colour model is a new format version. The
+reason given when it was decided: development builds have written version
+18 files with measured surfaces, and a version 18 reader built before the
+change would drop the section from a file that claims a version it reads.
+That the section is required, so that the three checked-in version 18
+files, which hold none, could not be files of the version that requires
+it, came with the format as built and was not part of that decision.
 
 ### Proposed interface
 

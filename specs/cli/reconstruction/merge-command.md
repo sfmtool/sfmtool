@@ -113,6 +113,14 @@ name.
    replacing the average of the merged points' stored errors that step 5
    carries.
 
+The merged file keeps the
+[colour model](../../formats/sfmr-file-format.md#11-colour-model-version-19)
+of the first input only: that input's images keep their colour records and
+its calibration record stays, and every image another input brings is not
+calibrated, whatever record it had there. The command prints nothing about
+it
+([core/reconstruction/colour-model.md § The operations](../../core/reconstruction/colour-model.md#the-operations)).
+
 ## Usage Examples
 
 ```bash
