@@ -779,3 +779,153 @@ fn the_section_and_its_hash_key_go_with_version_19() {
                     colour_model/image_status.3.uint8.zst as the one entry of its stem";
     assert!(read_error(&second).contains(expected));
 }
+
+#[test]
+fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let canonical = written(tmp.path(), "canonical.sfmr", Some(calibrated_model()));
+    let canonical_hash = read_sfmr_content_hash(&canonical).unwrap();
+
+    // The same model spelled another way: `-0` where it holds `0`, on the
+    // image that is not calibrated, on a calibrated one and on the camera,
+    // and three other `NaN` bit patterns in the standard errors, on the
+    // image that is not calibrated and on the calibrated one with none.
+    let mut other = calibrated_model();
+    other.image_exposure_offsets[1] = -0.0;
+    other.image_channel_offsets_rgb[[1, 0]] = -0.0;
+    other.image_channel_offsets_rgb[[1, 2]] = -0.0;
+    assert_eq!(other.image_channel_offsets_rgb[[0, 1]], -0.01);
+    other.camera_vignetting_rgb_r2_r4_r6[[0, 0, 0]] += 0.0;
+    let payloads = [0x7FC0_0001u32, 0xFFC0_0000, 0x7FA0_0000];
+    for (k, bits) in payloads.into_iter().enumerate() {
+        other.image_record_standard_errors_rgb[[1, k]] = f32::from_bits(bits);
+        other.image_record_standard_errors_rgb[[2, k]] = f32::from_bits(bits);
+        assert!(f32::from_bits(bits).is_nan());
+    }
+    assert_eq!(other, calibrated_model());
+    assert_eq!(validate_colour_model(&calibrated_model(), 3, 1), Ok(()));
+    let refusal = validate_colour_model(&other, 3, 1).unwrap_err();
+    assert!(
+        refusal.contains("colour_model/image_exposure_offsets holds -0 or a NaN of another"),
+        "{refusal}"
+    );
+
+    let path = tmp.path().join("other.sfmr");
+    let mut data = make_test_data();
+    data.colour_model = Some(other.clone());
+    write_sfmr(&path, &mut data).unwrap();
+    let hash = read_sfmr_content_hash(&path).unwrap();
+    assert_eq!(hash.colour_model_xxh128, canonical_hash.colour_model_xxh128);
+    assert_eq!(hash.content_xxh128, canonical_hash.content_xxh128);
+    // The value holds the spelling the file stores.
+    let bits = |m: &ColourModelColumns| -> Vec<u32> {
+        m.image_exposure_offsets
+            .iter()
+            .chain(&m.image_channel_offsets_rgb)
+            .chain(&m.image_record_standard_errors_rgb)
+            .map(|v| v.to_bits())
+            .collect()
+    };
+    assert_eq!(
+        bits(data.colour_model.as_ref().unwrap()),
+        bits(&calibrated_model())
+    );
+    assert_eq!(
+        bits(read_sfmr(&path).unwrap().colour_model.as_ref().unwrap()),
+        bits(&calibrated_model())
+    );
+
+    // A `-0` leftover or tolerance is written `+0` too.
+    let mut zero = calibrated_model();
+    let record = zero.calibration.as_mut().unwrap();
+    record.held_out_leftover_chromatic_stops = 0.0;
+    record.options.tolerance_stops = 0.0;
+    let plus = written(tmp.path(), "plus.sfmr", Some(zero.clone()));
+    let record = zero.calibration.as_mut().unwrap();
+    record.held_out_leftover_chromatic_stops = -0.0;
+    record.options.tolerance_stops = -0.0;
+    let minus = written(tmp.path(), "minus.sfmr", Some(zero));
+    assert_eq!(
+        read_sfmr_content_hash(&minus).unwrap().content_xxh128,
+        read_sfmr_content_hash(&plus).unwrap().content_xxh128
+    );
+
+    // A file that stores another spelling is refused by the reader and
+    // reported by the verifier: `-0` in an exposure offset, and another
+    // `NaN` in a standard error.
+    let cases: [(&str, usize, u32, &str); 2] = [
+        (
+            "colour_model/image_exposure_offsets.3.float32.zst",
+            4,
+            (-0.0f32).to_bits(),
+            "colour_model/image_exposure_offsets holds -0 or a NaN of another bit pattern than \
+             0x7FC00000 at value 1",
+        ),
+        (
+            "colour_model/image_record_standard_errors_rgb.3.3.float32.zst",
+            12,
+            0x7FC0_0001,
+            "colour_model/image_record_standard_errors_rgb holds -0 or a NaN of another bit \
+             pattern than 0x7FC00000 at value 3",
+        ),
+    ];
+    for (entry, at, value, expected) in cases {
+        let bad = tmp.path().join("bad.sfmr");
+        rewrite_entries(&canonical, &bad, |name, raw| {
+            (name == entry).then(|| {
+                let mut raw = raw.to_vec();
+                raw[at..at + 4].copy_from_slice(&value.to_le_bytes());
+                raw
+            })
+        });
+        assert!(read_error(&bad).contains(expected), "{}", read_error(&bad));
+        let (ok, errors) = verify_sfmr(&bad).unwrap();
+        assert!(
+            !ok && errors.iter().any(|e| e.contains(expected)),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn only_columns_of_some_image_and_camera_count_are_an_identity_model() {
+    // Zeros in a column of another trailing shape are not an identity model
+    // of any counts, so the writer does not replace them: it refuses them.
+    let mut wide = ColourModelColumns::identity(8, 1);
+    wide.image_channel_offsets_rgb = Array2::zeros((8, 7));
+    assert!(!wide.is_identity());
+    let mut uneven = ColourModelColumns::identity(8, 1);
+    uneven.image_status = Array1::zeros(5);
+    assert!(!uneven.is_identity());
+    let mut curves = ColourModelColumns::identity(8, 1);
+    curves.camera_vignetting_rgb_r2_r4_r6 = Array3::zeros((1, 3, 2));
+    assert!(!curves.is_identity());
+    assert!(ColourModelColumns::identity(8, 2).is_identity());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("refused.sfmr");
+    for (model, expected) in [
+        (
+            wide,
+            "colour_model/image_exposure_offsets has shape [8], not [3]",
+        ),
+        (
+            uneven,
+            "colour_model/image_exposure_offsets has shape [8], not [3]",
+        ),
+        (
+            curves,
+            "colour_model/image_exposure_offsets has shape [8], not [3]",
+        ),
+    ] {
+        let mut data = make_test_data();
+        data.colour_model = Some(model);
+        match write_sfmr(&path, &mut data) {
+            Err(SfmrError::InvalidFormat(message)) => {
+                assert!(message.contains(expected), "{message}")
+            }
+            other => panic!("expected InvalidFormat, got {other:?}"),
+        }
+        assert!(!path.exists());
+    }
+}

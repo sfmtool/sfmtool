@@ -252,32 +252,6 @@ impl StoredColourModel {
         .without_a_record_no_image_holds())
     }
 
-    /// This model with each image `reset` marks made not calibrated: the
-    /// identity record and no standard error. It is what an edit does to
-    /// the image of a photograph it replaced, since a record describes the
-    /// pixels of one photograph. The other records, the cameras' curves and
-    /// the calibration record are kept, the last only while some image is
-    /// still calibrated.
-    ///
-    /// # Errors
-    ///
-    /// [`ColourModelError::CountedImages`] where `reset` does not hold one
-    /// flag per image.
-    pub fn with_images_reset(&self, reset: &[bool]) -> Result<Self, ColourModelError> {
-        if reset.len() != self.model.images.len() {
-            return Err(ColourModelError::CountedImages {
-                flags: reset.len(),
-                images: self.model.images.len(),
-            });
-        }
-        let mut out = self.clone();
-        for (image, _) in reset.iter().enumerate().filter(|(_, reset)| **reset) {
-            out.model.images[image] = ImageColourRecord::IDENTITY;
-            out.image_record_standard_errors_stops_rgb[image] = [f32::NAN; 3];
-        }
-        Ok(out.without_a_record_no_image_holds())
-    }
-
     /// This model with its calibration record dropped where no image is
     /// calibrated.
     fn without_a_record_no_image_holds(mut self) -> Self {
@@ -288,12 +262,15 @@ impl StoredColourModel {
     }
 
     /// The columns and calibration record of the `.sfmr` file's
-    /// `colour_model/` section that hold this model.
+    /// `colour_model/` section that hold this model, each value in the one
+    /// spelling a file stores
+    /// ([`ColourModelColumns::canonicalize`]): a `-0` this model holds is
+    /// written `+0`, and a `NaN` standard error as the one `NaN`.
     pub fn to_columns(&self) -> ColourModelColumns {
         let images = self.model.images();
         let vignetting = self.model.vignetting();
         let n = images.len();
-        ColourModelColumns {
+        let mut columns = ColourModelColumns {
             image_exposure_offsets: Array1::from_iter(images.iter().map(|r| r.exposure_offset)),
             image_channel_offsets_rgb: Array2::from_shape_fn((n, 3), |(i, k)| {
                 images[i].channel_offsets[k]
@@ -317,7 +294,9 @@ impl StoredColourModel {
                 vignetting.iter().map(|v| v.covered_radius),
             ),
             calibration: self.calibration.clone(),
-        }
+        };
+        columns.canonicalize();
+        columns
     }
 
     /// The stored model `columns` hold, for a reconstruction of
@@ -395,7 +374,9 @@ impl StoredColourModel {
                 let step = i as f32 / 64.0;
                 ImageColourRecord {
                     exposure_offset: 0.25 - step,
-                    channel_offsets: [step, -0.5 * step, -0.5 * step],
+                    // `+ 0.0` so that image 0 holds `+0`, the spelling a file
+                    // stores, and a round trip gives back the same bits.
+                    channel_offsets: [step, -0.5 * step + 0.0, -0.5 * step + 0.0],
                     calibrated: true,
                 }
             })
@@ -428,4 +409,48 @@ impl StoredColourModel {
         )
         .unwrap()
     }
+}
+
+/// `recon` with [`StoredColourModel::for_tests`] for its images and cameras:
+/// a fitted model for a test of an edit to carry.
+#[cfg(test)]
+pub(crate) fn with_test_colour_model(
+    recon: &crate::SfmrReconstruction,
+) -> crate::SfmrReconstruction {
+    recon
+        .with_colour_model(StoredColourModel::for_tests(
+            recon.image_count(),
+            recon.camera_count(),
+        ))
+        .unwrap()
+}
+
+/// Assert that `after` holds the colour model of `before` bit for bit: every
+/// value of every column of the file's section, and the calibration record.
+#[cfg(test)]
+pub(crate) fn assert_colour_model_carried(
+    before: &crate::SfmrReconstruction,
+    after: &crate::SfmrReconstruction,
+) {
+    let (was, is) = (
+        before.colour_model().to_columns(),
+        after.colour_model().to_columns(),
+    );
+    assert!(!was.is_identity(), "the test's model is a fitted one");
+    let bits = |values: Vec<f32>| values.into_iter().map(f32::to_bits).collect::<Vec<_>>();
+    let floats = |c: &ColourModelColumns| {
+        bits(
+            c.image_exposure_offsets
+                .iter()
+                .chain(&c.image_channel_offsets_rgb)
+                .chain(&c.image_record_standard_errors_rgb)
+                .chain(&c.camera_vignetting_rgb_r2_r4_r6)
+                .chain(&c.camera_vignetting_covered_radii)
+                .copied()
+                .collect(),
+        )
+    };
+    assert_eq!(floats(&is), floats(&was));
+    assert_eq!(is.image_status, was.image_status);
+    assert_eq!(is.calibration, was.calibration);
 }

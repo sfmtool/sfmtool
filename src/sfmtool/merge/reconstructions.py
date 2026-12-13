@@ -15,6 +15,15 @@ from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import require_version_2_workspace
 
 
+# What a merge prints when an input other than the first holds a fitted
+# colour model.
+COLOUR_MODEL_NOTE = (
+    "  Colour model: kept from the first reconstruction only. The images the "
+    "other reconstructions bring are not calibrated, whatever colour records "
+    "they had."
+)
+
+
 def merge_reconstructions(
     reconstructions: list[SfmrReconstruction],
     merge_percentile: float = 95.0,
@@ -140,6 +149,11 @@ def merge_reconstructions(
     # refined, so the average of the sources' errors is not its error. Score
     # every point again on the merged tracks and poses.
     result.recompute_point_errors()
+    # The result is built on the first reconstruction, so it keeps that
+    # one's colour model. A colour model another input holds is not combined
+    # with it: say so, since that input's calibration is not in the output.
+    if any(not recon.colour_model_is_identity for recon in reconstructions[1:]):
+        click.echo(COLOUR_MODEL_NOTE)
     click.echo(f"  Completed in {time.perf_counter() - step_start:.2f}s")
 
     click.echo("\n" + "=" * 70)

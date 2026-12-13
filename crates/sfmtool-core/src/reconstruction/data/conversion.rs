@@ -566,7 +566,11 @@ impl SfmrReconstruction {
         // calibrated.
         let colour_model = match &data.colour_model {
             Some(columns) if !columns.is_identity() => {
-                StoredColourModel::from_columns(columns, images.len(), cameras.len())
+                // A caller's columns may spell a zero or a NaN another way
+                // than a file does; a file's are canonical already.
+                let mut columns = columns.clone();
+                columns.canonicalize();
+                StoredColourModel::from_columns(&columns, images.len(), cameras.len())
                     .map_err(|e| SfmrError::InvalidFormat(e.to_string()))?
             }
             // An identity model says only that nothing was fitted, whatever

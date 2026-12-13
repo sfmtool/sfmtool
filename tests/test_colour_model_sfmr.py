@@ -44,7 +44,9 @@ def calibrated_model(images: int, cameras: int) -> dict:
     the images in two connected sets, and every camera with a curve."""
     step = np.arange(images, dtype=np.float32) / 64
     exposure = (0.25 - step).astype(np.float32)
-    channels = np.stack([step, -0.5 * step, -0.5 * step], axis=1).astype(np.float32)
+    # `+ 0.0` so that image 0 holds `+0`, the spelling a file stores.
+    channels = np.stack([step, -0.5 * step + 0.0, -0.5 * step + 0.0], axis=1)
+    channels = channels.astype(np.float32)
     status = np.ones(images, dtype=np.uint8)
     errors = np.tile(np.array([0.01, 0.02, 0.03], dtype=np.float32), (images, 1))
     errors += (np.arange(images, dtype=np.float32) / 1024)[:, None]
@@ -187,12 +189,80 @@ def test_a_model_the_format_does_not_allow_is_refused(tmp_path):
     ):
         write_sfmr(path, data)
 
+    # An identity model of other counts stands for the identity model of
+    # the file's, so it is written; zeros of a shape no counts give are not
+    # one and are refused, by a write and by `from_data`.
+    identity = read_sfmr(SEOUL_BULL_GROUND_TRUTH)["colour_model"]
+    grown = {
+        key: np.concatenate([value, value[:1]]) if key != "calibration" else None
+        for key, value in identity.items()
+    }
+    data["colour_model"] = grown
+    write_sfmr(path, data)
+    assert_same_model(read_sfmr(path)["colour_model"], identity)
+    path.unlink()
+    wide = dict(identity)
+    wide["image_channel_offsets_rgb"] = np.zeros((images + 5, 7), dtype=np.float32)
+    data["colour_model"] = wide
+    with pytest.raises(ValueError, match="colour_model/image_channel_offsets_rgb"):
+        write_sfmr(path, data)
+    with pytest.raises(ValueError, match="colour_model/image_channel_offsets_rgb"):
+        SfmrReconstruction.from_data(tmp_path, data)
+
+    # A key the dict does not define, at each of its three levels.
+    for edit, message in [
+        (lambda m: m.update(exposure=1), "colour_model has unexpected key 'exposure'"),
+        (
+            lambda m: m["calibration"].update(rounds=3),
+            r"colour_model\['calibration'\] has unexpected key 'rounds'",
+        ),
+        (
+            lambda m: m["calibration"]["options"].update(seed=0),
+            r"colour_model\['calibration'\]\['options'\] has unexpected key 'seed'",
+        ),
+    ]:
+        model = calibrated_model(images, cameras)
+        edit(model)
+        data["colour_model"] = model
+        with pytest.raises(ValueError, match=message):
+            write_sfmr(path, data)
+        with pytest.raises(ValueError, match=message):
+            SfmrReconstruction.from_data(tmp_path, data)
+
     model = calibrated_model(images, cameras)
     model["image_status"] = model["image_status"].astype(np.float32)
     data["colour_model"] = model
     with pytest.raises(TypeError, match=r"colour_model\['image_status'\] must be"):
         write_sfmr(path, data)
     assert not path.exists()
+
+
+def test_a_zero_or_a_nan_spelled_another_way_is_the_same_file_content(calibrated):
+    """`-0` offsets and other `NaN` bit patterns are written as `+0` and the
+    one `NaN`, so the same model has one content hash."""
+    path, model = calibrated
+    data = read_sfmr(path)
+    other = {key: np.copy(value) for key, value in model.items() if key in COLUMNS}
+    other["calibration"] = model["calibration"]
+    other["image_exposure_offsets"][1] = -0.0
+    other["image_channel_offsets_rgb"][1] = -0.0
+    errors = other["image_record_standard_errors_rgb"].view(np.uint32)
+    errors[1] = 0xFFC00000
+    errors[2] = 0x7FC00001
+    assert np.isnan(other["image_record_standard_errors_rgb"][[1, 2]]).all()
+    assert (
+        other["image_record_standard_errors_rgb"].tobytes()
+        != model["image_record_standard_errors_rgb"].tobytes()
+    )
+    data["colour_model"] = other
+    spelled = path.with_name("spelled.sfmr")
+    write_sfmr(spelled, data)
+    assert read_sfmr_content_hash(spelled) == read_sfmr_content_hash(path)
+    assert_same_model(read_sfmr(spelled)["colour_model"], model)
+    # Through a reconstruction too.
+    saved = path.with_name("spelled_saved.sfmr")
+    SfmrReconstruction.from_data(path.parent, data).save(saved)
+    assert_same_model(read_sfmr(saved)["colour_model"], model)
 
 
 def test_a_reconstruction_loads_and_saves_the_model_unchanged(calibrated):
@@ -291,9 +361,9 @@ def test_a_clone_leaves_an_image_of_another_name_or_camera_not_calibrated(calibr
         == model["calibration"]["held_out_leftover_stops_rgb"]
     )
 
-    # Image 5 paired with a second camera: its record was fitted with the
-    # first camera's curve, so it is not calibrated, and the new camera has
-    # no curve.
+    # Image 5 alone on a second camera of the same size: the camera takes
+    # the curve image 5's record was fitted with, the first camera's, and
+    # image 5 keeps its record. Each image's correction is what it was.
     cameras = list(recon.cameras)
     indexes = np.asarray(recon.camera_indexes).copy()
     indexes[5] = 1
@@ -303,15 +373,184 @@ def test_a_clone_leaves_an_image_of_another_name_or_camera_not_calibrated(calibr
         ),
         "second_camera.sfmr",
     )
-    want = reset(model, 5)
     for key in COLUMNS[:4]:
-        assert got[key].tobytes() == want[key].tobytes(), key
-    assert (
-        got["camera_vignetting_rgb_r2_r4_r6"][0].tobytes()
-        == model["camera_vignetting_rgb_r2_r4_r6"][0].tobytes()
+        assert got[key].tobytes() == model[key].tobytes(), key
+    for camera in (0, 1):
+        assert (
+            got["camera_vignetting_rgb_r2_r4_r6"][camera].tobytes()
+            == model["camera_vignetting_rgb_r2_r4_r6"][0].tobytes()
+        )
+    assert got["camera_vignetting_covered_radii"].tolist() == [0.75, 0.75]
+
+
+def with_cameras(data: dict, camera_indexes) -> dict:
+    """`data`, a dict of a one-camera file, with as many copies of its
+    camera as `camera_indexes` names, each image on the camera it gives, and
+    a calibrated colour model with a curve of its own for each camera."""
+    count = int(max(camera_indexes)) + 1
+    out = dict(data)
+    out["cameras"] = [data["cameras"][0]] * count
+    out["camera_indexes"] = np.asarray(camera_indexes, dtype=np.uint32)
+    out["metadata"] = {**data["metadata"], "camera_count": count}
+    out["per_image_adjustments"] = [[]] * count
+    out["rolling_shutter_scanlines"] = [None] * count
+    out["colour_model"] = calibrated_model(len(data["image_names"]), count)
+    return out
+
+
+def curves(model: dict) -> list[bytes]:
+    """Each camera's coefficients and covered radius, as bytes."""
+    return [
+        coefficients.tobytes() + radius.tobytes()
+        for coefficients, radius in zip(
+            model["camera_vignetting_rgb_r2_r4_r6"],
+            model["camera_vignetting_covered_radii"],
+        )
+    ]
+
+
+def test_a_clone_that_renumbers_cameras_moves_each_curve_with_its_images(tmp_path):
+    """Two cameras of one size swapped, with every image's index swapped:
+    each curve goes with the images it was fitted with, and every image
+    keeps its record. Kept by index, each camera would hold the other
+    lens's curve."""
+    shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
+    source = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    indexes = np.arange(len(source["image_names"])) % 2
+    data = with_cameras(source, indexes)
+    model = data["colour_model"]
+    assert curves(model)[0] != curves(model)[1]
+    path = tmp_path / "two_cameras.sfmr"
+    write_sfmr(path, data)
+
+    recon = SfmrReconstruction.load(path)
+    cameras = list(recon.cameras)
+    swapped = recon.clone_with_changes(
+        cameras=[cameras[1], cameras[0]],
+        camera_indexes=(1 - indexes).astype(np.uint32),
     )
-    assert not got["camera_vignetting_rgb_r2_r4_r6"][1].any()
-    assert got["camera_vignetting_covered_radii"].tolist() == [0.75, 0.0]
+    out = tmp_path / "swapped.sfmr"
+    swapped.save(out)
+    got = read_sfmr(out)["colour_model"]
+    assert curves(got) == [curves(model)[1], curves(model)[0]]
+    for key in COLUMNS[:4]:
+        assert got[key].tobytes() == model[key].tobytes(), key
+    np.testing.assert_array_equal(
+        got["calibration"]["image_connected_sets"],
+        model["calibration"]["image_connected_sets"],
+    )
+
+    # The cameras swapped and the images left where they were: each camera
+    # now has the images of the other, so each takes the other's curve, and
+    # no image is paired with a curve its record was not fitted with.
+    relabelled = recon.clone_with_changes(cameras=[cameras[1], cameras[0]])
+    relabelled.save(out)
+    got = read_sfmr(out)["colour_model"]
+    assert curves(got) == curves(model)
+    for key in COLUMNS[:4]:
+        assert got[key].tobytes() == model[key].tobytes(), key
+
+
+def test_a_clone_that_drops_or_joins_cameras_leaves_no_curve_on_another_lens(
+    tmp_path,
+):
+    shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
+    source = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    images = len(source["image_names"])
+
+    # Camera 0 has no image and camera 1 every image. Camera 0 dropped: the
+    # camera left, at index 0, takes the curve its images were fitted with,
+    # which was camera 1's, and every image keeps its record.
+    data = with_cameras(source, np.ones(images, dtype=np.uint32))
+    model = data["colour_model"]
+    path = tmp_path / "unused_first.sfmr"
+    write_sfmr(path, data)
+    recon = SfmrReconstruction.load(path)
+    dropped = recon.clone_with_changes(
+        cameras=[recon.cameras[1]], camera_indexes=np.zeros(images, dtype=np.uint32)
+    )
+    out = tmp_path / "dropped.sfmr"
+    dropped.save(out, operation="clone")
+    got = read_sfmr(out)["colour_model"]
+    assert curves(got) == [curves(model)[1]]
+    for key in COLUMNS[:4]:
+        assert got[key].tobytes() == model[key].tobytes(), key
+
+    # Two cameras that each have images joined into one: no one curve was
+    # fitted with all of its images, so it has none, and its images are not
+    # calibrated. No calibrated image is left, so no calibration record is.
+    data = with_cameras(source, np.arange(images) % 2)
+    path = tmp_path / "two_cameras.sfmr"
+    write_sfmr(path, data)
+    recon = SfmrReconstruction.load(path)
+    joined = recon.clone_with_changes(
+        cameras=[recon.cameras[0]], camera_indexes=np.zeros(images, dtype=np.uint32)
+    )
+    joined.save(out, operation="clone")
+    got = read_sfmr(out)["colour_model"]
+    assert not got["camera_vignetting_rgb_r2_r4_r6"].any()
+    assert got["camera_vignetting_covered_radii"].tolist() == [0.0]
+    assert got["image_status"].tolist() == [0] * images
+    assert got["calibration"] is None
+    assert joined.colour_model_is_identity and not recon.colour_model_is_identity
+
+
+def test_a_merge_keeps_the_first_inputs_model_and_no_curve_on_another_lens(
+    seoul_bull_workspace, tmp_path, capsys
+):
+    """The first input has cameras A, B and C; the second takes images of A
+    and of B with one camera, so the merge fuses A and B and C moves from
+    index 2 to index 1. C keeps its own curve, the fused camera has none,
+    the images of C keep their records, and every other image, those the
+    second input brings among them, is not calibrated."""
+    from sfmtool.merge.reconstructions import COLOUR_MODEL_NOTE, merge_reconstructions
+    from sfmtool.reconstruction import RangeExpr
+    from sfmtool.xform import IncludeRangeFilter, apply_transforms
+
+    whole = SfmrReconstruction.load(seoul_bull_workspace)
+    paths = []
+    for name, numbers, cameras in [
+        # Images 5 to 17: 5-7 on A, 8-10 on B, 11-17 on C.
+        ("first", "5-17", [0] * 3 + [1] * 3 + [2] * 7),
+        # Images 1 to 9, on one camera: 5-7 are A's and 8-9 are B's.
+        ("second", "1-9", [0] * 9),
+    ]:
+        subset = apply_transforms(whole, [IncludeRangeFilter(RangeExpr(numbers))])
+        plain = tmp_path / f"{name}_plain.sfmr"
+        subset.save(plain, operation="xform_test")
+        data = with_cameras(read_sfmr(plain), cameras)
+        path = seoul_bull_workspace.parent / f"{name}.sfmr"
+        write_sfmr(path, data)
+        paths.append(path)
+    first, second = (read_sfmr(path) for path in paths)
+    model = first["colour_model"]
+    assert len({*curves(model)}) == 3
+
+    capsys.readouterr()
+    merged = merge_reconstructions(
+        reconstructions=[SfmrReconstruction.load(path) for path in paths]
+    )
+    assert COLOUR_MODEL_NOTE in capsys.readouterr().out
+    out = tmp_path / "merged.sfmr"
+    merged.save(out, operation="merge_test")
+    data = read_sfmr(out)
+    got = data["colour_model"]
+
+    assert len(data["cameras"]) == 2
+    assert data["image_names"][:13] == first["image_names"]
+    assert data["camera_indexes"].tolist() == [0] * 6 + [1] * 7 + [0] * 4
+    # The fused camera has no curve, and C, now at index 1, has C's.
+    assert not got["camera_vignetting_rgb_r2_r4_r6"][0].any()
+    assert got["camera_vignetting_covered_radii"][0] == 0.0
+    assert curves(got)[1] == curves(model)[2]
+    # C's images keep their records; the images of A and B and the four the
+    # second input brings are not calibrated.
+    for key in COLUMNS[:4]:
+        assert got[key][6:13].tobytes() == model[key][6:13].tobytes(), key
+    assert got["image_status"].tolist() == [0] * 6 + [1] * 7 + [0] * 4
+    assert not got["image_exposure_offsets"][[*range(6), *range(13, 17)]].any()
+    assert got["calibration"]["point_count"] == 259
+    assert second["colour_model"]["image_status"].sum() > 0
 
 
 def test_a_command_that_removes_images_carries_the_model(calibrated):

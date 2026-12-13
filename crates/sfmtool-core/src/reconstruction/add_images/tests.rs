@@ -426,6 +426,28 @@ fn an_added_image_is_not_calibrated_and_every_other_colour_record_is_kept() {
 }
 
 #[test]
+fn a_fitted_colour_model_out_of_step_with_the_cameras_refuses_the_call() {
+    use crate::reconstruction::colour_model::StoredColourModel;
+    let (original, index, _workspace) = ground_truth();
+    let mut removed = without(&original, index)
+        .with_colour_model(StoredColourModel::for_tests(
+            original.image_count() - 1,
+            original.camera_count(),
+        ))
+        .unwrap();
+    // A camera added in place: the model holds a curve for one camera of two.
+    let second = removed.image_set.cameras[0].clone();
+    removed.image_set.cameras.push(second);
+    match add_images(&removed, &[add(NAME, None)], &Progress::none()) {
+        Err(AddImagesError::ColourModel { reason }) => assert_eq!(
+            reason,
+            "camera 1 is out of range for a colour model of 1 cameras"
+        ),
+        other => panic!("expected the colour model's refusal, got {:?}", other.err()),
+    }
+}
+
+#[test]
 fn a_reconstruction_with_thumbnails_gets_the_photographs_thumbnail() {
     let (original, index, _workspace) = ground_truth();
     let mut removed = without(&original, index);
@@ -697,6 +719,12 @@ fn each_refusal_says_what_was_refused() {
     let name = || "f_01.jpg".to_string();
     for (error, parts) in [
         (AddImagesError::Rig, &["rig frames"][..]),
+        (
+            AddImagesError::ColourModel {
+                reason: "camera 1 is out of range".into(),
+            },
+            &["colour model does not fit", "camera 1 is out of range"],
+        ),
         (AddImagesError::NoWorkspace, &["no workspace directory"]),
         (
             AddImagesError::InvalidName {

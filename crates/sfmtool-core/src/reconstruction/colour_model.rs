@@ -67,6 +67,8 @@ pub use calibrate_images::{
 /// the settings it ran with, as a `.sfmr` file records them.
 pub use sfmtool_sfmr_format::{ColourCalibrationRecord, StoredColourCalibrationOptions};
 pub use stored::StoredColourModel;
+#[cfg(test)]
+pub(crate) use stored::{assert_colour_model_carried, with_test_colour_model};
 
 /// How far the three channel offsets of one image may sum from zero, in
 /// stops, before [`ColourModel::new`] refuses them: `f32` rounding of three

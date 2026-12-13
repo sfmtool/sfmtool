@@ -1048,55 +1048,95 @@ fn finalize(
 /// Carry `inner`'s colour model to the images and cameras `recon` has once
 /// every keyword argument is applied.
 ///
-/// A camera keeps its vignetting curve while it is still at its index with
-/// the width and height it had, as it keeps its per-image adjustment flags
-/// by index; any other camera has no curve. An image keeps its colour
-/// record, with its standard error and its connected set, where `inner`
-/// holds an image of its name with the same camera index and that camera
-/// kept its curve, as it keeps its image readings by name. Every other
-/// image is not calibrated: one `inner` does not hold, one whose camera
-/// changed, and one whose camera is another size, since a record describes
-/// the pixels of one photograph through one lens. So a subset, a reorder or
-/// a merge built on `inner` moves the records with their images, and the
-/// images a merge brings from another reconstruction are not calibrated.
+/// A calibrated image's correction is its own record with the vignetting
+/// curve of the camera it was fitted with, so the rule keeps each image
+/// with that curve or resets it:
+///
+/// - An image is **carried by name** where `inner` holds an image of its
+///   name: the first image of that name, given to one image of `recon`.
+/// - A camera of `recon` takes the curve and covered radius of a camera of
+///   `inner` where at least one image carried by name uses it, every such
+///   image used that one camera of `inner`, and the two cameras have the
+///   same width and height. The indexes of the two cameras play no part, so
+///   a call that renumbers the cameras moves each curve with its images.
+///   Any other camera has no curve: one no carried image uses, one whose
+///   carried images come from two cameras of `inner`, and one of another
+///   size.
+/// - An image carried by name keeps its record, with its standard error and
+///   its connected set, where its camera took a curve, which is then the
+///   curve its record was fitted with. Every other image is not calibrated.
+///
+/// So a subset, a reorder or a merge built on `inner` moves the records
+/// with their images, and the images a merge brings from another
+/// reconstruction are not calibrated.
 fn settle_colour_model(inner: &SfmrReconstruction, recon: &mut SfmrReconstruction) -> PyResult<()> {
-    let old_cameras = &inner.image_set.cameras;
+    /// The cameras of `inner` that the carried images of one camera of
+    /// `recon` used.
+    #[derive(Clone, Copy)]
+    enum Source {
+        NoImage,
+        One(usize),
+        Several,
+    }
     let old_model = inner.image_set.colour_model_in_step();
+    let model_images = old_model.model().images().len();
     let model_cameras = old_model.model().vignetting().len();
-    let cameras: Vec<Option<usize>> = recon
-        .image_set
-        .cameras
-        .iter()
-        .enumerate()
-        .map(|(k, camera)| {
-            old_cameras
-                .get(k)
-                .filter(|old| {
-                    k < model_cameras && old.width == camera.width && old.height == camera.height
-                })
-                .map(|_| k)
-        })
-        .collect();
+
     let mut by_name: HashMap<&str, usize> = HashMap::new();
     for (i, image) in inner.image_set.images.iter().enumerate() {
         by_name.entry(image.name.as_str()).or_insert(i);
     }
-    let model_images = old_model.model().images().len();
     let mut taken = vec![false; inner.image_set.images.len()];
-    let images: Vec<Option<usize>> = recon
+    let carried: Vec<Option<usize>> = recon
         .image_set
         .images
         .iter()
         .map(|image| {
             let &i = by_name.get(image.name.as_str())?;
-            let same_camera = inner.image_set.images[i].camera_index == image.camera_index
-                && cameras
+            (i < model_images && !std::mem::replace(&mut taken[i], true)).then_some(i)
+        })
+        .collect();
+
+    let mut sources = vec![Source::NoImage; recon.image_set.cameras.len()];
+    for (image, source) in recon.image_set.images.iter().zip(&carried) {
+        let (Some(i), Some(slot)) = (source, sources.get_mut(image.camera_index as usize)) else {
+            continue;
+        };
+        let old = inner.image_set.images[*i].camera_index as usize;
+        *slot = match *slot {
+            Source::NoImage => Source::One(old),
+            Source::One(camera) if camera == old => Source::One(camera),
+            _ => Source::Several,
+        };
+    }
+    let cameras: Vec<Option<usize>> = recon
+        .image_set
+        .cameras
+        .iter()
+        .zip(&sources)
+        .map(|(camera, source)| match *source {
+            Source::One(old) if old < model_cameras => inner
+                .image_set
+                .cameras
+                .get(old)
+                .filter(|was| was.width == camera.width && was.height == camera.height)
+                .map(|_| old),
+            _ => None,
+        })
+        .collect();
+    let images: Vec<Option<usize>> = recon
+        .image_set
+        .images
+        .iter()
+        .zip(&carried)
+        .map(|(image, source)| {
+            source.filter(|_| {
+                cameras
                     .get(image.camera_index as usize)
                     .copied()
                     .flatten()
-                    .is_some();
-            (i < model_images && same_camera && !std::mem::replace(&mut taken[i], true))
-                .then_some(i)
+                    .is_some()
+            })
         })
         .collect();
     let error = |e: sfmtool_core::reconstruction::colour_model::ColourModelError| {

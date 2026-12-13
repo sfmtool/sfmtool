@@ -257,13 +257,6 @@ impl ImageSet {
         Ok(())
     }
 
-    /// Replace the colour model with the identity model for the images and
-    /// cameras the set now holds, no image calibrated: what an edit that
-    /// replaces every photograph leaves.
-    pub fn reset_colour_model(&mut self) {
-        self.colour_model = StoredColourModel::identity(self.images.len(), self.cameras.len());
-    }
-
     /// The intrinsics image `image_index` was taken with: its camera's, with
     /// the image's intrinsic adjustment applied, its radial correction added to
     /// the camera's spline and its rolling-shutter rates read on the camera's

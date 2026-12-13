@@ -161,6 +161,26 @@ fn fit(refit: RefitOptions) -> SwitchCameraModelOptions {
 }
 
 #[test]
+fn a_switched_camera_model_keeps_the_colour_model_bit_for_bit() {
+    use crate::reconstruction::colour_model::{
+        assert_colour_model_carried, with_test_colour_model,
+    };
+    let recon = with_test_colour_model(&scene(vec![kerry_cam0()], |_| 0));
+    let (out, _) = switch_camera_model(
+        &recon,
+        &[0],
+        &target("SFMTOOL_FISHEYE"),
+        &SwitchCameraModelOptions::default(),
+    )
+    .unwrap();
+    assert_ne!(
+        out.image_set.cameras[0].model,
+        recon.image_set.cameras[0].model
+    );
+    assert_colour_model_carried(&recon, &out);
+}
+
+#[test]
 fn poses_points_and_keypoints_are_unchanged() {
     let recon = scene(vec![kerry_cam0()], |_| 0);
     let (out, report) = switch_camera_model(

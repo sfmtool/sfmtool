@@ -226,6 +226,20 @@ fn the_fold_is_the_mean_over_the_posed_images() {
 }
 
 #[test]
+fn a_drop_keeps_the_colour_model_bit_for_bit() {
+    use crate::reconstruction::colour_model::{
+        assert_colour_model_carried, with_test_colour_model,
+    };
+    let recon = with_test_colour_model(&scene());
+    let out = drop_image_adjustments(&recon, 0, &[Focal, PrincipalPoint]).unwrap();
+    assert_ne!(
+        out.image_set.camera_per_image_adjustments(0),
+        recon.image_set.camera_per_image_adjustments(0)
+    );
+    assert_colour_model_carried(&recon, &out);
+}
+
+#[test]
 fn a_drop_after_a_focal_solve_leaves_the_camera_focal_as_it_was() {
     // The bundle adjustment re-centres a per-image focal so that its images'
     // `ln(1 + s)` sum to zero. Their geometric mean is then 1, and the drop

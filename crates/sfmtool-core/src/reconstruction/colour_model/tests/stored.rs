@@ -238,32 +238,6 @@ fn a_rearranged_stored_model_moves_each_record_with_its_error_and_its_set() {
 }
 
 #[test]
-fn resetting_images_leaves_them_not_calibrated_and_the_rest_as_it_was() {
-    let stored = StoredColourModel::for_tests(4, 1);
-    let reset = stored
-        .with_images_reset(&[true, false, false, false])
-        .unwrap();
-    assert_eq!(reset.model().images()[0], ImageColourRecord::IDENTITY);
-    assert!(reset.image_record_standard_errors_stops_rgb()[0]
-        .iter()
-        .all(|e| e.is_nan()));
-    assert_eq!(reset.model().images()[2..], stored.model().images()[2..]);
-    assert_eq!(error_bits(&reset)[1..], error_bits(&stored)[1..]);
-    assert_eq!(reset.model().vignetting(), stored.model().vignetting());
-    assert_eq!(reset.calibration(), stored.calibration());
-    // Every calibrated image reset: no record is left.
-    let all = stored.with_images_reset(&[true; 4]).unwrap();
-    assert!(all.calibration().is_none());
-    assert_eq!(
-        stored.with_images_reset(&[true; 3]),
-        Err(ColourModelError::CountedImages {
-            flags: 3,
-            images: 4
-        })
-    );
-}
-
-#[test]
 fn the_columns_of_a_stored_model_give_it_back() {
     let stored = StoredColourModel::for_tests(6, 2);
     let columns = stored.to_columns();
@@ -378,7 +352,7 @@ fn a_fitted_model_out_of_step_with_the_images_is_not_replaced_and_a_write_refuse
         "{refusal}"
     );
     // One fitted value is enough: a camera's curve with no image calibrated.
-    let curve_only = held.with_images_reset(&[true; 8]).unwrap();
+    let curve_only = held.rearranged(&[None; 8], &[Some(0)]).unwrap();
     assert!(curve_only.calibration().is_none() && !curve_only.is_identity());
     let mut curved = SfmrReconstruction::demo(40)
         .with_colour_model(curve_only.clone())
@@ -460,6 +434,7 @@ fn edits_that_keep_the_images_keep_the_colour_model() {
     transform.translation = nalgebra::Vector3::new(1.0, -2.0, 0.5);
     transform.scale = 1.5;
     assert_eq!(recon.apply_se3_transform(&transform).colour_model(), stored);
+    super::super::assert_colour_model_carried(&recon, &recon.apply_se3_transform(&transform));
     // A point filter.
     let mask: Vec<bool> = (0..recon.point_count()).map(|p| p % 2 == 0).collect();
     assert_eq!(recon.filter_points_by_mask(&mask).colour_model(), stored);

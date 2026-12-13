@@ -611,3 +611,14 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface() {
     );
     assert_eq!(counts.made_unmeasured, 0, "{counts:?}");
 }
+
+#[test]
+fn a_moved_camera_keeps_the_colour_model_bit_for_bit() {
+    use crate::reconstruction::colour_model::{
+        assert_colour_model_carried, with_test_colour_model,
+    };
+    let truth_recon = truth(&all_seen(WORLD.len()), &[]);
+    let wrong = with_test_colour_model(&displaced(&truth_recon));
+    let (moved, _) = move_camera(&wrong, 0, &pose(&truth_recon, 0)).expect("a finite pose");
+    assert_colour_model_carried(&wrong, &moved);
+}

@@ -262,13 +262,59 @@ impl ColourModelColumns {
         }
     }
 
-    /// Whether these columns hold an identity model: no image calibrated,
-    /// every exposure offset, channel offset, coefficient and covered radius
-    /// `0`, every standard error `NaN` and no calibration. Identity models of
-    /// different image and camera counts say the same thing, that nothing
-    /// was fitted.
+    /// Bring every value to the one spelling a file stores
+    /// ([`validate_colour_model`] refuses any other): each `-0` becomes `+0`
+    /// and each `NaN` the one bit pattern of [`f32::NAN`], `0x7FC00000`.
+    /// The values are the same numbers after it; only their bits change, so
+    /// that two models that say the same thing are written as the same
+    /// bytes and hash the same. The writer calls it on the value it is
+    /// handed.
+    pub fn canonicalize(&mut self) {
+        // `-0 + 0` is `+0`, and every other number is itself.
+        let number = |v: &mut f32| *v += 0.0;
+        self.image_exposure_offsets.iter_mut().for_each(number);
+        self.image_channel_offsets_rgb.iter_mut().for_each(number);
+        self.camera_vignetting_rgb_r2_r4_r6
+            .iter_mut()
+            .for_each(number);
+        self.camera_vignetting_covered_radii
+            .iter_mut()
+            .for_each(number);
+        for error in self.image_record_standard_errors_rgb.iter_mut() {
+            *error = if error.is_nan() {
+                f32::NAN
+            } else {
+                *error + 0.0
+            };
+        }
+        if let Some(record) = &mut self.calibration {
+            record
+                .held_out_leftover_stops_rgb
+                .iter_mut()
+                .for_each(number);
+            number(&mut record.held_out_leftover_common_stops);
+            number(&mut record.held_out_leftover_chromatic_stops);
+            number(&mut record.options.tolerance_stops);
+            if let Some(threshold) = &mut record.options.anisotropic_threshold {
+                *threshold += 0.0;
+            }
+        }
+    }
+
+    /// Whether these columns hold an identity model of some image count and
+    /// some camera count: each column of its shape for those counts, no
+    /// image calibrated, every exposure offset, channel offset, coefficient
+    /// and covered radius `0`, every standard error `NaN` and no
+    /// calibration. Identity models of different image and camera counts
+    /// say the same thing, that nothing was fitted.
     pub fn is_identity(&self) -> bool {
-        self.calibration.is_none()
+        let n = self.image_exposure_offsets.len();
+        let c = self.camera_vignetting_covered_radii.len();
+        self.image_channel_offsets_rgb.shape() == [n, 3]
+            && self.image_status.len() == n
+            && self.image_record_standard_errors_rgb.shape() == [n, 3]
+            && self.camera_vignetting_rgb_r2_r4_r6.shape() == [c, 3, 3]
+            && self.calibration.is_none()
             && self
                 .image_status
                 .iter()
@@ -659,6 +705,28 @@ pub(crate) fn resolve_image_status(
         .collect()
 }
 
+/// Whether `value` has the one spelling a file stores: not `-0`, and where it
+/// is `NaN`, the bit pattern of [`f32::NAN`].
+fn has_canonical_bits(value: f32) -> bool {
+    if value.is_nan() {
+        value.to_bits() == f32::NAN.to_bits()
+    } else {
+        !(value == 0.0 && value.is_sign_negative())
+    }
+}
+
+/// Refuse the column `name` where one of its `values` is not in the one
+/// spelling a file stores ([`has_canonical_bits`]).
+fn canonical_column(name: &str, mut values: impl Iterator<Item = f32>) -> Result<(), String> {
+    match values.position(|v| !has_canonical_bits(v)) {
+        Some(at) => Err(format!(
+            "colour_model/{name} holds -0 or a NaN of another bit pattern than 0x7FC00000 at \
+             value {at}; a file stores +0 and that one NaN"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Validate a colour model against the image and camera counts of the
 /// reconstruction it belongs to.
 ///
@@ -671,7 +739,9 @@ pub(crate) fn resolve_image_status(
 /// that an image that is not calibrated holds the identity record, exposure
 /// and channel offsets `0` and standard errors `NaN`; that a calibrated
 /// image's standard errors are three finite values that are not negative or
-/// three `NaN`; and that the calibration record is present exactly when some
+/// three `NaN`; that no value is `-0` and every `NaN` has the bit pattern
+/// `0x7FC00000` ([`ColourModelColumns::canonicalize`] makes them so); and
+/// that the calibration record is present exactly when some
 /// image is calibrated, with one connected set per image, a held-out
 /// leftover that is finite and not negative, and options in their ranges.
 ///
@@ -719,6 +789,28 @@ pub fn validate_colour_model(
             ));
         }
     }
+
+    // One spelling per value: no `-0`, and one bit pattern for `NaN`.
+    canonical_column(
+        "image_exposure_offsets",
+        columns.image_exposure_offsets.iter().copied(),
+    )?;
+    canonical_column(
+        "image_channel_offsets_rgb",
+        columns.image_channel_offsets_rgb.iter().copied(),
+    )?;
+    canonical_column(
+        "image_record_standard_errors_rgb",
+        columns.image_record_standard_errors_rgb.iter().copied(),
+    )?;
+    canonical_column(
+        "camera_vignetting_rgb_r2_r4_r6",
+        columns.camera_vignetting_rgb_r2_r4_r6.iter().copied(),
+    )?;
+    canonical_column(
+        "camera_vignetting_covered_radii",
+        columns.camera_vignetting_covered_radii.iter().copied(),
+    )?;
 
     let mut calibrated_images = 0usize;
     for i in 0..n {
@@ -837,10 +929,10 @@ pub fn validate_colour_model(
     .into_iter()
     .zip(leftovers)
     {
-        if !(value.is_finite() && value >= 0.0) {
+        if !(value.is_finite() && value >= 0.0 && has_canonical_bits(value)) {
             return Err(format!(
                 "{what}.{name} is {value}; a held-out leftover is a finite number of stops, 0 \
-                 or more"
+                 or more, with 0 stored as +0"
             ));
         }
     }
@@ -864,14 +956,21 @@ pub fn validate_colour_model(
     if options.max_rounds < 1 {
         return refuse("max_rounds is 0; it is at least 1".to_string());
     }
-    if !(options.tolerance_stops.is_finite() && options.tolerance_stops >= 0.0) {
+    if !(options.tolerance_stops.is_finite()
+        && options.tolerance_stops >= 0.0
+        && has_canonical_bits(options.tolerance_stops))
+    {
         return refuse(format!(
             "tolerance_stops is {}; it is a finite number, 0 or more",
             options.tolerance_stops
         ));
     }
     match (options.sampler, options.anisotropic_threshold) {
-        (ReadingSampler::PerView, Some(a)) if a.is_finite() => Ok(()),
+        (ReadingSampler::PerView, Some(a))
+            if a.is_finite() && !(a == 0.0 && a.is_sign_negative()) =>
+        {
+            Ok(())
+        }
         (ReadingSampler::PerView, other) => refuse(format!(
             "anisotropic_threshold is {other:?}; with the sampler \"per_view\" it is a finite \
              number"

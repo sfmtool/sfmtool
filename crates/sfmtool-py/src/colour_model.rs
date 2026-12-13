@@ -51,6 +51,57 @@ where
     Ok(array.as_array().as_standard_layout().into_owned())
 }
 
+/// The keys of a colour model dict: the six columns, as the `.sfmr` file
+/// names their entries, and the calibration record.
+pub(crate) const COLOUR_MODEL_KEYS: [&str; 7] = [
+    "image_exposure_offsets",
+    "image_channel_offsets_rgb",
+    "image_status",
+    "image_record_standard_errors_rgb",
+    "camera_vignetting_rgb_r2_r4_r6",
+    "camera_vignetting_covered_radii",
+    "calibration",
+];
+
+/// The keys of a colour model dict's `calibration`.
+const CALIBRATION_KEYS: [&str; 7] = [
+    "image_connected_sets",
+    "point_count",
+    "observation_count",
+    "held_out_leftover_stops_rgb",
+    "held_out_leftover_common_stops",
+    "held_out_leftover_chromatic_stops",
+    "options",
+];
+
+/// The keys of a calibration's `options`.
+const OPTION_KEYS: [&str; 7] = [
+    "min_observations",
+    "min_texels",
+    "trim_share",
+    "max_rounds",
+    "tolerance_stops",
+    "sampler",
+    "anisotropic_threshold",
+];
+
+/// Refuse a key of `dict` that is not one of `keys`, naming it and `what`
+/// the dict is. A missing key is the lookup's to report.
+fn refuse_unknown_keys(dict: &Bound<'_, PyDict>, what: &str, keys: &[&str]) -> PyResult<()> {
+    for key in dict.keys() {
+        let known = key
+            .extract::<String>()
+            .ok()
+            .is_some_and(|k| keys.contains(&k.as_str()));
+        if !known {
+            return Err(PyValueError::new_err(format!(
+                "{what} has unexpected key {key:?}; its keys are {keys:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Convert a file's colour model into its Python form.
 pub(crate) fn colour_model_to_py<'py>(
     py: Python<'py>,
@@ -132,8 +183,12 @@ pub(crate) fn colour_model_to_py<'py>(
 
 /// The colour model a data dict carries under `"colour_model"`, or `None`
 /// for a dict without the key or with `None` there, which is the identity
-/// model with no image calibrated. The values are checked where the columns
-/// are used, by the format's own rules.
+/// model with no image calibrated. A key the dict does not define is
+/// refused here, with `ValueError`, and an array of another rank or dtype
+/// with `TypeError`. The shapes and the values are checked where the columns
+/// are used, by the format's own rules: the columns are those of the file's
+/// image and camera counts, or an identity model of some other counts, which
+/// stands for the identity model of the file's.
 pub(crate) fn extract_colour_model(
     py: Python<'_>,
     data: &Bound<'_, PyDict>,
@@ -144,16 +199,19 @@ pub(crate) fn extract_colour_model(
     let d = value
         .cast::<PyDict>()
         .map_err(|_| PyTypeError::new_err("colour_model must be a dict or None"))?;
+    refuse_unknown_keys(d, "colour_model", &COLOUR_MODEL_KEYS)?;
     let calibration = match get_optional_item(d, "calibration")? {
         None => None,
         Some(value) => {
             let c = value.cast::<PyDict>().map_err(|_| {
                 PyTypeError::new_err("colour_model['calibration'] must be a dict or None")
             })?;
+            refuse_unknown_keys(c, "colour_model['calibration']", &CALIBRATION_KEYS)?;
             let options_value = get_item(c, "options")?;
             let o = options_value.cast::<PyDict>().map_err(|_| {
                 PyTypeError::new_err("colour_model['calibration']['options'] must be a dict")
             })?;
+            refuse_unknown_keys(o, "colour_model['calibration']['options']", &OPTION_KEYS)?;
             let sampler = serde_json::from_value(py_to_serde(py, &get_item(o, "sampler")?)?)
                 .map_err(|e| {
                     PyValueError::new_err(format!(

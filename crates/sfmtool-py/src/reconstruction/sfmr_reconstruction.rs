@@ -441,6 +441,14 @@ impl PySfmrReconstruction {
         self.inner.camera_count()
     }
 
+    /// Whether the colour model is an identity model: no image is calibrated
+    /// and no camera has a vignetting curve, so nothing was fitted. ``False``
+    /// for a reconstruction that holds a calibrated image or a camera's curve.
+    #[getter]
+    fn colour_model_is_identity(&self) -> bool {
+        self.inner.image_set.colour_model_in_step().is_identity()
+    }
+
     /// Number of physical distance measurements (`0` when absent).
     #[getter]
     fn distance_measurement_count(&self) -> usize {
@@ -2361,12 +2369,15 @@ impl PySfmrReconstruction {
     /// with them, and an image this reconstruction does not hold has none,
     /// which :meth:`save` gathers from its ``.sift`` file or its photograph.
     ///
-    /// The colour model is carried, and no keyword argument sets it. A camera
-    /// keeps its vignetting curve while it is at the same index with the same
-    /// width and height. An image keeps its colour record where this
-    /// reconstruction holds an image of its name with the same camera index
-    /// and that camera kept its curve. Every other image is not calibrated,
-    /// and every other camera has no curve.
+    /// The colour model is carried, and no keyword argument sets it. An image
+    /// is carried by name where this reconstruction holds an image of its
+    /// name. A camera takes the vignetting curve of a camera of this
+    /// reconstruction where at least one image carried by name uses it, every
+    /// such image used that one camera here, and the two have the same width
+    /// and height; the cameras' indexes play no part, so renumbering the
+    /// cameras moves each curve with its images. An image carried by name
+    /// keeps its colour record where its camera took a curve. Every other
+    /// image is not calibrated, and every other camera has no curve.
     ///
     /// The points' stored errors are not scored again, whatever is replaced:
     /// each keeps its ``rms_reprojection_errors`` entry (a point added by a

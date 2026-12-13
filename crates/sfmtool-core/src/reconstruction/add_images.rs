@@ -246,6 +246,15 @@ pub enum AddImagesError {
         /// The photograph's width and height.
         photograph_size: (u32, u32),
     },
+    /// The reconstruction's colour model has a calibrated image or a
+    /// camera's curve and is not one record per image and one curve per
+    /// camera, so its records cannot be carried to the result. No operation
+    /// makes such a value; a caller that changed `ImageSet::images` or
+    /// `ImageSet::cameras` in place without the model does.
+    ColourModel {
+        /// What does not fit.
+        reason: String,
+    },
     /// The caller asked the edit to stop, and it did.
     Cancelled,
 }
@@ -308,6 +317,11 @@ impl fmt::Display for AddImagesError {
             } => write!(
                 f,
                 "{name}: no camera of the reconstruction is {w} x {h} pixels, the photograph's size"
+            ),
+            AddImagesError::ColourModel { reason } => write!(
+                f,
+                "the reconstruction's colour model does not fit its images and cameras, so \
+                 its records cannot be kept: {reason}"
             ),
             AddImagesError::Cancelled => write!(
                 f,
@@ -378,6 +392,8 @@ struct FromPhotograph {
 /// [`AddImagesError::Repeated`], [`AddImagesError::Photograph`],
 /// [`AddImagesError::UnknownCamera`], [`AddImagesError::CameraSize`],
 /// [`AddImagesError::AmbiguousCamera`] and [`AddImagesError::NoCameraOfSize`];
+/// [`AddImagesError::ColourModel`] for a value whose fitted colour model is
+/// not in step with its images and cameras;
 /// and [`AddImagesError::Cancelled`] when `progress` is cancelled.
 ///
 /// # Example
@@ -417,6 +433,22 @@ pub fn add_images(
         return Err(AddImagesError::NoWorkspace);
     }
     let planned = plan(recon, images)?;
+    // An added image is not calibrated: it holds the identity colour record
+    // until a calibration fits it. Every other record and every camera's
+    // curve is carried as it is. Settled before any photograph is read, so
+    // a model that cannot be carried refuses the call at once.
+    let old_images = recon.image_set.images.len();
+    let carried: Vec<Option<usize>> = (0..old_images + planned.len())
+        .map(|i| (i < old_images).then_some(i))
+        .collect();
+    let every_camera: Vec<Option<usize>> = (0..recon.image_set.cameras.len()).map(Some).collect();
+    let colour_model = recon
+        .image_set
+        .colour_model_in_step()
+        .rearranged(&carried, &every_camera)
+        .map_err(|e| AddImagesError::ColourModel {
+            reason: e.to_string(),
+        })?;
 
     let image_to_gray = recon.image_set.image_to_gray.as_ref();
     let thumbnails = recon.image_set.thumbnails_y_x_rgb.is_some();
@@ -460,21 +492,7 @@ pub fn add_images(
                 as usize
         ]);
     }
-    // An added image is not calibrated: it holds the identity colour record
-    // until a calibration fits it. Every other record and every camera's
-    // curve is carried as it is. Where the model is not in step with the
-    // lists it is left as held, and a save refuses it.
-    let carried: Vec<Option<usize>> = (0..new_count)
-        .map(|i| (i < old_count).then_some(i))
-        .collect();
-    let every_camera: Vec<Option<usize>> = (0..image_set.cameras.len()).map(Some).collect();
-    if let Ok(model) = recon
-        .image_set
-        .colour_model_in_step()
-        .rearranged(&carried, &every_camera)
-    {
-        image_set.colour_model = model;
-    }
+    image_set.colour_model = colour_model;
     if let Some(old) = &image_set.thumbnails_y_x_rgb {
         let mut column = Array4::<u8>::zeros((new_count, THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3));
         column.slice_mut(s![..old_count, .., .., ..]).assign(&**old);

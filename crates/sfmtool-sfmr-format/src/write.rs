@@ -542,6 +542,9 @@ fn write_sfmr_into<S: EntrySink>(
     let colour_model = data
         .colour_model
         .get_or_insert_with(|| ColourModelColumns::identity(image_count, camera_count));
+    // One spelling for each value, set in the value itself as the float16
+    // columns are rounded above: the bytes written and hashed are these.
+    colour_model.canonicalize();
     validate_colour_model(colour_model, image_count, camera_count)
         .map_err(SfmrError::InvalidFormat)?;
     // The patch surface (optional), against the points, the frame, the tracks
