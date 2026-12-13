@@ -4785,7 +4785,9 @@ fn sort_camera_images_by_name_sorts_once_and_then_refuses() {
     );
     let looked = crate::scene::ImageRef::new(id, 0);
     let name = state.scene[0].recon().image_set.images[0].name.clone();
-    viewer.jump_to_camera_view(looked, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(looked, &state.scene[0])
+        .expect("the image is posed");
     let versions = version_count(&state);
 
     let reply = call(

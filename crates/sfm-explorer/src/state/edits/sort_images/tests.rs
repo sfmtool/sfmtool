@@ -127,7 +127,9 @@ fn the_sort_is_one_version_that_everything_follows_and_undo_puts_back() {
     state.select_image(Some(image));
     let mut viewer = crate::viewer_3d::Viewer3D::new();
     viewer.panel_size = [640, 480];
-    viewer.jump_to_camera_view(image, state.node(id).unwrap());
+    viewer
+        .jump_to_camera_view(image, state.node(id).unwrap())
+        .expect("the image is posed");
     assert_eq!(viewer.camera_view.as_ref().map(|v| v.image), Some(image));
 
     let moved = state.sort_images_by_name(id).expect("out of order");
