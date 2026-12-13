@@ -105,7 +105,11 @@ pub(crate) fn index_path(node: &SceneNode) -> Option<PathBuf> {
 }
 
 /// `path` spelled with this platform's separator throughout.
-fn normalized(path: &Path) -> PathBuf {
+///
+/// Every index-file path a node keeps goes through it: the paths a build
+/// writes at, and the paths a caller names to open, which a native dialog or
+/// a wire caller can spell with either separator.
+pub(crate) fn normalized(path: &Path) -> PathBuf {
     path.components().collect()
 }
 
@@ -229,7 +233,8 @@ impl AppState {
         }
     }
 
-    /// Open `path` as `id`'s SIFT index.
+    /// Open `path` as `id`'s SIFT index, kept spelled with this platform's
+    /// separator whichever way the caller spelled it.
     ///
     /// **A file that opens is adopted**, current or stale: a person who asked
     /// for this one wants to see what is in it and why it will not do, and the
@@ -242,6 +247,7 @@ impl AppState {
         id: ReconId,
         path: PathBuf,
     ) -> Result<PathBuf, String> {
+        let path = normalized(&path);
         let node = self
             .node(id)
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;

@@ -288,12 +288,14 @@ impl AppState {
     /// Log.
     ///
     /// **A file that opens is adopted**, current or stale, as an index is: the
-    /// row says which, and why a stale one will not do.
+    /// row says which, and why a stale one will not do. The path is kept
+    /// spelled with this platform's separator, as an index's is.
     pub(crate) fn open_cluster_patches(
         &mut self,
         id: ReconId,
         path: PathBuf,
     ) -> Result<PathBuf, String> {
+        let path = crate::sift_index::normalized(&path);
         let file = self.load_cluster_patches(id, path)?;
         let label = self.node(id).map(|n| n.label.clone()).unwrap_or_default();
         let text = match &file.stale {

@@ -424,6 +424,96 @@ fn open_and_close_refuse_when_there_is_nothing_to_do() {
     assert!(why.contains("No index file is open"), "{why}");
 }
 
+/// A file opened by a path spelled another way is kept spelled as the build
+/// spells it, so the tree, the wire and the Action Log say one path for one
+/// file whichever way it was opened.
+///
+/// The path is written with `/` and a `.` component: on Windows that mixes
+/// the separators, as a native dialog's or a wire caller's path can, and on
+/// every platform the `.` is a spelling the build never produces. Opening
+/// adopts a stale file, so the files only have to open: a four-descriptor
+/// index and cluster patches made from the node's tracks.
+#[test]
+fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
+    use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8, KdfWriteOptions};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = crate::state::AppState::new();
+    let sfmr = dir.path().join("demo.sfmr");
+    state.append_node(crate::scene_graph::tests::resectable_node(
+        sfmr.to_str().expect("a UTF-8 temporary path"),
+    ));
+    let id = state.selected_recon.expect("a selected reconstruction");
+    let built_index = state.sift_index_path(id).expect("a saved node");
+    let built_patches = state.cluster_patches_path(id).expect("a saved node");
+
+    let descriptors: Vec<u8> = (0..4 * 128).map(|i| (i * 7 % 251) as u8).collect();
+    let forest = KdForestU8::build(
+        &descriptors,
+        4,
+        128,
+        KdForestParams::default(),
+        &Progress::none(),
+    )
+    .expect("not cancelled");
+    forest
+        .write_kdf(
+            &built_index,
+            None,
+            &KdfWriteOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the index is written");
+    crate::resect::tests::write_cluster_patches_like_tracks(
+        state.node(id).expect("loaded").recon(),
+        &built_patches,
+    );
+
+    let spelled = |name: &std::path::Path| {
+        std::path::PathBuf::from(format!(
+            "{}/./{}",
+            dir.path().display(),
+            name.file_name().expect("a file").to_string_lossy()
+        ))
+    };
+    let index = spelled(&built_index);
+    let patches = spelled(&built_patches);
+    assert_ne!(index.as_os_str(), built_index.as_os_str());
+    assert_ne!(patches.as_os_str(), built_patches.as_os_str());
+    state
+        .open_index_files(id, Some(index), Some(patches))
+        .expect("both open");
+    assert_eq!(
+        state.sift_index(id).expect("open").path.as_os_str(),
+        built_index.as_os_str()
+    );
+    assert_eq!(
+        state.cluster_patches(id).expect("open").path.as_os_str(),
+        built_patches.as_os_str()
+    );
+    let rows: Vec<&str> = state
+        .action_log
+        .entries()
+        .rev()
+        .take(2)
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert!(
+        rows[1].contains(&format!(
+            "of demo: {} -- it is out of date",
+            built_index.display()
+        )),
+        "{rows:?}"
+    );
+    assert!(
+        rows[0].contains(&format!(
+            "of demo: {} -- it is out of date",
+            built_patches.display()
+        )),
+        "{rows:?}"
+    );
+}
+
 /// Every refusal that names the build as its remedy names the first step
 /// missing, through one sentence: *Build SIFT Files* before the build on a
 /// node none of whose images has a `.sift` file, why those cannot be built
