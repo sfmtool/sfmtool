@@ -720,6 +720,7 @@ impl AppState {
     /// index past the end of the list. A change writes one `Selection` row,
     /// folded into the one before it when that was also a change of these rows,
     /// so a run of Ctrl-clicks reads as one line.
+    #[cfg(any(test, feature = "mcp"))]
     pub(crate) fn select_bench_observations(
         &mut self,
         id: ReconId,
@@ -729,7 +730,7 @@ impl AppState {
         self.set_bench_rows(id, label, observations, None)
     }
 
-    /// [`Self::select_bench_observations`] with the anchor `anchor`, which is
+    /// `select_bench_observations` with the anchor `anchor`, which is
     /// set even when the selected observations stay as they were.
     fn set_bench_rows(
         &mut self,
