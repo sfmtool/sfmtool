@@ -109,12 +109,11 @@ fn solve_ls(
 /// [`INVALID_RESIDUAL`] when the point is not in front of the camera or
 /// `ray_to_pixel` cannot project it.
 ///
-/// "In front" is the rule of
-/// [`pose_residual`], with the observed `ray`
-/// the kernel computed once: the half-space `z < 0` for the perspective family
-/// and positive range along the observed ray, `ray·(R·X + t) > 0`, for
-/// ray-path models. The trim gate is where the chirality comes from, because
-/// the cross-product rows are sign-blind; see
+/// "In front" is the rule of [`pose_residual`], with the observed `ray` the
+/// kernel computed once: the half-space `z < 0` for the perspective family and
+/// positive range along the observed ray, `ray·(R·X + t) > 0`, for ray-path
+/// models. The trim gate is where the chirality comes from, because the
+/// cross-product rows are sign-blind; see
 /// `specs/core/geometry/rotation-locked-resection.md` § Mechanism.
 fn residual_norm(
     cam: &CameraIntrinsics,

@@ -24,8 +24,8 @@ use crate::CameraIntrinsics;
 
 /// A point the camera does not see (not in front of it by the rule of
 /// [`pose_residual`](crate::geometry::pose_residual), or outside the model
-/// domain) contributes this pixel residual per component — large enough to be trimmed, finite so the normal
-/// equations stay well-posed.
+/// domain) contributes this pixel residual per component — large enough to be
+/// trimmed, finite so the normal equations stay well-posed.
 pub(crate) const INVALID_RESIDUAL: f64 = 1e6;
 
 /// Result of [`refine_absolute_pose`].
