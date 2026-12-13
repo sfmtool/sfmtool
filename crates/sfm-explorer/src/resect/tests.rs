@@ -268,3 +268,60 @@ fn with_a_current_file_the_log_line_splits_the_correspondences_by_source() {
     // The file is still current after the version: a resection moves no image.
     assert_eq!(state.resect_image_refusal(ImageRef::new(id, 1)), None);
 }
+
+/// A report of an accepted resection of a posed image that moved it by
+/// `translation` in the reconstruction's own units, with `translation_scene`
+/// as given.
+fn moved_report(translation_scene: Option<f64>) -> super::ResectImageReport {
+    super::ResectImageReport {
+        image_index: 1,
+        image_name: "image_001.jpg".into(),
+        source: "test",
+        rotation_only: translation_scene.is_none(),
+        correspondences: 10,
+        track_correspondences: 6,
+        bearing_correspondences: 2,
+        cluster_correspondences: 4,
+        inliers: 9,
+        track_inliers: 5,
+        bearing_inliers: 2,
+        cluster_inliers: 4,
+        clusters_considered: 7,
+        clusters_skipped: 1,
+        clusters_untracked: 1,
+        clusters_failed: 0,
+        clusters_inconsistent: 1,
+        inlier_fraction: 0.9,
+        accepted: true,
+        registered: false,
+        refusal: None,
+        rotation_deg: 1.5,
+        translation: 0.25,
+        translation_scene,
+        scene_scale: translation_scene.map(|s| 0.25 / s),
+        held_out_points: 6,
+        retriangulated: 3,
+        removed_points: 0,
+    }
+}
+
+#[test]
+fn the_summary_gives_the_move_in_scene_scale_units_or_in_the_reconstruction_s_own() {
+    let rest = "re-triangulated; clusters 7 considered, 1 skipped, 1 untracked, 0 failed to \
+                triangulate, 1 inconsistent";
+    assert_eq!(
+        super::outcome_summary(&moved_report(Some(0.125))),
+        format!(
+            "10 pts (4 finite tracks, 2 tracks at infinity, 4 clusters), inliers 9/10 (0.90; 3 \
+             finite tracks, 2 tracks at infinity, 4 clusters), rotation 1.50°, translation \
+             0.125 (scene-scale), 3 {rest}"
+        )
+    );
+    // With no camera-to-structure distance to divide by, the translation is in
+    // the reconstruction's own units and says no scale.
+    let own = super::outcome_summary(&moved_report(None));
+    assert!(
+        own.contains("), rotation 1.50°, translation 0.250, 3 re-triangulated;"),
+        "{own}"
+    );
+}
