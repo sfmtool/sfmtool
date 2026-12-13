@@ -299,11 +299,7 @@ fn apply_point_field(
         }
         "rms_reprojection_errors" => {
             let arr = extract_array1!(value, "rms_reprojection_errors", f32)?;
-            let s = arr.as_slice().map_err(|e| {
-                pyo3::exceptions::PyValueError::new_err(format!(
-                    "clone_with_changes(): 'rms_reprojection_errors' must be C-contiguous: {e}"
-                ))
-            })?;
+            let s = to_contiguous!(arr);
             if s.len() != recon.point_set.points.len() {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
                     "clone_with_changes(): 'rms_reprojection_errors' length ({}) must match \
@@ -356,11 +352,7 @@ fn apply_point_field(
                 recon.point_set.normal_confidence = None;
             } else {
                 let arr = extract_array1!(value, "normal_confidence", u8)?;
-                let s = arr.as_slice().map_err(|e| {
-                    pyo3::exceptions::PyValueError::new_err(format!(
-                        "clone_with_changes(): 'normal_confidence' must be C-contiguous: {e}"
-                    ))
-                })?;
+                let s = to_contiguous!(arr);
                 if s.len() != recon.point_set.points.len() {
                     return Err(pyo3::exceptions::PyValueError::new_err(format!(
                         "clone_with_changes(): 'normal_confidence' length ({}) must match \
@@ -369,7 +361,7 @@ fn apply_point_field(
                         recon.point_set.points.len()
                     )));
                 }
-                recon.point_set.normal_confidence = Some(s.to_vec());
+                recon.point_set.normal_confidence = Some(s.into_owned());
             }
         }
         // The constraint triple. Each is recorded rather than applied here:
@@ -532,15 +524,7 @@ fn apply_image_field(
         }
         "camera_indexes" => {
             let arr = extract_array1!(value, "camera_indexes", u32)?;
-            deferred.camera_indexes = Some(
-                arr.as_slice()
-                    .map_err(|e| {
-                        pyo3::exceptions::PyValueError::new_err(format!(
-                            "clone_with_changes(): 'camera_indexes' must be C-contiguous: {e}"
-                        ))
-                    })?
-                    .to_vec(),
-            );
+            deferred.camera_indexes = Some(to_contiguous!(arr).into_owned());
         }
         "cameras" => {
             use sfmtool_core::CameraIntrinsics;
@@ -758,14 +742,7 @@ fn apply_observation_field(
         }
         "observation_counts" => {
             let arr = extract_array1!(value, "observation_counts", u32)?;
-            recon.point_set.observation_counts = arr
-                .as_slice()
-                .map_err(|e| {
-                    pyo3::exceptions::PyValueError::new_err(format!(
-                        "clone_with_changes(): 'observation_counts' must be C-contiguous: {e}"
-                    ))
-                })?
-                .to_vec();
+            recon.point_set.observation_counts = to_contiguous!(arr).into_owned();
         }
         "feature_tool_hashes" => {
             deferred.feature_tool_hashes = Some(py_to_u128_bytes(value)?);
@@ -788,12 +765,7 @@ fn apply_observation_field(
                 recon.point_set.observation_confidence = None;
             } else {
                 let arr = extract_array1!(value, "observation_confidence", u8)?;
-                let s = arr.as_slice().map_err(|e| {
-                    pyo3::exceptions::PyValueError::new_err(format!(
-                        "clone_with_changes(): 'observation_confidence' must be \
-                         C-contiguous: {e}"
-                    ))
-                })?;
+                let s = to_contiguous!(arr);
                 if !replacing_tracks && s.len() != recon.point_set.tracks.len() {
                     return Err(pyo3::exceptions::PyValueError::new_err(format!(
                         "clone_with_changes(): 'observation_confidence' length ({}) \
@@ -802,7 +774,7 @@ fn apply_observation_field(
                         recon.point_set.tracks.len()
                     )));
                 }
-                recon.point_set.observation_confidence = Some(s.to_vec());
+                recon.point_set.observation_confidence = Some(s.into_owned());
             }
         }
         "observation_readings" => {
@@ -1846,21 +1818,9 @@ fn rebuild_tracks(recon: &mut SfmrReconstruction, kw: &Bound<'_, PyDict>) -> PyR
     })?;
     let pt_idx: PyReadonlyArray1<u32> = extract_array1!(pt_idx, "track_point_indexes", u32)?;
 
-    let img_s = img_idx.as_slice().map_err(|e| {
-        pyo3::exceptions::PyValueError::new_err(format!(
-            "clone_with_changes(): 'track_image_indexes' must be C-contiguous: {e}"
-        ))
-    })?;
-    let feat_s = feat_idx.as_slice().map_err(|e| {
-        pyo3::exceptions::PyValueError::new_err(format!(
-            "clone_with_changes(): 'track_feature_indexes' must be C-contiguous: {e}"
-        ))
-    })?;
-    let pt_s = pt_idx.as_slice().map_err(|e| {
-        pyo3::exceptions::PyValueError::new_err(format!(
-            "clone_with_changes(): 'track_point_indexes' must be C-contiguous: {e}"
-        ))
-    })?;
+    let img_s = to_contiguous!(img_idx);
+    let feat_s = to_contiguous!(feat_idx);
+    let pt_s = to_contiguous!(pt_idx);
 
     if img_s.len() != feat_s.len() || img_s.len() != pt_s.len() {
         return Err(pyo3::exceptions::PyValueError::new_err(format!(
