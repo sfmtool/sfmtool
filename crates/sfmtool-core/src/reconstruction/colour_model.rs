@@ -282,8 +282,9 @@ impl ColourModel {
         &self.vignetting
     }
 
-    /// Whether applying the model changes no value: every exposure offset,
-    /// channel offset and vignetting coefficient is zero.
+    /// Whether applying the model changes no value: every exposure offset
+    /// and channel offset is zero and no camera has vignetting
+    /// ([`CameraVignetting::is_zero`]).
     pub fn is_identity(&self) -> bool {
         self.images
             .iter()

@@ -310,9 +310,11 @@ brighter the photograph is than the common space.
   to observations says nothing beyond them. Left to run on, the curve
   `seattle_backyard` keeps would rise by 0.6 stops in green between
   `r = 0.8` and the corner while falling by as much in red, and the ones
-  `kerry_park`'s two cameras keep would reach two to four stops of gain at
-  a corner that no observation is near. Held, they stay at their values at
-  the covered radii, 0.73 and 0.69: about −0.9 stops and +0.1 to +0.2.
+  the two cameras of `kerry_park`'s second ground truth keep would reach
+  two to four and a half stops of gain, in five of their six channels, at a
+  corner that no observation is near. Held, they stay at their values at
+  the covered radii: about −0.9 stops at 0.73 on `seattle_backyard`, and
+  between −0.12 and +0.17 stops at 0.69 and 0.68 on `kerry_park`.
   `ColourModel::new` accepts a covered radius that is finite and not
   negative; a corner is at `1`, and a larger value holds nothing inside the
   photograph. A covered radius of `0` holds the curve at its centre value,
@@ -413,9 +415,10 @@ round adds and not where the rounds end, since a model under which every
 end where the weighted sums of the scaled `y` are zero for every unknown,
 and the factor weights a point's rows by `(n − 1) / n` in those sums, so
 the two end points differ a little. On `seoul_bull_sculpture` the fit on
-every point ends on its tolerance in three rounds with the factor. Without
-it the same fit, and each half fit with vignetting, stops at the cap of six
-rounds; the held-out leftover differs by under 0.003 stops.
+every point ends on its tolerance in three rounds with the factor, as each
+of its half fits does. Without it the same fit takes five rounds and each
+half fit with vignetting six, the cap; the held-out leftover differs by
+under 0.002 stops.
 
 ### What is kept
 
@@ -440,7 +443,9 @@ a camera's covered radius is the one thing below taken from the views alone:
   curve to the corner: the outermost hundredth of a camera's views does not
   fix three coefficients per channel. Those views stay in the fit and are
   read with the curve held at the covered radius, in the gains and in the
-  fit's regressors. A camera with no used view has a covered radius of `0`.
+  fit's regressors. A camera with no used view has a covered radius of `0`,
+  as every camera of the identity model does, which is what a calibration
+  that calibrates no image returns.
 - **An image is calibrated** where the data determine its record, whether
   or not the record differs from the identity: a photograph that already
   matches the others is measured as well as one that does not, and its
@@ -502,8 +507,9 @@ readings and reads a little low. Scored instead on a split nested inside
 that decision (each half's own points split again to decide, and the other
 half read through the model that decision gives), the per-channel leftover
 is higher by 0.004 to 0.005 stops on `seoul_bull_sculpture`, where the
-nested halves keep no vignetting, by 0.002 to 0.009 on `kerry_park`, and by
-nothing on `dino_dog_toy` and `seattle_backyard`. The per-image decision
+nested halves keep no vignetting, by 0.002 to 0.009 on `kerry_park`'s
+second ground truth, and by nothing on `dino_dog_toy` and
+`seattle_backyard`. The per-image decision
 does not select on the residuals' size in this way: it keeps the record of
 every image the data determine.
 
@@ -516,9 +522,9 @@ channel offset is past 0.12. All seventeen images are calibrated, the
 largest standard error being 0.023 stops, under a quarter of its channel's
 leftover; the camera keeps its vignetting, with a covered radius of 0.83,
 and 5,969 of the 148,985 texels every view of a point sees are left out as
-clipped. Every image of the other three checked-in ground truths is
-calibrated too, with a largest standard error of 0.060 stops on
-`dino_dog_toy`, 0.117 on `kerry_park` and 0.047 on `seattle_backyard`.
+clipped. Every image of `dino_dog_toy`'s and `seattle_backyard`'s ground
+truths and of `kerry_park`'s second is calibrated too, with a largest
+standard error of 0.060, 0.047 and 0.117 stops.
 
 ### Robustness before masks exist
 
@@ -619,6 +625,9 @@ holds:
 - a calibration whose views stop at 0.7 of the corner radius reporting the
   0.99 quantile of their radii as the covered radius, recovering the curve
   inside it and giving a corner sample the value at it;
+- the calibration's own reading of a view, from its mean radius powers,
+  giving the curve's value at the view's radius, inside the covered radius
+  and past it;
 - the calibration on synthetic tiles, which enter at the step after the
   render: recovery of a known model of twelve images and two cameras up to
   the gauge, with the held-out leftover near an injected gain error; two

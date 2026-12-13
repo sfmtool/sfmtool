@@ -362,6 +362,54 @@ fn past_its_covered_radius_a_vignetting_curve_keeps_its_value_there() {
 }
 
 #[test]
+fn the_calibration_reads_a_view_past_the_covered_radius_at_the_held_value() {
+    // The calibration evaluates a view's vignetting from the view's mean
+    // radius powers, in the gains and in the fit's regressors, and a model
+    // is applied per sample. The two agree on the hold: a view whose radius
+    // is past the covered radius reads the curve's value at it.
+    let curve = CameraVignetting {
+        coefficients_rgb: [[-0.5, -0.2, 0.3], [1.4, -4.9, 4.9], [0.0, 0.0, -1.0]],
+        covered_radius: 0.6,
+    };
+    let model = ColourModel::new(
+        vec![ImageColourRecord {
+            exposure_offset: 0.25,
+            channel_offsets: [0.1, -0.3, 0.2],
+            calibrated: true,
+        }],
+        vec![curve],
+    )
+    .unwrap();
+    let image = model.images()[0].log2_gains();
+    for radius in [0.0_f32, 0.3, 0.59, 0.61, 0.9, 1.0] {
+        let r2 = radius * radius;
+        let view = TileView {
+            image: 0,
+            camera: 0,
+            radius_powers: [r2, r2 * r2, r2 * r2 * r2],
+            rgb: Vec::new(),
+        };
+        let (got, curve_value) = (view.log2_gains(&model), curve.log2_gains(radius));
+        for c in 0..3 {
+            let want = image[c] + curve_value[c];
+            assert!(
+                (got[c] - want).abs() < 1e-6,
+                "at {radius}: {} against {want}",
+                got[c]
+            );
+        }
+        let held = radius.min(0.6).powi(2);
+        for (power, want) in
+            view.held_radius_powers(&curve)
+                .iter()
+                .zip([held, held * held, held * held * held])
+        {
+            assert!((power - want).abs() < 1e-6, "at {radius}: {power}");
+        }
+    }
+}
+
+#[test]
 fn a_calibration_covers_the_radii_its_views_reach_and_holds_the_curve_past_them() {
     // The views of camera 0 stop at 0.7 of the corner radius. Camera 1 has
     // no view.
