@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and twenty-eight tools. Twenty-eight read -- twenty-seven that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety
+One hundred and twenty-nine tools. Twenty-eight read -- twenty-seven that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety-one
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -253,6 +253,7 @@ spelling").
 | `resect_camera_image` | write | Re-estimate one image's pose as the node's next version |
 | `add_camera_image_to_tracks` | write | Add one image's observations of the points it sees, as the node's next version, on a worker thread |
 | `add_camera_images` | write | Append photographs of the workspace to one reconstruction as images without poses, as the node's next version, on a worker thread |
+| `sort_camera_images_by_name` | write | Put one reconstruction's images in the image name order, as the node's next version, every image index renumbered |
 | `bundle_adjust` | write | Refine every pose and point of one reconstruction, on a worker thread |
 | `switch_camera_model` | write | Switch one camera to a model fitted to it, or refit its spline to another count or domain, as one version; or apply the open camera model proposal, retriangulating the camera's tracks |
 | `propose_camera_model` | write | Open or refit a camera model proposal on one camera, as the Camera Intrinsics panel's *Switch Model…* does; no version |
@@ -353,7 +354,7 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the twenty-seven reads and `screenshot` carry
-`readOnlyHint: true`, the ninety writes `destructiveHint: false` (none of
+`readOnlyHint: true`, the ninety-one writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made or loses a change no undo
 brings back: `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
@@ -4382,7 +4383,9 @@ so one refusal is one entry either way (§ "Threading").
 **A bulk edit renumbers.** `delete_camera_image` moves every image index at or
 past the deleted one, and with them the bench's observations, so an observation
 position read from `get_bench_track` before it may name another observation
-after it ([bench.md](bench.md) § "One history for the pair"); it, the resection, the adjustment and every cursor move
+after it ([bench.md](bench.md) § "One history for the pair"); `sort_camera_images_by_name` gives
+every image the index its name gives it, the bench's observations following
+each in its place; it, the resection, the adjustment and every cursor move
 renumber points. An agent holding an index it
 read before such a call is holding a statement about something else, and should
 re-read rather than reuse. A qualified `pt3d_<hash>_<index>` id survives, which
@@ -5334,6 +5337,27 @@ replies as `add_camera_image_to_tracks` does: with the version when it
 finishes within 200 ms, with a `running: true` handle otherwise, and
 `cancel_background_tasks` stops it. The Action Log row reads *"Added 2 images
 to dino, without poses"*.
+
+### `sort_camera_images_by_name`
+
+```jsonc
+// sort_camera_images_by_name { "reconstruction_label": "dino" }
+```
+
+The reconstruction row's `Sort Images by Name`
+([edits/sort-images.md](edits/sort-images.md)). It puts the node's images in
+the image name order as its next version, so a frame `add_camera_images`
+appended after the others takes its place in its sequence. Every image keeps
+its name and everything it carries and takes a new index, so an image index
+read before the call names another image after it; no point index moves unless
+a point edit was pending, whose deleted slots close up first (§ "The editing
+family"). The bench's observations and measurement endpoints follow their
+images in the same version, each keeping its place in its item's list. It runs
+on the GUI thread and replies with the version, its `report`, `changed: true`
+and `images_moved`, the count of images that took a new index. It refuses, in
+the greyed entry's words, a busy node, a rig node and a node whose images are
+in that order already. The Action Log row reads *"Sorted the 17 images of
+seoul_bull by name: 9 moved"*.
 
 
 ### `convert_to_embedded_patches`
@@ -7857,7 +7881,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and twenty-eight tools**, twenty-eight of them reads, six of the
+- **The catalog is one hundred and twenty-nine tools**, twenty-eight of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

@@ -195,10 +195,18 @@ as `AppState::select_image` derives it; a lens selected on its own, with no
 image, is kept while its index is still one the version has.
 
 `delete_camera_image` itself carries the selection the same way, which is what
-moves it down with its own renumbering rather than dropping it. The caches keyed
+moves it down with its own renumbering rather than dropping it, and so does
+*Sort Images by Name* ([edits/sort-images.md](edits/sort-images.md)), which
+gives every image the index its name gives it. The caches keyed
 by an image index *are* dropped, by all four
 ([document-model.md](document-model.md), "What a bulk edit owes the rest of the
 viewer").
+
+**Camera view** follows the photograph by the same rule. It names the image it
+looks through by index and by name, and an undo, a redo or a jump, and a sort
+of the images, put it back on the image of that name in the version at the
+cursor (`camera_lock::follow_camera_view_image`), leaving it as it is where that
+version has no image of the name.
 
 ## The Edit menu and its shortcuts
 
@@ -239,7 +247,7 @@ menu** instead, and act on the row right-clicked rather than on the selection:
 Normals ▸` ([edits/refine-all-normals.md](edits/refine-all-normals.md)),
 `Fill Surface Gaps`
 ([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)), `Prune Covered
-Observations`,
+Observations`, `Sort Images by Name` ([edits/sort-images.md](edits/sort-images.md)),
 `Convert to Embedded Patches`, `Convert to Patch Surfaces` and `Drop Patch
 Surfaces` ([scene-graph.md](scene-graph.md)).
 

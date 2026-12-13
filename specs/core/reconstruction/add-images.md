@@ -157,7 +157,8 @@ A camera the caller names overrides the rule, and must still be a candidate.
 
 `add_images` appends the images after the existing ones, in the order given,
 so every existing image keeps its index and nothing that names an image by
-index changes: the tracks, the point constraints' reference images and the
+index changes (`sort_images_by_name` then puts them in the image name order,
+[sort-images.md](sort-images.md)): the tracks, the point constraints' reference images and the
 measurements are carried over as they are, with every point and observation.
 Each per-image column grows by one row per new image, holding:
 

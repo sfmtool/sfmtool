@@ -237,6 +237,10 @@ pub(crate) struct SceneGraphResponse {
     /// node does not hold, and on `Add` append the checked ones as unposed
     /// images, as its next version.
     pub(crate) add_images: Option<ReconId>,
+    /// `Sort Images by Name` chosen from a reconstruction's context menu: put
+    /// the node's images in the image name order as its next version, through
+    /// `AppState::sort_images_by_name`, on the GUI thread after the frame.
+    pub(crate) sort_images_by_name: Option<ReconId>,
     /// `Retriangulate All Points` chosen from a reconstruction's context menu:
     /// re-solve every point from its own observations at the poses and the
     /// lenses the value already holds, as the node's next version. A bulk edit,

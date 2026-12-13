@@ -83,6 +83,7 @@ impl EditableTrack {
     /// with where each observation went. `None` when it observes no image at
     /// or past `image`.
     pub fn delete_image(&self, image: u32) -> Option<(EditableTrack, Vec<Option<usize>>)>;
+    pub fn renumber_images(&self, new_indexes: &[u32]) -> Option<EditableTrack>;
     /// The track with its `out` observations dropped, with where each
     /// observation went. `None` when none is `out`.
     pub fn drop_out_observations(&self) -> Option<(EditableTrack, Vec<Option<usize>>)>;
@@ -3821,6 +3822,19 @@ The position and the patch a track-stage track carries are not refitted: the
 deleted image takes nothing away from where the point is, only one of the rays
 it was fitted to. The next evaluation reads the remaining observations against
 them, and a fit re-triangulates from what is left.
+
+### When the images are put in another order
+
+Sorting the reconstruction's images by name gives each image another index and
+drops none. `EditableTrack::renumber_images(new_indexes)`, `new_indexes[i]`
+being the index image `i` takes, is the track as it reads after it: each
+observation's image is renumbered and the observation keeps its place in the
+list, its verdict, pin and measurements, so a cluster's reference, a
+track-stage reference and the patch file's rows, which name observations by
+their place, are left as they are; and the patch surface a track-stage track
+carries moves each image's bits to its new index, kept in ascending order. It
+returns `None` when no image the track names takes a new index. Nothing is
+refitted, since no photograph or pose changed.
 
 ## Parameters
 

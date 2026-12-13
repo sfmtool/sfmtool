@@ -952,3 +952,22 @@ fn a_measurement_is_not_started_outside_the_images() {
         "endpoint A's pixel (1920, 5) is outside image 2, which is [0, 1920) x [0, 1080)"
     );
 }
+
+#[test]
+fn renumbering_the_images_moves_each_endpoint_with_its_image() {
+    let value = measured();
+    let bench = put_rows(&value, &[0, 2]);
+    let before = bench.measurement("distance #0").unwrap();
+    // Images 3 and 5 trade places; image 0 stays.
+    let (next, changed) = bench.renumber_images(&[0, 1, 2, 5, 4, 3]);
+    assert!(changed);
+    assert_eq!(images_of(&next, "distance #0"), [Some(0), Some(5)]);
+    assert_eq!(images_of(&next, "distance #2"), [Some(3), Some(3)]);
+    // The pixels and the origin are left as they were.
+    let after = next.measurement("distance #0").unwrap();
+    let xy = |m: &EditableMeasurement| distance(m).endpoints.map(|e| e.map(|e| e.pixel));
+    assert_eq!(xy(after), xy(before));
+    assert_eq!(after.origin, before.origin);
+    // A reorder that moves neither endpoint's image keeps the item.
+    assert!(before.renumber_images(&[0, 2, 1, 3]).is_none());
+}

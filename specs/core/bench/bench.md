@@ -112,6 +112,7 @@ impl Bench {
     pub fn rename(&self, label: &str, to: &str) -> Result<Bench, BenchError>;
 
     pub fn delete_image(&self, image: u32) -> (Bench, ImageDeletion);
+    pub fn renumber_images(&self, new_indexes: &[u32]) -> (Bench, bool);
 }
 
 /// What `Bench::delete_image` did.
@@ -286,6 +287,23 @@ observation went, so a caller holding observation indexes can follow them; how
 many observations were dropped; the measurements whose endpoints changed and
 how many endpoints were cleared; and the labels it discarded. `changed()` is
 false when no item reached the deleted image or any after it.
+
+## Putting the images in another order
+
+Sorting a reconstruction's images by name
+([../reconstruction/sort-images.md](../reconstruction/sort-images.md)) gives
+each image another index and drops none. `Bench::renumber_images(new_indexes)`,
+`new_indexes[i]` being the index image `i` takes, is the bench as it reads
+after it: each track goes through `EditableTrack::renumber_images`
+([editable-track.md](editable-track.md) § "When the images are put in another
+order") and each measurement through `EditableMeasurement::renumber_images`
+([editable-measurement.md](editable-measurement.md) § "When the images are put
+in another order"), so every observation and endpoint names the photograph it
+was sighted in. Nothing is dropped or discarded, and no observation changes
+its place in its item's list, so an index into an item's observations means
+what it meant and there is no map to report. An item that names no image whose
+index changes is the same `Arc`, every item keeps its `ItemId`, and the second
+value says whether any item changed.
 
 ## Implementation notes
 

@@ -394,7 +394,7 @@ fixed-height for virtualization.
   `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`,
   `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane), `Fill
   Surface Gaps`, `Prune Covered
-  Observations`, `Add Images...`, `Build SIFT Files`,
+  Observations`, `Add Images...`, `Sort Images by Name`, `Build SIFT Files`,
   `Build Index Files`,
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`, `Close`.
@@ -402,7 +402,7 @@ fixed-height for virtualization.
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
   Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Prune
-  Covered Observations`, `Add Images...`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
+  Covered Observations`, `Add Images...`, `Sort Images by Name`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`) are greyed with *"Apply or cancel the camera
   model proposal first."*, after a busy node's sentence; `Close` applies the
   proposal first.
@@ -532,13 +532,27 @@ fixed-height for virtualization.
   was opened on, and opens a dialog that lists the photographs in the node's
   image directories it does not hold, each with the camera it would be read
   through, so the panel reports it as `SceneGraphResponse::add_images` and
-  `dock.rs` answers with `AppState::open_add_images`. It sits directly above
+  `dock.rs` answers with `AppState::open_add_images`. It sits above
   `Build SIFT Files`, the step that follows it, since an added image has no
-  `.sift` file until that entry builds one. It is greyed with the reason on a
+  `.sift` file until that entry builds one, with only `Sort Images by Name`
+  between them. It is greyed with the reason on a
   busy node, under a camera model proposal, and on a rig node, a `sift_files`
   node and a node with no workspace directory, in the core edit's words; past
   the busy and proposal sentences, the gate is `add_images::node_refusal`,
   which the wire's `add_camera_images` and the step itself also ask.
+- **`Sort Images by Name`** puts the node's images in the image name order, as
+  the node's next version and on the GUI thread, every image keeping what it
+  carries and taking the index its name gives it
+  ([edits/sort-images.md](edits/sort-images.md)). It acts on the node the
+  menu was opened on, so the panel reports it as
+  `SceneGraphResponse::sort_images_by_name` and `dock.rs` answers with
+  `AppState::sort_images_by_name`. It sits directly under `Add Images...`,
+  which appends the images it adds after the others, and above the two build
+  entries, whose index files list the images in the node's order. It is greyed
+  with the reason on a busy node, under a camera model proposal, on a rig node
+  in the core edit's words, and on a node whose images are in that order
+  already; the gate is `state::edits::sort_images_refusal`, which the wire's
+  `sort_camera_images_by_name` and the edit itself also ask.
 - **`Build SIFT Files`** builds every image's `.sift` file in the node's
   workspace with the sfmtool feature tool, on a worker thread, skipping the
   files that are up to date, so that `Build Index Files` below it has
@@ -1793,6 +1807,12 @@ bundle from `retain_nodes` on the next frame.
   menu was opened on while another node is selected, and drawn and dead on a
   node with no workspace directory ([edits/add-images.md](edits/add-images.md)
   § "Testing").
+- **The reconstruction row's `Sort Images by Name`**, in
+  [sort_images/tests.rs](../../crates/sfm-explorer/src/state/edits/sort_images/tests.rs):
+  drawn directly **under** `Add Images...`, reporting the node the menu was
+  opened on while another node is selected, and drawn and dead on a node whose
+  images are in order ([edits/sort-images.md](edits/sort-images.md) §
+  "Testing").
 - **The reconstruction row's `Bundle Adjust...`**, through the same whole
   frames: live on an adjustable node, drawn **above**
   `Retriangulate All Points`, and reporting the node the menu was opened on
@@ -1907,7 +1927,8 @@ bundle from `retain_nodes` on the next frame.
   enabled on it, since its observations carry their inline keypoints. The demo
   is the demo scene, an `embedded_patches` file with patch frames and
   photographs, so `Refit All Points`, `Refine All Normals`, `Prune Covered
-  Observations`, `Add Images...` and `Build SIFT Files` are enabled, `Convert to Embedded
+  Observations`, `Add Images...` and `Build SIFT Files` are enabled, `Sort Images by
+  Name` is greyed since the demo's images are in order, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no
   patch surfaces, and `Build Index Files` is greyed until `.sift` files
   exist. A

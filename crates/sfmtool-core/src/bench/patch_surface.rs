@@ -222,6 +222,19 @@ impl TrackPatchSurface {
         next
     }
 
+    /// These rows after the reconstruction's images are put in another order,
+    /// `new_indexes[i]` being the index image `i` takes: each image's bits
+    /// follow it, kept in ascending order. An image past `new_indexes` keeps
+    /// its index.
+    pub(crate) fn renumber_images(&self, new_indexes: &[u32]) -> Self {
+        let mut next = self.clone();
+        for (i, _) in &mut next.visibility_y_x_bits {
+            *i = new_indexes.get(*i as usize).copied().unwrap_or(*i);
+        }
+        next.visibility_y_x_bits.sort_by_key(|(image, _)| *image);
+        next
+    }
+
     /// State these rows in `record`, carried into the record's patch frame:
     /// its height row and status, and each observation's bits. A record with
     /// no patch frame is left as it was.

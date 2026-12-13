@@ -345,6 +345,23 @@ pub(super) fn delete_camera_image(
     edited(state, id, |state| state.delete_image(image))
 }
 
+/// `sort_camera_images_by_name`: the reconstruction row's `Sort Images by
+/// Name`, refused in the entry's words, with the count of images that took a
+/// new index beside the version.
+pub(super) fn sort_camera_images_by_name(state: &mut AppState, label: &str) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(label))?;
+    let mut moved = 0;
+    let mut reply = edited(state, id, |state| {
+        moved = state.sort_images_by_name(id)?;
+        Ok(())
+    })?;
+    reply
+        .as_object_mut()
+        .expect("a version reply is an object")
+        .insert("images_moved".into(), json!(moved));
+    Ok(reply)
+}
+
 /// `move_camera_image`: one camera image put at a pose, by a caller with no
 /// hand to place it with.
 ///

@@ -2609,6 +2609,9 @@ fn stepping_carries_the_camera_view_to_the_same_named_image() {
     let image = ImageRef::new(ids[0], 3);
     viewer.camera_view = Some(crate::viewer_3d::CameraViewMode {
         image,
+        name: state.scene[0].recon().image_set.images[image.index()]
+            .name
+            .clone(),
         r_world_from_cam: state.scene[0].recon().image_set.images[3]
             .quaternion_wxyz
             .inverse(),
@@ -2636,6 +2639,9 @@ fn stepping_drops_a_camera_view_whose_image_has_no_counterpart() {
     let mut viewer = Viewer3D::new();
     viewer.camera_view = Some(crate::viewer_3d::CameraViewMode {
         image,
+        name: state.scene[0].recon().image_set.images[image.index()]
+            .name
+            .clone(),
         r_world_from_cam: state.scene[0].recon().image_set.images[1]
             .quaternion_wxyz
             .inverse(),

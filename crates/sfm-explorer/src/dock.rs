@@ -582,6 +582,8 @@ impl TabContext<'_> {
                 // have been a bulk edit, so the image-keyed textures the panels
                 // hold are statements about an image set that has been renumbered.
                 self.forget_recon(id);
+                // Camera view follows its photograph across such a step.
+                crate::camera_lock::follow_camera_view_image(self.viewer_3d, self.state);
             }
         }
     }
@@ -1552,6 +1554,22 @@ impl TabContext<'_> {
         // starts the edit on `Add` (see `app/modals.rs`).
         if let Some(id) = response.add_images {
             self.state.open_add_images(id);
+        }
+        // A bulk edit on this thread that renumbers the images: a camera held
+        // in hand on the node is ended first, as an edit of the node ends it
+        // from any other gesture, and afterwards the panels' image-keyed
+        // caches go and camera view moves to its photograph's new index. The
+        // refusal is already an Action Log row, written by the edit.
+        if let Some(id) = response.sort_images_by_name {
+            if let Some(moved) =
+                crate::camera_lock::exit_implicitly_for(self.viewer_3d, self.state, id)
+            {
+                self.forget_recon(moved);
+            }
+            if self.state.sort_images_by_name(id).is_ok() {
+                crate::camera_lock::follow_camera_view_image(self.viewer_3d, self.state);
+                self.forget_recon(id);
+            }
         }
         // A bulk edit that goes to a worker: this returns as soon as the
         // operation is running, and the version it produces is pushed by the

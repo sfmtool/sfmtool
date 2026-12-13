@@ -4763,3 +4763,64 @@ fn add_camera_images_is_refused_as_the_entry_is() {
     );
     assert!(error.0.contains("name"), "{error}");
 }
+
+/// `sort_camera_images_by_name` puts the images in order as one version,
+/// reports how many moved, and moves camera view to its photograph's new
+/// index; asked again it is refused in the greyed entry's words and pushes
+/// nothing.
+#[test]
+fn sort_camera_images_by_name_sorts_once_and_then_refuses() {
+    let (mut state, mut viewer) = editable();
+    let id = state.scene[0].id;
+    let n = state.scene[0].recon().image_count() as u32;
+    let order: Vec<u32> = (0..n).rev().collect();
+    let reversed = state.scene[0]
+        .recon()
+        .subset_by_image_indices(&order, false)
+        .unwrap();
+    state.scene[0].history.push(
+        sfmtool_core::EditedReconstruction::new(std::sync::Arc::new(reversed)),
+        crate::document::PointMap::Removed(Vec::new()),
+        "reversed",
+    );
+    let looked = crate::scene::ImageRef::new(id, 0);
+    let name = state.scene[0].recon().image_set.images[0].name.clone();
+    viewer
+        .jump_to_camera_view(looked, &state.scene[0])
+        .expect("the image is posed");
+    let versions = version_count(&state);
+
+    let reply = call(
+        &mut state,
+        &mut viewer,
+        "sort_camera_images_by_name",
+        json!({ "reconstruction_label": "run_a" }),
+    );
+    assert_eq!(version_count(&state), versions + 1);
+    assert_eq!(reply["changed"], json!(true), "{reply}");
+    assert_eq!(reply["label"], json!("Sorted images by name"), "{reply}");
+    let moved = reply["images_moved"].as_u64().expect("a count");
+    // Reversed, every image moves but the middle one of an odd count.
+    assert_eq!(moved, if n.is_multiple_of(2) { n } else { n - 1 } as u64);
+    let report = reply["report"].as_str().expect("a report");
+    assert!(report.starts_with("Sorted the "), "{report}");
+    let new = viewer
+        .camera_view
+        .as_ref()
+        .expect("still in camera view")
+        .image;
+    assert_eq!(new, crate::scene::ImageRef::new(id, n as usize - 1));
+    assert_eq!(
+        state.scene[0].recon().image_set.images[new.index()].name,
+        name
+    );
+
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "sort_camera_images_by_name",
+        json!({ "reconstruction_label": "run_a" }),
+    );
+    assert_eq!(error.0, "The images are already in the image name order.");
+    assert_eq!(version_count(&state), versions + 1);
+}

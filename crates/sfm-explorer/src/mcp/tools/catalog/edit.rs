@@ -892,6 +892,30 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "sort_camera_images_by_name",
+            description: "Put one reconstruction's camera images in the image name order, as \
+                          one version: the order of their names with each file number compared \
+                          by value, so frame_9.jpg comes before frame_10.jpg, the order \
+                          add_camera_images leaves behind when it appends a frame from the \
+                          middle of a sequence. Every image keeps its name, pose, camera, \
+                          readings and observations and takes a new index, so image indexes \
+                          read before the call no longer mean what they meant; no point moves. \
+                          The bench's observations and measurement endpoints follow their \
+                          images in the same version, each in its place. The reply's \
+                          images_moved counts the images that took a new index. Refused for a \
+                          rig reconstruction and for one whose images are in that order \
+                          already. The node's SIFT index and cluster patches list the images in \
+                          the old order, so they read stale until built again. Undo puts the \
+                          old order back.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![example(
+                "Put the camera images of the reconstruction in the order of their names",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
             name: "bundle_adjust",
             description: "Refine every pose and every point of one reconstruction against its \
                           observations, as one version. A bulk edit, and it runs on a worker \

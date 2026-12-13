@@ -8,7 +8,8 @@
 //! carries the whole-node actions (select, zoom to fit, align, reset and bake
 //! transform, scale to the median measurement, tint, bundle adjust,
 //! retriangulate, refit, prune covered
-//! observations, add images, build the .sift files and the index files,
+//! observations, add images, sort images by name, build the .sift files and
+//! the index files,
 //! convert to embedded patches, convert to and drop patch surfaces, close),
 //! the three
 //! Index Files rows' ([`index_files_menu`], [`sift_index_menu`],
@@ -59,6 +60,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_fill_surface_gaps_entry(ui, node, out);
     show_prune_covered_entry(ui, node, out);
     show_add_images_entry(ui, node, out);
+    show_sort_images_entry(ui, node, out);
     // Above the conversion because it is where a person looks first: the
     // reconstruction row is the row they have in hand when they find a search
     // greyed, and the Index Files rows below it offer the same entry.
@@ -168,8 +170,9 @@ fn show_scale_to_median_measurement_entry(
 /// without poses, behind a dialog that lists the ones in the node's own image
 /// directories with the camera each would be read through.
 ///
-/// Directly above `Build SIFT Files`, the step that follows it: an added image
-/// has no `.sift` file until that entry builds one, and no index file lists
+/// Above `Build SIFT Files`, the step that follows it, with only `Sort Images
+/// by Name` between them: an added image has no `.sift` file until that entry
+/// builds one, and no index file lists
 /// it until `Build Index Files` is run again. Greyed rather than hidden when
 /// it cannot run: a busy node and an open camera model proposal first, on
 /// their own sentences, then the core edit's refusals of the whole
@@ -194,6 +197,40 @@ fn show_add_images_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutp
         );
     if out.hit(row_id(node.id, "add_images"), entry).clicked() {
         out.response.add_images = Some(node.id);
+        ui.close();
+    }
+}
+
+/// `Sort Images by Name`: the node's image table put in the image name order,
+/// as one version.
+///
+/// Directly under `Add Images...`, which appends the images it adds after the
+/// existing ones, and above `Build SIFT Files` and `Build Index Files`, whose
+/// index files list the images in the node's order, so that sorting before
+/// building them builds them once. Greyed rather than hidden when it cannot
+/// run, on the gate the wire and the edit ask too
+/// (`state::edits::sort_images_refusal`): a busy node and an open camera model
+/// proposal first, on their own sentences, then a rig, in the core edit's
+/// words, and images already in order.
+fn show_sort_images_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+    let refusal = crate::state::edits::sort_images_refusal(node, out.edit_refusal(node.id));
+    let entry = ui
+        .add_enabled(
+            refusal.is_none(),
+            egui::Button::new(crate::state::edits::SORT_IMAGES_BY_NAME),
+        )
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Put this reconstruction's images in the order of their names, as one version, \
+             with every point, observation and measurement following its image. The SIFT \
+             index and the cluster patches then list the images in the old order and have \
+             to be built again. Undo (Ctrl+Z) puts the old order back.",
+        );
+    if out
+        .hit(row_id(node.id, "sort_images_by_name"), entry)
+        .clicked()
+    {
+        out.response.sort_images_by_name = Some(node.id);
         ui.close();
     }
 }
