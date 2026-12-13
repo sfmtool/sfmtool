@@ -4754,7 +4754,12 @@ index file ([index-files.md](index-files.md)), as they are for the image menu's
 stale the state refuses in the greyed entry's own words -- *"…refused: Resect
 Image reads this reconstruction's cluster patches file, and none is open. Build
 Index Files (the Index Files row in the Scene tree) makes it."* -- and
-`build_index_files` is the call that makes it. The image menu itself is not on
+`build_index_files` is the call that makes it. On a node none of whose images
+has a `.sift` file the sentence names the step before it, *"…No .sift file of
+‹label› could be found to index: Build SIFT Files and then Build Index Files
+(the Index Files row in the Scene tree) make it."*, and `build_sift_files`
+comes first ([index-files.md](index-files.md) § "Naming the first missing
+step"). The image menu itself is not on
 the wire: its four entries are the tools `resect_camera_image`,
 `add_camera_image_to_tracks`, `move_camera_image` and `delete_camera_image`.
 

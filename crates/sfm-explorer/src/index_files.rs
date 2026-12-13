@@ -125,6 +125,35 @@ impl AppState {
             .or_else(|| self.sift_sources_refusal(id))
     }
 
+    /// What makes `id`'s index files, as the sentence ending a refusal that
+    /// wants them, with `made` the words for what the build makes there (`it`,
+    /// `both`, `one`).
+    ///
+    /// Every refusal that names the build as its remedy ends on this, so they
+    /// agree. It names the **first** step missing: saving the node when it has
+    /// no path, then, when no image has a `.sift` file, *Build SIFT Files*
+    /// before the build (or why the `.sift` files cannot be built), and
+    /// otherwise the build alone, each entry under its present name. A busy node
+    /// is not a reason here, as in [`Self::sift_files_remedy`].
+    pub(crate) fn index_files_remedy(&self, id: ReconId, made: &str) -> String {
+        if let Some(why) = self.index_files_home_refusal(id) {
+            return why;
+        }
+        let build = self.index_files_build_label(id);
+        if !self.has_sift_sources(id) {
+            let label = self.node(id).map_or("", |node| node.label.as_str());
+            return match self.sift_files_lasting_refusal(id) {
+                Some(why) => format!("No .sift file of {label} could be found to index. {why}"),
+                None => format!(
+                    "No .sift file of {label} could be found to index: {} and then {build} \
+                     (the Index Files row in the Scene tree) make {made}.",
+                    self.sift_files_build_label(id)
+                ),
+            };
+        }
+        format!("{build} (the Index Files row in the Scene tree) makes {made}.")
+    }
+
     /// What the build entry is called for `id`: a first build when the node
     /// has neither file, a rebuild when it has either.
     pub(crate) fn index_files_build_label(&self, id: ReconId) -> &'static str {

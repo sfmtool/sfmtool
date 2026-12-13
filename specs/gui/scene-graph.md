@@ -548,7 +548,10 @@ fixed-height for virtualization.
   Index Files rows below offer the same entry, with the *Open...* and *Close
   Index Files* that go with it. It is **live only on a node that has been
   saved, whose images have at least one `.sift` companion, and that nothing is
-  running on**, and greyed with the reason otherwise. The gate is
+  running on**, and greyed with the reason otherwise; the reason for want of
+  `.sift` files ends naming `Build SIFT Files` above it, or why that cannot
+  build them ([index-files.md](index-files.md) § "Naming the first missing
+  step"). The gate is
   `AppState::build_index_files_refusal`, which the wire's
   `build_index_files` and the operation itself also ask, so the greyed entry
   and a call that asks anyway give one answer.

@@ -56,9 +56,13 @@ holds:
 2. the source has fewer than three other posed images;
 3. the node's cluster-patches file is missing (state `none`) or out of date
    (state `stale`). The explanation names the state, gives the stale file's own
-   reason, and ends with what makes a current file: the Index Files entry under
-   its present name (`Build Index Files` or `Rebuild Index Files`), or, for a
-   node with no path on disk, that it has to be saved first.
+   reason, and ends with what makes a current file, the first step of the
+   chain still missing ([../index-files.md](../index-files.md) § "Naming the
+   first missing step"): that a node with no path on disk has to be saved
+   first; `Build SIFT Files` and then `Build Index Files` on a node none of
+   whose images has a `.sift` file, or why its `.sift` files cannot be built;
+   and otherwise the Index Files entry under its present name (`Build Index
+   Files` or `Rebuild Index Files`).
 
 The step and the MCP tool refuse with the same sentence
 (`AppState::resect_image_refusal` in

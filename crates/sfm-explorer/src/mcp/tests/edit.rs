@@ -572,7 +572,10 @@ fn resecting_without_a_cluster_patches_file_is_refused_in_the_states_words() {
         json!({ "reconstruction_label": "run_a", "camera_image": 1 }),
     );
     assert!(error.0.contains(&refusal), "{error}");
-    assert!(error.0.contains("Build Index Files"), "{error}");
+    assert!(
+        error.0.ends_with(&state.index_files_remedy(id, "it")),
+        "{error}"
+    );
     assert_eq!(version_count(&state), 1);
 
     let failed = failures(&state);
