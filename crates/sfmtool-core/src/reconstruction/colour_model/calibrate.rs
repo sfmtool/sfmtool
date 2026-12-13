@@ -155,6 +155,14 @@ pub struct ColourCalibration {
     /// deviation of the gains of held-out points about their per-point
     /// median, read through a model fitted on the other half of the points.
     /// `NaN` when not calibrated.
+    ///
+    /// The figure is read on the same two half fits whose residuals decided
+    /// which cameras keep their vignetting, so it is the lower of two
+    /// readings for each camera and reads a little low: by at most 0.004
+    /// stops on the four checked-in datasets, against the same figure
+    /// scored on a split nested inside that choice
+    /// (`specs/core/reconstruction/colour-model.md` § "The held-out
+    /// leftover").
     pub held_out_leftover_stops_rgb: [f32; 3],
     /// The part of the held-out leftover common to the three channels: the
     /// same statistic of each view's mean over the channels.
@@ -166,6 +174,23 @@ pub struct ColourCalibration {
     /// held-out leftover is compared with. `NaN` with fewer than two
     /// usable points.
     pub uncorrected_spread_stops_rgb: [f32; 3],
+    /// Per image and channel, the standard error of the image's record
+    /// (`Δt + c_ch`), in stops: `s / sqrt(n)`, with `n` the image's used
+    /// views that have a gain and `s` the larger of the robust standard
+    /// deviation of those views' held-out residuals in the channel and the
+    /// pooled held-out leftover of the channel. An image is calibrated where
+    /// this is below the pooled leftover in all three channels. `INFINITY`
+    /// for an image with no such view, and for every image where fewer than
+    /// two points are usable.
+    ///
+    /// The figure is optimistic: it takes an image's views as independent,
+    /// and nearby patches of one photograph share part of the leftover, so
+    /// `n` views hold fewer than `n` independent measurements. The residuals
+    /// and the pooled leftover are those of the half fits the decision is
+    /// taken on, in which every observed image is fitted; they are the half
+    /// fits of [`Self::held_out_leftover_stops_rgb`] unless an image is not
+    /// calibrated or the cameras differ in keeping their vignetting.
+    pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
     /// The rounds the fit on every point ran.
     pub rounds: usize,
     /// The options the calibration ran with.
@@ -359,14 +384,16 @@ pub fn calibrate_colour_model(
 ///
 /// **What is kept.** The used points are split in two halves, and a model
 /// fitted on each half is read on the other. A camera's vignetting is kept
-/// where it lowers the held-out leftover of that camera's observations, and
-/// an image's record where it lowers the held-out residuals of that image's
-/// observations below what they are with that record taken out again. An
-/// image whose record is not kept holds the identity record and is not
-/// calibrated: one with too few observations, and also one whose record is
-/// too close to the identity to lower anything. The model returned is fitted
-/// on every used point with the terms kept, and the held-out leftover
-/// reported is that of the two half fits with the same terms.
+/// where it lowers the held-out leftover of that camera's observations. An
+/// image is calibrated where the data determine its record: where the
+/// record's standard error
+/// ([`image_record_standard_errors_stops_rgb`](ColourCalibration::image_record_standard_errors_stops_rgb))
+/// is below the held-out leftover in every channel, whether or not the
+/// record differs from the identity. An image with too few or too scattered
+/// observations for that holds the identity record and is not calibrated.
+/// The model returned is fitted on every used point with the terms kept, and
+/// the held-out leftover reported is that of the two half fits with the same
+/// terms.
 ///
 /// **Too little data** is not an error. With fewer than two images or fewer
 /// than two usable points the result is the identity model, not calibrated.
@@ -641,15 +668,6 @@ fn render_point(
 /// median. `NaN` where a view has no gain.
 type Residuals = Vec<Vec<[f32; 3]>>;
 
-/// What a pair of half fits gives: every point's held-out residuals, and
-/// for each of its views the record the half fit gave the view's image,
-/// `Δt + c_ch` per channel.
-#[derive(Clone)]
-struct HeldOut {
-    residuals: Residuals,
-    image_log2_gains: Residuals,
-}
-
 /// The calibration from rendered tiles on: the folds, what is kept, the fit
 /// on every point and the report.
 pub(super) fn calibrate_from_tiles(
@@ -679,6 +697,7 @@ pub(super) fn calibrate_from_tiles(
         held_out_leftover_common_stops: f32::NAN,
         held_out_leftover_chromatic_stops: f32::NAN,
         uncorrected_spread_stops_rgb: [f32::NAN; 3],
+        image_record_standard_errors_stops_rgb: vec![[f32::INFINITY; 3]; image_count],
         rounds: 0,
         options: *options,
     };
@@ -731,53 +750,76 @@ pub(super) fn calibrate_from_tiles(
 
     // A camera's vignetting is kept where it lowers the held-out leftover of
     // that camera's observations.
+    let camera_spread = |residuals: &Residuals, camera: usize| {
+        let mut values: Vec<f64> = points
+            .iter()
+            .zip(residuals)
+            .flat_map(|(point, rows)| point.views.iter().zip(rows))
+            .filter(|(view, _)| view.camera as usize == camera)
+            .flat_map(|(_, row)| row.iter().map(|&v| f64::from(v)))
+            .filter(|v| v.is_finite())
+            .collect();
+        robust_sd(&mut values)
+    };
     let keep_vignetting: Vec<bool> = (0..camera_count)
         .map(|camera| {
-            let of_camera = |residuals: &Residuals| {
-                let mut values: Vec<f64> = points
-                    .iter()
-                    .zip(residuals)
-                    .flat_map(|(point, rows)| point.views.iter().zip(rows))
-                    .filter(|(view, _)| view.camera as usize == camera)
-                    .flat_map(|(_, row)| row.iter().map(|&v| f64::from(v)))
-                    .filter(|v| v.is_finite())
-                    .collect();
-                robust_sd(&mut values)
-            };
             camera_with_data[camera]
-                && of_camera(&vignetted.residuals) < of_camera(&plain.residuals)
+                && camera_spread(&vignetted, camera) < camera_spread(&plain, camera)
         })
         .collect();
 
-    // An image's record is kept where it lowers the held-out residuals of
-    // that image's views: where their mean absolute value is lower than it
-    // is with the image's own record taken out again, which adds the record
-    // back to the view's `y`. The other images keep their records in both,
-    // so the comparison is of this image's record against the identity
-    // among calibrated images. A mean, not a robust standard deviation,
-    // because an image near this floor has a handful of observations.
-    let mut with_record = vec![0.0_f64; image_count];
-    let mut without_record = vec![0.0_f64; image_count];
-    for (p, point) in points.iter().enumerate() {
-        for (v, view) in point.views.iter().enumerate() {
-            let folds = if keep_vignetting[view.camera as usize] {
-                &vignetted
-            } else {
-                &plain
-            };
-            let (residual, record) = (folds.residuals[p][v], folds.image_log2_gains[p][v]);
-            if residual.iter().all(|r| r.is_finite()) {
-                let image = view.image as usize;
-                for c in 0..3 {
-                    with_record[image] += f64::from(residual[c].abs());
-                    without_record[image] += f64::from((residual[c] + record[c]).abs());
-                }
+    // An image is calibrated where the data determine its record: where the
+    // record's standard error is below the held-out leftover, in every
+    // channel. Whether the record differs from the identity plays no part.
+    // The residuals are each view's from the pair of half fits its camera's
+    // vignetting decision chose.
+    let chosen: Residuals = points
+        .iter()
+        .enumerate()
+        .map(|(p, point)| {
+            (point.views.iter().enumerate())
+                .map(|(v, view)| {
+                    if keep_vignetting[view.camera as usize] {
+                        vignetted[p][v]
+                    } else {
+                        plain[p][v]
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let pooled = leftover(&chosen).per_channel;
+    let mut of_image: Vec<[Vec<f64>; 3]> = vec![Default::default(); image_count];
+    for (view, residual) in points
+        .iter()
+        .zip(&chosen)
+        .flat_map(|(point, rows)| point.views.iter().zip(rows))
+    {
+        if residual.iter().all(|r| r.is_finite()) {
+            for (values, r) in of_image[view.image as usize].iter_mut().zip(residual) {
+                values.push(f64::from(*r));
             }
         }
     }
-    let keep_image: Vec<bool> = (0..image_count)
-        .map(|image| with_data[image] && with_record[image] < without_record[image])
-        .collect();
+    let mut keep_image = vec![false; image_count];
+    for (image, values) in of_image.iter_mut().enumerate() {
+        let n = values[0].len();
+        if n == 0 {
+            continue;
+        }
+        let errors = [0, 1, 2].map(|c| {
+            // The image's own spread, and never less than the pooled
+            // leftover: a few views that happen to agree do not show that
+            // the image's views scatter less than everyone's.
+            let own = robust_sd(&mut values[c]) as f32;
+            own.max(pooled[c]) / (n as f32).sqrt()
+        });
+        calibration.image_record_standard_errors_stops_rgb[image] = errors;
+        // With a leftover of exactly zero nothing is below it; two views
+        // that agree exactly then determine the record.
+        keep_image[image] = (0..3)
+            .all(|c| errors[c] < pooled[c] || (n >= 2 && errors[c] == 0.0 && pooled[c] == 0.0));
+    }
 
     // The held-out leftover is that of the terms kept. Where they are the
     // terms of a pair of folds already run, it is that pair's.
@@ -793,8 +835,7 @@ pub(super) fn calibrate_from_tiles(
         plain
     } else {
         fitter.held_out(terms)?
-    }
-    .residuals;
+    };
     finished(6);
     let (model, rounds) = fitter.fit(terms, &all)?;
     finished(FIT_COUNT);
@@ -957,7 +998,7 @@ impl Fitter<'_, '_> {
                 }
                 groups.push(start..rows.len());
             }
-            let increment = fit_increment(&rows, &groups, terms);
+            let increment = fit_increment(&rows, &groups, terms, self.progress)?;
             let before = model.clone();
             for (record, u) in model.images.iter_mut().zip(&increment.image_log2_gains) {
                 let mean = (u[0] + u[1] + u[2]) / 3.0;
@@ -1014,7 +1055,7 @@ impl Fitter<'_, '_> {
     /// The held-out residuals of every point under `terms`: the points are
     /// split in two halves ([`in_first_half`]), a model is fitted on each
     /// half and the other half is read through it.
-    fn held_out(&self, terms: FitTerms<'_>) -> Result<HeldOut, Cancelled> {
+    fn held_out(&self, terms: FitTerms<'_>) -> Result<Residuals, Cancelled> {
         let half = |first: bool| -> Vec<usize> {
             (0..self.points.len())
                 .filter(|&p| in_first_half(self.points[p].point) == first)
@@ -1022,22 +1063,11 @@ impl Fitter<'_, '_> {
         };
         let (one, other) = (half(true), half(false));
         let mut residuals = vec![Vec::new(); self.points.len()];
-        let mut image_log2_gains = vec![Vec::new(); self.points.len()];
         for (train, test) in [(&one, &other), (&other, &one)] {
             let (model, _) = self.fit(terms, train)?;
             residuals = self.residuals_through(&model, test, residuals)?;
-            for &p in test {
-                image_log2_gains[p] = self.points[p]
-                    .views
-                    .iter()
-                    .map(|view| model.images[view.image as usize].log2_gains())
-                    .collect();
-            }
         }
-        Ok(HeldOut {
-            residuals,
-            image_log2_gains,
-        })
+        Ok(residuals)
     }
 }
 

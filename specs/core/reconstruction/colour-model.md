@@ -142,6 +142,7 @@ pub struct ColourCalibration {
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
     pub uncorrected_spread_stops_rgb: [f32; 3],
+    pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
     pub rounds: usize,
     pub options: ColourCalibrationOptions,
 }
@@ -396,7 +397,7 @@ and the factor weights a point's rows by `(n − 1) / n` in those sums, so
 the two end points differ a little. On `seoul_bull_sculpture` the fit on
 every point ends on its tolerance in three rounds with the factor. Without
 it the same fit, and each half fit with vignetting, stops at the cap of six
-rounds; the held-out leftover differs by under 0.002 stops.
+rounds; the held-out leftover differs by under 0.003 stops.
 
 ### What is kept
 
@@ -411,25 +412,39 @@ floor on the data comes from each rather than from a fixed count:
   that camera's held-out residuals is lower with vignetting fitted for
   every camera than with none. A camera that does not keep it holds zero
   coefficients.
-- **An image's record** is kept where it lowers the held-out residuals of
-  that image's views: where their mean absolute value is lower than it is
-  with the image's own record taken out again, which adds `Δt_i + c_i,ch`
-  back to each of its views' `y`. The other images keep their records on
-  both sides, so the comparison is of the image's fitted record against the
-  identity record among calibrated images, which is the choice being made.
-  An image whose record is not kept holds the identity record and is not
-  calibrated. The comparison is of means because an image near this floor
-  has a handful of observations, too few for a median absolute deviation.
-  An image with observations in only one half is fitted only by the half
-  fit that is not read on them, and holds exactly the identity in the
-  other, so nothing is lowered and it is not kept; an image with no
-  observation is not kept. A view's residual is taken from the pair of half
-  fits with vignetting where its camera keeps vignetting, and from the pair
-  without otherwise. An image with many
-  observations is also not kept where its fitted record is too close to the
-  identity, in the recentred gauge, to lower its residuals: `not calibrated`
-  says that the record was not kept, and leaving such an image at the
-  identity changes its values by less than the fit could measure.
+- **An image is calibrated** where the data determine its record, whether
+  or not the record differs from the identity: a photograph that already
+  matches the others is measured as well as one that does not, and its
+  record near zero is kept as fitted. The test is on the record's
+  **standard error**, per channel, since the record is one number per
+  channel, `Δt_i + c_i,ch`:
+
+  ```
+  e_i,ch = max(s_i,ch, L_ch) / sqrt(n_i)
+  ```
+
+  with `n_i` the number of the image's used views that have a gain, `s_i,ch`
+  the robust standard deviation of those views' held-out residuals in the
+  channel, and `L_ch` the pooled held-out leftover of the channel over
+  every image. The image is calibrated where `e_i,ch < L_ch` in all three
+  channels, which is `n_i > (max(s_i,ch, L_ch) / L_ch)²`. The larger of the
+  two spreads is taken so that a few views that happen to agree do not
+  count as a tight measurement. One view never passes, two pass where they
+  scatter no more than the pooled leftover, and an image whose views
+  scatter `k` times the pooled leftover needs more than `k²` of them. An
+  image with no used view is not calibrated. Where a channel's pooled
+  leftover is exactly zero, an image of two or more views whose own spread
+  is zero too passes. An image that fails holds the identity record and is
+  not calibrated. `image_record_standard_errors_stops_rgb` reports `e_i,ch`
+  for every image.
+
+  The residuals and `L_ch` are those of half fits in which every observed
+  image is fitted: a view's residual comes from the pair with vignetting
+  where its camera keeps vignetting and from the pair without otherwise.
+
+  The standard error is optimistic. It takes an image's views as
+  independent measurements, and nearby patches of one photograph share part
+  of the leftover, so `n_i` views hold fewer than `n_i` independent ones.
 - **The calibration as a whole** is `Calibrated` where at least one image
   is.
 
@@ -452,14 +467,29 @@ residuals, in stops, of the pair of half fits that hold the terms kept:
 It is one set of figures per reconstruction. `uncorrected_spread_stops_rgb`
 is the per-channel statistic of the same views with no model applied.
 
+The figure is read on the two half fits whose residuals also decided which
+cameras keep their vignetting, so for each camera it is the lower of two
+readings and reads a little low. Scored instead on a split nested inside
+that decision (each half's own points split again to decide, and the other
+half read through the model that decision gives), the per-channel leftover
+is higher by 0.003 to 0.004 stops on `seoul_bull_sculpture`, where the
+nested halves keep no vignetting, by 0.001 to 0.004 on `kerry_park`, and by
+nothing on `dino_dog_toy` and `seattle_backyard`. The per-image decision
+does not select on the residuals' size in this way: it keeps the record of
+every image the data determine.
+
 Measured on `seoul_bull_sculpture`'s first ground truth (17 photographs, 259
 points and 1,235 observations used) with the default options: the held-out
-leftover is 0.087, 0.076 and 0.113 stops in R, G and B, 0.086 common and
+leftover is 0.086, 0.076 and 0.114 stops in R, G and B, 0.086 common and
 0.048 chromatic, where the gains spread by 0.153, 0.139 and 0.176 stops
 with no model. The exposure offsets run from −0.42 to +0.66 stops and no
-channel offset is past 0.12. Sixteen of the seventeen images keep their
-record, the camera keeps its vignetting, and 5,969 of the 148,985 texels
-every view of a point sees are left out as clipped.
+channel offset is past 0.12. All seventeen images are calibrated, the
+largest standard error being 0.020 stops, a fifth of its channel's
+leftover; the camera keeps its vignetting, and 5,969 of the 148,985 texels
+every view of a point sees are left out as clipped. Every image of the
+other three checked-in ground truths is calibrated too, with a largest
+standard error of 0.060 stops on `dino_dog_toy`, 0.118 on `kerry_park` and
+0.044 on `seattle_backyard`, at most 0.8 of the channel's leftover.
 
 ### Robustness before masks exist
 
@@ -512,6 +542,9 @@ channel offsets.
   and `render_view_tile_on_surface` build their warp with one function, and
   a test reads the photograph bilinearly at the returned positions and
   compares with the bilinear tile.
+- **A cancel is checked where the time goes**: per point while rendering,
+  per point while the gains are read, and at every iteration of every
+  conjugate-gradient solve, of which one fit runs nine a round.
 - **The fits are counted, seven in all**: two half fits without vignetting,
   two with it, two with the terms kept, and the fit on every point. The
   third pair is run only where the terms kept are not those of a pair
@@ -553,10 +586,16 @@ holds:
 - the calibration on synthetic tiles, which enter at the step after the
   render: recovery of a known model of twelve images and two cameras up to
   the gauge, with the held-out leftover near an injected gain error; two
-  disconnected sets each recentred, with an image observed once and an
-  image never observed left not calibrated; one view in seven replaced by
-  another surface moving no record by a twentieth of a stop; and the
-  outcomes for no point, one image and one usable point;
+  disconnected sets each recentred, with an image observed once, an image
+  observed twelve times at scattered exposures and an image never observed
+  left not calibrated, and each one's standard error; eight images whose
+  true record is the identity all calibrated near zero; one view in five of
+  three images replaced by another surface a stop brighter moving no record
+  by a twentieth of a stop, where a fit with every Huber weight at 1 moves
+  them by 0.14; a fit of three-view points ending in three rounds, where it
+  takes ten without the factor `(n − 1) / n`; one fit recovering known
+  offsets and returning cancelled from inside its solve; and the outcomes
+  for no point, one image and one usable point;
 - the calibration on the demo scene's photographs with a known record
   applied to their pixels: the record recovered, clipped samples left out
   and counted when one image is 2.6 stops over, the phases and counts in

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use super::calibrate::{calibrate_from_tiles, Rendered};
+use super::fit::{fit_increment, FitRow, FitTerms};
 use super::gains::{PointTiles, TileView};
 use super::*;
 use crate::camera::image::ImageU8;
@@ -76,6 +77,7 @@ fn vignetting(a1: f32, a2: f32) -> CameraVignetting {
 }
 
 /// What [`synthetic_tiles`] makes.
+#[derive(Clone)]
 struct Synthetic {
     /// The image sets a point's views are drawn from: each point takes
     /// `views` distinct images of one set, the sets in turn.
@@ -86,7 +88,11 @@ struct Synthetic {
     /// The standard deviation, in stops, of a gain error drawn per view and
     /// channel.
     noise_stops: f64,
-    /// The share of views whose tile is another surface.
+    /// The share of the views of images 0, 1 and 2 whose tile is another
+    /// surface, one stop brighter than the point's. Only some images have
+    /// such views, and all of them err the same way, so a fit that does not
+    /// bound them puts the error into those images' records; spread evenly
+    /// over every image it would move only the gauge.
     wrong_surface_share: f64,
     seed: u64,
 }
@@ -121,8 +127,13 @@ fn synthetic_tiles(truth: &ColourModel, spec: &Synthetic) -> Rendered {
                 let r2 = radius * radius;
                 let record = truth.images()[image as usize].log2_gains();
                 let falloff = truth.vignetting()[camera as usize].log2_gains(radius);
-                let shown = if uniform(&mut state) < spec.wrong_surface_share {
-                    texture(&mut state)
+                let draw = uniform(&mut state);
+                let shown = if image < 3 && draw < spec.wrong_surface_share {
+                    let mut other = texture(&mut state);
+                    for value in other.iter_mut().flatten() {
+                        *value *= 2.0;
+                    }
+                    other
                 } else {
                     surface.clone()
                 };
@@ -461,11 +472,13 @@ fn the_calibration_recovers_a_known_model_up_to_the_gauge() {
 }
 
 #[test]
-fn each_connected_set_is_recentred_and_an_image_with_too_few_observations_is_not_calibrated() {
+fn each_connected_set_is_recentred_and_an_image_the_data_do_not_determine_is_not_calibrated() {
     // Images 0 to 5 and 6 to 11 share no point. Image 12 is observed by one
-    // point only, and image 13 by none.
-    let image_cameras = vec![0u32; 14];
-    let mut truth = random_model(14, 0.6, 0.1, vec![CameraVignetting::default()], 3);
+    // point only. Image 13 is observed by twelve, each time at another
+    // exposure, half a stop apart at one standard deviation. Image 14 is
+    // observed by none.
+    let image_cameras = vec![0u32; 15];
+    let mut truth = random_model(15, 0.6, 0.1, vec![CameraVignetting::default()], 3);
     let spec = Synthetic {
         image_sets: vec![(0..6).collect(), (6..12).collect()],
         image_cameras: image_cameras.clone(),
@@ -476,30 +489,57 @@ fn each_connected_set_is_recentred_and_an_image_with_too_few_observations_is_not
         seed: 9,
     };
     let mut rendered = synthetic_tiles(&truth, &spec);
-    // One view of the first point, which is of the first set, is of image 12.
-    let lone = Synthetic {
-        image_sets: vec![vec![12, 0, 1, 2]],
-        points: 1,
-        seed: 21,
-        ..spec
+    // A point of the first set with one more image among its views.
+    let mut add_point = |truth: &ColourModel, image: u32, seed: u64| {
+        let one = Synthetic {
+            image_sets: vec![vec![image, 0, 1, 2]],
+            points: 1,
+            seed,
+            ..spec.clone()
+        };
+        let mut extra = synthetic_tiles(truth, &one).points.remove(0);
+        extra.views.sort_by_key(|view| view.image);
+        extra.point = rendered.points.len() as u32;
+        rendered.points.push(extra);
     };
-    let mut extra = synthetic_tiles(&truth, &lone).points.remove(0);
-    extra.views.sort_by_key(|view| view.image);
-    extra.point = 300;
-    rendered.points.push(extra);
+    add_point(&truth, 12, 21);
+    let mut state = 77;
+    for k in 0..12 {
+        let mut scattered = truth.clone();
+        scattered.images[13].exposure_offset += (0.5 * normal(&mut state)) as f32;
+        add_point(&scattered, 13, 100 + k);
+    }
 
     let calibration = calibrate_tiles(&rendered, &image_cameras, 1, &converged());
     let mut sets = vec![0u32; 6];
     sets.extend([1; 6]);
-    sets.extend([0, 2]);
+    sets.extend([0, 0, 2]);
     assert_eq!(calibration.image_connected_sets, sets);
-    assert_eq!(calibration.image_observation_counts[12], 1);
-    assert_eq!(calibration.image_observation_counts[13], 0);
+    assert_eq!(calibration.image_observation_counts[12..], [1, 12, 0]);
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     let images = calibration.model.images();
     assert!(images[..12].iter().all(|r| r.calibrated));
-    assert_eq!(images[12], ImageColourRecord::IDENTITY);
-    assert_eq!(images[13], ImageColourRecord::IDENTITY);
+    assert_eq!(images[12..], [ImageColourRecord::IDENTITY; 3]);
+    // The standard errors say why. A record is determined where its error
+    // is below the leftover: a well-observed image's is the leftover over
+    // the square root of its hundred or so views; one view gives the
+    // leftover itself; twelve scattered views give their own spread over
+    // the square root of twelve, which is above it; no view gives none.
+    let leftover = calibration.held_out_leftover_stops_rgb;
+    let errors = &calibration.image_record_standard_errors_stops_rgb;
+    for c in 0..3 {
+        for (error, &n) in errors[..12]
+            .iter()
+            .zip(&calibration.image_observation_counts)
+        {
+            let ratio = error[c] * (n as f32).sqrt() / leftover[c];
+            assert!((0.9..1.6).contains(&ratio), "{n} views: {ratio}");
+        }
+        let one = errors[12][c] / leftover[c];
+        assert!((0.9..1.1).contains(&one), "one view: {one} leftovers");
+        assert!(errors[13][c] > 2.0 * leftover[c], "{:?}", errors[13]);
+        assert_eq!(errors[14][c], f32::INFINITY);
+    }
     // Each set's means are zero on their own.
     for set in [0..6, 6..12] {
         let mean: f32 = images[set.clone()]
@@ -517,17 +557,129 @@ fn each_connected_set_is_recentred_and_an_image_with_too_few_observations_is_not
             assert!(mean.abs() < 1e-5, "set {set:?} has mean offset {mean}");
         }
     }
-    // The truth recentred over the same sets, with the two images the
+    // The truth recentred over the same sets, with the three images the
     // calibration left out not counted, is what was recovered.
-    truth.images[12].calibrated = false;
-    truth.images[13].calibrated = false;
+    for image in 12..15 {
+        truth.images[image].calibrated = false;
+    }
     truth.recentre(&sets).unwrap();
     let difference = record_difference(&truth, &calibration.model);
     assert!(difference < 0.02, "records differ by {difference} stops");
 }
 
 #[test]
-fn views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_stop() {
+fn photographs_that_already_match_are_calibrated_at_the_identity() {
+    // Every image's true record is the identity: nothing has to be
+    // adjusted, and the data determine that as well as they would any other
+    // record, so every image is calibrated, with a record near zero.
+    let image_cameras = vec![0u32; 8];
+    let truth = ColourModel::identity(8, 1);
+    let spec = Synthetic {
+        image_sets: vec![(0..8).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 300,
+        views: 4,
+        noise_stops: 0.03,
+        wrong_surface_share: 0.0,
+        seed: 31,
+    };
+    let calibration = calibrate_tiles(
+        &synthetic_tiles(&truth, &spec),
+        &image_cameras,
+        1,
+        &ColourCalibrationOptions::default(),
+    );
+    assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
+    for (image, record) in calibration.model.images().iter().enumerate() {
+        assert!(record.calibrated, "image {image} is not calibrated");
+        let largest = record
+            .log2_gains()
+            .iter()
+            .fold(0.0_f32, |m, g| m.max(g.abs()));
+        assert!(largest < 0.015, "image {image} is {largest} stops off");
+        for c in 0..3 {
+            let error = calibration.image_record_standard_errors_stops_rgb[image][c];
+            assert!(
+                error < 0.2 * calibration.held_out_leftover_stops_rgb[c],
+                "image {image}: {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_factor_on_a_view_s_gain_ends_a_fit_of_three_view_points_in_three_rounds() {
+    // What the factor `(n - 1) / n` on each view's `y` gives, tested
+    // directly: with three views a point's `y`, scaled, is each view's
+    // offset from the point's mean exactly, so the first round removes the
+    // record but for what the trim and the 8-bit rounding leave, and the
+    // fit ends on its tolerance in three rounds. Without the factor each
+    // round leaves half of what it started with, and this fit, whose
+    // offsets reach 0.6 stops, takes ten rounds.
+    let image_cameras = vec![0u32; 9];
+    let truth = random_model(9, 0.6, 0.1, vec![CameraVignetting::default()], 5);
+    let spec = Synthetic {
+        image_sets: vec![(0..9).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 300,
+        views: 3,
+        noise_stops: 0.0,
+        wrong_surface_share: 0.0,
+        seed: 13,
+    };
+    let options = ColourCalibrationOptions {
+        max_rounds: 20,
+        ..Default::default()
+    };
+    let calibration = calibrate_tiles(&synthetic_tiles(&truth, &spec), &image_cameras, 1, &options);
+    assert!(calibration.rounds <= 3, "{} rounds", calibration.rounds);
+    let mut centred = truth.clone();
+    centred.recentre(&calibration.image_connected_sets).unwrap();
+    let difference = record_difference(&centred, &calibration.model);
+    assert!(difference < 0.01, "records differ by {difference} stops");
+}
+
+#[test]
+fn a_fit_stops_inside_its_solve_when_cancelled() {
+    // Two points of three views, each view's `y` its image's offset from
+    // the point's mean.
+    let offsets = [0.3, -0.1, -0.2, 0.4];
+    let point = |images: [u32; 3]| {
+        let mean = images.iter().map(|&i| offsets[i as usize]).sum::<f64>() / 3.0;
+        images.map(|image| FitRow {
+            image,
+            camera: 0,
+            radius_powers: [0.0; 3],
+            y: [offsets[image as usize] - mean; 3],
+        })
+    };
+    let rows = [point([0, 1, 2]), point([1, 2, 3])].concat();
+    let groups = [0..3, 3..6];
+    let terms = FitTerms {
+        images: &[true; 4],
+        vignetting: &[false],
+    };
+    let fitted = fit_increment(&rows, &groups, terms, &Progress::none()).unwrap();
+    // The offsets come back up to the gauge, a constant over the images.
+    let shift = fitted.image_log2_gains[0][0] - offsets[0];
+    for (image, offset) in offsets.iter().enumerate() {
+        for c in 0..3 {
+            let got = fitted.image_log2_gains[image][c] - shift;
+            assert!((got - offset).abs() < 1e-9, "image {image}: {got}");
+        }
+    }
+    // The same fit under a cancelled `Progress` returns from its first
+    // conjugate-gradient iteration with no increment.
+    let flag = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&flag);
+    assert_eq!(
+        fit_increment(&rows, &groups, terms, &cancelled),
+        Err(crate::progress::Cancelled)
+    );
+}
+
+#[test]
+fn brighter_views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_stop() {
     let image_cameras = vec![0u32; 10];
     let truth = random_model(10, 0.6, 0.1, vec![CameraVignetting::default()], 17);
     let spec = |wrong_surface_share: f64| Synthetic {
@@ -545,9 +697,12 @@ fn views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_stop() {
         1,
         &converged(),
     );
-    // One view in seven shows a texture unrelated to its point's.
+    // One view in five of images 0, 1 and 2 shows another texture, one stop
+    // brighter than its point's. All of them push those three images'
+    // records the same way: fitted with every Huber weight at 1, they come
+    // out 0.14 stops from the truth, and with the weights 0.014.
     let spoiled = calibrate_tiles(
-        &synthetic_tiles(&truth, &spec(1.0 / 7.0)),
+        &synthetic_tiles(&truth, &spec(0.2)),
         &image_cameras,
         1,
         &converged(),
@@ -1094,17 +1249,23 @@ fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop
     .unwrap();
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     assert_eq!(calibration.image_connected_sets, vec![0; 17]);
-    // An image whose record is too close to the identity to lower its
-    // held-out residuals is left at the identity; at most two of the
-    // seventeen are.
-    let kept = calibration
-        .model
-        .images()
-        .iter()
-        .filter(|r| r.calibrated)
-        .count();
-    assert!(kept >= 15, "{kept} images calibrated");
-    // The fit stops on its tolerance, before the cap on its rounds.
+    // Every image has 46 observations or more, which determine its record,
+    // the ones near the identity included: each standard error is under a
+    // quarter of the leftover.
+    assert!(calibration.model.images().iter().all(|r| r.calibrated));
+    for errors in &calibration.image_record_standard_errors_stops_rgb {
+        for c in 0..3 {
+            assert!(
+                errors[c] < 0.25 * calibration.held_out_leftover_stops_rgb[c],
+                "{errors:?}"
+            );
+        }
+    }
+    // The fit on every point ends because a round changed nothing by the
+    // tolerance, not because it ran out of rounds: `rounds` is under the
+    // cap of 6. This is a check that the default cap is enough for this
+    // dataset; what the factor on each view's gain does to the number of
+    // rounds is tested on its own, on points of three views.
     assert!(calibration.rounds < 6, "{} rounds", calibration.rounds);
     assert!(calibration.point_count > 200, "{}", calibration.point_count);
     assert!(

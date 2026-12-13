@@ -22,6 +22,7 @@
 //! coefficient cancel most of their size.
 
 use crate::numeric::median_in_place;
+use crate::progress::{Cancelled, Progress};
 
 /// The Huber loss's corner, in robust standard deviations of the residuals:
 /// the value at which the estimate keeps 95% efficiency on normal residuals.
@@ -82,11 +83,20 @@ pub(super) fn robust_sd(values: &mut [f64]) -> f64 {
 
 /// Fit `rows`, grouped by point (`groups[g]` is the range of rows of one
 /// point), to the terms of `terms` plus one term per point and channel.
+///
+/// The nine solves of a fit, three reweighting passes for each of three
+/// channels, are iterative, so `progress` is checked for a cancel at every
+/// iteration of every one.
+///
+/// # Errors
+///
+/// [`Cancelled`] when `progress` was cancelled.
 pub(super) fn fit_increment(
     rows: &[FitRow],
     groups: &[std::ops::Range<usize>],
     terms: FitTerms<'_>,
-) -> Increment {
+    progress: &Progress<'_>,
+) -> Result<Increment, Cancelled> {
     let (images, cameras) = (terms.images.len(), terms.vignetting.len());
     let mut increment = Increment {
         image_log2_gains: vec![[0.0; 3]; images],
@@ -116,10 +126,11 @@ pub(super) fn fit_increment(
         image_fitted: terms.images,
         images,
         cameras,
+        progress,
     };
     for channel in 0..3 {
         let y: Vec<f64> = rows.iter().map(|row| row.y[channel]).collect();
-        let solution = system.solve_robust(&y);
+        let solution = system.solve_robust(&y)?;
         for (image, u) in solution[..images].iter().enumerate() {
             increment.image_log2_gains[image][channel] = *u;
         }
@@ -136,21 +147,23 @@ pub(super) fn fit_increment(
             }
         }
     }
-    increment
+    Ok(increment)
 }
 
 /// One channel's least-squares system: the unknowns are one per image, then
 /// three per camera.
-struct System<'a> {
+struct System<'a, 'p> {
     rows: &'a [FitRow],
     groups: &'a [std::ops::Range<usize>],
     basis: &'a [[f64; 3]],
     image_fitted: &'a [bool],
     images: usize,
     cameras: usize,
+    /// Checked for a cancel at every iteration of a solve.
+    progress: &'a Progress<'p>,
 }
 
-impl System<'_> {
+impl System<'_, '_> {
     fn unknowns(&self) -> usize {
         self.images + 3 * self.cameras
     }
@@ -227,11 +240,11 @@ impl System<'_> {
 
     /// The Huber fit: [`IRLS_PASSES`] weighted solves, the weights of each
     /// taken from the residuals of the one before.
-    fn solve_robust(&self, y: &[f64]) -> Vec<f64> {
+    fn solve_robust(&self, y: &[f64]) -> Result<Vec<f64>, Cancelled> {
         let mut w = vec![1.0; self.rows.len()];
         let mut solution = vec![0.0; self.unknowns()];
         for pass in 0..IRLS_PASSES {
-            solution = self.solve(&w, y);
+            solution = self.solve(&w, y)?;
             if pass + 1 == IRLS_PASSES {
                 break;
             }
@@ -246,7 +259,7 @@ impl System<'_> {
                 };
             }
         }
-        solution
+        Ok(solution)
     }
 
     /// A weighted least-squares solution, by conjugate gradients from zero
@@ -255,7 +268,7 @@ impl System<'_> {
     /// iteration converges to one of its solutions. An unknown with no row
     /// stays at zero, and what the solution holds along the gauge is taken
     /// out by the recentring that follows every fit.
-    fn solve(&self, w: &[f64], y: &[f64]) -> Vec<f64> {
+    fn solve(&self, w: &[f64], y: &[f64]) -> Result<Vec<f64>, Cancelled> {
         let n = self.unknowns();
         let mut rhs = vec![0.0; n];
         self.project(w, y, &mut rhs);
@@ -288,6 +301,7 @@ impl System<'_> {
         // In exact arithmetic the solve ends within `n` iterations; the
         // allowance past that is for rounding.
         for _ in 0..2 * n + 20 {
+            self.progress.check_cancel()?;
             if rz <= stop || rz == 0.0 {
                 break;
             }
@@ -312,6 +326,6 @@ impl System<'_> {
                 *p = z + beta * *p;
             }
         }
-        x
+        Ok(x)
     }
 }

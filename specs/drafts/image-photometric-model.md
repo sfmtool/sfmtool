@@ -642,9 +642,11 @@ states the rest as not calibrated, rather than refusing:
 - An image with fewer usable observations than a floor keeps `Δt = 0` and
   zero channel offsets and is marked not calibrated in the per-image status
   ([file layout](#what-the-sfmr-file-stores)). The floor is derived from
-  the held-out leftover ([open question 17](#open-questions)): an image's
-  record is kept where it lowers the held-out residuals of that image's
-  observations.
+  the held-out leftover ([open question 17](#open-questions)): an image is
+  calibrated where the data determine its record, that is, where the
+  record's standard error is below the held-out leftover, whether or not
+  the record differs from the identity
+  ([What is kept](../core/reconstruction/colour-model.md#what-is-kept)).
 - A camera's vignetting is fitted only where its observations cover the
   radius: on `seoul_bull_sculpture` 12 observations lie beyond `r = 0.8`
   and the fitted corner values are extrapolations. A camera whose
@@ -1190,9 +1192,12 @@ after the colour model.
     photograph rule.
 17. **The floors of the calibration:** the fewest observations for an image
     to be calibrated, and the radius coverage for a camera's vignetting.
-    *Decided (2026-12-12):* each is derived from the held-out leftover (an
-    image, or a model stage such as a camera's vignetting, is kept where it
-    lowers the held-out leftover) and not from a fixed count.
+    *Decided (2026-12-12):* each is derived from the held-out leftover and
+    not from a fixed count. An image is calibrated where its record's
+    standard error is below the held-out leftover: taking the measurement
+    determines the calibration, not whether the image had to be adjusted,
+    so a well-measured record near the identity is kept. A model stage such
+    as a camera's vignetting is kept where it lowers the held-out leftover.
 18. **Rig cameras.** Whether the sensors of a rig share exposure per frame,
     which would halve the per-image parameters on `kerry_park`. Not
     measured. *Decided (2026-12-12) for the first version:* per image. Open
