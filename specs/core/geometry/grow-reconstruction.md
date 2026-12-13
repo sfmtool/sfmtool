@@ -240,7 +240,9 @@ positions it refined. Outputs are computed from the full observation set.
 `quaternions_wxyz`, `translations`, the posed mask, `points` (NaN rows
 for never-triangulated clusters), `point_at_infinity` (which rows are unit
 directions), the released `focal`, and per-observation residual norms at the
-final state (inf where invalid).
+final state: inf for an observation in an image left unposed, of a point not
+placed, or of a point or direction the camera does not see, by the rule
+[absolute-pose.md](absolute-pose.md#definitions) defines.
 
 ## Python bindings
 

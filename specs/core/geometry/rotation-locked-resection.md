@@ -87,6 +87,11 @@ chirality, and it is therefore model-dependent:
   reflection, which is the one thing the sign-blind rows need the gate
   for.
 
+Pose refinement and the growth steps read the same rule
+([absolute-pose.md](absolute-pose.md#definitions)), from the one function in
+[pose_residual.rs](../../../crates/sfmtool-core/src/geometry/pose_residual.rs);
+this kernel passes it the rays it computed once.
+
 Output: `t`, the surviving-observation mask (the final kept set, which `t`
 is the fit over), and pixel residual norms. When the set did not stabilise, a
 member of the mask can lie outside the gate at `t`; its residual says so.

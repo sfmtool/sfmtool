@@ -153,8 +153,13 @@ for any pose and any correspondences. A loop reads it after a bundle
 adjustment has moved a newly registered image and the points, to decide
 whether the image stays: the correspondences are gathered again, because the
 adjustment changes which points are placed. A correspondence whose point is
-not finite, is behind the camera or is outside the camera model's domain is
-counted and is not an inlier, and the bound is strict. It takes the pose and
+not finite or that the camera does not see (not in front of it for its
+observation, or outside the camera model's domain, as
+[absolute-pose.md](absolute-pose.md#definitions) defines) is counted and is
+not an inlier, and the bound is strict. For a fisheye or equirectangular
+camera, in front is positive range along the observed ray, so a point on the
+far side of that ray is not an inlier even where the projection puts it on
+the observation. It takes the pose and
 the gathered correspondences rather than an image index and the observation
 arrays, so that it also scores a pose against correspondences the caller
 chose some other way.

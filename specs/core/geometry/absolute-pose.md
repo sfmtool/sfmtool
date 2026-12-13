@@ -61,6 +61,18 @@ pycolmap's `estimate_and_refine_absolute_pose`
   cheirality check (a point behind the camera predicts a direction more
   than 90° from any observable bearing). Callers thinking in pixels
   convert as `max_angular_error = atan(px / f)`.
+- **Seen**: the pixel residuals below, of pose refinement and of
+  `resect_pose`'s inlier fraction, count a point only where the camera sees
+  it: in front of the camera for its observation and inside the camera
+  model's domain (`ray_to_pixel` projects it). In front is `x_cam.z < 0` for
+  the perspective family, which is also that family's domain. A ray-path
+  model (fisheye, equirectangular) images past 90° off axis, so for it in
+  front is positive range along the observed ray, `b_i · x_cam > 0`. That
+  refuses a point on the far side of the observation's own ray, which the
+  projection alone can score as a fit: the equidistant family maps both the
+  axis and its antipode to the principal point. Rotation-locked resection
+  and the growth steps read the same rule, written once in
+  [pose_residual.rs](../../../crates/sfmtool-core/src/geometry/pose_residual.rs).
 
 ## Rust API
 
@@ -254,8 +266,8 @@ What it runs:
    `consensus` is `None`.
 
 `inlier_fraction` is the share of **all** the supplied correspondences within
-3 px of their observation under the returned pose. A correspondence behind the
-camera or outside the camera model's domain is not an inlier. `pose_inlier_fraction`
+3 px of their observation under the returned pose. A correspondence the
+camera does not see ([Definitions](#definitions)) is not an inlier. `pose_inlier_fraction`
 ([growth-steps.md](growth-steps.md)) computes the
 same score for any pose, which is how a caller reads it again after a bundle
 adjustment has moved the pose and the points.
@@ -420,10 +432,12 @@ init avoids both failure modes.
 After the trim rounds, a final refit runs on the observations with residual
 `< inlier_px` when at least six qualify, and the returned `inlier_fraction` is
 the share of **all** supplied observations within `inlier_px` after
-refinement. An observation that is behind the camera or outside the model
-domain takes the residual `(1e6, 0)` px (`INVALID_RESIDUAL` in the first
-component only) with a zero Jacobian row: it is trimmed out by its norm and
-adds nothing to the normal equations, so it never steers a step.
+refinement. An observation the camera does not see
+([Definitions](#definitions)) takes the residual `(1e6, 0)` px
+(`INVALID_RESIDUAL` in the first component only) with a zero Jacobian row: it
+is trimmed out by its norm and adds nothing to the normal equations, so it
+never steers a step. Each observation's ray is computed once per refinement
+for a ray-path model, whose in-front test reads it.
 
 Unlike the estimator, refinement does no sampling and has no notion of a
 minimal set: it assumes the supplied pose is already in the basin of

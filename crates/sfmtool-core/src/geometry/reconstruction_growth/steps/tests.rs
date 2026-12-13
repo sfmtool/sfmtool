@@ -246,6 +246,36 @@ fn the_inlier_fraction_counts_every_correspondence_and_bounds_strictly() {
 }
 
 #[test]
+fn the_inlier_fraction_refuses_a_fisheye_point_on_the_far_side_of_its_ray() {
+    // An equidistant fisheye maps both its axis and the antipode of the axis
+    // to the principal point, so only the in-front rule tells them apart.
+    let cam = CameraIntrinsics {
+        model: CameraModel::EquidistantFisheye {
+            focal_length: 138.0,
+            principal_point_x: 240.0,
+            principal_point_y: 240.0,
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    };
+    let r = UnitQuaternion::identity();
+    let t = Vector3::zeros();
+    // On the axis in front, past 90° off axis, and on the axis behind.
+    let world = [[0.0, 0.0, -5.0], [3.0, 1.0, 1.5], [0.0, 0.0, 5.0]];
+    let uv: Vec<[f64; 2]> = world
+        .iter()
+        .map(|x| {
+            let (u, v) = cam.ray_to_pixel(*x).unwrap();
+            [u, v]
+        })
+        .collect();
+    assert_eq!(uv[2], [240.0, 240.0]);
+    let fraction = pose_inlier_fraction(&cam, &r, &t, &uv, &world, 3.0).unwrap();
+    assert_eq!(fraction, 2.0 / 3.0);
+}
+
+#[test]
 fn the_inlier_fraction_refuses_arrays_that_do_not_fit() {
     let cam = test_cam();
     let r = UnitQuaternion::identity();

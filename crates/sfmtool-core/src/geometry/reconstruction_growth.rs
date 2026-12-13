@@ -62,6 +62,7 @@ use crate::geometry::bundle_adjust::{
     focal_is_releasable, BaSchedule, CameraRelease, FreePointPolicy, DEFAULT_SCHEDULE,
 };
 use crate::geometry::pose_refine::refine_absolute_pose;
+use crate::geometry::pose_residual::pose_residual_norm;
 use crate::geometry::resect_pose::{PoseResection, ResectPoseOptions};
 use crate::numeric::{median, splitmix64};
 use crate::progress::{Cancelled, Progress};
@@ -232,26 +233,6 @@ pub(crate) fn per_image_seed(seed: u64, image: u32) -> u64 {
 fn angular_threshold(cam: &CameraIntrinsics) -> f64 {
     let (fx, fy) = cam.focal_lengths();
     (P3P_MAX_ERROR_PX / (0.5 * (fx + fy))).atan()
-}
-
-/// Reprojection residual norm of one observation under `(r, t)`; `None` when
-/// the point is non-finite or outside the model domain. A direction (`dir`)
-/// projects by the rotation alone.
-fn residual_norm(
-    cam: &CameraIntrinsics,
-    r: &UnitQuaternion<f64>,
-    t: &Vector3<f64>,
-    x: &[f64; 3],
-    dir: bool,
-    uv: &[f64; 2],
-) -> Option<f64> {
-    if !x[0].is_finite() || !x[1].is_finite() || !x[2].is_finite() {
-        return None;
-    }
-    let rotated = r * Vector3::new(x[0], x[1], x[2]);
-    let c = if dir { rotated } else { rotated + t };
-    let (u, v) = cam.ray_to_pixel([c.x, c.y, c.z])?;
-    Some((u - uv[0]).hypot(v - uv[1]))
 }
 
 /// One image's gathered 2D-3D candidates: observation row indexes, observed
@@ -571,7 +552,7 @@ fn build_result(
             if !posed[img as usize] {
                 return f64::INFINITY;
             }
-            residual_norm(
+            pose_residual_norm(
                 cam_final,
                 &quats[img as usize],
                 &trans[img as usize],
@@ -1218,7 +1199,7 @@ fn force_accept(
             .iter()
             .filter(|&&k| {
                 let c = cluster_indexes[k] as usize;
-                residual_norm(
+                pose_residual_norm(
                     camera,
                     &st.quats[j],
                     &st.trans[j],
