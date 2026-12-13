@@ -85,7 +85,7 @@ impl Default for ColourCalibrationOptions {
 impl ColourCalibrationOptions {
     /// `Ok` when every option is in its range, and otherwise the first one
     /// that is not, named with its range.
-    fn validate(&self) -> Result<(), ColourCalibrationError> {
+    pub(super) fn validate(&self) -> Result<(), ColourCalibrationError> {
         let refuse = |why: String| Err(ColourCalibrationError::Options(why));
         if self.min_observations < 2 {
             return refuse(format!(
@@ -209,9 +209,12 @@ pub struct ColourCalibration {
     pub options: ColourCalibrationOptions,
 }
 
-/// Why [`calibrate_colour_model`] fitted nothing. Too little data is not an
-/// error: it gives a [`ColourCalibration`] whose state is
-/// [`ColourCalibrationState::NotCalibrated`].
+/// Why [`calibrate_colour_model`] or
+/// [`calibrate_uncalibrated_images`](super::calibrate_uncalibrated_images)
+/// fitted nothing. Too little data is not an error: the first gives a
+/// [`ColourCalibration`] whose state is
+/// [`ColourCalibrationState::NotCalibrated`], and the second leaves the
+/// images it cannot fit not calibrated.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColourCalibrationError {
     /// The caller asked the calibration to stop, and it did.
@@ -229,6 +232,22 @@ pub enum ColourCalibrationError {
     /// `views` has `views` entries where the reconstruction has `images`
     /// images.
     ViewCount { views: usize, images: usize },
+    /// The settled model holds `model_images` records and `model_cameras`
+    /// cameras where the reconstruction has `images` images and `cameras`
+    /// cameras.
+    ModelSize {
+        model_images: usize,
+        model_cameras: usize,
+        images: usize,
+        cameras: usize,
+    },
+    /// The settled calibration's connected sets have `sets` entries where
+    /// its model has `images` images.
+    ConnectedSetCount { sets: usize, images: usize },
+    /// The settled calibration's held-out leftover in channel `channel` (0,
+    /// 1, 2 for R, G, B) is `value`, which is not finite or is negative, so
+    /// no standard error can be judged against it.
+    HeldOutLeftover { channel: usize, value: f32 },
 }
 
 impl std::fmt::Display for ColourCalibrationError {
@@ -248,6 +267,27 @@ impl std::fmt::Display for ColourCalibrationError {
             Self::ViewCount { views, images } => write!(
                 f,
                 "{views} views were given for a reconstruction of {images} images"
+            ),
+            Self::ModelSize {
+                model_images,
+                model_cameras,
+                images,
+                cameras,
+            } => write!(
+                f,
+                "the colour model holds {model_images} images and {model_cameras} cameras \
+                 but the reconstruction has {images} images and {cameras} cameras"
+            ),
+            Self::ConnectedSetCount { sets, images } => write!(
+                f,
+                "{sets} connected sets were given for a colour model of {images} images"
+            ),
+            Self::HeldOutLeftover { channel, value } => write!(
+                f,
+                "the held-out leftover of channel {} is {value}; it must be a finite number \
+                 of stops, 0 or more, as a calibration that calibrated an image reports \
+                 (calibrate the colour model jointly to get one)",
+                ["R", "G", "B"].get(*channel).copied().unwrap_or("?")
             ),
         }
     }
@@ -322,51 +362,85 @@ pub fn calibrate_colour_model(
 ) -> Result<ColourCalibration, ColourCalibrationError> {
     options.validate()?;
     let [decode, rest] = progress.split([1.0, 5.0]);
-    let images = &recon.image_set.images;
-    let intrinsics = recon.image_set.all_image_intrinsics();
-    let sources: Vec<Option<Arc<TiledPhotograph>>> = {
-        let mut phase = decode.phase("decode photographs");
-        let paths: Vec<PathBuf> = images
+    let read = ReadViews::read(recon, photographs, None, &decode)?;
+    let views = read.views();
+    calibrate_colour_model_at_views(recon, &views, pool, options, &rest)
+}
+
+/// The views of a reconstruction's images, read through a photograph cache:
+/// what [`calibrate_colour_model`] and
+/// [`calibrate_uncalibrated_images`](super::calibrate_uncalibrated_images)
+/// make their views of.
+pub(super) struct ReadViews<'r> {
+    intrinsics: Vec<std::borrow::Cow<'r, crate::camera::CameraIntrinsics>>,
+    poses: Vec<RigidTransform>,
+    sources: Vec<Option<Arc<TiledPhotograph>>>,
+}
+
+impl<'r> ReadViews<'r> {
+    /// Read the photographs of `recon`'s images, each `recon`'s workspace
+    /// directory joined with the image's name, in a phase `decode
+    /// photographs` of `progress`: every image's, or with `wanted` only
+    /// those it marks. An image whose photograph cannot be read, or is not
+    /// the size its camera says, has no view, as an image not wanted has
+    /// none.
+    pub(super) fn read(
+        recon: &'r SfmrReconstruction,
+        photographs: &PhotographCache,
+        wanted: Option<&[bool]>,
+        progress: &Progress<'_>,
+    ) -> Result<Self, ColourCalibrationError> {
+        let images = &recon.image_set.images;
+        let intrinsics = recon.image_set.all_image_intrinsics();
+        let mut phase = progress.phase("decode photographs");
+        let indexes: Vec<usize> = (0..images.len())
+            .filter(|&image| wanted.is_none_or(|wanted| wanted[image]))
+            .collect();
+        let paths: Vec<PathBuf> = indexes
             .iter()
-            .map(|image| recon.workspace_dir.join(&image.name))
+            .map(|&image| recon.workspace_dir.join(&images[image].name))
             .collect();
         let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
         let (found, _) = photographs.get_many(&refs, &phase)?;
-        // A photograph that is not the size its camera says would be
-        // sampled at the wrong pixels, so it is left out like an unreadable
-        // one.
-        let sources: Vec<Option<Arc<TiledPhotograph>>> = found
-            .into_iter()
-            .zip(&intrinsics)
-            .map(|(source, camera)| {
-                source
-                    .filter(|source| source.layout().level_size(0) == (camera.width, camera.height))
+        let mut sources: Vec<Option<Arc<TiledPhotograph>>> = vec![None; images.len()];
+        for (image, source) in indexes.iter().zip(found) {
+            // A photograph that is not the size its camera says would be
+            // sampled at the wrong pixels, so it is left out like an
+            // unreadable one.
+            let camera = &intrinsics[*image];
+            sources[*image] = source
+                .filter(|source| source.layout().level_size(0) == (camera.width, camera.height));
+        }
+        let read = sources.iter().filter(|s| s.is_some()).count();
+        progress_note!(phase, "{read} of {} read", indexes.len());
+        let poses = images
+            .iter()
+            .map(|image| {
+                let (q, t) = (image.quaternion_wxyz, image.translation_xyz);
+                RigidTransform::from_wxyz_translation([q.w, q.i, q.j, q.k], [t.x, t.y, t.z])
             })
             .collect();
-        let read = sources.iter().filter(|s| s.is_some()).count();
-        progress_note!(phase, "{read} of {} read", images.len());
-        sources
-    };
-    let poses: Vec<RigidTransform> = images
-        .iter()
-        .map(|image| {
-            let (q, t) = (image.quaternion_wxyz, image.translation_xyz);
-            RigidTransform::from_wxyz_translation([q.w, q.i, q.j, q.k], [t.x, t.y, t.z])
+        Ok(Self {
+            intrinsics,
+            poses,
+            sources,
         })
-        .collect();
-    let views: Vec<Option<ProjectedImage<'_>>> = intrinsics
-        .iter()
-        .zip(&poses)
-        .zip(&sources)
-        .map(|((camera, cam_from_world), source)| {
-            source.as_ref().map(|source| ProjectedImage {
-                camera,
-                cam_from_world,
-                source,
+    }
+
+    /// Each image's view, `None` for an image with no photograph.
+    pub(super) fn views(&self) -> Vec<Option<ProjectedImage<'_>>> {
+        (self.intrinsics.iter())
+            .zip(&self.poses)
+            .zip(&self.sources)
+            .map(|((camera, cam_from_world), source)| {
+                source.as_ref().map(|source| ProjectedImage {
+                    camera,
+                    cam_from_world,
+                    source,
+                })
             })
-        })
-        .collect();
-    calibrate_colour_model_at_views(recon, &views, pool, options, &rest)
+            .collect()
+    }
 }
 
 /// Calibrate `recon`'s colour model from its own tracks, given each image's
@@ -581,49 +655,17 @@ fn render_point(
     // Per sample: whether every view sees it, and whether any view clips it.
     let mut common = vec![true; samples];
     let mut clipped = vec![false; samples];
-    struct View {
-        image: u32,
-        tile: crate::patch::reference_view::ViewTile,
-        positions: Vec<Option<[f32; 2]>>,
-        size: [u32; 2],
-    }
-    let mut rendered: Vec<View> = Vec::new();
+    let mut rendered: Vec<RenderedView> = Vec::new();
     for j in observations {
-        let image = set.tracks[j].image_index;
         let Some(view) = with_view(j) else {
             continue;
         };
-        let keypoint = Some([f64::from(keypoints[[j, 0]]), f64::from(keypoints[[j, 1]])]);
-        let surface = BitmapSurface::of_observation(set, p, j);
-        let tile = render_observation_tile(
-            patch,
-            surface.as_ref(),
-            view,
-            &mut ViewRegions::new(view.source, pool),
-            keypoint,
-            resolution,
-            options.sampler,
-            progress,
-        )?;
-        let positions = view_tile_sample_positions(
-            patch,
-            surface.as_ref().map(|surface| &surface.heights),
-            view,
-            keypoint,
-            resolution,
-        );
-        let view_clipped =
-            source_clipped_samples(view.source, &positions, tile.jacobian, progress)?;
+        let view = render_view(patch, p, j, view, recon, keypoints, pool, options, progress)?;
         for k in 0..samples {
-            common[k] &= tile.valid[k] && positions[k].is_some();
-            clipped[k] |= view_clipped[k];
+            common[k] &= view.seen[k];
+            clipped[k] |= view.clipped[k];
         }
-        rendered.push(View {
-            image,
-            tile,
-            positions,
-            size: [view.camera.width, view.camera.height],
-        });
+        rendered.push(view);
     }
     let common_count = common.iter().filter(|&&c| c).count() as u64;
     let used: Vec<usize> = (0..samples).filter(|&k| common[k] && !clipped[k]).collect();
@@ -637,33 +679,7 @@ fn render_point(
     }
     let views = rendered
         .iter()
-        .map(|view| {
-            let colour = view.tile.channels() >= 3;
-            let mut rgb = Vec::with_capacity(used.len() * 3);
-            let centre = [0.5 * view.size[0] as f32, 0.5 * view.size[1] as f32];
-            let inverse_corner = 1.0 / centre[0].hypot(centre[1]);
-            // Sums of one value in `[0, 1]` per texel: `f32` rounds the sum
-            // of a 24 × 24 tile's 576 by at most `3.5e-5` of itself.
-            let mut powers = [0.0_f32; 3];
-            for &k in &used {
-                let (row, col) = (k / resolution, k % resolution);
-                for c in 0..3 {
-                    rgb.push(view.tile.samples[[row, col, if colour { c } else { 0 }]]);
-                }
-                let [x, y] = view.positions[k].expect("a used sample has a position");
-                let r = (x - centre[0]).hypot(y - centre[1]) * inverse_corner;
-                let r2 = r * r;
-                powers[0] += r2;
-                powers[1] += r2 * r2;
-                powers[2] += r2 * r2 * r2;
-            }
-            TileView {
-                image: view.image,
-                camera: recon.image_set.images[view.image as usize].camera_index,
-                radius_powers: powers.map(|p| p / used.len() as f32),
-                rgb,
-            }
-        })
+        .map(|view| view.on_texels(&used, &used, recon))
         .collect();
     Ok(RenderedPoint {
         tiles: Some(PointTiles {
@@ -673,6 +689,110 @@ fn render_point(
         }),
         ..counts
     })
+}
+
+/// One observation's tile as the calibration reads it.
+pub(super) struct RenderedView {
+    image: u32,
+    tile: crate::patch::reference_view::ViewTile,
+    positions: Vec<Option<[f32; 2]>>,
+    size: [u32; 2],
+    /// Per sample, row-major: whether the view sees it, which is that its
+    /// tile carries data there and it has a position on the photograph.
+    pub seen: Vec<bool>,
+    /// Per sample: whether the photograph is clipped under it.
+    pub clipped: Vec<bool>,
+}
+
+/// Render observation `j` of point `p` in `view` at its stored keypoint, at
+/// the patch resolution, through the point's measured surface with the
+/// observation's visibility bits where it has one and on the flat square
+/// otherwise, and read where the photograph is clipped under its samples.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_view(
+    patch: &crate::patch::cloud::OrientedPatch,
+    p: usize,
+    j: usize,
+    view: &ProjectedImage<'_>,
+    recon: &SfmrReconstruction,
+    keypoints: &ndarray::Array2<f32>,
+    pool: &RegionPool,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<RenderedView, PhotographReadError> {
+    let set = &recon.point_set;
+    let resolution = set.default_bitmap_resolution() as usize;
+    let keypoint = Some([f64::from(keypoints[[j, 0]]), f64::from(keypoints[[j, 1]])]);
+    let surface = BitmapSurface::of_observation(set, p, j);
+    let tile = render_observation_tile(
+        patch,
+        surface.as_ref(),
+        view,
+        &mut ViewRegions::new(view.source, pool),
+        keypoint,
+        resolution,
+        options.sampler,
+        progress,
+    )?;
+    let positions = view_tile_sample_positions(
+        patch,
+        surface.as_ref().map(|surface| &surface.heights),
+        view,
+        keypoint,
+        resolution,
+    );
+    let clipped = source_clipped_samples(view.source, &positions, tile.jacobian, progress)?;
+    let seen = (tile.valid.iter().zip(&positions))
+        .map(|(&valid, position)| valid && position.is_some())
+        .collect();
+    Ok(RenderedView {
+        image: set.tracks[j].image_index,
+        tile,
+        positions,
+        size: [view.camera.width, view.camera.height],
+        seen,
+        clipped,
+    })
+}
+
+impl RenderedView {
+    /// The view on the samples `texels` of its tile, with its mean radius
+    /// powers taken over the samples `own`, each of which the view sees.
+    pub(super) fn on_texels(
+        &self,
+        texels: &[usize],
+        own: &[usize],
+        recon: &SfmrReconstruction,
+    ) -> TileView {
+        let resolution = self.tile.resolution();
+        let colour = self.tile.channels() >= 3;
+        let mut rgb = Vec::with_capacity(texels.len() * 3);
+        for &k in texels {
+            let (row, col) = (k / resolution, k % resolution);
+            for c in 0..3 {
+                rgb.push(self.tile.samples[[row, col, if colour { c } else { 0 }]]);
+            }
+        }
+        let centre = [0.5 * self.size[0] as f32, 0.5 * self.size[1] as f32];
+        let inverse_corner = 1.0 / centre[0].hypot(centre[1]);
+        // Sums of one value in `[0, 1]` per texel: `f32` rounds the sum
+        // of a 24 × 24 tile's 576 by at most `3.5e-5` of itself.
+        let mut powers = [0.0_f32; 3];
+        for &k in own {
+            let [x, y] = self.positions[k].expect("a sample the view sees has a position");
+            let r = (x - centre[0]).hypot(y - centre[1]) * inverse_corner;
+            let r2 = r * r;
+            powers[0] += r2;
+            powers[1] += r2 * r2;
+            powers[2] += r2 * r2 * r2;
+        }
+        TileView {
+            image: self.image,
+            camera: recon.image_set.images[self.image as usize].camera_index,
+            radius_powers: powers.map(|p| p / own.len().max(1) as f32),
+            rgb,
+        }
+    }
 }
 
 /// The held-out residuals of every view of every usable point: `y` read

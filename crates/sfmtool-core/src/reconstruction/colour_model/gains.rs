@@ -14,7 +14,7 @@
 //! [`leave_one_out_medians`] and
 //! [`quantile_in_place`] take `f64`.
 
-use crate::numeric::{leave_one_out_medians, quantile_in_place};
+use crate::numeric::{leave_one_out_medians, median_in_place, quantile_in_place};
 
 use super::{srgb_decode, CameraVignetting, ColourModel};
 
@@ -199,4 +199,109 @@ fn trimmed_gain(
         bound = quantile_in_place(sorted, f64::from(trim_share)) as f32;
     }
     gain
+}
+
+/// One view of a point by an image that is not calibrated, to be compared
+/// with the point's calibrated views.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct UncalibratedView {
+    /// The view on the texels of its point's reference, with its radius
+    /// powers averaged over its own [`Self::texels`].
+    pub view: TileView,
+    /// The texels of the reference the view's gain is read on, as indexes
+    /// into them: those the view sees and does not clip.
+    pub texels: Vec<u32>,
+}
+
+/// One point's calibrated views, the reference, and its views by images
+/// that are not calibrated.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ReferencedPoint {
+    /// The views by calibrated images, two or more, on the texels every
+    /// one of them sees and none clips.
+    pub reference: PointTiles,
+    /// The connected set the reference views' images are in.
+    pub set: u32,
+    pub views: Vec<UncalibratedView>,
+}
+
+/// For each view of `point` by an image that is not calibrated and each
+/// channel, `y − s`: how many stops brighter the view is than the point's
+/// calibrated views, after every view is divided by its gain under `model`.
+///
+/// `y` is `−log2` of the trimmed gain of [`read_point_gains`] that maps the
+/// view, over its own texels, onto the per-texel median of the reference
+/// views. The reference views are divided by their images' records and
+/// their cameras' vignetting, so their median is the surface in the common
+/// colour space; a view of an image at the identity record is divided by
+/// its camera's vignetting alone.
+///
+/// `s` is the point's own term: the median, over the reference views, of
+/// each one's `y` against the others ([`read_point_gains`] of the
+/// reference). A gain read against a median of other views is not zero for
+/// a view the model fits exactly: the median has less contrast than any
+/// one view, and the view's own noise is in the sum the gain divides by,
+/// so every `y` of a point is off by about the same amount. The calibrated
+/// views' `y` measure that amount, since their records are known.
+///
+/// A view and channel with no positive finite gain, or of a point with
+/// fewer than two reference views that have one, reads `NaN`.
+pub(super) fn read_gains_against_references(
+    point: &ReferencedPoint,
+    model: &ColourModel,
+    trim_share: f32,
+    scratch: &mut GainScratch,
+) -> Vec<[f32; 3]> {
+    let references = &point.reference.views;
+    let (n, m) = (references.len(), point.reference.texels);
+    let mut gains = vec![[f32::NAN; 3]; point.views.len()];
+    if n < 2 || m == 0 {
+        return gains;
+    }
+    let reference_gains = read_point_gains(&point.reference, model, trim_share, scratch);
+    let factors = |view: &TileView| view.log2_gains(model).map(|g| (-g).exp2());
+    let reference_factors: Vec<[f32; 3]> = references.iter().map(factors).collect();
+    scratch.targets.resize(m, 0.0);
+    scratch.column.resize(n, 0.0);
+    let (mut x, mut t) = (Vec::new(), Vec::new());
+    for c in 0..3 {
+        let mut own: Vec<f64> = (reference_gains.iter())
+            .map(|y| f64::from(y[c]))
+            .filter(|y| y.is_finite())
+            .collect();
+        if own.len() < 2 {
+            continue;
+        }
+        let point_term = median_in_place(&mut own) as f32;
+        for texel in 0..m {
+            for (v, view) in references.iter().enumerate() {
+                scratch.column[v] =
+                    f64::from(srgb_decode(view.rgb[3 * texel + c]) * reference_factors[v][c]);
+            }
+            scratch.targets[texel] = median_in_place(&mut scratch.column[..n]) as f32;
+        }
+        for (view, gain) in point.views.iter().zip(gains.iter_mut()) {
+            let factor = factors(&view.view)[c];
+            x.clear();
+            t.clear();
+            for &texel in &view.texels {
+                let texel = texel as usize;
+                x.push(srgb_decode(view.view.rgb[3 * texel + c]) * factor);
+                t.push(scratch.targets[texel]);
+            }
+            let g = trimmed_gain(
+                &x,
+                &t,
+                trim_share,
+                &mut scratch.residuals,
+                &mut scratch.sorted,
+            );
+            gain[c] = if g.is_finite() && g > 0.0 {
+                -g.log2() - point_term
+            } else {
+                f32::NAN
+            };
+        }
+    }
+    gains
 }

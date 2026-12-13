@@ -17,7 +17,10 @@
 //!
 //! [`ColourModel`] holds the parameters, [`PhotographColourRecord`] applies
 //! them to the samples of one image, [`tile_in_common_colour`] to a rendered
-//! tile, and [`calibrate_colour_model`] fits them. No reading uses the model:
+//! tile, [`calibrate_colour_model`] fits them, and
+//! [`calibrate_uncalibrated_images`] fits the records of the images a model
+//! holds as not calibrated against its other records, which it leaves as
+//! they are. No reading uses the model:
 //! every score and mask in the crate is computed on the tiles as rendered.
 //! `specs/core/reconstruction/colour-model.md` specifies all of it.
 //!
@@ -41,6 +44,7 @@ use ndarray::Array3;
 use crate::patch::reference_view::ViewTile;
 
 mod calibrate;
+mod calibrate_images;
 mod fit;
 mod gains;
 #[cfg(test)]
@@ -50,6 +54,10 @@ pub use calibrate::{
     calibrate_colour_model, calibrate_colour_model_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState,
     COVERED_RADIUS_QUANTILE,
+};
+pub use calibrate_images::{
+    calibrate_uncalibrated_images, calibrate_uncalibrated_images_at_views, ImageCalibrationOutcome,
+    SettledColourCalibration, UncalibratedImageCalibration,
 };
 
 /// How far the three channel offsets of one image may sum from zero, in
@@ -139,6 +147,11 @@ pub enum ColourModelError {
     /// `image_connected_sets` has `sets` entries where the model has `images`
     /// images.
     ConnectedSets { sets: usize, images: usize },
+    /// `counted` has `flags` entries where the model has `images` images.
+    CountedImages { flags: usize, images: usize },
+    /// [`ColourModel::rearranged`] was asked to put image `image` of the
+    /// model at two places.
+    ImageRepeated { image: usize },
     /// Image `image` is past the model's `images` images.
     ImageOutOfRange { image: usize, images: usize },
     /// Camera `camera` is past the model's `cameras` cameras.
@@ -169,6 +182,15 @@ impl std::fmt::Display for ColourModelError {
             Self::ConnectedSets { sets, images } => write!(
                 f,
                 "image_connected_sets has {sets} entries but the colour model has {images} images"
+            ),
+            Self::CountedImages { flags, images } => write!(
+                f,
+                "counted has {flags} entries but the colour model has {images} images"
+            ),
+            Self::ImageRepeated { image } => write!(
+                f,
+                "image {image} of the colour model was named for two places; \
+                 one image has one record"
             ),
             Self::ImageOutOfRange { image, images } => write!(
                 f,
@@ -305,12 +327,18 @@ impl ColourModel {
     /// photographs of a set exactly as the model before it did. An image that
     /// is not calibrated is left as it is and counts in no mean.
     ///
+    /// Recentring moves every calibrated record, so everything computed
+    /// through the records before it is computed through other records
+    /// after it. A joint calibration recentres its own result;
+    /// [`calibrate_uncalibrated_images`] does not recentre, so that the
+    /// records it was given stay as they are.
+    ///
     /// # Errors
     ///
     /// [`ColourModelError::ConnectedSets`] where `image_connected_sets` does
     /// not hold one entry per image.
     pub fn recentre(&mut self, image_connected_sets: &[u32]) -> Result<(), ColourModelError> {
-        let means = self.set_means(image_connected_sets)?;
+        let means = self.set_means(image_connected_sets, |_| true)?;
         for (record, set) in self.images.iter_mut().zip(image_connected_sets) {
             if !record.calibrated {
                 continue;
@@ -338,6 +366,15 @@ impl ColourModel {
     /// calibrated images of the sum of each one's channel offsets, in stops.
     /// `0` for a model with no calibrated image.
     ///
+    /// Every calibrated image counts in the means. That is the constraint a
+    /// joint calibration leaves, and this is zero, to rounding, straight
+    /// after one. It is not the constraint of a model in which
+    /// [`calibrate_uncalibrated_images`] has calibrated images since: those
+    /// images' records are in the frame of the records they were fitted
+    /// against and were not counted in any mean, so the means over every
+    /// calibrated image are as far from zero as those records happen to
+    /// put them. [`Self::recentring_residual_among`] reads such a model.
+    ///
     /// # Errors
     ///
     /// As [`Self::recentre`].
@@ -345,7 +382,48 @@ impl ColourModel {
         &self,
         image_connected_sets: &[u32],
     ) -> Result<f32, ColourModelError> {
-        let means = self.set_means(image_connected_sets)?;
+        self.residual(image_connected_sets, |_| true)
+    }
+
+    /// [`Self::recentring_residual`] with only the calibrated images that
+    /// `counted` marks counted in the means of the sets: how far the model
+    /// is from recentred over those images. With `counted` the images the
+    /// last joint calibration calibrated, it is zero, to rounding, however
+    /// many images [`calibrate_uncalibrated_images`] has calibrated since.
+    /// The sum of each calibrated image's channel offsets is read for every
+    /// calibrated image, counted or not: that constraint holds for all.
+    ///
+    /// The model does not record which images a joint calibration
+    /// calibrated: an image is calibrated or not, however its record was
+    /// obtained. The caller holds that, from
+    /// [`UncalibratedImageCalibration::image_outcomes`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::recentre`], and [`ColourModelError::CountedImages`] where
+    /// `counted` does not hold one entry per image.
+    pub fn recentring_residual_among(
+        &self,
+        image_connected_sets: &[u32],
+        counted: &[bool],
+    ) -> Result<f32, ColourModelError> {
+        if counted.len() != self.images.len() {
+            return Err(ColourModelError::CountedImages {
+                flags: counted.len(),
+                images: self.images.len(),
+            });
+        }
+        self.residual(image_connected_sets, |image| counted[image])
+    }
+
+    /// The recentring residual with the calibrated images `counted` accepts
+    /// counted in the sets' means.
+    fn residual(
+        &self,
+        image_connected_sets: &[u32],
+        counted: impl Fn(usize) -> bool,
+    ) -> Result<f32, ColourModelError> {
+        let means = self.set_means(image_connected_sets, counted)?;
         let sets = means
             .values()
             .flat_map(|m| m.iter().map(|v| v.abs() as f32))
@@ -359,13 +437,14 @@ impl ColourModel {
         Ok(sets.max(sums))
     }
 
-    /// Per connected set, the mean over its calibrated images of the
-    /// exposure offset and of the three channel offsets, each taken with the
-    /// image's own channel mean moved into its exposure. `f64` sums, since a
-    /// set can hold many thousands of images.
+    /// Per connected set, the mean over its calibrated images that `counted`
+    /// accepts of the exposure offset and of the three channel offsets, each
+    /// taken with the image's own channel mean moved into its exposure.
+    /// `f64` sums, since a set can hold many thousands of images.
     fn set_means(
         &self,
         image_connected_sets: &[u32],
+        counted: impl Fn(usize) -> bool,
     ) -> Result<std::collections::BTreeMap<u32, [f64; 4]>, ColourModelError> {
         if image_connected_sets.len() != self.images.len() {
             return Err(ColourModelError::ConnectedSets {
@@ -374,9 +453,9 @@ impl ColourModel {
             });
         }
         let mut sums: std::collections::BTreeMap<u32, ([f64; 4], usize)> = Default::default();
-        for (record, &set) in self.images.iter().zip(image_connected_sets) {
+        for (image, (record, &set)) in self.images.iter().zip(image_connected_sets).enumerate() {
             let (sum, count) = sums.entry(set).or_insert(([0.0; 4], 0));
-            if !record.calibrated {
+            if !record.calibrated || !counted(image) {
                 continue;
             }
             let channels = record.channel_offsets.map(f64::from);
@@ -391,6 +470,85 @@ impl ColourModel {
             .into_iter()
             .map(|(set, (sum, count))| (set, sum.map(|s| s / count.max(1) as f64)))
             .collect())
+    }
+
+    /// The model of a reconstruction whose images and cameras were added,
+    /// removed or reordered: image `j` of the result is image `images[j]`
+    /// of this model, with its record and whether it is calibrated, or an
+    /// image this model does not hold where `images[j]` is `None`, at
+    /// [`ImageColourRecord::IDENTITY`] and not calibrated. Camera `k` of the
+    /// result is camera `cameras[k]` of this model, or a camera with no
+    /// curve ([`CameraVignetting::default`]) where `cameras[k]` is `None`.
+    /// An image or camera that neither list names is dropped.
+    ///
+    /// The records carried over are not changed, so no recentring is done:
+    /// after an image is dropped the means over a connected set's remaining
+    /// images are no longer zero, and everything computed through the
+    /// remaining records stays valid. One camera of this model may be named
+    /// for several cameras of the result, each of which then holds its
+    /// curve: a camera described twice is one lens.
+    ///
+    /// ```
+    /// use sfmtool_core::reconstruction::colour_model::ColourModel;
+    ///
+    /// // Two images and one camera; the reconstruction gains a third image
+    /// // that sorts between them, taken with a second camera.
+    /// let model = ColourModel::identity(2, 1);
+    /// let grown = model.rearranged(&[Some(0), None, Some(1)], &[Some(0), None])?;
+    /// assert_eq!((grown.images().len(), grown.vignetting().len()), (3, 2));
+    /// assert!(!grown.images()[1].calibrated);
+    /// # Ok::<(), sfmtool_core::reconstruction::colour_model::ColourModelError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::ImageOutOfRange`] and
+    /// [`ColourModelError::CameraOutOfRange`] for an index past this model,
+    /// and [`ColourModelError::ImageRepeated`] where two places name one
+    /// image.
+    pub fn rearranged(
+        &self,
+        images: &[Option<usize>],
+        cameras: &[Option<usize>],
+    ) -> Result<Self, ColourModelError> {
+        let mut taken = vec![false; self.images.len()];
+        let mut new_images = Vec::with_capacity(images.len());
+        for &source in images {
+            let Some(image) = source else {
+                new_images.push(ImageColourRecord::IDENTITY);
+                continue;
+            };
+            let record = *self
+                .images
+                .get(image)
+                .ok_or(ColourModelError::ImageOutOfRange {
+                    image,
+                    images: self.images.len(),
+                })?;
+            if std::mem::replace(&mut taken[image], true) {
+                return Err(ColourModelError::ImageRepeated { image });
+            }
+            new_images.push(record);
+        }
+        let mut new_cameras = Vec::with_capacity(cameras.len());
+        for &source in cameras {
+            new_cameras.push(match source {
+                None => CameraVignetting::default(),
+                Some(camera) => {
+                    *self
+                        .vignetting
+                        .get(camera)
+                        .ok_or(ColourModelError::CameraOutOfRange {
+                            camera,
+                            cameras: self.vignetting.len(),
+                        })?
+                }
+            });
+        }
+        Ok(Self {
+            images: new_images,
+            vignetting: new_cameras,
+        })
     }
 
     /// The colour record of one photograph: image `image`'s record with the

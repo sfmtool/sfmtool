@@ -329,3 +329,47 @@ impl System<'_, '_> {
         Ok(x)
     }
 }
+
+/// The most reweighting passes of [`huber_location`].
+const LOCATION_PASSES: usize = 50;
+
+/// The Huber estimate of the location of `values`: the weighted mean under
+/// the weights of [`fit_increment`]'s loss, `1` for a value within
+/// [`HUBER_CORNER`] robust standard deviations of the estimate and that
+/// bound over its distance beyond. `NaN` when `values` is empty.
+///
+/// It starts at the median and takes the robust standard deviation once,
+/// about the median, so the loss is one convex function and the reweighting
+/// descends it; it stops when a pass moves the estimate by under `1e-7`, or
+/// after [`LOCATION_PASSES`]. A system of many unknowns has no median to
+/// start from, which is why [`fit_increment`] starts from least squares;
+/// one unknown has, and from the median a minority of far values has no
+/// say in the scale.
+pub(super) fn huber_location(values: &[f64]) -> f64 {
+    let mut deviations = values.to_vec();
+    let mut centre = median_in_place(&mut deviations);
+    for (d, v) in deviations.iter_mut().zip(values) {
+        *d = (v - centre).abs();
+    }
+    let scale = MAD_TO_SIGMA * median_in_place(&mut deviations);
+    let corner = HUBER_CORNER * if scale > 1e-6 { scale } else { 1e-6 };
+    for _ in 0..LOCATION_PASSES {
+        let (mut sum_w, mut sum_wv) = (0.0, 0.0);
+        for v in values {
+            let r = (v - centre).abs();
+            let w = if r <= corner { 1.0 } else { corner / r };
+            sum_w += w;
+            sum_wv += w * v;
+        }
+        if sum_w <= 0.0 {
+            break;
+        }
+        let next = sum_wv / sum_w;
+        let moved = (next - centre).abs();
+        centre = next;
+        if moved < 1e-7 {
+            break;
+        }
+    }
+    centre
+}

@@ -4,15 +4,20 @@
 //! The colour model and its calibration: the model's arithmetic and
 //! validation, the calibration on synthetic tiles whose truth is known, on
 //! the demo scene's photographs with a known record applied, and on
-//! `seoul_bull_sculpture`.
+//! `seoul_bull_sculpture`; then the same for the calibration of the images
+//! a model holds as not calibrated.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use super::calibrate::{calibrate_from_tiles, Rendered};
-use super::fit::{fit_increment, FitRow, FitTerms};
-use super::gains::{PointTiles, TileView};
+use super::calibrate::{calibrate_from_tiles, ReadViews, Rendered};
+use super::calibrate_images::{calibrate_images_from_tiles, split_views, Referenced};
+use super::fit::{fit_increment, huber_location, FitRow, FitTerms};
+use super::gains::{
+    read_gains_against_references, GainScratch, PointTiles, ReferencedPoint, TileView,
+    UncalibratedView,
+};
 use super::*;
 use crate::camera::image::ImageU8;
 use crate::camera::sampler::{test_pool, test_regions, Sampler, SamplerChoice};
@@ -1531,4 +1536,941 @@ fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop
         calibration.held_out_leftover_chromatic_stops < calibration.held_out_leftover_common_stops,
         "{calibration:?}"
     );
+}
+
+// ---- Rearranging a model ----
+
+#[test]
+fn a_model_is_carried_to_added_dropped_and_reordered_images_and_cameras() {
+    let model = random_model(
+        4,
+        0.5,
+        0.1,
+        vec![vignetting(-0.4, -0.1), vignetting(-0.2, 0.0)],
+        7,
+    );
+    let identity = |n| (0..n).map(Some).collect::<Vec<Option<usize>>>();
+    // Named in place, every image and camera is carried as it is.
+    assert_eq!(model.rearranged(&identity(4), &identity(2)).unwrap(), model);
+    // Grown: an image added in the middle and one at the end, and a camera
+    // added at the end, start at the identity, not calibrated, with no
+    // curve.
+    let grown = model
+        .rearranged(
+            &[Some(0), None, Some(1), Some(2), Some(3), None],
+            &[Some(0), Some(1), None],
+        )
+        .unwrap();
+    assert_eq!(grown.images().len(), 6);
+    for (new, old) in [(0, 0), (2, 1), (3, 2), (4, 3)] {
+        assert_eq!(grown.images()[new], model.images()[old]);
+    }
+    assert_eq!(grown.images()[1], ImageColourRecord::IDENTITY);
+    assert_eq!(grown.images()[5], ImageColourRecord::IDENTITY);
+    assert_eq!(grown.vignetting()[..2], *model.vignetting());
+    assert_eq!(grown.vignetting()[2], CameraVignetting::default());
+    assert!(grown.vignetting()[2].is_zero());
+    // Dropped and reordered: images 3 and 1 in that order, camera 1 alone.
+    // The records are the ones they were: nothing is recentred.
+    let fewer = model.rearranged(&[Some(3), Some(1)], &[Some(1)]).unwrap();
+    assert_eq!(
+        fewer.images(),
+        [model.images()[3], model.images()[1]].as_slice()
+    );
+    assert_eq!(fewer.vignetting(), &model.vignetting()[1..]);
+    // One camera named twice is one lens described twice.
+    let split = model.rearranged(&[], &[Some(0), Some(0)]).unwrap();
+    assert_eq!(split.vignetting(), [model.vignetting()[0]; 2].as_slice());
+    assert!(split.images().is_empty());
+    // An index past the model, and one image named for two places.
+    assert_eq!(
+        model.rearranged(&[Some(4)], &[]),
+        Err(ColourModelError::ImageOutOfRange {
+            image: 4,
+            images: 4
+        })
+    );
+    assert_eq!(
+        model.rearranged(&[], &[Some(2)]),
+        Err(ColourModelError::CameraOutOfRange {
+            camera: 2,
+            cameras: 2
+        })
+    );
+    assert_eq!(
+        model.rearranged(&[Some(1), None, Some(1)], &[]),
+        Err(ColourModelError::ImageRepeated { image: 1 })
+    );
+    assert_eq!(
+        model.recentring_residual_among(&[0; 4], &[true; 3]),
+        Err(ColourModelError::CountedImages {
+            flags: 3,
+            images: 4
+        })
+    );
+}
+
+// ---- Calibrating the images that are not calibrated, on synthetic tiles ----
+
+/// The points of `rendered` with only their views by images `keep` accepts,
+/// less the points left with fewer than three.
+fn restricted(rendered: &Rendered, keep: impl Fn(u32) -> bool) -> Rendered {
+    let points: Vec<PointTiles> = (rendered.points.iter())
+        .map(|point| PointTiles {
+            views: (point.views.iter())
+                .filter(|view| keep(view.image))
+                .cloned()
+                .collect(),
+            ..point.clone()
+        })
+        .filter(|point| point.views.len() >= 3)
+        .collect();
+    Rendered {
+        common_texel_count: (points.len() * TEXELS) as u64,
+        points,
+        clipped_texel_count: 0,
+    }
+}
+
+/// A joint calibration as what a later calibration of uncalibrated images
+/// is given.
+fn settled(calibration: &ColourCalibration) -> SettledColourCalibration<'_> {
+    SettledColourCalibration {
+        model: &calibration.model,
+        image_connected_sets: &calibration.image_connected_sets,
+        held_out_leftover_stops_rgb: calibration.held_out_leftover_stops_rgb,
+    }
+}
+
+/// The tiles of `rendered` as the calibration of uncalibrated images reads
+/// them: each point's views split by `settled` into its calibrated views and
+/// the others, every view on every texel.
+fn referenced(rendered: &Rendered, settled: &SettledColourCalibration<'_>) -> Referenced {
+    let mut out = Referenced::default();
+    for point in &rendered.points {
+        let images: Vec<u32> = point.views.iter().map(|view| view.image).collect();
+        let Some((references, uncalibrated, set)) = split_views(
+            &images,
+            settled.model.images(),
+            settled.image_connected_sets,
+            2,
+        ) else {
+            continue;
+        };
+        out.common_texel_count += (uncalibrated.len() * TEXELS) as u64;
+        out.points.push(ReferencedPoint {
+            reference: PointTiles {
+                point: point.point,
+                texels: TEXELS,
+                views: (references.iter())
+                    .map(|&k| point.views[k].clone())
+                    .collect(),
+            },
+            set,
+            views: (uncalibrated.iter())
+                .map(|&k| UncalibratedView {
+                    view: point.views[k].clone(),
+                    texels: (0..TEXELS as u32).collect(),
+                })
+                .collect(),
+        });
+    }
+    out
+}
+
+fn calibrate_uncalibrated_tiles(
+    rendered: &Rendered,
+    settled: &SettledColourCalibration<'_>,
+) -> UncalibratedImageCalibration {
+    calibrate_images_from_tiles(
+        &referenced(rendered, settled),
+        settled,
+        &ColourCalibrationOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap()
+}
+
+/// `truth`'s `Δt + c_ch` of image `image` in the frame of `model`: moved by
+/// the mean, over the calibrated images `of_set` accepts, of what `model`'s
+/// records differ from `truth`'s by. A joint calibration returns the truth
+/// up to one such constant per connected set and channel.
+fn truth_in_frame(
+    truth: &ColourModel,
+    model: &ColourModel,
+    of_set: impl Fn(usize) -> bool,
+    image: usize,
+) -> [f32; 3] {
+    let anchors: Vec<usize> = (0..model.images().len())
+        .filter(|&i| model.images()[i].calibrated && of_set(i))
+        .collect();
+    let own = truth.images()[image].log2_gains();
+    [0, 1, 2].map(|c| {
+        let shift: f32 = (anchors.iter())
+            .map(|&i| model.images()[i].log2_gains()[c] - truth.images()[i].log2_gains()[c])
+            .sum::<f32>()
+            / anchors.len() as f32;
+        own[c] + shift
+    })
+}
+
+/// The largest difference, in stops, between `model`'s record of `image`
+/// and `expected`.
+fn record_error(model: &ColourModel, image: usize, expected: [f32; 3]) -> f32 {
+    let got = model.images()[image].log2_gains();
+    (0..3).fold(0.0, |m, c| m.max((got[c] - expected[c]).abs()))
+}
+
+/// Every value of `model`'s records `images` and of its cameras'
+/// vignetting, as bits.
+fn bits(model: &ColourModel, images: std::ops::Range<usize>) -> Vec<u32> {
+    let records = model.images()[images].iter().flat_map(|record| {
+        std::iter::once(record.exposure_offset)
+            .chain(record.channel_offsets)
+            .chain([f32::from(u8::from(record.calibrated))])
+    });
+    let cameras = model.vignetting().iter().flat_map(|camera| {
+        (camera.coefficients_rgb.into_iter().flatten()).chain([camera.covered_radius])
+    });
+    records.chain(cameras).map(f32::to_bits).collect()
+}
+
+#[test]
+fn images_added_after_a_calibration_are_fitted_into_its_frame_and_nothing_else_moves() {
+    // Twelve images. Images 0 to 9 are of camera 0, which has falloff;
+    // images 10 and 11 are of camera 1, which has none. The first eight are
+    // calibrated jointly, and the other four are then added.
+    let image_cameras: Vec<u32> = (0..12).map(|i| u32::from(i >= 10)).collect();
+    let truth = random_model(
+        12,
+        0.7,
+        0.15,
+        vec![vignetting(-0.5, -0.15), CameraVignetting::default()],
+        19,
+    );
+    let spec = Synthetic {
+        image_sets: vec![(0..12).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 600,
+        views: 5,
+        noise_stops: 0.02,
+        wrong_surface_share: 0.0,
+        max_radius: 1.0,
+        seed: 29,
+    };
+    let rendered = synthetic_tiles(&truth, &spec);
+    let joint = calibrate_tiles(
+        &restricted(&rendered, |image| image < 8),
+        &image_cameras,
+        2,
+        &converged(),
+    );
+    assert!(joint.model.images()[..8].iter().all(|r| r.calibrated));
+    assert_eq!(joint.model.images()[8..], [ImageColourRecord::IDENTITY; 4]);
+    // Camera 1 has no calibrated image, so the joint calibration gave it no
+    // curve.
+    assert_eq!(joint.model.vignetting()[1], CameraVignetting::default());
+    assert!(!joint.model.vignetting()[0].is_zero());
+
+    let added = calibrate_uncalibrated_tiles(&rendered, &settled(&joint));
+    use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated};
+    assert_eq!(added.image_outcomes[..8], [AlreadyCalibrated; 8]);
+    assert_eq!(added.image_outcomes[8..], [NewlyCalibrated; 4]);
+    assert_eq!(NewlyCalibrated.name(), "newly_calibrated");
+    // The records of the first eight and both cameras' vignetting are the
+    // settled model's, bit for bit, and camera 1 still has no curve.
+    assert_eq!(bits(&added.model, 0..8), bits(&joint.model, 0..8));
+    assert_eq!(added.model.vignetting()[1], CameraVignetting::default());
+    // Each added record is the truth's in the settled records' frame, to
+    // within 0.03 stops under a gain error of 0.02 stops per view. Images 8
+    // and 9 would be about 0.2 stops off without camera 0's falloff taken
+    // out of their views: that is the falloff's mean over the radii.
+    for image in 8..12 {
+        let record = added.model.images()[image];
+        assert!(record.calibrated);
+        assert!(record.channel_offsets.iter().sum::<f32>().abs() < 1e-6);
+        let expected = truth_in_frame(&truth, &joint.model, |_| true, image);
+        let error = record_error(&added.model, image, expected);
+        assert!(error < 0.03, "image {image} is {error} stops off");
+        // Its standard error is reported and is below the leftover.
+        for c in 0..3 {
+            let e = added.image_record_standard_errors_stops_rgb[image][c];
+            assert!(e > 0.0 && e < 0.5 * joint.held_out_leftover_stops_rgb[c]);
+        }
+        assert!(added.image_observation_counts[image] > 100);
+    }
+    assert!(added.image_record_standard_errors_stops_rgb[..8]
+        .iter()
+        .all(|e| e.iter().all(|e| e.is_nan())));
+    assert_eq!(added.image_observation_counts[..8], [0; 8]);
+    assert_eq!(
+        added.observation_count,
+        added.image_observation_counts.iter().sum::<u32>() as usize
+    );
+    assert!(added.point_count > 400 && added.point_count <= 600);
+    assert_eq!(added.image_connected_sets, vec![0; 12]);
+    assert_eq!(
+        added.held_out_leftover_stops_rgb,
+        joint.held_out_leftover_stops_rgb
+    );
+
+    // The recentring constraint holds over the eight images of the joint
+    // calibration, and not over all twelve: the four added records were
+    // counted in no mean.
+    let sets = &added.image_connected_sets;
+    let before: Vec<bool> = (added.image_outcomes.iter())
+        .map(|&o| o == AlreadyCalibrated)
+        .collect();
+    let among = added
+        .model
+        .recentring_residual_among(sets, &before)
+        .unwrap();
+    assert!(among < 1e-5, "{among}");
+    let over_all = added.model.recentring_residual(sets).unwrap();
+    assert!(over_all > 0.01, "{over_all}");
+
+    // Each image is fitted on its own: with image 9's views taken away,
+    // image 8's record is the same to the bit.
+    let without_9 = restricted(&rendered, |image| image != 9);
+    let alone = calibrate_uncalibrated_tiles(&without_9, &settled(&joint));
+    assert_eq!(bits(&alone.model, 8..9), bits(&added.model, 8..9));
+    assert_eq!(
+        alone.image_outcomes[9],
+        ImageCalibrationOutcome::NotCalibrated
+    );
+
+    // Run again on its own result, nothing is left to calibrate and
+    // nothing changes.
+    let again_input = SettledColourCalibration {
+        model: &added.model,
+        ..settled(&joint)
+    };
+    let again = calibrate_uncalibrated_tiles(&rendered, &again_input);
+    assert_eq!(again.image_outcomes, vec![AlreadyCalibrated; 12]);
+    assert_eq!(bits(&again.model, 0..12), bits(&added.model, 0..12));
+    assert_eq!((again.point_count, again.observation_count), (0, 0));
+}
+
+#[test]
+fn an_added_image_the_data_do_not_determine_stays_not_calibrated() {
+    // Images 0 to 5 are calibrated. Image 6 is added with plenty of views.
+    // Image 7 has one view, image 8 twelve at exposures half a stop apart
+    // at one standard deviation, and image 9 none. Images 10 and 11 see
+    // points only with each other and with one calibrated image, which is
+    // one calibrated view too few to compare with.
+    let image_cameras = vec![0u32; 12];
+    let truth = random_model(12, 0.6, 0.1, vec![CameraVignetting::default()], 3);
+    let spec = Synthetic {
+        image_sets: vec![(0..7).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 300,
+        views: 4,
+        noise_stops: 0.02,
+        wrong_surface_share: 0.0,
+        max_radius: 1.0,
+        seed: 9,
+    };
+    let mut rendered = synthetic_tiles(&truth, &spec);
+    let mut add_points = |truth: &ColourModel, images: Vec<u32>, points: usize, seed: u64| {
+        let more = Synthetic {
+            views: images.len(),
+            image_sets: vec![images],
+            points,
+            seed,
+            ..spec.clone()
+        };
+        for mut extra in synthetic_tiles(truth, &more).points {
+            extra.point = rendered.points.len() as u32;
+            rendered.points.push(extra);
+        }
+    };
+    add_points(&truth, vec![7, 0, 1, 2], 1, 21);
+    let mut state = 77;
+    for k in 0..12 {
+        let mut scattered = truth.clone();
+        scattered.images[8].exposure_offset += (0.5 * normal(&mut state)) as f32;
+        add_points(&scattered, vec![8, 0, 1, 2], 1, 100 + k);
+    }
+    add_points(&truth, vec![10, 11, 3], 40, 55);
+
+    let joint = calibrate_tiles(
+        &restricted(&rendered, |image| image < 6),
+        &image_cameras,
+        1,
+        &converged(),
+    );
+    assert!(joint.model.images()[..6].iter().all(|r| r.calibrated));
+    let added = calibrate_uncalibrated_tiles(&rendered, &settled(&joint));
+    use ImageCalibrationOutcome::{NewlyCalibrated, NotCalibrated};
+    assert_eq!(added.image_outcomes[6], NewlyCalibrated);
+    assert_eq!(added.image_outcomes[7..], [NotCalibrated; 5]);
+    assert_eq!(NotCalibrated.name(), "not_calibrated");
+    // The one that succeeds is the truth's in the settled frame, and the
+    // ones that fail are at the identity.
+    let expected = truth_in_frame(&truth, &joint.model, |_| true, 6);
+    let error = record_error(&added.model, 6, expected);
+    assert!(error < 0.03, "image 6 is {error} stops off");
+    assert_eq!(added.model.images()[7..], [ImageColourRecord::IDENTITY; 5]);
+    assert_eq!(bits(&added.model, 0..6), bits(&joint.model, 0..6));
+    // The standard errors say why: one view gives the leftover itself,
+    // which is not below it; twelve scattered views give their own spread
+    // over the square root of twelve, which is above it; no view, and no
+    // view with two calibrated views to compare with, give none.
+    assert!(added.image_observation_counts[6] > 100);
+    assert_eq!(added.image_observation_counts[7..], [1, 12, 0, 0, 0]);
+    let leftover = joint.held_out_leftover_stops_rgb;
+    let errors = &added.image_record_standard_errors_stops_rgb;
+    for c in 0..3 {
+        assert_eq!(errors[7][c], leftover[c]);
+        assert!(errors[8][c] > 2.0 * leftover[c], "{:?}", errors[8]);
+        for error in &errors[9..12] {
+            assert_eq!(error[c], f32::INFINITY);
+        }
+    }
+    // The forty points of images 10 and 11 have one calibrated view each,
+    // and are not used at all.
+    let images = [10, 11, 3];
+    let records = joint.model.images();
+    assert_eq!(split_views(&images, records, &[0; 12], 2), None);
+    // Two calibrated views are needed whatever the options ask for: the
+    // point's own term is read from them against one another.
+    assert_eq!(split_views(&images, records, &[0; 12], 1), None);
+    assert_eq!(
+        split_views(&[10, 3, 11, 4], records, &[0; 12], 1),
+        Some((vec![1, 3], vec![0, 2], 0))
+    );
+    // A point with no view that is not calibrated has nothing to fit.
+    assert_eq!(split_views(&[0, 1, 2], records, &[0; 12], 2), None);
+    assert_eq!(
+        added.point_count,
+        added.image_observation_counts[6] as usize + 1 + 12
+    );
+}
+
+#[test]
+fn an_added_image_is_fitted_in_the_connected_set_most_of_its_views_compare_with() {
+    // Images 0 to 5 and 6 to 11 share no point, so a joint calibration
+    // recentres each on its own and the exposure of one set relative to
+    // the other is unknown. Image 12 is added: thirty of its views are of
+    // points the first set sees, ten of points the second sees, and one of
+    // a point with calibrated views of both sets.
+    let image_cameras = vec![0u32; 13];
+    let mut truth = random_model(13, 0.6, 0.1, vec![CameraVignetting::default()], 43);
+    // The second set a stop and a half brighter, so its frame is far from
+    // the first's.
+    for record in &mut truth.images[6..12] {
+        record.exposure_offset += 1.5;
+    }
+    let spec = Synthetic {
+        image_sets: vec![(0..6).collect(), (6..12).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 300,
+        views: 4,
+        noise_stops: 0.02,
+        wrong_surface_share: 0.0,
+        max_radius: 1.0,
+        seed: 61,
+    };
+    let mut rendered = synthetic_tiles(&truth, &spec);
+    let joint = calibrate_tiles(&rendered, &image_cameras, 1, &converged());
+    let mut sets = vec![0u32; 6];
+    sets.extend([1; 6]);
+    sets.push(2);
+    assert_eq!(joint.image_connected_sets, sets);
+    let more = Synthetic {
+        image_sets: vec![
+            vec![12, 0, 1, 2],
+            vec![12, 2, 3, 4],
+            vec![12, 3, 4, 5],
+            vec![12, 6, 7, 8],
+        ],
+        points: 40,
+        seed: 62,
+        ..spec.clone()
+    };
+    rendered
+        .points
+        .extend(synthetic_tiles(&truth, &more).points);
+    let mixed = Synthetic {
+        image_sets: vec![vec![12, 0, 1, 6]],
+        points: 1,
+        seed: 63,
+        ..spec.clone()
+    };
+    rendered
+        .points
+        .extend(synthetic_tiles(&truth, &mixed).points);
+    assert_eq!(
+        split_views(&[12, 0, 1, 6], joint.model.images(), &sets, 2),
+        None
+    );
+
+    let added = calibrate_uncalibrated_tiles(&rendered, &settled(&joint));
+    assert_eq!(
+        added.image_outcomes[12],
+        ImageCalibrationOutcome::NewlyCalibrated
+    );
+    // Fitted on the thirty views that compare with the first set, in that
+    // set's frame, and placed in that set.
+    assert_eq!(added.image_observation_counts[12], 30);
+    assert_eq!((added.point_count, added.observation_count), (30, 30));
+    assert_eq!(added.image_connected_sets[12], 0);
+    assert_eq!(added.image_connected_sets[..12], sets[..12]);
+    let in_first = truth_in_frame(&truth, &joint.model, |i| i < 6, 12);
+    let in_second = truth_in_frame(&truth, &joint.model, |i| i >= 6, 12);
+    assert!((in_first[0] - in_second[0]).abs() > 1.0);
+    let error = record_error(&added.model, 12, in_first);
+    assert!(error < 0.03, "image 12 is {error} stops off");
+}
+
+#[test]
+fn brighter_views_of_another_surface_do_not_move_an_added_image_s_record() {
+    // Images 0, 1 and 2 are added to seven calibrated ones. One view in
+    // five of each shows another texture, one stop brighter than its
+    // point's, and all of them push the record the same way.
+    let image_cameras = vec![0u32; 10];
+    let truth = random_model(10, 0.6, 0.1, vec![CameraVignetting::default()], 17);
+    let spec = Synthetic {
+        image_sets: vec![(0..10).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 400,
+        views: 6,
+        noise_stops: 0.02,
+        wrong_surface_share: 0.2,
+        max_radius: 1.0,
+        seed: 2,
+    };
+    let rendered = synthetic_tiles(&truth, &spec);
+    let joint = calibrate_tiles(
+        &restricted(&rendered, |image| image >= 3),
+        &image_cameras,
+        1,
+        &converged(),
+    );
+    let input = settled(&joint);
+    let added = calibrate_uncalibrated_tiles(&rendered, &input);
+    // The mean of what each image's views measure its record as, which a
+    // fit with no bound on a view would return, and the Huber location the
+    // calibration takes.
+    let tiles = referenced(&rendered, &input);
+    let mut scratch = GainScratch::default();
+    let mut gains: Vec<[Vec<f64>; 3]> = vec![Default::default(); 3];
+    for point in &tiles.points {
+        let y = read_gains_against_references(point, &joint.model, 0.8, &mut scratch);
+        for (view, y) in point.views.iter().zip(y) {
+            for c in 0..3 {
+                gains[view.view.image as usize][c].push(f64::from(y[c]));
+            }
+        }
+    }
+    for (image, gains) in gains.iter().enumerate() {
+        assert_eq!(
+            added.image_outcomes[image],
+            ImageCalibrationOutcome::NewlyCalibrated
+        );
+        let expected = truth_in_frame(&truth, &joint.model, |_| true, image);
+        let error = record_error(&added.model, image, expected);
+        assert!(error < 0.05, "image {image} is {error} stops off");
+        for c in 0..3 {
+            let y = &gains[c];
+            let mean = (y.iter().sum::<f64>() / y.len() as f64) as f32;
+            assert!(
+                mean - expected[c] > 0.15,
+                "the mean is {} stops off",
+                mean - expected[c]
+            );
+            let location = huber_location(y) as f32;
+            let fitted = added.model.images()[image].log2_gains()[c];
+            assert!((location - fitted).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn the_huber_location_is_the_mean_of_close_values_and_bounds_a_far_one() {
+    assert!(huber_location(&[]).is_nan());
+    assert_eq!(huber_location(&[0.25]), 0.25);
+    // Values within the bound of one another: the mean.
+    let close = [0.10, 0.11, 0.12, 0.13, 0.14];
+    assert!((huber_location(&close) - 0.12).abs() < 1e-9);
+    // One value far away moves the mean by its fifth, to 1.09, and the
+    // location by under two hundredths.
+    let far = [0.10, 0.11, 0.12, 0.13, 5.0];
+    let location = huber_location(&far);
+    assert!((0.115..0.135).contains(&location), "{location}");
+    // Values that agree exactly have no spread to scale by, and give back
+    // their value.
+    assert_eq!(huber_location(&[0.5; 4]), 0.5);
+}
+
+#[test]
+fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_is_built_on() {
+    let model = random_model(3, 0.5, 0.1, vec![CameraVignetting::default()], 1);
+    let run = |sets: &[u32], leftover: [f32; 3]| {
+        calibrate_images_from_tiles(
+            &Referenced::default(),
+            &SettledColourCalibration {
+                model: &model,
+                image_connected_sets: sets,
+                held_out_leftover_stops_rgb: leftover,
+            },
+            &ColourCalibrationOptions::default(),
+            &Progress::none(),
+        )
+    };
+    assert_eq!(
+        run(&[0, 0], [0.1; 3]),
+        Err(ColourCalibrationError::ConnectedSetCount { sets: 2, images: 3 })
+    );
+    // The leftover of a calibration that calibrated nothing is `NaN`.
+    assert!(matches!(
+        run(&[0; 3], [0.1, f32::NAN, 0.1]),
+        Err(ColourCalibrationError::HeldOutLeftover { channel: 1, value }) if value.is_nan()
+    ));
+    assert_eq!(
+        run(&[0; 3], [0.1, 0.1, -0.5]),
+        Err(ColourCalibrationError::HeldOutLeftover {
+            channel: 2,
+            value: -0.5
+        })
+    );
+    assert!(matches!(
+        run(&[0; 3], [f32::INFINITY, 0.1, 0.1]),
+        Err(ColourCalibrationError::HeldOutLeftover { channel: 0, .. })
+    ));
+    // An image that is not calibrated can hold a record a caller gave it.
+    // Its views are read through that record, and what is fitted is added
+    // to it: the result is the record fitted from the identity.
+    let image_cameras = vec![0u32; 6];
+    let truth = random_model(6, 0.5, 0.1, vec![CameraVignetting::default()], 8);
+    let spec = Synthetic {
+        image_sets: vec![(0..6).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 200,
+        views: 4,
+        noise_stops: 0.0,
+        wrong_surface_share: 0.0,
+        max_radius: 1.0,
+        seed: 6,
+    };
+    let rendered = synthetic_tiles(&truth, &spec);
+    let joint = calibrate_tiles(
+        &restricted(&rendered, |image| image < 5),
+        &image_cameras,
+        1,
+        &converged(),
+    );
+    let from_identity = calibrate_uncalibrated_tiles(&rendered, &settled(&joint));
+    let mut records = joint.model.images().to_vec();
+    records[5] = ImageColourRecord {
+        exposure_offset: 0.4,
+        channel_offsets: [0.1, -0.1, 0.0],
+        calibrated: false,
+    };
+    let given = ColourModel::new(records, joint.model.vignetting().to_vec()).unwrap();
+    let from_given = calibrate_uncalibrated_tiles(
+        &rendered,
+        &SettledColourCalibration {
+            model: &given,
+            ..settled(&joint)
+        },
+    );
+    assert!(from_identity.model.images()[5].calibrated);
+    let expected = from_identity.model.images()[5].log2_gains();
+    let error = record_error(&from_given.model, 5, expected);
+    assert!(error < 1e-3, "{error}");
+    assert!(record_error(&given, 5, expected) > 0.05);
+
+    // With no tile, every image is as it was.
+    let nothing = run(&[0; 3], [0.1, 0.0, 0.1]).unwrap();
+    assert_eq!(nothing.model, model);
+    assert_eq!(
+        nothing.image_outcomes,
+        vec![ImageCalibrationOutcome::AlreadyCalibrated; 3]
+    );
+    assert_eq!(
+        ImageCalibrationOutcome::AlreadyCalibrated.name(),
+        "already_calibrated"
+    );
+}
+
+// ---- Calibrating the images that are not calibrated, on photographs ----
+
+/// The demo scene through `truth`, calibrated jointly with image 0's
+/// photograph withheld, and then image 0 calibrated against that.
+fn add_demo_image_0(
+    truth: &ColourModel,
+    progress: &Progress<'_>,
+) -> (
+    ColourCalibration,
+    Result<UncalibratedImageCalibration, ColourCalibrationError>,
+) {
+    let recon = demo_recon();
+    let photographs = Photographs::new(recon, demo_photographs_through(truth));
+    let views = photographs.views();
+    let mut without = views.clone();
+    without[0] = None;
+    let joint = calibrate_colour_model_at_views(
+        recon,
+        &without,
+        test_pool(),
+        &converged(),
+        &Progress::none(),
+    )
+    .unwrap();
+    let added = calibrate_uncalibrated_images_at_views(
+        recon,
+        &views,
+        test_pool(),
+        &settled(&joint),
+        &ColourCalibrationOptions::default(),
+        progress,
+    );
+    (joint, added)
+}
+
+#[test]
+fn an_image_added_to_the_demo_scene_is_calibrated_with_its_clipped_samples_left_out() {
+    use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated};
+    // Image 0 is 0.35 stops brighter than the common space.
+    let truth = demo_truth(0.35);
+    let (joint, added) = add_demo_image_0(&truth, &Progress::none());
+    let mild = added.unwrap();
+    assert!(!joint.model.images()[0].calibrated);
+    assert!(joint.model.images()[1..].iter().all(|r| r.calibrated));
+    assert_eq!(mild.image_outcomes[0], NewlyCalibrated);
+    assert_eq!(mild.image_outcomes[1..], [AlreadyCalibrated; 4]);
+    assert_eq!(bits(&mild.model, 1..5), bits(&joint.model, 1..5));
+    let expected = truth_in_frame(&truth, &joint.model, |_| true, 0);
+    let error = record_error(&mild.model, 0, expected);
+    assert!(error < 0.03, "image 0 is {error} stops off");
+    assert!(mild.point_count > 50, "{}", mild.point_count);
+    assert_eq!(mild.observation_count, mild.point_count);
+    assert!(
+        mild.clipped_texel_count < 100,
+        "{}",
+        mild.clipped_texel_count
+    );
+
+    // 2.6 stops brighter, half of the texels image 0's views share with
+    // the calibrated views are blown out to 255. They are left out and
+    // counted, and the record is recovered; a gain read with them in would
+    // come out low.
+    let truth = demo_truth(2.6);
+    let (joint, added) = add_demo_image_0(&truth, &Progress::none());
+    let bright = added.unwrap();
+    assert_eq!(bright.common_texel_count, mild.common_texel_count);
+    let share = bright.clipped_texel_count as f64 / bright.common_texel_count as f64;
+    assert!(
+        (0.4..0.65).contains(&share),
+        "{share} of the texels clipped"
+    );
+    // Views left with too few texels are not used.
+    assert!(bright.observation_count < mild.observation_count);
+    assert_eq!(bright.image_outcomes[0], NewlyCalibrated);
+    let expected = truth_in_frame(&truth, &joint.model, |_| true, 0);
+    let error = record_error(&bright.model, 0, expected);
+    assert!(error < 0.03, "image 0 is {error} stops off");
+}
+
+#[test]
+fn calibrating_an_added_image_reports_its_phases_and_counts_and_stops_when_cancelled() {
+    let events = std::sync::Mutex::new(Vec::<String>::new());
+    let counts = std::sync::Mutex::new(Vec::<(String, u64)>::new());
+    let flag = AtomicBool::new(false);
+    let cancel_at_fit = AtomicBool::new(false);
+    let sink = |event: Event<'_>| match event {
+        Event::Enter { phase, .. } => {
+            events.lock().unwrap().push(phase.to_owned());
+            if phase == "fit colour records" && cancel_at_fit.load(Ordering::Relaxed) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+        Event::Count { done, unit, .. } => counts.lock().unwrap().push((unit.to_owned(), done)),
+        _ => {}
+    };
+    let progress = Progress::to(&sink).cancelled_by(&flag);
+    let truth = demo_truth(0.35);
+    add_demo_image_0(&truth, &progress).1.unwrap();
+    {
+        let events = events.lock().unwrap();
+        let render = events.iter().position(|e| e == "render tiles").unwrap();
+        let fit = events.iter().position(|e| e == "fit colour records");
+        assert!(render < fit.unwrap(), "{events:?}");
+        let counts = counts.lock().unwrap();
+        let points: Vec<u64> = (counts.iter().filter(|c| c.0 == "points"))
+            .map(|c| c.1)
+            .collect();
+        assert!(points.len() >= 2 && points.windows(2).all(|w| w[0] < w[1]));
+        // One image was not calibrated, and it was fitted.
+        let images: Vec<u64> = (counts.iter().filter(|c| c.0 == "images"))
+            .map(|c| c.1)
+            .collect();
+        assert_eq!(images, [1]);
+    }
+    // Cancelled when the fit begins: the render is done and no image is
+    // fitted.
+    counts.lock().unwrap().clear();
+    cancel_at_fit.store(true, Ordering::Relaxed);
+    assert_eq!(
+        add_demo_image_0(&truth, &progress).1,
+        Err(ColourCalibrationError::Cancelled)
+    );
+    assert!(counts.lock().unwrap().iter().all(|c| c.0 != "images"));
+    // Cancelled before it starts: nothing is rendered.
+    counts.lock().unwrap().clear();
+    assert_eq!(
+        add_demo_image_0(&truth, &progress).1,
+        Err(ColourCalibrationError::Cancelled)
+    );
+    assert!(counts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
+    let recon = demo_recon();
+    let photographs = Photographs::new(recon, default_demo_scene().tiled_photographs());
+    let views = photographs.views();
+    let run = |model: &ColourModel,
+               sets: &[u32],
+               leftover: [f32; 3],
+               options: ColourCalibrationOptions,
+               views: &[Option<ProjectedImage<'_>>]| {
+        calibrate_uncalibrated_images_at_views(
+            recon,
+            views,
+            test_pool(),
+            &SettledColourCalibration {
+                model,
+                image_connected_sets: sets,
+                held_out_leftover_stops_rgb: leftover,
+            },
+            &options,
+            &Progress::none(),
+        )
+    };
+    let default = ColourCalibrationOptions::default();
+    let model = ColourModel::identity(5, 1);
+    let fewer = ColourModel::identity(4, 1);
+    assert_eq!(
+        run(&fewer, &[0; 4], [0.1; 3], default, &views),
+        Err(ColourCalibrationError::ModelSize {
+            model_images: 4,
+            model_cameras: 1,
+            images: 5,
+            cameras: 1
+        })
+    );
+    let more_cameras = ColourModel::identity(5, 2);
+    assert!(matches!(
+        run(&more_cameras, &[0; 5], [0.1; 3], default, &views),
+        Err(ColourCalibrationError::ModelSize {
+            model_cameras: 2,
+            ..
+        })
+    ));
+    assert_eq!(
+        run(&model, &[0; 6], [0.1; 3], default, &views),
+        Err(ColourCalibrationError::ConnectedSetCount { sets: 6, images: 5 })
+    );
+    assert!(matches!(
+        run(&model, &[0; 5], [f32::NAN; 3], default, &views),
+        Err(ColourCalibrationError::HeldOutLeftover { channel: 0, .. })
+    ));
+    let bad = ColourCalibrationOptions {
+        trim_share: 0.0,
+        ..default
+    };
+    assert!(matches!(
+        run(&model, &[0; 5], [0.1; 3], bad, &views),
+        Err(ColourCalibrationError::Options(_))
+    ));
+    assert_eq!(
+        run(&model, &[0; 5], [0.1; 3], default, &views[..4]),
+        Err(ColourCalibrationError::ViewCount {
+            views: 4,
+            images: 5
+        })
+    );
+    // A model with no calibrated image has nothing to compare with: every
+    // image stays not calibrated, which is not an error.
+    let none = run(&model, &[0; 5], [0.1; 3], default, &views).unwrap();
+    assert_eq!(
+        none.image_outcomes,
+        vec![ImageCalibrationOutcome::NotCalibrated; 5]
+    );
+    assert!(none.model.is_identity());
+    assert_eq!((none.point_count, none.common_texel_count), (0, 0));
+}
+
+#[test]
+fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibrating_all() {
+    let (_dir, recon) = seoul_bull_copy();
+    let cache = PhotographCache::new(PhotographCacheOptions {
+        budget_bytes: 1 << 30,
+        ..Default::default()
+    });
+    let options = ColourCalibrationOptions::default();
+    let read = ReadViews::read(&recon, &cache, None, &Progress::none()).unwrap();
+    let views = read.views();
+    assert!(views.iter().all(|view| view.is_some()));
+    let calibrate = |views: &[Option<ProjectedImage<'_>>]| {
+        calibrate_colour_model_at_views(&recon, views, test_pool(), &options, &Progress::none())
+            .unwrap()
+    };
+    // Every image calibrated together, and the same with three withheld.
+    let all = calibrate(&views);
+    let withheld = [2usize, 9, 14];
+    let mut without = views.clone();
+    for &image in &withheld {
+        without[image] = None;
+    }
+    let joint = calibrate(&without);
+    for (image, record) in joint.model.images().iter().enumerate() {
+        assert_eq!(record.calibrated, !withheld.contains(&image));
+    }
+    // The three added through the photograph cache, which decodes what the
+    // fit reads.
+    let added = calibrate_uncalibrated_images(
+        &recon,
+        &cache,
+        test_pool(),
+        &settled(&joint),
+        &options,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(bits(&added.model, 0..2), bits(&joint.model, 0..2));
+    assert_eq!(added.model.vignetting(), joint.model.vignetting());
+    assert_eq!(added.image_connected_sets, vec![0; 17]);
+    assert!(added.clipped_texel_count > 0);
+    // The two calibrations' frames differ by a constant per channel, read
+    // on the fourteen images both calibrated jointly. In the frame of the
+    // calibration of all seventeen, each added record is within 0.05 stops
+    // of the record that calibration gave the image: 0.036, 0.008 and
+    // 0.037 stops. Without the point's own term taken from each view's
+    // gain they are 0.047, 0.074 and 0.074.
+    let mut worst = 0.0_f32;
+    for &image in &withheld {
+        assert_eq!(
+            added.image_outcomes[image],
+            ImageCalibrationOutcome::NewlyCalibrated
+        );
+        for c in 0..3 {
+            let error = added.image_record_standard_errors_stops_rgb[image][c];
+            assert!(error < 0.25 * joint.held_out_leftover_stops_rgb[c]);
+        }
+        let expected = truth_in_frame(&all.model, &joint.model, |_| true, image);
+        let difference = record_error(&added.model, image, expected);
+        worst = worst.max(difference);
+    }
+    assert!(worst < 0.05, "an added record is {worst} stops off");
+    // The bound is set by how far a joint calibration's own records move
+    // when three images are withheld from it: by up to 0.041 stops for the
+    // fourteen, once the two are in one frame.
+    for image in (0..17).filter(|image| !withheld.contains(image)) {
+        let expected = truth_in_frame(&all.model, &joint.model, |_| true, image);
+        let moved = record_error(&joint.model, image, expected);
+        assert!(moved < 0.05, "image {image} moved by {moved} stops");
+    }
 }
