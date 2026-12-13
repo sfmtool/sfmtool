@@ -926,16 +926,24 @@ highlighted in Track View's Edited mode. *Split off N rows* takes them, and when
 exactly one is selected the 3D viewer's bench figure draws its mark larger
 ([`viewer-3d-bench-layer.md`](viewer-3d-bench-layer.md)). It is held in
 `AppState::bench_rows` as a `BenchRows`, which names the node and the track's
-`ItemId` beside the observation indexes, so every gesture that reads or sets it
-reads or sets one value:
+`ItemId` beside the observation indexes and G12's anchor, so every gesture that
+reads or sets it reads or sets one value:
 
-- a click on a Track View row selects that observation alone, and a Ctrl-click
-  or Shift-click adds it or takes it out (`pick_bench_observation`);
+- the Track View rows are a list with a multi-selection, and their click,
+  Ctrl-click, Shift-click and Ctrl+Shift-click are G12's
+  ([interaction-rules.md](interaction-rules.md)), with the rows in the order
+  Track View draws them, which a heading click changes
+  ([track-view.md](track-view.md) § "The observation table"). The anchor is the
+  observation of the row last clicked or Ctrl-clicked, kept with the selected
+  observations; a Shift-click with no anchor, or with one whose row is not
+  shown, takes the clicked row as the anchor (`pick_bench_observation`);
 - a click on a mark in Image Detail's bench layer or on the 3D viewer's bench
-  figure selects that observation alone (G7), and a Ctrl-click adds it or takes
-  it out, since the mark and the row are one observation;
-- the wire's `select_bench_observations` replaces the whole set, and
-  `get_bench_track` reports it as `selected_observations` (§ "The wire").
+  figure is its row's click or Ctrl-click (G12), since the mark and the row
+  are one observation, and it selects that observation alone or adds it or
+  takes it out (G7);
+- the wire's `select_bench_observations` replaces the whole set and leaves no
+  anchor, since it clicks no row, and `get_bench_track` reports it as
+  `selected_observations` (§ "The wire").
 
 **Selecting is not a step.** It pushes no version, and a change writes one
 Action Log row of kind `Selection` -- `Selected observations 0, 2 of bull-nose`

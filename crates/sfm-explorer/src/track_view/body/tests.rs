@@ -18,6 +18,7 @@ use sfmtool_core::camera::sampler::{RegionPool, REGION_POOL_BYTES_PER_THREAD};
 use sfmtool_core::camera::TiledPhotograph;
 
 use super::{TrackBody, TrackBodyResponse, LOCK_HELD_BY_SURFACE_TILING, LOCK_LABEL};
+use crate::click::RowClick;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::tests::projected_embedded_demo;
 use crate::state::AppState;
@@ -1681,15 +1682,124 @@ fn clicking_a_row_selects_its_image_and_reveals_the_observation() {
         response.request_camera_view, None,
         "a single click asked for camera view"
     );
-    assert_eq!(response.pick_row, Some((1, false)));
+    let pick = response.pick_row.expect("a pick");
+    assert_eq!((pick.observation, pick.click), (1, RowClick::Select));
 
-    let (observation, extend) = response.pick_row.expect("a pick");
-    state.pick_bench_observation(id, &label, observation, extend);
+    state.pick_bench_observation(id, &label, pick.observation, pick.click, &pick.shown);
     assert_eq!(state.selected_bench_observations(id, &label), [1]);
-    state.pick_bench_observation(id, &label, 0, true);
+    state.pick_bench_observation(id, &label, 0, RowClick::Toggle, &pick.shown);
     assert_eq!(state.selected_bench_observations(id, &label), [0, 1]);
-    state.pick_bench_observation(id, &label, 1, true);
+    state.pick_bench_observation(id, &label, 1, RowClick::Toggle, &pick.shown);
     assert_eq!(state.selected_bench_observations(id, &label), [0]);
+}
+
+/// G12 on the rows, read along the order they are shown in, here `[2, 0, 1]`,
+/// which is not the order of the observations: a click and a Ctrl-click make
+/// the row the anchor, a Shift-click selects the shown rows from the anchor to
+/// the row in place of the selection and a Ctrl+Shift-click adds them, both
+/// leaving the anchor where it was. With no anchor, as after the wire's
+/// selection, the clicked row is the anchor.
+#[test]
+fn a_shift_click_selects_the_shown_rows_from_the_anchor() {
+    let (mut state, id, label, _, _) = on_the_bench();
+    let shown = [2, 0, 1];
+    let pick = |state: &mut AppState, observation, click| {
+        state.pick_bench_observation(id, &label, observation, click, &shown);
+        state.selected_bench_observations(id, &label).to_vec()
+    };
+
+    assert_eq!(pick(&mut state, 2, RowClick::Select), [2]);
+    // Rows 2 and 0 are next to each other as shown, with 1 after them.
+    assert_eq!(pick(&mut state, 0, RowClick::Range), [0, 2]);
+    // The anchor stayed on 2, so the range now runs to the last row shown.
+    assert_eq!(pick(&mut state, 1, RowClick::Range), [0, 1, 2]);
+    // Back to a shorter range: a Shift-click replaces the selection.
+    assert_eq!(pick(&mut state, 2, RowClick::Range), [2]);
+
+    // A Ctrl-click adds 1; a second takes 2 out and makes it the anchor; a
+    // Ctrl+Shift-click on 0 adds 2 and 0 to the selection, keeping 1.
+    assert_eq!(pick(&mut state, 1, RowClick::Toggle), [1, 2]);
+    assert_eq!(pick(&mut state, 2, RowClick::Toggle), [1]);
+    assert_eq!(pick(&mut state, 0, RowClick::AddRange), [0, 1, 2]);
+    // A Ctrl-click made 1 the anchor; from there to 0, as shown, is 0 and 1.
+    assert_eq!(pick(&mut state, 1, RowClick::Toggle), [0, 2]);
+    assert_eq!(pick(&mut state, 0, RowClick::Range), [0, 1]);
+
+    // The wire's selection sets no anchor: a Shift-click selects its row
+    // alone and makes it the anchor, which the next Shift-click reads from.
+    state
+        .select_bench_observations(id, &label, &[0, 1])
+        .expect("the focused item");
+    assert_eq!(pick(&mut state, 2, RowClick::Range), [2]);
+    assert_eq!(pick(&mut state, 0, RowClick::Range), [0, 2]);
+    state
+        .select_bench_observations(id, &label, &[0])
+        .expect("the focused item");
+    assert_eq!(pick(&mut state, 1, RowClick::AddRange), [0, 1]);
+}
+
+/// A Shift-click on a row reports G12's range click with the rows in the order
+/// the table drew them, so the range follows the order a heading click put
+/// them in rather than the order of the observations.
+#[test]
+fn a_shift_click_on_a_row_carries_the_order_the_rows_are_shown_in() {
+    use super::table::{SortColumn, TableSort};
+    let (state, _id, _label, mut panel, ctx) = on_the_bench();
+    panel.sort = TableSort {
+        column: SortColumn::Image,
+        descending: true,
+    };
+    let y = row_y(&mut panel, &ctx, &state, 1);
+    let drawn: Vec<usize> = panel.rows().iter().map(|row| row.observation).collect();
+    assert_eq!(drawn, [2, 1, 0], "the rows are drawn by decreasing image");
+
+    let at = egui::pos2(400.0, y + 8.0);
+    let click = |modifiers: egui::Modifiers| {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(at),
+            button(true),
+            button(false),
+        ]
+    };
+    let shift = run_frame_with(&mut panel, &ctx, &state, click(egui::Modifiers::SHIFT));
+    let pick = shift.pick_row.expect("a pick");
+    assert_eq!(pick.observation, 1);
+    assert_eq!(pick.click, RowClick::Range);
+    assert_eq!(pick.shown, drawn);
+
+    // A fresh context, so egui does not count this click as the second of a
+    // double-click.
+    let (state, _id, _label, mut panel, ctx) = on_the_bench();
+    let y = row_y(&mut panel, &ctx, &state, 1);
+    let at = egui::pos2(400.0, y + 8.0);
+    let both = egui::Modifiers::COMMAND | egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: both,
+    };
+    let response = run_frame_with(
+        &mut panel,
+        &ctx,
+        &state,
+        vec![
+            egui::Event::ModifiersChanged(both),
+            egui::Event::PointerMoved(at),
+            button(true),
+            button(false),
+        ],
+    );
+    let pick = response.pick_row.expect("a pick");
+    assert_eq!(pick.click, RowClick::AddRange);
+    assert_eq!(pick.shown, [0, 1, 2]);
 }
 
 /// A double-click on a row enters camera view for its image, as a Viewed-mode
@@ -3929,8 +4039,8 @@ fn hovering_a_tile_shows_it_in_context_and_keeps_the_row() {
 
     let response = at_pointer(&mut panel, &ctx, &state, at, true);
     assert_eq!(
-        response.pick_row,
-        Some((1, false)),
+        response.pick_row.map(|pick| (pick.observation, pick.click)),
+        Some((1, RowClick::Select)),
         "a click on the tile did not pick the row"
     );
 }
@@ -4447,8 +4557,12 @@ fn the_row_menu_unpins_every_pinned_row_of_a_selection() {
     state
         .unpin_bench_verdicts(id, &label, &[1])
         .expect("observation 1 exists");
-    for (observation, extend) in [(0, false), (1, true), (2, true)] {
-        state.pick_bench_observation(id, &label, observation, extend);
+    for (observation, click) in [
+        (0, RowClick::Select),
+        (1, RowClick::Toggle),
+        (2, RowClick::Toggle),
+    ] {
+        state.pick_bench_observation(id, &label, observation, click, &[]);
     }
     run_frame(&mut panel, &ctx, &state);
 
@@ -4804,8 +4918,8 @@ fn hovering_a_crop_shows_it_in_context_and_keeps_the_row() {
 
     let response = at_pointer(&mut panel, &ctx, &state, at, true);
     assert_eq!(
-        response.pick_row,
-        Some((1, false)),
+        response.pick_row.map(|pick| (pick.observation, pick.click)),
+        Some((1, RowClick::Select)),
         "a click on the crop did not pick the row"
     );
 }

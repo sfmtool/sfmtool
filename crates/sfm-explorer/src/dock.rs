@@ -384,7 +384,7 @@ impl TabContext<'_> {
             BenchGesture::Edit(edit) => self.apply_patch_gesture(id, label, &edit),
             BenchGesture::SelectRow(observation, click) => {
                 self.state
-                    .pick_bench_observation(id, label, observation, click.toggles());
+                    .pick_bench_observation(id, label, observation, click.into(), &[]);
             }
         }
     }
@@ -486,9 +486,14 @@ impl TabContext<'_> {
             let outcome = self.state.set_bench_reference(id, &label, observation);
             refuse(self.state, outcome);
         }
-        if let Some((observation, extend)) = response.pick_row {
-            self.state
-                .pick_bench_observation(id, &label, observation, extend);
+        if let Some(pick) = response.pick_row.as_ref() {
+            self.state.pick_bench_observation(
+                id,
+                &label,
+                pick.observation,
+                pick.click,
+                &pick.shown,
+            );
         }
         if let Some(rows) = response.split.as_ref() {
             let outcome = self.state.split_bench_track(id, &label, rows).map(|_| ());
@@ -1000,9 +1005,13 @@ impl TabContext<'_> {
             // the row to the selection or takes it out, as on the row (G12).
             if let Some(observation) = detail_response.select_bench_row {
                 if let Some(label) = &bench_label {
-                    let extend = detail_response.click.toggles();
-                    self.state
-                        .pick_bench_observation(id, label, observation, extend);
+                    self.state.pick_bench_observation(
+                        id,
+                        label,
+                        observation,
+                        detail_response.click.into(),
+                        &[],
+                    );
                 }
             }
             // A click, a double-click or a handle drag on a drawn measurement.

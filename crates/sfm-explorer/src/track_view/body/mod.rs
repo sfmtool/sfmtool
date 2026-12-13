@@ -56,6 +56,7 @@ use sfmtool_core::{EditedReconstruction, Point3D, SfmrReconstruction};
 use crate::bench::live::Evaluation;
 use crate::bench::viewed::ViewedTrack;
 use crate::bench::{NormalStep, SplitSettings, ViewOnlyStep};
+use crate::click::RowClick;
 use crate::save_patch::{
     SavePatchRequest, LOAD_PATCH_HINT, LOAD_PATCH_LABEL, SAVE_PATCH_HINT, SAVE_PATCH_LABEL,
     SAVE_TRACK_PATCH_HINT,
@@ -145,6 +146,19 @@ type SummaryKey = (BodyMode, ReconId, String, usize, u64);
 
 /// What one frame of the body asks the dock to do.
 ///
+/// A click on a row of the Edited-mode table, G12's list: the row's
+/// observation, which of G12's clicks it was, and the observations in the order
+/// the rows were drawn, which a Shift-click's range runs along.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RowPick {
+    /// The clicked row's observation.
+    pub(crate) observation: usize,
+    /// Which of G12's clicks it was.
+    pub(crate) click: RowClick,
+    /// Every row's observation, top to bottom, as the table drew them.
+    pub(crate) shown: Vec<usize>,
+}
+
 /// Every field is one gesture, and at most one of them is set on a frame: the
 /// entries that push a version are buttons and box releases, and each is
 /// made once. In Viewed mode only the selection and hover fields,
@@ -183,10 +197,9 @@ pub(crate) struct TrackBodyResponse {
     pub(crate) set_reference: Option<usize>,
     /// *Split off selected rows*, carrying the rows.
     pub(crate) split: Option<Vec<usize>>,
-    /// A row was clicked: the observation, and whether Ctrl or Shift was held
-    /// to extend the selection rather than replace it. Applied through
+    /// An Edited-mode row was clicked. Applied through
     /// `AppState::pick_bench_observation`.
-    pub(crate) pick_row: Option<(usize, bool)>,
+    pub(crate) pick_row: Option<RowPick>,
     /// *Duplicate*: put a copy of the focused item on the bench beside it.
     pub(crate) duplicate: bool,
     /// *Commit*.
