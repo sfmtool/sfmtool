@@ -183,7 +183,9 @@ rule stays one code path (G8):
 - [click.rs](../../crates/sfm-explorer/src/click.rs): `Click`, which of G1's
   two clicks a click was, read at the click with `Click::now`, and handed to
   the `AppState::click_*` method of the item's kind, which selects the item
-  or, on a Ctrl-click of the selected one, clears it (G1).
+  or, on a Ctrl-click of the selected one, clears it (G1); and `RowClick`,
+  which of G12's four clicks a click on a row was, read with `RowClick::now`
+  (G12).
 - [context_menu.rs](../../crates/sfm-explorer/src/context_menu.rs):
   `on_secondary_click`, `on_secondary_click_where` and `once_decided`, which
   open a menu on a right-click and on nothing else (G3).

@@ -144,8 +144,6 @@ struct HeaderSummary {
 /// document serial for the viewed track, the version serial for a bench one).
 type SummaryKey = (BodyMode, ReconId, String, usize, u64);
 
-/// What one frame of the body asks the dock to do.
-///
 /// A click on a row of the Edited-mode table, G12's list: the row's
 /// observation, which of G12's clicks it was, and the observations in the order
 /// the rows were drawn, which a Shift-click's range runs along.
@@ -159,6 +157,8 @@ pub(crate) struct RowPick {
     pub(crate) shown: Vec<usize>,
 }
 
+/// What one frame of the body asks the dock to do.
+///
 /// Every field is one gesture, and at most one of them is set on a frame: the
 /// entries that push a version are buttons and box releases, and each is
 /// made once. In Viewed mode only the selection and hover fields,

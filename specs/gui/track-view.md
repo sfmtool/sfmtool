@@ -2446,10 +2446,10 @@ says what the rule leaves to this panel. In both modes:
   "Revealing a feature named by another panel"). In Edited mode the click also
   takes the row into the split selection, and a Ctrl-click, Shift-click or
   Ctrl+Shift-click changes the selection as G12 says, its range running along
-  the rows in the order they are drawn. The viewed track has no row selection, since there is no
-  step it could be taken to, so in Viewed mode a Ctrl-click is G1's: on the
-  row of the selected image it clears the image, and a Ctrl double-click enters
-  no camera view.
+  the rows in the order they are drawn. The viewed track has no row selection,
+  since there is no step it could be taken to, so in Viewed mode a Ctrl-click
+  is G1's: on the row of the selected image it clears the image, and a Ctrl
+  double-click enters no camera view.
 - **Double-click a row**: G2 for a pixel of an image, camera view for its image
   turned toward the observation (`Viewer3D::look_through_toward_feature`), in
   one animated transition. An observation nothing has placed yet has no pixel,
