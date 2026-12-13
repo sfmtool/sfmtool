@@ -1612,6 +1612,11 @@ reconstruction on screen at a time, the same photo, one keystroke apart.
   through that history, so nothing re-reads a node in place. Two nodes over one
   file are two independent documents, told apart in the tree by the `" (2)"`
   their labels are disambiguated with.
+- **Dropping `.sfmr` files on the window** opens them as File > Open… opens
+  the files picked in its dialog, through the same `AppState::open_files`:
+  one node appended per file, in one background open, and a photograph or a
+  directory dropped with them refused on a row of its own
+  ([background-tasks.md](background-tasks.md) § "Opening a file").
 - Arriving is also a selection change: an appended node becomes the selected
   reconstruction, which by the invariant below clears the image and point
   selection. You opened the file to look at it, and no panel should be left

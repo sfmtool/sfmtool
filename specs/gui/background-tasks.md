@@ -967,13 +967,25 @@ code.
 
 ## Opening a file
 
-`File > Open...`, a path on the command line and the MCP `open_reconstruction`
-tool all start one [`Operation::OPEN`](../../crates/sfm-explorer/src/background/mod.rs)
-task, through `AppState::start_open` (the tool) or `AppState::open_files` (the
-menu and the command line, which write a failed row of their own for each path
-the tool would refuse and open the rest). Both live in
+`File > Open...`, files dropped on the window, a path on the command line and
+the MCP `open_reconstruction` tool all start one
+[`Operation::OPEN`](../../crates/sfm-explorer/src/background/mod.rs) task,
+through `AppState::start_open` (the tool) or `AppState::open_files` (the menu,
+a drop and the command line, which write a failed row of their own for each
+path the tool would refuse and open the rest). Both live in
 [state/open.rs](../../crates/sfm-explorer/src/state/open.rs). An open started
 while the fast queue runs another task waits behind it.
+
+A drop is the same request as the dialog's pick. Winit reports each file of a
+drop as a `WindowEvent::DroppedFile` of its own; the event loop keeps them, and
+the next frame hands them all to `AppState::open_dropped`, which passes them to
+`open_files`. So the `.sfmr` files of one drop are one task, read in the order
+the window system reported them, and a photograph or a directory dropped with
+them is refused on a row of its own, in the words below. Nothing is drawn while
+files are dragged over the window: the pointer the system shows is the only
+feedback before the drop, and the drop's task row, or its refusal, is the
+feedback after it. Winit reports drops on Windows, macOS and X11; it reports
+none to a window under a Wayland session, so there a drop does nothing.
 
 A path the read is not meant for is refused before the task starts, by
 `refused_before_read`, since a person who gives the viewer photographs or a

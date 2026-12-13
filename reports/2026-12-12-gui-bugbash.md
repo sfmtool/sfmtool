@@ -347,6 +347,8 @@ usual ways back into the last piece of work, and the CLI-first pipeline
 produces dated file names (`20261212-00-solve-…_10-17.sfmr`) that are
 awkward to find again in a native dialog. Read from the code and the menu.
 
+> _Status (2026-12-13): **Partially done** — `.sfmr` files dropped on the window open as File ▸ Open opens the files picked in its dialog: the event loop keeps each `WindowEvent::DroppedFile`, and the next frame hands the drop to `AppState::open_dropped`, which calls `AppState::open_files`, so the files of one drop are one background open and a photograph or a directory is refused on a row of its own (`background-tasks.md` § "Opening a file", `scene-graph.md` § "Loading, CLI, Window Title"). *Open Recent* is still open: the viewer keeps nothing per user that it writes itself (it reads `~/.sfm-explorer-default-layout.json` only when a person saved it, and `panel-layout.md` says it never restores its last state), so the list needs a maintainer to choose where a store the viewer writes lives on each platform, its format and versioning, and whether keeping the paths of opened files on disk is acceptable, branch `bugbash-fix-10-drag-drop-recent-files`._
+
 ## The pipeline today, step by step
 
 What a person can and cannot do from the viewer, step by step from photographs

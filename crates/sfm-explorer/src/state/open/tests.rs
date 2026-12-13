@@ -815,6 +815,77 @@ fn several_files_open_in_order_as_one_task() {
     );
 }
 
+/// A drop on the window opens as File ▸ Open does: its `.sfmr` files in one
+/// task, in the order dropped, and a photograph or a directory refused on a
+/// row of its own. The drop is emptied, and an empty one opens nothing.
+#[test]
+fn a_drop_opens_as_file_open_does() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let recon = workspace_with_photographs(&dir, &[]);
+    let first = save_into(&dir, &recon, "first.sfmr");
+    let second = save_into(&dir, &recon, "second.sfmr");
+    let photo = dir.join("photo.png");
+    image::RgbImage::new(4, 4).save(&photo).unwrap();
+    let folder = dir.join("folder");
+    std::fs::create_dir(&folder).unwrap();
+
+    let mut state = AppState::new();
+    let mut dropped = vec![second.clone(), photo.clone(), folder.clone(), first.clone()];
+    assert!(state.open_dropped(&mut dropped), "a drop to open");
+    assert!(dropped.is_empty(), "the drop was not taken: {dropped:?}");
+    let running: Vec<String> = state
+        .running_tasks()
+        .map(|task| task.label.clone())
+        .collect();
+    assert_eq!(running, ["2 files"], "one open for the two .sfmr files");
+    state.finish_background_tasks();
+
+    let labels: Vec<&str> = state.scene.iter().map(|n| n.label.as_str()).collect();
+    assert_eq!(labels, ["second", "first"], "in the order dropped");
+    let rows: Vec<(bool, &str)> = state
+        .action_log
+        .entries()
+        .map(|entry| (entry.failed, entry.text.as_str()))
+        .collect();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(
+        rows[0].0
+            && rows[0].1.starts_with(&format!(
+                "Failed to load {}: it is not a .sfmr reconstruction file",
+                photo.display()
+            )),
+        "{rows:?}"
+    );
+    assert!(
+        rows[1].0
+            && rows[1].1.starts_with(&format!(
+                "Failed to load {}: it is a directory. SfM Explorer opens .sfmr",
+                folder.display()
+            )),
+        "{rows:?}"
+    );
+    assert_eq!(
+        rows[2],
+        (
+            false,
+            format!(
+                "Opened second from {}; first from {}",
+                second.display(),
+                first.display()
+            )
+            .as_str()
+        )
+    );
+
+    assert!(
+        !state.open_dropped(&mut dropped),
+        "an empty drop opens nothing"
+    );
+    assert_eq!(state.action_log.entries().count(), 3);
+    assert!(state.running_tasks().next().is_none());
+}
+
 /// Open the fixture with both columns filled in, and delete a point so the
 /// node has an overlay a minimal copy has to fold.
 fn opened_and_edited(dir: &Path) -> (AppState, ReconId, PathBuf) {

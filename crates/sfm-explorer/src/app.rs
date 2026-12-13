@@ -208,6 +208,12 @@ impl App {
         // in the frame it landed and an agent's call in that same frame reads
         // the new value rather than the one the worker was handed.
         let polled = self.state.poll_background_tasks();
+        // The files dropped on the window since the last frame, opened as one
+        // request. Before the drain, so an agent's call in this frame sees
+        // the open the drop started.
+        if self.state.open_dropped(&mut self.dropped_files) {
+            self.egui_ctx.request_repaint();
+        }
         for &id in &polled.installed {
             // A bulk edit gives the node a whole new base, so what the panels
             // cached about the geometry describes a value it no longer holds.
