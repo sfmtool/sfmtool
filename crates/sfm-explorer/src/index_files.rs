@@ -13,7 +13,7 @@
 //! use, the refusals of the build, the build's plan and job, and the look that
 //! opens both on sight.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sfmtool_core::features::kdforest::LazyKdForestU8;
@@ -163,6 +163,40 @@ impl AppState {
             true => BUILD_INDEX_FILES,
             false => REBUILD_INDEX_FILES,
         }
+    }
+
+    /// The directory the SIFT Index row's *Open...* dialog for `id` opens in:
+    /// that of the `.kdf` open beside the node, else that of the node's own
+    /// file, where a build writes the index.
+    ///
+    /// `None`, leaving the platform's dialog where it last was, for a node
+    /// with neither, which only a test makes.
+    pub(crate) fn sift_index_dialog_directory(&self, id: ReconId) -> Option<PathBuf> {
+        let open = self.sift_index(id).map(|index| index.path.as_path());
+        self.index_file_dialog_directory(id, open)
+    }
+
+    /// The directory the Cluster Patches row's *Open...* dialog for `id` opens
+    /// in: that of the `.matches` open beside the node, else that of the
+    /// node's own file, where a build writes the cluster patches.
+    ///
+    /// `None` as [`Self::sift_index_dialog_directory`] is.
+    pub(crate) fn cluster_patches_dialog_directory(&self, id: ReconId) -> Option<PathBuf> {
+        let open = self.cluster_patches(id).map(|file| file.path.as_path());
+        self.index_file_dialog_directory(id, open)
+    }
+
+    /// The directory of `open`, made absolute, else the node's file
+    /// directory.
+    ///
+    /// Absolute because a path the session was handed can be relative, and
+    /// the Windows native dialog does not open in a relative directory
+    /// ([`SceneNode::file_directory`]).
+    fn index_file_dialog_directory(&self, id: ReconId, open: Option<&Path>) -> Option<PathBuf> {
+        let beside = open
+            .and_then(|path| std::path::absolute(path).ok())
+            .and_then(|path| path.parent().map(Path::to_path_buf));
+        beside.or_else(|| self.node(id).and_then(SceneNode::file_directory))
     }
 
     /// Build `id`'s index files on a worker thread: its SIFT index, then its

@@ -1602,20 +1602,22 @@ impl TabContext<'_> {
         // a pure egui function a headless frame can run: it reports the
         // *gesture*, and the file it needs is found out here.
         if let Some(id) = response.open_sift_index {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("SIFT index", &["kdf"])
-                .pick_file()
-            {
+            let mut dialog = rfd::FileDialog::new().add_filter("SIFT index", &["kdf"]);
+            if let Some(directory) = self.state.sift_index_dialog_directory(id) {
+                dialog = dialog.set_directory(directory);
+            }
+            if let Some(path) = dialog.pick_file() {
                 if let Err(why) = self.state.open_index_files(id, Some(path), None) {
                     self.state.action_log.fail(Kind::Bench, why);
                 }
             }
         }
         if let Some(id) = response.open_cluster_patches {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Cluster patches", &["matches"])
-                .pick_file()
-            {
+            let mut dialog = rfd::FileDialog::new().add_filter("Cluster patches", &["matches"]);
+            if let Some(directory) = self.state.cluster_patches_dialog_directory(id) {
+                dialog = dialog.set_directory(directory);
+            }
+            if let Some(path) = dialog.pick_file() {
                 if let Err(why) = self.state.open_index_files(id, None, Some(path)) {
                     self.state.action_log.fail(Kind::Bench, why);
                 }

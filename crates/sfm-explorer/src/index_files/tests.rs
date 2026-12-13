@@ -597,3 +597,92 @@ fn the_remedy_names_the_first_missing_step() {
         "{resect}"
     );
 }
+
+/// Each row's *Open...* dialog opens in the directory of the file of its kind
+/// open beside the node, else beside the node's `.sfmr`, where a build writes
+/// both; a node from no file names no directory.
+#[test]
+fn the_open_dialogs_start_beside_the_open_file_else_beside_the_sfmr() {
+    use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8, KdfWriteOptions};
+    use sfmtool_core::progress::Progress;
+    use sfmtool_sift_format::DESCRIPTOR_DIM;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = crate::state::AppState::new();
+    let sfmr = dir.path().join("demo.sfmr");
+    let id = state.append_node(crate::scene_graph::tests::resectable_node(
+        sfmr.to_str().expect("a UTF-8 path"),
+    ));
+    assert!(state.sift_index(id).is_none() && state.cluster_patches(id).is_none());
+    assert_eq!(
+        state.sift_index_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+    assert_eq!(
+        state.cluster_patches_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+
+    // With both files beside the `.sfmr`, an index opened by hand from another
+    // directory moves the SIFT Index row's dialog there and leaves the Cluster
+    // Patches row's beside the `.sfmr`. Opening adopts a file whatever its
+    // state, so a four-descriptor index and cluster patches laid over the
+    // node's tracks do.
+    let index = state.sift_index_path(id).expect("a saved node");
+    let descriptors: Vec<u8> = (0..4u8).flat_map(|i| [i * 60; DESCRIPTOR_DIM]).collect();
+    KdForestU8::build(
+        &descriptors,
+        4,
+        DESCRIPTOR_DIM,
+        KdForestParams::default(),
+        &Progress::none(),
+    )
+    .expect("not cancelled")
+    .write_kdf(&index, None, &KdfWriteOptions::default(), &Progress::none())
+    .expect("the index is written");
+    crate::resect::tests::write_cluster_patches_like_tracks(
+        state.node(id).expect("loaded").recon(),
+        &state.cluster_patches_path(id).expect("a saved node"),
+    );
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let moved = elsewhere.join("other-sift-index.kdf");
+    std::fs::copy(&index, &moved).unwrap();
+    state
+        .open_index_files(id, Some(moved), None)
+        .expect("the copy opens");
+    assert_eq!(
+        state.sift_index_dialog_directory(id),
+        Some(elsewhere.clone())
+    );
+    assert!(
+        state.cluster_patches(id).is_some(),
+        "the beside file reopened"
+    );
+    assert_eq!(
+        state.cluster_patches_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+
+    // And the other way about: cluster patches opened from another directory
+    // move only the Cluster Patches row's dialog, the index beside the `.sfmr`
+    // being opened again with them.
+    let moved = elsewhere.join("other-cluster-patches.matches");
+    let patches = state.cluster_patches_path(id).expect("a saved node");
+    std::fs::copy(patches, &moved).unwrap();
+    state
+        .open_index_files(id, None, Some(moved))
+        .expect("the copy opens");
+    assert_eq!(
+        state.sift_index_dialog_directory(id).as_deref(),
+        Some(dir.path())
+    );
+    assert_eq!(state.cluster_patches_dialog_directory(id), Some(elsewhere));
+
+    let mut bare = crate::state::AppState::new();
+    let demo = bare.append_node(crate::scene::SceneNode::demo(
+        sfmtool_core::SfmrReconstruction::demo(16),
+    ));
+    assert_eq!(bare.sift_index_dialog_directory(demo), None);
+    assert_eq!(bare.cluster_patches_dialog_directory(demo), None);
+}

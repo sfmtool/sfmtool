@@ -138,7 +138,9 @@ part of a node that is files beside it rather than something the node holds.
   it, which leaves the name the one part of the row with no menu and no hover
   ([`scene-graph.md`](scene-graph.md) § "Tree rows").
 - Its context menu carries *Build Index Files* (reading *Rebuild Index
-  Files* when either index file is open), *Open...*, which opens a `.kdf`, and
+  Files* when either index file is open), *Open...*, which opens a `.kdf`
+  through a dialog that starts in the open index's directory, else the
+  `.sfmr`'s ([index-files.md](index-files.md) § "The Scene tree rows"), and
   *Close Index Files* (live only when a index file is open). Each is greyed
   with its own sentence while the node is busy.
 - While the build runs the row reads `building...`; progress and cancellation

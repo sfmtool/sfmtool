@@ -350,7 +350,13 @@ size when current, `stale` in the warning colour, `none` dimmed, and
 the sentence naming the first discrepancy, or where a build would write it. The
 group row's menu carries *Build Index Files* and *Close Index Files*; each
 child's carries those two with an *Open...* for its own kind of file between
-them, a `.kdf` for the index and a `.matches` for the cluster patches. Every
+them, a `.kdf` for the index and a `.matches` for the cluster patches. Each
+*Open...* is the platform's native open dialog, filtered to its kind of file and
+opening in the directory of the file of that kind open beside the node, else in
+that of the node's `.sfmr`, where a build writes both
+(`AppState::sift_index_dialog_directory`,
+`AppState::cluster_patches_dialog_directory`). A dismissed dialog opens
+nothing and logs nothing. Every
 one of these menus, and the reconstruction row's, carries *Build SIFT Files*
 directly above *Build Index Files* (§ "Building the .sift files"). A file
 opened by hand is adopted whatever its state, and its row says why a stale one
@@ -389,6 +395,11 @@ impl AppState {
     pub(crate) fn open_index_files(&mut self, id: ReconId, sift_index: Option<PathBuf>,
                                     cluster_patches: Option<PathBuf>) -> Result<(), String>;
     pub(crate) fn close_index_files(&mut self, id: ReconId) -> Result<(), String>;
+    /// Where each row's *Open...* dialog opens: beside the file of its kind
+    /// open beside the node, else beside the `.sfmr`; `None` for a node with
+    /// neither.
+    pub(crate) fn sift_index_dialog_directory(&self, id: ReconId) -> Option<PathBuf>;
+    pub(crate) fn cluster_patches_dialog_directory(&self, id: ReconId) -> Option<PathBuf>;
 
     pub(crate) fn cluster_patches(&self, id: ReconId) -> Option<&ClusterPatches>;
     pub(crate) fn cluster_patches_state(&self, id: ReconId) -> IndexFileState;
@@ -499,8 +510,11 @@ are made; a stale index rebuilding both; fractions in both halves under all
 eight phases, ending at the end; a cancel in the cluster half handing back the
 index it wrote and writing no cluster patches; a missing photograph failing the
 cluster half naming the file; files opened by a path spelled another way kept
-spelled as the build spells them; and the open and the close refusing when there is
-nothing to do. The remedy: on a node with no `.sift` file, Resect Image's
+spelled as the build spells them; the open and the close refusing when there is
+nothing to do; and each *Open...* dialog's directory: beside the `.sfmr` with
+nothing open, beside a file of its kind opened from another directory while the
+other row's stays beside the `.sfmr`, and none for a node from no file. The
+remedy: on a node with no `.sift` file, Resect Image's
 refusal, the search's and Create Track Here's note naming the `.sift` build
 before the index build, and the index build's own refusal ending on the `.sift`
 build; on version 1 `sfmtool` settings, naming neither build; and with a
