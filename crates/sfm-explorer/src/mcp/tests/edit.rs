@@ -572,7 +572,10 @@ fn resecting_without_a_cluster_patches_file_is_refused_in_the_states_words() {
         json!({ "reconstruction_label": "run_a", "camera_image": 1 }),
     );
     assert!(error.0.contains(&refusal), "{error}");
-    assert!(error.0.contains("Build Index Files"), "{error}");
+    assert!(
+        error.0.ends_with(&state.index_files_remedy(id, "it")),
+        "{error}"
+    );
     assert_eq!(version_count(&state), 1);
 
     let failed = failures(&state);
@@ -2695,6 +2698,37 @@ fn the_cursor_moves_refuse_a_busy_node_on_the_wire() {
     state.finish_background_tasks();
 }
 
+/// A busy node with unsaved changes refuses a close, forced or not, with the
+/// busy sentence: no argument closes it, so the question about its unsaved
+/// changes does not come up.
+#[test]
+fn close_reconstruction_refuses_a_busy_dirty_node_with_the_busy_sentence() {
+    let (mut state, mut viewer) = editable();
+    call(
+        &mut state,
+        &mut viewer,
+        "delete_point",
+        json!({ "reconstruction_label": "run_a", "point": 3 }),
+    );
+    assert!(state.is_dirty(state.scene[0].id));
+    let open = running_operation(&mut state, |_| {});
+    let busy = "run_a is busy: Bundle adjust is still running.";
+
+    for arguments in [
+        json!({ "reconstruction_label": "run_a" }),
+        json!({ "reconstruction_label": "run_a", "force_close_no_confirmation_no_save": true }),
+        json!({ "all": true }),
+        json!({ "all": true, "force_close_no_confirmation_no_save": true }),
+    ] {
+        let error = refused_call(&mut state, &mut viewer, "close_reconstruction", arguments);
+        assert_eq!(error.0, busy);
+    }
+    assert_eq!(state.scene.len(), 1, "a refusal closed the node");
+
+    open.send(()).expect("the worker is waiting");
+    state.finish_background_tasks();
+}
+
 /// `get_reconstruction_history` is the Edit History panel's reading of the same
 /// list: every version in order, the cursor, the version on disk, and the
 /// released rows.
@@ -2945,6 +2979,10 @@ fn every_editing_tool_requires_its_reconstruction_label() {
         ),
         ("resect_camera_image", json!({ "camera_image": 1 })),
         ("add_camera_image_to_tracks", json!({ "camera_image": 1 })),
+        (
+            "add_camera_images",
+            json!({ "images": [{ "image_name": "a.jpg" }] }),
+        ),
         ("bundle_adjust", json!({})),
         ("convert_to_embedded_patches", json!({})),
         ("convert_to_patch_surfaces", json!({})),
@@ -3411,7 +3449,9 @@ fn another_edit_on_the_node_commits_a_held_lock_too() {
 fn hold_the_camera(state: &mut AppState, viewer: &mut Viewer3D, index: usize) {
     let image = crate::scene::ImageRef::new(state.scene[0].id, index);
     state.select_image(Some(image));
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     crate::camera_lock::enter(viewer, state).expect("camera view of a posed image");
     viewer.camera.nodal_pan(50.0, 0.0);
 }
@@ -3460,7 +3500,9 @@ fn the_cursor_moves_resnap_a_camera_view_onto_the_version_they_land_on() {
     move_camera(&mut state, &mut viewer, 1, &quaternion, &translation);
     let moved = stored_pose(&state, 1);
     state.select_image(Some(image));
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     assert_viewport_at(&state, &viewer, &moved, "the look-through");
 
     call(
@@ -4591,4 +4633,113 @@ fn save_point_patch_refusals_write_nothing() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert!(written.is_empty(), "{written:?}");
+}
+
+// ── Add Images ──────────────────────────────────────────────────────────
+
+/// `list_camera_image_candidates` lists what the Add Images dialog lists, with
+/// the camera the rule chooses and how, and `add_camera_images` appends the
+/// named photographs on a worker and comes back with the version.
+#[test]
+fn add_camera_images_appends_what_list_camera_image_candidates_lists() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, id) = crate::add_images::tests::workspace_state(dir.path());
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1280, 720];
+    state.window = Some(FakeWindow::default().info());
+
+    let listed = call(
+        &mut state,
+        &mut viewer,
+        "list_camera_image_candidates",
+        json!({ "reconstruction_label": "run_a" }),
+    );
+    assert_eq!(listed["image_directories"], json!(["frames"]), "{listed}");
+    let rows = listed["candidates"].as_array().expect("candidates");
+    let row = |name: &str| {
+        rows.iter()
+            .find(|row| row["image_name"] == name)
+            .unwrap_or_else(|| panic!("{name} not in {listed}"))
+    };
+    assert_eq!(rows.len(), 4, "{listed}");
+    let f9 = row("frames/f_9.jpg");
+    assert_eq!(f9["camera_choice"], "sequence", "{f9}");
+    assert_eq!(f9["sequence_image"], "frames/f_8.jpg", "{f9}");
+    assert_eq!(f9["camera_intrinsics_index"], 0, "{f9}");
+    assert_eq!(f9["width"], 32, "{f9}");
+    assert_eq!(f9["refusal"], Value::Null, "{f9}");
+    let big = row("frames/big.png");
+    assert_eq!(big["camera_choice"], "no_camera_of_size", "{big}");
+    assert_eq!(big["camera_intrinsics_index"], Value::Null, "{big}");
+    let refusal = big["refusal"].as_str().expect("a refusal");
+    assert!(refusal.starts_with("frames/big.png: no camera"), "{big}");
+
+    let map = json!({
+        "reconstruction_label": "run_a",
+        "images": [{ "image_name": "frames/f_9.jpg" }],
+    })
+    .as_object()
+    .cloned()
+    .expect("an object");
+    let command = tools::parse("add_camera_images", Some(&map)).expect("a well-formed call");
+    let pending = match agent(&mut state, &mut viewer, command) {
+        Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
+        Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
+        _ => panic!("the edit must defer"),
+    };
+    assert_eq!(pending.operation_name, "Add images");
+    state.finish_background_tasks();
+    let reply = match super::super::edit::background_reply(&state, &pending).expect("it finished") {
+        Ok(ToolOutput::Json(value)) => value,
+        Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
+        Err(e) => panic!("expected success, got refusal: {e}"),
+    };
+    assert_eq!(reply["label"], json!("Added 1 image"), "{reply}");
+    let images = &state.node(id).expect("loaded").recon().image_set.images;
+    assert_eq!(images.len(), 9);
+    assert!(!images[8].is_posed());
+}
+
+/// Both tools refuse a node that cannot take images in the greyed entry's
+/// words, and the write refuses a call that names no image or an argument its
+/// image objects do not have.
+#[test]
+fn add_camera_images_is_refused_as_the_entry_is() {
+    let (mut state, mut viewer) = editable();
+    let id = state.scene[0].id;
+    let entry = state
+        .add_images_refusal(id)
+        .expect("run_a has no workspace");
+
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "add_camera_images",
+        json!({ "reconstruction_label": "run_a", "images": [{ "image_name": "a.jpg" }] }),
+    );
+    assert!(error.0.contains(&entry), "{error}");
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "list_camera_image_candidates",
+        json!({ "reconstruction_label": "run_a" }),
+    );
+    assert_eq!(error.0, entry);
+    assert!(state.running_tasks().next().is_none());
+    assert_eq!(version_count(&state), 1);
+
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "add_camera_images",
+        json!({ "reconstruction_label": "run_a" }),
+    );
+    assert!(error.0.contains("needs images"), "{error}");
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "add_camera_images",
+        json!({ "reconstruction_label": "run_a", "images": [{ "name": "a.jpg" }] }),
+    );
+    assert!(error.0.contains("name"), "{error}");
 }

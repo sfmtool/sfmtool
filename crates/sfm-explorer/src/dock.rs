@@ -236,7 +236,10 @@ impl TabContext<'_> {
         let bench_refusal = self
             .state
             .selected_recon
-            .and_then(|id| self.state.bench_edit_refusal(id))
+            .and_then(|id| {
+                self.state
+                    .bench_edit_refusal(id, crate::bench::ViewOnlyStep::Track)
+            })
             .is_some();
         // The camera model proposal's banner, for the proposal open on the
         // node the viewport shows.
@@ -381,7 +384,7 @@ impl TabContext<'_> {
             BenchGesture::Edit(edit) => self.apply_patch_gesture(id, label, &edit),
             BenchGesture::SelectRow(observation, click) => {
                 self.state
-                    .pick_bench_observation(id, label, observation, click.toggles());
+                    .pick_bench_observation(id, label, observation, click.into(), &[]);
             }
         }
     }
@@ -483,9 +486,14 @@ impl TabContext<'_> {
             let outcome = self.state.set_bench_reference(id, &label, observation);
             refuse(self.state, outcome);
         }
-        if let Some((observation, extend)) = response.pick_row {
-            self.state
-                .pick_bench_observation(id, &label, observation, extend);
+        if let Some(pick) = response.pick_row.as_ref() {
+            self.state.pick_bench_observation(
+                id,
+                &label,
+                pick.observation,
+                pick.click,
+                &pick.shown,
+            );
         }
         if let Some(rows) = response.split.as_ref() {
             let outcome = self.state.split_bench_track(id, &label, rows).map(|_| ());
@@ -645,11 +653,20 @@ impl TabContext<'_> {
             // and a `Looking through …` between every two
             // `Selected image …` would break the coalescing that keeps
             // a scrub to one line.
+            // A step onto an image with no pose leaves camera view, and that
+            // one line is written, once, since playback switches no more
+            // after it.
+            let mut refused = None;
             if let Some(img_idx) = response.request_camera_switch {
                 if self.viewer_3d.camera_view.is_some() && self.viewer_3d.camera_lock.is_none() {
-                    self.viewer_3d
-                        .switch_camera_view(ImageRef::new(id, img_idx), node);
+                    refused = self
+                        .viewer_3d
+                        .switch_camera_view(ImageRef::new(id, img_idx), node)
+                        .err();
                 }
+            }
+            if let Some(why) = refused {
+                self.state.action_log.fail(Kind::View, why);
             }
             if response.has_pointer {
                 // The browser owns the hover when it has the pointer, and
@@ -755,7 +772,13 @@ impl TabContext<'_> {
             // node, if they are.
             let endpoint_target = self.state.endpoint_target();
             let endpoint_refusal = endpoint_target.as_ref().map(|target| target.refusal_on(id));
-            let bench_view_only = self.state.bench_view_only_refusal(id);
+            // The node's label when its bench is view-only, which the menu's
+            // entries that edit the bench are greyed by, each in its own words.
+            let bench_view_only = self
+                .state
+                .bench_is_view_only(id)
+                .then(|| self.state.node(id).map(|node| node.label.clone()))
+                .flatten();
             // The measurements it draws, with its own Show all measurements,
             // built again only when what they are built from has changed.
             self.image_detail
@@ -862,7 +885,7 @@ impl TabContext<'_> {
                 hovered_point,
                 crate::image_detail::BenchMenu {
                     busy: bench_busy.as_deref(),
-                    view_only: bench_view_only.as_deref(),
+                    view_only_label: bench_view_only.as_deref(),
                     focused_track: bench_track.as_deref(),
                     lock: self.track_view.lock(),
                     create_track: create_track_refusal.as_deref(),
@@ -982,9 +1005,13 @@ impl TabContext<'_> {
             // the row to the selection or takes it out, as on the row (G12).
             if let Some(observation) = detail_response.select_bench_row {
                 if let Some(label) = &bench_label {
-                    let extend = detail_response.click.toggles();
-                    self.state
-                        .pick_bench_observation(id, label, observation, extend);
+                    self.state.pick_bench_observation(
+                        id,
+                        label,
+                        observation,
+                        detail_response.click.into(),
+                        &[],
+                    );
                 }
             }
             // A click, a double-click or a handle drag on a drawn measurement.
@@ -1521,6 +1548,11 @@ impl TabContext<'_> {
         if let Some(id) = response.bundle_adjust {
             self.state.open_bundle_adjust(id);
         }
+        // A question first as well: the dialog lists the photographs and
+        // starts the edit on `Add` (see `app/modals.rs`).
+        if let Some(id) = response.add_images {
+            self.state.open_add_images(id);
+        }
         // A bulk edit that goes to a worker: this returns as soon as the
         // operation is running, and the version it produces is pushed by the
         // frame that collects it, which drops the panel caches itself off
@@ -1691,8 +1723,15 @@ impl TabContext<'_> {
                 // The immediate entry rather than the animated one: the lock
                 // is entered from camera view, and the animated entry does not
                 // arrive there until its ease has finished.
+                // An image that cannot be looked through is refused here, in
+                // the look-through's words, before the lock is tried: the
+                // lock would otherwise be tried on the camera view left as it
+                // was, which is not the image asked for.
                 if let Some(node) = crate::scene::node_by_id(&self.state.scene, image.recon) {
-                    self.viewer_3d.jump_to_camera_view(image, node);
+                    if let Err(why) = self.viewer_3d.jump_to_camera_view(image, node) {
+                        self.state.action_log.fail(Kind::View, why);
+                        return;
+                    }
                 }
                 if let Err(message) = crate::camera_lock::enter(self.viewer_3d, self.state) {
                     self.state.action_log.fail(Kind::View, message);

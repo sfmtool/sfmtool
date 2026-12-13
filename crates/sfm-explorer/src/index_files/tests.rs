@@ -513,3 +513,87 @@ fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
         "{rows:?}"
     );
 }
+
+/// Every refusal that names the build as its remedy names the first step
+/// missing, through one sentence: *Build SIFT Files* before the build on a
+/// node none of whose images has a `.sift` file, why those cannot be built
+/// when they cannot, and the build alone, under its present name, once there
+/// is a `.sift` file to index.
+#[test]
+fn the_remedy_names_the_first_missing_step() {
+    use crate::sift_files::{BUILD_SIFT_FILES, SWITCH_AND_BUILD_SIFT_FILES};
+    let row = "(the Index Files row in the Scene tree)";
+
+    // No `.sift` file, and the fixture's `none` tool switches and builds them.
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path());
+    let sift = SWITCH_AND_BUILD_SIFT_FILES;
+    assert_eq!(state.sift_files_build_label(id), sift);
+    let chain = format!(
+        "No .sift file of demo could be found to index: {sift} and then {BUILD_INDEX_FILES} \
+         {row} make it."
+    );
+    assert_eq!(state.index_files_remedy(id, "it"), chain);
+    let resect = state.resect_cluster_patches_refusal(id).expect("none open");
+    assert!(resect.ends_with(&chain), "{resect}");
+    // The build's own greyed entry names the step before it.
+    let build = state
+        .build_index_files_refusal(id)
+        .expect("nothing to index");
+    assert!(
+        build.ends_with(&format!("{sift} {row} makes them.")),
+        "{build}"
+    );
+    for refusal in [
+        state.sift_index_search_refusal(id).expect("no index"),
+        state.index_files_note(id).expect("neither file"),
+    ] {
+        let at = |text: &str| refusal.find(text).unwrap_or_else(|| panic!("{refusal}"));
+        assert!(at(sift) < at(BUILD_INDEX_FILES), "{refusal}");
+    }
+
+    // Version 1 `sfmtool` settings: no `.sift` file can be built, which is
+    // the step to tell, and neither build is named.
+    let contents = &mut state.scene[0].recon_mut().metadata.workspace.contents;
+    contents.feature_tool = "sfmtool".into();
+    contents.feature_options = serde_json::json!({});
+    let remedy = state.index_files_remedy(id, "it");
+    assert!(remedy.contains("version 1 sfmtool settings"), "{remedy}");
+    assert!(!remedy.contains(BUILD_SIFT_FILES), "{remedy}");
+    assert!(!remedy.contains(BUILD_INDEX_FILES), "{remedy}");
+    let build = state
+        .build_index_files_refusal(id)
+        .expect("nothing to index");
+    assert!(build.contains("version 1 sfmtool settings"), "{build}");
+
+    // One `.sift` file is enough to index, and the build alone is named, as
+    // *Rebuild* once a cluster-patches file is open. Over the resection
+    // fixture, whose tracks make a file of clusters.
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = crate::state::AppState::new();
+    let mut node = crate::scene_graph::tests::resectable_node("/runs/run_a.sfmr");
+    node.path = Some(dir.path().join("run_a.sfmr"));
+    node.recon_mut().workspace_dir = dir.path().to_path_buf();
+    state.append_node(node);
+    let id = state.scene[0].id;
+    let path = state.node(id).unwrap().recon().sift_path_for_image(0);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"").unwrap();
+    let plain = format!("{BUILD_INDEX_FILES} {row} makes it.");
+    assert_eq!(state.index_files_remedy(id, "it"), plain);
+    let resect = state.resect_cluster_patches_refusal(id).expect("none open");
+    assert!(resect.ends_with(&plain), "{resect}");
+    assert_eq!(state.build_index_files_refusal(id), None);
+    let patches = dir.path().join("run_a-cluster-patches.matches");
+    crate::resect::tests::write_cluster_patches_like_tracks(
+        state.node(id).unwrap().recon(),
+        &patches,
+    );
+    state.adopt_current_cluster_patches(id, patches);
+    state.mark_cluster_patches_stale(id, "It covers other images.");
+    let resect = state.resect_cluster_patches_refusal(id).expect("stale");
+    assert!(
+        resect.ends_with(&format!("{REBUILD_INDEX_FILES} {row} makes it.")),
+        "{resect}"
+    );
+}

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use sfmtool_core::bench::{BenchItem, EditableMeasurement, EditableMeasurementBody, ItemKind};
 use sfmtool_core::LengthUnit;
 
+use crate::bench::ViewOnlyStep;
 use crate::measurements::fixture::{measured_reconstruction, measured_state};
 use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
@@ -376,7 +377,13 @@ fn a_view_only_bench_takes_a_measurement_and_refuses_its_commit() {
         std::path::Path::new("measured.sfmr"),
         recon,
     ));
-    let sentence = state.bench_view_only_refusal(id).expect("view-only");
+    let sentence = state
+        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementCommit)
+        .expect("view-only");
+    assert!(
+        sentence.ends_with(", then commit the measurement again."),
+        "{sentence}"
+    );
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
@@ -823,7 +830,13 @@ fn both_steps_are_refused_while_busy_on_a_view_only_bench_and_for_a_track() {
     assert_eq!(version_count(&state, id), before);
 
     let (mut state, id) = view_only_state();
-    let sentence = state.bench_view_only_refusal(id).expect("view-only");
+    let sentence = state
+        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementEdit)
+        .expect("view-only");
+    assert!(
+        sentence.ends_with(", then edit the measurement again."),
+        "{sentence}"
+    );
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
@@ -1077,7 +1090,13 @@ fn moving_an_endpoint_is_refused_while_busy_and_on_a_view_only_bench() {
     assert_eq!(switch(&mut state, id), Err(busy));
 
     let (mut state, id) = view_only_state();
-    let sentence = state.bench_view_only_refusal(id).expect("view-only");
+    let sentence = state
+        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementEdit)
+        .expect("view-only");
+    assert!(
+        sentence.ends_with(", then edit the measurement again."),
+        "{sentence}"
+    );
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 1))
         .unwrap();
@@ -1237,7 +1256,13 @@ fn the_endpoint_target_is_the_focused_measurement_with_its_refusals() {
     assert_eq!(state.endpoint_target().unwrap().refusal_on(id), Some(busy));
 
     let (mut state, id) = view_only_state();
-    let sentence = state.bench_view_only_refusal(id).expect("view-only");
+    let sentence = state
+        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementEdit)
+        .expect("view-only");
+    assert!(
+        sentence.ends_with(", then edit the measurement again."),
+        "{sentence}"
+    );
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
@@ -1479,7 +1504,13 @@ fn new_measurement_is_refused_while_busy_on_a_view_only_bench_and_outside_the_im
     assert_eq!(version_count(&state, id), before);
 
     let (mut state, id) = view_only_state();
-    let sentence = state.bench_view_only_refusal(id).expect("view-only");
+    let sentence = state
+        .bench_view_only_refusal(id, ViewOnlyStep::NewMeasurement)
+        .expect("view-only");
+    assert!(
+        sentence.ends_with(", then start the measurement again."),
+        "{sentence}"
+    );
     assert_eq!(
         state.start_measurement(ImageRef::new(id, 0), [10.0, 10.0]),
         Err(sentence.clone())
@@ -1838,7 +1869,10 @@ fn a_refused_commit_leaves_the_step_on_the_bench() {
     // The proposal's job holds the node while it runs; once it has answered,
     // the proposal stays open and steps on the bench are allowed.
     state.settle_camera_model_proposal_job();
-    assert_eq!(state.bench_edit_refusal(id), None);
+    assert_eq!(
+        state.bench_edit_refusal(id, ViewOnlyStep::MeasurementEdit),
+        None
+    );
     let was = stored_rows(&state, id);
     let before = version_count(&state, id);
     let step = state

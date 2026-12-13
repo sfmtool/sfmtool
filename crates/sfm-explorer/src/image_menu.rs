@@ -115,6 +115,18 @@ impl ImageMenu {
         self.cluster_patches.as_deref()
     }
 
+    /// Why `Move Camera` is unavailable for image `index`, or `None` when it
+    /// is available: an open proposal, then an image with no pose.
+    pub(crate) fn move_camera_refusal(&self, index: usize) -> Option<&str> {
+        if let Some(why) = self.proposal.as_deref() {
+            return Some(why);
+        }
+        if !self.posed.get(index).copied().unwrap_or(false) {
+            return Some(MOVE_CAMERA_NOT_POSED_HINT);
+        }
+        None
+    }
+
     /// Why `Add Image to Tracks` is unavailable for image `index`, or `None`
     /// when it is available.
     ///
@@ -141,6 +153,12 @@ impl ImageMenu {
 /// Why `Resect Image` is greyed on an image with no pose.
 pub(crate) const NOT_POSED_HINT: &str =
     "This image is not posed, so there is no pose to re-estimate against the rest.";
+
+/// Why `Move Camera` is greyed on an image with no pose: the entry looks
+/// through the image first, and an image with no pose cannot be looked through
+/// (`viewer_3d::look_through_refusal`).
+pub(crate) const MOVE_CAMERA_NOT_POSED_HINT: &str =
+    "This image is not posed, so there is no camera to look through or move.";
 
 /// Why `Resect Image` is greyed on a node with too little of a reconstruction
 /// to hold anything out from.
@@ -260,9 +278,10 @@ pub(crate) fn show(
     // from correspondences, this hands the camera to the reviewer. It enters
     // camera view first, because the lock *is* camera view with the camera
     // coming along.
+    let refusal = menu.move_camera_refusal(index);
     let move_camera = ui
-        .add_enabled(menu.proposal.is_none(), egui::Button::new(ENTRIES[2].1))
-        .on_disabled_hover_text(menu.proposal.clone().unwrap_or_default())
+        .add_enabled(refusal.is_none(), egui::Button::new(ENTRIES[2].1))
+        .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
             "Look through this image and take its camera in hand: every navigation \
              input moves it, and M or Enter keeps the pose as a version of this \

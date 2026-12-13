@@ -710,7 +710,8 @@ evaluation its patch frame allows. Every step that edits an item is refused up f
 
 One question decides it, `AppState::bench_view_only_refusal`, and every editing
 step asks `AppState::bench_edit_refusal`, which is the busy refusal followed by
-it. The refusal is one sentence, `bench::view_only_sentence`:
+it. The refusal is one sentence, `bench::view_only_sentence`, for a step on a
+track:
 
 > Bench editing needs embedded patches, and dino keeps its patches in .sift
 > files (sift_files), so its bench is view-only. Convert it with Convert to
@@ -718,7 +719,25 @@ it. The refusal is one sentence, `bench::view_only_sentence`:
 > convert_to_embedded_patches), then put the point on the bench again.
 
 It names the one remedy, which is never itself refused on a `sift_files` node
-that is not busy. The same sentence is given everywhere:
+that is not busy. Its closing clause says what to do after the conversion, and
+that depends on what the refused step set out to do, so each caller names its
+step (`bench::ViewOnlyStep`):
+
+| Step | Closing clause |
+|------|----------------|
+| A step on a track (`Track`) | *then put the point on the bench again.* |
+| Starting a cluster at a pixel (`NewCluster`) | *then start the cluster again.* |
+| Starting a measurement at a pixel (`NewMeasurement`) | *then start the measurement again.* |
+| An edit of a measurement item (`MeasurementEdit`) | *then edit the measurement again.* |
+| Committing a measurement item (`MeasurementCommit`) | *then commit the measurement again.* |
+
+A track put on the bench from a point is rebuilt with a patch frame when its
+point is put on the bench again (below). A start at a pixel put nothing on the
+bench, so there is no point to put back, and the start is made again. A
+measurement item has no patch frame to gain, and the conversion leaves it on
+the bench as it was, so it takes the edit or the commit once the bench is
+editable. The sentence, with the closing clause for the step, is given
+everywhere:
 
 - **The steps.** Starting a cluster, adding an observation, a verdict, a pin
   or unpin, the thresholds, every patch edit, *Accept walk*, a duplicate, a
@@ -735,21 +754,25 @@ that is not busy. The same sentence is given everywhere:
   and pin greyed, the switch grey rather than green when on, taking no click,
   each with the sentence as its hover. Image Detail greys
   *Start cluster on the bench here* and *Add observation to bench track here*
-  with it (`BenchMenu::view_only`), and its bench layer draws the focused item
-  with no handle on it. The 3D viewer's bench figure offers no handle either.
+  with it, each with its own closing clause (`BenchMenu::view_only_label`),
+  and its bench layer draws the focused item with no handle on it. The 3D
+  viewer's bench figure offers no handle either.
 
 A measurement item on a view-only bench is the same: it goes on the bench
 (`put_measurement_on_bench`, a double-click on a Measurements row) and is
 viewed, and its commit and every step on it (its label, its stated distance
 and moving an endpoint, on the wire `set_bench_measurement_label`,
 `set_bench_measurement_distance` and `set_bench_measurement_endpoint`) are
-refused with the sentence, which greys Measurement View's *Commit* where it is
-shown, its header fields, its endpoint fields and its *Switch image…*, and *Set Endpoint A Here*
-and *Set Endpoint B Here* in Image Detail's menu and the 3D view's point menu.
-Starting a new measurement (*New Measurement from Here* in both menus, and
-`create_bench_measurement`) is refused with it too: unlike a stored
-measurement put on to be viewed, the new item would show nothing a person
-could not see in the photograph, and could take no step after its first.
+refused with the sentence, ending in *then commit the measurement again.* for
+the commit and *then edit the measurement again.* for the rest. It greys
+Measurement View's *Commit* where it is shown, its header fields, its endpoint
+fields and its *Switch image…*, and *Set Endpoint A Here* and *Set Endpoint B
+Here* in Image Detail's menu and the 3D view's point menu. Starting a new
+measurement (*New Measurement from Here* in both menus, and
+`create_bench_measurement`) is refused with it too, ending in *then start the
+measurement again.*: unlike a stored measurement put on to be viewed, the new
+item would show nothing a person could not see in the photograph, and could
+take no step after its first.
 `get_measurement_endpoint_views` and `get_point_reference_pixel` read, and are
 not refused. Deleting a stored measurement is not a bench step and is not
 refused.
@@ -787,7 +810,8 @@ never be given the patch frame. Rebuilding on the re-bench
 was chosen over refreshing every item when the conversion lands because it is
 one step in one place (`put_point_on_bench`), it needs nothing from the
 background task that pushes the conversion's version, and the refusal sentence
-already tells the person to put the point on the bench again. Undoing the
+for a step on a track already tells the person to put the point on the bench
+again. Undoing the
 rebuild puts back the item with no patch frame; undoing the conversion makes the bench
 view-only again.
 
@@ -902,16 +926,24 @@ highlighted in Track View's Edited mode. *Split off N rows* takes them, and when
 exactly one is selected the 3D viewer's bench figure draws its mark larger
 ([`viewer-3d-bench-layer.md`](viewer-3d-bench-layer.md)). It is held in
 `AppState::bench_rows` as a `BenchRows`, which names the node and the track's
-`ItemId` beside the observation indexes, so every gesture that reads or sets it
-reads or sets one value:
+`ItemId` beside the observation indexes and G12's anchor, so every gesture that
+reads or sets it reads or sets one value:
 
-- a click on a Track View row selects that observation alone, and a Ctrl-click
-  or Shift-click adds it or takes it out (`pick_bench_observation`);
+- the Track View rows are a list with a multi-selection, and their click,
+  Ctrl-click, Shift-click and Ctrl+Shift-click are G12's
+  ([interaction-rules.md](interaction-rules.md)), with the rows in the order
+  Track View draws them, which a heading click changes
+  ([track-view.md](track-view.md) § "The observation table"). The anchor is the
+  observation of the row last clicked or Ctrl-clicked, kept with the selected
+  observations; a Shift-click with no anchor, or with one whose row is not
+  shown, takes the clicked row as the anchor (`pick_bench_observation`);
 - a click on a mark in Image Detail's bench layer or on the 3D viewer's bench
-  figure selects that observation alone (G7), and a Ctrl-click adds it or takes
-  it out, since the mark and the row are one observation;
-- the wire's `select_bench_observations` replaces the whole set, and
-  `get_bench_track` reports it as `selected_observations` (§ "The wire").
+  figure is its row's click or Ctrl-click (G12), since the mark and the row
+  are one observation, and it selects that observation alone or adds it or
+  takes it out (G7);
+- the wire's `select_bench_observations` replaces the whole set and leaves no
+  anchor, since it clicks no row, and `get_bench_track` reports it as
+  `selected_observations` (§ "The wire").
 
 **Selecting is not a step.** It pushes no version, and a change writes one
 Action Log row of kind `Selection` -- `Selected observations 0, 2 of bull-nose`
@@ -1436,8 +1468,11 @@ stays on the bench as.
 **A run every member refuses pushes nothing** and writes one failed `Bench` row
 in one sentence: the pixel, the last member tried with the stage it refused at
 and its reason, and then what the index files lacked when the run started,
-naming the member each would have fed and ending on *Build Index Files* (or on
-why the node has nowhere to put them):
+naming the member each would have fed and ending on what makes them, the first
+step missing ([index-files.md](index-files.md) § "Naming the first missing
+step"): *Build Index Files* under its present name on a node with `.sift`
+files, as here, *Build SIFT Files* before it on one with none, or why the node
+cannot have them yet:
 
 > Cannot create a track at (135.0, 6.0) in IMG_0042.jpg: every member refused;
 > the last, constellation, at constellation: no indexed keypoint sits within 30
@@ -2348,10 +2383,11 @@ it over the near plane.
 The view-only bench is tested over the wire in
 [mcp/tests/bench.rs](../../crates/sfm-explorer/src/mcp/tests/bench.rs), on a
 `sift_files` node with `.sift` files beside it: a point goes on the bench, every
-editing tool is refused with the view-only sentence and pushes nothing, the
-conversion runs, and putting the point on the bench again rebuilds the item
-with a patch frame in one version, after which it takes a verdict. Image Detail's
-greyed entries are tested in
+editing tool, `create_bench_cluster` and `create_bench_measurement` is refused
+with the view-only sentence ending in its step's closing clause and pushes
+nothing, the conversion runs, and putting the point on the bench again rebuilds
+the item with a patch frame in one version, after which it takes a verdict.
+Image Detail's greyed entries, each with its closing clause, are tested in
 [image_detail/tests.rs](../../crates/sfm-explorer/src/image_detail/tests.rs).
 
 The wire is tested in

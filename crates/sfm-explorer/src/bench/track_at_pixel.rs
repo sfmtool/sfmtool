@@ -337,8 +337,8 @@ impl AppState {
     /// Each file is named with the member that reads it, because that is why a
     /// person reading the refusal should care: the constellation member
     /// queries the SIFT index and the clusters member reads the cluster
-    /// patches. It ends by naming *Build Index Files*, or by saying why the
-    /// node cannot have them yet.
+    /// patches. It ends on what makes them, the first step missing
+    /// ([`AppState::index_files_remedy`]).
     pub(crate) fn index_files_note(&self, id: ReconId) -> Option<String> {
         let describe = |state: IndexFileState, file: &str, member: &str| match state {
             IndexFileState::Current => None,
@@ -363,13 +363,7 @@ impl AppState {
         if sentences.is_empty() {
             return None;
         }
-        sentences.push(match self.index_files_home_refusal(id) {
-            Some(why) => why,
-            None => format!(
-                "{} (the Index Files row in the Scene tree) makes both.",
-                crate::index_files::BUILD_INDEX_FILES
-            ),
-        });
+        sentences.push(self.index_files_remedy(id, "both"));
         Some(sentences.join(" "))
     }
 

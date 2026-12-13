@@ -163,7 +163,9 @@ query* when the node's index is current ([`track-view.md`](track-view.md)
 The label is the one every menu uses, `AppState::index_files_build_label`, so
 the three places a build is offered never disagree on what it is called.
 - When the build cannot start -- a busy node, no `.sift` files, no path on disk
-  -- the entry is greyed with that refusal.
+  -- the entry is greyed with that refusal. The one for no `.sift` files ends
+  naming *Build SIFT Files*, the entry above it, or why those cannot be built
+  ([index-files.md](index-files.md) § "Naming the first missing step").
 
 The build does **not** run the search when it finishes. A build over a large
 capture takes long enough that the person has moved on, and a search that lands
@@ -334,8 +336,11 @@ impl AppState {
 
     /// Why a search cannot query this node's index, or `None` when it can.
     pub(crate) fn sift_index_search_refusal(&self, id: ReconId) -> Option<String>;
-    /// Why there is no `.sift` file to index, which the build's gate asks.
+    /// Why there is no `.sift` file to index, which the build's gate asks,
+    /// ending on what makes the `.sift` files.
     pub(crate) fn sift_sources_refusal(&self, id: ReconId) -> Option<String>;
+    /// Whether any image has a `.sift` file where the node looks for it.
+    pub(crate) fn has_sift_sources(&self, id: ReconId) -> bool;
 }
 ```
 
@@ -350,7 +355,9 @@ stale index is a thing the viewer goes on showing.
 
 `sift_index_search_refusal` is the single gate a search passes: the greyed
 entry, the step and the wire refusal are one sentence, so a caller that asks
-anyway is told what the menu already said.
+anyway is told what the menu already said. With no index open it reads *"No
+SIFT index is open."* and ends on the index files' remedy
+([index-files.md](index-files.md) § "Naming the first missing step").
 
 ## The wire
 

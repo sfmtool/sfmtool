@@ -700,6 +700,7 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Switch camera model", Slow, true, false),
         ("Prune covered observations", Slow, true, false),
         ("Add image to tracks", Slow, true, false),
+        ("Add images", Slow, true, false),
         ("Build SIFT files", Slow, true, false),
         ("Build index files", Slow, true, false),
         ("Open", Fast, false, false),
@@ -1134,6 +1135,29 @@ fn real_task(operation: Operation) -> RealTask {
                 id,
                 job: Some(job),
                 _workspace: None,
+            }
+        }
+        // Add Images, over its own fixture: a workspace on disk with
+        // photographs the node does not hold, two of which it decodes.
+        "Add images" => {
+            let workspace = tempfile::tempdir().expect("a temporary directory");
+            let (state, id) = crate::add_images::tests::workspace_state(workspace.path());
+            let images = ["frames/f_9.jpg", "frames/f_10.jpg"]
+                .map(
+                    |name| sfmtool_core::reconstruction::add_images::ImageToAdd {
+                        name: name.to_string(),
+                        camera: None,
+                    },
+                )
+                .to_vec();
+            let job = state
+                .add_images_job(id, images)
+                .expect("the fixture can take images");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: Some(workspace),
             }
         }
         // The two steps that read photographs, over the bench fixture: a point

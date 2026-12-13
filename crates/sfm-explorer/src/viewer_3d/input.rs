@@ -77,13 +77,14 @@ impl Viewer3D {
             (Some(c), false) => c - 1,
         };
         let image = ImageRef::new(recon_id, index);
-        if self.camera_view.is_some() {
-            self.switch_camera_view(image, node);
-        }
+        let refused = self.switch_camera_view(image, node).err();
         // After the node's borrow: the setter needs the state mutably, and it
         // is the setter rather than the field because it is what keeps the
         // selected camera in step.
         state.select_image(Some(image));
+        if let Some(why) = refused {
+            state.action_log.fail(crate::action_log::Kind::View, why);
+        }
     }
 
     /// Handles `[` / `]` — stepping the **selected reconstruction** back and
@@ -171,7 +172,9 @@ impl Viewer3D {
                 let image = ImageRef::new(new_id, index);
                 state.select_image(Some(image));
                 if was_in_camera_view {
-                    self.switch_camera_view(image, &state.scene[to]);
+                    if let Err(why) = self.switch_camera_view(image, &state.scene[to]) {
+                        state.action_log.fail(crate::action_log::Kind::View, why);
+                    }
                 }
             }
             None => {

@@ -106,9 +106,10 @@ pub(super) struct FrustumGeometry {
     pub(super) distorted_indices: Vec<u32>,
 }
 
-/// Build every image's frustum at stub depth `far_z`, each through the image's
-/// own intrinsics (its camera with its intrinsic adjustment applied), so a
-/// frustum's far face is the cone the photograph was taken through.
+/// Build every posed image's frustum at stub depth `far_z`, each through the
+/// image's own intrinsics (its camera with its intrinsic adjustment applied),
+/// so a frustum's far face is the cone the photograph was taken through. An
+/// image with no pose draws none.
 ///
 /// Split out from [`SceneRenderer::upload_frustums`] so the geometry is
 /// assertable without a GPU buffer readback. It runs when the geometry
@@ -127,6 +128,11 @@ pub(super) fn frustum_geometry(
     let mut distorted_indices: Vec<u32> = Vec::new();
 
     for (image_idx, image) in recon.image_set.images.iter().enumerate() {
+        // An image with no pose has no place to draw a frustum at, and so
+        // none to pick; its colour slot stays, unused.
+        if !image.is_posed() {
+            continue;
+        }
         let intrinsics = recon.image_set.image_intrinsics(image_idx);
         let camera: &sfmtool_core::CameraIntrinsics = &intrinsics;
         let center = image.camera_center();

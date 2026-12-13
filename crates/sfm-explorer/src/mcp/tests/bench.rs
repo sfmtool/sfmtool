@@ -3534,7 +3534,11 @@ fn create_track_at_pixel_refuses_with_every_members_stage() {
         error.starts_with("Cannot create a track at (2.0, 125.0) in image_0.jpg: every member refused; the last, constellation, at constellation: "),
         "{error}"
     );
-    assert!(error.contains("Build Index Files"), "{error}");
+    // The index files' remedy, the first step missing: this fixture has no
+    // workspace, so no step can make them, and the sentence says why.
+    let remedy = state.index_files_remedy(state.scene[0].id, "both");
+    assert!(remedy.contains("workspace directory"), "{remedy}");
+    assert!(error.contains(&remedy), "{error}");
     let lines: Vec<&str> = error.lines().filter(|l| l.starts_with("- ")).collect();
     assert_eq!(lines.len(), 4, "{error}");
     for (line, member) in lines
@@ -4983,20 +4987,37 @@ fn a_sift_files_bench_is_view_only_until_converted_and_rebenched() {
                 "radius_px": 7.5,
             }),
         ),
+        (
+            "create_bench_measurement",
+            json!({ "reconstruction_label": "run_a", "camera_image": 3, "pixel": [81.0, 221.0] }),
+        ),
     ];
     for (tool, arguments) in refusals {
         let error = refused_call(&mut state, &mut viewer, tool, arguments.clone());
+        // What to do after the conversion depends on what the call set out
+        // to do: a step on the item rebuilds it from its point, and a start
+        // at a pixel, which put nothing on the bench, is made again.
+        let then = match tool {
+            "create_bench_cluster" => "then start the cluster again.",
+            "create_bench_measurement" => "then start the measurement again.",
+            _ => "then put the point on the bench again.",
+        };
         assert!(
             error.0.starts_with("Bench editing needs embedded patches")
                 && error.0.contains("Convert to Embedded Patches")
-                && error.0.contains("convert_to_embedded_patches"),
+                && error.0.contains("convert_to_embedded_patches")
+                && error
+                    .0
+                    .ends_with(&format!("convert_to_embedded_patches), {then}")),
             "{tool} {arguments}: {error}"
         );
     }
     assert_eq!(version_count(&state), versions, "a refusal pushes nothing");
 
     // The panel's side asks the same question and gets the same sentence.
-    let why = state.bench_edit_refusal(id).expect("view-only");
+    let why = state
+        .bench_edit_refusal(id, crate::bench::ViewOnlyStep::Track)
+        .expect("view-only");
     assert!(
         why.starts_with("Bench editing needs embedded patches"),
         "{why}"
@@ -5012,7 +5033,9 @@ fn a_sift_files_bench_is_view_only_until_converted_and_rebenched() {
         .start_convert_to_embedded_patches(id)
         .expect("well posed");
     state.finish_background_tasks();
-    assert!(state.bench_edit_refusal(id).is_none());
+    assert!(state
+        .bench_edit_refusal(id, crate::bench::ViewOnlyStep::Track)
+        .is_none());
     assert!(
         lacks_patch_frame(&state),
         "the conversion leaves the bench as it was"
@@ -5077,7 +5100,9 @@ fn edits_made_between_the_conversion_and_the_rebench_survive_it() {
         .start_convert_to_embedded_patches(id)
         .expect("well posed");
     state.finish_background_tasks();
-    assert!(state.bench_edit_refusal(id).is_none());
+    assert!(state
+        .bench_edit_refusal(id, crate::bench::ViewOnlyStep::Track)
+        .is_none());
 
     // A copy now would drop the origin and never get a patch frame.
     let versions = version_count(&state);

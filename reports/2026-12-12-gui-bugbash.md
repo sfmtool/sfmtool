@@ -107,6 +107,18 @@ and its 20th and 80th percentiles are taken by hand rather than through
 makes common (§ 3, *New Reconstruction* creates a reconstruction in which
 every image is unposed), so this blocks that work as well.
 
+> _Status (2026-12-12): **Done** — every look-through entry on `Viewer3D` now
+> asks one check, `viewer_3d::look_through_refusal`, before it computes a pose:
+> a double-click, Z, a Scene tree row, a Camera Intrinsics link, a Track View
+> row, a measurement endpoint and *Move Camera* write a failed Action Log row
+> naming the image; a `,`/`.`, `[`/`]` or playback step onto the image leaves
+> camera view; `set_view`'s `look_through` and `bench_observation` forms refuse
+> the call naming the image. The image menu greys *Move Camera* on an unposed
+> image with the reason as hover text. The fit takes its percentiles through
+> `sfmtool_core::numeric`, leaves non-finite points out, frames a non-finite
+> camera from the starting camera, and a camera row's Zoom to Fit leaves
+> unposed images out; branch `bugbash-fix-01-unposed-look-through`._
+
 ## 2. `close_reconstruction` discards unsaved changes without a refusal
 
 `saving.md` § "The close prompt": "Closing a node whose cursor is not at its
@@ -139,6 +151,8 @@ no reason to expect it to lose work. The handler,
 
 **Expected:** refused while the node (or, with `all`, any node) is dirty,
 naming it, with a long-named override like `quit`'s.
+
+> _Status (2026-12-12): **Done** — `close_reconstruction` is refused while a node it would close is dirty, naming the dirty reconstructions in the close prompt's sentence as `quit` does, and takes `force_close_no_confirmation_no_save` to close and lose the changes, its reply's `discarded` naming them. The tool has its own `ToolKind::Close` (kind `close` in the catalog) and is annotated `destructiveHint: true`, as `quit` is for the same reason; `mcp-server.md`, `saving.md` § "The close prompt" and the glossary say so, branch `bugbash-fix-02-close-unsaved`._
 
 ## 3. Ctrl+Z after a right-click edit undoes a different reconstruction
 
@@ -249,6 +263,16 @@ SIFT Files*, the step actually missing, is named by neither. After
 `build_sift_files` (17 written) both steps work. A refusal at the end of a
 chain of prerequisites should name the first missing step.
 
+> _Status (2026-12-12): **Done** — every refusal that wants the index files
+> (Resect Image, Create Track Here's all-members refusal, the descriptor
+> search) now ends on one sentence, `AppState::index_files_remedy`, that
+> names the first missing step: save first, then *Build SIFT Files and then
+> Build Index Files* on a node with no `.sift` file (or why its `.sift` files
+> cannot be built), then the build alone. *Build Index Files*' own refusal for
+> want of `.sift` files ends naming *Build SIFT Files* in the Scene tree,
+> Track View and on the wire. Specified in `index-files.md` § "Naming the
+> first missing step", branch `bugbash-fix-03-resect-refusal-remedy`._
+
 ## 7. A refused measurement is told to put the point on the bench again
 
 On a `sift_files` reconstruction, `create_bench_measurement {"camera_image":
@@ -256,6 +280,8 @@ On a `sift_files` reconstruction, `create_bench_measurement {"camera_image":
 refused with the bench-track message, ending *…then put the point on the
 bench again.* No point was involved; the remedy for a measurement is to
 convert and then start the measurement again.
+
+> _Status (2026-12-12): **Done** — the view-only sentence now ends in what to do after the conversion for the step refused (`bench::ViewOnlyStep`): *then put the point on the bench again.* for a step on a track, *then start the cluster again.* for starting a cluster, *then start the measurement again.* for `create_bench_measurement` and *New Measurement from Here* (its disabled-entry hover in Image Detail's menu and the 3D view's point menu too), *then edit the measurement again.* for a measurement's label, stated distance and endpoints, and *then commit the measurement again.* for its commit; specs updated and each caller's text pinned by tests, branch `bugbash-fix-04-measurement-refusal-text`._
 
 ## 8. The same index path field uses two separators
 

@@ -75,6 +75,39 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
         let _ = app_state.start_bundle_adjust(recon, &options);
     }
 
+    // The Add Images dialog. `Add` starts the edit on a worker, whose version
+    // is installed by a later frame's poll; `Browse...` asks for files here,
+    // through the native dialog, and lists each in the dialog or says there
+    // why it cannot be.
+    let pending = app_state
+        .add_images_prompt
+        .pending
+        .as_ref()
+        .map(|p| p.recon);
+    let loaded = pending.is_some_and(|id| app_state.node(id).is_some());
+    let busy = pending.and_then(|id| app_state.edit_refusal(id));
+    match app_state
+        .add_images_prompt
+        .show(root_ui.ctx(), loaded, busy)
+    {
+        // The refusal is already an Action Log row, written by the start.
+        Some(crate::add_images::AddImagesReply::Add(answer)) => {
+            let _ = app_state.start_add_images(answer.recon, answer.images);
+        }
+        Some(crate::add_images::AddImagesReply::Browse { recon, directory }) => {
+            if let Some(paths) = rfd::FileDialog::new()
+                .add_filter("Photographs", &crate::add_images::IMAGE_EXTENSIONS)
+                .set_directory(directory)
+                .pick_files()
+            {
+                for path in paths {
+                    app_state.browse_add_images(recon, &path);
+                }
+            }
+        }
+        None => {}
+    }
+
     // The workspace path a minimal copy records. The file was chosen in the
     // native dialog `File > Save As Minimal...` opened, and nothing has been
     // written yet, so this frame's answer is the save itself; a cancelled prompt

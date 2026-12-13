@@ -1222,7 +1222,9 @@ impl ImageDetail {
             ui,
             &interact_response,
             // A view-only bench draws its item and offers no handle on it.
-            bench.focused_track.filter(|_| bench.view_only.is_none()),
+            bench
+                .focused_track
+                .filter(|_| bench.view_only_label.is_none()),
             bench.lock,
             chord,
             &edited.base.image_set,

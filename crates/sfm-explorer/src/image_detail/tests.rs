@@ -624,7 +624,7 @@ fn starting_a_cluster_needs_only_a_pixel_and_a_node_that_is_not_busy() {
     assert_eq!(
         start_cluster_entry(BenchMenu {
             busy: Some(BUSY),
-            view_only: None,
+            view_only_label: None,
             focused_track: None,
             lock: true,
             create_track: None,
@@ -651,7 +651,7 @@ fn adding_to_the_bench_track_is_greyed_until_a_track_is_on_the_bench() {
     assert_eq!(
         add_bench_observation_entry(BenchMenu {
             busy: None,
-            view_only: None,
+            view_only_label: None,
             focused_track: Some(&track),
             lock: true,
             create_track: None,
@@ -662,7 +662,7 @@ fn adding_to_the_bench_track_is_greyed_until_a_track_is_on_the_bench() {
     assert_eq!(
         add_bench_observation_entry(BenchMenu {
             busy: Some(BUSY),
-            view_only: None,
+            view_only_label: None,
             focused_track: Some(&track),
             lock: true,
             create_track: None,
@@ -678,20 +678,35 @@ fn adding_to_the_bench_track_is_greyed_until_a_track_is_on_the_bench() {
 #[test]
 fn a_view_only_bench_greys_the_entries_that_edit_it() {
     let track = a_track();
-    const VIEW_ONLY: &str = "Bench editing needs embedded patches, and bull keeps its \
-                             patches in .sift files (sift_files), so its bench is view-only.";
+    // Each entry's sentence ends in what to do after the conversion for what
+    // the entry does.
+    let view_only = |then: &str| {
+        format!(
+            "Bench editing needs embedded patches, and bull keeps its patches in .sift files \
+             (sift_files), so its bench is view-only. Convert it with Convert to Embedded \
+             Patches (the reconstruction's menu in the Scene panel, or \
+             convert_to_embedded_patches), then {then}."
+        )
+    };
     let menu = BenchMenu {
         busy: None,
-        view_only: Some(VIEW_ONLY),
+        view_only_label: Some("bull"),
         focused_track: Some(&track),
         lock: true,
         create_track: None,
         set_endpoint: None,
     };
-    assert_eq!(start_cluster_entry(menu), Err(VIEW_ONLY.to_string()));
+    assert_eq!(
+        start_cluster_entry(menu),
+        Err(view_only("start the cluster again"))
+    );
     assert_eq!(
         add_bench_observation_entry(menu),
-        Err(VIEW_ONLY.to_string())
+        Err(view_only("put the point on the bench again"))
+    );
+    assert_eq!(
+        super::overlay::new_measurement_entry(menu),
+        Err(view_only("start the measurement again"))
     );
     assert_eq!(
         edit_on_bench_entry(menu, Some(super::overlay::FeatureHit::Point(3))),
@@ -705,7 +720,7 @@ fn the_context_menu_offers_the_two_bench_entries() {
     let track = a_track();
     let texts = context_menu_texts(BenchMenu {
         busy: None,
-        view_only: None,
+        view_only_label: None,
         focused_track: Some(&track),
         lock: true,
         create_track: None,
@@ -1144,7 +1159,7 @@ fn edit_on_bench_needs_a_feature_with_a_point_behind_it() {
         edit_on_bench_entry(
             BenchMenu {
                 busy: Some(BUSY),
-                view_only: None,
+                view_only_label: None,
                 focused_track: None,
                 lock: true,
                 create_track: None,
@@ -1692,7 +1707,7 @@ fn the_bench_layer_outlines_the_patch_where_its_corners_project() {
         0,
         BenchMenu {
             busy: None,
-            view_only: None,
+            view_only_label: None,
             focused_track: Some(&track),
             lock: true,
             create_track: None,
@@ -1820,7 +1835,7 @@ fn the_bench_layer_draws_the_projection_offset_for_every_verdict() {
             0,
             BenchMenu {
                 busy: None,
-                view_only: None,
+                view_only_label: None,
                 focused_track: Some(&judged),
                 lock: true,
                 create_track: None,
@@ -1870,7 +1885,7 @@ fn the_bench_layer_draws_nothing_without_a_track_and_no_mark_outside_it() {
             unseen,
             BenchMenu {
                 busy: None,
-                view_only: None,
+                view_only_label: None,
                 focused_track: Some(&track),
                 lock: true,
                 create_track: None,
@@ -1965,7 +1980,7 @@ fn the_bench_layer_ghosts_the_patch_in_an_image_the_track_does_not_observe() {
     let photograph = pixels(640, 480);
     let bench = BenchMenu {
         busy: None,
-        view_only: None,
+        view_only_label: None,
         focused_track: Some(&track),
         lock: true,
         create_track: None,
@@ -2028,7 +2043,7 @@ fn a_member_image_draws_its_outline_and_no_ghost_whatever_the_verdict() {
         }
         let bench = BenchMenu {
             busy: None,
-            view_only: None,
+            view_only_label: None,
             focused_track: Some(&judged),
             lock: true,
             create_track: None,
@@ -2062,7 +2077,7 @@ fn the_cluster_stage_draws_no_ghost() {
     let track = (**bench.track(&report.label).expect("just put on")).clone();
     let menu = BenchMenu {
         busy: None,
-        view_only: None,
+        view_only_label: None,
         focused_track: Some(&track),
         lock: true,
         create_track: None,
@@ -2088,7 +2103,7 @@ fn no_ghost_is_drawn_without_a_patch_frame_or_for_a_patch_it_cannot_see() {
     let (node, track, unseen) = ghost_fixture();
     let menu = |track| BenchMenu {
         busy: None,
-        view_only: None,
+        view_only_label: None,
         focused_track: Some(track),
         lock: true,
         create_track: None,
@@ -2106,7 +2121,7 @@ fn no_ghost_is_drawn_without_a_patch_frame_or_for_a_patch_it_cannot_see() {
             unseen,
             BenchMenu {
                 busy: None,
-                view_only: None,
+                view_only_label: None,
                 focused_track: Some(&unplaced),
                 lock: true,
                 create_track: None,
@@ -2129,7 +2144,7 @@ fn no_ghost_is_drawn_without_a_patch_frame_or_for_a_patch_it_cannot_see() {
             unseen,
             BenchMenu {
                 busy: None,
-                view_only: None,
+                view_only_label: None,
                 focused_track: Some(&turned),
                 lock: true,
                 create_track: None,
@@ -2220,7 +2235,7 @@ fn the_bench_layer_draws_a_pixel_cluster_at_the_radius_it_was_started_with() {
         0,
         BenchMenu {
             busy: None,
-            view_only: None,
+            view_only_label: None,
             focused_track: Some(&track),
             lock: true,
             create_track: None,
@@ -2552,7 +2567,7 @@ fn gesture(
                 None,
                 BenchMenu {
                     busy: None,
-                    view_only: None,
+                    view_only_label: None,
                     focused_track: Some(track),
                     lock,
                     create_track: None,
@@ -3759,7 +3774,7 @@ fn the_locked_ghost_draws_a_centre_mark_at_the_ghost_opacity() {
             unseen,
             BenchMenu {
                 busy: None,
-                view_only: None,
+                view_only_label: None,
                 focused_track: Some(&track),
                 lock,
                 create_track: None,
@@ -3777,7 +3792,7 @@ fn the_locked_ghost_draws_a_centre_mark_at_the_ghost_opacity() {
     for lock in [true, false] {
         let menu = BenchMenu {
             busy: None,
-            view_only: None,
+            view_only_label: None,
             focused_track: Some(&track),
             lock,
             create_track: None,
@@ -3938,7 +3953,7 @@ fn the_normal_is_drawn_in_member_images_and_in_the_locked_ghost() {
     let track = on_bench(&state, id, &label);
     let menu = |lock| BenchMenu {
         busy: None,
-        view_only: None,
+        view_only_label: None,
         focused_track: Some(&track),
         lock,
         create_track: None,
@@ -4037,7 +4052,7 @@ fn the_normal_is_hidden_end_on_absent_at_the_cluster_stage_and_not_offered_unloc
             member,
             BenchMenu {
                 busy: None,
-                view_only: None,
+                view_only_label: None,
                 focused_track: Some(track),
                 lock: true,
                 create_track: None,
@@ -4474,7 +4489,7 @@ fn drawn_paths(
         track.observations[0].image as usize,
         BenchMenu {
             busy: None,
-            view_only: None,
+            view_only_label: None,
             focused_track: Some(track),
             lock: true,
             create_track: None,
@@ -5541,10 +5556,11 @@ fn the_set_endpoint_entries_follow_the_focused_measurement_item() {
 /// *New Measurement from Here* is offered whether or not an item is focused,
 /// after the bench's two entries and before the focused measurement item's
 /// two; it is greyed while the node is busy and on a view-only bench, with
-/// the sentence the dock hands in.
+/// the view-only sentence telling the person to start the measurement again.
 #[test]
 fn new_measurement_from_here_follows_the_bench_entries() {
-    const VIEW_ONLY: &str = "bull keeps its patches in .sift files, so its bench is view-only.";
+    let view_only =
+        crate::bench::view_only_sentence("bull", crate::bench::ViewOnlyStep::NewMeasurement);
     use super::overlay::new_measurement_entry;
     use crate::bench::measurement::{set_endpoint_here_label, NEW_MEASUREMENT_HERE_LABEL};
     use crate::measurements::EndpointSide;
@@ -5593,10 +5609,10 @@ fn new_measurement_from_here_follows_the_bench_entries() {
         ),
         (
             BenchMenu {
-                view_only: Some(VIEW_ONLY),
+                view_only_label: Some("bull"),
                 ..BenchMenu::default()
             },
-            VIEW_ONLY,
+            view_only.as_str(),
         ),
     ] {
         assert_eq!(new_measurement_entry(menu), Err(why.to_string()));

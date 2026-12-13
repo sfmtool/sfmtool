@@ -36,14 +36,6 @@ fn subset_err(e: PointSubsetError) -> PyErr {
     }
 }
 
-/// A contiguous boolean array's flags.
-fn flags(array: &PyReadonlyArray1<'_, bool>, name: &str) -> PyResult<Vec<bool>> {
-    array
-        .as_slice()
-        .map(<[bool]>::to_vec)
-        .map_err(|e| PyValueError::new_err(format!("{name} must be a contiguous array: {e}")))
-}
-
 /// The keyword arguments the selection's two bindings share, as the core's
 /// order and options.
 #[allow(clippy::too_many_arguments)]
@@ -60,13 +52,7 @@ pub(crate) fn order_and_options(
     let order = match (order, rank) {
         ("random", None) => PointOrder::Random { seed },
         ("spread", None) => PointOrder::Spread { seed },
-        ("rank", Some(rank)) => PointOrder::Rank(
-            rank.as_slice()
-                .map_err(|e| {
-                    PyValueError::new_err(format!("rank must be a contiguous array: {e}"))
-                })?
-                .to_vec(),
-        ),
+        ("rank", Some(rank)) => PointOrder::Rank(to_contiguous!(rank).into_owned()),
         ("rank", None) => {
             return Err(PyValueError::new_err(
                 "order=\"rank\" needs a rank: one float per point",
@@ -89,7 +75,7 @@ pub(crate) fn order_and_options(
         min_observations_per_image: min_observations_per_image
             .unwrap_or_else(|| default_min_observations_per_image(max_observations_per_image)),
         min_track_length,
-        images: images.map(|i| flags(&i, "images")).transpose()?,
+        images: images.map(|i| to_contiguous!(i).into_owned()),
     };
     Ok((order, options))
 }
@@ -117,13 +103,6 @@ fn run_selection<'py>(
         report.images_below_minimum.into_pyarray(py),
     )?;
     Ok(dict)
-}
-
-/// A contiguous `uint32` array's entries.
-fn indexes<'a>(array: &'a PyReadonlyArray1<'_, u32>, name: &str) -> PyResult<&'a [u32]> {
-    array
-        .as_slice()
-        .map_err(|e| PyValueError::new_err(format!("{name} must be a contiguous array: {e}")))
 }
 
 /// Choose a subset of the points and observations of tracks given as arrays.
@@ -228,11 +207,11 @@ fn select_point_subset_of_tracks_py<'py>(
         }
         None => None,
     };
-    let point_indexes = indexes(&point_indexes, "point_indexes")?;
-    let image_indexes = indexes(&image_indexes, "image_indexes")?;
+    let point_indexes = to_contiguous!(point_indexes);
+    let image_indexes = to_contiguous!(image_indexes);
     let tracks = PointSubsetTracks {
-        point_indexes,
-        image_indexes,
+        point_indexes: &point_indexes,
+        image_indexes: &image_indexes,
         point_count,
         image_count,
         positions_xyzw: positions.as_deref(),
@@ -369,8 +348,8 @@ impl PySfmrReconstruction {
     /// Cancelling it stops the call. The GIL is released while it runs.
     ///
     /// Raises:
-    ///     ValueError: A mask has the wrong length or is not contiguous, or
-    ///         keeps a point with none of its observations.
+    ///     ValueError: A mask has the wrong length or keeps a point with none
+    ///         of its observations.
     ///     OSError: A ``.sift`` file could not be read.
     ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
     ///     or ``progress``'s ``on_event`` raised while the call ran, which
@@ -385,8 +364,8 @@ impl PySfmrReconstruction {
         keep_observation: PyReadonlyArray1<'_, bool>,
         progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<PySfmrReconstruction> {
-        let keep_point = flags(&keep_point, "keep_point")?;
-        let keep_observation = flags(&keep_observation, "keep_observation")?;
+        let keep_point = to_contiguous!(keep_point);
+        let keep_observation = to_contiguous!(keep_observation);
         let recon = self.inner();
         let out = run(py, progress.as_deref(), Watch::AtEvents, |p| {
             recon.filter_observations_by_mask(&keep_point, &keep_observation, p)

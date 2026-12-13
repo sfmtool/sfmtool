@@ -8,8 +8,8 @@
 //! carries the whole-node actions (select, zoom to fit, align, reset and bake
 //! transform, scale to the median measurement, tint, bundle adjust,
 //! retriangulate, refit, prune covered
-//! observations, build the .sift files and the index files, convert to embedded
-//! patches, convert to and drop patch surfaces, close),
+//! observations, add images, build the .sift files and the index files,
+//! convert to embedded patches, convert to and drop patch surfaces, close),
 //! the three
 //! Index Files rows' ([`index_files_menu`], [`sift_index_menu`],
 //! [`cluster_patches_menu`]) carry the ways to give a node its index files or
@@ -58,6 +58,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_refine_normals_entry(ui, node, out);
     show_fill_surface_gaps_entry(ui, node, out);
     show_prune_covered_entry(ui, node, out);
+    show_add_images_entry(ui, node, out);
     // Above the conversion because it is where a person looks first: the
     // reconstruction row is the row they have in hand when they find a search
     // greyed, and the Index Files rows below it offer the same entry.
@@ -159,6 +160,40 @@ fn show_scale_to_median_measurement_entry(
         .clicked()
     {
         out.response.scale_to_median_measurement = Some(node.id);
+        ui.close();
+    }
+}
+
+/// `Add Images...`: photographs of the node's workspace appended as images
+/// without poses, behind a dialog that lists the ones in the node's own image
+/// directories with the camera each would be read through.
+///
+/// Directly above `Build SIFT Files`, the step that follows it: an added image
+/// has no `.sift` file until that entry builds one, and no index file lists
+/// it until `Build Index Files` is run again. Greyed rather than hidden when
+/// it cannot run: a busy node and an open camera model proposal first, on
+/// their own sentences, then the core edit's refusals of the whole
+/// reconstruction (`add_images::node_refusal`), which the step and the wire
+/// ask too.
+fn show_add_images_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+    let refusal = out
+        .edit_refusal(node.id)
+        .map(str::to_string)
+        .or_else(|| crate::add_images::node_refusal(node.recon()));
+    let entry = ui
+        .add_enabled(
+            refusal.is_none(),
+            egui::Button::new(crate::add_images::ADD_IMAGES),
+        )
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Add photographs of the workspace that this reconstruction does not hold, as images \
+             without poses, as one version. Lists the ones in its image directories with the \
+             camera each would be read through. Runs on a worker thread and can be cancelled; \
+             Undo (Ctrl+Z) takes them out again.",
+        );
+    if out.hit(row_id(node.id, "add_images"), entry).clicked() {
+        out.response.add_images = Some(node.id);
         ui.close();
     }
 }

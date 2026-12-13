@@ -497,6 +497,16 @@ the rows of a node opened since are filled when the task answers its photographs
 filled rows are the node's like the rest of its column: no version is pushed, the node
 gains no unsaved changes, and a save writes no thumbnail.
 
+**A version that gains an image** the column was not built for, as *Add Images* makes in a
+file with no thumbnail column, gets its row from `drive_thumbnail_fills` too: read on the
+same pool, once for each base the node holds, from the image's `.sift` thumbnail, else from
+its photograph, decoded whole where its mipmap is not current (the open leaves such an
+out-of-core photograph as the placeholder until *Build mipmaps*), and appended to the
+column (`DisplayThumbnails::with_names`). That is a new build of the column, whose count of
+fills starts again, so the strip reloads its thumbnails and its barcode from it, the new
+row included, wherever it is scrolled ([edits/add-images.md](edits/add-images.md)). A file that carries thumbnails needs none:
+the edit writes the new row into the value's own column, which `row_for` falls back to.
+
 **Display thumbnails are the node's, not the value's.** They live on the scene node beside
 its history and never enter an `ImageSet`, so nothing the viewer builds can reach a save
 or a content hash: a file opened without thumbnails is saved without them, whatever was
@@ -574,6 +584,12 @@ egui's ordinary tooltip on the strip's own response, so it waits for the hover d
 hidden by a click and while the image menu is open, and leaves the cross-panel hover and
 the click and double-click handling as they are. The second line is a local path, so a
 screenshot of the tooltip crops it out.
+
+**An image with no pose** is marked on the strip itself, since it draws no frustum in the
+3D viewer: a `no pose` label on a dark backing in the top-left corner of its thumbnail
+(`image_browser::NO_POSE_MARK`), which the tooltip's `, unposed` explains. Such images are
+what *Add Images* appends ([edits/add-images.md](edits/add-images.md)). A double-click on
+its thumbnail selects it and enters no camera view, as § "Entering Camera View Mode" says.
 
 ### Image Detail
 
@@ -1295,7 +1311,8 @@ Camera view mode can be entered in three ways:
 
 All three paths set `selected_image` and activate `CameraViewMode` on the `Viewer3D`. The
 3D viewer then snaps to the camera's pose with best-fit FOV and loads the full-resolution
-background image (existing behavior).
+background image (existing behavior). An image with no pose is not looked through
+([camera-views.md](camera-views.md) § "Viewing camera N (common operation)").
 
 ## Image Detail: 2D pan and zoom navigation
 
@@ -1415,7 +1432,8 @@ endpoint A at the image shown and the pixel the menu was opened at and nothing
 else, focuses it, and raises Measurement View beside Image Detail, never over
 it (G9), in one version (`Put distance from IMG_0042@142,198 on the bench`).
 It is greyed with the reason as hover text while a background task holds the
-node and on a view-only bench (`overlay::new_measurement_entry`), and the
+node and on a view-only bench, there in the sentence that ends *then start the
+measurement again.* (`overlay::new_measurement_entry`), and the
 panel keeps the pixel for `app.rs`, which applies it once the dock is back in
 the state (`ImageDetail::take_measurement_start`,
 `AppState::start_measurement_here`), since the raise is a layout operation
@@ -1459,9 +1477,10 @@ at lives.
 On a `sift_files` node the bench is view-only ([`bench.md`](bench.md) § "A
 view-only bench"): `Start cluster on the bench here` and `Add observation to
 bench track here` are greyed with the sentence that names Convert to Embedded
-Patches, and the bench layer draws the focused item with no handle on it.
-`Edit on Bench` stays live, since putting a point on the bench is how it is
-viewed.
+Patches and ends in what to do after it, *then start the cluster again.* for
+the first and *then put the point on the bench again.* for the second, and the
+bench layer draws the focused item with no handle on it. `Edit on Bench` stays
+live, since putting a point on the bench is how it is viewed.
 
 `Create Track Here` acts at the pixel the menu was opened at, **not** at a
 feature near it, so it is offered anywhere on the photograph, whether or not a

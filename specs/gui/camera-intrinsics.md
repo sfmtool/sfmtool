@@ -477,7 +477,8 @@ The node body has a group above the images group, so its two rows read:
   and G4. It zooms the 3D viewport to fit every image using
   this camera —
   the same `zoom_to_fit_points` call `zoom_to_node` makes, over that subset of
-  the node's **camera centres** rather than over the node's points. (The two
+  the node's **camera centres** rather than over the node's points, leaving
+  out an image with no pose, which has no centre. (The two
   frame different things: a node's zoom-to-fit frames its point cloud, and a
   camera has no points of its own.)
   For a rig this frames one sensor's whole trajectory

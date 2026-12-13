@@ -44,7 +44,7 @@ use super::{
     JsonReply, Outcome, PinRows, ResizeTarget, ThresholdChange, ToolError, TranslateTarget,
     ViewpointSel,
 };
-use crate::bench::{PatchEdit, Seed};
+use crate::bench::{PatchEdit, Seed, ViewOnlyStep};
 use crate::scene::ReconId;
 use crate::state::AppState;
 
@@ -277,7 +277,7 @@ pub(super) fn create_bench_cluster(
     named: Option<&str>,
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(label))?;
-    view_only(state, id)?;
+    view_only(state, id, ViewOnlyStep::NewCluster)?;
     let image = resolve_camera_image(state, id, selector)?;
     let mut made: Option<crate::bench::Seeded> = None;
     let reply = edit::edited(state, id, |state| {
@@ -1648,7 +1648,7 @@ fn target(
 /// bench is view-only (`AppState::bench_view_only_refusal`).
 ///
 /// Asked before anything else the tool reads, so a call on a `sift_files`
-/// node gets the one sentence that names the remedy, rather than a refusal
+/// node gets the sentence that names the remedy, rather than a refusal
 /// about a missing patch frame or a no-effect answer.
 fn edit_target(
     state: &AppState,
@@ -1656,13 +1656,13 @@ fn edit_target(
     named: Option<&str>,
 ) -> Result<(ReconId, String), ToolError> {
     let id = resolve_reconstruction(state, Some(label))?;
-    view_only(state, id)?;
+    view_only(state, id, ViewOnlyStep::Track)?;
     target(state, label, named)
 }
 
-/// The view-only refusal of `id`'s bench as a tool error.
-fn view_only(state: &AppState, id: ReconId) -> Result<(), ToolError> {
-    match state.bench_view_only_refusal(id) {
+/// The view-only refusal of `id`'s bench for `step` as a tool error.
+fn view_only(state: &AppState, id: ReconId, step: ViewOnlyStep) -> Result<(), ToolError> {
+    match state.bench_view_only_refusal(id, step) {
         Some(why) => Err(ToolError::new(why)),
         None => Ok(()),
     }

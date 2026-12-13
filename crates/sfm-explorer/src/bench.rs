@@ -51,7 +51,7 @@ use sfmtool_core::EditedReconstruction;
 
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
-use crate::click::Click;
+use crate::click::{Click, RowClick};
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, version_before, DECODE_AND_STEP};
@@ -86,19 +86,55 @@ pub(crate) const IN_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 92, 246)
 /// [`IN_COLOR`]'s companion for an observation the track does not keep.
 pub(crate) const OUT_COLOR: egui::Color32 = egui::Color32::from_rgb(130, 104, 150);
 
-/// The sentence that refuses every bench edit on the `sift_files` node called
-/// `label`, and greys every control that offers one.
+/// What a step refused on a view-only bench set out to do, which decides what
+/// [`view_only_sentence`] tells the person to do once the reconstruction is
+/// converted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ViewOnlyStep {
+    /// A step on a track put on the bench from a point. The conversion leaves
+    /// the item without a patch frame, and putting its point on the bench again
+    /// rebuilds it with the one the point then carries
+    /// (`AppState::rebuilt_with_patch_frame`).
+    Track,
+    /// Starting a cluster at a pixel, which put nothing on the bench.
+    NewCluster,
+    /// Starting a measurement at a pixel, which put nothing on the bench.
+    NewMeasurement,
+    /// An edit of a measurement item: its label, its stated distance or an
+    /// endpoint. The conversion leaves the item on the bench as it is, and it
+    /// takes the edit once the bench is editable.
+    MeasurementEdit,
+    /// Committing a measurement item, which the conversion leaves on the
+    /// bench as it is.
+    MeasurementCommit,
+}
+
+impl ViewOnlyStep {
+    /// The sentence's closing clause, after "then".
+    fn retry(self) -> &'static str {
+        match self {
+            Self::Track => "put the point on the bench again",
+            Self::NewCluster => "start the cluster again",
+            Self::NewMeasurement => "start the measurement again",
+            Self::MeasurementEdit => "edit the measurement again",
+            Self::MeasurementCommit => "commit the measurement again",
+        }
+    }
+}
+
+/// The sentence that refuses `step` on the `sift_files` node called `label`,
+/// and greys every control that offers it.
 ///
 /// It names the one remedy, Convert to Embedded Patches, by its menu entry and
-/// by its MCP tool, and what to do after it: an item put on the bench before
-/// the conversion is rebuilt with a patch frame when its point is put on
-/// the bench again.
-pub(crate) fn view_only_sentence(label: &str) -> String {
+/// by its MCP tool, and what to do after it, which depends on the step
+/// ([`ViewOnlyStep`]).
+pub(crate) fn view_only_sentence(label: &str, step: ViewOnlyStep) -> String {
     format!(
         "Bench editing needs embedded patches, and {label} keeps its patches in .sift files \
          (sift_files), so its bench is view-only. Convert it with Convert to Embedded Patches \
          (the reconstruction's menu in the Scene panel, or convert_to_embedded_patches), then \
-         put the point on the bench again."
+         {}.",
+        step.retry()
     )
 }
 
@@ -399,6 +435,10 @@ pub(crate) struct BenchRows {
     /// The selected observations, by position in the track's list, ascending
     /// and without repeats.
     pub(crate) observations: Vec<usize>,
+    /// G12's anchor: the observation of the last row clicked or Ctrl-clicked,
+    /// which a Shift-click selects the range from. `None` after the wire's
+    /// `select_bench_observations`, which clicks no row.
+    pub(crate) anchor: Option<usize>,
 }
 
 impl AppState {
@@ -639,18 +679,23 @@ impl AppState {
     /// ascending. Empty unless that track is the focused item and the selection
     /// was made on it.
     pub(crate) fn selected_bench_observations(&self, id: ReconId, label: &str) -> &[usize] {
-        let Some(rows) = &self.bench_rows else {
-            return &[];
-        };
+        self.bench_rows_of(id, label)
+            .map_or(&[], |rows| rows.observations.as_slice())
+    }
+
+    /// The row selection of the track called `label` on `id`'s bench, when
+    /// that track is the focused item and the selection was made on it.
+    fn bench_rows_of(&self, id: ReconId, label: &str) -> Option<&BenchRows> {
+        let rows = self.bench_rows.as_ref()?;
         let item = self.bench(id).and_then(|bench| bench.id(label));
         let focused = self
             .focused_item
             .filter(|focused| focused.node == id)
             .map(|focused| focused.item);
         if rows.recon != id || item.is_none() || item != Some(rows.item) || item != focused {
-            return &[];
+            return None;
         }
-        &rows.observations
+        Some(rows)
     }
 
     /// The one selected observation of `label`'s track on `id`'s bench, when
@@ -675,11 +720,24 @@ impl AppState {
     /// index past the end of the list. A change writes one `Selection` row,
     /// folded into the one before it when that was also a change of these rows,
     /// so a run of Ctrl-clicks reads as one line.
+    #[cfg(any(test, feature = "mcp"))]
     pub(crate) fn select_bench_observations(
         &mut self,
         id: ReconId,
         label: &str,
         observations: &[usize],
+    ) -> Result<(), String> {
+        self.set_bench_rows(id, label, observations, None)
+    }
+
+    /// `select_bench_observations` with the anchor `anchor`, which is
+    /// set even when the selected observations stay as they were.
+    fn set_bench_rows(
+        &mut self,
+        id: ReconId,
+        label: &str,
+        observations: &[usize],
+        anchor: Option<usize>,
     ) -> Result<(), String> {
         let bench = self.bench(id).ok_or(crate::state::NOT_LOADED)?;
         let track = bench
@@ -701,9 +759,7 @@ impl AppState {
         let mut chosen = observations.to_vec();
         chosen.sort_unstable();
         chosen.dedup();
-        if self.selected_bench_observations(id, label) == chosen.as_slice() {
-            return Ok(());
-        }
+        let unchanged = self.selected_bench_observations(id, label) == chosen.as_slice();
         let text = match chosen.as_slice() {
             [] => format!("Cleared the selected observations of {label}"),
             [one] => format!("Selected observation {one} of {label}"),
@@ -716,38 +772,67 @@ impl AppState {
             recon: id,
             item,
             observations: chosen,
+            anchor,
         });
+        if unchanged {
+            return Ok(());
+        }
         self.action_log
             .record_run(Kind::Selection, "bench observations", text);
         Ok(())
     }
 
-    /// A click on one observation of the focused track `label`: with `extend`
-    /// clear, that observation alone; with it set (Ctrl or Shift held), that
-    /// observation added to the selection, or taken out of it when it was in.
+    /// A click on one observation of the focused track `label`, as G12 says:
+    /// a click selects that observation alone and a Ctrl-click adds it or takes
+    /// it out, each making it the anchor; a Shift-click selects the
+    /// observations from the anchor to it, in `shown`, the order Track View
+    /// draws the rows in, and a Ctrl+Shift-click adds them, each leaving the
+    /// anchor where it is. With no anchor, or one `shown` does not hold, the
+    /// clicked observation is the anchor, so the range is that observation
+    /// alone.
     ///
     /// What a Track View row click and a click on a mark of either bench layer
-    /// do. A refusal is written to the Action Log, since a click has no caller
-    /// to hand it back to.
+    /// do; a mark's click is only ever a click or a Ctrl-click. A refusal is
+    /// written to the Action Log, since a click has no caller to hand it back
+    /// to.
     pub(crate) fn pick_bench_observation(
         &mut self,
         id: ReconId,
         label: &str,
         observation: usize,
-        extend: bool,
+        click: RowClick,
+        shown: &[usize],
     ) {
-        let mut chosen = if extend {
-            self.selected_bench_observations(id, label).to_vec()
-        } else {
-            Vec::new()
-        };
-        match chosen.iter().position(|&r| r == observation) {
-            Some(at) if extend => {
-                chosen.remove(at);
+        let rows = self.bench_rows_of(id, label);
+        let selected = rows.map_or(&[][..], |rows| rows.observations.as_slice());
+        let anchor = rows.and_then(|rows| rows.anchor);
+        let (chosen, anchor) = match click {
+            RowClick::Select => (vec![observation], Some(observation)),
+            RowClick::Toggle => {
+                let mut chosen = selected.to_vec();
+                match chosen.iter().position(|&r| r == observation) {
+                    Some(at) => {
+                        chosen.remove(at);
+                    }
+                    None => chosen.push(observation),
+                }
+                (chosen, Some(observation))
             }
-            _ => chosen.push(observation),
-        }
-        if let Err(why) = self.select_bench_observations(id, label, &chosen) {
+            RowClick::Range | RowClick::AddRange => {
+                let at = |row: usize| shown.iter().position(|&r| r == row);
+                let range = match (anchor.and_then(at), at(observation)) {
+                    (Some(from), Some(to)) => shown[from.min(to)..=from.max(to)].to_vec(),
+                    _ => vec![observation],
+                };
+                let anchor = anchor.filter(|&a| at(a).is_some()).or(Some(observation));
+                let mut chosen = range;
+                if click == RowClick::AddRange {
+                    chosen.extend_from_slice(selected);
+                }
+                (chosen, anchor)
+            }
+        };
+        if let Err(why) = self.set_bench_rows(id, label, &chosen, anchor) {
             self.action_log.fail(Kind::Selection, why);
         }
     }
@@ -782,6 +867,7 @@ impl AppState {
             .iter()
             .filter_map(|&row| map.get(row).copied().flatten())
             .collect();
+        rows.anchor = rows.anchor.and_then(|row| map.get(row).copied().flatten());
         if rows.observations.is_empty() {
             self.bench_rows = None;
         }
@@ -1079,15 +1165,16 @@ impl AppState {
 
     /// Why a step that edits `id`'s bench cannot run, or `None` when it can:
     /// the node busy, and then a view-only bench
-    /// ([`Self::bench_view_only_refusal`]).
+    /// ([`Self::bench_view_only_refusal`]), whose sentence ends in what to do
+    /// after the conversion for `step`.
     ///
     /// What every editing step asks first, and what greys the controls that
     /// offer one, so the greyed control and the refused call give one sentence.
     /// Putting a point on the bench, focusing, renaming, discarding and
     /// clearing are not edits of a track and ask only [`Self::busy_refusal`].
-    pub(crate) fn bench_edit_refusal(&self, id: ReconId) -> Option<String> {
+    pub(crate) fn bench_edit_refusal(&self, id: ReconId, step: ViewOnlyStep) -> Option<String> {
         self.busy_refusal(id)
-            .or_else(|| self.bench_view_only_refusal(id))
+            .or_else(|| self.bench_view_only_refusal(id, step))
     }
 
     /// Why `id`'s bench is view-only, or `None` when it is not.
@@ -1096,12 +1183,23 @@ impl AppState {
     /// so a point put on the bench from it carries no patch frame, and a
     /// track built there could not be committed back. Its bench items can be
     /// looked at, and nothing on its bench can be edited (`specs/gui/bench.md`
-    /// § "A view-only bench").
-    pub(crate) fn bench_view_only_refusal(&self, id: ReconId) -> Option<String> {
+    /// § "A view-only bench"). The sentence ends in what to do after the
+    /// conversion for `step` ([`view_only_sentence`]).
+    pub(crate) fn bench_view_only_refusal(
+        &self,
+        id: ReconId,
+        step: ViewOnlyStep,
+    ) -> Option<String> {
         let node = self.node(id)?;
         node.edited()
             .has_feature_indexes()
-            .then(|| view_only_sentence(&node.label))
+            .then(|| view_only_sentence(&node.label, step))
+    }
+
+    /// Whether `id`'s bench is view-only ([`Self::bench_view_only_refusal`]).
+    pub(crate) fn bench_is_view_only(&self, id: ReconId) -> bool {
+        self.node(id)
+            .is_some_and(|node| node.edited().has_feature_indexes())
     }
 
     /// The track a re-bench of `point` replaces the item `label` with, or
@@ -1115,7 +1213,7 @@ impl AppState {
     /// on, so the item may have taken edits between the conversion and the
     /// re-bench, and none of them is dropped.
     fn rebuilt_with_patch_frame(&self, point: PointRef, label: &str) -> Option<EditableTrack> {
-        if self.bench_view_only_refusal(point.recon).is_some() {
+        if self.bench_is_view_only(point.recon) {
             return None;
         }
         let node = self.node(point.recon)?;
@@ -1143,7 +1241,7 @@ impl AppState {
     /// with every frame: it reads the point's stored patch frame rather than
     /// building a track.
     pub(crate) fn duplicate_refusal(&self, id: ReconId, label: &str) -> Option<String> {
-        if self.bench_view_only_refusal(id).is_some() {
+        if self.bench_is_view_only(id) {
             return None;
         }
         let node = self.node(id)?;
@@ -1195,7 +1293,7 @@ impl AppState {
         seed: &Seed,
         label: Option<&str>,
     ) -> Result<Seeded, String> {
-        if let Some(why) = self.bench_edit_refusal(image.recon) {
+        if let Some(why) = self.bench_edit_refusal(image.recon, ViewOnlyStep::NewCluster) {
             return Err(why);
         }
         let seeded = self.seeded_at(image, seed)?;
@@ -1861,7 +1959,7 @@ impl AppState {
         label: &str,
     ) -> Result<String, String> {
         if let Some(why) = self
-            .bench_edit_refusal(id)
+            .bench_edit_refusal(id, ViewOnlyStep::Track)
             .or_else(|| self.duplicate_refusal(id, label))
         {
             return Err(why);
@@ -1884,7 +1982,7 @@ impl AppState {
         label: &str,
         observations: &[usize],
     ) -> Result<String, String> {
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::Track) {
             return Err(why);
         }
         let index = self.node_index(id)?;
@@ -2169,7 +2267,7 @@ impl AppState {
         id: ReconId,
         label: &str,
     ) -> Result<Committed, String> {
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::Track) {
             return Err(why);
         }
         // The one bench step that writes the reconstruction, so a camera
@@ -2349,7 +2447,7 @@ impl AppState {
         // Before the no-effect answer: on a view-only bench no stage step is
         // offered, so none is reported as one that happened to change nothing.
         let lead = format!("Cannot set the stage of {label}: ");
-        if let Some(why) = self.bench_view_only_refusal(id) {
+        if let Some(why) = self.bench_view_only_refusal(id, ViewOnlyStep::Track) {
             let why = led(&lead, &lead, why);
             self.action_log.fail(Kind::Bench, why.clone());
             return Err(why);
@@ -2508,7 +2606,7 @@ impl AppState {
         label: &str,
         observation: usize,
     ) -> Option<String> {
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::Track) {
             return Some(why);
         }
         let track = self.bench_track(id, label)?;
@@ -2611,7 +2709,7 @@ impl AppState {
         label: &str,
         observation: usize,
     ) -> Option<String> {
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::Track) {
             return Some(why);
         }
         if let Some(why) = self.sift_index_search_refusal(id) {
@@ -3414,7 +3512,7 @@ impl AppState {
         id: ReconId,
         label: &str,
     ) -> Result<(usize, Arc<Bench>, Arc<EditableTrack>), String> {
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::Track) {
             return Err(why);
         }
         let index = self.node_index(id)?;

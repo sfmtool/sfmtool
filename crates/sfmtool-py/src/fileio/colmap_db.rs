@@ -91,7 +91,7 @@ pub fn write_colmap_db(
 
     // Convert numpy arrays to Rust vecs. The writer checks that each holds
     // one row per image.
-    let cam_idx_slice = camera_indexes.as_slice()?;
+    let cam_idx_slice = to_contiguous!(camera_indexes);
     let quats: Vec<[f64; 4]> = fixed_rows(&quaternions_wxyz, "quaternions_wxyz")?;
     let trans: Vec<[f64; 3]> = fixed_rows(&translations_xyz, "translations_xyz")?;
 
@@ -211,7 +211,7 @@ pub fn write_colmap_db(
     let write_data = colmap_db::ColmapDbWriteData {
         cameras: &cameras,
         image_names: &image_names,
-        camera_indexes: cam_idx_slice,
+        camera_indexes: &cam_idx_slice,
         quaternions_wxyz: &quats,
         translations_xyz: &trans,
         keypoints_per_image: &keypoints_per_image,

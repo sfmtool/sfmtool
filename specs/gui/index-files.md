@@ -40,7 +40,8 @@ Three steps read the files, and each reads a file **only while it is
 
 - **The descriptor search** (`search_bench_track_descriptors`, Track View's
   row menu) queries the SIFT index, and is refused naming the index's own state
-  when it is not current ([sift-index.md](sift-index.md)).
+  when it is not current ([sift-index.md](sift-index.md)); with no index open,
+  the refusal ends on what makes one (§ "Naming the first missing step").
 - **Create Track Here** (Image Detail's menu entry and its Control+Shift click,
   and `create_track_at_pixel` on the wire) reads both: the cluster patches for
   the track-at-pixel cascade's clusters member, and the SIFT index, with every
@@ -48,19 +49,20 @@ Three steps read the files, and each reads a file **only while it is
   ([bench.md](bench.md) § "Create Track Here"). It is not refused when they are
   missing or stale, because its transfer and sweep members read neither: the
   member that would have read a file refuses and names what it lacked, and when
-  every member refuses, the refusal says which files were not current and names
-  *Build Index Files*. The contents are read on the worker, the clusters out of
-  the `.matches` and the keypoints out of the `.sift` files; what the node holds
-  open is the forest handle and the file's facts, as below.
+  every member refuses, the refusal says which files were not current and ends
+  on what makes them (§ "Naming the first missing step"). The contents are
+  read on the worker, the clusters out of the `.matches` and the keypoints out
+  of the `.sift` files; what the node holds open is the forest handle and the
+  file's facts, as below.
 - **Resect Image** (the image menu's entry, and `resect_camera_image` on the
   wire) reads the cluster patches, whose clusters it uses beside the tracks as
   correspondences, each cluster as a track of its own
   ([edits/resect-image.md](edits/resect-image.md)). It **needs** the file: when
   the file is `none` or `stale`, the entry is greyed and the step refused with
-  one sentence that names the state (and a stale file's reason) and ends with
-  *Build Index Files* / *Rebuild Index Files*, or with *save first* on a node
-  with no path. It reads the whole `.matches` on every run, on the GUI thread,
-  as the step itself runs there. The SIFT index is not read.
+  one sentence that names the state (and a stale file's reason) and ends on
+  what makes a current one (§ "Naming the first missing step"). It reads the
+  whole `.matches` on every run, on the GUI thread, as the step itself runs
+  there. The SIFT index is not read.
 
 ## none, current, stale
 
@@ -148,7 +150,8 @@ there, and opens both. It is live on a node that has been saved, whose images
 have at least one `.sift` file, and that nothing is running on
 (`AppState::build_index_files_refusal`). A node whose images have no `.sift`
 file gets them from *Build SIFT Files*, the entry above it (§ "Building the
-.sift files").
+.sift files"), and the refusal for want of them ends naming that entry, or why
+it cannot build them (§ "Naming the first missing step").
 
 **A current index is kept when the cluster patches are the file that is
 missing or out of date.** When the index open beside the node is at the node's
@@ -293,6 +296,42 @@ conversion when it pushed one, which ends *"…, in ‹new prefix›, moved from
 *"Writing the .sift files into ‹prefix›"*, which after a switch or a
 conversion ends *", moved from ‹old prefix›"*.
 
+## Naming the first missing step
+
+The index files are made at the end of a chain of steps: the node is saved,
+its images get `.sift` files, and the index files are built from those. A
+refusal that wants the index files ends on one sentence that names the
+**first** step of that chain still missing, so the entry it names is one a
+person can take (`AppState::index_files_remedy`). *Resect Image*, *Create Track
+Here*'s refusal when every member refuses, and the descriptor search with no
+index open all end on it:
+
+- On a node with no path on disk, the *save first* sentence, *"Save ‹label›
+  first: the index files are written beside the .sfmr file."*
+- On a node none of whose images has a `.sift` file, *"No .sift file of
+  ‹label› could be found to index: Build SIFT Files and then Build Index Files
+  (the Index Files row in the Scene tree) make it."*, each entry under its
+  present name (*Switch SIFT Extraction to sfmtool and Build SIFT Files*, or
+  *Rebuild Index Files*). When the `.sift` files cannot be built, the sentence
+  after *"…could be found to index."* is instead the one that greys *Build SIFT
+  Files*, such as the one for version 1 `sfmtool` settings (§ "Building the
+  .sift files"), and neither build is named.
+- Otherwise, *"Build Index Files (the Index Files row in the Scene tree) makes
+  it."*, under the entry's present name.
+
+The last words say what the build makes for that refusal: *it* for Resect
+Image's cluster patches, *both* for Create Track Here's two files, *one* for
+the search's index. A busy node is not a missing step: the entry it greys says
+so itself, and a refusal that ends on the remedy names the step to take once
+the node is free.
+
+The same rule greys *Build Index Files* itself. Its refusal for want of `.sift`
+files, *"No .sift file of ‹label› could be found, so there are no descriptors
+to index."*, ends with *"Build SIFT Files (the Index Files row in the Scene
+tree) makes them."* under that entry's present name, or with why the `.sift`
+files cannot be built (`AppState::sift_files_remedy`), in every menu that
+offers the build and in the `build_index_files` refusal on the wire.
+
 ## The Scene tree rows
 
 The node's last group row is **Index Files**, open by default, with the two
@@ -339,6 +378,9 @@ impl AppState {
     /// The look and the re-derivation for both files, in that order.
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
     pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
+    /// The sentence a refusal that wants the index files ends on: the first
+    /// step missing, with `made` the words for what the build makes there.
+    pub(crate) fn index_files_remedy(&self, id: ReconId, made: &str) -> String;
     pub(crate) fn index_files_build_label(&self, id: ReconId) -> &'static str;
     pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<(), String>;
     /// The build's work, owning what it reads, for the starter and the tests.
@@ -378,6 +420,11 @@ impl AppState {
     /// What a build of `id` does to its definition first.
     pub(crate) fn sift_record_change(&self, id: ReconId) -> RecordChange;
     pub(crate) fn build_sift_files_refusal(&self, id: ReconId) -> Option<String>;
+    /// The same refusal without the busy node, which passes.
+    pub(crate) fn sift_files_lasting_refusal(&self, id: ReconId) -> Option<String>;
+    /// What makes the `.sift` files: the entry under its present name, or why
+    /// they cannot be built.
+    pub(crate) fn sift_files_remedy(&self, id: ReconId) -> String;
     pub(crate) fn start_build_sift_files(&mut self, id: ReconId) -> Result<Option<u64>, String>;
     pub(crate) fn build_sift_files_job(&self, id: ReconId) -> Result<Job, String>;
     /// What the task's landing calls, however the build ended.
@@ -453,7 +500,12 @@ eight phases, ending at the end; a cancel in the cluster half handing back the
 index it wrote and writing no cluster patches; a missing photograph failing the
 cluster half naming the file; files opened by a path spelled another way kept
 spelled as the build spells them; and the open and the close refusing when there is
-nothing to do. The rows are tested in
+nothing to do. The remedy: on a node with no `.sift` file, Resect Image's
+refusal, the search's and Create Track Here's note naming the `.sift` build
+before the index build, and the index build's own refusal ending on the `.sift`
+build; on version 1 `sfmtool` settings, naming neither build; and with a
+`.sift` file, the build alone, as *Rebuild* once a stale cluster-patches file
+is open. The rows are tested in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs), the
 wire in [mcp/tests/render.rs](../../crates/sfm-explorer/src/mcp/tests/render.rs)
 (the `index_files` object on `get_bench` and `get_scene`, the three tools, and

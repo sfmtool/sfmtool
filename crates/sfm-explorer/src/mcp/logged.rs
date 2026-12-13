@@ -92,6 +92,8 @@ impl Command {
             Command::MoveCameraImage { .. } => "move_camera_image",
             Command::ResectCameraImage { .. } => "resect_camera_image",
             Command::AddCameraImageToTracks { .. } => "add_camera_image_to_tracks",
+            Command::AddCameraImages { .. } => "add_camera_images",
+            Command::ListCameraImageCandidates { .. } => "list_camera_image_candidates",
             Command::BundleAdjust { .. } => "bundle_adjust",
             Command::SwitchCameraModel { .. } => "switch_camera_model",
             Command::ApplyCameraModelProposal { .. } => "switch_camera_model",
@@ -208,6 +210,10 @@ impl Command {
                 ..
             }
             | Command::AddCameraImageToTracks {
+                reconstruction_label,
+                ..
+            }
+            | Command::AddCameraImages {
                 reconstruction_label,
                 ..
             }
@@ -415,6 +421,7 @@ impl Command {
         match self {
             Command::GetScene
             | Command::ListCameraImages { .. }
+            | Command::ListCameraImageCandidates { .. }
             | Command::GetCameraImage { .. }
             | Command::GetCameraIntrinsics { .. }
             | Command::GetIntrinsicAdjustments { .. }
@@ -461,6 +468,7 @@ impl Command {
             | Command::MoveCameraImage { .. }
             | Command::ResectCameraImage { .. }
             | Command::AddCameraImageToTracks { .. }
+            | Command::AddCameraImages { .. }
             | Command::BundleAdjust { .. }
             | Command::SwitchCameraModel { .. }
             | Command::ApplyCameraModelProposal { .. }
@@ -605,6 +613,12 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             "list_camera_images {} {offset}..{}",
             named(reconstruction_label),
             offset + limit
+        ),
+        Command::ListCameraImageCandidates {
+            reconstruction_label,
+        } => format!(
+            "list_camera_image_candidates {}",
+            named(reconstruction_label)
         ),
         Command::GetCameraImage {
             reconstruction_label,

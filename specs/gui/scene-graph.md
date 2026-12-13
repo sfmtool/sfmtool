@@ -322,7 +322,9 @@ Rules:
   reconstruction analogue of `,` / `.` for images (handled alongside them in
   `viewer_3d/input.rs`). When an image is selected — and especially in camera
   view — stepping carries the selection to the **same-named image** in the new
-  reconstruction when one exists (selection, and camera view, follow it);
+  reconstruction when one exists (selection, and camera view, follow it;
+  camera view is left when that image has no pose,
+  [camera-views.md](camera-views.md) § "Viewing camera N (common operation)");
   otherwise the finer selection clears per the invariant above. Flipping
   `[` / `]` while looking through a camera is the core comparison move: same
   photo, two solves. An active **solo** travels with the step (see "Comparison
@@ -392,7 +394,7 @@ fixed-height for virtualization.
   `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`,
   `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane), `Fill
   Surface Gaps`, `Prune Covered
-  Observations`, `Build SIFT Files`,
+  Observations`, `Add Images...`, `Build SIFT Files`,
   `Build Index Files`,
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`, `Close`.
@@ -400,7 +402,7 @@ fixed-height for virtualization.
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
   Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Prune
-  Covered Observations`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
+  Covered Observations`, `Add Images...`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`) are greyed with *"Apply or cancel the camera
   model proposal first."*, after a busy node's sentence; `Close` applies the
   proposal first.
@@ -524,6 +526,19 @@ fixed-height for virtualization.
   `prune_covered_observations` and the operation itself also ask, so the greyed
   entry and a call that asks anyway give one answer. A prune that finds nothing
   covered pushes no version and says so in the Action Log.
+- **`Add Images...`** adds photographs of the node's workspace to it as images
+  without poses, as the node's next version and on a worker thread
+  ([edits/add-images.md](edits/add-images.md)). It acts on the node the menu
+  was opened on, and opens a dialog that lists the photographs in the node's
+  image directories it does not hold, each with the camera it would be read
+  through, so the panel reports it as `SceneGraphResponse::add_images` and
+  `dock.rs` answers with `AppState::open_add_images`. It sits directly above
+  `Build SIFT Files`, the step that follows it, since an added image has no
+  `.sift` file until that entry builds one. It is greyed with the reason on a
+  busy node, under a camera model proposal, and on a rig node, a `sift_files`
+  node and a node with no workspace directory, in the core edit's words; past
+  the busy and proposal sentences, the gate is `add_images::node_refusal`,
+  which the wire's `add_camera_images` and the step itself also ask.
 - **`Build SIFT Files`** builds every image's `.sift` file in the node's
   workspace with the sfmtool feature tool, on a worker thread, skipping the
   files that are up to date, so that `Build Index Files` below it has
@@ -548,7 +563,10 @@ fixed-height for virtualization.
   Index Files rows below offer the same entry, with the *Open...* and *Close
   Index Files* that go with it. It is **live only on a node that has been
   saved, whose images have at least one `.sift` companion, and that nothing is
-  running on**, and greyed with the reason otherwise. The gate is
+  running on**, and greyed with the reason otherwise; the reason for want of
+  `.sift` files ends naming `Build SIFT Files` above it, or why that cannot
+  build them ([index-files.md](index-files.md) § "Naming the first missing
+  step"). The gate is
   `AppState::build_index_files_refusal`, which the wire's
   `build_index_files` and the operation itself also ask, so the greyed entry
   and a call that asks anyway give one answer.
@@ -715,7 +733,9 @@ order:
    a node with no patch frames, or an image whose photograph cannot be found.
 3. `Move Camera` looks through this image and hands its camera to the
    reviewer, so that every navigation input moves it -- see
-   [edits/move-camera.md](edits/move-camera.md), which owns it.
+   [edits/move-camera.md](edits/move-camera.md), which owns it. Greyed, with
+   the reason as its hover text, for an unposed image, which has no camera to
+   look through.
 4. `Delete Image` removes this image from the reconstruction as one version of
    it -- see [edit-history.md](edit-history.md), which owns it.
 
@@ -1766,6 +1786,12 @@ bundle from `retain_nodes` on the next frame.
   busy one and under a camera model proposal
   ([edits/scale-to-median-measurement.md](edits/scale-to-median-measurement.md)
   § "Testing").
+- **The reconstruction row's `Add Images...`**, in
+  [add_images/tests.rs](../../crates/sfm-explorer/src/add_images/tests.rs):
+  drawn directly **under** `Prune Covered Observations`, reporting the node the
+  menu was opened on while another node is selected, and drawn and dead on a
+  node with no workspace directory ([edits/add-images.md](edits/add-images.md)
+  § "Testing").
 - **The reconstruction row's `Bundle Adjust...`**, through the same whole
   frames: live on an adjustable node, drawn **above**
   `Retriangulate All Points`, and reporting the node the menu was opened on
@@ -1880,7 +1906,7 @@ bundle from `retain_nodes` on the next frame.
   enabled on it, since its observations carry their inline keypoints. The demo
   is the demo scene, an `embedded_patches` file with patch frames and
   photographs, so `Refit All Points`, `Refine All Normals`, `Prune Covered
-  Observations` and `Build SIFT Files` are enabled, `Convert to Embedded
+  Observations`, `Add Images...` and `Build SIFT Files` are enabled, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no
   patch surfaces, and `Build Index Files` is greyed until `.sift` files
   exist. A

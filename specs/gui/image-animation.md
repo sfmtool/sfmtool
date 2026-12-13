@@ -109,6 +109,10 @@ the navigation minibar (no width reduction of the barcode):
 When camera view mode is active and animation is playing, each frame advance triggers an instant
 camera switch via `switch_camera_view()` (the non-animated path used by `,`/`.` key navigation).
 This produces a flipbook effect with smooth visual continuity from sequential camera positions.
+A frame that advances onto an image with no pose leaves camera view with the viewport where it
+stands, as a `,`/`.` step onto one does, and writes one failed Action Log row naming the image
+([camera-views.md](camera-views.md) § "Viewing camera N (common operation)"); playback goes on
+moving the selection, and switches no camera after that.
 
 The `request_camera_switch` response field — distinct from `request_camera_view`, which triggers
 animated entry into camera view mode — is what selects the instant switch path.

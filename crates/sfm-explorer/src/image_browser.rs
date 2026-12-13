@@ -87,6 +87,9 @@ fn image_name(recon: &SfmrReconstruction, index: Option<usize>) -> String {
         .unwrap_or_else(|| "no image".to_string())
 }
 
+/// The mark drawn in the corner of the thumbnail of an image with no pose.
+pub(crate) const NO_POSE_MARK: &str = "no pose";
+
 /// The lines of the tooltip on thumbnail `index`: the image's name as the
 /// reconstruction stores it, the path it is read from (`workspace_dir` joined
 /// with the name, as Image Detail reads it), and its index among the images,
@@ -250,6 +253,10 @@ pub(crate) struct ImageBrowser {
     /// the cache last caught up with it ([`DisplayThumbnails::fills`]): a
     /// column with more has rows whose textures are stale.
     cached_fills: u64,
+    /// The display column the cache was built from, to tell a column built
+    /// again, as one that gained rows for added images, from one with rows
+    /// filled in ([`DisplayThumbnails::same_build`]).
+    cached_build: Option<DisplayThumbnails>,
     /// How many leading characters of every image name the labels leave out
     /// ([`label::shared_prefix_chars`]). Dropped with the thumbnail cache, by a
     /// change of node or image count and by [`ImageBrowser::forget_recon`],
@@ -284,6 +291,7 @@ impl ImageBrowser {
             cached_recon: None,
             cached_image_count: 0,
             cached_fills: 0,
+            cached_build: None,
             label_prefix: None,
             prev_selected: None,
             next_lazy_load: 0,
@@ -339,6 +347,13 @@ impl ImageBrowser {
         }
     }
 
+    /// Whether the minibar's colour barcode is built, for the tests: it is
+    /// built only once every image's thumbnail is loaded.
+    #[cfg(test)]
+    pub(crate) fn has_barcode(&self) -> bool {
+        self.minibar.color_barcode.is_some()
+    }
+
     /// Show the image browser strip in the given UI region.
     ///
     /// Returns an [`ImageBrowserResponse`] indicating any selection changes.
@@ -381,7 +396,13 @@ impl ImageBrowser {
         let num_images = recon.image_set.images.len();
 
         // Cache invalidation: if the reconstruction changed, clear everything.
+        let rebuilt = match (&self.cached_build, display) {
+            (Some(cached), Some(display)) => !cached.same_build(display),
+            (None, None) => false,
+            _ => true,
+        };
         if self.cached_recon != Some(recon_id) || num_images != self.cached_image_count {
+            self.cached_build = display.cloned();
             self.thumbnail_cache.clear();
             self.cached_recon = Some(recon_id);
             self.cached_image_count = num_images;
@@ -391,6 +412,18 @@ impl ImageBrowser {
             self.minibar.invalidate();
             self.animation.reset();
             self.menu_image = None;
+            self.cached_fills = display.map_or(0, DisplayThumbnails::fills);
+        }
+        // A column built again, as one that gained rows for the images Add
+        // Images appended: every texture and the barcode load again from it,
+        // wherever the strip is scrolled, and the strip stays where it is. Its
+        // count of fills starts again, so nothing kept from the old column
+        // can be compared with it.
+        else if rebuilt {
+            self.cached_build = display.cloned();
+            self.thumbnail_cache.clear();
+            self.next_lazy_load = 0;
+            self.minibar.invalidate();
             self.cached_fills = display.map_or(0, DisplayThumbnails::fills);
         }
         // Rows filled in since the textures were loaded, once their
@@ -743,6 +776,23 @@ impl ImageBrowser {
                 painter.add(egui::Shape::mesh(mesh));
             } else {
                 painter.rect_filled(thumb_rect, 0.0, egui::Color32::from_gray(40));
+            }
+
+            // An image with no pose draws no frustum, so the strip is where it
+            // says so: a mark in the thumbnail's corner, which the strip's
+            // tooltip explains (`unposed`).
+            if !recon.image_set.images[i].is_posed() {
+                let galley = ui.ctx().fonts_mut(|fonts| {
+                    fonts.layout_no_wrap(
+                        NO_POSE_MARK.to_owned(),
+                        font.clone(),
+                        egui::Color32::from_rgb(255, 210, 120),
+                    )
+                });
+                let at = thumb_rect.left_top() + egui::vec2(3.0, 3.0);
+                let backing = egui::Rect::from_min_size(at, galley.size()).expand(2.0);
+                painter.rect_filled(backing, 2.0, egui::Color32::from_black_alpha(180));
+                painter.galley(at, galley, egui::Color32::WHITE);
             }
 
             // Hover-track border: soft semi-transparent orange when hovered

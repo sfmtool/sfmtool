@@ -70,7 +70,9 @@ pub(super) fn set_view(
             let image = resolve_camera_image(state, id, &camera_image)?;
             let node = state.node(id).expect("just resolved");
             let name = node.recon().image_set.images[image.index()].name.clone();
-            viewer.jump_to_camera_view(image, node);
+            viewer
+                .jump_to_camera_view(image, node)
+                .map_err(ToolError::new)?;
             (None, format!("Looking through {name}"))
         }
         ViewCommand::ExitCameraView => {
@@ -88,7 +90,9 @@ pub(super) fn set_view(
                 super::bench::observation_place(state, id, track.as_deref(), observation)?;
             let node = state.node(id).expect("just resolved");
             let name = node.recon().image_set.images[image.index()].name.clone();
-            viewer.jump_through_toward_feature(image, node, pixel);
+            viewer
+                .jump_through_toward_feature(image, node, pixel)
+                .map_err(ToolError::new)?;
             (
                 None,
                 format!("Looking through {name} toward bench observation {observation}"),

@@ -98,8 +98,8 @@ impl ClosePrompt {
 }
 
 /// The sentence naming the reconstructions whose changes are not on disk:
-/// the prompt's own line, and the MCP `quit` tool's refusal, so the two say it
-/// alike.
+/// the prompt's own line, and the refusals of the MCP `quit` and
+/// `close_reconstruction` tools, so they all say it alike.
 pub(crate) fn unsaved_changes_sentence(dirty: &[String]) -> String {
     match dirty {
         [one] => format!("{one} has changes that are not on disk."),

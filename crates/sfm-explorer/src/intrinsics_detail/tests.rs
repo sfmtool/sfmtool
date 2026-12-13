@@ -102,7 +102,7 @@ fn transformed_node() -> SceneNode {
 
 /// The demo node as a two-sensor rig: `left` is the reference with an identity
 /// `sensor_from_rig`, `right` is offset along X. Four frames of two images.
-fn rig_node() -> SceneNode {
+pub(crate) fn rig_node() -> SceneNode {
     let mut node = pinhole_node();
     node.recon_mut().image_set.images.truncate(8);
     let images = node.recon_mut().image_set.images.len();
