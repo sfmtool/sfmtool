@@ -620,7 +620,9 @@ keeps your orientation, rather than snapping to a fixed viewpoint.
 
 Zoom to Fit reads every visible point on the camera's right, up and forward
 axes and takes, on each axis separately, the range from the 20th to the 80th
-percentile, which leaves outliers out of the fit. The camera distance is the
+percentile (`sfmtool_core::numeric::quantile_in_place`), which leaves outliers
+out of the fit. A point with a coordinate that is not finite has no place to
+frame and is left out. The camera distance is the
 larger of the distances the right extent `sx` and the up extent `sy` of that
 box need:
 `distance = max(sy * 1.2 / tan(vfov/2), sx * 1.2 / tan(hfov/2))`, where `vfov`
@@ -633,7 +635,10 @@ lands on that centre.
 The points are measured from one of the points rather than from the camera.
 Only the camera's orientation enters the fit, and measuring from a camera far
 from the points (one left framing a node drawn at a huge scale) would round
-away the differences between them.
+away the differences between them. A camera whose position, orientation, up
+direction or orbit distance is not finite has no orientation to keep, so it is
+framed from the default starting camera with its own field of view, and the
+fit brings it back to a view that draws.
 
 The 1.2× margin provides comfortable framing with some space around the points.
 

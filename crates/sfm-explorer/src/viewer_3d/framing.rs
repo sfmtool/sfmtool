@@ -90,12 +90,24 @@ impl ViewportCamera {
     /// and looks along [`framing_bearing`] of the bearings; `keep_level` (the
     /// viewport's Maintain Z-up) makes `world_up` +Z for that turn, and
     /// otherwise the current `world_up` is kept.
+    ///
+    /// A camera whose position, orientation, `world_up` or orbit distance is
+    /// not finite has no orientation to keep, so it is framed from the default
+    /// starting camera instead, with its own field of view when that is
+    /// finite: the fit is then a way back to a drawable view.
     pub(crate) fn compute_fit(
         &self,
         points: &FitPoints,
         aspect: f64,
         keep_level: bool,
     ) -> Option<FitEnd> {
+        if !self.is_finite() {
+            let mut start = ViewportCamera::default();
+            if self.fov.is_finite() {
+                start.fov = self.fov;
+            }
+            return start.compute_fit(points, aspect, keep_level);
+        }
         if !points.positions.is_empty() {
             let (position, target_distance) =
                 self.compute_zoom_to_fit(&points.positions, aspect)?;
@@ -119,6 +131,16 @@ impl ViewportCamera {
             target_distance: start.camera.target_distance,
             world_up,
         })
+    }
+
+    /// Whether the camera's position, orientation, `world_up` and orbit
+    /// distance are all finite.
+    fn is_finite(&self) -> bool {
+        let orientation = self.camera.orientation.coords;
+        self.camera.position.iter().all(|c| c.is_finite())
+            && orientation.iter().all(|c| c.is_finite())
+            && self.world_up.iter().all(|c| c.is_finite())
+            && self.camera.target_distance.is_finite()
     }
 
     /// Put the camera at `end` at once.

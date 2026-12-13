@@ -182,6 +182,46 @@ fn a_fit_from_a_camera_far_away_is_the_fit_from_close_by() {
     assert!((got_distance - want_distance).abs() < 1e-9);
 }
 
+/// A point with a non-finite coordinate is left out of the fit rather than
+/// panicking the sort: the fit over the points with one NaN among them is the
+/// fit over the rest, and a fit over NaN points alone frames nothing.
+#[test]
+fn a_point_that_is_not_finite_is_left_out_of_the_fit() {
+    let (_, finite) = node_with(400, |_| None);
+    let camera = rolled_camera();
+    let mut with_nan = finite.clone();
+    with_nan.insert(0, Point3::new(f64::NAN, 0.0, 0.0));
+    with_nan.push(Point3::new(0.0, f64::INFINITY, 0.0));
+    assert_eq!(
+        camera.compute_zoom_to_fit(&with_nan, 1.5),
+        camera.compute_zoom_to_fit(&finite, 1.5)
+    );
+    assert_eq!(
+        camera.compute_zoom_to_fit(&[Point3::new(f64::NAN, 1.0, 2.0)], 1.5),
+        None
+    );
+}
+
+/// A camera put at NaN (as a look-through of an image with no pose once left
+/// it) is framed from the default starting camera, so the fit brings it back
+/// to a drawable view rather than panicking or keeping the NaN.
+#[test]
+fn a_camera_that_is_not_finite_is_framed_from_the_starting_camera() {
+    let (node, _) = node_with(400, |_| None);
+    let points = FitPoints::of(&node);
+    let mut lost = ViewportCamera::default();
+    lost.camera.position = Point3::new(f64::NAN, f64::NAN, f64::NAN);
+    lost.camera.orientation =
+        UnitQuaternion::new_unchecked(nalgebra::Quaternion::new(f64::NAN, 0.0, 0.0, 0.0));
+    lost.world_up = Vector3::new(f64::NAN, f64::NAN, f64::NAN);
+    let end = lost.compute_fit(&points, 1.5, true).expect("framed");
+    let want = ViewportCamera::default()
+        .compute_fit(&points, 1.5, true)
+        .expect("framed");
+    assert_eq!(end, want);
+    assert!(end.position.iter().all(|c| c.is_finite()));
+}
+
 #[test]
 fn nothing_to_frame_moves_nothing() {
     let camera = ViewportCamera::default();

@@ -927,15 +927,16 @@ fn placed(transform: &Se3Transform, xyz: nalgebra::Point3<f64>, at_infinity: boo
 /// The centres of the node's images taken through camera `index`, in the
 /// **shared world space** — the camera-row counterpart of [`FitPoints::of`].
 ///
-/// What the Scene panel's double-click on a camera row frames. Empty when no
-/// image uses that camera, which `zoom_to_fit_points` treats as nothing to
-/// frame rather than as a degenerate one.
+/// What the Scene panel's double-click on a camera row frames. An image with no
+/// pose has no centre and is left out. Empty when no posed image uses that
+/// camera, which `zoom_to_fit_points` treats as nothing to frame rather than
+/// as a degenerate one.
 pub(crate) fn camera_world_centres(node: &SceneNode, index: usize) -> Vec<nalgebra::Point3<f64>> {
     node.recon()
         .image_set
         .images
         .iter()
-        .filter(|image| image.camera_index as usize == index)
+        .filter(|image| image.camera_index as usize == index && image.is_posed())
         .map(|image| node.transform().apply_to_point(&image.camera_center()))
         .collect()
 }

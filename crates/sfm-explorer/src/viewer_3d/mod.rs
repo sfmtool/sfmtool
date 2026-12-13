@@ -234,6 +234,32 @@ pub(crate) fn transformed_pose(
     (rotation, centre)
 }
 
+/// Why `image` of `node` cannot be looked through, or `None` when it can.
+///
+/// The one check every way into camera view makes: the entries on
+/// [`Viewer3D`] that take an image ask it before they compute a pose, so a
+/// double-click, `Z`, a step with `,`/`.` or `[`/`]`, playback, *Move Camera*
+/// and `set_view` all refuse the same images in the same words. An image whose
+/// rotation or translation is not finite has no pose
+/// ([`sfmtool_core::SfmrImage::is_posed`]), and a camera view through it would
+/// put the viewport at NaN.
+pub(crate) fn look_through_refusal(node: &SceneNode, image: ImageRef) -> Option<String> {
+    let images = &node.recon().image_set.images;
+    match images.get(image.index()) {
+        None => Some(format!(
+            "Cannot look through image {}: {} has {} images",
+            image.index(),
+            node.label,
+            images.len()
+        )),
+        Some(stored) if !stored.is_posed() => Some(format!(
+            "Cannot look through {}: it carries no pose",
+            stored.name
+        )),
+        Some(_) => None,
+    }
+}
+
 /// `Looking through IMG_0007.jpg` — the entry a deliberate camera-view entry
 /// writes, wherever it came from (a double-click, `Z`, the Scene tree, the
 /// track panel).
@@ -1904,6 +1930,9 @@ impl Viewer3D {
     /// Composing the transform is what makes "look through this camera" show the
     /// transformed scene from the transformed camera: an aligned node's cameras
     /// are drawn where its points are, so the viewpoint has to move with them.
+    ///
+    /// An image [`look_through_refusal`] refuses changes nothing and writes
+    /// the refusal to `log` as a failed row.
     pub(crate) fn enter_camera_view(
         &mut self,
         image_ref: ImageRef,
@@ -1911,6 +1940,10 @@ impl Viewer3D {
         current_time: f64,
         log: &mut ActionLog,
     ) {
+        if let Some(why) = look_through_refusal(node, image_ref) {
+            log.fail(Kind::View, why);
+            return;
+        }
         let end = self.compute_camera_view(image_ref, node);
         record_camera_view(log, image_ref, node);
 
@@ -1936,7 +1969,17 @@ impl Viewer3D {
     /// view and screenshots straight afterward would otherwise photograph the
     /// middle of the ease -- and what `Move Camera` on a Scene Graph image row
     /// uses, the lock being entered *from* camera view rather than towards it.
-    pub(crate) fn jump_to_camera_view(&mut self, image_ref: ImageRef, node: &SceneNode) {
+    ///
+    /// An image [`look_through_refusal`] refuses changes nothing, and the
+    /// refusal is returned for the caller to report.
+    pub(crate) fn jump_to_camera_view(
+        &mut self,
+        image_ref: ImageRef,
+        node: &SceneNode,
+    ) -> Result<(), String> {
+        if let Some(why) = look_through_refusal(node, image_ref) {
+            return Err(why);
+        }
         let end = self.compute_camera_view(image_ref, node);
         self.cancel_transition();
         self.camera.camera.position = end.position;
@@ -1945,6 +1988,7 @@ impl Viewer3D {
         self.camera.world_up = end.world_up;
         self.camera.fov = end.fov;
         self.camera_view = Some(end.camera_view);
+        Ok(())
     }
 
     /// The camera state that looking through `image_ref` lands on.
@@ -2062,20 +2106,40 @@ impl Viewer3D {
     /// this one follows a selection step, whose own `Selected image …` entry
     /// already says which image — and a `Looking through …` between every two
     /// of those would break the coalescing that keeps a scrub to one line.
-    pub(crate) fn switch_camera_view(&mut self, new_image: ImageRef, node: &SceneNode) {
+    ///
+    /// A step onto an image [`look_through_refusal`] refuses leaves camera
+    /// view, keeping the viewport where it is, and returns the refusal for the
+    /// caller to report. Staying on the camera stepped from would leave the
+    /// sequence position behind the selection, so the next step would come
+    /// back to the same refused image.
+    pub(crate) fn switch_camera_view(
+        &mut self,
+        new_image: ImageRef,
+        node: &SceneNode,
+    ) -> Result<(), String> {
+        if self.camera_view.is_none() {
+            return Ok(());
+        }
+        if let Some(why) = look_through_refusal(node, new_image) {
+            self.leave_camera_view();
+            return Err(format!("{why}. Left camera view."));
+        }
         let Some(state) = self.compute_switch_camera_view(new_image, node) else {
-            return;
+            return Ok(());
         };
         self.camera.camera.position = state.position;
         self.camera.camera.orientation = state.orientation;
         self.camera.camera.target_distance = state.distance;
         self.camera.world_up = state.world_up;
         self.camera_view = Some(state.camera_view);
+        Ok(())
     }
 
     /// Switch from one camera view to another with a smooth animated transition.
     ///
     /// Used by double-click on frustum/image strip when already in camera view.
+    /// An image [`look_through_refusal`] refuses changes nothing, camera view
+    /// included, and writes the refusal to `log` as a failed row.
     pub(crate) fn animated_switch_camera_view(
         &mut self,
         new_image: ImageRef,
@@ -2083,6 +2147,10 @@ impl Viewer3D {
         current_time: f64,
         log: &mut ActionLog,
     ) {
+        if let Some(why) = look_through_refusal(node, new_image) {
+            log.fail(Kind::View, why);
+            return;
+        }
         let Some(state) = self.compute_switch_camera_view(new_image, node) else {
             self.enter_camera_view(new_image, node, current_time, log);
             return;
@@ -2121,6 +2189,9 @@ impl Viewer3D {
     /// (`CameraIntrinsics::pixel_to_ray`), put through the camera's world pose.
     /// A feature already inside the middle 1/2 turns nothing, and the result is
     /// a camera view looked around in, as a free look leaves one.
+    ///
+    /// An image [`look_through_refusal`] refuses changes nothing and writes
+    /// the refusal to `log` as a failed row.
     pub(crate) fn look_through_toward_feature(
         &mut self,
         image_ref: ImageRef,
@@ -2129,6 +2200,10 @@ impl Viewer3D {
         current_time: f64,
         log: &mut ActionLog,
     ) {
+        if let Some(why) = look_through_refusal(node, image_ref) {
+            log.fail(Kind::View, why);
+            return;
+        }
         let end = self.feature_view(image_ref, node, pixel);
         record_camera_view(log, image_ref, node);
         self.camera_view = None;
@@ -2151,13 +2226,18 @@ impl Viewer3D {
     /// rather than eased toward, for the reason [`Self::jump_to_camera_view`]
     /// gives: what the MCP surface's `set_view` `bench_observation` form uses.
     /// It records nothing, so the call's own Action Log row is the only one.
+    /// An image [`look_through_refusal`] refuses changes nothing, and the
+    /// refusal is returned for the caller to report.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn jump_through_toward_feature(
         &mut self,
         image_ref: ImageRef,
         node: &SceneNode,
         pixel: [f32; 2],
-    ) {
+    ) -> Result<(), String> {
+        if let Some(why) = look_through_refusal(node, image_ref) {
+            return Err(why);
+        }
         let end = self.feature_view(image_ref, node, pixel);
         self.cancel_transition();
         self.camera.camera.position = end.position;
@@ -2166,6 +2246,7 @@ impl Viewer3D {
         self.camera.world_up = end.world_up;
         self.camera.fov = end.fov;
         self.camera_view = Some(end.camera_view);
+        Ok(())
     }
 
     /// The camera state that looking through `image_ref` turned toward the

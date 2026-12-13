@@ -26,6 +26,39 @@ fn looking_through_a_camera_image_reports_which_one() {
     assert_eq!(out["view"]["looking_through"], Value::Null);
 }
 
+/// An image with no pose cannot be looked through: the call is refused naming
+/// the image, the view stays where it was rather than going to NaN, and a fit
+/// afterwards frames the scene.
+#[test]
+fn looking_through_an_image_with_no_pose_is_refused() {
+    let (mut state, mut viewer) = two_reconstructions();
+    state.scene[0].recon_mut().image_set.images[3].translation_xyz =
+        nalgebra::Vector3::new(f64::NAN, 0.0, 0.0);
+    let before = ok(&mut state, &mut viewer, Command::GetScene)["view"].clone();
+    for arguments in [
+        json!({ "look_through": { "camera_image": "images/A_003.jpg" } }),
+        json!({ "look_through": { "camera_image": 3 } }),
+    ] {
+        let error = refused_call(&mut state, &mut viewer, "set_view", arguments);
+        assert!(
+            error.0.contains("images/A_003.jpg") && error.0.contains("no pose"),
+            "{error}"
+        );
+    }
+    let after = ok(&mut state, &mut viewer, Command::GetScene)["view"].clone();
+    assert_eq!(after, before);
+
+    let framed = call(&mut state, &mut viewer, "set_view", json!({ "fit": null }))["view"].clone();
+    assert!(
+        framed["position"]
+            .as_array()
+            .expect("a position")
+            .iter()
+            .all(|c| c.as_f64().is_some_and(f64::is_finite)),
+        "{framed}"
+    );
+}
+
 /// `quaternion_wxyz` means one mapping on the whole surface: looking through
 /// an image puts that image's world-to-camera quaternion, read from
 /// `get_camera_image`, into the view block unchanged, and the camera looks down

@@ -44,8 +44,12 @@ menu entry is greyed with a hover text when the viewport is not in camera view,
 when the image carries no pose, when a lock is already held, or while a camera
 model proposal is open on the node
 ([switch-camera-model.md](switch-camera-model.md) § "Ending a proposal"),
-which the image menu's entry is greyed for too. Opening a proposal on the
-node ends a held lock first, by the implicit rule below.
+which the image menu's entry is greyed for too. The image menu's entry is also
+greyed, with the reason as its hover text, on an image that carries no pose,
+since it looks through the image first and an image with no pose cannot be
+looked through ([`../camera-views.md`](../camera-views.md) § "Viewing camera
+N (common operation)"). Opening a proposal on the node ends a held lock first,
+by the implicit rule below.
 
 On entry the viewport is **snapped to the camera's exact pose**, the same
 placement entering camera view performs, so a free-look offset the reviewer

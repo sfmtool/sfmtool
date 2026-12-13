@@ -107,6 +107,18 @@ and its 20th and 80th percentiles are taken by hand rather than through
 makes common (§ 3, *New Reconstruction* creates a reconstruction in which
 every image is unposed), so this blocks that work as well.
 
+> _Status (2026-12-12): **Done** — every look-through entry on `Viewer3D` now
+> asks one check, `viewer_3d::look_through_refusal`, before it computes a pose:
+> a double-click, Z, a Scene tree row, a Camera Intrinsics link, a Track View
+> row, a measurement endpoint and *Move Camera* write a failed Action Log row
+> naming the image; a `,`/`.`, `[`/`]` or playback step onto the image leaves
+> camera view; `set_view`'s `look_through` and `bench_observation` forms refuse
+> the call naming the image. The image menu greys *Move Camera* on an unposed
+> image with the reason as hover text. The fit takes its percentiles through
+> `sfmtool_core::numeric`, leaves non-finite points out, frames a non-finite
+> camera from the starting camera, and a camera row's Zoom to Fit leaves
+> unposed images out; branch `bugbash-fix-01-unposed-look-through`._
+
 ## 2. `close_reconstruction` discards unsaved changes without a refusal
 
 `saving.md` § "The close prompt": "Closing a node whose cursor is not at its

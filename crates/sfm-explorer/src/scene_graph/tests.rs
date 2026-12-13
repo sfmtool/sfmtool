@@ -3084,6 +3084,18 @@ fn the_camera_zoom_frames_only_its_own_images_through_the_node_transform() {
     let mut unused = AppState::new();
     unused.append_node(unused_camera_node("/runs/rig.sfmr"));
     assert!(crate::scene::camera_world_centres(&unused.scene[0], 1).is_empty());
+
+    // An image with no pose has no centre, and is left out rather than
+    // handed to the fit as NaN.
+    let mut unposed = AppState::new();
+    unposed.append_node(two_camera_node("/runs/rig.sfmr"));
+    unposed.scene[0].recon_mut().image_set.images[4].translation_xyz =
+        Vector3::new(f64::NAN, 0.0, 0.0);
+    let centres = crate::scene::camera_world_centres(&unposed.scene[0], 1);
+    assert_eq!(centres.len(), 3);
+    assert!(centres
+        .iter()
+        .all(|c| c.iter().all(|value| value.is_finite())));
 }
 
 // ── The image / camera selection coupling (no frame needed) ────────────
@@ -3528,6 +3540,32 @@ fn the_image_row_offers_move_camera_and_reports_the_image_it_was_chosen_on() {
         panel.hit_rect(row_id(id, "move_camera_2")).is_none(),
         "Move Camera leaked onto the reconstruction row's menu"
     );
+}
+
+/// An image with no pose has no camera to look through, so its menu greys
+/// *Move Camera* with the reason as hover text, as it greys *Resect Image*,
+/// and a click on it asks for nothing.
+#[test]
+fn move_camera_is_greyed_on_an_image_that_is_not_posed() {
+    let mut state = shared_shoot(1);
+    state.scene[0].recon_mut().image_set.images[2].translation_xyz =
+        Vector3::new(f64::NAN, 0.0, 0.0);
+    let (mut panel, ctx, id) = with_image_list(&mut state);
+
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_2"));
+    let pos = panel
+        .hit_rect(row_id(id, "move_camera_2"))
+        .expect("the menu is up")
+        .center();
+    let texts = hover_texts_after_a_click(&mut panel, &ctx, &mut state, pos);
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == crate::image_menu::MOVE_CAMERA_NOT_POSED_HINT),
+        "{texts:?}"
+    );
+    let response = click(&mut panel, &ctx, &mut state, row_id(id, "move_camera_2"));
+    assert_eq!(response.image_menu, None, "the greyed Move Camera ran");
 }
 
 // -- Convert to Embedded Patches ------------------------------------------

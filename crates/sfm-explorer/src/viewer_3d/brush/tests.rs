@@ -482,7 +482,9 @@ fn with_the_brush_on_alt_drag_orbits_and_paints_nothing() {
 fn in_camera_view_alt_drag_orbits_with_the_brush_on() {
     let mut rig = Rig::new();
     let image = ImageRef::new(rig.first(), 0);
-    rig.viewer.jump_to_camera_view(image, &rig.state.scene[0]);
+    rig.viewer
+        .jump_to_camera_view(image, &rig.state.scene[0])
+        .expect("a posed image is looked through");
     let position = rig.viewer.camera.camera.position;
     let start = rig.rect.min + egui::vec2(300.0, 300.0);
     let path: Vec<egui::Pos2> = (0..5)
@@ -515,7 +517,9 @@ fn leaving_the_brush_cancels_the_stroke() {
 fn the_move_camera_lock_leaves_the_brush_and_refuses_it() {
     let mut rig = Rig::new();
     let image = ImageRef::new(rig.first(), 0);
-    rig.viewer.jump_to_camera_view(image, &rig.state.scene[0]);
+    rig.viewer
+        .jump_to_camera_view(image, &rig.state.scene[0])
+        .expect("a posed image is looked through");
     crate::camera_lock::enter(&mut rig.viewer, &mut rig.state).expect("the lock");
     assert_eq!(rig.viewer.tool, Tool::Navigate);
     assert!(rig.viewer.brush_refusal().is_some());
