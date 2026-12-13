@@ -112,7 +112,8 @@ fn solve_ls(
 /// "In front" is the rule of [`pose_residual`], with the observed `ray` the
 /// kernel computed once: the half-space `z < 0` for the perspective family and
 /// positive range along the observed ray, `ray·(R·X + t) > 0`, for ray-path
-/// models. The trim gate is where the chirality comes from, because the
+/// models. An observation whose pixel has no ray is never in front; the kernel
+/// excludes it from every kept set before it reaches here. The trim gate is where the chirality comes from, because the
 /// cross-product rows are sign-blind; see
 /// `specs/core/geometry/rotation-locked-resection.md` § Mechanism.
 fn residual_norm(
@@ -153,9 +154,10 @@ pub fn resect_translation(
         return None;
     }
 
-    // Unit rays and rotated world points, computed once. A non-finite or
-    // zero-length ray (or non-finite point) can never be an inlier and must
-    // not poison the normal equations: excluded from every kept set.
+    // Unit rays and rotated world points, computed once. A pixel the lens
+    // maps no ray to, a non-finite or zero-length ray, or a non-finite point
+    // can never be an inlier and must not poison the normal equations:
+    // excluded from every kept set.
     let mut rays = Vec::with_capacity(n);
     let mut rot_pts = Vec::with_capacity(n);
     let mut valid = vec![true; n];

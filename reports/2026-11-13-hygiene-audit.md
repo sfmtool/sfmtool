@@ -975,7 +975,7 @@ Found by the implementers and auditors of the fix round of 2026-12-08 to 2026-12
 - Effort: low to medium.
 - Risk: medium — inlier counts on fisheye datasets can change.
 
-> _Status (2026-12-12): **Done** — `geometry/pose_residual.rs` holds the one residual and the in-front rule (`z < 0` for the perspective family, positive range along the observed ray for a ray-path model, `w = 0` rows through the rotation alone); growth, `resect_translation` and `pose_refine` (its trim, inlier count, LM cost and Jacobian rows) read it, and `absolute-pose.md` § Definitions states it. On `kerry_park`'s two ground truths no observation is on the far side of its ray and growth, batch resection, verification, refinement and resection counts are unchanged; the other residuals that read the model domain only are in `2026-12-12-findings-fix-1212-09-one-pose-residual.md`. Branch `fix-1212-09-one-pose-residual`._
+> _Status (2026-12-12): **Done** — `geometry/pose_residual.rs` holds the one residual and the in-front rule (never for an observation whose pixel has no ray, otherwise `z < 0` for the perspective family and positive range along the observed ray for a ray-path model, `w = 0` rows through the rotation alone); growth, `resect_translation` and `pose_refine` (its trim, inlier count, LM cost and Jacobian rows) read it, and `absolute-pose.md` § Definitions states it. On `kerry_park`'s two ground truths no observation is on the far side of its ray and growth, batch resection, verification, refinement and resection counts are unchanged; the other residuals that read the model domain only are in `2026-12-12-findings-fix-1212-09-one-pose-residual.md`. Branch `fix-1212-09-one-pose-residual`._
 
 ## Closed since the last snapshot
 

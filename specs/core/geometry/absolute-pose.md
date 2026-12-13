@@ -64,7 +64,12 @@ pycolmap's `estimate_and_refine_absolute_pose`
 - **Seen**: the pixel residuals below, of pose refinement and of
   `resect_pose`'s inlier fraction, count a point only where the camera sees
   it: in front of the camera for its observation and inside the camera
-  model's domain (`ray_to_pixel` projects it). In front is `x_cam.z < 0` for
+  model's domain (`ray_to_pixel` projects it). An observation whose pixel
+  has no ray (`pixel_to_ray` is `None`: past the reach of an
+  `SFMTOOL_FISHEYE` spline, or where a spline that violates the
+  monotonicity invariant has no preimage) sees no point, on every model,
+  though a point near the rim of what the lens sees can project within a
+  few pixels of it. Otherwise in front is `x_cam.z < 0` for
   the perspective family, which is also that family's domain. A ray-path
   model (fisheye, equirectangular) images past 90° off axis, so for it in
   front is positive range along the observed ray, `b_i · x_cam > 0`. That
@@ -436,8 +441,8 @@ refinement. An observation the camera does not see
 ([Definitions](#definitions)) takes the residual `(1e6, 0)` px
 (`INVALID_RESIDUAL` in the first component only) with a zero Jacobian row: it
 is trimmed out by its norm and adds nothing to the normal equations, so it
-never steers a step. Each observation's ray is computed once per refinement
-for a ray-path model, whose in-front test reads it.
+never steers a step. Each observation's ray is computed once per refinement,
+and an observation whose pixel has no ray is not seen at any pose.
 
 Unlike the estimator, refinement does no sampling and has no notion of a
 minimal set: it assumes the supplied pose is already in the basin of
