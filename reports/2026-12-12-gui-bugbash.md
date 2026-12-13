@@ -249,6 +249,16 @@ SIFT Files*, the step actually missing, is named by neither. After
 `build_sift_files` (17 written) both steps work. A refusal at the end of a
 chain of prerequisites should name the first missing step.
 
+> _Status (2026-12-12): **Done** — every refusal that wants the index files
+> (Resect Image, Create Track Here's all-members refusal, the descriptor
+> search) now ends on one sentence, `AppState::index_files_remedy`, that
+> names the first missing step: save first, then *Build SIFT Files and then
+> Build Index Files* on a node with no `.sift` file (or why its `.sift` files
+> cannot be built), then the build alone. *Build Index Files*' own refusal for
+> want of `.sift` files ends naming *Build SIFT Files* in the Scene tree,
+> Track View and on the wire. Specified in `index-files.md` § "Naming the
+> first missing step", branch `bugbash-fix-03-resect-refusal-remedy`._
+
 ## 7. A refused measurement is told to put the point on the bench again
 
 On a `sift_files` reconstruction, `create_bench_measurement {"camera_image":

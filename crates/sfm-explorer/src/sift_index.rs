@@ -286,17 +286,29 @@ impl AppState {
     /// **Stats `.sift` paths** until it finds one, so a capture with features
     /// costs a single stat and one without costs one per image. Cheap enough to
     /// ask from a menu that is open, which is where the greying happens.
+    ///
+    /// Ends naming what makes the `.sift` files
+    /// ([`Self::sift_files_remedy`]), since that is the step missing.
     pub(crate) fn sift_sources_refusal(&self, id: ReconId) -> Option<String> {
         let node = self.node(id)?;
-        let recon = node.recon();
-        let any = (0..recon.image_set.images.len())
-            .any(|image| recon.sift_path_for_image(image).is_file());
-        (!any).then(|| {
+        (!self.has_sift_sources(id)).then(|| {
             format!(
-                "No .sift file of {} could be found, so there are no descriptors to index.",
-                node.label
+                "No .sift file of {} could be found, so there are no descriptors to index. {}",
+                node.label,
+                self.sift_files_remedy(id)
             )
         })
+    }
+
+    /// Whether any image of `id` has a `.sift` file where the node looks for
+    /// it, `true` when it is not loaded. Stats as [`Self::sift_sources_refusal`]
+    /// says.
+    pub(crate) fn has_sift_sources(&self, id: ReconId) -> bool {
+        let Some(node) = self.node(id) else {
+            return true;
+        };
+        let recon = node.recon();
+        (0..recon.image_set.images.len()).any(|image| recon.sift_path_for_image(image).is_file())
     }
 
     /// Why a search cannot query `id`'s index, or `None` when it can.
@@ -305,11 +317,10 @@ impl AppState {
     /// so the greyed entry, the step and the wire all say it the same way.
     pub(crate) fn sift_index_search_refusal(&self, id: ReconId) -> Option<String> {
         match self.sift_index(id) {
-            None => Some(
-                "No SIFT index is open. Build the index files from the Index Files row in \
-                 the Scene tree, or from this menu."
-                    .to_string(),
-            ),
+            None => Some(format!(
+                "No SIFT index is open. {}",
+                self.index_files_remedy(id, "one")
+            )),
             Some(index) => index.stale.as_ref().map(|why| {
                 format!(
                     "The SIFT index {} is out of date. {why}",

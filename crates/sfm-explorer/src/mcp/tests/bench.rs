@@ -3534,7 +3534,11 @@ fn create_track_at_pixel_refuses_with_every_members_stage() {
         error.starts_with("Cannot create a track at (2.0, 125.0) in image_0.jpg: every member refused; the last, constellation, at constellation: "),
         "{error}"
     );
-    assert!(error.contains("Build Index Files"), "{error}");
+    // The index files' remedy, the first step missing: this fixture has no
+    // workspace, so no step can make them, and the sentence says why.
+    let remedy = state.index_files_remedy(state.scene[0].id, "both");
+    assert!(remedy.contains("workspace directory"), "{remedy}");
+    assert!(error.contains(&remedy), "{error}");
     let lines: Vec<&str> = error.lines().filter(|l| l.starts_with("- ")).collect();
     assert_eq!(lines.len(), 4, "{error}");
     for (line, member) in lines

@@ -132,9 +132,28 @@ impl AppState {
     /// directory. Whether the files are already there is not asked, because a
     /// build skips every image whose `.sift` file is up to date.
     pub(crate) fn build_sift_files_refusal(&self, id: ReconId) -> Option<String> {
-        if let Some(why) = self.busy_refusal(id) {
-            return Some(why);
-        }
+        self.busy_refusal(id)
+            .or_else(|| self.sift_files_lasting_refusal(id))
+    }
+
+    /// What makes `id`'s `.sift` files, as the sentence ending a refusal that
+    /// wants them: the build entry under its present name, or why the node
+    /// cannot have them built.
+    ///
+    /// A busy node is not a reason here, since it passes: the refusal this
+    /// sentence ends names the step a person has to take next.
+    pub(crate) fn sift_files_remedy(&self, id: ReconId) -> String {
+        self.sift_files_lasting_refusal(id).unwrap_or_else(|| {
+            format!(
+                "{} (the Index Files row in the Scene tree) makes them.",
+                self.sift_files_build_label(id)
+            )
+        })
+    }
+
+    /// Why `id` cannot have its `.sift` files built whatever is running on
+    /// it, or `None` when it can.
+    pub(crate) fn sift_files_lasting_refusal(&self, id: ReconId) -> Option<String> {
         let node = self.node(id)?;
         let recon = node.recon();
         let label = &node.label;

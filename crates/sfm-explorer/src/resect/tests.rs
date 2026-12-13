@@ -165,7 +165,12 @@ fn with_no_file_the_step_refuses_naming_the_state_and_the_build() {
         .resect_image_refusal(ImageRef::new(id, 1))
         .expect("no file is open");
     assert!(refusal.contains("none is open"), "{refusal}");
-    assert!(refusal.contains("Build Index Files"), "{refusal}");
+    // What the remedy says on each kind of node is
+    // `index_files::tests::the_remedy_names_the_first_missing_step`'s.
+    assert!(
+        refusal.ends_with(&state.index_files_remedy(id, "it")),
+        "{refusal}"
+    );
 
     let why = state.resect_image(id, 1).expect_err("the file is missing");
     assert!(why.ends_with(&refusal), "{why}");
@@ -189,7 +194,10 @@ fn with_a_stale_file_the_step_refuses_naming_the_state_and_the_reason() {
         .expect("the file is stale");
     assert!(refusal.contains("out of date"), "{refusal}");
     assert!(refusal.contains("It covers other images."), "{refusal}");
-    assert!(refusal.contains("Rebuild Index Files"), "{refusal}");
+    assert!(
+        refusal.ends_with(&state.index_files_remedy(id, "it")),
+        "{refusal}"
+    );
 
     let why = state.resect_image(id, 1).expect_err("the file is stale");
     assert!(why.ends_with(&refusal), "{why}");

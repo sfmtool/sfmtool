@@ -87,8 +87,8 @@ impl AppState {
     ///
     /// Reads the states as they stand; the caller refreshes them first where a
     /// version may have moved them. The sentence names the file's state and
-    /// ends with what makes a current one: the build entry under its present
-    /// name, or why the node cannot have index files yet.
+    /// ends with what makes a current one, the first step missing
+    /// ([`AppState::index_files_remedy`]).
     pub(crate) fn resect_cluster_patches_refusal(&self, id: ReconId) -> Option<String> {
         let state = match self.cluster_patches_state(id) {
             IndexFileState::Current => return None,
@@ -101,13 +101,7 @@ impl AppState {
                 format!("the one open is out of date. {why}")
             }
         };
-        let remedy = match self.index_files_home_refusal(id) {
-            Some(why) => why,
-            None => format!(
-                "{} (the Index Files row in the Scene tree) makes it.",
-                self.index_files_build_label(id)
-            ),
-        };
+        let remedy = self.index_files_remedy(id, "it");
         Some(format!(
             "Resect Image reads this reconstruction's cluster patches file, and {state} {remedy}"
         ))

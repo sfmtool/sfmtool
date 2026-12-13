@@ -1436,8 +1436,11 @@ stays on the bench as.
 **A run every member refuses pushes nothing** and writes one failed `Bench` row
 in one sentence: the pixel, the last member tried with the stage it refused at
 and its reason, and then what the index files lacked when the run started,
-naming the member each would have fed and ending on *Build Index Files* (or on
-why the node has nowhere to put them):
+naming the member each would have fed and ending on what makes them, the first
+step missing ([index-files.md](index-files.md) § "Naming the first missing
+step"): *Build Index Files* under its present name on a node with `.sift`
+files, as here, *Build SIFT Files* before it on one with none, or why the node
+cannot have them yet:
 
 > Cannot create a track at (135.0, 6.0) in IMG_0042.jpg: every member refused;
 > the last, constellation, at constellation: no indexed keypoint sits within 30
