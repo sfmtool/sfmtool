@@ -598,9 +598,13 @@ length_scale / frustum_size_multiplier changes (same as frustum wireframes).
 pyramid, the coarsest that covers the viewport within the GPU's texture limit.
 The pixels come from the viewer's photograph cache, read on the rayon pool,
 never on the GUI thread, and `clear_bg_image()` releases the texture
-on leaving camera view. Exactly one background texture is resident at a time;
-there is no prefetch — see [Photograph background](#photograph-background) and
-[Non-goals](#non-goals).
+on leaving camera view. Exactly one background texture is resident at a time.
+A step to another camera moves the camera in the frame the new photograph is
+in the texture, so the pose and the photograph change together, and the
+levels of the images before and after the one shown are read ahead so that a
+step usually finds its level kept — see
+[Photograph background](#photograph-background) and
+[A step waits for its photograph](#a-step-waits-for-its-photograph).
 
 ---
 
@@ -650,11 +654,23 @@ disagree about which images they refuse:
    camera, computed from the per-image depth histogram stored in the `.sfmr`
 3. **Set FOV** to `best_fit_fov()` for perspective cameras; leave unchanged
    for fisheye cameras (see [FOV handling on enter](#fov-handling-on-enter))
-4. **Set camera view mode** — stores the camera's `image_index` and
+4. **Set camera view mode** — stores the camera's image and
    world-from-camera rotation
 5. **Trigger full-res image load** for camera N (via `upload_bg_image()`)
 
+The animated entry, and the animated switch a double-click makes in camera
+view, drop camera view for the length of the ease, so the background is
+cleared while the camera moves and camera N's photograph is first asked for
+when the ease ends. The view shows the scene alone until the level lands, at
+camera N's pose, so the eased entry never draws a photograph from another
+camera's pose and needs no wait of its own.
+
 **Switching between cameras** (`,`/`.` keys, double-click while in camera view):
+
+The steps below are applied together. A step with `,`/`.`, `[`/`]` or
+playback applies them in the frame the new image's photograph can be drawn
+([A step waits for its photograph](#a-step-waits-for-its-photograph)); a
+double-click eases toward them.
 
 1. **Keep the current FOV** unchanged
 2. **Compute the relative orientation** of the viewport with respect to the
@@ -664,7 +680,8 @@ disagree about which images they refuse:
 4. **Set `target_distance`** from the new camera's median depth
 5. **Transform `world_up`** through the same relative rotation
 6. **Update `CameraViewMode`** with the new image index and rotation
-7. **Trigger full-res image load** for camera N
+7. **Draw camera N's photograph**, which a step has already put in the
+   texture
 
 This preserves the user's relative viewing direction across camera switches.
 
@@ -749,15 +766,15 @@ photograph cache
 [photograph-cache.md](../core/camera/photograph-cache.md) § "In the viewer").
 The first answers the layout the cache knows, and while it is not known
 starts one read of the photograph's header on the rayon pool. The second
-starts one task on the rayon pool that asks for the level's tiles with the
-cache's `try_decode_tiles` and builds the level from the tiles that call
-answers, at every budget; the task makes no other call to the cache, and
+starts one task on the rayon pool, unless the level is kept, that asks for
+the level's tiles with the cache's `try_decode_tiles` and builds the level
+from the tiles that call answers, at every budget; the task makes no other call to the cache, and
 never calls `get_level`, which could wait on the photograph's slot. When the
 decode does not fit under the build budget beside other decodes, or another
 caller is decoding the photograph, `try_decode_tiles` answers `Busy` without
 waiting, and the background asks again 50 ms later. Each task asks for a
-repaint when it ends, and the level it read is kept until the background next
-asks for a level. So no frame and no task of the background waits on a slot
+repaint when it ends, and the level it read is kept, with the last levels
+asked for (**Memory**, below). So no frame and no task of the background waits on a slot
 or on the build count, at any budget, and a read of a photograph shares the
 limit of one task per photograph with Image Detail's tile decodes. The decode
 is the cache's `ImageU8::read_rgb` (the file's contents choose the decoder
@@ -772,8 +789,8 @@ mipmap has published the photograph's coarsest level, level `K`, the one
 tile a build encodes first (about one decode's time after it starts), the
 background draws that level, its texture coordinates scaled for level `K` as
 for any level, copied into the texture once rather than on every frame that
-asks; the run wakes the viewer when it is published. Until then the
-previous image's photograph stays on its own mesh, as while a level loads.
+asks; the run wakes the viewer when it is published. Until then it is
+loading, as a level being read is.
 When the run that makes the mipmap ends with a repaint, the photograph's own
 level is asked for, and the coarsest level stays drawn until it lands. A
 photograph whose decode failed is remembered with its file's length and
@@ -817,13 +834,18 @@ When viewing camera N, each frame:
     the alpha has no visible effect), and the bind group is rebuilt. This
     copy, of a level whose longer side is less than twice the viewport's, is
     the only work on the GUI thread.
-  - **Loading**, the layout or the level: the texture keeps what it holds, so
-    on a camera switch or while the Image Browser animates, the previous
-    image's photograph stays on its own mesh until the next one lands; a
-    background of another node is cleared, since the frame's node transform
-    is not its node's. Before any photograph has landed, nothing is drawn.
-    The 3D view takes clicks as usual meanwhile, since a click picks a
-    frustum or a point and never the photograph.
+  - **Loading**, the layout or the level: the texture keeps another level of
+    the same image, so after a resize that changes the level the photograph
+    stays drawn until the new level lands. A photograph of another image is
+    cleared, since the view looks through a camera it was not taken from. A
+    step never reaches this, since it moves the camera only once its
+    photograph is in the texture
+    ([A step waits for its photograph](#a-step-waits-for-its-photograph)); a
+    jump onto another image from camera view (MCP `set_view`'s
+    `look_through` and `bench_observation` forms, the image menu's `Move
+    Camera`) draws nothing until the new photograph lands. The 3D view takes
+    clicks as usual meanwhile, since a click picks a frustum or a point and
+    never the photograph.
   - **Unreadable**, the layout or the level: nothing is drawn. The failure is
     remembered, so later frames ask again without decoding the file.
 - Then, if `bg_image_mesh_key` does not hold the loaded image with its
@@ -844,20 +866,25 @@ and the dropped columns and rows, fewer than `2^l`, fall past the texture's
 edge, where the sampler clamps, instead of the level being stretched over them.
 
 When exiting camera view: `clear_bg_image()` releases the texture and bind
-group. Re-entering finds the photograph in the cache, if the budget kept it,
-and a task reads its level again, without decoding.
+group. Re-entering finds the level kept if it is among the last three asked
+for, and otherwise the photograph in the cache, if the budget kept it, and a
+task reads its level again, without decoding.
 
-**Memory.** Beside the texture, the level a task read is held until the
-background next asks for a level, and one level at most: the frame that asks
-for it copies it into the texture, and asking for another photograph or level
-drops it. A level that lands after camera view is left is held until camera
-view is entered again. It is the level the background draws, as RGB,
-so 37 MB for level 2 (4080 x 3060) of a 200-megapixel photograph in a 3840 px
-viewport, and at most 8192 x 6144 x 3 bytes, 151 MB, for a 4:3 photograph
-under the texture limit of 8192. While it builds the level, the task also
-holds the level's tiles that `try_decode_tiles` answered, each with its
-one-pixel border, about as many bytes again (38 MB for those 48 tiles of 514
-x 514), and drops them once the level is built.
+**Memory.** Beside the texture, the levels the tasks read are kept in
+`PhotographRequests`, three at most and one per photograph, the one asked for
+longest ago dropped first: the level of the image shown and those of the
+images before and after it, which the read ahead keeps asking for. A level
+handed to the texture stays kept, so a step back to the image just shown
+lands without a read, and a level another level of the same photograph
+replaces, after a resize, is dropped. Levels stay kept after camera view is
+left, until newer ones push them out. Each is the level the background
+draws, as RGB, so 37 MB for level 2 (4080 x 3060) of a 200-megapixel
+photograph in a 3840 px viewport, 111 MB for three, and at most 8192 x 6144
+x 3 bytes, 151 MB, for a 4:3 photograph under the texture limit of 8192;
+9 MB for a 2040 x 1536 photograph in a 1920 px viewport. While it builds the
+level, a task also holds the level's tiles that `try_decode_tiles` answered,
+each with its one-pixel border, about as many bytes again (38 MB for those 48
+tiles of 514 x 514), and drops them once the level is built.
 
 #### Rendering the background image
 
@@ -977,7 +1004,8 @@ and pressing `,` on the first image goes to the last.
 Each step performs the [view camera N](#viewing-camera-n-common-operation)
 operation with the new image index. The transition is immediate (no
 animation), matching the quick scrubbing intent of `,`/`.` for reviewing
-a sequence of images.
+a sequence of images, and lands in the frame the new image's photograph can
+be drawn ([A step waits for its photograph](#a-step-waits-for-its-photograph)).
 
 These keys are chosen to match the `<`/`>` mnemonics (same physical keys
 without Shift) commonly used for previous/next in video editors and image
@@ -988,6 +1016,64 @@ Outside camera view mode, `,`/`.` still step through images — they move
 `selected_image` back/forward with the same wrap-around — but the 3D
 viewport is left alone. This lets you scrub through the image browser /
 image detail panel without the viewport jumping around.
+
+#### A step waits for its photograph
+
+A step changes the camera's pose and the photograph behind the view in one
+frame, so the 3D view never draws one image's photograph from another
+camera's pose. `Viewer3D::switch_camera_view`, which the `,`/`.` and
+`[`/`]` keys and the Image Browser's playback and arrow keys call in camera
+view, records the image as `CameraViewMode::switching_to` and leaves the
+camera where it is. At the start of each frame's uploads, before anything
+reads the pose (`app::settle_camera_view`), the app asks
+`SceneRenderer::upload_bg_image_when_ready` for that image's background, the
+layout and the level `upload_bg_image` would choose. While the layout or the
+level is being read, or the mipmap of an out-of-core photograph is being made
+and its coarsest level is not yet published, it changes nothing, and the view
+keeps the image it shows, with its photograph. In the frame the level is
+ready, or the coarsest level is published, the texture takes it and
+`Viewer3D::finish_camera_view_switch` moves the camera onto the image, with
+the relative orientation kept from the pose the view has then. A photograph
+that cannot be read, a workspace file error, or an image with no photograph
+path switches at once, with no photograph drawn. The frame a step is recorded
+in asks for a repaint, so a step whose level is kept lands in the next frame
+and not with the next event.
+
+A second step while one waits replaces it, and steps on from it rather than
+from the image shown, so a key held down moves on through the sequence and
+nothing queues up; a step back to the image shown ends it. Leaving camera
+view, entering it again on any image, an animated switch, a step onto an
+image with no pose (which leaves camera view, as above), and a version or a
+node change that removes the image, gives its index to another image or
+takes its pose all end a waiting step, the camera staying where it is. A
+turn or an ease inside camera view that is running when a step is recorded
+is landed first, and one that starts while a step waits is let finish
+before the step lands.
+
+Only the 3D view waits. The selection moves to the new image at once, so the
+Image Browser, Image Detail and the other panels follow it under
+[G1](interaction-rules.md) in the frame of the key, and the 3D view highlights
+the newly selected frustum while it still looks through the camera stepped
+from. That view is the scene from a real camera with that camera's own
+photograph, not a picture standing in for the selected one, so
+[G13](interaction-rules.md) does not apply to it: a click picks a frustum or a
+point as usual, and free look turns the view, whose turn the step keeps when
+it lands. The `looking_through` of the view MCP reports names the image the
+view shows until the step lands.
+
+While no step waits, the frame reads ahead the levels the background would
+draw for the images before and after the one shown in its node, wrapping at
+the ends as the keys do and skipping images with no pose
+(`state::prefetch_level`), so a step either way usually finds its level kept
+and lands in the frame after the key. The read ahead starts a header read
+where the layout is not known and then one level read per photograph, and
+never one for a photograph that failed or whose mipmap is being made: it
+starts no check of a failed file and queues nothing for *Build mipmaps*,
+whose list keeps the order the panels asked in, and it waits while a step
+waits, so it never delays the image a step goes to. It shares the limit of
+one read per photograph with Image Detail's and Track View's tile decodes,
+and those read other photographs except during playback, when Image Detail
+asks for the next image's tiles too; whichever asks first reads first.
 
 #### Where the keys are handled
 
@@ -1888,7 +1974,8 @@ relative viewing direction:
    up_in_old_cam = R_old_cam_from_world * world_up
    world_up_new = R_world_from_new_cam * up_in_old_cam
    ```
-7. **Load the new camera's background image**.
+7. **Draw the new camera's background image**, in the same frame for a
+   step ([A step waits for its photograph](#a-step-waits-for-its-photograph)).
 
 This means if the user is looking 30 degrees to the right of camera A's
 optical axis when they press `.`, they will be looking 30 degrees to the
@@ -1922,11 +2009,16 @@ uniform computation).
 ### `CameraViewMode`
 
 ```rust
-pub struct CameraViewMode {
-    pub image_index: usize,
+pub(crate) struct CameraViewMode {
+    pub(crate) image: ImageRef,
+    /// The image's `.sfmr` name, by which camera view follows it when a
+    /// version gives it another index.
+    pub(crate) name: String,
     /// World-from-camera rotation of the SfM camera being viewed.
     /// Used to compute the relative view rotation for the BG mesh.
-    pub r_world_from_cam: UnitQuaternion<f64>,
+    pub(crate) r_world_from_cam: UnitQuaternion<f64>,
+    /// The image a step goes to while its photograph is read, with its name.
+    pub(crate) switching_to: Option<SwitchTarget>,
 }
 ```
 
@@ -1949,9 +2041,9 @@ mode.
   ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "Thumbnail
   loading"), and its cell written again. The
   background photograph is decoded off the GUI thread through the photograph
-  cache ([Photograph background](#photograph-background)), but nothing loads
-  the photographs of the cameras near the selected one ahead of time, and no
-  thumbnail stands in while it loads.
+  cache ([Photograph background](#photograph-background)), and the levels of
+  the images either side of the one shown are read ahead, but no thumbnail
+  stands in while a photograph loads.
 - **No `FULL_OPENCV` (rational radial) distortion model** in the frustum and
   background meshes.
 - **Textures are uncompressed `Rgba8`.** BC7/ASTC would cut the thumbnail atlas
@@ -1977,7 +2069,7 @@ mode.
 | Readback staging buffers (2 × 256 × 5 bytes) | 2.5 KB |
 | Thumbnail texture array atlas (128×128 RGBA × 10K cameras) | 625 MB (across multiple pages if needed) |
 | Background texture: one level, its longer side less than twice the viewport's (level 2 of a 16320×12240 photograph, 4080×3060 RGBA, for a 3840 px viewport) | ~50 MB |
-| Background level read and not yet copied into the texture (the same level, RGB) | ~37 MB |
+| Background levels kept for the image shown and the two either side of it (three such levels, RGB) | ~111 MB |
 | Background uniform buffer (view_proj mat4) | 64 bytes |
 
 † Fisheye cameras at 10K scale are unlikely in practice — fisheye is

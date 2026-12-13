@@ -10,6 +10,11 @@
 //! `state::display_layout` and `state::display_level`, which read the layout
 //! and the level on the rayon pool and never on the calling thread; the
 //! renderer calls them only when the level it wants is not the one it holds.
+//!
+//! A camera-view step changes the pose and the photograph in one frame: the
+//! app asks [`SceneRenderer::upload_bg_image_when_ready`] for the image the
+//! step goes to, which changes the texture only once that image's photograph
+//! can be drawn, and moves the camera in the frame it says so.
 
 use super::super::distorted_mesh::generate_bg_distorted_mesh;
 use super::super::gpu_types::{
@@ -140,6 +145,24 @@ pub(crate) struct BgMeshKey {
     pub(crate) uv_scale: [f32; 2],
 }
 
+/// What the background has of one image's photograph on this frame.
+enum BgAnswer {
+    /// The texture holds the image at the level the viewport needs.
+    Held,
+    /// The level is read: what to copy into the texture.
+    Ready(LoadedBgLevel, Arc<ImageU8>),
+    /// The coarsest level a build of the photograph's mipmap has published,
+    /// drawn until the photograph's own level lands.
+    Coarsest(Arc<CoarsestLevel>),
+    /// The layout or the level is being read, or the mipmap is being made
+    /// and its coarsest level is not yet published. A repaint follows.
+    Loading,
+    /// Nothing can be drawn: the photograph cannot be read, its workspace
+    /// file refuses it, no level fits the texture limit, or the image is
+    /// past the reconstruction's images.
+    Nothing,
+}
+
 /// The core of `tile`, a photograph tile with its one-pixel border: the
 /// pixels of its level it covers.
 fn tile_core(tile: &PhotographTile) -> ImageU8 {
@@ -201,11 +224,15 @@ impl SceneRenderer {
     ///   level lands. It is copied into a texture once, not on every frame
     ///   that asks while the build runs.
     /// - **Loading**, the layout's or the level's, or **Building** before the
-    ///   coarsest level is published: the texture keeps what it
-    ///   holds, so while the next image of a camera switch or an animation
-    ///   loads, the previous one stays on its own mesh. A background of
-    ///   another node is cleared, since the frame's node transform is not its
-    ///   node's. Nothing is drawn when nothing was shown.
+    ///   coarsest level is published: the texture keeps another level of the
+    ///   same image, so after a resize the photograph stays drawn until the
+    ///   level the new size needs lands. A photograph of another image is
+    ///   cleared, since the view looks through a camera it was not taken
+    ///   from, and nothing is drawn until the new one lands. A camera-view
+    ///   step waits for its photograph instead
+    ///   ([`Self::upload_bg_image_when_ready`]), so this is a jump onto
+    ///   another image, or a version that gave the image another index whose
+    ///   level is no longer kept.
     /// - **Unreadable**: nothing is drawn. The failure is remembered, so later
     ///   frames ask again without decoding the file.
     ///
@@ -222,9 +249,88 @@ impl SceneRenderer {
         layout: impl FnOnce() -> DisplayLayout,
         level: impl FnOnce(&Arc<PyramidLayout>, usize) -> DisplayLevel,
     ) {
+        match self.ask_bg_image(device, recon, image, layout, level) {
+            BgAnswer::Held => {}
+            BgAnswer::Ready(loaded, pixels) => self.load_bg_texture(device, queue, loaded, &pixels),
+            BgAnswer::Coarsest(coarsest) => {
+                if !self.load_coarsest_level(device, queue, image, &coarsest) {
+                    self.keep_bg_image_while_loading(image);
+                }
+            }
+            BgAnswer::Loading => self.keep_bg_image_while_loading(image),
+            BgAnswer::Nothing => self.clear_bg_image(),
+        }
+        self.update_bg_mesh(device, recon);
+    }
+
+    /// Show `image`'s photograph, as [`Self::upload_bg_image`] does, only once
+    /// it can be drawn, and answer whether it can: what a camera-view step
+    /// asks of the image it goes to, so the camera moves in the frame the
+    /// photograph does.
+    ///
+    /// `true` when the texture now holds `image`'s photograph, at the level
+    /// the viewport needs or at the coarsest level a build of its mipmap has
+    /// published, and when the image has no photograph to draw (it cannot be
+    /// read, its workspace file refuses it, or no level fits the texture
+    /// limit), in which case the texture is cleared. `false` while the layout
+    /// or the level is being read, or the mipmap is being made with no level
+    /// published yet, and then the texture and the mesh are left as they
+    /// are, so the image camera view shows keeps its own photograph.
+    pub(crate) fn upload_bg_image_when_ready(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        recon: &SfmrReconstruction,
+        image: ImageRef,
+        layout: impl FnOnce() -> DisplayLayout,
+        level: impl FnOnce(&Arc<PyramidLayout>, usize) -> DisplayLevel,
+    ) -> bool {
+        match self.ask_bg_image(device, recon, image, layout, level) {
+            BgAnswer::Held => {}
+            BgAnswer::Ready(loaded, pixels) => self.load_bg_texture(device, queue, loaded, &pixels),
+            BgAnswer::Coarsest(coarsest) => {
+                if !self.load_coarsest_level(device, queue, image, &coarsest) {
+                    return false;
+                }
+            }
+            BgAnswer::Loading => return false,
+            BgAnswer::Nothing => self.clear_bg_image(),
+        }
+        self.update_bg_mesh(device, recon);
+        true
+    }
+
+    /// The level of a photograph of `layout` the background would draw in
+    /// this viewport ([`background_level`]), for the app to read ahead the
+    /// photographs a camera-view step may go to next.
+    pub(crate) fn bg_level_for(
+        &self,
+        device: &wgpu::Device,
+        layout: &PyramidLayout,
+    ) -> Option<usize> {
+        let level_sizes: Vec<(u32, u32)> =
+            (0..layout.levels()).map(|l| layout.level_size(l)).collect();
+        let viewport_long_px = self.current_size.0.max(self.current_size.1);
+        background_level(
+            &level_sizes,
+            viewport_long_px,
+            device.limits().max_texture_dimension_2d,
+        )
+    }
+
+    /// What the background has of `image`'s photograph on this frame, asking
+    /// `layout` and `level` only when the texture does not hold the image at
+    /// the level the viewport needs. Changes nothing.
+    fn ask_bg_image(
+        &self,
+        device: &wgpu::Device,
+        recon: &SfmrReconstruction,
+        image: ImageRef,
+        layout: impl FnOnce() -> DisplayLayout,
+        level: impl FnOnce(&Arc<PyramidLayout>, usize) -> DisplayLevel,
+    ) -> BgAnswer {
         if image.index() >= recon.image_set.images.len() {
-            self.clear_bg_image();
-            return;
+            return BgAnswer::Nothing;
         }
         let viewport_long_px = self.current_size.0.max(self.current_size.1);
         let max_dimension = device.limits().max_texture_dimension_2d;
@@ -233,70 +339,59 @@ impl SceneRenderer {
                 && background_level(&loaded.level_sizes, viewport_long_px, max_dimension)
                     == Some(loaded.level)
         });
-        if !held {
-            match layout() {
-                DisplayLayout::Known(layout) => {
-                    let level_sizes: Vec<(u32, u32)> =
-                        (0..layout.levels()).map(|l| layout.level_size(l)).collect();
-                    match background_level(&level_sizes, viewport_long_px, max_dimension) {
-                        Some(chosen) => match level(&layout, chosen) {
-                            DisplayLevel::Ready(pixels) => self.load_bg_texture(
-                                device,
-                                queue,
-                                LoadedBgLevel {
-                                    image,
-                                    level: chosen,
-                                    level_sizes,
-                                },
-                                &pixels,
-                            ),
-                            DisplayLevel::Loading => self.keep_bg_image_while_loading(image),
-                            DisplayLevel::Unreadable => self.clear_bg_image(),
-                        },
-                        None => self.clear_bg_image(),
-                    }
-                }
-                // A photograph waiting for its mipmap draws its coarsest level
-                // once the build has published it, and until then keeps the
-                // previous image's photograph on its own mesh, as one being
-                // read does.
-                DisplayLayout::Building(Some(coarsest)) => {
-                    self.load_coarsest_level(device, queue, image, &coarsest)
-                }
-                DisplayLayout::Loading | DisplayLayout::Building(None) => {
-                    self.keep_bg_image_while_loading(image)
-                }
-                DisplayLayout::Unreadable | DisplayLayout::WorkspaceFileError(_) => {
-                    self.clear_bg_image()
+        if held {
+            return BgAnswer::Held;
+        }
+        match layout() {
+            DisplayLayout::Known(layout) => {
+                let level_sizes: Vec<(u32, u32)> =
+                    (0..layout.levels()).map(|l| layout.level_size(l)).collect();
+                match background_level(&level_sizes, viewport_long_px, max_dimension) {
+                    Some(chosen) => match level(&layout, chosen) {
+                        DisplayLevel::Ready(pixels) => BgAnswer::Ready(
+                            LoadedBgLevel {
+                                image,
+                                level: chosen,
+                                level_sizes,
+                            },
+                            pixels,
+                        ),
+                        DisplayLevel::Loading => BgAnswer::Loading,
+                        DisplayLevel::Unreadable => BgAnswer::Nothing,
+                    },
+                    None => BgAnswer::Nothing,
                 }
             }
+            // A photograph waiting for its mipmap draws its coarsest level
+            // once the build has published it, and until then is loading.
+            DisplayLayout::Building(Some(coarsest)) => BgAnswer::Coarsest(coarsest),
+            DisplayLayout::Loading | DisplayLayout::Building(None) => BgAnswer::Loading,
+            DisplayLayout::Unreadable | DisplayLayout::WorkspaceFileError(_) => BgAnswer::Nothing,
         }
-        self.update_bg_mesh(device, recon);
     }
 
     /// Draw `coarsest`, the coarsest level a build of `image`'s mipmap has
     /// published, unless the texture holds that level of `image` already: its
     /// first tile's core, level `K` whole, with the texture coordinates
     /// scaled for level `K` of the photograph's own size, so it lies where the
-    /// photograph will.
+    /// photograph will. `false`, changing nothing, when it carries no tile.
     fn load_coarsest_level(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         image: ImageRef,
         coarsest: &CoarsestLevel,
-    ) {
+    ) -> bool {
         let level = coarsest.level();
         if self
             .bg_image_loaded
             .as_ref()
             .is_some_and(|loaded| loaded.image == image && loaded.level == level)
         {
-            return;
+            return true;
         }
         let Some(pixels) = coarsest.tiles.first().map(|tile| tile_core(tile)) else {
-            self.keep_bg_image_while_loading(image);
-            return;
+            return false;
         };
         let layout = &coarsest.layout;
         let level_sizes = (0..layout.levels()).map(|l| layout.level_size(l)).collect();
@@ -310,16 +405,17 @@ impl SceneRenderer {
             },
             &pixels,
         );
+        true
     }
 
-    /// While `image`'s photograph loads, keep the one the texture holds, on
-    /// its own mesh, unless it is of another node, whose transform is not the
-    /// frame's.
+    /// While `image`'s photograph loads, keep what the texture holds if it is
+    /// another level of `image`, and otherwise clear it: a photograph of
+    /// another image is not what the view through `image`'s camera shows.
     fn keep_bg_image_while_loading(&mut self, image: ImageRef) {
         if self
             .bg_image_loaded
             .as_ref()
-            .is_some_and(|loaded| loaded.image.recon != image.recon)
+            .is_some_and(|loaded| loaded.image != image)
         {
             self.clear_bg_image();
         }
@@ -464,5 +560,26 @@ impl SceneRenderer {
         self.bg_image_distorted_vertex_buffer = None;
         self.bg_image_distorted_index_buffer = None;
         self.bg_image_distorted_index_count = 0;
+    }
+}
+
+#[cfg(test)]
+impl SceneRenderer {
+    /// The image and the level whose photograph the background texture
+    /// holds, with the texture's size.
+    pub(crate) fn bg_image_shown_for_test(&self) -> Option<(ImageRef, usize, (u32, u32))> {
+        let loaded = self.bg_image_loaded.as_ref()?;
+        let texture = self.bg_image_texture.as_ref()?;
+        Some((
+            loaded.image,
+            loaded.level,
+            (texture.width(), texture.height()),
+        ))
+    }
+
+    /// Lay the viewport out at `width` x `height` physical pixels, as a
+    /// resize of the 3D panel does.
+    pub(crate) fn set_size_for_test(&mut self, width: u32, height: u32) {
+        self.current_size = (width, height);
     }
 }

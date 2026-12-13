@@ -627,6 +627,7 @@ impl TabContext<'_> {
                 .camera_view
                 .as_ref()
                 .and_then(|cv| cv.image.index_in(id));
+            let camera_view_switching = self.viewer_3d.switching_to().is_some();
             let response = self.image_browser.show(
                 ui,
                 recon,
@@ -638,6 +639,7 @@ impl TabContext<'_> {
                 &sibling_images,
                 self.state.hovered_image_in(id),
                 camera_view_image,
+                camera_view_switching,
                 self.gesture_events,
                 self.scroll_input,
                 image_menu.as_ref(),

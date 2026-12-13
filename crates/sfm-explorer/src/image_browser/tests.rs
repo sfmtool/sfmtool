@@ -60,6 +60,7 @@ fn frame(
                 &[],
                 None,
                 None,
+                false,
                 &[],
                 &scroll,
                 None,
@@ -319,6 +320,7 @@ fn rows_filled_in_after_the_open_are_loaded_again() {
                     &[],
                     None,
                     None,
+                    false,
                     &[],
                     &scroll,
                     None,
@@ -449,6 +451,7 @@ fn a_column_that_gains_rows_is_loaded_again_with_a_fill_landed_on_it() {
                         &[],
                         None,
                         None,
+                        false,
                         &[],
                         &scroll,
                         None,
@@ -547,6 +550,7 @@ fn frame_beside_field(
                 &[],
                 None,
                 None,
+                false,
                 &[],
                 &scroll,
                 None,
@@ -699,6 +703,7 @@ fn respond(
                 &[],
                 None,
                 None,
+                false,
                 &[],
                 &scroll,
                 None,
@@ -820,4 +825,85 @@ fn a_ctrl_click_on_a_thumbnail_or_the_minibar_reports_the_ctrl_click() {
         Some(0),
         vec![egui::Event::ModifiersChanged(none)],
     );
+}
+
+/// One frame of the strip at `time` seconds, playing, with `selected` the
+/// selected image and `camera_view_switching` saying whether a camera-view
+/// step waits for its photograph; returns what the strip asked for.
+fn playback_frame(
+    browser: &mut ImageBrowser,
+    ctx: &egui::Context,
+    recon: &SfmrReconstruction,
+    id: ReconId,
+    (selected, time): (usize, f64),
+    camera_view_switching: bool,
+) -> super::ImageBrowserResponse {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1200.0, 260.0),
+        )),
+        time: Some(time),
+        ..Default::default()
+    };
+    let scroll = crate::platform::ScrollInput::default();
+    let mut log = ActionLog::default();
+    let mut response = None;
+    crate::test_support::run_frame_headless(ctx, input, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            response = Some(browser.show(
+                ui,
+                recon,
+                id,
+                None,
+                Some(selected),
+                &[],
+                &[],
+                &[],
+                None,
+                Some(selected),
+                camera_view_switching,
+                &[],
+                &scroll,
+                None,
+                &mut log,
+            ));
+        });
+    });
+    response.expect("the strip was drawn")
+}
+
+/// Playback in camera view holds on the image it stepped to while the 3D
+/// view waits for that image's photograph, however long past the frame
+/// interval that takes, and steps on in the first frame after the switch has
+/// landed, to the next image and not past it.
+#[test]
+fn playback_holds_while_a_camera_view_step_waits_for_its_photograph() {
+    let recon = SfmrReconstruction::demo(4);
+    let id = ReconId::next();
+    let ctx = egui::Context::default();
+    let mut browser = ImageBrowser::new();
+    // The first frame over a reconstruction resets the animation, so play
+    // after it.
+    playback_frame(&mut browser, &ctx, &recon, id, (3, 0.0), false);
+    browser.animation.playing = true;
+    browser.animation.fps = 10.0;
+    browser.animation.last_time = 0.0;
+
+    // Several frame intervals pass while the switch to image 3 waits.
+    for time in [0.2, 0.5, 1.0] {
+        let held = playback_frame(&mut browser, &ctx, &recon, id, (3, time), true);
+        assert_eq!(held.selection_changed, None, "stepped on at {time} s");
+        assert_eq!(held.request_camera_switch, None, "switched at {time} s");
+    }
+    assert!(browser.animation.playing, "the hold paused playback");
+
+    // Landed: the next frame steps to image 4, one image on.
+    let stepped = playback_frame(&mut browser, &ctx, &recon, id, (3, 1.05), false);
+    assert_eq!(stepped.selection_changed, Some(Some(4)));
+    assert_eq!(stepped.request_camera_switch, Some(4));
+
+    // And the frame interval is counted from that step.
+    let early = playback_frame(&mut browser, &ctx, &recon, id, (4, 1.1), false);
+    assert_eq!(early.selection_changed, None, "stepped before the interval");
 }

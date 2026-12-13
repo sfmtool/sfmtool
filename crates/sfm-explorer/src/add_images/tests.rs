@@ -689,6 +689,7 @@ fn browser_frame(
                 &[],
                 None,
                 None,
+                false,
                 &[],
                 &scroll,
                 None,

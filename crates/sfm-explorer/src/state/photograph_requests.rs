@@ -27,8 +27,10 @@
 //!   level from the tiles that call answers, at every budget, so the task
 //!   never waits on a slot or on the build count. It shares the tile
 //!   decodes' limit of one task per photograph and their remembered
-//!   failures, and keeps the one level it last answered until the background
-//!   asks for it.
+//!   failures. The last [`MAX_KEPT_LEVELS`] levels answered or asked for are
+//!   kept, so a camera-view step back to an image just shown finds its
+//!   level at once, and [`prefetch_level`] starts the same read for the
+//!   images before and after the one camera view shows.
 //! - Track View, the Track Table's crops and Measurement View's endpoint
 //!   crops render their pictures from photograph tiles. [`read_peeked`]
 //!   runs a render on a photograph made of exactly the tiles it needs
@@ -187,6 +189,15 @@ const MAX_ANSWERED_PHOTOGRAPHS: usize = 4;
 /// up until the renders take them; this bounds them.
 const MAX_KEPT_TILES: usize = 32;
 
+/// The most levels kept for the 3D view's background, the one asked for
+/// longest ago dropped first: the level camera view shows and the levels of
+/// the images before and after it, which [`prefetch_level`] reads ahead, so a
+/// step either way, and a step back, finds its level kept. Each is at most
+/// 8192 x 6144 RGB, 151 MB, under the GPU's texture limit, and is the
+/// viewport's size or up to twice it: about 9 MB for a 2040 x 1536
+/// photograph in a 1920 px viewport.
+const MAX_KEPT_LEVELS: usize = 3;
+
 /// A file's length and modification time, which tell a file that changed
 /// since a decode of it failed: `None` when it cannot be read.
 type FileStamp = Option<(u64, Option<std::time::SystemTime>)>;
@@ -280,8 +291,8 @@ pub(crate) type ChunkHook = Arc<dyn Fn(&[PathBuf]) + Send + Sync>;
 /// yet.
 type Answered = HashMap<TileKey, Arc<PhotographTile>>;
 
-/// The level a background task answered, kept until the background asks for
-/// it.
+/// A level a background task answered, kept for the background to take, and
+/// to take again, until [`MAX_KEPT_LEVELS`] newer ones push it out.
 struct AnsweredLevel {
     path: PathBuf,
     level: usize,
@@ -306,9 +317,9 @@ struct TileRequests {
     /// remembers no failure under a budget of 0, so this is then the only
     /// memory of one.
     failures: HashMap<PathBuf, Failure>,
-    /// The level the last level task answered and the background has not
-    /// taken: one level, since one background is drawn.
-    level: Option<AnsweredLevel>,
+    /// The levels the level tasks answered, the one asked for longest ago
+    /// first, at most [`MAX_KEPT_LEVELS`], and at most one per photograph.
+    levels: Vec<AnsweredLevel>,
 }
 
 impl TileRequests {
@@ -357,6 +368,7 @@ impl TileRequests {
     /// tiles answered for it.
     fn remember(&mut self, path: &Path, workspace: Option<WorkspaceConfigError>, stamp: FileStamp) {
         self.answered.retain(|(p, _)| p != path);
+        self.levels.retain(|kept| kept.path != path);
         let watched = workspace
             .as_ref()
             .map_or(path, workspace_file)
@@ -403,9 +415,40 @@ impl TileRequests {
                 }
             }
             TileError::Unreadable { .. } => self.remember_failure(path),
-            TileError::Changed { .. } => self.answered.retain(|(p, _)| p != path),
+            TileError::Changed { .. } => {
+                self.answered.retain(|(p, _)| p != path);
+                self.levels.retain(|kept| kept.path != path);
+            }
             TileError::OutOfRange { .. } => cache.forget(path),
         }
+    }
+
+    /// Keep `pixels`, level `level` of `path`, as the newest level, in place
+    /// of any other level of `path`, dropping the oldest past
+    /// [`MAX_KEPT_LEVELS`].
+    fn keep_level(&mut self, path: PathBuf, level: usize, pixels: Arc<ImageU8>) {
+        self.levels.retain(|kept| kept.path != path);
+        self.levels.push(AnsweredLevel {
+            path,
+            level,
+            pixels,
+        });
+        if self.levels.len() > MAX_KEPT_LEVELS {
+            self.levels.remove(0);
+        }
+    }
+
+    /// Level `level` of `path` if it is kept, made the newest, so the levels
+    /// the background goes on asking for are the last dropped.
+    fn kept_level(&mut self, path: &Path, level: usize) -> Option<Arc<ImageU8>> {
+        let index = self
+            .levels
+            .iter()
+            .position(|kept| kept.path == path && kept.level == level)?;
+        let kept = self.levels.remove(index);
+        let pixels = Arc::clone(&kept.pixels);
+        self.levels.push(kept);
+        Some(pixels)
     }
 
     /// Drop `path`'s failure, for a file that has changed since.
@@ -671,13 +714,7 @@ impl PhotographRequests {
                 // answer.
                 let mut tiles = lock(&tiles);
                 match answer {
-                    Ok(Some(pixels)) => {
-                        tiles.level = Some(AnsweredLevel {
-                            path: path.clone(),
-                            level,
-                            pixels,
-                        });
-                    }
+                    Ok(Some(pixels)) => tiles.keep_level(path.clone(), level, pixels),
                     // Nothing was decoded, and the next frame asks again.
                     Ok(None) => {}
                     Err(e) => tiles.failed_with(&cache, &path, e, refusal),
@@ -758,10 +795,15 @@ impl PhotographRequests {
         lock(&self.tiles).kept_tiles()
     }
 
-    /// Whether an answered level is kept.
+    /// The photographs and levels kept for the background, the one asked for
+    /// longest ago first.
     #[cfg(test)]
-    pub(crate) fn keeps_a_level(&self) -> bool {
-        lock(&self.tiles).level.is_some()
+    pub(crate) fn kept_levels(&self) -> Vec<(PathBuf, usize)> {
+        lock(&self.tiles)
+            .levels
+            .iter()
+            .map(|kept| (kept.path.clone(), kept.level))
+            .collect()
     }
 
     /// Requests whose tasks wait in the queue answered beside them until a
@@ -1192,10 +1234,11 @@ fn level_from_tiles(
 /// reads it unless a decode is already running for the photograph. Never
 /// decodes on this thread, at any budget.
 ///
-/// The level a task answered is handed over once, as the background copies it
-/// into its texture. Asking for another photograph or level drops it, since it
-/// was answered for a background that has moved on, so at most one level is
-/// kept.
+/// The level a task answered stays kept after it is handed over, so the
+/// background, which copies it into its texture, finds it again when camera
+/// view steps back to the image. The last [`MAX_KEPT_LEVELS`] levels asked
+/// for or answered are kept, one per photograph, the one asked for longest
+/// ago dropped first.
 pub(crate) fn display_level(
     source: PhotographSource<'_>,
     layout: &Arc<PyramidLayout>,
@@ -1205,14 +1248,52 @@ pub(crate) fn display_level(
     if source.requests.failed(source, ctx) {
         return DisplayLevel::Unreadable;
     }
-    let kept = lock(&source.requests.tiles).level.take();
-    if let Some(kept) = kept {
-        if kept.path == source.path && kept.level == level {
-            return DisplayLevel::Ready(kept.pixels);
-        }
+    if let Some(pixels) = lock(&source.requests.tiles).kept_level(source.path, level) {
+        return DisplayLevel::Ready(pixels);
     }
     source
         .requests
         .decode_level(source.cache, source.path, layout, level, ctx);
     DisplayLevel::Loading
+}
+
+/// Start reading the level of `source`'s photograph that `choose` picks from
+/// its layout, as [`display_level`] would, so a camera-view step onto the
+/// photograph finds it kept: what the background asks for the images before
+/// and after the one camera view shows.
+///
+/// Asks for less than the background does, so a read ahead cannot delay a
+/// photograph a panel shows: it starts the header read of a photograph whose
+/// layout is not known, and then the level read, unless a read of the
+/// photograph is already running or the level is kept, which it makes the
+/// newest. A photograph that failed, or whose mipmap is being made, is left
+/// alone: no check of its file is started and nothing is queued for *Build
+/// mipmaps*, whose list keeps the order the panels asked in.
+pub(crate) fn prefetch_level(
+    source: PhotographSource<'_>,
+    choose: impl FnOnce(&PyramidLayout) -> Option<usize>,
+    ctx: &egui::Context,
+) {
+    if source.requests.failed_asking(source, None) {
+        return;
+    }
+    match source.cache.layout(source.path) {
+        PeekedLayout::Known(layout) => {
+            let Some(level) = choose(&layout) else {
+                return;
+            };
+            if lock(&source.requests.tiles)
+                .kept_level(source.path, level)
+                .is_none()
+            {
+                source
+                    .requests
+                    .decode_level(source.cache, source.path, &layout, level, ctx);
+            }
+        }
+        PeekedLayout::NotKnown => source
+            .requests
+            .request_layout(source.cache, source.path, ctx),
+        PeekedLayout::Building { .. } | PeekedLayout::Unreadable(_) => {}
+    }
 }

@@ -2615,12 +2615,17 @@ fn stepping_carries_the_camera_view_to_the_same_named_image() {
         r_world_from_cam: state.scene[0].recon().image_set.images[3]
             .quaternion_wxyz
             .inverse(),
+        switching_to: None,
     });
     state.select_image(Some(image));
 
     step(&mut viewer, &ctx, &mut state, true);
+    // The step waits for the photograph; the frame it lands in finishes it.
+    let target = viewer.switching_to().expect("a step").image;
+    assert_eq!(target.recon, ids[1], "the camera view stayed behind");
+    viewer.finish_camera_view_switch(&state.scene[1]);
     let now = viewer.camera_view.as_ref().expect("still in camera view");
-    assert_eq!(now.image.recon, ids[1], "the camera view stayed behind");
+    assert_eq!(now.image, target);
     assert_eq!(
         state.scene[1].recon().image_set.images[now.image.index()].name,
         state.scene[0].recon().image_set.images[3].name,
@@ -2645,6 +2650,7 @@ fn stepping_drops_a_camera_view_whose_image_has_no_counterpart() {
         r_world_from_cam: state.scene[0].recon().image_set.images[1]
             .quaternion_wxyz
             .inverse(),
+        switching_to: None,
     });
 
     let ctx = egui::Context::default();

@@ -372,6 +372,9 @@ impl ImageBrowser {
         sibling_images: &[usize],
         hovered_image: Option<usize>,
         camera_view_image: Option<usize>,
+        // Whether a camera-view step waits for its photograph: playback holds
+        // the image it shows until the step's photograph is drawn.
+        camera_view_switching: bool,
         gesture_events: &[GestureEvent],
         scroll_input: &crate::platform::ScrollInput,
         // The image menu's view of the node, or `None` for no menu.
@@ -651,7 +654,11 @@ impl ImageBrowser {
             let dt = now - self.animation.last_time;
             let frame_interval = 1.0 / self.animation.fps as f64;
 
-            if dt >= frame_interval {
+            // While the 3D view waits for the photograph of the image the
+            // last frame stepped to, the animation holds on it rather than
+            // step on, so every image is drawn with its own photograph and
+            // the rate drops to the rate the photographs are read at.
+            if dt >= frame_interval && !camera_view_switching {
                 self.animation.last_time = now;
                 let current = selected_image.unwrap_or(0);
                 let step = self.animation.step(current, num_images);

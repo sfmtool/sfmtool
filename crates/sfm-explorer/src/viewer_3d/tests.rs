@@ -953,6 +953,7 @@ fn turning_toward_a_bearing_keeps_camera_view() {
         image,
         name: "image_003.jpg".to_string(),
         r_world_from_cam: viewer.camera.camera.orientation.inverse(),
+        switching_to: None,
     });
 
     assert!(viewer.turn_toward_bearing(point - viewer.camera.camera.position, 0.0));
@@ -1100,6 +1101,7 @@ fn maintain_z_up_leaves_a_camera_view_rolled() {
         image: crate::scene::ImageRef::new(ReconId::from_raw(7), 3),
         name: "image_003.jpg".to_string(),
         r_world_from_cam: viewer.camera.camera.orientation.inverse(),
+        switching_to: None,
     });
     assert!(!viewer.right_toward_z_up(1.0 / 60.0));
     assert_eq!(viewer.camera.world_up, Vector3::x());
@@ -3792,4 +3794,128 @@ fn z_on_an_image_with_no_pose_is_refused() {
     let newest = state.action_log.entries().last().expect("a log entry");
     assert!(newest.failed, "{}", newest.text);
     assert!(newest.text.contains(&name), "{}", newest.text);
+}
+
+// ── A camera-view step waits for its photograph ─────────────────────────
+
+/// Where looking through image `index` of `node` puts the viewport camera.
+fn camera_position_of(node: &SceneNode, index: usize) -> Point3<f64> {
+    super::transformed_pose(&node.recon().image_set.images[index], node.transform()).1
+}
+
+/// A step records the image it goes to and leaves the camera where it is,
+/// camera view on the image stepped from; finishing it moves the camera onto
+/// the image, with the relative orientation kept, and ends the wait. A second
+/// step replaces the first and a step back to the image shown ends it.
+#[test]
+fn a_step_moves_the_camera_only_when_it_is_finished() {
+    let node = SceneNode::demo(SfmrReconstruction::demo(64));
+    let image = |index| ImageRef::new(node.id, index);
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1600, 900];
+    viewer
+        .jump_to_camera_view(image(0), &node)
+        .expect("a posed image is looked through");
+    let shown = viewer.camera.camera.position;
+    assert_eq!(shown, camera_position_of(&node, 0));
+    let orientation = viewer.camera.camera.orientation;
+
+    assert_eq!(viewer.switch_camera_view(image(1), &node), Ok(()));
+    assert_eq!(
+        viewer.switching_to().map(|target| target.image),
+        Some(image(1))
+    );
+    assert_eq!(viewer.camera.camera.position, shown, "the camera moved");
+    assert_eq!(viewer.camera.camera.orientation, orientation);
+    let view = viewer.camera_view.as_ref().expect("still in camera view");
+    assert_eq!(view.image, image(0));
+    assert_eq!(view.target(), image(1));
+
+    // A second step replaces the first; one back to the image shown ends it.
+    assert_eq!(viewer.switch_camera_view(image(2), &node), Ok(()));
+    assert_eq!(
+        viewer.switching_to().map(|target| target.image),
+        Some(image(2))
+    );
+    assert_eq!(viewer.switch_camera_view(image(0), &node), Ok(()));
+    assert_eq!(viewer.switching_to(), None);
+    assert_eq!(viewer.camera.camera.position, shown);
+
+    assert_eq!(viewer.switch_camera_view(image(2), &node), Ok(()));
+    viewer.finish_camera_view_switch(&node);
+    assert_eq!(viewer.switching_to(), None);
+    assert_eq!(viewer.camera.camera.position, camera_position_of(&node, 2));
+    let view = viewer.camera_view.as_ref().expect("still in camera view");
+    assert_eq!(view.image, image(2));
+    // Looking straight through image 0 is looking straight through image 2.
+    let (pose_2, _) = super::transformed_pose(&node.recon().image_set.images[2], node.transform());
+    assert!(viewer.camera.camera.orientation.angle_to(&pose_2) < 1e-9);
+}
+
+/// Leaving camera view, entering it again on another image and an animated
+/// switch all end a waiting step; so does finishing it on a node that no
+/// longer holds the image under its name, which leaves the camera where it
+/// is.
+#[test]
+fn a_waiting_step_ends_with_the_camera_view_it_was_made_in() {
+    let node = SceneNode::demo(SfmrReconstruction::demo(64));
+    let image = |index| ImageRef::new(node.id, index);
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1600, 900];
+    let mut log = crate::action_log::ActionLog::default();
+    let step = |viewer: &mut Viewer3D| {
+        viewer
+            .jump_to_camera_view(image(0), &node)
+            .expect("a posed image is looked through");
+        viewer.switch_camera_view(image(1), &node).unwrap();
+        assert!(viewer.switching_to().is_some());
+    };
+
+    step(&mut viewer);
+    viewer.leave_camera_view();
+    assert!(viewer.camera_view.is_none());
+    viewer.jump_to_camera_view(image(3), &node).unwrap();
+    assert_eq!(viewer.switching_to(), None, "came back with camera view");
+
+    step(&mut viewer);
+    viewer.jump_to_camera_view(image(3), &node).unwrap();
+    assert_eq!(viewer.switching_to(), None, "kept by a jump");
+
+    step(&mut viewer);
+    viewer.animated_switch_camera_view(image(4), &node, 0.0, &mut log);
+    assert_eq!(viewer.switching_to(), None, "kept by an animated switch");
+
+    // A version that gave image 1's index to another image.
+    step(&mut viewer);
+    let mut renamed = SfmrReconstruction::demo(64);
+    renamed.image_set.images[1].name = "another_image.jpg".to_string();
+    let mut renamed = SceneNode::demo(renamed);
+    renamed.id = node.id;
+    let position = viewer.camera.camera.position;
+    viewer.finish_camera_view_switch(&renamed);
+    assert_eq!(viewer.switching_to(), None);
+    assert_eq!(viewer.camera.camera.position, position, "the camera moved");
+    assert_eq!(viewer.camera_view.as_ref().map(|v| v.image), Some(image(0)));
+}
+
+/// A step from a camera view whose turn is still easing lands the turn
+/// first, so the step is not undone when the turn ends.
+#[test]
+fn a_step_during_a_turn_in_camera_view_is_kept_when_the_turn_ends() {
+    let node = SceneNode::demo(SfmrReconstruction::demo(64));
+    let image = |index| ImageRef::new(node.id, index);
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1600, 900];
+    viewer.jump_to_camera_view(image(0), &node).unwrap();
+    // Far to the right, outside the middle of the view.
+    let aside = viewer.camera.camera.orientation.inverse() * Vector3::new(1.0, 0.0, -0.2);
+    assert!(viewer.turn_toward_bearing(aside, 0.0));
+    assert!(viewer.in_transition());
+
+    viewer.switch_camera_view(image(1), &node).unwrap();
+    assert!(!viewer.in_transition(), "the turn was left running");
+    assert_eq!(
+        viewer.switching_to().map(|target| target.image),
+        Some(image(1))
+    );
 }

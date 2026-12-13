@@ -78,7 +78,8 @@ the navigation minibar (no width reduction of the barcode):
    use `switch_camera_view()` (instant, not animated) for all fps values. Instant switching
    produces a smooth flipbook effect since the sequential camera positions already provide
    visual continuity. Animated transitions would overlap and fight each other at typical
-   playback speeds.
+   playback speeds. The switch lands in the frame the image's photograph can be drawn, and
+   playback holds on that image until it has (below).
 
 5. **Interaction during playback**: Any manual thumbnail click, minibar click/drag, or keyboard
    frame step pauses playback. The user resumes with Space.
@@ -109,6 +110,20 @@ the navigation minibar (no width reduction of the barcode):
 When camera view mode is active and animation is playing, each frame advance triggers an instant
 camera switch via `switch_camera_view()` (the non-animated path used by `,`/`.` key navigation).
 This produces a flipbook effect with smooth visual continuity from sequential camera positions.
+
+Each switch changes the camera's pose and the photograph behind the view in one frame
+([camera-views.md](camera-views.md) § "A step waits for its photograph"), so the 3D view never
+draws one image's photograph from another's pose. While a switch waits for its photograph, the
+browser is shown with `camera_view_switching` set and playback does not advance: it holds on the
+image it stepped to, the selection already there and the 3D view still on the image before, until
+the photograph is in the texture and the camera has moved onto it. The next advance comes once the
+frame interval since the last one has passed and the switch has landed, whichever is later, so no
+image is skipped and none is drawn with another's photograph. The frame rate is the set rate while
+the photographs are read faster than it, as the read ahead of the next image usually makes them,
+and the rate the photographs are read at while that is slower: 1 / *fps* or the read time of the
+next image's level, whichever is longer, per image. Outside camera view nothing waits, and
+playback runs at the set rate.
+
 A frame that advances onto an image with no pose leaves camera view with the viewport where it
 stands, as a `,`/`.` step onto one does, and writes one failed Action Log row naming the image
 ([camera-views.md](camera-views.md) § "Viewing camera N (common operation)"); playback goes on
