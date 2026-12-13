@@ -302,8 +302,9 @@ fn how_to_make_one(dir: &Path) -> String {
 /// digits and `-_./:+,=@%`, and in double quotes otherwise, so a path with a
 /// space or a backslash stays one word in bash, PowerShell and cmd. A Windows
 /// path is always quoted, since Git Bash drops an unquoted backslash. Double
-/// quotes do not stop a shell from expanding `$`, a backtick or `!`, so a path
-/// holding one of those is quoted but may still be expanded.
+/// quotes do not stop bash or PowerShell from expanding `$` or a backtick, bash
+/// from expanding `!`, or cmd from expanding `%NAME%`, so a path holding one of
+/// those may still be expanded.
 fn shell_word(text: &str) -> String {
     let plain = !text.is_empty()
         && text

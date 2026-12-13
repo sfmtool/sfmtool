@@ -992,9 +992,10 @@ folder of them is better told what it opens than shown the reader's ZIP error:
   or is inside one. `{dir}` in a command is as it is when it holds only
   letters, digits and `-_./:+,=@%`, and in double quotes otherwise, so a path
   with a space stays one word, and a Windows path is always quoted, since Git
-  Bash drops an unquoted backslash. Double quotes do not stop a shell from
-  expanding `$`, a backtick or `!`, so a path holding one of those is quoted
-  but may still be expanded;
+  Bash drops an unquoted backslash. Double quotes do not stop bash or
+  PowerShell from expanding `$` or a backtick, bash from expanding `!`, or
+  cmd from expanding `%NAME%`, so a path holding one of those may still be
+  expanded;
 - anything else that is not a file, with "it is not a file";
 - a file whose extension is not `.sfmr`, in any case, and whose first four
   bytes are not a ZIP local file header, such as a photograph, with "it is not
