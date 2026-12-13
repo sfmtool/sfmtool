@@ -139,10 +139,31 @@ struct HeaderSummary {
 }
 
 /// What a [`HeaderSummary`] was computed from: the mode, the node, the label,
-/// the address of the track's `Arc` (zero for the viewed track, whose summary
-/// reads the point and not the track) and the serial it was read at (the
-/// document serial for the viewed track, the version serial for a bench one).
-type SummaryKey = (BodyMode, ReconId, String, usize, u64);
+/// the track (`None` for the viewed track, whose summary reads the point and
+/// not the track) and the serial it was read at (the document serial for the
+/// viewed track, the version serial for a bench one).
+type SummaryKey = (BodyMode, ReconId, String, Option<HeldTrack>, u64);
+
+/// The track one of the panel's caches was computed from, in that cache's key.
+///
+/// Two keys are equal when they hold the same `Arc`, and the key holds it
+/// rather than its address: once the track a bare address named was dropped,
+/// the allocator could put a new track at that address, and the cache would
+/// read as current for a track it was never computed from.
+#[derive(Clone)]
+struct HeldTrack(Arc<EditableTrack>);
+
+impl HeldTrack {
+    fn of(track: &Arc<EditableTrack>) -> Self {
+        Self(Arc::clone(track))
+    }
+}
+
+impl PartialEq for HeldTrack {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 /// A click on a row of the Edited-mode table, G12's list: the row's
 /// observation, which of G12's clicks it was, and the observations in the order
@@ -288,11 +309,11 @@ pub(crate) struct TrackBody {
     /// until that render: its [`TrackBody::judged`] entry is `None` although
     /// the row is measured. Computed with [`TrackBody::judged`].
     reference_waits: Option<usize>,
-    /// The mode, the track's label, the address of its `Arc` and the bars
+    /// The mode, the track's label, its `Arc` and the bars
     /// [`TrackBody::judged`] was computed from. A step on the track, or an
     /// evaluation of the viewed track landing, gives it a new `Arc`, which is
     /// what says the judgement is stale.
-    judged_for: Option<(BodyMode, String, usize, Thresholds)>,
+    judged_for: Option<(BodyMode, String, HeldTrack, Thresholds)>,
     /// Why the focused item cannot be committed, or `None` when it can, as of
     /// the value and the track [`TrackBody::commit_refusal_for`] last asked.
     ///
@@ -304,7 +325,7 @@ pub(crate) struct TrackBody {
     commit_refusal: Option<String>,
     /// The item, the track's `Arc` and the version [`TrackBody::commit_refusal`]
     /// was asked at.
-    commit_refusal_for: Option<(String, usize, u64)>,
+    commit_refusal_for: Option<(String, HeldTrack, u64)>,
     /// What the panel last drew, which the row menus, the tiles and the crop
     /// captions are read against.
     showing: Option<Showing>,
@@ -332,9 +353,9 @@ pub(crate) struct TrackBody {
     /// tile's is.
     jacobians: HashMap<usize, Option<patch::PatchJacobian>>,
     /// The track and the exact track value [`TrackBody::tiles`] was rendered
-    /// from: the label, and the address of the track's `Arc`. Any step on the
-    /// track gives it a new `Arc`, and every step that moves a tile is one.
-    tiles_for: Option<(String, usize)>,
+    /// from: the label, and the track's `Arc`. Any step on the track gives it
+    /// a new `Arc`, and every step that moves a tile is one.
+    tiles_for: Option<(String, HeldTrack)>,
     /// The hover view of each row's tile, by observation index: rendered the
     /// first time the pointer rests on that tile, and kept and dropped with
     /// [`TrackBody::tiles`], since it is the same picture made wider and goes
@@ -756,7 +777,7 @@ impl TrackBody {
             BodyMode::Edited,
             id,
             label.to_string(),
-            Arc::as_ptr(track) as usize,
+            Some(HeldTrack::of(track)),
             node.history.current_version().serial.as_u64(),
         );
         if self.summary.as_ref().map(|(of, _)| of) != Some(&key) {
@@ -829,7 +850,7 @@ impl TrackBody {
             BodyMode::Viewed,
             id,
             viewed.label.clone(),
-            0,
+            None,
             viewed.document.as_u64(),
         );
         if self.summary.as_ref().map(|(of, _)| of) != Some(&key) {
@@ -1235,7 +1256,7 @@ impl TrackBody {
         let key = (
             mode,
             label.to_string(),
-            Arc::as_ptr(track) as usize,
+            HeldTrack::of(track),
             self.thresholds.clone(),
         );
         if self.judged_for.as_ref() == Some(&key) {
@@ -1283,7 +1304,7 @@ impl TrackBody {
     ) {
         let key = (
             label.to_string(),
-            std::sync::Arc::as_ptr(track) as usize,
+            HeldTrack::of(track),
             node.history.current_version().serial.as_u64(),
         );
         if self.commit_refusal_for.as_ref() == Some(&key) {
@@ -1810,7 +1831,7 @@ impl TrackBody {
             }
             self.read_failures.remove(&observation);
         }
-        let key = (label.to_string(), std::sync::Arc::as_ptr(track) as usize);
+        let key = (label.to_string(), HeldTrack::of(track));
         if self.tiles_for.as_ref() == Some(&key) {
             return;
         }
