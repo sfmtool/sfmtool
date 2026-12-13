@@ -14,7 +14,10 @@
 //! compares file numbers by value, so a video's frames keep their sequence
 //! when the numbers outgrow their zero padding: `frame_9999.jpg` comes before
 //! `frame_10000.jpg`. It reads a name's file number by [`file_number_span`],
-//! the rule the commands that select images by number use.
+//! the rule the commands that select images by number use, and splits a name
+//! into the parts it compares by [`image_name_parts`], which a caller that
+//! groups names by those parts, such as the sequence an image belongs to,
+//! reads them through.
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -153,18 +156,70 @@ pub fn file_number_span(file_name: &str) -> Option<Range<usize>> {
     }
 }
 
+/// An image name split at its file number: the parts the image name order
+/// ([`compare_image_names`]) compares, from [`image_name_parts`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageNameParts<'a> {
+    /// Everything before the file number, the directories included; the whole
+    /// name for a name with no file number.
+    pub prefix: &'a str,
+    /// The file number's digits as the name writes them, leading zeros
+    /// included, or `None` for a name with no file number.
+    pub number: Option<&'a str>,
+    /// Everything after the file number; empty for a name with no file number.
+    pub suffix: &'a str,
+}
+
+/// Split `name` at its file number: the number [`file_number_span`] finds in
+/// its last `/`-separated component, its file name. The prefix is the text
+/// before the number, the directories included, and the suffix the text after
+/// it. A name with no file number is its own prefix, with no number and an
+/// empty suffix.
+///
+/// The prefix, the number and the suffix, in that order, are what the image
+/// name order compares, the number by its value; `prefix`, `number` and
+/// `suffix` joined give `name` back.
+///
+/// # Example
+///
+/// ```
+/// use sfmtool_archive_io::image_name_parts;
+/// let parts = image_name_parts("walk/frame_0012.jpg");
+/// assert_eq!(parts.prefix, "walk/frame_");
+/// assert_eq!(parts.number, Some("0012"));
+/// assert_eq!(parts.suffix, ".jpg");
+/// assert_eq!(image_name_parts("walk/cover.jpg").number, None);
+/// ```
+pub fn image_name_parts(name: &str) -> ImageNameParts<'_> {
+    let file_start = name.rfind('/').map_or(0, |slash| slash + 1);
+    match file_number_span(&name[file_start..]) {
+        Some(span) => {
+            let (start, end) = (file_start + span.start, file_start + span.end);
+            ImageNameParts {
+                prefix: &name[..start],
+                number: Some(&name[start..end]),
+                suffix: &name[end..],
+            }
+        }
+        None => ImageNameParts {
+            prefix: name,
+            number: None,
+            suffix: "",
+        },
+    }
+}
+
 /// The parts of an image name the image name order compares, in the order it
 /// compares them.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct ImageNameKey<'a> {
-    /// Everything before the file number, the directories included; the whole
-    /// name for a name with no file number.
+    /// [`ImageNameParts::prefix`].
     prefix: &'a str,
     /// The file number as its digit count and digits without leading zeros,
     /// so that comparing the pairs compares the numbers' values whatever their
     /// length; `None`, which sorts first, for a name with no file number.
     number: Option<(usize, &'a str)>,
-    /// Everything after the file number; empty for a name with no file number.
+    /// [`ImageNameParts::suffix`].
     suffix: &'a str,
     /// The whole name, which orders the names the parts above leave equal
     /// (`f_01.jpg` and `f_1.jpg`), so that the order is total.
@@ -173,24 +228,15 @@ struct ImageNameKey<'a> {
 
 impl<'a> ImageNameKey<'a> {
     fn of(name: &'a str) -> Self {
-        let file_start = name.rfind('/').map_or(0, |slash| slash + 1);
-        match file_number_span(&name[file_start..]) {
-            Some(span) => {
-                let (start, end) = (file_start + span.start, file_start + span.end);
-                let digits = name[start..end].trim_start_matches('0');
-                ImageNameKey {
-                    prefix: &name[..start],
-                    number: Some((digits.len(), digits)),
-                    suffix: &name[end..],
-                    name,
-                }
-            }
-            None => ImageNameKey {
-                prefix: name,
-                number: None,
-                suffix: "",
-                name,
-            },
+        let parts = image_name_parts(name);
+        ImageNameKey {
+            prefix: parts.prefix,
+            number: parts.number.map(|digits| {
+                let digits = digits.trim_start_matches('0');
+                (digits.len(), digits)
+            }),
+            suffix: parts.suffix,
+            name,
         }
     }
 }
@@ -199,7 +245,8 @@ impl<'a> ImageNameKey<'a> {
 ///
 /// A name splits into its prefix, the text before its file number (the
 /// number [`file_number_span`] finds in its last `/`-separated component, its
-/// file name), the number, and its suffix, the text after the number. Names
+/// file name), the number, and its suffix, the text after the number
+/// ([`image_name_parts`]). Names
 /// compare by prefix, then by the number's value, then by suffix, and names
 /// those leave equal (`f_01.jpg` and `f_1.jpg`) by the whole name. A name with
 /// no file number is its own prefix, with no number and an empty suffix: such

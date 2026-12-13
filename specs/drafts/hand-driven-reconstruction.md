@@ -298,7 +298,9 @@ clusters file.
   configuration or `.camrig` files, as `sfm solve` finds them. An image they
   give no camera for has none, and *Estimate Intrinsics* (§ 4) gives it one.
 - **Add Images** adds more of the workspace's images to a reconstruction,
-  without poses.
+  without poses. The core edit it calls, and the camera each image is read
+  through, are
+  [../core/reconstruction/add-images.md](../core/reconstruction/add-images.md).
 - An unposed image draws no frustum. The Image Browser shows it with a mark
   saying it has no pose, and the tree groups it under *Camera Images* with the
   others.

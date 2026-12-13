@@ -71,8 +71,12 @@ pub fn validate_image_name(name: &str) -> Result<(), String>;
 pub fn validate_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String>;
 
 // The image name order (src/image_name.rs): the byte range of a file name's
-// number, two names compared, and the indexes of a list in the order.
+// number, a name split at it, two names compared, and the indexes of a list
+// in the order.
 pub fn file_number_span(file_name: &str) -> Option<Range<usize>>;
+pub struct ImageNameParts<'a> { pub prefix: &'a str, pub number: Option<&'a str>,
+                                pub suffix: &'a str }
+pub fn image_name_parts(name: &str) -> ImageNameParts<'_>;
 pub fn compare_image_names(a: &str, b: &str) -> Ordering;
 pub fn image_name_order<S: AsRef<str>>(names: &[S]) -> Vec<usize>;
 
@@ -317,7 +321,11 @@ last `/`-separated component: the **prefix** before the number, the directories
 included, the number, and the **suffix** after it. Names compare by prefix, then
 by the number's value, then by suffix, and the names those leave equal, such as
 `f_01.jpg` and `f_1.jpg`, by the whole name. A name with no file number is its
-own prefix, with no number and an empty suffix. Text compares by Unicode code
+own prefix, with no number and an empty suffix. `image_name_parts` gives the
+split, the number as the name writes it, so a caller that groups names by these
+parts, such as the sequence a new image of a reconstruction belongs to
+([../core/reconstruction/add-images.md](../core/reconstruction/add-images.md#the-camera-rule)),
+reads the same digits as the order. Text compares by Unicode code
 point, which is the byte order of UTF-8 and the order of Python's `str`
 comparison. So:
 
@@ -566,7 +574,8 @@ deep path, colons after the start, components such as `...` and `x.`) and each
 form it must refuse, with a fragment of the reason each refusal must give, and
 pins the whole error `validate_image_names` gives for the first refused name of
 a list. The same file gives `file_number_span` each kind of name the file
-number rule reads a number from or refuses one for, sorts frames past their
+number rule reads a number from or refuses one for, splits names at their file
+number with `image_name_parts`, sorts frames past their
 zero padding, names in several directories and names without numbers with
 `image_name_order`, and checks that `compare_image_names` is antisymmetric,
 equal only for the same name and transitive over a set that mixes numbered

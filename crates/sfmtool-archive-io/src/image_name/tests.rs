@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The image-name rule: the names it accepts, and each form it refuses with
-//! the reason it gives; the file number rule; and the image name order.
+//! the reason it gives; the file number rule; the split of a name at its
+//! file number; and the image name order.
 
 use std::cmp::Ordering;
 
 use super::{
-    compare_image_names, file_number_span, image_name_order, validate_image_name,
-    validate_image_names,
+    compare_image_names, file_number_span, image_name_order, image_name_parts, validate_image_name,
+    validate_image_names, ImageNameParts,
 };
 
 #[test]
@@ -112,6 +113,38 @@ fn file_number_span_finds_the_digits_that_end_the_stem() {
     ] {
         let found = file_number_span(file_name).map(|span| &file_name[span]);
         assert_eq!(found, digits, "{file_name:?}");
+    }
+}
+
+/// A name splits at the number of its file name, the directories in the
+/// prefix, and the three parts join to the name again.
+#[test]
+fn image_name_parts_split_at_the_file_number() {
+    for (name, prefix, number, suffix) in [
+        ("frame_0012.jpg", "frame_", Some("0012"), ".jpg"),
+        ("walk/a1/frame_7.jpg", "walk/a1/frame_", Some("7"), ".jpg"),
+        ("Conch (12).jpg", "Conch (", Some("12"), ").jpg"),
+        ("file123(456).jpg", "file123(", Some("456"), ").jpg"),
+        // A directory's digits are not the file's number.
+        ("take2/cover.jpg", "take2/cover.jpg", None, ""),
+        ("archive.123.tar.gz", "archive.123.tar.gz", None, ""),
+        ("image42", "image", Some("42"), ""),
+    ] {
+        let parts = image_name_parts(name);
+        assert_eq!(
+            parts,
+            ImageNameParts {
+                prefix,
+                number,
+                suffix
+            },
+            "{name:?}"
+        );
+        assert_eq!(
+            format!("{prefix}{}{suffix}", number.unwrap_or("")),
+            name,
+            "{name:?}"
+        );
     }
 }
 
