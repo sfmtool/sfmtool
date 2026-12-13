@@ -555,11 +555,15 @@ change changes the content hash as any edit does.
    residuals. This gain is a measurement the calibration takes from a tile.
    It is not stored and no reading uses it. It is within the rule against
    tile-specific adjustment: it is input to the per-photograph fit, not an
-   adjustment of any tile before a comparison. The same fit can be written
-   with no per-tile number, fitting the model's terms and each texel's
-   colour directly to the texel values, where a tile's gain is the mean of
-   its texels' log ratios. That is the form stage 3's fit on the texels the
-   masks keep would take, with the masks deciding which texels count.
+   adjustment of any tile before a comparison. The model can also be
+   fitted with no per-tile number, by fitting the model's terms and each
+   texel's colour directly to the logarithms of the texel values. Under
+   least squares a tile then enters that fit only through the mean, over
+   its texels, of the log ratio of its value to the texel's fitted colour
+   with the model's vignetting at the texel taken out. That mean takes the
+   place of the trimmed gain above, and the two forms do not give the same
+   numbers. The direct form is one that stage 3's fit on the texels the
+   masks keep could take, with the masks deciding which texels count.
 4. **The fit.** `y = −log2(gain)` for every observation and channel is
    fitted as the sum of the model's terms and one term per point and
    channel, the surface's own colour, by iteratively reweighted least
@@ -770,6 +774,8 @@ numbers are placeholders of the right size.)
   `keypoints`. A reader then knows whether a stored bit means "sees the
   surface" or "sees the surface and agrees in colour" without knowing which
   tool wrote it.
+  What a later calibration run does to flags set for contents computed
+  through an earlier record is not yet specified.
 
 **Keeping it true.** A writer that removes images or cameras removes their
 rows. A writer that replaces a photograph, or changes an image's camera,
@@ -1072,7 +1078,8 @@ have a disagreeing minority view.
 Questions 1 to 10 are the decisions the 2026-12-12 derivation left to the
 maintainer. Questions 11 to 18 are the earlier draft's that still stand and
 those this revision raises. The earlier draft's question on the form of the
-local deviation is closed by the ruling against a per-tile fit.
+local deviation is closed by the ruling against a per-tile adjustment
+after the colour model.
 
 1. **When the localizer's objective leaves ZNCC.** *Decided (2026-12-12):*
    localization stays ZNCC until stage 4.
