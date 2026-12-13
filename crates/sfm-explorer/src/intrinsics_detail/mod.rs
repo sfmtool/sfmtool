@@ -56,7 +56,7 @@ pub(crate) mod proposal;
 pub(crate) use proposal::ProposalAction;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use derived::{Derived, ProposedReport};
 

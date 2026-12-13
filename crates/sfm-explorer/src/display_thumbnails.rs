@@ -277,6 +277,58 @@ impl DisplayThumbnails {
         })
     }
 
+    /// This column with a row appended for each image name of `rows` it was
+    /// not built for, as *Add Images* leaves a node whose file carries no
+    /// thumbnails; `None` when it holds every name already.
+    ///
+    /// A new build ([`Self::same_build`] is false of the two): the rows
+    /// filled in so far are written into the new column as plain pixels, the
+    /// rows still awaiting a mipmap await it there, and its count of fills
+    /// starts again at 0. So a panel cannot compare fills across the two, and
+    /// the Image Browser, seeing a new build, loads every thumbnail and its
+    /// barcode again from it. The old value still draws its rows as they were.
+    pub(crate) fn with_names(&self, rows: &[(String, Arc<Array3<u8>>)]) -> Option<Self> {
+        let mut new: Vec<&(String, Arc<Array3<u8>>)> = Vec::new();
+        for row in rows {
+            if !self.shared.rows_by_name.contains_key(&row.0)
+                && !new.iter().any(|kept| kept.0 == row.0)
+            {
+                new.push(row);
+            }
+        }
+        if new.is_empty() {
+            return None;
+        }
+        let old = self.column.shape()[0];
+        let mut column = Array4::<u8>::zeros((old + new.len(), THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3));
+        column
+            .slice_mut(ndarray::s![..old, .., .., ..])
+            .assign(&*self.column);
+        for row in 0..old {
+            if let Some((_, filled)) = self.filled(row) {
+                column.index_axis_mut(Axis(0), row).assign(&**filled);
+            }
+        }
+        let mut rows_by_name = self.shared.rows_by_name.clone();
+        for (k, (name, pixels)) in new.into_iter().enumerate() {
+            column.index_axis_mut(Axis(0), old + k).assign(&**pixels);
+            rows_by_name.insert(name.clone(), old + k);
+        }
+        let awaiting = self
+            .shared
+            .awaiting
+            .iter()
+            .filter(|&(_, &row)| self.filled(row).is_none())
+            .map(|(path, &row)| (path.clone(), row))
+            .collect();
+        Some(Self::new(rows_by_name, Arc::new(column), awaiting))
+    }
+
+    /// Whether the column holds a row for the image named `name`.
+    pub(crate) fn has_name(&self, name: &str) -> bool {
+        self.shared.rows_by_name.contains_key(name)
+    }
+
     /// The fill this value sees up to, which only grows from one value of a
     /// column to the next: what a panel that kept what it read compares
     /// against [`Self::filled_after`].

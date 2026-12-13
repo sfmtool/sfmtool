@@ -826,6 +826,10 @@ pub(crate) struct AppState {
     /// asks for. See [`crate::measurement_scale_prompt`].
     pub(crate) measurement_scale_prompt: crate::measurement_scale_prompt::MeasurementScalePrompt,
 
+    /// The dialog `Add Images...` opens: the photographs it offers, which are
+    /// checked, and the camera of each. See [`crate::add_images`].
+    pub(crate) add_images_prompt: crate::add_images::AddImagesPrompt,
+
     /// The camera model proposal open on one camera, or `None`. Viewer state,
     /// like the Move Camera lock's pending pose: nothing of it is in a version
     /// until it is applied. See [`crate::camera_model_proposal`].
@@ -1178,6 +1182,7 @@ impl AppState {
             bundle_adjust_prompt: crate::bundle_adjust_prompt::BundleAdjustPrompt::default(),
             measurement_scale_prompt:
                 crate::measurement_scale_prompt::MeasurementScalePrompt::default(),
+            add_images_prompt: crate::add_images::AddImagesPrompt::default(),
             camera_model_proposal: None,
             camera_model_switched: None,
             field_before_proposal: None,

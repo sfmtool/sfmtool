@@ -574,6 +574,13 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             camera_image: args.camera_image("camera_image")?,
         },
+        "add_camera_images" => Command::AddCameraImages {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            images: args.images_to_add("images")?,
+        },
+        "list_camera_image_candidates" => Command::ListCameraImageCandidates {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+        },
         "bundle_adjust" => Command::BundleAdjust {
             reconstruction_label: args.required_string("reconstruction_label")?,
             release_focal: args.optional_bool("release_focal")?.unwrap_or(false),
@@ -2093,6 +2100,49 @@ impl Args<'_> {
                         .optional_bool("release_image_rolling_shutter")?,
                     rolling_shutter_scanlines: inner
                         .scanlines_choice("rolling_shutter_scanlines")?,
+                })
+            })
+            .collect()
+    }
+
+    /// `add_camera_images`' images: a list of `{image_name,
+    /// camera_intrinsics_index?}`, in the order they are to be appended.
+    fn images_to_add(
+        &self,
+        key: &str,
+    ) -> Result<Vec<sfmtool_core::reconstruction::add_images::ImageToAdd>, ToolError> {
+        let expected =
+            "an array of objects, each with image_name and optionally camera_intrinsics_index";
+        let value = match self.map.get(key) {
+            None | Some(Value::Null) => return Err(self.error(format!("needs {key}."))),
+            Some(value) => value,
+        };
+        let array = value
+            .as_array()
+            .ok_or_else(|| self.wrong_type(key, expected, value))?;
+        array
+            .iter()
+            .map(|element| {
+                let map = element
+                    .as_object()
+                    .ok_or_else(|| self.wrong_type(key, expected, value))?;
+                let inner = Args {
+                    tool: "add_camera_images.images",
+                    map,
+                };
+                inner.reject_unknown_nested()?;
+                Ok(sfmtool_core::reconstruction::add_images::ImageToAdd {
+                    name: inner.required_string("image_name")?,
+                    camera: match inner.optional_usize("camera_intrinsics_index")? {
+                        None => None,
+                        Some(index) => Some(u32::try_from(index).map_err(|_| {
+                            inner.wrong_type(
+                                "camera_intrinsics_index",
+                                "a camera intrinsics index",
+                                &json!(index),
+                            )
+                        })?),
+                    },
                 })
             })
             .collect()

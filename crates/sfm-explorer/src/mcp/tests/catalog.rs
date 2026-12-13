@@ -41,6 +41,7 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
     vec![
         ("get_scene", json!({})),
         ("list_camera_images", json!({})),
+        ("list_camera_image_candidates", json!({})),
         ("get_camera_image", json!({ "camera_image": 0 })),
         (
             "get_camera_intrinsics",
@@ -287,6 +288,13 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         (
             "add_camera_image_to_tracks",
             json!({ "reconstruction_label": "alpha", "camera_image": 0 }),
+        ),
+        (
+            "add_camera_images",
+            json!({
+                "reconstruction_label": "alpha",
+                "images": [{ "image_name": "images/new.jpg", "camera_intrinsics_index": 0 }],
+            }),
         ),
         ("bundle_adjust", json!({ "reconstruction_label": "alpha" })),
         (
@@ -1392,6 +1400,7 @@ fn only_the_reads_are_annotated_read_only() {
             "get_scene",
             "get_reconstruction_history",
             "list_camera_images",
+            "list_camera_image_candidates",
             "get_camera_image",
             "get_camera_intrinsics",
             "get_intrinsic_adjustments",
@@ -1418,16 +1427,16 @@ fn only_the_reads_are_annotated_read_only() {
             "get_widgets",
         ]
     );
-    // Twenty-six JSON reads, the one read that hands back a picture,
-    // eighty-nine writes, six input tools, the two that write a file, the one
+    // Twenty-seven JSON reads, the one read that hands back a picture,
+    // ninety writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 126, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 128, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        89
+        90
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads

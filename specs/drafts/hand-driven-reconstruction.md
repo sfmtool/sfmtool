@@ -298,12 +298,9 @@ clusters file.
   configuration or `.camrig` files, as `sfm solve` finds them. An image they
   give no camera for has none, and *Estimate Intrinsics* (§ 4) gives it one.
 - **Add Images** adds more of the workspace's images to a reconstruction,
-  without poses. The core edit it calls, and the camera each image is read
-  through, are
-  [../core/reconstruction/add-images.md](../core/reconstruction/add-images.md).
-- An unposed image draws no frustum. The Image Browser shows it with a mark
-  saying it has no pose, and the tree groups it under *Camera Images* with the
-  others.
+  without poses, and the viewer shows an image with no pose by a mark in the
+  Image Browser and no frustum. Both are built:
+  [../gui/edits/add-images.md](../gui/edits/add-images.md).
 
 ## 4. The steps
 
@@ -378,8 +375,9 @@ Each item is one or more pull requests, and each leaves the viewer usable.
    `.sfmr`, so it goes first.
 2. The `.sfmr` format: the statement on unposed images with a round-trip test,
    and the no-camera index with its version change.
-3. *New Reconstruction*, *Add Images*, *Estimate Intrinsics*, *Set Camera*,
-   and the drawing of an image with no pose or no camera.
+3. *New Reconstruction*, *Estimate Intrinsics*, *Set Camera*, and the drawing
+   of an image with no camera. (*Add Images* and the drawing of an image with no
+   pose are built: [../gui/edits/add-images.md](../gui/edits/add-images.md).)
 4. The clusters file, replacing the cluster-patches index file: loading,
    current and stale by `.sift` content, and the existing steps (*Resect
    Image*, *Create Track Here*) reading it.

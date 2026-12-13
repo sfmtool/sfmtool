@@ -810,6 +810,87 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "add_camera_images",
+            description: "Append photographs of the workspace to one reconstruction as camera \
+                          images without poses, as one version, in the order given and after \
+                          the images it holds, so no image or point index moves. Each is named \
+                          by its path relative to the workspace directory and read through the \
+                          camera_intrinsics_index given, which must be the photograph's size, \
+                          or without one through the camera the rule chooses: the camera of the \
+                          image of its numbered sequence nearest it in number, else the one \
+                          camera of its size. list_camera_image_candidates lists the \
+                          photographs the Add Images dialog offers, with that choice. Each new \
+                          image observes no point, carries the readings, file hash and \
+                          thumbnail made from its photograph, and draws no frustum until \
+                          something gives it a pose. Refused for a rig reconstruction, a \
+                          sift_files one (convert_to_embedded_patches first), one with no \
+                          workspace directory, and, for the first image that breaks a rule, a \
+                          name that is no image name or is already an image of the \
+                          reconstruction or is given twice, a photograph that cannot be read, a \
+                          camera that is not its size, and a choice of several or no cameras. \
+                          One refusal adds nothing. Runs on a worker thread, as it decodes every \
+                          photograph, so one still going after 200 ms replies with running: \
+                          true and an operation_id; cancel_background_tasks stops it.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: object(
+                &[],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    (
+                        "images",
+                        json!({
+                            "type": "array",
+                            "minItems": 1,
+                            "description": "The photographs to add, in the order they are \
+                                            appended.",
+                            "items": object(
+                                &[(
+                                    "camera_intrinsics_index",
+                                    json!({
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "The camera to read it through. Omit \
+                                                        for the one the rule chooses.",
+                                    }),
+                                )],
+                                &[(
+                                    "image_name",
+                                    json!({
+                                        "type": "string",
+                                        "description": "The photograph's path relative to the \
+                                                        workspace directory, with / between \
+                                                        its components.",
+                                    }),
+                                )],
+                            ),
+                        }),
+                    ),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Add two frames, each through the camera the rule chooses",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "images": [
+                            { "image_name": "images/dino_dog_toy_86.jpg" },
+                            { "image_name": "images/dino_dog_toy_87.jpg" },
+                        ],
+                    }),
+                ),
+                example(
+                    "Add a photograph through camera 1",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "images": [
+                            { "image_name": "extra/close_up.jpg", "camera_intrinsics_index": 1 },
+                        ],
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "bundle_adjust",
             description: "Refine every pose and every point of one reconstruction against its \
                           observations, as one version. A bulk edit, and it runs on a worker \

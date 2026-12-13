@@ -46,6 +46,7 @@ use crate::scene::{CameraRef, ImageRef, PointRef, ReconId};
 use crate::state::AppState;
 use crate::viewer_3d::Viewer3D;
 
+mod add_images;
 mod bench;
 mod call_check;
 mod display;
@@ -508,6 +509,18 @@ pub(crate) enum Command {
     AddCameraImageToTracks {
         reconstruction_label: String,
         camera_image: CameraImageSel,
+    },
+    /// Append photographs of the workspace to one reconstruction as images
+    /// without poses, as one version, each with the camera it names or the
+    /// one the camera rule chooses.
+    AddCameraImages {
+        reconstruction_label: String,
+        images: Vec<sfmtool_core::reconstruction::add_images::ImageToAdd>,
+    },
+    /// The photographs `add_camera_images` would be offered for one
+    /// reconstruction, as its Add Images dialog lists them.
+    ListCameraImageCandidates {
+        reconstruction_label: Option<String>,
     },
     /// Bundle-adjust one node. `release_focal`, `release_distortion`,
     /// `release_principal_point`, `release_image_focal`,
@@ -1962,6 +1975,16 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             camera_image,
         } => edit::add_camera_image_to_tracks(state, &reconstruction_label, &camera_image),
+        Command::AddCameraImages {
+            reconstruction_label,
+            images,
+        } => add_images::add_camera_images(state, &reconstruction_label, images),
+        Command::ListCameraImageCandidates {
+            reconstruction_label,
+        } => done(add_images::list_camera_image_candidates(
+            state,
+            reconstruction_label.as_deref(),
+        )),
         Command::BundleAdjust {
             reconstruction_label,
             release_focal,

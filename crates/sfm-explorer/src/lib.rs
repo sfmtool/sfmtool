@@ -23,6 +23,7 @@
 
 mod action_log;
 mod add_image_to_tracks;
+mod add_images;
 mod align;
 mod app;
 mod app_icon;

@@ -82,6 +82,29 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "list_camera_image_candidates",
+            description: "The photographs add_camera_images can add to one reconstruction, as \
+                          its Add Images dialog lists them: each .png, .jpg or .jpeg file \
+                          directly in a directory one of its camera images is in that it does \
+                          not hold, in the image name order. Each row gives the image_name, the \
+                          width and height from the file's header (no pixel is decoded), the \
+                          camera_intrinsics_index the rule chooses and camera_choice, how: \
+                          sequence (the camera of sequence_image, the image of its numbered \
+                          sequence nearest it in number with a camera of its size), \
+                          only_camera_of_size, ambiguous (no camera chosen; name one of \
+                          cameras_of_size) or no_camera_of_size, in which case, as for a header \
+                          that cannot be read, refusal says why it cannot be added. Refused for \
+                          a reconstruction that cannot take images, in the words \
+                          add_camera_images uses.",
+            kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
+            schema: object(&[("reconstruction_label", reconstruction_label_schema())], &[]),
+            examples: vec![example(
+                "List the photographs that could be added",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
             name: "get_camera_image",
             description: "One camera image: its pose in the reconstruction's own frame \
                           (quaternion_wxyz and translation_xyz, world-to-camera as the .sfmr \
