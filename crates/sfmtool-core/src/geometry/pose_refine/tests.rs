@@ -220,13 +220,99 @@ fn refines_a_wide_fov_fisheye_pose() {
 }
 
 #[test]
+fn a_fisheye_point_on_the_far_side_of_its_ray_is_not_an_inlier() {
+    // Both equidistant forms map the axis and its antipode to the principal
+    // point, so a point behind the camera on the axis reprojects with no error
+    // onto an observation there; the in-front rule is what refuses it, in the
+    // trim, the inlier count and the fit alike.
+    for cam in [equidistant_native(), equidistant_legacy()] {
+        let ((cam, r_true, t_true, mut points, mut uv), _) = make_fisheye_scene_for(cam);
+        let behind = Vector3::new(0.0, 0.0, 3.0);
+        assert_eq!(
+            cam.ray_to_pixel([behind.x, behind.y, behind.z]),
+            Some((240.0, 240.0))
+        );
+        let x = r_true.inverse() * (behind - t_true);
+        points.push([x.x, x.y, x.z]);
+        uv.push([240.0, 240.0]);
+        let n = uv.len();
+        let out = refine_absolute_pose(&cam, &uv, &points, &r_true, &t_true, 5, 0.6, 3.0);
+        assert_eq!(out.inlier_fraction, (n - 1) as f64 / n as f64);
+        assert!(out.rotation.angle_to(&r_true) < 1e-9);
+        assert!((out.translation - t_true).norm() < 1e-9);
+        let axis = r_true.scaled_axis();
+        let p: Params = [axis.x, axis.y, axis.z, t_true.x, t_true.y, t_true.z];
+        let rays = observed_rays(&cam, &uv);
+        assert_eq!(
+            residual_norms(&cam, &uv, &points, &rays, &p)[n - 1],
+            INVALID_RESIDUAL
+        );
+        let last = [n - 1];
+        assert_eq!(
+            cost(&cam, &uv, &points, &rays, &last, &r_true, &t_true),
+            INVALID_RESIDUAL * INVALID_RESIDUAL
+        );
+    }
+}
+
+#[test]
+fn a_fisheye_observation_past_the_lens_reach_is_not_an_inlier() {
+    // An `SFMTOOL_FISHEYE` lens whose reach, the radius it maps `θ = π` to,
+    // is a little over 314 px, so a pixel of the 480 px frame lies past it and has no
+    // ray. A point near the antipode lands within a few pixels of such a
+    // pixel; the camera sees nothing there, in the trim, the inlier count
+    // and the fit alike.
+    let cam = CameraIntrinsics {
+        model: CameraModel::SfmtoolFisheye {
+            focal_length: 100.0,
+            principal_point_x: 240.0,
+            principal_point_y: 240.0,
+            bspline_theta_max: 2.0,
+            bspline: vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.01],
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    };
+    let ((cam, r_true, t_true, mut points, mut uv), _) = make_fisheye_scene_for(cam);
+    // The reach: where the ray a hair off the antipode lands, toward +u.
+    let (rim_u, _) = cam.ray_to_pixel([1e-9, 0.0, 1.0]).expect("in the domain");
+    let past = [rim_u + 1.0, 240.0];
+    assert_eq!(cam.pixel_to_ray(past[0], past[1]), None);
+    let c = Vector3::new(0.005, 0.0, 1.0) * 4.0;
+    let (u, v) = cam.ray_to_pixel([c.x, c.y, c.z]).expect("in the domain");
+    assert!((u - past[0]).hypot(v - past[1]) < 3.0);
+    let x = r_true.inverse() * (c - t_true);
+    points.push([x.x, x.y, x.z]);
+    uv.push(past);
+    let n = uv.len();
+    let out = refine_absolute_pose(&cam, &uv, &points, &r_true, &t_true, 5, 0.6, 3.0);
+    assert_eq!(out.inlier_fraction, (n - 1) as f64 / n as f64);
+    assert!(out.rotation.angle_to(&r_true) < 1e-9);
+    assert!((out.translation - t_true).norm() < 1e-9);
+    let axis = r_true.scaled_axis();
+    let p: Params = [axis.x, axis.y, axis.z, t_true.x, t_true.y, t_true.z];
+    let rays = observed_rays(&cam, &uv);
+    assert_eq!(rays[n - 1], None);
+    assert_eq!(
+        residual_norms(&cam, &uv, &points, &rays, &p)[n - 1],
+        INVALID_RESIDUAL
+    );
+    let last = [n - 1];
+    assert_eq!(
+        cost(&cam, &uv, &points, &rays, &last, &r_true, &t_true),
+        INVALID_RESIDUAL * INVALID_RESIDUAL
+    );
+}
+
+#[test]
 fn fisheye_residuals_are_finite_past_ninety_degrees() {
     // The failure mode this guards: a `z > 0` domain rejection turning every
     // backward observation into INVALID_RESIDUAL, which the trim then removes.
     let ((cam, r_true, t_true, points, uv), _) = make_fisheye_scene();
     let axis = r_true.scaled_axis();
     let p: Params = [axis.x, axis.y, axis.z, t_true.x, t_true.y, t_true.z];
-    let rn = residual_norms(&cam, &uv, &points, &p);
+    let rn = residual_norms(&cam, &uv, &points, &observed_rays(&cam, &uv), &p);
     assert_eq!(rn.len(), uv.len());
     for (i, r) in rn.iter().enumerate() {
         assert!(*r < 1e-9, "observation {i} residual {r} at the true pose");

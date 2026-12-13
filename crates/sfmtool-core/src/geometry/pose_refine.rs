@@ -8,20 +8,25 @@
 //! [`crate::geometry::absolute_pose`] estimator. Each round refits L2 by
 //! Levenberg–Marquardt on the best-fitting fraction of the correspondences,
 //! stepping over a local `SO(3) × ℝ³` perturbation of the pose with an analytic
-//! Jacobian. Canonical camera frame throughout (the camera looks along `−Z`; a
-//! point in front has `z < 0`).
+//! Jacobian. Canonical camera frame throughout (the camera looks along `−Z`).
+//! Whether the camera sees a point is the rule of `geometry::pose_residual`:
+//! never for an observation whose pixel has no ray, and otherwise `z < 0` for
+//! the perspective family and positive range along the observed ray for a
+//! ray-path model.
 //!
 //! See `specs/core/geometry/absolute-pose.md` § Pose refinement for the design.
 
 use nalgebra::{Matrix6, UnitQuaternion, Vector3, Vector6};
 
 use crate::camera::PixelJacobian;
+use crate::geometry::pose_residual::{in_front, observed_ray, residual_norm};
 use crate::numeric::quantile;
 use crate::CameraIntrinsics;
 
-/// A point behind the camera / outside the model domain contributes this pixel
-/// residual per component — large enough to be trimmed, finite so the normal
-/// equations stay well-posed.
+/// A point the camera does not see (not in front of it by the rule of
+/// [`pose_residual`](crate::geometry::pose_residual), or outside the model
+/// domain) contributes this pixel residual per component — large enough to be
+/// trimmed, finite so the normal equations stay well-posed.
 pub(crate) const INVALID_RESIDUAL: f64 = 1e6;
 
 /// Result of [`refine_absolute_pose`].
@@ -42,34 +47,43 @@ fn rot_of(p: &Params) -> UnitQuaternion<f64> {
     UnitQuaternion::from_scaled_axis(Vector3::new(p[0], p[1], p[2]))
 }
 
-/// Reprojection residual norm per observation for pose `p`.
+/// Each observation's ray, `pixel_to_ray(uv)`, or `None` where the lens maps
+/// no ray to its pixel, which the camera then never sees. Computed once per
+/// refinement rather than at every evaluation.
+fn observed_rays(cam: &CameraIntrinsics, uv: &[[f64; 2]]) -> Vec<Option<Vector3<f64>>> {
+    uv.iter().map(|o| observed_ray(cam, o)).collect()
+}
+
+/// Reprojection residual norm per observation for pose `p`, `INVALID_RESIDUAL`
+/// where the camera does not see the point. `rays` is [`observed_rays`].
 fn residual_norms(
     cam: &CameraIntrinsics,
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
+    rays: &[Option<Vector3<f64>>],
     p: &Params,
 ) -> Vec<f64> {
     let r = rot_of(p);
     let t = Vector3::new(p[3], p[4], p[5]);
     uv.iter()
         .zip(points.iter())
-        .map(|(o, x)| {
+        .enumerate()
+        .map(|(i, (o, x))| {
             let c = r * Vector3::new(x[0], x[1], x[2]) + t;
-            match cam.ray_to_pixel([c.x, c.y, c.z]) {
-                Some((u, v)) => (u - o[0]).hypot(v - o[1]),
-                None => INVALID_RESIDUAL,
-            }
+            residual_norm(cam, o, rays[i].as_ref(), &c).unwrap_or(INVALID_RESIDUAL)
         })
         .collect()
 }
 
 /// Sum of squared pixel reprojection residuals over `idx` for pose `(r, t)`.
-/// A point outside the model domain contributes `INVALID_RESIDUAL²` (matching
+/// A point the camera does not see contributes `INVALID_RESIDUAL²` (matching
 /// the `(INVALID_RESIDUAL, 0)` residual the Jacobian assembly assigns it).
+/// `rays` is [`observed_rays`].
 fn cost(
     cam: &CameraIntrinsics,
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
+    rays: &[Option<Vector3<f64>>],
     idx: &[usize],
     r: &UnitQuaternion<f64>,
     t: &Vector3<f64>,
@@ -78,6 +92,9 @@ fn cost(
         .map(|&i| {
             let x = points[i];
             let c = r * Vector3::new(x[0], x[1], x[2]) + t;
+            if !in_front(cam, rays[i].as_ref(), &c) {
+                return INVALID_RESIDUAL * INVALID_RESIDUAL;
+            }
             match cam.ray_to_pixel([c.x, c.y, c.z]) {
                 Some((u, v)) => (u - uv[i][0]).powi(2) + (v - uv[i][1]).powi(2),
                 None => INVALID_RESIDUAL * INVALID_RESIDUAL,
@@ -151,11 +168,12 @@ pub(crate) fn compose_pose_jacobian(jp: &[[f64; 3]; 2], rot_pt: &Vector3<f64>) -
 /// `idx`. The Jacobian is analytic: the projection block from
 /// [`CameraIntrinsics::ray_to_pixel_with_jacobian`] (a central difference for
 /// models without an analytic one) composed with the exact `−[R·X]ₓ` rotation
-/// and identity translation blocks.
+/// and identity translation blocks. `rays` is [`observed_rays`].
 fn lm_fit(
     cam: &CameraIntrinsics,
     uv: &[[f64; 2]],
     points: &[[f64; 3]],
+    rays: &[Option<Vector3<f64>>],
     idx: &[usize],
     p0: Params,
     max_iter: usize,
@@ -167,7 +185,7 @@ fn lm_fit(
     let mut t = Vector3::new(p0[3], p0[4], p0[5]);
     let analytic = cam.model.supports_pixel_jacobian();
     let mut lambda = 1e-3;
-    let mut prev = cost(cam, uv, points, idx, &r, &t);
+    let mut prev = cost(cam, uv, points, rays, idx, &r, &t);
 
     for _ in 0..max_iter {
         // Assemble the normal equations JᵀJ (6×6) and Jᵀr (6) over `idx`.
@@ -176,10 +194,16 @@ fn lm_fit(
         for &i in idx {
             let x = points[i];
             let rot_pt = r * Vector3::new(x[0], x[1], x[2]);
-            let (res, jp) = match project_with_jac(cam, rot_pt + t, analytic) {
+            let c = rot_pt + t;
+            let projected = if in_front(cam, rays[i].as_ref(), &c) {
+                project_with_jac(cam, c, analytic)
+            } else {
+                None
+            };
+            let (res, jp) = match projected {
                 Some(((u, v), jp)) => ([u - uv[i][0], v - uv[i][1]], jp),
-                // Outside the domain: a large finite residual with a zero
-                // Jacobian row, so it is penalized but does not steer the step.
+                // Not seen: a large finite residual with a zero Jacobian
+                // row, so it is penalized but does not steer the step.
                 None => ([INVALID_RESIDUAL, 0.0], [[0.0; 3]; 2]),
             };
             let ji = compose_pose_jacobian(&jp, &rot_pt);
@@ -207,7 +231,7 @@ fn lm_fit(
             let dtheta = Vector3::new(delta[0], delta[1], delta[2]);
             let r_cand = UnitQuaternion::from_scaled_axis(dtheta) * r;
             let t_cand = t + Vector3::new(delta[3], delta[4], delta[5]);
-            let new_cost = cost(cam, uv, points, idx, &r_cand, &t_cand);
+            let new_cost = cost(cam, uv, points, rays, idx, &r_cand, &t_cand);
             if new_cost < prev {
                 r = r_cand;
                 t = t_cand;
@@ -263,18 +287,19 @@ pub fn refine_absolute_pose(
         init_translation.z,
     ];
 
+    let rays = observed_rays(cam, uv);
     for _ in 0..trim_rounds {
-        let rn = residual_norms(cam, uv, points, &p);
+        let rn = residual_norms(cam, uv, points, &rays, &p);
         let thresh = quantile(&rn, keep_fraction);
         let keep: Vec<usize> = (0..n).filter(|&i| rn[i] <= thresh).collect();
-        p = lm_fit(cam, uv, points, &keep, p, 30);
+        p = lm_fit(cam, uv, points, &rays, &keep, p, 30);
     }
 
-    let mut rn = residual_norms(cam, uv, points, &p);
+    let mut rn = residual_norms(cam, uv, points, &rays, &p);
     let inliers: Vec<usize> = (0..n).filter(|&i| rn[i] < inlier_px).collect();
     if inliers.len() >= 6 {
-        p = lm_fit(cam, uv, points, &inliers, p, 30);
-        rn = residual_norms(cam, uv, points, &p);
+        p = lm_fit(cam, uv, points, &rays, &inliers, p, 30);
+        rn = residual_norms(cam, uv, points, &rays, &p);
     }
 
     let frac = if n == 0 {
