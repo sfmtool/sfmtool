@@ -277,6 +277,15 @@ person who tries to start from photographs, which is what the plan's *New
 Workspace...* is for, should be told that the viewer opens `.sfmr` files and
 how to make one, not that a ZIP footer is missing.
 
+> _Status (2026-12-12): **Done** — an open now refuses, before the read, a
+> directory and a file neither named `.sfmr` nor starting as a ZIP archive,
+> saying that SfM Explorer opens `.sfmr` reconstruction files and naming the
+> ones a directory holds or giving the `sfm ws init` and `sfm solve
+> --incremental` commands that make one; a damaged `.sfmr` keeps the reader's
+> error, and File ▸ Open and the command line still open the other files
+> given (`refused_before_read` in `state/open.rs`), branch
+> `bugbash-fix-06-open-non-sfmr-message`._
+
 ## 10. Save As suggests the open file's own name
 
 `save_as_with_dialog` in [`app/save.rs`](../crates/sfm-explorer/src/app/save.rs)

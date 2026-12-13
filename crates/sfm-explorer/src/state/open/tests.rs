@@ -571,6 +571,107 @@ fn a_path_that_is_not_a_file_is_refused_before_anything_starts() {
     assert_eq!(state.action_log.entries().count(), 0, "nothing is logged");
 }
 
+/// A photograph is refused before the read with what the viewer opens and how
+/// to make one from the photographs beside it, not with the reader's ZIP error.
+#[test]
+fn a_photograph_is_refused_with_how_to_make_a_reconstruction() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("images");
+    std::fs::create_dir(&dir).unwrap();
+    let photo = dir.join("photo_01.jpg");
+    image::RgbImage::new(4, 4).save(&photo).unwrap();
+    let mut state = AppState::new();
+    let error = state.start_open(vec![photo.clone()]).expect_err("refused");
+    let d = dir.display();
+    assert_eq!(
+        error,
+        format!(
+            "Failed to load {}: it is not a .sfmr reconstruction file, which is what SfM \
+             Explorer opens. To make one from the photographs in {d}, run `sfm ws init {d}` \
+             and then `sfm solve --incremental {d}`.",
+            photo.display()
+        )
+    );
+    assert!(state.running_tasks().next().is_none());
+    assert_eq!(state.action_log.entries().count(), 0, "nothing is logged");
+}
+
+/// A directory is refused before the read, naming the `.sfmr` files it holds
+/// directly, or saying how to make one when it holds none.
+#[test]
+fn a_directory_is_refused_naming_its_reconstruction_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let mut state = AppState::new();
+    let d = dir.display();
+    assert_eq!(
+        state.start_open(vec![dir.clone()]).expect_err("refused"),
+        format!(
+            "Failed to load {d}: it is a directory. SfM Explorer opens .sfmr reconstruction \
+             files, and it holds none. To make one from the photographs in {d}, run \
+             `sfm ws init {d}` and then `sfm solve --incremental {d}`."
+        )
+    );
+    for name in ["d.sfmr", "b.SFMR", "a.sfmr", "c.sfmr", "photo.jpg"] {
+        std::fs::write(dir.join(name), b"").unwrap();
+    }
+    // A directory named like one is not listed.
+    std::fs::create_dir(dir.join("e.sfmr")).unwrap();
+    assert_eq!(
+        state.start_open(vec![dir.clone()]).expect_err("refused"),
+        format!(
+            "Failed to load {d}: it is a directory. SfM Explorer opens .sfmr reconstruction \
+             files, and it holds 4: a.sfmr, b.SFMR, c.sfmr and 1 more."
+        )
+    );
+    assert!(state.running_tasks().next().is_none());
+}
+
+/// A damaged file named `.sfmr` goes to the reader and lands with its error,
+/// and a ZIP archive under another name is read as a reconstruction.
+#[test]
+fn a_damaged_sfmr_gets_the_readers_error_and_a_renamed_one_opens() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let damaged = dir.join("damaged.sfmr");
+    std::fs::write(&damaged, b"not a reconstruction").unwrap();
+    let reader = SfmrReconstruction::load(&damaged, &sfmtool_core::progress::Progress::none())
+        .err()
+        .expect("the reader refuses it");
+    let mut state = AppState::new();
+    assert_eq!(
+        state.open_now(&damaged).expect_err("the read fails"),
+        format!("Failed to load {}: {reader}", damaged.display())
+    );
+
+    let recon = workspace_with_photographs(&dir, &[]);
+    let saved = save_into(&dir, &recon, "recon.sfmr");
+    let renamed = dir.join("recon.bak");
+    std::fs::rename(&saved, &renamed).unwrap();
+    let photo = dir.join("photo.png");
+    image::RgbImage::new(4, 4).save(&photo).unwrap();
+    // The File menu and the command line refuse the photograph on a row of
+    // its own and open the rest.
+    state.open_files(vec![photo.clone(), renamed]);
+    state.finish_background_tasks();
+    assert_eq!(state.scene.len(), 1, "the renamed file opened");
+    assert_eq!(state.scene[0].label, "recon");
+    let failed: Vec<&str> = state
+        .action_log
+        .entries()
+        .filter(|entry| entry.failed)
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(
+        failed[1].starts_with(&format!(
+            "Failed to load {}: it is not a .sfmr reconstruction file",
+            photo.display()
+        )),
+        "{failed:?}"
+    );
+}
+
 /// An open runs from the fast queue: one started while another fast task runs
 /// waits behind it and then lands, and one started beside a slow task runs at
 /// once.

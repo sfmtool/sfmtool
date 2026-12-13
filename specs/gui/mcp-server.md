@@ -1505,7 +1505,10 @@ may differ from the file stem, since `unique_label` disambiguates a collision as
 `global (2)`, so the agent must read the label back rather than assume it.
 
 A refusal to begin is a tool error, not a silent status line (§ "Errors"), and
-immediate: a path that is not a file.
+immediate: a path that is not a file, or one that is not a reconstruction file,
+such as a directory or a photograph, whose refusal says that the viewer opens
+`.sfmr` files and names those a directory holds or how to make one
+([background-tasks.md](background-tasks.md) § "Opening a file").
 `start_open` returns it and writes no Action Log entry, so the caller words it:
 the File menu records `Failed to load …`, the drain records
 `open_reconstruction failed: …`, and either way one failure produces one entry.

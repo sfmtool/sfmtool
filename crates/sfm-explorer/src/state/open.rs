@@ -107,16 +107,17 @@ impl AppState {
     ///
     /// Answers with the task's id. An open runs from the fast queue, and one
     /// started while that queue runs another task waits behind it. Refused
-    /// without starting anything when a path is not a file, which is the one
-    /// failure knowable before the read. **Nothing is logged here**: the
-    /// caller phrases a refusal in its own vocabulary, and the task's own row
-    /// is written when it lands.
+    /// without starting anything when a path is not one an open can read
+    /// ([`refused_before_read`]): a path that is missing, a directory, or a
+    /// file that is neither named `.sfmr` nor a ZIP archive. **Nothing is
+    /// logged here**: the caller phrases a refusal in its own vocabulary, and
+    /// the task's own row is written when it lands.
     pub(crate) fn start_open(&mut self, paths: Vec<PathBuf>) -> Result<u64, String> {
         if paths.is_empty() {
             return Err("There is no file to open.".to_string());
         }
-        if let Some(missing) = paths.iter().find_map(|path| not_a_file(path)) {
-            return Err(missing);
+        if let Some(refusal) = paths.iter().find_map(|path| refused_before_read(path)) {
+            return Err(refusal);
         }
         let label = match paths.as_slice() {
             [path] => crate::scene::label_for_path(path),
@@ -130,18 +131,19 @@ impl AppState {
         )
     }
 
-    /// Open `paths` for the File menu and the command line: every path that is
-    /// not a file is a failed row of its own, and the rest open as one task.
+    /// Open `paths` for the File menu and the command line: every path
+    /// [`Self::start_open`] would refuse is a failed row of its own, and the
+    /// rest open as one task.
     ///
     /// The difference from [`Self::start_open`] is only who writes the
     /// refusals. A person who picked five files, one of them since deleted,
     /// asked for the other four as well.
     pub(crate) fn open_files(&mut self, paths: Vec<PathBuf>) {
-        let (found, missing): (Vec<PathBuf>, Vec<PathBuf>) =
-            paths.into_iter().partition(|path| path.is_file());
-        for path in &missing {
-            if let Some(message) = not_a_file(path) {
-                self.action_log.fail(Kind::File, message);
+        let mut found = Vec::with_capacity(paths.len());
+        for path in paths {
+            match refused_before_read(&path) {
+                Some(message) => self.action_log.fail(Kind::File, message),
+                None => found.push(path),
             }
         }
         if found.is_empty() {
@@ -221,16 +223,104 @@ pub(crate) fn opened_sentence(state: &AppState, made: &[ReconId]) -> String {
     format!("Opened {}", parts.join("; "))
 }
 
-/// The refusal for a path that is not a file, or `None` when it is one.
-fn not_a_file(path: &Path) -> Option<String> {
-    match std::fs::metadata(path) {
-        Ok(meta) if meta.is_file() => None,
-        Ok(_) => Some(format!(
-            "Failed to load {}: it is not a file",
-            path.display()
-        )),
-        Err(e) => Some(format!("Failed to load {}: {e}", path.display())),
+/// The refusal for a path an open is not to read, or `None` for one it is.
+///
+/// A missing path, a directory and anything else that is not a file are
+/// refused, and so is a file that is neither named `.sfmr` nor starts as a ZIP
+/// archive does, such as a photograph, which the reader would refuse with a
+/// ZIP error that says nothing of what the viewer opens. The refusal says that
+/// the viewer opens `.sfmr` reconstruction files, and either names the ones a
+/// directory holds or says how to make one from photographs. A file named
+/// `.sfmr`, or one that starts as a ZIP archive, is left to the reader, so a
+/// damaged reconstruction file is refused with the reader's own error.
+fn refused_before_read(path: &Path) -> Option<String> {
+    let shown = path.display();
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return Some(format!("Failed to load {shown}: {e}")),
+    };
+    if meta.is_dir() {
+        let held = sfmr_files_in(path);
+        let rest = if held.is_empty() {
+            format!(
+                "SfM Explorer opens .sfmr reconstruction files, and it holds none. {}",
+                how_to_make_one(path)
+            )
+        } else {
+            format!(
+                "SfM Explorer opens .sfmr reconstruction files, and it holds {}: {}.",
+                held.len(),
+                listed(&held)
+            )
+        };
+        return Some(format!("Failed to load {shown}: it is a directory. {rest}"));
     }
+    if !meta.is_file() {
+        return Some(format!("Failed to load {shown}: it is not a file"));
+    }
+    if has_sfmr_extension(path) || starts_as_zip(path) {
+        return None;
+    }
+    let photographs = path.parent().unwrap_or(Path::new("."));
+    Some(format!(
+        "Failed to load {shown}: it is not a .sfmr reconstruction file, which is what \
+         SfM Explorer opens. {}",
+        how_to_make_one(photographs)
+    ))
+}
+
+/// The sentence saying how to make a reconstruction of the photographs in
+/// `dir` with the command line: a workspace there, then a solve, which
+/// extracts the features it needs.
+fn how_to_make_one(dir: &Path) -> String {
+    let dir = dir.display();
+    format!(
+        "To make one from the photographs in {dir}, run `sfm ws init {dir}` and then \
+         `sfm solve --incremental {dir}`."
+    )
+}
+
+/// Whether `path`'s extension is `sfmr`, in any case.
+fn has_sfmr_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("sfmr"))
+}
+
+/// Whether the file at `path` starts with a ZIP local file header, as every
+/// `.sfmr` does. `true` when it cannot be read, so the reader reports why.
+fn starts_as_zip(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 4];
+    match std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)) {
+        Ok(()) => head == *b"PK\x03\x04",
+        Err(e) => e.kind() != std::io::ErrorKind::UnexpectedEof,
+    }
+}
+
+/// The names of the `.sfmr` files directly in `dir`, sorted. Empty when it
+/// cannot be listed.
+fn sfmr_files_in(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| has_sfmr_extension(path) && path.is_file())
+        .filter_map(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    names
+}
+
+/// The first three of `names`, and how many more there are.
+fn listed(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let mut text = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN {
+        text.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    text
 }
 
 /// The work of one open: each path read and filled in, in order, each under an
