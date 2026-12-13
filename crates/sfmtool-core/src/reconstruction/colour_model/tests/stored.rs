@@ -346,6 +346,48 @@ fn a_reconstruction_saves_and_loads_its_colour_model_bit_for_bit() {
 }
 
 #[test]
+fn a_fitted_model_out_of_step_with_the_images_is_not_replaced_and_a_write_refuses_it() {
+    // `ImageSet::images` is a public field: a caller that adds an image in
+    // place leaves the model at the old count.
+    let add_in_place = |recon: &mut SfmrReconstruction| {
+        let mut image = recon.image_set.images[0].clone();
+        image.name = "added_in_place.jpg".to_string();
+        recon.image_set.images.push(image);
+    };
+    // An identity model of the old count stands for the identity model of
+    // the lists as they are.
+    let mut plain = SfmrReconstruction::demo(40);
+    add_in_place(&mut plain);
+    assert_eq!(plain.colour_model(), &StoredColourModel::identity(8, 1));
+    assert_eq!(
+        *plain.image_set.colour_model_in_step(),
+        StoredColourModel::identity(9, 1)
+    );
+    // A fitted model of the old count does not: its rows belong to the
+    // images it was fitted for. It is handed on as held, and the check a
+    // write runs on it refuses it for the lists as they are.
+    let mut fitted = calibrated_demo();
+    let held = fitted.colour_model().clone();
+    add_in_place(&mut fitted);
+    let in_step = fitted.image_set.colour_model_in_step();
+    assert_eq!(*in_step, held);
+    let refusal =
+        sfmtool_sfmr_format::validate_colour_model(&in_step.to_columns(), 9, 1).unwrap_err();
+    assert!(
+        refusal.contains("colour_model/image_exposure_offsets has shape [8], not [9]"),
+        "{refusal}"
+    );
+    // One fitted value is enough: a camera's curve with no image calibrated.
+    let curve_only = held.with_images_reset(&[true; 8]).unwrap();
+    assert!(curve_only.calibration().is_none() && !curve_only.is_identity());
+    let mut curved = SfmrReconstruction::demo(40)
+        .with_colour_model(curve_only.clone())
+        .unwrap();
+    add_in_place(&mut curved);
+    assert_eq!(*curved.image_set.colour_model_in_step(), curve_only);
+}
+
+#[test]
 fn removing_and_reordering_images_carries_each_colour_record() {
     let recon = calibrated_demo();
     let stored = recon.colour_model().clone();

@@ -392,14 +392,14 @@ reconstruction.sfmr (ZIP archive)
 │   ├── zncc_self_similarity_tilt_angle.{M}.float16.zst              # (Optional, readings) tilt direction of the render, radians
 │   ├── zncc_self_similarity_zoom.{M}.2.float16.zst                  # (Optional, readings) [least, most] zoom of the render
 │   └── metadata.json.zst                      # Tracks metadata
-└── measurements/                              # (Optional, version 17+) One subdirectory per kind of measurement
-    └── distance/                              # (Optional) Physical distance measurements
-        ├── distances.{N}.float32.zst          # Stated physical distance per measurement (NaN for none)
-        ├── endpoints_xy.{N}.2.2.float32.zst   # Sub-pixel (x, y) coordinates of the two endpoints (NaN for an absent one)
-        ├── image_indexes.{N}.2.uint32.zst     # Observing image index pair per measurement (0xFFFFFFFF for an absent endpoint)
-        ├── labels.json.zst                    # Human-readable label per measurement
-        ├── metadata.json.zst                  # Measurement count and unit_names legend
-        └── units.{N}.uint8.zst                # Length unit code per measurement, indexing unit_names
+├── measurements/                              # (Optional, version 17+) One subdirectory per kind of measurement
+│   └── distance/                              # (Optional) Physical distance measurements
+│       ├── distances.{N}.float32.zst          # Stated physical distance per measurement (NaN for none)
+│       ├── endpoints_xy.{N}.2.2.float32.zst   # Sub-pixel (x, y) coordinates of the two endpoints (NaN for an absent one)
+│       ├── image_indexes.{N}.2.uint32.zst     # Observing image index pair per measurement (0xFFFFFFFF for an absent endpoint)
+│       ├── labels.json.zst                    # Human-readable label per measurement
+│       ├── metadata.json.zst                  # Measurement count and unit_names legend
+│       └── units.{N}.uint8.zst                # Length unit code per measurement, indexing unit_names
 └── colour_model/                              # (version 19+) The colour model
     ├── camera_vignetting_covered_radii.{C}.float32.zst    # Covered radius per camera
     ├── camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst # Vignetting coefficients per camera and channel
