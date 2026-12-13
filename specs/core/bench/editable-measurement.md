@@ -94,6 +94,7 @@ impl EditableMeasurement {
     pub fn as_distance(&self) -> Option<&EditableDistance>;
     pub fn with_origin(&self, version: u64, index: u32) -> Self;
     pub fn delete_image(&self, image: u32) -> Option<(EditableMeasurement, usize)>;
+    pub fn renumber_images(&self, new_indexes: &[u32]) -> Option<EditableMeasurement>;
     pub fn placed_endpoints(&self) -> usize;
 }
 
@@ -405,6 +406,16 @@ endpoint is in the deleted image or after it, so the caller keeps the same
 left alone: it names a row at a version, and the caller follows it through the
 delete's own row map. `Bench::delete_image` discards an item left with no
 endpoint ([bench.md](bench.md) § "Deleting an image").
+
+## When the images are put in another order
+
+Sorting the reconstruction's images by name gives each image another index and
+drops none. `EditableMeasurement::renumber_images(new_indexes)`,
+`new_indexes[i]` being the index image `i` takes, is the item with each
+endpoint in its image's new index and at its pixel. It returns `None` when no
+endpoint's image takes a new index. The origin is left alone, since no
+measurement row moves ([bench.md](bench.md) § "Putting the images in another
+order").
 
 ## Python bindings
 

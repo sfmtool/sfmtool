@@ -517,6 +517,11 @@ pub(crate) enum Command {
         reconstruction_label: String,
         images: Vec<sfmtool_core::reconstruction::add_images::ImageToAdd>,
     },
+    /// Put one reconstruction's images in the image name order, as one
+    /// version: its Sort Images by Name.
+    SortCameraImagesByName {
+        reconstruction_label: String,
+    },
     /// The photographs `add_camera_images` would be offered for one
     /// reconstruction, as its Add Images dialog lists them.
     ListCameraImageCandidates {
@@ -1979,6 +1984,17 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             images,
         } => add_images::add_camera_images(state, &reconstruction_label, images),
+        // Camera view follows its photograph to the index the sort gives it,
+        // the viewport being `Viewer3D`'s and not the state's.
+        Command::SortCameraImagesByName {
+            reconstruction_label,
+        } => {
+            let reply = edit::sort_camera_images_by_name(state, &reconstruction_label);
+            if reply.is_ok() {
+                crate::camera_lock::follow_camera_view_image(viewer, state);
+            }
+            done(reply)
+        }
         Command::ListCameraImageCandidates {
             reconstruction_label,
         } => done(add_images::list_camera_image_candidates(

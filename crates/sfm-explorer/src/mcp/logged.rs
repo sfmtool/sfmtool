@@ -93,6 +93,7 @@ impl Command {
             Command::ResectCameraImage { .. } => "resect_camera_image",
             Command::AddCameraImageToTracks { .. } => "add_camera_image_to_tracks",
             Command::AddCameraImages { .. } => "add_camera_images",
+            Command::SortCameraImagesByName { .. } => "sort_camera_images_by_name",
             Command::ListCameraImageCandidates { .. } => "list_camera_image_candidates",
             Command::BundleAdjust { .. } => "bundle_adjust",
             Command::SwitchCameraModel { .. } => "switch_camera_model",
@@ -217,6 +218,11 @@ impl Command {
                 reconstruction_label,
                 ..
             }
+            // A camera held in hand is named by its image's index, which the
+            // sort moves.
+            | Command::SortCameraImagesByName {
+                reconstruction_label,
+            }
             | Command::BundleAdjust {
                 reconstruction_label,
                 ..
@@ -334,6 +340,10 @@ impl Command {
             Command::DeleteCameraImage {
                 reconstruction_label,
                 ..
+            }
+            // Every image takes the index its name gives it.
+            | Command::SortCameraImagesByName {
+                reconstruction_label,
             }
             // The bake installs a whole new base and renumbers nothing of its
             // own, which is the camera move's case.
@@ -469,6 +479,7 @@ impl Command {
             | Command::ResectCameraImage { .. }
             | Command::AddCameraImageToTracks { .. }
             | Command::AddCameraImages { .. }
+            | Command::SortCameraImagesByName { .. }
             | Command::BundleAdjust { .. }
             | Command::SwitchCameraModel { .. }
             | Command::ApplyCameraModelProposal { .. }

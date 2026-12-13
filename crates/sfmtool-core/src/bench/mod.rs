@@ -614,6 +614,48 @@ impl Bench {
         }
         (next, report)
     }
+
+    /// The bench as it reads after its reconstruction's images are put in
+    /// another order, `new_indexes[i]` being the index image `i` takes, as
+    /// [`crate::reconstruction::sort_images::sort_images_by_name`] reports it.
+    ///
+    /// Each track is put through [`EditableTrack::renumber_images`] and each
+    /// measurement through [`EditableMeasurement::renumber_images`], so every
+    /// observation and endpoint still names the photograph it was sighted in.
+    /// Nothing is dropped and no observation changes its place in its list,
+    /// so an index into an item's observations means what it meant. An item
+    /// that names no image whose index changes keeps the same `Arc`.
+    ///
+    /// Returns the bench and whether any item changed.
+    pub fn renumber_images(&self, new_indexes: &[u32]) -> (Bench, bool) {
+        let mut changed = false;
+        let entries = self
+            .entries
+            .iter()
+            .map(|entry| {
+                let item = match &entry.item {
+                    BenchItem::Track(track) => track
+                        .renumber_images(new_indexes)
+                        .map(|track| BenchItem::Track(Arc::new(track))),
+                    BenchItem::Measurement(measurement) => measurement
+                        .renumber_images(new_indexes)
+                        .map(|measurement| BenchItem::Measurement(Arc::new(measurement))),
+                };
+                match item {
+                    Some(item) => {
+                        changed = true;
+                        BenchEntry {
+                            id: entry.id,
+                            label: entry.label.clone(),
+                            item,
+                        }
+                    }
+                    None => entry.clone(),
+                }
+            })
+            .collect();
+        (Bench { entries }, changed)
+    }
 }
 
 /// What [`Bench::delete_image`] did to a bench.

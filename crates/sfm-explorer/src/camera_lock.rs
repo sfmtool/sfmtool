@@ -469,10 +469,15 @@ pub(crate) fn exit_implicitly_on_look_through_key(
 /// follows the value rather than remembering where a hand left it, exactly as
 /// it follows a `,` / `.` switch. No lock is ever held here: a commit is what
 /// releases one.
+///
+/// The photograph is found by its name first
+/// ([`follow_camera_view_image`]), since a move across a version that put the
+/// images in another order leaves it at another index.
 pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
     if viewer.camera_lock.is_some() {
         return;
     }
+    follow_camera_view_image(viewer, state);
     let Some(image) = viewer.camera_view.as_ref().map(|view| view.image) else {
         return;
     };
@@ -484,6 +489,33 @@ pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
     }
     let pose = sfmtool_core::reconstruction::move_camera::pose_of(node.recon(), image.index());
     snap_to(viewer, &pose, node);
+}
+
+/// Put camera view back on the photograph it was entered on, at the index the
+/// version now at its node's cursor gives that photograph's name.
+///
+/// Camera view names its image by index, and a version that puts the images
+/// in another order (Sort Images by Name, or a move of the cursor across one)
+/// gives the photograph a new index while its pose stays where it was. The
+/// index is moved and nothing else is: the viewport stays where it is. Where
+/// the version holds no image of that name, camera view is left as it is.
+pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) {
+    let Some(view) = viewer.camera_view.as_mut() else {
+        return;
+    };
+    let Some(node) = state.node(view.image.recon) else {
+        return;
+    };
+    let images = &node.recon().image_set.images;
+    if images
+        .get(view.image.index())
+        .is_some_and(|image| image.name == view.name)
+    {
+        return;
+    }
+    if let Some(index) = images.iter().position(|image| image.name == view.name) {
+        view.image = ImageRef::new(view.image.recon, index);
+    }
 }
 
 /// The model transform the camera-view background is drawn with while a lock is

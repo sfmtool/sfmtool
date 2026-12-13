@@ -296,6 +296,10 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
                 "images": [{ "image_name": "images/new.jpg", "camera_intrinsics_index": 0 }],
             }),
         ),
+        (
+            "sort_camera_images_by_name",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
         ("bundle_adjust", json!({ "reconstruction_label": "alpha" })),
         (
             "switch_camera_model",
@@ -1428,15 +1432,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Twenty-seven JSON reads, the one read that hands back a picture,
-    // ninety writes, six input tools, the two that write a file, the one
+    // ninety-one writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 128, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 129, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        90
+        91
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads

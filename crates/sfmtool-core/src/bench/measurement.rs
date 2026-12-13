@@ -312,6 +312,40 @@ impl EditableMeasurement {
         Some((next, cleared))
     }
 
+    /// This item as it reads after its reconstruction's images are put in
+    /// another order, `new_indexes[i]` being the index image `i` takes: each
+    /// endpoint follows its image and keeps its pixel. An image past
+    /// `new_indexes` keeps its index.
+    ///
+    /// `None` when no endpoint's image takes a new index, so the caller keeps
+    /// the item it has. The origin is left alone: it names a measurement row,
+    /// which a reorder of the images does not move.
+    pub fn renumber_images(&self, new_indexes: &[u32]) -> Option<EditableMeasurement> {
+        let EditableMeasurementBody::Distance(distance) = &self.body;
+        let renumbered = |image: u32| new_indexes.get(image as usize).copied().unwrap_or(image);
+        let moves = distance
+            .endpoints
+            .iter()
+            .flatten()
+            .any(|endpoint| renumbered(endpoint.image) != endpoint.image);
+        if !moves {
+            return None;
+        }
+        let endpoints = distance.endpoints.map(|endpoint| {
+            endpoint.map(|endpoint| MeasurementEndpoint {
+                image: renumbered(endpoint.image),
+                ..endpoint
+            })
+        });
+        Some(Self {
+            body: EditableMeasurementBody::Distance(EditableDistance {
+                endpoints,
+                ..*distance
+            }),
+            ..self.clone()
+        })
+    }
+
     /// How many endpoints are placed.
     pub fn placed_endpoints(&self) -> usize {
         match &self.body {

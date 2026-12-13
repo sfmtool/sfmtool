@@ -578,6 +578,9 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             images: args.images_to_add("images")?,
         },
+        "sort_camera_images_by_name" => Command::SortCameraImagesByName {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
         "list_camera_image_candidates" => Command::ListCameraImageCandidates {
             reconstruction_label: args.optional_string("reconstruction_label")?,
         },

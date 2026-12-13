@@ -3,7 +3,8 @@
 
 //! What deleting an image from the reconstruction does to the bench: the
 //! observations in it are dropped, those in later images move down by one, and
-//! a track left with none is discarded.
+//! a track left with none is discarded; and what putting the images in
+//! another order does: every observation follows its image, in place.
 
 use std::sync::Arc;
 
@@ -153,4 +154,80 @@ fn an_out_reference_is_reseated_and_its_template_dropped() {
     let payload = next.cluster().expect("a cluster");
     assert_eq!(payload.reference, 0);
     assert!(payload.template.is_none());
+}
+
+// ── Putting the images in another order ─────────────────────────────────
+//
+// What `sort_images_by_name` does to the image set, read by the bench: every
+// observation follows its photograph, and nothing else moves.
+
+#[test]
+fn renumbering_the_images_moves_each_observation_with_its_image_in_place() {
+    let track = cluster(&[0, 2, 3, 5], 2);
+    // Image `i` becomes image `new[i]`.
+    let new = [5, 4, 3, 2, 1, 0];
+    let next = track
+        .renumber_images(&new)
+        .expect("the track's images move");
+    assert_eq!(images(&next), vec![5, 3, 2, 0]);
+    // Each observation keeps its place and its pixel, so the reference, an
+    // index into the list, still names the same sighting with its template.
+    for (before, after) in track.observations.iter().zip(&next.observations) {
+        assert_eq!(before.site(), after.site());
+    }
+    let payload = next.cluster().expect("a cluster");
+    assert_eq!(payload.reference, 2);
+    assert!(payload.template.is_some());
+    // A reorder that leaves the track's images where they are changes nothing.
+    assert!(track.renumber_images(&[0, 4, 2, 3, 1, 5]).is_none());
+}
+
+#[test]
+fn renumbering_the_images_carries_a_track_s_surface_bits_in_image_order() {
+    let mut track = cluster(&[0, 1, 2], 0);
+    let frame = crate::reconstruction::StoredPatchFrame {
+        position: [0.0, 0.0, 1.0],
+        w: 1.0,
+        u: [0.1, 0.0, 0.0],
+        v: [0.0, 0.1, 0.0],
+    };
+    let surface = super::super::patch_surface::TrackPatchSurface::measured(
+        frame,
+        2,
+        vec![0; 4],
+        vec![(0, vec![0b0001]), (1, vec![0b0011]), (2, vec![0b0111])],
+    );
+    track.stage = Stage::Track(TrackPayload {
+        patch_surface: Some(Box::new(surface)),
+        ..TrackPayload::default()
+    });
+    let next = track.renumber_images(&[2, 0, 1]).expect("the images move");
+    let bits = &next
+        .track()
+        .and_then(|p| p.patch_surface.as_deref())
+        .expect("a surface")
+        .visibility_y_x_bits;
+    assert_eq!(
+        bits,
+        &vec![(0, vec![0b0011]), (1, vec![0b0111]), (2, vec![0b0001])]
+    );
+    assert_eq!(images(&next), vec![2, 0, 1]);
+}
+
+#[test]
+fn renumbering_the_images_shares_the_items_it_does_not_reach() {
+    let bench = put(&Bench::new(), "low", cluster(&[0, 1], 0));
+    let bench = put(&bench, "high", cluster(&[2, 3], 1));
+    let (next, changed) = bench.renumber_images(&[0, 1, 3, 2]);
+    assert!(changed);
+    assert!(Arc::ptr_eq(
+        bench.track("low").unwrap(),
+        next.track("low").unwrap()
+    ));
+    assert_eq!(images(next.track("high").unwrap()), vec![3, 2]);
+    assert_eq!(next.id("high"), bench.id("high"));
+
+    let (same, changed) = bench.renumber_images(&[0, 1, 2, 3]);
+    assert!(!changed);
+    assert_eq!(same, bench);
 }

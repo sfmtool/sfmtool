@@ -1513,6 +1513,50 @@ impl EditableTrack {
         Some((next, map))
     }
 
+    /// This track as it reads after its reconstruction's images are put in
+    /// another order: `new_indexes[i]` is the index image `i` takes.
+    ///
+    /// Each observation keeps its place in the list and names the photograph
+    /// it was sighted in by its new index, so every reference to an
+    /// observation (a cluster's reference, a track-stage reference, the patch
+    /// file's rows) stays as it is. The per-image patch surface bits follow
+    /// their images. An image index past `new_indexes` is left as it is.
+    ///
+    /// Returns `None` when no image the track names, by an observation or by
+    /// its patch surface bits, takes a new index, since then nothing about the
+    /// track changes.
+    pub fn renumber_images(&self, new_indexes: &[u32]) -> Option<EditableTrack> {
+        let renumbered = |image: u32| new_indexes.get(image as usize).copied().unwrap_or(image);
+        let surface_moves = match &self.stage {
+            Stage::Track(payload) => payload.patch_surface.as_ref().is_some_and(|surface| {
+                surface
+                    .visibility_y_x_bits
+                    .iter()
+                    .any(|(image, _)| renumbered(*image) != *image)
+            }),
+            Stage::Cluster(_) => false,
+        };
+        if !surface_moves
+            && self
+                .observations
+                .iter()
+                .all(|o| renumbered(o.image) == o.image)
+        {
+            return None;
+        }
+        let mut next = self.clone();
+        for observation in &mut next.observations {
+            observation.image = renumbered(observation.image);
+        }
+        if let Stage::Track(payload) = &mut next.stage {
+            payload.patch_surface = payload
+                .patch_surface
+                .as_ref()
+                .map(|surface| Box::new(surface.renumber_images(new_indexes)));
+        }
+        Some(next)
+    }
+
     /// This track with its `out` observations dropped, so that only its `in`
     /// ones are left.
     ///

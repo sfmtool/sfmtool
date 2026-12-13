@@ -308,6 +308,10 @@ pub(crate) struct CameraViewMode {
     /// both key off it, and a bare index would follow a file replacement onto
     /// whatever now sits at that position.
     pub(crate) image: ImageRef,
+    /// The `.sfmr` name of that image, which a version that puts the images in
+    /// another order (Sort Images by Name, Delete Image) leaves the same: what
+    /// `camera_lock::follow_camera_view_image` finds the image's new index by.
+    pub(crate) name: String,
     /// World-from-camera rotation of the SfM camera being viewed.
     /// Used to compute the relative view rotation for the BG mesh.
     pub(crate) r_world_from_cam: UnitQuaternion<f64>,
@@ -2049,6 +2053,7 @@ impl Viewer3D {
             fov: end_fov,
             camera_view: CameraViewMode {
                 image: image_ref,
+                name: image.name.clone(),
                 r_world_from_cam,
             },
         }
@@ -2094,6 +2099,7 @@ impl Viewer3D {
             world_up,
             camera_view: CameraViewMode {
                 image: new_image_ref,
+                name: new_image.name.clone(),
                 r_world_from_cam: r_world_from_new_cam,
             },
         })

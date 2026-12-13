@@ -32,7 +32,8 @@ families). It is the first step of
 the Scene tree (G3 of [../interaction-rules.md](../interaction-rules.md)),
 directly under `Prune Covered Observations` and above `Build SIFT Files`, the
 step that follows it: an added image has no `.sift` file until that entry
-builds one. It acts on the node the menu was opened on, not on the selection.
+builds one. *Sort Images by Name* is the one entry between them. It acts on
+the node the menu was opened on, not on the selection.
 Over MCP the same step is `add_camera_images`, and the dialog's list is
 `list_camera_image_candidates` ([../mcp-server.md](../mcp-server.md)).
 
@@ -123,7 +124,10 @@ The answer lands as one version labelled `Added <n> images`, under the
 identity point map: every image and point keeps its index, the new images being
 the last ones. The Action Log row reads *"Added 2 images to dino, without
 poses"*. The frame that installs it drops the panels' caches for the node, as
-for every background bulk edit. `Ctrl+Z` takes the images back out.
+for every background bulk edit. `Ctrl+Z` takes the images back out. An image
+that belongs in the middle of its sequence is left after the last one;
+*Sort Images by Name*, the entry under this one, puts every image in the image
+name order ([sort-images.md](sort-images.md)).
 
 The node's index files then describe another set of images, and the viewer
 already says so: the SIFT index is stale once the node's image count or names

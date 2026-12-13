@@ -26,6 +26,7 @@ pub mod point_correspondence;
 pub mod point_subset;
 pub mod prune_covered;
 pub mod repeat_observations;
+pub mod sort_images;
 pub mod switch_camera_model;
 pub mod thumbnail;
 pub mod triangulation;

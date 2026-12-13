@@ -951,6 +951,7 @@ fn turning_toward_a_bearing_keeps_camera_view() {
     let image = crate::scene::ImageRef::new(ReconId::from_raw(7), 3);
     viewer.camera_view = Some(super::CameraViewMode {
         image,
+        name: "image_003.jpg".to_string(),
         r_world_from_cam: viewer.camera.camera.orientation.inverse(),
     });
 
@@ -1097,6 +1098,7 @@ fn maintain_z_up_leaves_a_camera_view_rolled() {
     let mut viewer = rolled_on_its_side();
     viewer.camera_view = Some(super::CameraViewMode {
         image: crate::scene::ImageRef::new(ReconId::from_raw(7), 3),
+        name: "image_003.jpg".to_string(),
         r_world_from_cam: viewer.camera.camera.orientation.inverse(),
     });
     assert!(!viewer.right_toward_z_up(1.0 / 60.0));
