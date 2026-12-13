@@ -53,6 +53,10 @@ pub(crate) enum ToolKind {
     /// Ends the viewer. One tool, `quit`, and destructive with `Save` and
     /// `Input`: a forced quit loses every change that is not on disk.
     Quit,
+    /// Unloads reconstructions. One tool, `close_reconstruction`, and
+    /// destructive with `Quit`: a forced close loses the closed nodes' changes
+    /// that are not on disk, and no undo brings back a node that is gone.
+    Close,
 }
 
 /// The topic a tool is listed under, for a reader who wants the tools in
@@ -221,12 +225,17 @@ pub(crate) fn parse(
         "close_reconstruction" => {
             let all = args.optional_bool("all")?.unwrap_or(false);
             let label = args.optional_string("reconstruction_label")?;
+            let discard_unsaved = args
+                .optional_bool("force_close_no_confirmation_no_save")?
+                .unwrap_or(false);
             match (all, label) {
                 (true, None) => Command::CloseReconstruction {
                     target: CloseTarget::All,
+                    discard_unsaved,
                 },
                 (false, Some(label)) => Command::CloseReconstruction {
                     target: CloseTarget::One(label),
+                    discard_unsaved,
                 },
                 (true, Some(_)) => {
                     return Err(args.error(

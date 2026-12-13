@@ -35,6 +35,181 @@ fn closing_everything_empties_the_scene() {
     assert_eq!(scene["selection"]["reconstruction_label"], Value::Null);
 }
 
+/// Delete a point of `label`, which leaves it with changes not on disk.
+fn dirty(state: &mut AppState, viewer: &mut Viewer3D, label: &str) {
+    call(
+        state,
+        viewer,
+        "delete_point",
+        json!({ "reconstruction_label": label, "point": 3 }),
+    );
+    let id = super::super::resolve_reconstruction(state, Some(label)).expect("the label is loaded");
+    assert!(state.is_dirty(id), "the delete left {label} dirty");
+}
+
+/// Parse a `close_reconstruction` call and apply it as the agent.
+fn close(state: &mut AppState, viewer: &mut Viewer3D, arguments: Value) -> Outcome {
+    let map = arguments.as_object().cloned().expect("an object");
+    let command = tools::parse("close_reconstruction", Some(&map))
+        .expect("a close_reconstruction call parses");
+    agent(state, viewer, command)
+}
+
+/// The Scene panel's Close puts up the close prompt on a dirty node; the
+/// tool, which cannot answer a prompt, refuses in the prompt's words and
+/// leaves the node and its history where they were.
+#[test]
+fn closing_a_dirty_reconstruction_is_refused_and_keeps_it() {
+    let (mut state, mut viewer) = two_reconstructions();
+    dirty(&mut state, &mut viewer, "alpha");
+    let versions = state.scene[0].history.versions().len();
+    let outcome = close(
+        &mut state,
+        &mut viewer,
+        json!({ "reconstruction_label": "alpha" }),
+    );
+    let error = match outcome {
+        Outcome::Done(Err(error)) => error,
+        _ => panic!("closing a dirty node must be refused"),
+    };
+    assert!(
+        error
+            .0
+            .starts_with("Did not close: alpha has changes that are not on disk."),
+        "{error}"
+    );
+    assert!(error.0.contains("save_reconstruction"), "{error}");
+    assert!(
+        error
+            .0
+            .contains("force_close_no_confirmation_no_save: true"),
+        "{error}"
+    );
+    assert_eq!(state.scene.len(), 2, "the refusal closed something");
+    assert_eq!(state.scene[0].label, "alpha");
+    assert!(
+        state.is_dirty(state.scene[0].id),
+        "the refusal kept alpha dirty"
+    );
+    assert_eq!(
+        state.scene[0].history.versions().len(),
+        versions,
+        "the refusal kept alpha's history"
+    );
+    let last = state.action_log.entries().last().expect("an entry");
+    assert!(last.failed, "{last:?}");
+    assert_eq!(last.actor, Actor::Mcp);
+    assert!(
+        last.text.starts_with("close_reconstruction failed: "),
+        "{}",
+        last.text
+    );
+}
+
+/// A clean node closes while another is dirty: only the nodes being closed
+/// are asked about.
+#[test]
+fn closing_a_clean_reconstruction_beside_a_dirty_one_closes_it() {
+    let (mut state, mut viewer) = two_reconstructions();
+    dirty(&mut state, &mut viewer, "alpha");
+    let out = call(
+        &mut state,
+        &mut viewer,
+        "close_reconstruction",
+        json!({ "reconstruction_label": "beta" }),
+    );
+    assert_eq!(out["closed"], json!(["beta"]));
+    assert_eq!(out["discarded"], json!([]));
+    assert_eq!(state.scene.len(), 1);
+}
+
+#[test]
+fn a_forced_close_of_a_dirty_reconstruction_closes_it_and_names_what_it_lost() {
+    let (mut state, mut viewer) = two_reconstructions();
+    dirty(&mut state, &mut viewer, "alpha");
+    let out = call(
+        &mut state,
+        &mut viewer,
+        "close_reconstruction",
+        json!({ "reconstruction_label": "alpha", "force_close_no_confirmation_no_save": true }),
+    );
+    assert_eq!(out["closed"], json!(["alpha"]));
+    assert_eq!(out["discarded"], json!(["alpha"]));
+    assert_eq!(state.scene.len(), 1);
+    assert_eq!(state.scene[0].label, "beta");
+}
+
+/// File ▸ Close All asks once about every dirty node, and the tool's refusal
+/// names each of them and closes none.
+#[test]
+fn closing_all_with_dirty_reconstructions_is_refused_naming_each() {
+    let (mut state, mut viewer) = two_reconstructions();
+    dirty(&mut state, &mut viewer, "alpha");
+    dirty(&mut state, &mut viewer, "beta");
+    let outcome = close(&mut state, &mut viewer, json!({ "all": true }));
+    let error = match outcome {
+        Outcome::Done(Err(error)) => error,
+        _ => panic!("closing all with dirty nodes must be refused"),
+    };
+    assert!(
+        error
+            .0
+            .contains("2 reconstructions have changes that are not on disk: alpha, beta."),
+        "{error}"
+    );
+    assert!(error.0.contains("File ▸ Close All"), "{error}");
+    assert!(
+        error
+            .0
+            .contains("force_close_no_confirmation_no_save: true"),
+        "{error}"
+    );
+    assert_eq!(state.scene.len(), 2, "the refusal closed something");
+    assert!(state.any_dirty());
+
+    let out = call(
+        &mut state,
+        &mut viewer,
+        "close_reconstruction",
+        json!({ "all": true, "force_close_no_confirmation_no_save": true }),
+    );
+    assert_eq!(out["closed"], json!(["alpha", "beta"]));
+    assert_eq!(out["discarded"], json!(["alpha", "beta"]));
+    assert!(state.scene.is_empty());
+}
+
+#[test]
+fn close_reconstruction_parses_its_force_argument_and_refuses_a_non_boolean() {
+    let parse = |arguments: Value| {
+        tools::parse(
+            "close_reconstruction",
+            Some(arguments.as_object().expect("an object")),
+        )
+    };
+    assert_eq!(
+        parse(json!({ "all": true })),
+        Ok(Command::CloseReconstruction {
+            target: super::super::CloseTarget::All,
+            discard_unsaved: false,
+        })
+    );
+    assert_eq!(
+        parse(
+            json!({ "reconstruction_label": "alpha", "force_close_no_confirmation_no_save": true })
+        ),
+        Ok(Command::CloseReconstruction {
+            target: super::super::CloseTarget::One("alpha".into()),
+            discard_unsaved: true,
+        })
+    );
+    let error = parse(json!({ "all": true, "force_close_no_confirmation_no_save": "yes" }))
+        .expect_err("a string is not a boolean");
+    assert!(
+        error.0.contains("force_close_no_confirmation_no_save"),
+        "{error}"
+    );
+}
+
 /// A ref to a reconstruction that has closed is a refusal naming what *is*
 /// loaded — never a silent no-op, and never a bare "not found".
 #[test]

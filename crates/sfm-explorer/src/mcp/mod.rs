@@ -208,6 +208,10 @@ pub(crate) enum Command {
     },
     CloseReconstruction {
         target: CloseTarget,
+        /// Close even when a node being closed has changes that are not on
+        /// disk, losing them, where the window's Close would ask first. The
+        /// wire's `force_close_no_confirmation_no_save`.
+        discard_unsaved: bool,
     },
     SelectReconstruction {
         reconstruction_label: String,
@@ -1654,7 +1658,10 @@ pub(crate) fn apply_with_window(
             detail,
         )),
         Command::OpenReconstruction { path } => write::open_reconstruction(state, &path),
-        Command::CloseReconstruction { target } => done(write::close_reconstruction(state, target)),
+        Command::CloseReconstruction {
+            target,
+            discard_unsaved,
+        } => done(write::close_reconstruction(state, target, discard_unsaved)),
         Command::SelectReconstruction {
             reconstruction_label,
         } => done(write::select_reconstruction(state, &reconstruction_label)),

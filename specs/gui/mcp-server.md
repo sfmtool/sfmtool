@@ -125,8 +125,9 @@ told to check only the tool name.
 ## The tool surface
 
 One hundred and twenty-six tools. Twenty-seven read -- twenty-six that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety
-write, six send input, two write a file each, and one quits the viewer. `get_widgets`
+`screenshot`, which closes the loop by handing back a picture -- eighty-nine
+write, six send input, two write a file each, one closes reconstructions, and
+one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
 `type_text`, read and press the viewer's widgets the way a person's eyes, mouse
 and keyboard do (§ "`get_widgets`", § "`click` / `hover`", § "`drag`",
@@ -191,7 +192,7 @@ spelling").
 | Tool | Kind | What it does |
 |------|------|--------------|
 | `open_reconstruction` | write | Load an `.sfmr` into the scene as a new node, always appending, filling in the thumbnails and patch bitmaps the file lacks, on a worker thread |
-| `close_reconstruction` | write | Close one reconstruction, or all of them |
+| `close_reconstruction` | close | Close one reconstruction, or all of them; refused while one being closed has changes that are not on disk, unless forced |
 | `get_reconstruction_history` | read | One reconstruction's versions, its cursor, and what a save would find |
 | `undo` / `redo` | write | Step one reconstruction's history back or forward a version |
 | `jump_to_version` | write | Move its cursor straight to a version |
@@ -350,9 +351,9 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the twenty-six reads and `screenshot` carry
-`readOnlyHint: true`, the ninety writes `destructiveHint: false` (none of
-them deletes or overwrites a file the person made: `close_reconstruction`
-unloads, it does not delete; `set_window_layout` changes the window and the
+`readOnlyHint: true`, the eighty-nine writes `destructiveHint: false` (none of
+them deletes or overwrites a file the person made or loses a change no undo
+brings back: `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
 loaded value, which the human can undo. Two of them do write files on disk:
 `build_index_files` writes the node's SIFT index and cluster patches beside its
@@ -362,9 +363,9 @@ photographs. Every one of these files can be built again from the photographs), 
 of them `openWorldHint: false`. Every
 `inputSchema` is closed (`additionalProperties: false`).
 
-**Nine tools are annotated `destructiveHint: true`**, and a client that
+**Ten tools are annotated `destructiveHint: true`**, and a client that
 treats a destructive tool differently, with a confirmation or a stricter
-policy, should treat these nine differently and none of the others:
+policy, should treat these ten differently and none of the others:
 
 - **`save_reconstruction`** and **`save_point_patch`**, the two tools whose
   `ToolKind` is `Save`. They are the only calls that name a file and can
@@ -382,6 +383,13 @@ policy, should treat these nine differently and none of the others:
 - **`quit`**, the one tool whose `ToolKind` is `Quit`. It ends the viewer, and
   with `force_quit_no_confirmation_no_save` it loses every change that is not
   on disk.
+- **`close_reconstruction`**, the one tool whose `ToolKind` is `Close`. It
+  unloads reconstructions and leaves their files where they are, but with
+  `force_close_no_confirmation_no_save` it loses the changes of the nodes it
+  closes that are not on disk, and no undo brings back a node that is gone.
+  Without the argument it is refused where it would lose a change, as `quit`
+  is, so the annotation says what the call can do once forced, as `quit`'s
+  does.
 
 ### The wire vocabulary
 
@@ -1482,7 +1490,11 @@ return it.
 { "label": "global", "already_open": false, /* … */ }
 
 // close_reconstruction { "reconstruction_label": "global" }  or  { "all": true }
-{ "closed": ["global"] }
+{ "closed": ["global"], "discarded": [] }
+
+// close_reconstruction { "reconstruction_label": "global",
+//                        "force_close_no_confirmation_no_save": true }
+{ "closed": ["global"], "discarded": ["global"] }
 ```
 
 `open_reconstruction` is `AppState::start_open`, a background open
@@ -1516,6 +1528,26 @@ refusal.
 `close_reconstruction` takes `reconstruction_label` or `all: true`, and refuses
 both at once: "close this one" and "close everything" are different requests,
 and a call carrying both has no answer.
+
+**It is refused while a reconstruction being closed has changes that are not
+on disk**, the named node or, with `all: true`, any node, where the Scene
+panel's Close or File ▸ Close All would put up the close prompt
+([saving.md](saving.md) § "The close prompt"). It refuses as `quit` does (§
+"`quit`"): the refusal names the dirty reconstructions in the prompt's
+sentence (`close_prompt::unsaved_changes_sentence`), then the two ways on,
+saving them with `save_reconstruction` or closing with
+`force_close_no_confirmation_no_save: true`, and the nodes and their histories
+stay as they were. A camera model proposal open on a node being closed is
+applied first (§ "`propose_camera_model` / `cancel_camera_model_proposal`"),
+so a node that Apply gives a version is dirty when it is asked about, as it
+is in the window. A busy node is refused with the busy sentence before
+that question, since no argument closes it.
+
+**`force_close_no_confirmation_no_save`** is the prompt's Don't Save, given in
+advance: the nodes close with no prompt and nothing is written, and the
+reply's `discarded` lists the reconstructions whose changes were lost, empty
+when none had any. The name is `quit`'s argument with the verb of this tool,
+long on purpose for the same reason. It defaults to `false`.
 
 ### The seven selection tools
 
@@ -7773,8 +7805,8 @@ where a test hands no host over.
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
 - **The catalog is one hundred and twenty-six tools**, twenty-seven of them reads, six of the
-  `Input` kind, two of the `Save` kind and one of the `Quit` kind, those nine
-  carrying `destructiveHint: true`;
+  `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
+  `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and
   `layout`, with the `window` section's five keys under it, and `screenshot`'s
   advertises `panel_name`, `hud`, `max_dimension`, `crop_px` and `widgets`.

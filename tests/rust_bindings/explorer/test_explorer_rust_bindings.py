@@ -21,12 +21,13 @@ def test_the_catalog_lists_each_tool_with_its_kind_category_and_advertised_entry
     assert kinds["save_reconstruction"] == "save"
     assert kinds["click"] == "input"
     assert kinds["quit"] == "quit"
+    assert kinds["close_reconstruction"] == "close"
     destructive = {
         tool["name"]
         for tool in catalog
         if tool["advertised"]["annotations"].get("destructiveHint") is True
     }
-    assert "quit" in destructive
+    assert {"quit", "close_reconstruction"} <= destructive
     categories = {tool["name"]: tool["category"] for tool in catalog}
     assert categories["get_scene"] == "Scene and selection"
     assert categories["undo"] == "Files and versions"

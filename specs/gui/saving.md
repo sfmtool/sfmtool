@@ -297,6 +297,13 @@ One modal for the whole gesture rather than one per node: closing all with three
 dirty nodes is one thing the user asked for, and three prompts in a row is a
 sequence they answer without reading.
 
+An agent cannot answer a modal, so the MCP tools that close, `close_reconstruction`
+and `quit`, refuse where the prompt would go up, naming the dirty
+reconstructions in the prompt's sentence, and each takes a long-named argument
+that is Don't Save given in advance, `force_close_no_confirmation_no_save` and
+`force_quit_no_confirmation_no_save` ([mcp-server.md](mcp-server.md) §
+"`open_reconstruction` / `close_reconstruction`", § "`quit`").
+
 **Quitting is File ▸ Quit or a close request from the window system**: the
 window's close button, Alt+F4, Close on the taskbar, and on macOS the
 application menu's Quit item (Cmd+Q), each of which winit reports as

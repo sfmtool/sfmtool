@@ -402,14 +402,14 @@ impl ServerHandler for Viewer {
 ///
 /// Every tool is annotated `openWorldHint: false` — this surface talks to one
 /// process on this machine and nothing else — and the writes
-/// `destructiveHint: false`, because none of them touches a file on disk:
-/// `close_reconstruction` unloads a reconstruction, it does not delete one, and
-/// an edit makes a new version the human can undo. Three kinds are annotated
+/// `destructiveHint: false`, because none of them touches a file on disk and
+/// an edit makes a new version the human can undo. Four kinds are annotated
 /// `destructiveHint: true`: the `Save` tools, `save_reconstruction` and
 /// `save_point_patch`, each of which can overwrite a file by name, the input
 /// tools, which can press the menu items that save, quit or open a
-/// file chooser, and `quit`, which with its force argument loses every change
-/// that is not on disk.
+/// file chooser, `quit`, which with its force argument loses every change
+/// that is not on disk, and `close_reconstruction`, which with its force
+/// argument loses the changes of the nodes it closes.
 pub(super) fn advertise(spec: &tools::ToolSpec) -> Tool {
     let read_only = spec.kind == ToolKind::Read;
     let mut annotations = ToolAnnotations::new()
@@ -418,7 +418,7 @@ pub(super) fn advertise(spec: &tools::ToolSpec) -> Tool {
     if !read_only {
         annotations = annotations.destructive(matches!(
             spec.kind,
-            ToolKind::Save | ToolKind::Input | ToolKind::Quit
+            ToolKind::Save | ToolKind::Input | ToolKind::Quit | ToolKind::Close
         ));
     }
     Tool::new(

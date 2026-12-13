@@ -80,6 +80,7 @@ fn each_mutating_command_records_one_entry_as_the_agent() {
         },
         Command::CloseReconstruction {
             target: super::super::CloseTarget::One("beta".into()),
+            discard_unsaved: false,
         },
     ];
     for command in commands {
