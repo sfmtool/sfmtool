@@ -16,7 +16,8 @@ the operation that builds them, and the cluster-patches file.
 The index files of `<dir>/<stem>.sfmr` are `<dir>/<stem>-sift-index.kdf` and
 `<dir>/<stem>-cluster-patches.matches`: siblings of the reconstruction file,
 named after its stem, so two reconstructions saved in one directory have two
-pairs. Both paths are spelled in the platform's own separator, for the reason
+pairs. Both paths are spelled in the platform's own separator, whether the files were
+built or opened by a path spelled another way, for the reason
 the index's is ([sift-index.md](sift-index.md) § "Building one"). A node with no
 path on disk has nowhere to put them, and every entry that would build them is
 greyed with *"Save ‹label› first: the index files are written beside the .sfmr
@@ -450,7 +451,8 @@ current; a current index kept, byte for byte, while the missing cluster patches
 are made; a stale index rebuilding both; fractions in both halves under all
 eight phases, ending at the end; a cancel in the cluster half handing back the
 index it wrote and writing no cluster patches; a missing photograph failing the
-cluster half naming the file; and the open and the close refusing when there is
+cluster half naming the file; files opened by a path spelled another way kept
+spelled as the build spells them; and the open and the close refusing when there is
 nothing to do. The rows are tested in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs), the
 wire in [mcp/tests/render.rs](../../crates/sfm-explorer/src/mcp/tests/render.rs)

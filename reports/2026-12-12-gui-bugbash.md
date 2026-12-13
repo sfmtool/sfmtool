@@ -267,6 +267,8 @@ reply and `get_scene` report the path with forward slashes, as given. A
 caller comparing paths, or a person reading the Scene tree's hover text, sees
 two spellings of one file.
 
+> _Status (2026-12-12): **Done** — `open_sift_index` and `open_cluster_patches` rebuild a path they are given from its components, as the build's paths are, so an opened index file is kept, shown on the wire and in the Scene tree, and logged in the platform's own spelling; the same split in a node's own `path` is recorded in `2026-12-12-findings-bugbash-fix-05-index-path-separators.md`, branch `bugbash-fix-05-index-path-separators`._
+
 ## 9. Opening a photograph reports a ZIP error
 
 `open_reconstruction` on `…/images/seoul_bull_sculpture_01.jpg` is refused
