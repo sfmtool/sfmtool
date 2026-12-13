@@ -11,7 +11,8 @@
 //! comparator a given copy happened to use.
 
 use super::{
-    median, median_in_place, quantile, quantile_in_place, quantile_of_sorted, SELECT_MIN_LEN,
+    leave_one_out_medians, median, median_in_place, quantile, quantile_in_place,
+    quantile_of_sorted, SELECT_MIN_LEN,
 };
 
 /// Straightforward full-sort median, used to hold the optimized implementation
@@ -290,6 +291,11 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
         "sfmtool-core/src/numeric.rs",
         "median",
         "the borrowing counterpart of the shared median",
+    ),
+    (
+        "sfmtool-core/src/numeric.rs",
+        "leave_one_out_medians",
+        "the shared median of each value's others, read from one sort of them all",
     ),
     (
         "sfm-explorer/src/display_transform.rs",
@@ -715,4 +721,43 @@ fn fn_name(line: &str) -> Option<&str> {
     let rest = rest.strip_prefix("fn ")?;
     let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_')?;
     Some(&rest[..end])
+}
+
+/// Each leave-one-out median is the shared median of the slice without that
+/// element, for odd and even counts, ties, infinities and NaN, and whatever
+/// the scratch held before.
+#[test]
+fn leave_one_out_medians_are_the_medians_of_the_others() {
+    let mut state = 7u64;
+    let mut order = vec![99, 3];
+    for n in 0..=9 {
+        for round in 0..20 {
+            let mut values: Vec<f64> = (0..n)
+                .map(|_| (super::splitmix64(&mut state) % 7) as f64)
+                .collect();
+            if round % 5 == 1 && n > 2 {
+                values[0] = f64::NAN;
+                values[1] = f64::INFINITY;
+            }
+            let mut out = vec![-1.0; n];
+            leave_one_out_medians(&values, &mut order, &mut out);
+            for (k, got) in out.iter().enumerate() {
+                let mut others = values.clone();
+                others.remove(k);
+                let expected = median(&others);
+                assert_eq!(
+                    got.to_bits(),
+                    expected.to_bits(),
+                    "{values:?} without element {k}"
+                );
+            }
+        }
+    }
+    // A single value has no others, and a short `out` takes what fits.
+    let mut out = [0.0];
+    leave_one_out_medians(&[4.0], &mut order, &mut out);
+    assert!(out[0].is_nan());
+    let mut short = [0.0; 2];
+    leave_one_out_medians(&[1.0, 5.0, 9.0], &mut order, &mut short);
+    assert_eq!(short, [7.0, 5.0]);
 }

@@ -67,6 +67,12 @@ pub fn render_view_tile(patch: &OrientedPatch, view: &ProjectedImage<'_>,
 pub fn clipped_share(pyramid: &ImageU8Pyramid, outline: &[[f64; 2]]) -> Option<f64>;
 pub fn source_clipped_share(source: &TiledPhotograph, outline: &[[f64; 2]],
     progress: &Progress<'_>) -> Result<Option<f64>, PhotographReadError>; // the same share, a tile at a time
+pub fn view_tile_sample_positions(patch: &OrientedPatch, surface: Option<&PatchSurfaceHeights>,
+    view: &ProjectedImage<'_>, keypoint: Option<[f64; 2]>,
+    resolution: usize) -> Vec<Option<[f32; 2]>>; // where the render reads each sample
+pub fn source_clipped_samples(source: &TiledPhotograph, positions: &[Option<[f32; 2]>],
+    jacobian: Option<[[f64; 2]; 2]>,
+    progress: &Progress<'_>) -> Result<Vec<bool>, PhotographReadError>; // clipping per sample
 impl ViewTile { pub fn planes(&self) -> TilePlanes; } // what blur matching reads
 
 pub fn pair_zncc_grid(a: &ViewTile, b: &ViewTile) -> [[f64; 3]; 3];
@@ -255,6 +261,23 @@ is the warp map's border, and the angle is read at the anchored patch frame's
 centre. The bench, the stored bitmap and the Python binding all call it, so a
 tile rendered from Python is the tile the bench measured, and the stored bitmap
 is the tile the rule read.
+
+**The sample positions and the per-sample clipping are asked for
+separately.** A tile does not keep its warp map. A caller that needs where
+each sample was read, as applying a colour model's vignetting does, calls
+`view_tile_sample_positions` with the render's patch, surface, keypoint and
+resolution: it builds the map with the function `render_view_tile_on_surface`
+builds its own with, and returns each sample's photograph position, or `None`
+where the warp cannot place it. `source_clipped_samples` then says, per
+sample, whether any of the photograph's full-resolution pixels under the
+sample's footprint is `0` or `255` in a colour channel, the pixel rule of the
+clipped share. The footprint is the axis-aligned box one grid pixel maps to
+about the position, with half extents `(|J00| + |J01|) / 2` and
+`(|J10| + |J11|) / 2` for the tile's Jacobian `J`, and never less than half a
+pixel, which makes it the two by two pixels a bilinear read takes. Both are
+what the colour calibration reads
+([reconstruction/colour-model.md](../reconstruction/colour-model.md)); no
+reading of this spec uses them.
 
 **Every read goes through the render entry points.** `render_view_tile`
 renders the tile through `render_source_tile` and reads the clipped share

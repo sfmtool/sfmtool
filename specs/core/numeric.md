@@ -26,6 +26,7 @@ kernels in `sfmtool-core`; `splitmix64` is `pub(crate)`, used only inside
 ```rust
 pub fn median(values: &[f64]) -> f64;
 pub fn median_in_place(values: &mut [f64]) -> f64;
+pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [f64]);
 
 pub fn quantile(values: &[f64], q: f64) -> f64;
 pub fn quantile_in_place(values: &mut [f64], q: f64) -> f64;
@@ -41,6 +42,7 @@ Which one to call:
 | A shared slice it must not change | `median`, `quantile` | Unchanged; the function sorts a copy |
 | A scratch buffer it owns, such as one reused across IRLS iterations | `median_in_place`, `quantile_in_place` | `median_in_place`: the same values in an unspecified order. `quantile_in_place`: sorted ascending by `f64::total_cmp` |
 | A slice already sorted ascending by `f64::total_cmp`, for several quantiles of one population | `quantile_of_sorted` | Unchanged |
+| A slice of which it wants, for each value, the median of the others | `leave_one_out_medians` | Unchanged; `order` holds the values' indexes ascending by value |
 
 The functions take `f64` only. A caller with `f32` values converts them into
 an `f64` scratch buffer, which it can then pass to an `_in_place` form.
@@ -88,6 +90,20 @@ For `n` values sorted ascending, the median is the mean of the values at
 0-based indices `(n − 1) / 2` and `n / 2` (integer division), computed as
 `0.5 · (lo + hi)`. For an odd `n` both indices are the middle one; for an even
 `n` it is the mean of the two middle values, as `numpy.median` gives.
+
+### The leave-one-out medians
+
+`leave_one_out_medians(values, order, out)` writes to `out[k]` the median of
+`values` without element `k`: bit for bit the number `median` gives for that
+shorter slice, and NaN for a single value, whose others are empty. It sorts
+the values' indexes once, into the caller's scratch `order`, and reads each
+result from the sorted order: with `m = n − 1` others, the two middle ranks
+among them are `(m − 1) / 2` and `m / 2`, and a rank at or past the left-out
+element's own rank is one further along in the sorted whole. So `n` values
+cost one sort of `n`, where a median per element would cost `n` sorts of
+`n − 1`. An `out` shorter than `values` takes the results it has room for.
+The colour calibration reads one per texel, channel and view of a point
+([reconstruction/colour-model.md](reconstruction/colour-model.md)).
 
 ### The quantile
 
@@ -179,7 +195,9 @@ contract above: odd and even counts, empty input, a NaN minority and majority,
 a negative NaN, infinities, input-order independence, both median paths against
 a plain sort at every length from 1 to 67 and with NaN minorities at lengths
 around the threshold, the quantile against numpy reference values on both
-sides of `t = 0.5`, and each row of the infinite-gap table.
+sides of `t = 0.5`, each row of the infinite-gap table, and each
+leave-one-out median against `median` of the slice without that element, at
+lengths 0 to 9 with ties, a NaN and an infinity.
 
 The same file holds three tests that keep the workspace to one median and one
 quantile. They read the text of every `.rs` file under `crates/`, skipping

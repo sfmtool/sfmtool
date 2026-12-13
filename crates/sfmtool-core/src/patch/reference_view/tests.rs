@@ -1534,3 +1534,64 @@ fn the_costliest_terms_parts_sum_to_the_cost_over_the_picks() {
         ReferenceViewOptions::default().angle_factor(20.0)
     ));
 }
+
+#[test]
+fn clipped_samples_are_those_with_a_clipped_pixel_under_their_footprint() {
+    // One white pixel at (10, 6) and one black at (30, 20); the rest grey.
+    let image = ImageU8::new(
+        40,
+        30,
+        3,
+        (0..30u32)
+            .flat_map(|y| (0..40u32).map(move |x| (x, y)))
+            .flat_map(|(x, y)| match (x, y) {
+                (10, 6) => [255, 100, 100],
+                (30, 20) => [100, 100, 0],
+                _ => [100, 100, 100],
+            })
+            .collect(),
+    )
+    .unwrap();
+    let source = TiledPhotograph::from_image(image);
+    let clipped = |positions: &[Option<[f32; 2]>], jacobian| {
+        source_clipped_samples(&source, positions, jacobian, &Progress::none()).unwrap()
+    };
+    // With no Jacobian, or one of a pixel per grid pixel or less, a sample's
+    // footprint is the two by two pixels a bilinear read takes. The white
+    // pixel's centre is (10.5, 6.5), and bilinear reads of x in 10..=11 and
+    // y in 6..=7 touch it.
+    let positions = [
+        Some([10.5, 6.5]),  // on the white pixel
+        Some([11.4, 7.4]),  // reads pixels 10..=11 by 6..=7
+        Some([11.6, 6.5]),  // reads pixels 11..=12: past it
+        Some([9.4, 6.5]),   // reads pixels 8..=9: before it
+        Some([30.0, 20.0]), // reads 29..=30 by 19..=20: the black pixel
+        Some([20.0, 15.0]), // grey all round
+        None,               // no position
+        Some([-5.0, 3.0]),  // off the photograph
+        Some([f32::NAN, 3.0]),
+    ];
+    let expected = [true, true, false, false, true, false, false, false, false];
+    assert_eq!(clipped(&positions, None), expected);
+    let small = [[0.3, 0.0], [0.0, 0.3]];
+    assert_eq!(clipped(&positions, Some(small)), expected);
+    // A grid pixel that covers six photograph pixels along x and two along
+    // y reaches the white pixel from three pixels away along x, and no
+    // further along y than before.
+    let wide = [[6.0, 0.0], [0.0, 2.0]];
+    assert_eq!(
+        clipped(
+            &[
+                Some([13.4, 6.5]),
+                Some([14.6, 6.5]),
+                Some([10.5, 8.6]),
+                Some([10.5, 7.9])
+            ],
+            Some(wide)
+        ),
+        [true, false, false, true]
+    );
+    // No sample on the photograph reads nothing.
+    assert_eq!(clipped(&[None, Some([-9.0, -9.0])], None), [false, false]);
+    assert!(clipped(&[], None).is_empty());
+}

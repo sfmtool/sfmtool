@@ -41,7 +41,8 @@ pub use rule::{
     ReferenceStanding, ReferenceTerm, ReferenceViewOptions,
 };
 pub use tile::{
-    clipped_share, render_view_tile, render_view_tile_on_surface, source_clipped_share, ViewTile,
+    clipped_share, render_view_tile, render_view_tile_on_surface, source_clipped_samples,
+    source_clipped_share, view_tile_sample_positions, ViewTile,
 };
 pub use track::{
     read_track, readings_of, tile_max_radius, tile_semi_axes, TileSemiAxes, TrackReading,

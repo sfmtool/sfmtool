@@ -153,6 +153,44 @@ pub fn median(values: &[f64]) -> f64 {
     median_in_place(&mut scratch)
 }
 
+/// For each of `values`, the median of the others: `out[k]` is the median of
+/// `values` with element `k` left out, and `NaN` for a single value, whose
+/// others are empty.
+///
+/// Each result is the number [`median`] gives for the slice without that
+/// element, by the same rule: ordering is [`f64::total_cmp`] and an even
+/// count averages the two middle values as `0.5 · (lo + hi)`. The values are
+/// sorted once, into `order` (their indexes, ascending by value), and each
+/// leave-one-out median is read from the sorted order, so `n` values cost one
+/// sort of `n` rather than `n` sorts of `n − 1`. The colour calibration reads
+/// one per texel, channel and view of a point
+/// (`specs/core/reconstruction/colour-model.md`).
+///
+/// `order` is scratch the caller can reuse; its contents on entry are
+/// ignored. `out` is as long as `values`; where it is shorter, only the
+/// results it has room for are written, and nothing panics.
+pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [f64]) {
+    let n = values.len();
+    order.clear();
+    order.extend(0..n);
+    order.sort_unstable_by(|&a, &b| values[a].total_cmp(&values[b]));
+    // The others number `m = n - 1`.
+    let Some(m) = n.checked_sub(1).filter(|&m| m > 0) else {
+        out.iter_mut().take(n).for_each(|o| *o = f64::NAN);
+        return;
+    };
+    // The two middle ranks among the others, as `median_in_place` takes them.
+    let (lo_rank, hi_rank) = ((m - 1) / 2, m / 2);
+    // The value at rank `r` of the others when the element at rank `k` of
+    // the whole is left out: the ranks at and past `k` move up by one.
+    let at = |r: usize, k: usize| values[order[if r < k { r } else { r + 1 }]];
+    for (k, &index) in order.iter().enumerate() {
+        if let Some(o) = out.get_mut(index) {
+            *o = 0.5 * (at(lo_rank, k) + at(hi_rank, k));
+        }
+    }
+}
+
 /// Linearly interpolated `q`-quantile of an ascending slice; `NaN` when empty.
 ///
 /// `q` is in `[0, 1]`. This is `numpy.quantile`'s default (`linear`) method,
