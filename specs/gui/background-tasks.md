@@ -971,11 +971,42 @@ code.
 tool all start one [`Operation::OPEN`](../../crates/sfm-explorer/src/background/mod.rs)
 task, through `AppState::start_open` (the tool) or `AppState::open_files` (the
 menu and the command line, which write a failed row of their own for each path
-that is not a file and open the rest). Both live in
-[state/open.rs](../../crates/sfm-explorer/src/state/open.rs). A path that is not
-a file is refused before the task starts, since that is the one failure knowable
-without the read. An open started while the fast queue runs another task waits
-behind it.
+the tool would refuse and open the rest). Both live in
+[state/open.rs](../../crates/sfm-explorer/src/state/open.rs). An open started
+while the fast queue runs another task waits behind it.
+
+A path the read is not meant for is refused before the task starts, by
+`refused_before_read`, since a person who gives the viewer photographs or a
+folder of them is better told what it opens than shown the reader's ZIP error:
+
+- a missing path, with the system's error;
+- a directory, with "it is a directory. SfM Explorer opens .sfmr reconstruction
+  files, and it holds {n}: {names}.", naming the first three `.sfmr` files
+  directly in it, sorted, and "and {k} more"; or, when it holds none, "and it
+  holds none." followed by how to make one from the photographs in it: "To make
+  one from the photographs in {dir}, run \`sfm ws init {dir}\` and then
+  \`sfm solve --incremental {dir}\`." (a solve extracts the features it
+  needs, so `sfm sift --extract` is not a step of its own). When `{dir}` is
+  in a workspace, found as `sfm solve` finds one (`find_workspace_for_path`,
+  the closest ancestor holding `.sfm-workspace.json`), the sentence names
+  only the solve, since `sfm ws init` refuses a directory that is a workspace
+  or is inside one. `{dir}` in a command is as it is when it holds only
+  letters, digits and `-_./:+,=@%`, and in double quotes otherwise, so a path
+  with a space stays one word, and a Windows path is always quoted, since Git
+  Bash drops an unquoted backslash. Double quotes do not stop bash or
+  PowerShell from expanding `$` or a backtick, bash from expanding `!`, or
+  cmd from expanding `%NAME%`, so a path holding one of those may still be
+  expanded;
+- anything else that is not a file, with "it is not a file";
+- a file whose extension is not `.sfmr`, in any case, and whose first four
+  bytes are not a ZIP local file header, such as a photograph, with "it is not
+  a .sfmr reconstruction file, which is what SfM Explorer opens." followed by
+  the same sentence for the photographs in its directory, which is `.` for a
+  bare file name given on a command line run in that directory.
+
+Each refusal starts "Failed to load {path}: ". A file named `.sfmr`, and a ZIP
+archive under another name, go to the reader, so a damaged reconstruction file
+is refused with the reader's own error once the task runs.
 
 **An open locks no node.** The node it makes does not exist until it finishes,
 so `BackgroundTask::node` is `None` for it and every loaded node stays editable
@@ -1891,6 +1922,12 @@ Panel, through `test_support::run_frame_headless`:
   plain Save writes the file's own columns back with the same hash, and a Save
   that folds an edit mints a version whose hash is the written file's.
 - A path that is not a file is refused before anything starts and logs nothing;
+  a photograph is refused with what the viewer opens and how to make one, in
+  a workspace and outside one, with a path that needs quoting quoted, a
+  directory naming the `.sfmr` files it holds or, holding none, how to make
+  one; a damaged `.sfmr` lands with the reader's error, a ZIP archive under
+  another name opens, and the File menu's refusal of a photograph leaves the
+  other files it was given to open;
   an open started while another fast task runs waits and then lands, and one
   started while a slow one runs starts at once; several files open in order as
   one task, a missing one a failed row of its own.
