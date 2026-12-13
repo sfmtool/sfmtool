@@ -273,8 +273,10 @@ pair is found by its names.
 can be spelled with either separator, and a name joined onto it comes out as
 `…\runs/demo-sift-index.kdf`: it opens, and it reads in the row, the reply and
 the log as two conventions arguing. The index path is rebuilt from its
-components where it is formed, so what the tree, the wire and the Action Log say
-is the platform's own spelling throughout.
+components where it is formed, and so is a path named to *Open...* or to
+`open_index_files`, which a native dialog or a wire caller can spell either
+way, so what the tree, the wire and the Action Log say is the platform's own
+spelling throughout, and one file has one spelling however it was opened.
 
 Neither building nor opening nor closing is a version. An index is a file beside
 the `.sfmr` and a handle on it; the reconstruction and the bench are untouched,

@@ -41,10 +41,10 @@ the browser previews.
 - **Where it starts.** In the selected node's directory, or the workspace's
   directory when no node is selected, or the last directory it showed.
 - **The listing.** Directories, then the files of the kind being opened or
-  saved. Files that differ only in the number just before their extension
-  (§ "Version+ on Save As") are grouped under one row for the rest of the
-  name, highest number first, and the group opens to show
-  each version. Columns: name, version, modified time and size, each sortable.
+  saved. Files that differ only in their version
+  ([../gui/saving.md](../gui/saving.md) § "The suggested name") are grouped
+  under one row for the rest of the name, highest number first, and the group
+  opens to show each version. Columns: name, version, modified time and size, each sortable.
 - **Navigation.** A path field that accepts a typed or pasted path, a parent
   button, the workspace's directory as a shortcut, and the directories of the
   files open in the viewer. The keyboard moves the selection and opens
@@ -93,21 +93,11 @@ array entry each.
 ## Version+ on Save As
 
 The Save As browser has a **Version+** button beside the name field. It fills
-the name field with the current file's name and its version increased:
-
-- **The version is the run of digits just before the extension**, whatever
-  comes before it, so any naming convention works. That number goes up by
-  one, keeping its number of digits: `bull_v03.sfmr` becomes `bull_v04.sfmr`,
-  `bull-003.sfmr` becomes `bull-004.sfmr`, `scan9.sfmr` becomes
-  `scan10.sfmr`, and `bull_v99.sfmr` becomes `bull_v100.sfmr`. Digits
-  elsewhere in the name are not read: `bull_2024_v03.sfmr` becomes
-  `bull_2024_v04.sfmr`.
-- **A name with no digits just before the extension** gets `_v01` there:
-  `bull.sfmr` becomes `bull_v01.sfmr`.
-- **The number skips files that exist.** The new number is one more than the
-  highest number among the files in the directory whose names differ from it
-  only in that number, so Version+ never names an existing file: from `bull_v03.sfmr` with `bull_v05.sfmr` beside it, the
-  name is `bull_v06.sfmr`.
+the name field with the current file's next version, by the rule the native
+Save As dialog's suggested name already follows
+([../gui/saving.md](../gui/saving.md) § "The suggested name"): a `_vNN` or
+`-vNN` ending goes up by one keeping its width, any other stem gets `_v01`,
+and the number skips files that exist.
 
 The person can still edit the name before saving.
 

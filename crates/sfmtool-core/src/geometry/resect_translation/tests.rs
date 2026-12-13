@@ -293,6 +293,30 @@ fn equidistant_fisheye_still_rejects_the_antipodal_reflection() {
 }
 
 #[test]
+fn equidistant_fisheye_refuses_the_axis_antipode_on_its_own_pixel() {
+    // The equidistant map sends both the axis and its antipode to the
+    // principal point, so a point behind the camera on the axis reprojects
+    // with no error onto an observation at the principal point; only the
+    // range along the observed ray refuses it.
+    let cam = equidistant_fisheye();
+    let r = rotation();
+    let (t_true, mut points, mut uv) = make_wide_scene(&cam, &r, 30);
+    let behind = Vector3::new(0.0, 0.0, 2.0);
+    assert_eq!(
+        cam.ray_to_pixel([behind.x, behind.y, behind.z]),
+        Some((240.0, 240.0))
+    );
+    let x = r.inverse() * (behind - t_true);
+    points.push([x.x, x.y, x.z]);
+    uv.push([240.0, 240.0]);
+    let out = resect_translation(&cam, &r, &points, &uv, 2.0, 10).expect("resection");
+    let last = points.len() - 1;
+    assert!(!out.inliers[last], "the axis antipode was kept");
+    assert_eq!(out.residual_norms[last], INVALID_RESIDUAL);
+    assert!((out.translation - t_true).norm() < 1e-8);
+}
+
+#[test]
 fn perspective_trim_gate_is_bit_identical_to_the_half_space() {
     // The structural claim the pinhole fleet's byte-parity rests on: for a
     // perspective camera the new branch evaluates the SAME expression the

@@ -38,6 +38,7 @@
 
 use nalgebra::{Matrix3, UnitQuaternion, Vector3};
 
+use crate::geometry::pose_residual;
 use crate::CameraIntrinsics;
 
 /// A point behind the camera / outside the model domain reports this pixel
@@ -108,13 +109,14 @@ fn solve_ls(
 /// [`INVALID_RESIDUAL`] when the point is not in front of the camera or
 /// `ray_to_pixel` cannot project it.
 ///
-/// "In front" is the half-space `z < 0` for the perspective family and
-/// positive range along the observed ray, `ray·(R·X + t) > 0`, for
-/// [`CameraModel::needs_ray_path`] models. The trim gate is where the
-/// chirality comes from, because the cross-product rows are sign-blind; see
-/// `specs/core/geometry/rotation-locked-resection.md` § Mechanism.
-///
-/// [`CameraModel::needs_ray_path`]: crate::camera::CameraModel::needs_ray_path
+/// "In front" is the rule of [`pose_residual`], with the observed `ray` the
+/// kernel computed once: the half-space `z < 0` for the perspective family and
+/// positive range along the observed ray, `ray·(R·X + t) > 0`, for ray-path
+/// models. An observation whose pixel has no ray is never in front; the kernel
+/// excludes it from every kept set before it reaches here. The trim gate is
+/// where the chirality comes from, because the cross-product rows are
+/// sign-blind; see `specs/core/geometry/rotation-locked-resection.md` §
+/// Mechanism.
 fn residual_norm(
     cam: &CameraIntrinsics,
     uv: &[f64; 2],
@@ -122,19 +124,7 @@ fn residual_norm(
     rot_pt: &Vector3<f64>,
     t: &Vector3<f64>,
 ) -> f64 {
-    let c = rot_pt + t;
-    let in_front = if cam.model.needs_ray_path() {
-        ray.dot(&c) > 0.0
-    } else {
-        c.z < 0.0
-    };
-    if !in_front {
-        return INVALID_RESIDUAL;
-    }
-    match cam.ray_to_pixel([c.x, c.y, c.z]) {
-        Some((u, v)) => (u - uv[0]).hypot(v - uv[1]),
-        None => INVALID_RESIDUAL,
-    }
+    pose_residual::residual_norm(cam, uv, Some(ray), &(rot_pt + t)).unwrap_or(INVALID_RESIDUAL)
 }
 
 /// Resect a camera's translation against known world points with the
@@ -165,9 +155,10 @@ pub fn resect_translation(
         return None;
     }
 
-    // Unit rays and rotated world points, computed once. A non-finite or
-    // zero-length ray (or non-finite point) can never be an inlier and must
-    // not poison the normal equations: excluded from every kept set.
+    // Unit rays and rotated world points, computed once. A pixel the lens
+    // maps no ray to, a non-finite or zero-length ray, or a non-finite point
+    // can never be an inlier and must not poison the normal equations:
+    // excluded from every kept set.
     let mut rays = Vec::with_capacity(n);
     let mut rot_pts = Vec::with_capacity(n);
     let mut valid = vec![true; n];

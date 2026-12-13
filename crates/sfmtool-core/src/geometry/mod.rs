@@ -17,6 +17,7 @@ pub mod homography_estimation;
 pub(crate) mod null_space;
 pub(crate) mod polynomial;
 pub mod pose_refine;
+pub(crate) mod pose_residual;
 pub mod pose_verification;
 pub mod reconstruction_growth;
 pub mod relative_pose;

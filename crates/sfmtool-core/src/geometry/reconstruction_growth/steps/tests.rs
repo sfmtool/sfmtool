@@ -246,6 +246,68 @@ fn the_inlier_fraction_counts_every_correspondence_and_bounds_strictly() {
 }
 
 #[test]
+fn the_inlier_fraction_refuses_a_fisheye_point_on_the_far_side_of_its_ray() {
+    // An equidistant fisheye maps both its axis and the antipode of the axis
+    // to the principal point, so only the in-front rule tells them apart.
+    let cam = CameraIntrinsics {
+        model: CameraModel::EquidistantFisheye {
+            focal_length: 138.0,
+            principal_point_x: 240.0,
+            principal_point_y: 240.0,
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    };
+    let r = UnitQuaternion::identity();
+    let t = Vector3::zeros();
+    // On the axis in front, past 90° off axis, and on the axis behind.
+    let world = [[0.0, 0.0, -5.0], [3.0, 1.0, 1.5], [0.0, 0.0, 5.0]];
+    let uv: Vec<[f64; 2]> = world
+        .iter()
+        .map(|x| {
+            let (u, v) = cam.ray_to_pixel(*x).unwrap();
+            [u, v]
+        })
+        .collect();
+    assert_eq!(uv[2], [240.0, 240.0]);
+    let fraction = pose_inlier_fraction(&cam, &r, &t, &uv, &world, 3.0).unwrap();
+    assert_eq!(fraction, 2.0 / 3.0);
+}
+
+#[test]
+fn the_inlier_fraction_refuses_an_observation_past_a_fisheye_reach() {
+    // An `SFMTOOL_FISHEYE` lens that reaches a little over 314 px: the pixel
+    // 1 px past the reach has no ray, though a point near the antipode lands
+    // within a few pixels of it.
+    let cam = CameraIntrinsics {
+        model: CameraModel::SfmtoolFisheye {
+            focal_length: 100.0,
+            principal_point_x: 240.0,
+            principal_point_y: 240.0,
+            bspline_theta_max: 2.0,
+            bspline: vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.01],
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    };
+    let r = UnitQuaternion::identity();
+    let t = Vector3::zeros();
+    let near_antipode = [0.02, 0.0, 4.0];
+    let (u, v) = cam.ray_to_pixel(near_antipode).unwrap();
+    // The reach: where the ray a hair off the antipode lands, toward +u.
+    let (rim_u, _) = cam.ray_to_pixel([1e-9, 0.0, 1.0]).expect("in the domain");
+    let past = [rim_u + 1.0, 240.0];
+    assert_eq!(cam.pixel_to_ray(past[0], past[1]), None);
+    assert!((u - past[0]).hypot(v - past[1]) < 3.0);
+    let world = [near_antipode, near_antipode];
+    let uv = [[u, v], past];
+    let fraction = pose_inlier_fraction(&cam, &r, &t, &uv, &world, 3.0).unwrap();
+    assert_eq!(fraction, 0.5);
+}
+
+#[test]
 fn the_inlier_fraction_refuses_arrays_that_do_not_fit() {
     let cam = test_cam();
     let r = UnitQuaternion::identity();

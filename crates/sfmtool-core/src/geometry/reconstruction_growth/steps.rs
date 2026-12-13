@@ -27,7 +27,7 @@
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
-use super::residual_norm;
+use crate::geometry::pose_residual::pose_residual_norm;
 use crate::progress::Cancelled;
 use crate::reconstruction::triangulation::triangulate_batch;
 use crate::CameraIntrinsics;
@@ -465,7 +465,9 @@ pub(crate) fn inlier_fraction_within(
     let n_in = uv
         .iter()
         .zip(world)
-        .filter(|(o, x)| residual_norm(cam, r, t, x, false, o).is_some_and(|rn| rn < threshold_px))
+        .filter(|(o, x)| {
+            pose_residual_norm(cam, r, t, x, false, o).is_some_and(|rn| rn < threshold_px)
+        })
         .count();
     n_in as f64 / uv.len() as f64
 }

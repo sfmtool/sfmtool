@@ -37,12 +37,14 @@ length, camera frame) must be parallel to `R·X_k + t`:
 [r_k]ₓ · (R·X_k + t) = 0    →    [r_k]ₓ · t = −[r_k]ₓ · R·X_k
 ```
 
-Three linear rows per observation (rank 2). An observation whose
-`pixel_to_ray` is non-finite or has length below `1e-12`, or whose
-rotated world point `R·X_k` is non-finite, is excluded from every
-solve and every kept set; if fewer than `min_inliers` observations
-remain after that exclusion, the resection fails before the first
-round. The solve is trimmed iteratively reweighted least squares:
+Three linear rows per observation (rank 2). An observation whose pixel
+has no ray (`pixel_to_ray` is `None`, as past the reach of an
+`SFMTOOL_FISHEYE` spline), whose ray is non-finite or has length below
+`1e-12`, or whose rotated world point `R·X_k` is non-finite, is
+excluded from every solve and every kept set; if fewer than
+`min_inliers` observations remain after that exclusion, the resection
+fails before the first round. The solve is trimmed iteratively
+reweighted least squares:
 
 1. Least-squares solve over the current observation set (all valid
    observations, initially).
@@ -87,14 +89,19 @@ chirality, and it is therefore model-dependent:
   reflection, which is the one thing the sign-blind rows need the gate
   for.
 
+Pose refinement and the growth steps read the same rule
+([absolute-pose.md](absolute-pose.md#definitions)), from the one function in
+[pose_residual.rs](../../../crates/sfmtool-core/src/geometry/pose_residual.rs);
+this kernel passes it the rays it computed once.
+
 Output: `t`, the surviving-observation mask (the final kept set, which `t`
 is the fit over), and pixel residual norms. When the set did not stabilise, a
 member of the mask can lie outside the gate at `t`; its residual says so.
 All three outputs are per **input** observation and length `n`: a
 non-survivor keeps the residual it scored at the final translation, and
 an observation the camera cannot image — behind it, outside the model's
-domain, or excluded above for a non-finite or zero-length ray or a
-non-finite point — reports `INVALID_RESIDUAL` (`1e6`)
+domain, or excluded above for a pixel with no ray, a non-finite or
+zero-length ray or a non-finite point — reports `INVALID_RESIDUAL` (`1e6`)
 rather than a real number. Zipping `residual_norms` against the inlier
 subset instead of the inputs misaligns it.
 

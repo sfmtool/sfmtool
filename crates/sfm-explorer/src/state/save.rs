@@ -284,6 +284,40 @@ impl AppState {
         self.node(id).and_then(SceneNode::file_directory)
     }
 
+    /// The file name the `Save As...` dialog for `id` suggests: the next
+    /// version of the node's own file name ([`next_version_file_name`]),
+    /// skipping the versions already in its directory, so accepting it writes
+    /// a new file beside the old one rather than over it.
+    ///
+    /// Built from the file's stem, never from the node's label, which carries
+    /// the ` (2)` the scene adds to a second node of the same name.
+    /// `reconstruction.sfmr` for a node with no path.
+    pub(crate) fn save_as_suggestion(&self, id: ReconId) -> String {
+        let Some((stem, directory)) = self.node(id).and_then(file_stem_and_directory) else {
+            return "reconstruction.sfmr".to_string();
+        };
+        let existing: Vec<String> = directory
+            .and_then(|directory| std::fs::read_dir(directory).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        next_version_file_name(&stem, existing.iter().map(String::as_str))
+    }
+
+    /// The file name the `Save As Minimal...` dialog for `id` suggests: the
+    /// stem of the node's file with `-minimal`, so the dialog does not open on
+    /// the node's own file, which a minimal copy never replaces.
+    /// `reconstruction-minimal.sfmr` for a node with no path.
+    pub(crate) fn save_minimal_suggestion(&self, id: ReconId) -> String {
+        let stem = self
+            .node(id)
+            .and_then(file_stem_and_directory)
+            .map_or_else(|| "reconstruction".to_string(), |(stem, _)| stem);
+        format!("{stem}-minimal.sfmr")
+    }
+
     /// The workspace path the `Save As Minimal...` prompt offers for a copy of
     /// `id` written to `path`.
     ///
@@ -520,6 +554,73 @@ fn remeasured_workspace_path(node: &SceneNode, path: &Path) -> Option<String> {
     let base = &node.history.current().base;
     base.measured_workspace_path(path)
         .filter(|measured| *measured != base.metadata.workspace.relative_path)
+}
+
+/// The stem of `node`'s file and the directory it is in, or `None` for a node
+/// with no path or a path with no stem.
+fn file_stem_and_directory(node: &SceneNode) -> Option<(String, Option<PathBuf>)> {
+    let stem = node.path.as_deref()?.file_stem()?;
+    Some((stem.to_string_lossy().into_owned(), node.file_directory()))
+}
+
+/// The next version of the `.sfmr` file named `stem`, given the names of the
+/// files beside it (`specs/gui/saving.md` § "The suggested name").
+///
+/// The version is a `v` or `V` and the digits after it at the end of the stem,
+/// following a `_` or a `-` (`bull_v03`, `bull-V7`). It goes up by one,
+/// keeping its number of digits (`bull_v03` → `bull_v04`, `bull_v99` →
+/// `bull_v100`). A stem with no such ending gets `_v01`, so other digits at the
+/// end, such as the image range of a solve's name (`solve_10-17`), are never
+/// read as a version. The number is one more than the highest among the
+/// stem's own and those of the `existing` `.sfmr` names that differ from the
+/// result only in that number, compared without regard to ASCII case, so the
+/// name returned is never one of them.
+pub(crate) fn next_version_file_name<'a>(
+    stem: &str,
+    existing: impl IntoIterator<Item = &'a str>,
+) -> String {
+    // A run of digits too long for a u64 is not read as a version either.
+    let (prefix, number, width) = split_version(stem)
+        .and_then(|(prefix, digits)| {
+            Some((
+                prefix.to_string(),
+                digits.parse::<u64>().ok()?,
+                digits.len(),
+            ))
+        })
+        .unwrap_or_else(|| (format!("{stem}_v"), 0, 2));
+    let lowered_prefix = prefix.to_ascii_lowercase();
+    let highest = existing
+        .into_iter()
+        .filter_map(|name| {
+            let lowered = name.to_ascii_lowercase();
+            let digits = lowered
+                .strip_suffix(".sfmr")?
+                .strip_prefix(lowered_prefix.as_str())?;
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            digits.parse::<u64>().ok()
+        })
+        .fold(number, u64::max);
+    let next = highest.saturating_add(1);
+    format!("{prefix}{next:0width$}.sfmr")
+}
+
+/// `stem` split before the digits of a version ending (`_v03`, `-V7`), the
+/// prefix keeping the `_v`; `None` when the stem has no such ending.
+fn split_version(stem: &str) -> Option<(&str, &str)> {
+    let digits_start = stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    if digits_start == stem.len() {
+        return None;
+    }
+    let (prefix, digits) = stem.split_at(digits_start);
+    let before_v = prefix.strip_suffix(['v', 'V'])?;
+    if before_v.ends_with(['_', '-']) {
+        Some((prefix, digits))
+    } else {
+        None
+    }
 }
 
 /// Whether `a` and `b` name one file: compared canonically where both exist,

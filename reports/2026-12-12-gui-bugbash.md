@@ -293,6 +293,8 @@ reply and `get_scene` report the path with forward slashes, as given. A
 caller comparing paths, or a person reading the Scene tree's hover text, sees
 two spellings of one file.
 
+> _Status (2026-12-12): **Done** — `open_sift_index` and `open_cluster_patches` rebuild a path they are given from its components, as the build's paths are, so an opened index file is kept, shown on the wire and in the Scene tree, and logged in the platform's own spelling; the same split in a node's own `path` is recorded in `2026-12-12-findings-bugbash-fix-05-index-path-separators.md`, branch `bugbash-fix-05-index-path-separators`._
+
 ## 9. Opening a photograph reports a ZIP error
 
 `open_reconstruction` on `…/images/seoul_bull_sculpture_01.jpg` is refused
@@ -324,6 +326,16 @@ display suffix the scene adds, so the suggestion is `solve_v02 (2).sfmr`
 `solve_v02.sfmr`; suggestion read from the code). The file-browser draft's
 *Version+* is the planned answer for the first case; the second should strip
 the suffix.
+
+> _Status (2026-12-12): **Done** — Save As now suggests the next version of
+> the node's file, built from its stem and never its label: a `_vNN`/`-vNN`
+> ending goes up by one keeping its width, any other stem, a solve's
+> `…_10-17` included, gets `_v01`, and the number skips the versions already
+> in the directory (`next_version_file_name`, `AppState::save_as_suggestion`);
+> Save As Minimal suggests `<stem>-minimal.sfmr`. The rule is in
+> `specs/gui/saving.md` § "The suggested name", which the file-browser
+> draft's *Version+* now cites in place of its own digits-before-the-extension
+> rule, branch `bugbash-fix-07-save-as-suggested-name`._
 
 ## 11. No drag-and-drop and no recent files
 
