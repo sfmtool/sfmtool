@@ -572,24 +572,39 @@ fn a_path_that_is_not_a_file_is_refused_before_anything_starts() {
 }
 
 /// A photograph is refused before the read with what the viewer opens and how
-/// to make one from the photographs beside it, not with the reader's ZIP error.
+/// to make one from the photographs beside it, not with the reader's ZIP error:
+/// `sfm ws init` then `sfm solve` outside a workspace, and `sfm solve` alone
+/// inside one, which `sfm ws init` would refuse. A path with a space is quoted
+/// in the commands.
 #[test]
 fn a_photograph_is_refused_with_how_to_make_a_reconstruction() {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("images");
+    let dir = tmp.path().join("my images");
     std::fs::create_dir(&dir).unwrap();
     let photo = dir.join("photo_01.jpg");
     image::RgbImage::new(4, 4).save(&photo).unwrap();
     let mut state = AppState::new();
-    let error = state.start_open(vec![photo.clone()]).expect_err("refused");
     let d = dir.display();
+    let not_one = format!(
+        "Failed to load {}: it is not a .sfmr reconstruction file, which is what SfM \
+         Explorer opens.",
+        photo.display()
+    );
     assert_eq!(
-        error,
+        state.start_open(vec![photo.clone()]).expect_err("refused"),
         format!(
-            "Failed to load {}: it is not a .sfmr reconstruction file, which is what SfM \
-             Explorer opens. To make one from the photographs in {d}, run `sfm ws init {d}` \
-             and then `sfm solve --incremental {d}`.",
-            photo.display()
+            "{not_one} To make one from the photographs in {d}, run `sfm ws init \"{d}\"` \
+             and then `sfm solve --incremental \"{d}\"`."
+        )
+    );
+    // The workspace is above the photographs' directory, as a dataset's
+    // `images/` under its workspace is.
+    std::fs::write(tmp.path().join(".sfm-workspace.json"), "{}").unwrap();
+    assert_eq!(
+        state.start_open(vec![photo.clone()]).expect_err("refused"),
+        format!(
+            "{not_one} To make one from the photographs in {d}, run \
+             `sfm solve --incremental \"{d}\"`."
         )
     );
     assert!(state.running_tasks().next().is_none());
@@ -597,20 +612,27 @@ fn a_photograph_is_refused_with_how_to_make_a_reconstruction() {
 }
 
 /// A directory is refused before the read, naming the `.sfmr` files it holds
-/// directly, or saying how to make one when it holds none.
+/// directly, or saying how to make one when it holds none: with `sfm ws init`
+/// when it is in no workspace, and without when it is one.
 #[test]
 fn a_directory_is_refused_naming_its_reconstruction_files() {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().to_path_buf();
+    let dir = tmp.path().join("a scene");
+    std::fs::create_dir(&dir).unwrap();
     let mut state = AppState::new();
     let d = dir.display();
+    let holds_none = format!(
+        "Failed to load {d}: it is a directory. SfM Explorer opens .sfmr reconstruction \
+         files, and it holds none. To make one from the photographs in {d}, run"
+    );
     assert_eq!(
         state.start_open(vec![dir.clone()]).expect_err("refused"),
-        format!(
-            "Failed to load {d}: it is a directory. SfM Explorer opens .sfmr reconstruction \
-             files, and it holds none. To make one from the photographs in {d}, run \
-             `sfm ws init {d}` and then `sfm solve --incremental {d}`."
-        )
+        format!("{holds_none} `sfm ws init \"{d}\"` and then `sfm solve --incremental \"{d}\"`.")
+    );
+    std::fs::write(dir.join(".sfm-workspace.json"), "{}").unwrap();
+    assert_eq!(
+        state.start_open(vec![dir.clone()]).expect_err("refused"),
+        format!("{holds_none} `sfm solve --incremental \"{d}\"`.")
     );
     for name in ["d.sfmr", "b.SFMR", "a.sfmr", "c.sfmr", "photo.jpg"] {
         std::fs::write(dir.join(name), b"").unwrap();
@@ -625,6 +647,25 @@ fn a_directory_is_refused_naming_its_reconstruction_files() {
         )
     );
     assert!(state.running_tasks().next().is_none());
+}
+
+/// A path is one word of a command as it is when no shell splits or expands
+/// it, and in double quotes when one would.
+#[test]
+fn a_path_in_a_suggested_command_is_quoted_only_when_it_needs_it() {
+    assert_eq!(
+        super::shell_word("C:\\work\\ws/images-01_a.b"),
+        "C:\\work\\ws/images-01_a.b"
+    );
+    for text in [
+        "/work/my images",
+        "/work/a&b",
+        "/work/$HOME",
+        "/work/(1)",
+        "",
+    ] {
+        assert_eq!(super::shell_word(text), format!("\"{text}\""));
+    }
 }
 
 /// A damaged file named `.sfmr` goes to the reader and lands with its error,

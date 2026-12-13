@@ -52,6 +52,7 @@ use sfmtool_core::patch::display_bitmaps::render_patch_bitmap_column;
 use sfmtool_core::patch::stored_bitmap::PatchBitmapColumn;
 use sfmtool_core::progress::{Cancelled, Progress};
 use sfmtool_core::progress_note;
+use sfmtool_core::workspace::find_workspace_for_path;
 use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::{Actor, Kind};
@@ -270,14 +271,36 @@ fn refused_before_read(path: &Path) -> Option<String> {
 }
 
 /// The sentence saying how to make a reconstruction of the photographs in
-/// `dir` with the command line: a workspace there, then a solve, which
-/// extracts the features it needs.
+/// `dir` with the command line: a solve, which extracts the features it needs,
+/// after `sfm ws init` when `dir` is in no workspace. A workspace is found as
+/// `sfm solve` finds it ([`find_workspace_for_path`]), and `sfm ws init`
+/// refuses a directory that is in one, so it is not suggested there.
 fn how_to_make_one(dir: &Path) -> String {
-    let dir = dir.display();
-    format!(
-        "To make one from the photographs in {dir}, run `sfm ws init {dir}` and then \
-         `sfm solve --incremental {dir}`."
-    )
+    let shown = dir.display();
+    let arg = shell_word(&shown.to_string());
+    let solve = format!("`sfm solve --incremental {arg}`");
+    if find_workspace_for_path(dir).is_some() {
+        format!("To make one from the photographs in {shown}, run {solve}.")
+    } else {
+        format!(
+            "To make one from the photographs in {shown}, run `sfm ws init {arg}` and then \
+             {solve}."
+        )
+    }
+}
+
+/// `text` as one word of a shell command: as it is when it holds only
+/// characters no shell splits or expands, and in double quotes otherwise.
+fn shell_word(text: &str) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || "-_./:\\+,=@%".contains(c));
+    if plain {
+        text.to_string()
+    } else {
+        format!("\"{text}\"")
+    }
 }
 
 /// Whether `path`'s extension is `sfmr`, in any case.

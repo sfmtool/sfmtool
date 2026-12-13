@@ -985,7 +985,12 @@ folder of them is better told what it opens than shown the reader's ZIP error:
   holds none." followed by how to make one from the photographs in it: "To make
   one from the photographs in {dir}, run \`sfm ws init {dir}\` and then
   \`sfm solve --incremental {dir}\`." (a solve extracts the features it
-  needs, so `sfm sift --extract` is not a step of its own);
+  needs, so `sfm sift --extract` is not a step of its own). When `{dir}` is
+  in a workspace, found as `sfm solve` finds one (`find_workspace_for_path`,
+  the closest ancestor holding `.sfm-workspace.json`), the sentence names
+  only the solve, since `sfm ws init` refuses a directory that is a workspace
+  or is inside one. `{dir}` in a command is in double quotes when it holds a
+  character a shell would split it at or expand, such as a space;
 - anything else that is not a file, with "it is not a file";
 - a file whose extension is not `.sfmr`, in any case, and whose first four
   bytes are not a ZIP local file header, such as a photograph, with "it is not
@@ -1910,7 +1915,8 @@ Panel, through `test_support::run_frame_headless`:
   plain Save writes the file's own columns back with the same hash, and a Save
   that folds an edit mints a version whose hash is the written file's.
 - A path that is not a file is refused before anything starts and logs nothing;
-  a photograph is refused with what the viewer opens and how to make one, a
+  a photograph is refused with what the viewer opens and how to make one, in
+  a workspace and outside one, with a path that needs quoting quoted, a
   directory naming the `.sfmr` files it holds or, holding none, how to make
   one; a damaged `.sfmr` lands with the reader's error, a ZIP archive under
   another name opens, and the File menu's refusal of a photograph leaves the

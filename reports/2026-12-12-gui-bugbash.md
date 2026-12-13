@@ -280,8 +280,9 @@ how to make one, not that a ZIP footer is missing.
 > _Status (2026-12-12): **Done** — an open now refuses, before the read, a
 > directory and a file neither named `.sfmr` nor starting as a ZIP archive,
 > saying that SfM Explorer opens `.sfmr` reconstruction files and naming the
-> ones a directory holds or giving the `sfm ws init` and `sfm solve
-> --incremental` commands that make one; a damaged `.sfmr` keeps the reader's
+> ones a directory holds or giving the `sfm solve --incremental` command
+> that makes one, after `sfm ws init` when the photographs are in no
+> workspace; a damaged `.sfmr` keeps the reader's
 > error, and File ▸ Open and the command line still open the other files
 > given (`refused_before_read` in `state/open.rs`), branch
 > `bugbash-fix-06-open-non-sfmr-message`._
