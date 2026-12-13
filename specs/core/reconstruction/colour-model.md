@@ -383,12 +383,20 @@ offsets `a_j` and the mean of the others in place of their median,
 scaled by `(n − 1) / n` is the view's offset from the point's mean exactly,
 which is the model's form with `s_p,ch = −ā`. Without the factor each fit
 overshoots, and a round leaves `−1 / (n − 1)` of what it started with: half,
-for a point of three views. It changes what a round adds and not where the
-rounds end, since a model under which every `y` is zero is a fixed point
-with and without it. On `seoul_bull_sculpture` the fit on every point ends
-on its tolerance in three rounds with the factor. Without it the same fit
-takes five, and a half fit stops at the cap of six rounds still changing by
-0.017 stops; the held-out leftover differs by under 0.002 stops.
+for a point of three views. With the median the factor is exact for a point
+of three views, where the median of the two others is their mean, and is a
+step size otherwise: for a point of many views the median of the others
+hardly moves with the view left out, `y_j` is close to the view's offset
+from that median, and the scaled `y` leaves about `1 / n` of an offset for
+the next round. On data the model fits exactly, the factor changes what a
+round adds and not where the rounds end, since a model under which every
+`y` is zero is a fixed point with and without it. On real data the rounds
+end where the weighted sums of the scaled `y` are zero for every unknown,
+and the factor weights a point's rows by `(n − 1) / n` in those sums, so
+the two end points differ a little. On `seoul_bull_sculpture` the fit on
+every point ends on its tolerance in three rounds with the factor. Without
+it the same fit, and each half fit with vignetting, stops at the cap of six
+rounds; the held-out leftover differs by under 0.002 stops.
 
 ### What is kept
 

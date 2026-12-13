@@ -546,7 +546,12 @@ floors are derived from the held-out leftover
 ([open question 17](#open-questions)). It is built, and
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
 specifies it as built, with the settings of the fit (the trim share, the
-tolerance on an increment, the number of rounds) and their defaults.
+tolerance on an increment, the number of rounds) and their defaults. The
+code differs from the steps below in two places, and that spec states both:
+in step 4 each `y` is multiplied by `(n − 1) / n`, with `n` the number of
+the point's views, before it is fitted
+([The fit](../core/reconstruction/colour-model.md#the-fit)), and in step 6
+each half of the points is read through a model fitted on the other half.
 
 **Run more than once.** Calibration is an operation run more than once over
 a reconstruction's life. The first run has only the masks the file already

@@ -238,8 +238,8 @@ and reuse changes no value. `read_source_rect` takes the pool itself, since
 its rectangle is the kernel's and the `SourceRect` it returns is what the
 kernel keeps; `source_clipped_share` takes no pool, since it holds one tile at
 a time and copies nothing, and `source_clipped_samples` takes none, since its
-one copy, the level-0 rectangle under a tile, is dropped before it returns. The panels' reads on the GUI thread are not one
-kernel call but many small ones a frame, so each panel owns one pool of
+one copy, the level-0 rectangle under a tile, is dropped before it returns.
+The panels' reads on the GUI thread are not one kernel call but many small ones a frame, so each panel owns one pool of
 `REGION_POOL_BYTES_PER_THREAD` that all of them share, and makes a
 `ViewRegions` for each picture it cuts, dropped once the picture is cut: a
 panel keeps the picture, not the regions. A panel renders on the GUI thread,
