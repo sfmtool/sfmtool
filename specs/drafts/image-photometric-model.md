@@ -26,7 +26,18 @@ Decided by the maintainer (2026-10-10, and 2026-12-12 to 2026-12-13):
 - the global ambiguities are fixed by recentring, not by pinning one image;
 - clipped samples are left out of every fit and counted;
 - the model arrives in the [four stages](#the-four-stages) below, and
-  keypoint localization is the last thing to leave ZNCC.
+  keypoint localization is the last thing to leave ZNCC;
+- the colour model's entries and their metadata object are a section of
+  the `.sfmr` file of their own, `colour_model/`
+  ([What the `.sfmr` file stores](#what-the-sfmr-file-stores)). The colour
+  model is primary data of the reconstruction, not derived data: its
+  section hash is part of `content_xxh128`, because the fitting method will
+  change and the format does not rule out values adjusted by hand, so the
+  rest of the file does not determine it. Adding the section is a new
+  format version, the next after 18
+  ([What `format-versions.md` requires](#what-format-versionsmd-requires));
+- the new names this draft proposes spell `colour`, in identifiers as in
+  prose ([Proposed interface](#proposed-interface)).
 
 Not decided: the questions under [Open questions](#open-questions), each
 stated as a choice with a recommendation. Two of them are not open choices:
@@ -565,44 +576,52 @@ version starts every `Δt` at zero.
 
 ### What the `.sfmr` file stores
 
-This is a proposal for the maintainer to decide on, not a format.
+This is a proposal, not a format. Where the entries go and that they are
+primary data are decided, as below; the rest of this section is for the
+maintainer to decide on.
 
 **The entries.** `N` is the image count and `C` the camera count:
 
 | Entry | Shape, type | Meaning |
 |---|---|---|
-| `color_model/metadata.json.zst` | JSON | The model, its calibration state and how the file's readings treat it ([below](#the-metadata-object)) |
-| `color_model/image_exposure_offsets.{N}.float32.zst` | `(N,)` `float32` | `Δt_i`, stops |
-| `color_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | `c_i,R`, `c_i,G`, `c_i,B`, stops, each row summing to 0 |
-| `color_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | A code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
-| `color_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel, `α_1`, `α_2`, `α_3` |
+| `colour_model/metadata.json.zst` | JSON | The model, its calibration state and how the file's readings treat it ([below](#the-metadata-object)) |
+| `colour_model/image_exposure_offsets.{N}.float32.zst` | `(N,)` `float32` | `Δt_i`, stops |
+| `colour_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | `c_i,R`, `c_i,G`, `c_i,B`, stops, each row summing to 0 |
+| `colour_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | A code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
+| `colour_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel, `α_1`, `α_2`, `α_3` |
 
 `float32` is the precision the fit works in. The leftover the values are
 judged against is 0.07 stops or more, and the arrays hold four values per
 image and nine per camera, so a narrower type would save nothing that
 matters and would need a rounding rule.
 
-**Where the entries go.** Two layouts:
+**Where the entries go.** *Decided (2026-12-12):* in a section of their
+own, `colour_model/`, as the table shows, with its own
+`colour_model_xxh128` section hash. The model's arrays, its metadata and
+its state are present together or absent together, as the `measurements/`
+section is; the camera JSON objects and the `images/` section are
+unchanged; and a later version of the model changes one section.
 
-- **A. A section of its own, `color_model/`** (recommended), as the table
-  shows, with its own `color_model_xxh128` section hash. The model's
-  arrays, its metadata and its state are present together or absent
-  together, as the `measurements/` section is; the camera JSON objects and
-  the `images/` section are unchanged; and a later version of the model
-  changes one section.
-- **B. Beside the data they describe:** the per-image arrays in `images/`,
-  the vignetting coefficients as a key of each camera's object in
-  `cameras/metadata.json`, as `per_image_adjustments` is, and the metadata
-  object as a key of `images/metadata.json`, as `image_to_gray` is. This
-  follows how the per-image intrinsic adjustments are laid out. It spreads
-  one model over two sections and two hashes, and puts a per-camera
-  parameter that needs the photographs to fit into the camera object that
-  other formats and tools also read.
+The layout not taken put the entries beside the data they describe: the
+per-image arrays in `images/`, the vignetting coefficients as a key of each
+camera's object in `cameras/metadata.json`, as `per_image_adjustments` is,
+and the metadata object as a key of `images/metadata.json`, as
+`image_to_gray` is. It follows how the per-image intrinsic adjustments are
+laid out, but it spreads one model over two sections and two hashes, and
+puts a per-camera parameter that needs the photographs to fit into the
+camera object that other formats and tools also read.
 
-**Identifying or derived.** The section is part of `content_xxh128`
-(recommended). The `derived/` section holds what can be computed again from
-the other sections; the colour model needs the photographs, which the file
-does not hold, and from stage 2 the bits and readings depend on it. The
+**Primary data, not derived.** *Decided (2026-12-12):* the colour model is
+primary data of the reconstruction. Its section is not part of `derived/`:
+its `colour_model_xxh128` hash is folded into `content_xxh128`, as the
+hashes of the sections that carry the reconstruction itself are. The
+`derived/` section holds values computed from the poses, the positions and
+the tracks, which the file's other sections hold. The colour model cannot be
+computed again from the rest of the file: the fit needs the photographs,
+which the file does not hold, the method that fits it will change over
+time, and the format does not rule out values adjusted by hand. Two files
+with the same images, points and tracks can therefore hold different colour
+models, and from stage 2 the bits and readings depend on which one. The
 cost is that calibrating a reconstruction changes its content hash, as any
 edit does.
 
@@ -613,7 +632,7 @@ record is the identity.
 
 #### The metadata object
 
-`color_model/metadata.json` states the model in the file, so that a reader
+`colour_model/metadata.json` states the model in the file, so that a reader
 with the file alone can apply the record, in the way `image_to_gray` states
 its formula and `patch_visibility_coding` states its packing. A sketch:
 
@@ -666,6 +685,9 @@ numbers are placeholders of the right size.)
   reconstruction, the held-out leftover per channel with its common and
   chromatic parts, and the settings of the fit. A record set by hand or
   carried from another file would need a third state; none is proposed.
+  Since the format does not rule out values adjusted by hand, the
+  calibration metadata has to be able to say that a value did not come
+  from the automatic fit. The form that takes is not decided.
 - **`applied_to`** says how the file's other contents treat the model: for
   each kind of content computed from the photographs, whether it was
   computed through the model. At stage 1 every value is `false`, and a
@@ -704,18 +726,21 @@ change consists of
   new entries and a Version History line;
 - the release notes.
 
-The checked-in files under `test-data/` are not rewritten for it. Version
-18 is not released, and the rule that lets an unreleased version change in
-place could be read to cover a new section that no checked-in file holds.
-A new version is recommended all the same: development builds have written
-version 18 files with measured surfaces, and a version 18 reader built
-before the change would drop the section from a file that claims a version
-it reads.
+The checked-in files under `test-data/` are not rewritten for it.
+*Decided (2026-12-12):* the colour model is a new format version. The
+alternative not taken was to change version 18 in place, which the rule
+that lets an unreleased version change in place could be read to allow for
+a new section that no checked-in file holds; but development builds have
+written version 18 files with measured surfaces, and a version 18 reader
+built before the change would drop the section from a file that claims a
+version it reads.
 
 ### Proposed interface
 
-Identifiers spell `color`, as `colors_rgb` does, and prose spells colour,
-as the code and the specs do today. A settings struct is `*Options`
+The new names this draft proposes spell `colour`, in identifiers as in
+prose, by the maintainer's decision (2026-12-12), so the feature is spelled
+one way; names that exist today, such as `colors_rgb`, keep their spelling.
+A settings struct is `*Options`
 ([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"). The glossary gets
 entries for **colour model**, **colour record** and **held-out leftover**
 when stage 1 is built.
@@ -723,13 +748,13 @@ when stage 1 is built.
 ```rust
 /// The colour model of a reconstruction: one record per image, the
 /// vignetting of each camera, and the calibration that wrote them.
-pub struct ColorModel { /* … */ }
+pub struct ColourModel { /* … */ }
 
 /// One image's part: its exposure offset and channel offsets, in stops,
 /// and whether it was calibrated.
-pub struct ImageColorRecord { /* … */ }
+pub struct ImageColourRecord { /* … */ }
 
-pub struct ColorCalibrationOptions {
+pub struct ColourCalibrationOptions {
     pub min_observations: usize, // 3
     pub trim_share: f32,         // 0.8
     pub max_rounds: usize,       // 6
@@ -738,14 +763,14 @@ pub struct ColorCalibrationOptions {
 
 /// The fitted model with what the fit measured: the held-out leftover and
 /// the per-image counts.
-pub struct ColorCalibration { /* … */ }
+pub struct ColourCalibration { /* … */ }
 
-pub fn calibrate_color_model(
+pub fn calibrate_colour_model(
     reconstruction: &SfmrReconstruction,
     photographs: &PhotographCache,
-    options: &ColorCalibrationOptions,
+    options: &ColourCalibrationOptions,
     progress: &Progress,
-) -> Result<ColorCalibration, ColorCalibrationError>;
+) -> Result<ColourCalibration, ColourCalibrationError>;
 ```
 
 - **Core.** The calibration is one function in `sfmtool-core` that takes a
@@ -755,17 +780,17 @@ pub fn calibrate_color_model(
   read; too little data is a `not_calibrated` result, not an error.
 - **Format crate.** `sfmtool-sfmr-format` reads, writes and validates the
   section and its metadata.
-- **Binding.** `SfmrReconstruction.calibrate_color_model(...)` returns a new
+- **Binding.** `SfmrReconstruction.calibrate_colour_model(...)` returns a new
   reconstruction with the model set and the report as a dict; a read-only
-  `color_model` getter; `clone_with_changes(color_model=...)`, with `None`
+  `colour_model` getter; `clone_with_changes(colour_model=...)`, with `None`
   to drop it. No Python wrapper repeats what the binding does.
 - **Applying the record.** A function that maps a rendered tile and its
   sample positions into the common colour space, used by the viewer and by
   measurements at stage 1 and by the readings from stage 2. Whether the
   sampler applies the record itself is
   [open question 13](#open-questions).
-- **CLI.** `sfm xform --calibrate-color-model` and
-  `sfm xform --drop-color-model`, steps like `--refine-normals` and
+- **CLI.** `sfm xform --calibrate-colour-model` and
+  `sfm xform --drop-colour-model`, steps like `--refine-normals` and
   `--drop-patch-surfaces`.
 - **Viewer.** An edit, *Calibrate Colour Model*, in the Edit menu, run on
   the background worker and committed as one version of the node, with the
