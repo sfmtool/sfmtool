@@ -27,6 +27,7 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
 use sfmtool_core::LengthUnit;
 
 use crate::bench::measurement::AUTO_COMMIT_LABEL;
+use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::document::VersionSerial;
 use crate::measurements::{
@@ -762,7 +763,7 @@ impl MeasurementView {
                 let edit = ItemEdit {
                     label,
                     item: &item,
-                    refusal: state.bench_edit_refusal(node.id),
+                    refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::MeasurementEdit),
                 };
                 self.show_blocks(
                     ui,
@@ -798,7 +799,7 @@ impl MeasurementView {
         item: &EditableMeasurement,
         response: &mut MeasurementViewResponse,
     ) {
-        let refusal = state.bench_edit_refusal(node.id);
+        let refusal = state.bench_edit_refusal(node.id, ViewOnlyStep::MeasurementEdit);
         let bare =
             crate::bench::measurement::bare_unit(node.recon().metadata.world_space_unit.as_deref());
         let stated = measurements::item_row(item)

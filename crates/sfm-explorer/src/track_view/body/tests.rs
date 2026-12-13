@@ -5050,7 +5050,7 @@ fn a_view_only_bench_draws_the_row_switches_disabled() {
     sift.select_recon(id);
     sift.put_point_on_bench(PointRef::new(id, 0), None)
         .expect("a live point");
-    assert!(sift.bench_view_only_refusal(id).is_some());
+    assert!(sift.bench_is_view_only(id));
     let mut panel = TrackBody::new();
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -5070,7 +5070,9 @@ fn a_view_only_bench_draws_the_row_switches_disabled() {
     let label = state
         .put_point_on_bench(PointRef::new(id, POINT as usize), None)
         .expect("a live point");
-    assert!(state.bench_edit_refusal(id).is_none());
+    assert!(state
+        .bench_edit_refusal(id, crate::bench::ViewOnlyStep::Track)
+        .is_none());
     let mut panel = TrackBody::new();
     let ctx = egui::Context::default();
     ctx.enable_accesskit();

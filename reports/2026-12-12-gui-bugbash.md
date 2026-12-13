@@ -281,6 +281,8 @@ refused with the bench-track message, ending *…then put the point on the
 bench again.* No point was involved; the remedy for a measurement is to
 convert and then start the measurement again.
 
+> _Status (2026-12-12): **Done** — the view-only sentence now ends in what to do after the conversion for the step refused (`bench::ViewOnlyStep`): *then put the point on the bench again.* for a step on a track, *then start the cluster again.* for starting a cluster, *then start the measurement again.* for `create_bench_measurement` and *New Measurement from Here* (its disabled-entry hover in Image Detail's menu and the 3D view's point menu too), *then edit the measurement again.* for a measurement's label, stated distance and endpoints, and *then commit the measurement again.* for its commit; specs updated and each caller's text pinned by tests, branch `bugbash-fix-04-measurement-refusal-text`._
+
 ## 8. The same index path field uses two separators
 
 `index-files.md` § "Where the files live" says both paths "are spelled in the

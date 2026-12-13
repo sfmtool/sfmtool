@@ -1415,7 +1415,8 @@ endpoint A at the image shown and the pixel the menu was opened at and nothing
 else, focuses it, and raises Measurement View beside Image Detail, never over
 it (G9), in one version (`Put distance from IMG_0042@142,198 on the bench`).
 It is greyed with the reason as hover text while a background task holds the
-node and on a view-only bench (`overlay::new_measurement_entry`), and the
+node and on a view-only bench, there in the sentence that ends *then start the
+measurement again.* (`overlay::new_measurement_entry`), and the
 panel keeps the pixel for `app.rs`, which applies it once the dock is back in
 the state (`ImageDetail::take_measurement_start`,
 `AppState::start_measurement_here`), since the raise is a layout operation
@@ -1459,9 +1460,10 @@ at lives.
 On a `sift_files` node the bench is view-only ([`bench.md`](bench.md) § "A
 view-only bench"): `Start cluster on the bench here` and `Add observation to
 bench track here` are greyed with the sentence that names Convert to Embedded
-Patches, and the bench layer draws the focused item with no handle on it.
-`Edit on Bench` stays live, since putting a point on the bench is how it is
-viewed.
+Patches and ends in what to do after it, *then start the cluster again.* for
+the first and *then put the point on the bench again.* for the second, and the
+bench layer draws the focused item with no handle on it. `Edit on Bench` stays
+live, since putting a point on the bench is how it is viewed.
 
 `Create Track Here` acts at the pixel the menu was opened at, **not** at a
 feature near it, so it is offered anywhere on the photograph, whether or not a

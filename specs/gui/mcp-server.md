@@ -5818,7 +5818,8 @@ endpoint B and the stated distance absent until
 them. An agent starts one
 from a 3D point, as the 3D view's point menu does, by passing the
 `camera_image` and `pixel` `get_point_reference_pixel` gives. It is refused
-while a background task holds the node, on a view-only bench, and for a pixel
+while a background task holds the node, on a view-only bench (in the sentence
+that ends *then start the measurement again.*), and for a pixel
 outside `[0, width) x [0, height)` of the image, in the commit's sentence. The
 reply names the `item` and carries `camera_image` and `pixel`.
 `set_bench_measurement_label` takes `reconstruction_label`, `item` (the
@@ -5897,8 +5898,10 @@ the session.
 
 **A `sift_files` node's bench is view-only.** `create_bench_track` puts a
 point on it and every read works, but every tool that edits an item, and
-`create_bench_cluster`, is refused before it reads anything else, in the one
-sentence that names `convert_to_embedded_patches` as the remedy
+`create_bench_cluster`, is refused before it reads anything else, in the
+sentence that names `convert_to_embedded_patches` as the remedy and ends in
+what to do after it: *then put the point on the bench again.* for a tool on a
+track and *then start the cluster again.* for `create_bench_cluster`
 ([bench.md](bench.md) § "A view-only bench"). After the conversion,
 `create_bench_track` on a point whose item has no patch frame rebuilds that
 item with the point's frame, under its own label, as one version.

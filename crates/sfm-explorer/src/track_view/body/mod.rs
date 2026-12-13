@@ -55,7 +55,7 @@ use sfmtool_core::{EditedReconstruction, Point3D, SfmrReconstruction};
 
 use crate::bench::live::Evaluation;
 use crate::bench::viewed::ViewedTrack;
-use crate::bench::{NormalStep, SplitSettings};
+use crate::bench::{NormalStep, SplitSettings, ViewOnlyStep};
 use crate::save_patch::{
     SavePatchRequest, LOAD_PATCH_HINT, LOAD_PATCH_LABEL, SAVE_PATCH_HINT, SAVE_PATCH_LABEL,
     SAVE_TRACK_PATCH_HINT,
@@ -761,7 +761,7 @@ impl TrackBody {
         // Greyed while the node is busy or its bench is view-only, with that
         // sentence: a release there would be refused, and a box that snapped
         // back after a drag would say less than one that could not be dragged.
-        let busy = state.bench_edit_refusal(id);
+        let busy = state.bench_edit_refusal(id, ViewOnlyStep::Track);
         let hover = match &busy {
             Some(why) => BoxHover::Refused(why),
             None => BoxHover::Tip(EDITED_BARS_TIP),
@@ -892,7 +892,7 @@ impl TrackBody {
         // Every step here edits the track, and is greyed by the busy node or
         // a view-only bench; Discard and Rename are not edits of the track and
         // are greyed by the busy node alone.
-        let busy = state.bench_edit_refusal(id);
+        let busy = state.bench_edit_refusal(id, ViewOnlyStep::Track);
         let housekeeping = state.busy_refusal(id);
         ui.horizontal_wrapped(|ui| {
             // The arrow is U+2192, which the proportional family draws from

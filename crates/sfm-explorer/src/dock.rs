@@ -236,7 +236,10 @@ impl TabContext<'_> {
         let bench_refusal = self
             .state
             .selected_recon
-            .and_then(|id| self.state.bench_edit_refusal(id))
+            .and_then(|id| {
+                self.state
+                    .bench_edit_refusal(id, crate::bench::ViewOnlyStep::Track)
+            })
             .is_some();
         // The camera model proposal's banner, for the proposal open on the
         // node the viewport shows.
@@ -764,7 +767,13 @@ impl TabContext<'_> {
             // node, if they are.
             let endpoint_target = self.state.endpoint_target();
             let endpoint_refusal = endpoint_target.as_ref().map(|target| target.refusal_on(id));
-            let bench_view_only = self.state.bench_view_only_refusal(id);
+            // The node's label when its bench is view-only, which the menu's
+            // entries that edit the bench are greyed by, each in its own words.
+            let bench_view_only = self
+                .state
+                .bench_is_view_only(id)
+                .then(|| self.state.node(id).map(|node| node.label.clone()))
+                .flatten();
             // The measurements it draws, with its own Show all measurements,
             // built again only when what they are built from has changed.
             self.image_detail
@@ -871,7 +880,7 @@ impl TabContext<'_> {
                 hovered_point,
                 crate::image_detail::BenchMenu {
                     busy: bench_busy.as_deref(),
-                    view_only: bench_view_only.as_deref(),
+                    view_only_label: bench_view_only.as_deref(),
                     focused_track: bench_track.as_deref(),
                     lock: self.track_view.lock(),
                     create_track: create_track_refusal.as_deref(),

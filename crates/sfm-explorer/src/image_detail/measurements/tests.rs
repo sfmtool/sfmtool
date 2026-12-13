@@ -52,7 +52,9 @@ fn frame(
     let node = &state.scene[0];
     let mut intrinsics = IntrinsicsDisplaySettings::default();
     let features = FeatureDisplaySettings::default();
-    let view_only = state.bench_view_only_refusal(node.id);
+    let view_only = state
+        .bench_is_view_only(node.id)
+        .then(|| node.label.clone());
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
         events,
@@ -73,7 +75,7 @@ fn frame(
             None,
             None,
             BenchMenu {
-                view_only: view_only.as_deref(),
+                view_only_label: view_only.as_deref(),
                 ..BenchMenu::default()
             },
             &[],
@@ -414,7 +416,7 @@ fn a_view_only_bench_draws_no_handles() {
         std::path::Path::new("measured.sfmr"),
         recon,
     ));
-    assert!(state.bench_view_only_refusal(id).is_some());
+    assert!(state.bench_is_view_only(id));
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();

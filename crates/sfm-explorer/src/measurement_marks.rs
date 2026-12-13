@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
+use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::measurements::{self, EndpointSide, MeasurementRef};
 use crate::scene::ReconId;
@@ -282,7 +283,9 @@ impl AppState {
                 node: focused.node,
                 label: label.to_string(),
                 item: Arc::clone(self.bench_measurement(focused.node, label)?),
-                editable: self.bench_edit_refusal(focused.node).is_none(),
+                editable: self
+                    .bench_edit_refusal(focused.node, ViewOnlyStep::MeasurementEdit)
+                    .is_none(),
             })
         });
         let nodes = self
@@ -437,7 +440,9 @@ impl AppState {
             color: crate::bench::verdict_color(sfmtool_core::bench::Verdict::In),
             width: ITEM_LINE_WIDTH,
             selected_endpoint: self.selected_endpoint,
-            handles: self.bench_edit_refusal(id).is_none(),
+            handles: self
+                .bench_edit_refusal(id, ViewOnlyStep::MeasurementEdit)
+                .is_none(),
         })
     }
 }

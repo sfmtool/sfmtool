@@ -680,8 +680,8 @@ Track View's box is clear, and the reverse.
 A double-click on a Measurements row and *Edit on Bench* in its menu do what a
 tick does, and raise the panel. On a `sift_files` reconstruction the
 measurement goes on the bench and is viewed as on any other, and its commit is
-refused with the view-only sentence ([bench.md](bench.md) § "A view-only
-bench").
+refused with the view-only sentence, ending *then commit the measurement
+again.* ([bench.md](bench.md) § "A view-only bench").
 
 **While a measurement item is focused**, the selected measurement is its origin
 followed to the cursor, or none where its row is gone or the person cleared the
@@ -773,7 +773,8 @@ is committed in the same version (§ "Auto-Commit").
   row (`Set the label of distance #2 to "paw width": no effect, it has that
   label already`).
 - **Both are refused** while a background task holds the node and on a
-  view-only bench, with the shared sentence (`AppState::bench_edit_refusal`).
+  view-only bench, with the shared sentence (`AppState::bench_edit_refusal`),
+  which on a view-only bench ends *then edit the measurement again.*
   The fields are then greyed, with that sentence as their hover text.
 
 ### Switching an endpoint's image
@@ -1174,7 +1175,8 @@ text naming the unit a bare number is in.
 
 **Refused**, with the sentence as the entries' hover text and as one failed
 `Bench` row: while a background task holds the node, and on a view-only bench
-(`AppState::bench_edit_refusal`), since every step that would finish the item
+(`AppState::bench_edit_refusal`, in the view-only sentence that ends *then
+start the measurement again.*), since every step that would finish the item
 is refused there and it could never be committed; in the 3D view, where the
 point has no reference pixel, with that section's three sentences, asked after
 the node's; and for a pixel outside the image, in the commit's sentence
