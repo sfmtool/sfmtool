@@ -93,16 +93,14 @@ pub fn match_candidates_by_descriptor(
 
     // Borrow all arrays zero-copy
     let cand_data = to_contiguous!(candidates);
-    let ibi_data = in_bounds_idx.as_slice().map_err(|_| {
-        pyo3::exceptions::PyValueError::new_err("in_bounds_idx must be C-contiguous")
-    })?;
+    let ibi_data = to_contiguous!(in_bounds_idx);
     let desc1_data = to_contiguous!(descriptors1);
     let desc2_data = to_contiguous!(descriptors2);
 
     let matches = py.detach(|| {
         descriptor::match_candidates_and_deduplicate(
             &cand_data,
-            ibi_data,
+            &ibi_data,
             &desc1_data,
             &desc2_data,
             n_queries,

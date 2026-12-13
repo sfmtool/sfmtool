@@ -1406,14 +1406,10 @@ impl PySfmrReconstruction {
         image_indices: PyReadonlyArray1<u32>,
         drop_orphaned_points: bool,
     ) -> PyResult<Self> {
-        let slice = image_indices.as_slice().map_err(|e| {
-            pyo3::exceptions::PyValueError::new_err(format!(
-                "image_indices must be a contiguous array: {e}"
-            ))
-        })?;
+        let indices = to_contiguous!(image_indices);
         let filtered = self
             .inner
-            .subset_by_image_indices(slice, drop_orphaned_points)
+            .subset_by_image_indices(&indices, drop_orphaned_points)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         Ok(Self::new(filtered))
     }
@@ -1425,9 +1421,7 @@ impl PySfmrReconstruction {
     /// kept point keeps its :attr:`reference_observations` entry and its patch
     /// bitmap, since its track is unchanged.
     fn filter_points_by_mask(&self, mask: PyReadonlyArray1<bool>) -> PyResult<Self> {
-        let mask_slice = mask.as_slice().map_err(|e| {
-            pyo3::exceptions::PyValueError::new_err(format!("mask must be a contiguous array: {e}"))
-        })?;
+        let mask_slice = to_contiguous!(mask);
         if mask_slice.len() != self.inner.point_set.points.len() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "mask length ({}) must match point count ({})",
@@ -1435,7 +1429,7 @@ impl PySfmrReconstruction {
                 self.inner.point_set.points.len()
             )));
         }
-        let filtered = self.inner.filter_points_by_mask(mask_slice);
+        let filtered = self.inner.filter_points_by_mask(&mask_slice);
         Ok(Self::new(filtered))
     }
 

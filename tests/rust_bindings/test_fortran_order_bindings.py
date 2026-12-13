@@ -421,3 +421,215 @@ class TestSphericalAtlas:
             resample_atlas_to_equirect(rig, f, 64, 32, k=1),
             resample_atlas_to_equirect(rig, c, 64, 32, k=1),
         )
+
+
+def _reversed_view_of(a):
+    """`a`'s values, held by a reversed view of a reversed copy.
+
+    The values must not read the same backwards, or a binding that read the
+    buffer in memory order would still give them back.
+    """
+    a = np.asarray(a)
+    assert not np.array_equal(a, a[::-1]), "a palindrome: the test is vacuous"
+    view = a[::-1].copy()[::-1]
+    assert not view.flags["C_CONTIGUOUS"]
+    return view
+
+
+class TestReversed1dArguments:
+    """1-D arguments, each passed as a reversed view, that a binding reading
+    them through `as_slice()` would refuse."""
+
+    @staticmethod
+    def _cameras(count):
+        from sfmtool.geometry import CameraIntrinsics
+
+        return [
+            CameraIntrinsics(
+                "SIMPLE_PINHOLE",
+                640 + 2 * i,
+                480,
+                {
+                    "focal_length": 500.0 + i,
+                    "principal_point_x": 320.0 + i,
+                    "principal_point_y": 240.0,
+                },
+            )
+            for i in range(count)
+        ]
+
+    def test_write_colmap_binary(self, tmp_path):
+        from sfmtool.fileio import write_colmap_binary
+
+        # Three images on three cameras, in two rigs: rig 0 has the sensor of
+        # image 0, and rig 1 the sensors of images 1 and 2, in one frame.
+        arrays = {
+            "camera_indexes": np.array([2, 0, 1], np.uint32),
+            "track_image_indexes": np.array([0, 1, 2, 0, 2, 1, 2], np.uint32),
+            "track_feature_indexes": np.array([0, 0, 0, 1, 1, 2, 2], np.uint32),
+            "track_point3d_indexes": np.array([0, 0, 0, 1, 1, 2, 2], np.uint32),
+        }
+        rig_arrays = {
+            "sensor_camera_indexes": np.array([2, 0, 1], np.uint32),
+            "rig_indexes": np.array([0, 1], np.uint32),
+            "image_sensor_indexes": np.array([0, 1, 2], np.uint32),
+            "image_frame_indexes": np.array([0, 1, 1], np.uint32),
+        }
+        sensor_translations = np.random.default_rng(10).random((3, 3))
+
+        def data(wrap):
+            return {
+                "cameras": self._cameras(3),
+                "image_names": ["a.jpg", "b.jpg", "c.jpg"],
+                "quaternions_wxyz": np.tile([1.0, 0.0, 0.0, 0.0], (3, 1)),
+                "translations_xyz": np.arange(9.0).reshape(3, 3),
+                "positions_xyz": np.arange(9.0).reshape(3, 3) - 20.0,
+                "colors_rgb": np.arange(9, dtype=np.uint8).reshape(3, 3),
+                "reprojection_errors": np.array([0.1, 0.2, 0.3], np.float32),
+                "keypoints_per_image": [
+                    np.random.default_rng(i).random((3, 2)) * 400 for i in range(3)
+                ],
+                **{k: wrap(v) for k, v in arrays.items()},
+                "rig_frame_data": {
+                    "rigs_metadata": {
+                        "rigs": [
+                            {"sensor_count": 1, "sensor_offset": 0},
+                            {"sensor_count": 2, "sensor_offset": 1},
+                        ]
+                    },
+                    "sensor_quaternions_wxyz": np.tile([1.0, 0.0, 0.0, 0.0], (3, 1)),
+                    "sensor_translations_xyz": sensor_translations,
+                    **{k: wrap(v) for k, v in rig_arrays.items()},
+                },
+            }
+
+        expected_dir, got_dir = tmp_path / "c", tmp_path / "reversed"
+        expected_dir.mkdir()
+        got_dir.mkdir()
+        write_colmap_binary(expected_dir, data(np.ascontiguousarray))
+        write_colmap_binary(got_dir, data(_reversed_view_of))
+        names = sorted(p.name for p in expected_dir.iterdir())
+        assert "rigs.bin" in names and "frames.bin" in names
+        for name in names:
+            assert (got_dir / name).read_bytes() == (
+                expected_dir / name
+            ).read_bytes(), name
+
+    def test_write_colmap_db_camera_indexes(self, tmp_path):
+        import sqlite3
+
+        from sfmtool.fileio import write_colmap_db
+
+        camera_indexes = np.array([1, 0, 0], np.uint32)
+        path = tmp_path / "db.db"
+        write_colmap_db(
+            str(path),
+            {
+                "cameras": self._cameras(2),
+                "image_names": ["a.jpg", "b.jpg", "c.jpg"],
+                "camera_indexes": _reversed_view_of(camera_indexes),
+                "quaternions_wxyz": np.tile([1.0, 0.0, 0.0, 0.0], (3, 1)),
+                "translations_xyz": np.zeros((3, 3)),
+                "keypoints_per_image": [np.zeros((1, 2))] * 3,
+                "descriptors_per_image": [np.zeros((1, 128), np.uint8)] * 3,
+            },
+        )
+        with sqlite3.connect(path) as db:
+            rows = db.execute(
+                "SELECT name, camera_id FROM images ORDER BY image_id"
+            ).fetchall()
+        assert rows == [("a.jpg", 2), ("b.jpg", 1), ("c.jpg", 1)]
+
+    def test_se3_transform_matmul_point(self):
+        from sfmtool.geometry import RotQuaternion, Se3Transform
+
+        t = Se3Transform(RotQuaternion(0.5, 0.5, 0.5, 0.5), [1.0, 2.0, 3.0], 1.3)
+        point = np.array([1.0, -2.0, 5.0])
+        np.testing.assert_array_equal(
+            np.asarray(t @ _reversed_view_of(point)), np.asarray(t @ point)
+        )
+
+    def test_match_candidates_by_descriptor_in_bounds_idx(self):
+        from sfmtool.matching import match_candidates_by_descriptor
+
+        rng = np.random.default_rng(11)
+        n, k, m = 12, 4, 20
+        candidates = rng.integers(0, m, (n, k)).astype(np.uint32)
+        in_bounds = rng.permutation(n).astype(np.uint32)
+        d1 = rng.integers(0, 256, (n, 128)).astype(np.uint8)
+        d2 = rng.integers(0, 256, (m, 128)).astype(np.uint8)
+
+        expected = match_candidates_by_descriptor(candidates, in_bounds, d1, d2, 1e9)
+        got = match_candidates_by_descriptor(
+            candidates, _reversed_view_of(in_bounds), d1, d2, 1e9
+        )
+        assert len(np.asarray(expected)) > 0, "no matches: the test is vacuous"
+        np.testing.assert_array_equal(np.asarray(got), np.asarray(expected))
+
+    @staticmethod
+    def _recon():
+        from sfmtool.reconstruction import SfmrReconstruction
+        from tests.conftest import SEOUL_BULL_GROUND_TRUTH
+
+        return SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
+
+    def test_select_point_subset_of_tracks(self):
+        from sfmtool.reconstruction import select_point_subset_of_tracks
+
+        recon = self._recon()
+        rng = np.random.default_rng(12)
+        point_indexes = np.asarray(recon.track_point_indexes)
+        image_indexes = np.asarray(recon.track_image_indexes)
+        rank = rng.random(recon.point_count)
+        images = np.arange(recon.image_count) % 3 != 0
+
+        def select(wrap):
+            return select_point_subset_of_tracks(
+                wrap(point_indexes),
+                wrap(image_indexes),
+                recon.point_count,
+                recon.image_count,
+                max_points=recon.point_count // 4,
+                order="rank",
+                rank=wrap(rank),
+                images=wrap(images),
+            )
+
+        expected, got = select(np.ascontiguousarray), select(_reversed_view_of)
+        assert 0 < expected["points_kept"] < recon.point_count
+        assert set(got) == set(expected)
+        for key, value in expected.items():
+            np.testing.assert_array_equal(got[key], value, err_msg=key)
+
+    def test_reconstruction_masks_and_image_indices(self):
+        recon = self._recon()
+        rng = np.random.default_rng(13)
+
+        def same(a, b):
+            assert a.point_count == b.point_count and a.image_names == b.image_names
+            np.testing.assert_array_equal(a.positions_xyzw, b.positions_xyzw)
+            np.testing.assert_array_equal(a.track_image_indexes, b.track_image_indexes)
+
+        image_indices = np.array([5, 1, 9, 3, 12], np.uint32)
+        same(
+            recon.subset_by_image_indices(_reversed_view_of(image_indices)),
+            recon.subset_by_image_indices(image_indices),
+        )
+
+        mask = rng.random(recon.point_count) < 0.5
+        same(
+            recon.filter_points_by_mask(_reversed_view_of(mask)),
+            recon.filter_points_by_mask(mask),
+        )
+
+        subset = recon.select_point_subset(
+            max_points=recon.point_count // 3, order="random", seed=1
+        )
+        keep_point = np.asarray(subset["keep_point"])
+        keep_observation = np.asarray(subset["keep_observation"])
+        same(
+            recon.filter_observations_by_mask(
+                _reversed_view_of(keep_point), _reversed_view_of(keep_observation)
+            ),
+            recon.filter_observations_by_mask(keep_point, keep_observation),
+        )

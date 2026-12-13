@@ -400,10 +400,10 @@ pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<(
     }
 
     // Convert 2D arrays to slices of fixed-size arrays
-    let cam_idx_slice = camera_indexes.as_slice()?;
-    let track_img_slice = track_image_indexes.as_slice()?;
-    let track_feat_slice = track_feature_indexes.as_slice()?;
-    let track_pt_slice = track_point3d_indexes.as_slice()?;
+    let cam_idx_slice = to_contiguous!(camera_indexes);
+    let track_img_slice = to_contiguous!(track_image_indexes);
+    let track_feat_slice = to_contiguous!(track_feature_indexes);
+    let track_pt_slice = to_contiguous!(track_point3d_indexes);
 
     // Convert 2D arrays to Vecs of fixed-size rows. The writer checks that
     // the per-image and per-point arrays each hold one row per image or point.
@@ -424,15 +424,15 @@ pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<(
     let write_data = colmap_io::ColmapWriteData {
         cameras: &cameras,
         image_names: &image_names,
-        camera_indexes: cam_idx_slice,
+        camera_indexes: &cam_idx_slice,
         quaternions_wxyz: &quats,
         translations_xyz: &trans,
         positions_xyz: &positions,
         colors_rgb: &colors,
         reprojection_errors: &errors,
-        track_image_indexes: track_img_slice,
-        track_feature_indexes: track_feat_slice,
-        track_point3d_indexes: track_pt_slice,
+        track_image_indexes: &track_img_slice,
+        track_feature_indexes: &track_feat_slice,
+        track_point3d_indexes: &track_pt_slice,
         keypoints_per_image: &keypoints_per_image,
         rigs: colmap_rigs.as_deref(),
         frames: colmap_frames.as_deref(),
@@ -483,12 +483,12 @@ fn extract_colmap_rigs_frames(
     let image_frame_indexes: PyReadonlyArray1<u32> =
         get_item(rfd, "image_frame_indexes")?.extract()?;
 
-    let sensor_cam_slice = sensor_camera_indexes.as_slice()?;
+    let sensor_cam_slice = to_contiguous!(sensor_camera_indexes);
     let sensor_quat_rows: Vec<[f64; 4]> = fixed_rows(&sensor_quats, "sensor_quaternions_wxyz")?;
     let sensor_trans_rows: Vec<[f64; 3]> = fixed_rows(&sensor_trans, "sensor_translations_xyz")?;
-    let rig_idx_slice = rig_indexes.as_slice()?;
-    let img_sensor_slice = image_sensor_indexes.as_slice()?;
-    let img_frame_slice = image_frame_indexes.as_slice()?;
+    let rig_idx_slice = to_contiguous!(rig_indexes);
+    let img_sensor_slice = to_contiguous!(image_sensor_indexes);
+    let img_frame_slice = to_contiguous!(image_frame_indexes);
 
     let sensor_count = sensor_cam_slice.len();
     for (name, len) in [
