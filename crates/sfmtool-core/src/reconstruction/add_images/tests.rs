@@ -14,6 +14,7 @@ use tempfile::TempDir;
 
 use super::{add_images, choose_camera, AddImagesError, CameraChoice, ImageToAdd};
 use crate::camera::image::ImageU8;
+use crate::features::sift::{image_readings_from_rgb, ImageReadings, ImageToGray};
 use crate::progress::Progress;
 use crate::reconstruction::thumbnail::thumbnail_from_rgb;
 use crate::{ImageSet, SfmrReconstruction, THUMBNAIL_SIZE};
@@ -231,6 +232,29 @@ fn without(recon: &SfmrReconstruction, index: usize) -> SfmrReconstruction {
     recon.subset_by_image_indices(&kept, false).unwrap()
 }
 
+/// Whether readings of one photograph computed on two machines agree: the
+/// sharpness, `Exx` and `Eyy` within 1% of each other, and `Exy`, which can be
+/// near 0, within 1% of `√(Exx · Eyy)`.
+///
+/// The ground truth's readings were computed on another machine, and the same
+/// JPEG decodes to samples a level apart on some platforms (the decoders'
+/// SIMD paths differ), and the sums run in another float order. On macOS
+/// arm64 this photograph's `Exx` and `Exy` differ from the stored ones by
+/// `3 · 10⁻⁴` and `6 · 10⁻⁴` of their size; `float16` storage of the
+/// sharpness rounds it by up to `5 · 10⁻⁴`. 1% is the bound the demo scene's
+/// tests put on decodings a level apart (`readings_within_one_level` in
+/// `reconstruction/data/demo_scene/value/tests.rs`), and it still tells the
+/// photograph's readings from another image's of the same scene.
+fn readings_agree_across_machines(got: ImageReadings, want: ImageReadings) -> bool {
+    let [gxx, gyy, gxy] = got.gradient_structure_tensor_xx_yy_xy.map(f64::from);
+    let [wxx, wyy, wxy] = want.gradient_structure_tensor_xx_yy_xy.map(f64::from);
+    let near = |g: f64, w: f64| (g - w).abs() <= 0.01 * w.abs();
+    near(got.sharpness.into(), want.sharpness.into())
+        && near(gxx, wxx)
+        && near(gyy, wyy)
+        && (gxy - wxy).abs() <= 0.01 * (wxx * wyy).max(0.0).sqrt()
+}
+
 fn add(name: &str, camera: Option<u32>) -> ImageToAdd {
     ImageToAdd {
         name: name.to_string(),
@@ -256,6 +280,17 @@ fn an_image_taken_out_is_added_back_unposed_with_its_photographs_values() {
     assert_eq!(added.image_count(), n + 1);
     let image = &added.image_set.images[n];
     assert_eq!(image.name, NAME);
+    // Its readings are the crate's readings of the photograph, through the
+    // reconstruction's conversion, computed here on the same machine.
+    let photograph = ImageU8::read_rgb(&seoul_bull_dir().join(NAME)).unwrap();
+    let expected = image_readings_from_rgb(
+        photograph.width(),
+        photograph.height(),
+        photograph.data(),
+        removed.image_set.image_to_gray.as_ref().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(image.readings, Some(expected));
     // Its sequence's nearest images, 07 and 09, both have camera 0.
     assert_eq!(image.camera_index, 0);
     assert!(!image.is_posed());
@@ -290,8 +325,10 @@ fn an_image_taken_out_is_added_back_unposed_with_its_photographs_values() {
         original.image_file_hashes().unwrap()[index]
     );
 
-    // It saves and reads back, with the readings the ground truth stored for
-    // the photograph and a zero row in each per-image adjustment column.
+    // It saves and reads back, with its readings as the file stores them, the
+    // sharpness rounded to `float16`, near the readings the ground truth
+    // stored for the photograph, and a zero row in each per-image adjustment
+    // column.
     let path = workspace.path().join("added.sfmr");
     added.save(&path, &Progress::none()).unwrap();
     let (valid, errors) = sfmtool_sfmr_format::verify_sfmr(&path).unwrap();
@@ -300,8 +337,25 @@ fn an_image_taken_out_is_added_back_unposed_with_its_photographs_values() {
     assert_eq!(read.image_count(), n + 1);
     let image = &read.image_set.images[n];
     assert!(!image.is_posed());
-    assert_eq!(image.readings, original.image_set.images[index].readings);
-    assert!(image.readings.is_some());
+    let stored = ImageReadings {
+        sharpness: half::f16::from_f32(expected.sharpness).to_f32(),
+        ..expected
+    };
+    assert_eq!(image.readings, Some(stored));
+    let ground_truth = original.image_set.images[index].readings.unwrap();
+    assert!(
+        readings_agree_across_machines(stored, ground_truth),
+        "{stored:?} and the ground truth's {ground_truth:?}"
+    );
+    // The bound tells the photograph from the one before it in its sequence.
+    let before = original
+        .image_set
+        .images
+        .iter()
+        .find(|image| image.name == "seoul_bull_sculpture_07.jpg")
+        .and_then(|image| image.readings)
+        .unwrap();
+    assert!(!readings_agree_across_machines(stored, before));
     assert_eq!(
         read.image_file_hashes().unwrap()[n],
         original.image_file_hashes().unwrap()[index]
@@ -570,4 +624,83 @@ fn a_cancelled_call_adds_nothing() {
         .err(),
         Some(AddImagesError::Cancelled)
     );
+}
+
+#[test]
+fn a_conversion_that_gives_no_readings_refuses_the_photograph() {
+    let (original, index, _workspace) = ground_truth();
+    let mut removed = without(&original, index);
+    // The square root of -1 is NaN at every sample.
+    removed.image_set.image_to_gray = Some(ImageToGray::from_gray_formula("-1 ** 0.5").unwrap());
+    let error = refusal(&removed, &[add(NAME, None)]);
+    assert!(
+        matches!(&error, AddImagesError::Photograph { name, .. } if name == NAME),
+        "{error:?}"
+    );
+    assert!(
+        error.to_string().contains("gives no image readings"),
+        "{error}"
+    );
+}
+
+/// Each refusal's message names what the caller needs to act on it.
+#[test]
+fn each_refusal_says_what_was_refused() {
+    let name = || "f_01.jpg".to_string();
+    for (error, parts) in [
+        (AddImagesError::Rig, &["rig frames"][..]),
+        (AddImagesError::NoWorkspace, &["no workspace directory"]),
+        (
+            AddImagesError::InvalidName {
+                name: "../x.jpg".into(),
+                reason: "it leaves the workspace".into(),
+            },
+            &["\"../x.jpg\"", "it leaves the workspace"],
+        ),
+        (
+            AddImagesError::AlreadyPresent { name: name() },
+            &["f_01.jpg is already an image"],
+        ),
+        (
+            AddImagesError::Repeated { name: name() },
+            &["f_01.jpg is given more than once"],
+        ),
+        (
+            AddImagesError::UnknownCamera {
+                name: name(),
+                camera: 3,
+                count: 2,
+            },
+            &["f_01.jpg", "camera 3 does not exist", "has 2 camera(s)"],
+        ),
+        (
+            AddImagesError::CameraSize {
+                name: name(),
+                camera: 1,
+                camera_size: (640, 480),
+                photograph_size: (480, 640),
+            },
+            &["f_01.jpg", "is 480 x 640 pixels", "camera 1 is 640 x 480"],
+        ),
+        (
+            AddImagesError::AmbiguousCamera {
+                name: name(),
+                cameras: vec![0, 2],
+            },
+            &["f_01.jpg", "cameras [0, 2]", "name the camera"],
+        ),
+        (
+            AddImagesError::NoCameraOfSize {
+                name: name(),
+                photograph_size: (480, 640),
+            },
+            &["f_01.jpg", "no camera", "480 x 640 pixels"],
+        ),
+        (AddImagesError::Cancelled, &["cancelled"]),
+    ] {
+        let message = error.to_string();
+        for part in parts {
+            assert!(message.contains(part), "{message:?} lacks {part:?}");
+        }
+    }
 }
