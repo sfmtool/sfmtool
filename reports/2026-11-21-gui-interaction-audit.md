@@ -218,6 +218,20 @@ G12: Shift-click selects the range from the anchor, and Ctrl+Shift-click adds
 it. Both Ctrl-click and Shift-click on a Track View row add or remove the one
 row (`track_view/body/table.rs:1744`), as `bench.md:771-772` specifies.
 
+> _Status (2026-12-12): **Done** — Track View's Edited-mode rows now take
+> G12's four clicks, read by `click::RowClick`: a click and a Ctrl-click make
+> the row the anchor, which `BenchRows` holds beside the selected
+> observations, a Shift-click selects the rows from the anchor to the row in
+> place of the selection and a Ctrl+Shift-click adds them, along the rows in
+> the order the table draws them (`TrackBodyResponse::pick_row` carries that
+> order). A mark in either bench layer still takes only its row's click and
+> Ctrl-click, and the wire's `select_bench_observations` leaves no anchor.
+> `bench.md` § "The selected observations" and `track-view.md` cite G12.
+> Tests `a_row_reads_g12s_four_clicks`,
+> `a_shift_click_selects_the_shown_rows_from_the_anchor` and
+> `a_shift_click_on_a_row_carries_the_order_the_rows_are_shown_in`, branch
+> `fix-1212-11-track-view-shift-range`._
+
 ### 14. A click on empty photograph keeps the selected point
 
 G1: a click on empty space clears the selection a click there could have

@@ -1213,7 +1213,8 @@ impl TrackBody {
                         self.ensure_jacobian(recon, track, observation);
                     }
                 }
-                for observation in self.row_order(recon, track, stage, mode) {
+                let shown = self.row_order(recon, track, stage, mode);
+                for &observation in &shown {
                     self.draw_row(
                         ui,
                         recon,
@@ -1221,6 +1222,7 @@ impl TrackBody {
                         state,
                         track,
                         observation,
+                        &shown,
                         stage,
                         mode,
                         hovered,
@@ -1653,7 +1655,8 @@ impl TrackBody {
     }
 
     /// One observation: its painting, its verdict control, its tile and its
-    /// cells.
+    /// cells. `shown` is every row's observation in the order they are drawn,
+    /// which a Shift-click's range runs along (G12).
     #[allow(clippy::too_many_arguments)]
     fn draw_row(
         &mut self,
@@ -1663,6 +1666,7 @@ impl TrackBody {
         state: &AppState,
         track: &EditableTrack,
         observation: usize,
+        shown: &[usize],
         stage: StageKind,
         mode: BodyMode,
         hovered: Option<usize>,
@@ -1757,9 +1761,13 @@ impl TrackBody {
             // layer draws the mark at.
             response.reveal_feature = crate::bench::observation_pixel(row);
             // Only a bench track has a row selection, which *Split* reads.
+            // Its rows are G12's list, in the order they are drawn.
             if edited {
-                let extend = ui.input(|i| i.modifiers.command || i.modifiers.shift);
-                response.pick_row = Some((observation, extend));
+                response.pick_row = Some(super::RowPick {
+                    observation,
+                    click: crate::click::RowClick::now(ui),
+                    shown: shown.to_vec(),
+                });
             }
         }
         // Camera view for the row's image, in either mode. The observation

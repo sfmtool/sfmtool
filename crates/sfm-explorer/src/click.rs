@@ -4,7 +4,8 @@
 //! The two clicks rule G1 of the interaction rules gives a selection target: a
 //! click, which selects what it is on, and a Ctrl-click (⌘-click on macOS),
 //! which clears the selection when it is on the item already selected
-//! (`specs/gui/interaction-rules.md`).
+//! (`specs/gui/interaction-rules.md`); and the four clicks rule G12 gives a
+//! row of a list with a multi-selection ([`RowClick`]).
 //!
 //! A panel reads which one a click was with [`Click::now`] on the frame the
 //! click lands, and hands it to the `AppState::click_*` method for the kind
@@ -52,5 +53,58 @@ impl Click {
     /// Whether this is the Ctrl-click.
     pub(crate) fn toggles(self) -> bool {
         self == Self::Toggle
+    }
+}
+
+/// Which of G12's four clicks a click on a row of a list with a
+/// multi-selection was.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowClick {
+    /// A click: select the row alone and make it the anchor. Every click
+    /// that is none of the other three is this one, an Alt-click among them.
+    #[default]
+    Select,
+    /// A Ctrl-click, Ctrl (⌘ on macOS) held with neither Shift nor Alt: add
+    /// the row to the selection, or take it out, and make it the anchor.
+    Toggle,
+    /// A Shift-click, Shift held with neither Ctrl nor Alt: select the rows
+    /// from the anchor to the row, in the order the list shows, in place of
+    /// the selection.
+    Range,
+    /// A Ctrl+Shift-click, Ctrl and Shift held without Alt: add the rows from
+    /// the anchor to the row to the selection.
+    AddRange,
+}
+
+impl RowClick {
+    /// The click `modifiers` make on a row. egui's `command` is Ctrl on
+    /// Windows and Linux and ⌘ on macOS, as in [`Click::of`].
+    pub(crate) fn of(modifiers: egui::Modifiers) -> Self {
+        if modifiers.alt {
+            return Self::Select;
+        }
+        match (modifiers.command, modifiers.shift) {
+            (false, false) => Self::Select,
+            (true, false) => Self::Toggle,
+            (false, true) => Self::Range,
+            (true, true) => Self::AddRange,
+        }
+    }
+
+    /// The click the modifiers held in this frame make on a row: read on the
+    /// frame the click lands, as [`Click::now`] is.
+    pub(crate) fn now(ui: &egui::Ui) -> Self {
+        ui.input(|i| Self::of(i.modifiers))
+    }
+}
+
+/// A click on a mark that stands for a row is the row's click or its
+/// Ctrl-click (G12): G1's two clicks, read as the row's.
+impl From<Click> for RowClick {
+    fn from(click: Click) -> Self {
+        match click {
+            Click::Select => Self::Select,
+            Click::Toggle => Self::Toggle,
+        }
     }
 }

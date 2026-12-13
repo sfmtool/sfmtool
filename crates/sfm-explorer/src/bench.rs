@@ -51,7 +51,7 @@ use sfmtool_core::EditedReconstruction;
 
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
-use crate::click::Click;
+use crate::click::{Click, RowClick};
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, version_before, DECODE_AND_STEP};
@@ -435,6 +435,10 @@ pub(crate) struct BenchRows {
     /// The selected observations, by position in the track's list, ascending
     /// and without repeats.
     pub(crate) observations: Vec<usize>,
+    /// G12's anchor: the observation of the last row clicked or Ctrl-clicked,
+    /// which a Shift-click selects the range from. `None` after the wire's
+    /// `select_bench_observations`, which clicks no row.
+    pub(crate) anchor: Option<usize>,
 }
 
 impl AppState {
@@ -675,18 +679,23 @@ impl AppState {
     /// ascending. Empty unless that track is the focused item and the selection
     /// was made on it.
     pub(crate) fn selected_bench_observations(&self, id: ReconId, label: &str) -> &[usize] {
-        let Some(rows) = &self.bench_rows else {
-            return &[];
-        };
+        self.bench_rows_of(id, label)
+            .map_or(&[], |rows| rows.observations.as_slice())
+    }
+
+    /// The row selection of the track called `label` on `id`'s bench, when
+    /// that track is the focused item and the selection was made on it.
+    fn bench_rows_of(&self, id: ReconId, label: &str) -> Option<&BenchRows> {
+        let rows = self.bench_rows.as_ref()?;
         let item = self.bench(id).and_then(|bench| bench.id(label));
         let focused = self
             .focused_item
             .filter(|focused| focused.node == id)
             .map(|focused| focused.item);
         if rows.recon != id || item.is_none() || item != Some(rows.item) || item != focused {
-            return &[];
+            return None;
         }
-        &rows.observations
+        Some(rows)
     }
 
     /// The one selected observation of `label`'s track on `id`'s bench, when
@@ -711,11 +720,24 @@ impl AppState {
     /// index past the end of the list. A change writes one `Selection` row,
     /// folded into the one before it when that was also a change of these rows,
     /// so a run of Ctrl-clicks reads as one line.
+    #[cfg(any(test, feature = "mcp"))]
     pub(crate) fn select_bench_observations(
         &mut self,
         id: ReconId,
         label: &str,
         observations: &[usize],
+    ) -> Result<(), String> {
+        self.set_bench_rows(id, label, observations, None)
+    }
+
+    /// `select_bench_observations` with the anchor `anchor`, which is
+    /// set even when the selected observations stay as they were.
+    fn set_bench_rows(
+        &mut self,
+        id: ReconId,
+        label: &str,
+        observations: &[usize],
+        anchor: Option<usize>,
     ) -> Result<(), String> {
         let bench = self.bench(id).ok_or(crate::state::NOT_LOADED)?;
         let track = bench
@@ -737,9 +759,7 @@ impl AppState {
         let mut chosen = observations.to_vec();
         chosen.sort_unstable();
         chosen.dedup();
-        if self.selected_bench_observations(id, label) == chosen.as_slice() {
-            return Ok(());
-        }
+        let unchanged = self.selected_bench_observations(id, label) == chosen.as_slice();
         let text = match chosen.as_slice() {
             [] => format!("Cleared the selected observations of {label}"),
             [one] => format!("Selected observation {one} of {label}"),
@@ -752,38 +772,67 @@ impl AppState {
             recon: id,
             item,
             observations: chosen,
+            anchor,
         });
+        if unchanged {
+            return Ok(());
+        }
         self.action_log
             .record_run(Kind::Selection, "bench observations", text);
         Ok(())
     }
 
-    /// A click on one observation of the focused track `label`: with `extend`
-    /// clear, that observation alone; with it set (Ctrl or Shift held), that
-    /// observation added to the selection, or taken out of it when it was in.
+    /// A click on one observation of the focused track `label`, as G12 says:
+    /// a click selects that observation alone and a Ctrl-click adds it or takes
+    /// it out, each making it the anchor; a Shift-click selects the
+    /// observations from the anchor to it, in `shown`, the order Track View
+    /// draws the rows in, and a Ctrl+Shift-click adds them, each leaving the
+    /// anchor where it is. With no anchor, or one `shown` does not hold, the
+    /// clicked observation is the anchor, so the range is that observation
+    /// alone.
     ///
     /// What a Track View row click and a click on a mark of either bench layer
-    /// do. A refusal is written to the Action Log, since a click has no caller
-    /// to hand it back to.
+    /// do; a mark's click is only ever a click or a Ctrl-click. A refusal is
+    /// written to the Action Log, since a click has no caller to hand it back
+    /// to.
     pub(crate) fn pick_bench_observation(
         &mut self,
         id: ReconId,
         label: &str,
         observation: usize,
-        extend: bool,
+        click: RowClick,
+        shown: &[usize],
     ) {
-        let mut chosen = if extend {
-            self.selected_bench_observations(id, label).to_vec()
-        } else {
-            Vec::new()
-        };
-        match chosen.iter().position(|&r| r == observation) {
-            Some(at) if extend => {
-                chosen.remove(at);
+        let rows = self.bench_rows_of(id, label);
+        let selected = rows.map_or(&[][..], |rows| rows.observations.as_slice());
+        let anchor = rows.and_then(|rows| rows.anchor);
+        let (chosen, anchor) = match click {
+            RowClick::Select => (vec![observation], Some(observation)),
+            RowClick::Toggle => {
+                let mut chosen = selected.to_vec();
+                match chosen.iter().position(|&r| r == observation) {
+                    Some(at) => {
+                        chosen.remove(at);
+                    }
+                    None => chosen.push(observation),
+                }
+                (chosen, Some(observation))
             }
-            _ => chosen.push(observation),
-        }
-        if let Err(why) = self.select_bench_observations(id, label, &chosen) {
+            RowClick::Range | RowClick::AddRange => {
+                let at = |row: usize| shown.iter().position(|&r| r == row);
+                let range = match (anchor.and_then(at), at(observation)) {
+                    (Some(from), Some(to)) => shown[from.min(to)..=from.max(to)].to_vec(),
+                    _ => vec![observation],
+                };
+                let anchor = anchor.filter(|&a| at(a).is_some()).or(Some(observation));
+                let mut chosen = range;
+                if click == RowClick::AddRange {
+                    chosen.extend_from_slice(selected);
+                }
+                (chosen, anchor)
+            }
+        };
+        if let Err(why) = self.set_bench_rows(id, label, &chosen, anchor) {
             self.action_log.fail(Kind::Selection, why);
         }
     }
@@ -818,6 +867,7 @@ impl AppState {
             .iter()
             .filter_map(|&row| map.get(row).copied().flatten())
             .collect();
+        rows.anchor = rows.anchor.and_then(|row| map.get(row).copied().flatten());
         if rows.observations.is_empty() {
             self.bench_rows = None;
         }
