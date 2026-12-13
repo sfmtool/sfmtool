@@ -834,6 +834,16 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
         bits(read_sfmr(&path).unwrap().colour_model.as_ref().unwrap()),
         bits(&calibrated_model())
     );
+    // The `NaN` the file stores is the format's bit pattern, by its bits.
+    let stored = read_sfmr(&path).unwrap().colour_model.unwrap();
+    for k in 0..3 {
+        for image in [1, 2] {
+            assert_eq!(
+                stored.image_record_standard_errors_rgb[[image, k]].to_bits(),
+                0x7FC0_0000
+            );
+        }
+    }
 
     // A `-0` leftover or tolerance is written `+0` too.
     let mut zero = calibrated_model();

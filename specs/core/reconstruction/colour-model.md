@@ -718,6 +718,25 @@ The rule of each operation:
   which keeping curves by index did when a merge fused two cameras ahead
   of a third.
 
+  Three consequences of the rule a caller should know:
+
+  - Some of a camera's images moved onto a new camera of the same size
+    keep their records, and the new camera takes a copy of the old
+    camera's curve, so two cameras then hold one curve. A curve is a
+    function of the pixel's position in a picture of that size and reads
+    no intrinsic parameter, so each image's correction is the one the
+    calibration fitted. The copy records what those images were fitted
+    with. It does not say the two cameras were calibrated as two lenses:
+    a caller that separates them because the lens changed runs a joint
+    calibration to fit each its own curve.
+  - An image moved onto a camera that keeps images of its own leaves that
+    camera with the images of two source cameras, so the camera has no
+    curve and every image on it is not calibrated, not only the one that
+    moved.
+  - A source camera that has a curve and no image has no curve in the
+    result, even in a call that changes nothing, since no image says
+    which camera of the result it is. No image's correction changes.
+
 ## The calibration
 
 ### What is used

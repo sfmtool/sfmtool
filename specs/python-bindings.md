@@ -522,7 +522,11 @@ curve its record was fitted with, or resets it:
   width and height. The cameras' indexes play no part, so a call that
   renumbers the cameras moves each curve with its images. Any other camera
   has no curve: one that no carried image uses, one whose carried images
-  used two source cameras, and one of another size;
+  used two source cameras, and one of another size. So images moved from
+  one camera onto a new camera of the same size keep their records and the
+  new camera takes a copy of that camera's curve, and an image moved onto
+  a camera that keeps images of its own leaves that camera with no curve
+  and all of its images not calibrated;
 - an image carried by name keeps its colour record, with its standard
   error and its connected set, where its camera took a curve. Every other
   image is not calibrated, and the calibration record is dropped when no

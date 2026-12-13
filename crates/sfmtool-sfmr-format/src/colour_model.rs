@@ -22,6 +22,11 @@ use crate::observation_readings::ReadingSampler;
 /// `1e-6`, so a sum past this is a set of offsets that was never centred.
 pub const COLOUR_CHANNEL_OFFSET_SUM_TOLERANCE: f32 = 1e-4;
 
+/// The one `NaN` a file stores, bits `0x7FC00000`: a quiet `NaN` with a
+/// positive sign and no payload. Written as its bits, since the language
+/// fixes neither the sign nor the payload of [`f32::NAN`].
+pub const COLOUR_MODEL_NAN: f32 = f32::from_bits(0x7FC0_0000);
+
 /// `colour_model/metadata.json`'s `model.decode`: how a stored value becomes
 /// linear light.
 pub const COLOUR_MODEL_DECODE: &str =
@@ -264,7 +269,7 @@ impl ColourModelColumns {
 
     /// Bring every value to the one spelling a file stores
     /// ([`validate_colour_model`] refuses any other): each `-0` becomes `+0`
-    /// and each `NaN` the one bit pattern of [`f32::NAN`], `0x7FC00000`.
+    /// and each `NaN` the one bit pattern [`COLOUR_MODEL_NAN`], `0x7FC00000`.
     /// The values are the same numbers after it; only their bits change, so
     /// that two models that say the same thing are written as the same
     /// bytes and hash the same. The writer calls it on the value it is
@@ -282,7 +287,7 @@ impl ColourModelColumns {
             .for_each(number);
         for error in self.image_record_standard_errors_rgb.iter_mut() {
             *error = if error.is_nan() {
-                f32::NAN
+                COLOUR_MODEL_NAN
             } else {
                 *error + 0.0
             };
@@ -706,10 +711,10 @@ pub(crate) fn resolve_image_status(
 }
 
 /// Whether `value` has the one spelling a file stores: not `-0`, and where it
-/// is `NaN`, the bit pattern of [`f32::NAN`].
+/// is `NaN`, the bit pattern [`COLOUR_MODEL_NAN`].
 fn has_canonical_bits(value: f32) -> bool {
     if value.is_nan() {
-        value.to_bits() == f32::NAN.to_bits()
+        value.to_bits() == COLOUR_MODEL_NAN.to_bits()
     } else {
         !(value == 0.0 && value.is_sign_negative())
     }
