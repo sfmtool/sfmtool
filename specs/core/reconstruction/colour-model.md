@@ -17,8 +17,9 @@ agree.
 A reconstruction's images are not all calibrated at once: an image can be
 added after a calibration. A second calibration fits only the images that
 are not calibrated, each against the calibrated views of the points it
-sees, and leaves every other number of the model as it is, so nothing
-computed through the model before has to be computed again.
+sees, and leaves every other number of the model as it is, so what was
+computed through the other records before is still computed through the
+records the model holds.
 
 This spec covers the model, the function that applies it, the calibration,
 and the calibration of the images that are not calibrated, all in
