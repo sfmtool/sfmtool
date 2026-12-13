@@ -1,0 +1,734 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Calibrating the images a colour model holds as not calibrated against
+//! its calibrated images, whose records and whose cameras' vignetting stay
+//! as they are: each view of such an image is compared with the calibrated
+//! views of its point, and the image's record is the robust location of
+//! those gains.
+
+use rayon::prelude::*;
+
+use crate::camera::sampler::RegionPool;
+use crate::camera::{PhotographCache, PhotographReadError};
+use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::{PatchCloud, PatchCounter};
+use crate::progress::Progress;
+use crate::{progress_note, SfmrReconstruction};
+
+use super::calibrate::{render_view, ReadViews, RenderedView};
+use super::fit::{huber_location, robust_sd};
+use super::gains::{
+    read_gains_against_references, GainScratch, PointTiles, ReferencedPoint, UncalibratedView,
+};
+use super::{ColourCalibrationError, ColourCalibrationOptions, ColourModel, ImageColourRecord};
+
+/// A colour model whose calibrated records are settled, with what the
+/// calibration that settled them reported: the input of
+/// [`calibrate_uncalibrated_images`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SettledColourCalibration<'a> {
+    /// The model: one record per image of the reconstruction and one
+    /// vignetting per camera. Its calibrated records and every camera's
+    /// vignetting are held as they are.
+    pub model: &'a ColourModel,
+    /// Per image, its connected set, as
+    /// [`ColourCalibration::image_connected_sets`](super::ColourCalibration::image_connected_sets)
+    /// numbers them. Only the entries of calibrated images are read; an
+    /// image added since the calibration can hold any number.
+    pub image_connected_sets: &'a [u32],
+    /// The held-out leftover of the calibration that settled the model, per
+    /// channel, in stops
+    /// ([`ColourCalibration::held_out_leftover_stops_rgb`](super::ColourCalibration::held_out_leftover_stops_rgb)):
+    /// what a newly fitted record's standard error is judged against.
+    /// Finite and not negative.
+    pub held_out_leftover_stops_rgb: [f32; 3],
+}
+
+/// What [`calibrate_uncalibrated_images`] did with one image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageCalibrationOutcome {
+    /// The image was calibrated in the model given: its record was not
+    /// read as an unknown and is unchanged.
+    AlreadyCalibrated,
+    /// The image was not calibrated, and its record was fitted and kept.
+    NewlyCalibrated,
+    /// The image was not calibrated and the data do not determine its
+    /// record: it keeps the record it was given, the identity, and stays
+    /// not calibrated.
+    NotCalibrated,
+}
+
+impl ImageCalibrationOutcome {
+    /// The outcome's name in a report: `already_calibrated`,
+    /// `newly_calibrated` or `not_calibrated`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AlreadyCalibrated => "already_calibrated",
+            Self::NewlyCalibrated => "newly_calibrated",
+            Self::NotCalibrated => "not_calibrated",
+        }
+    }
+}
+
+/// A colour model with the records of some of its images newly fitted, and
+/// what the fit measured: the result of [`calibrate_uncalibrated_images`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct UncalibratedImageCalibration {
+    /// The model given, with the record of every
+    /// [`ImageCalibrationOutcome::NewlyCalibrated`] image set and marked
+    /// calibrated. Every other record and every camera's vignetting is the
+    /// model's, bit for bit. It is not recentred.
+    pub model: ColourModel,
+    /// Per image, what was done with it.
+    pub image_outcomes: Vec<ImageCalibrationOutcome>,
+    /// Per image, its connected set: the sets given, with each newly
+    /// calibrated image in the set of the calibrated images it was fitted
+    /// against. The entry of an image that stays not calibrated is the one
+    /// given.
+    pub image_connected_sets: Vec<u32>,
+    /// Per image that was not calibrated, how many of its views its record
+    /// was fitted on; `0` for an image that was calibrated already.
+    pub image_observation_counts: Vec<u32>,
+    /// The points with a view a record was fitted on.
+    pub point_count: usize,
+    /// The views the records were fitted on: the sum of
+    /// [`Self::image_observation_counts`].
+    pub observation_count: usize,
+    /// Over the views of images that were not calibrated, at points with
+    /// enough calibrated views in one connected set: the texels the view
+    /// and every calibrated view of its point see.
+    pub common_texel_count: u64,
+    /// Of those, the texels left out because the photograph is clipped
+    /// under the sample in the view or in a calibrated view of the point.
+    pub clipped_texel_count: u64,
+    /// Per image and channel, the standard error of the record fitted
+    /// (`Δt + c_ch`), in stops: `max(s, L) / sqrt(n)`, with `n` the views
+    /// the record was fitted on, `s` the robust standard deviation about
+    /// the record of what those views measure it as, and `L` the held-out
+    /// leftover given.
+    /// An image is newly calibrated where this is below `L` in all three
+    /// channels. `INFINITY` for an image that was not calibrated and has no
+    /// such view, and `NaN` for an image that was calibrated already, whose
+    /// record this call did not measure.
+    pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    /// The held-out leftover given, which the standard errors were judged
+    /// against.
+    pub held_out_leftover_stops_rgb: [f32; 3],
+    /// The options the calibration ran with.
+    pub options: ColourCalibrationOptions,
+}
+
+/// Calibrate the images `settled.model` holds as not calibrated against its
+/// calibrated images, reading `recon`'s photographs through `photographs`.
+///
+/// Each image's photograph is `recon`'s workspace directory joined with the
+/// image's name, read in a phase `decode photographs`
+/// ([`PhotographCache::get_many`]). Only the photographs the fit reads are
+/// decoded: those of the images that are not calibrated, and of the
+/// calibrated images that observe a point one of them observes. A
+/// photograph that cannot be read, or is not the size its camera says, is
+/// left out. The rest is [`calibrate_uncalibrated_images_at_views`], which
+/// this calls with the views it read; see there for what is fitted and
+/// reported. `pool` is the region pool the caller made for this call.
+///
+/// ```no_run
+/// use sfmtool_core::camera::sampler::RegionPool;
+/// use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
+/// use sfmtool_core::progress::Progress;
+/// use sfmtool_core::reconstruction::colour_model::{
+///     calibrate_colour_model, calibrate_uncalibrated_images, ColourCalibrationOptions,
+///     SettledColourCalibration,
+/// };
+/// use sfmtool_core::SfmrReconstruction;
+///
+/// # fn run() -> Result<(), Box<dyn std::error::Error>> {
+/// let photographs = PhotographCache::new(PhotographCacheOptions::default());
+/// let options = ColourCalibrationOptions::default();
+/// let before = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
+/// let joint = calibrate_colour_model(
+///     &before,
+///     &photographs,
+///     &RegionPool::for_kernel_call(),
+///     &options,
+///     &Progress::none(),
+/// )?;
+///
+/// // The same reconstruction with one image added at the end.
+/// let after = SfmrReconstruction::load("scene-with-one-more.sfmr".as_ref(), &Progress::none())?;
+/// let images: Vec<Option<usize>> = (0..before.image_count()).map(Some).chain([None]).collect();
+/// let cameras: Vec<Option<usize>> = (0..before.camera_count()).map(Some).collect();
+/// let model = joint.model.rearranged(&images, &cameras)?;
+/// let mut sets = joint.image_connected_sets.clone();
+/// sets.push(0); // Not read: the added image is not calibrated.
+/// let added = calibrate_uncalibrated_images(
+///     &after,
+///     &photographs,
+///     &RegionPool::for_kernel_call(),
+///     &SettledColourCalibration {
+///         model: &model,
+///         image_connected_sets: &sets,
+///         held_out_leftover_stops_rgb: joint.held_out_leftover_stops_rgb,
+///     },
+///     &options,
+///     &Progress::none(),
+/// )?;
+/// println!("{}", added.image_outcomes[before.image_count()].name());
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`calibrate_uncalibrated_images_at_views`].
+pub fn calibrate_uncalibrated_images(
+    recon: &SfmrReconstruction,
+    photographs: &PhotographCache,
+    pool: &RegionPool,
+    settled: &SettledColourCalibration<'_>,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<UncalibratedImageCalibration, ColourCalibrationError> {
+    options.validate()?;
+    validate_settled(recon, settled)?;
+    let [decode, rest] = progress.split([1.0, 5.0]);
+    // The images the fit reads: every image that observes a point an image
+    // that is not calibrated observes.
+    let records = settled.model.images();
+    let set = &recon.point_set;
+    let mut wanted = vec![false; records.len()];
+    for p in 0..recon.point_count() {
+        let observations = &set.tracks[set.observation_offsets[p]..set.observation_offsets[p + 1]];
+        if (observations.iter()).any(|o| !records[o.image_index as usize].calibrated) {
+            for observation in observations {
+                wanted[observation.image_index as usize] = true;
+            }
+        }
+    }
+    let read = ReadViews::read(recon, photographs, Some(&wanted), &decode)?;
+    calibrate_uncalibrated_images_at_views(recon, &read.views(), pool, settled, options, &rest)
+}
+
+/// Calibrate the images `settled.model` holds as not calibrated against its
+/// calibrated images, given each image's view: its intrinsics, its pose and
+/// its photograph, or `None` for an image whose photograph is not to hand.
+///
+/// **What is held.** The record of every calibrated image and every
+/// camera's vignetting, with its covered radius, are returned bit for bit.
+/// Nothing is recentred, so everything computed through those records
+/// stays valid; the recentring constraint then holds over the images that
+/// were calibrated before, and not over those this call adds
+/// ([`ColourModel::recentring_residual_among`]). A camera gets no curve
+/// here: one with no kept vignetting or a covered radius of zero, as a
+/// camera all of whose images are new has, keeps that, and only
+/// [`calibrate_colour_model`](super::calibrate_colour_model) fits a curve.
+///
+/// **What is used.** For an image that is not calibrated, each of its
+/// observations of a point that has a patch frame and at least
+/// [`min_observations`](ColourCalibrationOptions::min_observations)` − 1`
+/// observations in calibrated images with a view, and never fewer than
+/// two, all of one connected set: as many views to compare with as a view
+/// has in the joint calibration. A point seen only by images that are not
+/// calibrated is not used, and neither is a view of another image that is
+/// not calibrated: its colours can be stops off. Of the point's texels, those the
+/// observation and every one of those calibrated views see are kept, less
+/// those where the photograph is clipped under the sample in any of them;
+/// an observation left with fewer than
+/// [`min_texels`](ColourCalibrationOptions::min_texels) is not used. Where
+/// an image's usable observations compare with calibrated views of more
+/// than one connected set, those of the set with the most are used.
+///
+/// **What is fitted.** Per view and channel, `y`: `−log2` of the trimmed
+/// gain that maps the view's linear tile, divided by its camera's
+/// vignetting as held, onto the per-texel median of the point's calibrated
+/// views, each divided by its record and vignetting. From it the point's
+/// own term is taken: the median of the same `y` of each calibrated view
+/// against the other calibrated views, which is what a gain read against a
+/// median of views is off by at this point when the record is right. The
+/// difference is the image's `Δt + c_ch` as one view measures it. It is
+/// fitted with no factor, since the view is in no median it is compared
+/// with, and reading it again through the fitted record would give the
+/// same record, so there are no rounds
+/// ([`max_rounds`](ColourCalibrationOptions::max_rounds) and
+/// [`tolerance_stops`](ColourCalibrationOptions::tolerance_stops) are not
+/// read). The image's record in a channel is the Huber estimate of the
+/// location of those differences, over the views with one in every
+/// channel. Each image is fitted on its own: its record does not depend on
+/// which other images are not calibrated.
+///
+/// **What is kept.** An image is calibrated by the rule of the joint
+/// calibration: where its record's standard error
+/// ([`image_record_standard_errors_stops_rgb`](UncalibratedImageCalibration::image_record_standard_errors_stops_rgb))
+/// is below `settled.held_out_leftover_stops_rgb` in every channel. An
+/// image that fails keeps the record it was given, the identity, and stays
+/// not calibrated. Calling again
+/// with the result compares the images still not calibrated with those
+/// this call calibrated as well.
+///
+/// `progress` receives a phase `render tiles` that counts the points
+/// passed and a phase `fit colour records` that counts the images fitted,
+/// of those not calibrated, each count never decreasing. The photographs
+/// are read through `pool`, the region pool the caller made for this call.
+///
+/// # Errors
+///
+/// [`ColourCalibrationError::Options`] for an option out of its range;
+/// [`ColourCalibrationError::ModelSize`] for a model that does not hold one
+/// record per image and one vignetting per camera of `recon`,
+/// [`ColourCalibrationError::ConnectedSetCount`] for connected sets that do
+/// not hold one entry per image and
+/// [`ColourCalibrationError::HeldOutLeftover`] for a leftover that is not
+/// finite or is negative, which a calibration that calibrated no image
+/// reports; [`ColourCalibrationError::NoInlineKeypoints`],
+/// [`ColourCalibrationError::PatchFrames`] and
+/// [`ColourCalibrationError::ViewCount`] for a reconstruction or views the
+/// calibration cannot read; [`ColourCalibrationError::Cancelled`] when
+/// `progress` was cancelled; and [`ColourCalibrationError::Photograph`]
+/// when a read of a photograph failed.
+pub fn calibrate_uncalibrated_images_at_views(
+    recon: &SfmrReconstruction,
+    views: &[Option<ProjectedImage<'_>>],
+    pool: &RegionPool,
+    settled: &SettledColourCalibration<'_>,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<UncalibratedImageCalibration, ColourCalibrationError> {
+    options.validate()?;
+    validate_settled(recon, settled)?;
+    let image_count = recon.image_count();
+    if views.len() != image_count {
+        return Err(ColourCalibrationError::ViewCount {
+            views: views.len(),
+            images: image_count,
+        });
+    }
+    let cloud = PatchCloud::from_stored_patch_frames(recon)
+        .map_err(|e| ColourCalibrationError::PatchFrames(e.to_string()))?;
+    let [render, fit] = progress.split([3.0, 1.0]);
+    let rendered = match &cloud {
+        Some(cloud) if !cloud.patches.is_empty() => {
+            if recon.keypoints_xy().is_none() {
+                return Err(ColourCalibrationError::NoInlineKeypoints);
+            }
+            let mut phase = render.phase("render tiles");
+            let rendered = render_points(cloud, recon, views, pool, settled, options, &phase)?;
+            progress_note!(
+                phase,
+                "{} of {} points used",
+                rendered.points.len(),
+                cloud.patches.len()
+            );
+            rendered
+        }
+        _ => Referenced::default(),
+    };
+    let mut phase = fit.phase("fit colour records");
+    let calibration = calibrate_images_from_tiles(&rendered, settled, options, &phase)?;
+    let count = |outcome| {
+        (calibration.image_outcomes.iter())
+            .filter(|&&o| o == outcome)
+            .count()
+    };
+    progress_note!(
+        phase,
+        "{} newly calibrated, {} left not calibrated",
+        count(ImageCalibrationOutcome::NewlyCalibrated),
+        count(ImageCalibrationOutcome::NotCalibrated)
+    );
+    Ok(calibration)
+}
+
+/// `Ok` where `settled` fits `recon` and its leftover can be judged against.
+fn validate_settled(
+    recon: &SfmrReconstruction,
+    settled: &SettledColourCalibration<'_>,
+) -> Result<(), ColourCalibrationError> {
+    let (images, cameras) = (recon.image_count(), recon.camera_count());
+    let model = settled.model;
+    if model.images().len() != images || model.vignetting().len() != cameras {
+        return Err(ColourCalibrationError::ModelSize {
+            model_images: model.images().len(),
+            model_cameras: model.vignetting().len(),
+            images,
+            cameras,
+        });
+    }
+    validate_settled_sizes(settled)
+}
+
+/// `Ok` where `settled`'s connected sets hold one entry per image of its
+/// model and its leftover is finite and not negative.
+fn validate_settled_sizes(
+    settled: &SettledColourCalibration<'_>,
+) -> Result<(), ColourCalibrationError> {
+    let images = settled.model.images().len();
+    if settled.image_connected_sets.len() != images {
+        return Err(ColourCalibrationError::ConnectedSetCount {
+            sets: settled.image_connected_sets.len(),
+            images,
+        });
+    }
+    for (channel, &value) in settled.held_out_leftover_stops_rgb.iter().enumerate() {
+        if !(value.is_finite() && value >= 0.0) {
+            return Err(ColourCalibrationError::HeldOutLeftover { channel, value });
+        }
+    }
+    Ok(())
+}
+
+/// The tiles the calibration of uncalibrated images reads, with the counts
+/// taken while rendering.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Referenced {
+    /// The usable points, in point order.
+    pub points: Vec<ReferencedPoint>,
+    pub common_texel_count: u64,
+    pub clipped_texel_count: u64,
+}
+
+/// The fewest calibrated views a point is compared with whatever the
+/// options say: the point's own term is read from its calibrated views
+/// against one another, which takes two.
+pub(super) const MIN_REFERENCES: usize = 2;
+
+/// Which of a point's views are compared with which: `images` holds the
+/// image of each of the point's views. Returns the places in `images` of
+/// the calibrated views, those of the views that are not calibrated, and
+/// the connected set of the calibrated views' images; `None` where the
+/// point has no view that is not calibrated, fewer than `min_references`
+/// calibrated views, or calibrated views of more than one connected set,
+/// whose exposures relative to one another are unknown. `min_references`
+/// is never taken as less than [`MIN_REFERENCES`].
+pub(super) fn split_views(
+    images: &[u32],
+    records: &[ImageColourRecord],
+    sets: &[u32],
+    min_references: usize,
+) -> Option<(Vec<usize>, Vec<usize>, u32)> {
+    let (references, uncalibrated): (Vec<usize>, Vec<usize>) =
+        (0..images.len()).partition(|&k| records[images[k] as usize].calibrated);
+    if uncalibrated.is_empty() || references.len() < min_references.max(MIN_REFERENCES) {
+        return None;
+    }
+    let set = sets[images[references[0]] as usize];
+    (references.iter())
+        .all(|&k| sets[images[k] as usize] == set)
+        .then_some((references, uncalibrated, set))
+}
+
+/// One point's render: its tiles where it is usable, and its texel counts.
+struct RenderedPoint {
+    tiles: Option<ReferencedPoint>,
+    common: u64,
+    clipped: u64,
+}
+
+/// Render every point of `cloud` that an image that is not calibrated
+/// observes with enough calibrated views, in parallel across points.
+fn render_points(
+    cloud: &PatchCloud,
+    recon: &SfmrReconstruction,
+    views: &[Option<ProjectedImage<'_>>],
+    pool: &RegionPool,
+    settled: &SettledColourCalibration<'_>,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<Referenced, ColourCalibrationError> {
+    let counter = PatchCounter::new(cloud.patches.len(), "points", progress);
+    let points = recon.point_count();
+    let rendered: Vec<Result<RenderedPoint, PhotographReadError>> = cloud
+        .patches
+        .par_iter()
+        .zip(cloud.point_indexes.par_iter())
+        .filter_map(|(patch, &point)| {
+            if progress.is_cancelled() {
+                return None;
+            }
+            let rendered = if (point as usize) < points {
+                render_point(patch, point, recon, views, pool, settled, options, progress)
+            } else {
+                Ok(RenderedPoint {
+                    tiles: None,
+                    common: 0,
+                    clipped: 0,
+                })
+            };
+            counter.finished();
+            Some(rendered)
+        })
+        .collect();
+    progress.check_cancel()?;
+    let mut out = Referenced::default();
+    for point in rendered {
+        let point = point?;
+        out.common_texel_count += point.common;
+        out.clipped_texel_count += point.clipped;
+        out.points.extend(point.tiles);
+    }
+    Ok(out)
+}
+
+/// Render the calibrated views of point `point` and its views by images
+/// that are not calibrated, and keep for each of the latter the texels it
+/// and every calibrated view see and none of them clips.
+#[allow(clippy::too_many_arguments)]
+fn render_point(
+    patch: &crate::patch::cloud::OrientedPatch,
+    point: u32,
+    recon: &SfmrReconstruction,
+    views: &[Option<ProjectedImage<'_>>],
+    pool: &RegionPool,
+    settled: &SettledColourCalibration<'_>,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<RenderedPoint, PhotographReadError> {
+    let mut out = RenderedPoint {
+        tiles: None,
+        common: 0,
+        clipped: 0,
+    };
+    let set = &recon.point_set;
+    let Some(keypoints) = recon.keypoints_xy() else {
+        return Ok(out);
+    };
+    let p = point as usize;
+    // The observations in images with a view, and their images.
+    let observations: Vec<usize> = (set.observation_offsets[p]..set.observation_offsets[p + 1])
+        .filter(|&j| views[set.tracks[j].image_index as usize].is_some())
+        .collect();
+    let images: Vec<u32> = (observations.iter())
+        .map(|&j| set.tracks[j].image_index)
+        .collect();
+    let Some((references, uncalibrated, connected_set)) = split_views(
+        &images,
+        settled.model.images(),
+        settled.image_connected_sets,
+        options.min_observations - 1,
+    ) else {
+        return Ok(out);
+    };
+    let render = |k: usize| -> Result<RenderedView, PhotographReadError> {
+        let j = observations[k];
+        let view = views[images[k] as usize]
+            .as_ref()
+            .expect("an observation kept has a view");
+        render_view(patch, p, j, view, recon, keypoints, pool, options, progress)
+    };
+    let resolution = set.default_bitmap_resolution() as usize;
+    let samples = resolution * resolution;
+    // Per sample: whether every calibrated view sees it, and whether any
+    // clips it.
+    let mut common = vec![true; samples];
+    let mut clipped = vec![false; samples];
+    let mut reference_views = Vec::with_capacity(references.len());
+    for &k in &references {
+        let view = render(k)?;
+        for s in 0..samples {
+            common[s] &= view.seen[s];
+            clipped[s] |= view.clipped[s];
+        }
+        reference_views.push(view);
+    }
+    // The texels the reference is read on, and each sample's place in them.
+    let texels: Vec<usize> = (0..samples).filter(|&s| common[s] && !clipped[s]).collect();
+    let mut place = vec![u32::MAX; samples];
+    for (at, &s) in texels.iter().enumerate() {
+        place[s] = at as u32;
+    }
+    let mut kept = Vec::new();
+    for &k in &uncalibrated {
+        let view = render(k)?;
+        let shared: Vec<usize> = (0..samples)
+            .filter(|&s| common[s] && view.seen[s])
+            .collect();
+        let own: Vec<usize> = (shared.iter().copied())
+            .filter(|&s| !clipped[s] && !view.clipped[s])
+            .collect();
+        out.common += shared.len() as u64;
+        out.clipped += (shared.len() - own.len()) as u64;
+        if own.len() < options.min_texels {
+            continue;
+        }
+        kept.push(UncalibratedView {
+            texels: own.iter().map(|&s| place[s]).collect(),
+            view: view.on_texels(&texels, &own, recon),
+        });
+    }
+    if !kept.is_empty() {
+        out.tiles = Some(ReferencedPoint {
+            reference: PointTiles {
+                point,
+                texels: texels.len(),
+                views: (reference_views.iter())
+                    .map(|view| view.on_texels(&texels, &texels, recon))
+                    .collect(),
+            },
+            set: connected_set,
+            views: kept,
+        });
+    }
+    Ok(out)
+}
+
+/// The calibration of uncalibrated images from rendered tiles on: the
+/// gains, each image's record and the report.
+pub(super) fn calibrate_images_from_tiles(
+    rendered: &Referenced,
+    settled: &SettledColourCalibration<'_>,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<UncalibratedImageCalibration, ColourCalibrationError> {
+    validate_settled_sizes(settled)?;
+    let records = settled.model.images();
+    let image_count = records.len();
+    let leftover = settled.held_out_leftover_stops_rgb;
+    let mut calibration = UncalibratedImageCalibration {
+        model: settled.model.clone(),
+        image_outcomes: (records.iter())
+            .map(|record| {
+                if record.calibrated {
+                    ImageCalibrationOutcome::AlreadyCalibrated
+                } else {
+                    ImageCalibrationOutcome::NotCalibrated
+                }
+            })
+            .collect(),
+        image_connected_sets: settled.image_connected_sets.to_vec(),
+        image_observation_counts: vec![0; image_count],
+        point_count: 0,
+        observation_count: 0,
+        common_texel_count: rendered.common_texel_count,
+        clipped_texel_count: rendered.clipped_texel_count,
+        image_record_standard_errors_stops_rgb: (records.iter())
+            .map(|record| {
+                if record.calibrated {
+                    [f32::NAN; 3]
+                } else {
+                    [f32::INFINITY; 3]
+                }
+            })
+            .collect(),
+        held_out_leftover_stops_rgb: leftover,
+        options: *options,
+    };
+
+    // What every view of an image that is not calibrated measures its
+    // record as, in parallel across points and collected in point order.
+    let gains: Vec<Vec<[f32; 3]>> = rendered
+        .points
+        .par_iter()
+        .map_init(GainScratch::default, |scratch, point| {
+            if progress.is_cancelled() {
+                return Vec::new();
+            }
+            read_gains_against_references(point, settled.model, options.trim_share, scratch)
+        })
+        .collect();
+    progress.check_cancel()?;
+
+    // Per image: the connected set, the point's place and the measurement
+    // of each of its views that has one in every channel.
+    let mut of_image: Vec<Vec<(u32, usize, [f32; 3])>> = vec![Vec::new(); image_count];
+    for (at, (point, gains)) in rendered.points.iter().zip(&gains).enumerate() {
+        for (view, y) in point.views.iter().zip(gains) {
+            if y.iter().all(|y| y.is_finite()) {
+                of_image[view.view.image as usize].push((point.set, at, *y));
+            }
+        }
+    }
+    let uncalibrated = records.iter().filter(|record| !record.calibrated).count() as u64;
+    let mut point_used = vec![false; rendered.points.len()];
+    let mut fitted = 0;
+    for (image, views) in of_image.iter().enumerate() {
+        if records[image].calibrated {
+            continue;
+        }
+        progress.check_cancel()?;
+        if let Some(fit) = fit_image(views, records[image].log2_gains(), leftover) {
+            calibration.image_observation_counts[image] = fit.views.len() as u32;
+            calibration.observation_count += fit.views.len();
+            for &at in &fit.views {
+                point_used[at] = true;
+            }
+            calibration.image_record_standard_errors_stops_rgb[image] = fit.standard_errors;
+            if fit.determined {
+                calibration.model.images[image] = fit.record;
+                calibration.image_outcomes[image] = ImageCalibrationOutcome::NewlyCalibrated;
+                calibration.image_connected_sets[image] = fit.set;
+            }
+        }
+        fitted += 1;
+        progress.count(fitted, Some(uncalibrated), "images");
+    }
+    calibration.point_count = point_used.iter().filter(|&&used| used).count();
+    Ok(calibration)
+}
+
+/// One image's record as its views determine it.
+struct ImageFit {
+    record: ImageColourRecord,
+    /// The connected set the record is in the frame of.
+    set: u32,
+    /// The places of the points whose views the record was fitted on.
+    views: Vec<usize>,
+    standard_errors: [f32; 3],
+    /// Whether the standard error is below the leftover in every channel.
+    determined: bool,
+}
+
+/// Fit one image's record to `views`, each the connected set its point's
+/// calibrated views are in, the point's place and what the view measures
+/// the record as ([`read_gains_against_references`]): the
+/// Huber location per channel of the views of the connected set that holds
+/// the most of them, the lowest-numbered of several that hold as many.
+/// `None` for an image with no view.
+///
+/// The views were read through the record the image has, `given` as its
+/// `Δt + c_ch`, so what is fitted is added to it. That is zero for the
+/// identity record, which an image a calibration left not calibrated
+/// holds; a caller's model can hold another.
+fn fit_image(
+    views: &[(u32, usize, [f32; 3])],
+    given: [f32; 3],
+    leftover: [f32; 3],
+) -> Option<ImageFit> {
+    let mut counts: std::collections::BTreeMap<u32, usize> = Default::default();
+    for (set, _, _) in views {
+        *counts.entry(*set).or_default() += 1;
+    }
+    // The first of the largest: `max_by_key` returns the last, so the sets
+    // are passed from the highest number down.
+    let (&set, &n) = counts.iter().rev().max_by_key(|entry| *entry.1)?;
+    let of_set = || views.iter().filter(move |view| view.0 == set);
+    let mut log2_gains = [0.0_f64; 3];
+    let mut standard_errors = [f32::INFINITY; 3];
+    for c in 0..3 {
+        let y: Vec<f64> = of_set().map(|view| f64::from(view.2[c])).collect();
+        log2_gains[c] = huber_location(&y);
+        // The image's own spread, and never less than the leftover: a few
+        // views that happen to agree do not show that the image's views
+        // scatter less than everyone's.
+        let mut residuals: Vec<f64> = y.iter().map(|y| y - log2_gains[c]).collect();
+        let own = robust_sd(&mut residuals) as f32;
+        standard_errors[c] = own.max(leftover[c]) / (n as f32).sqrt();
+        log2_gains[c] += f64::from(given[c]);
+    }
+    // With a leftover of exactly zero nothing is below it; two views that
+    // agree exactly then determine the record.
+    let determined = (0..3).all(|c| {
+        standard_errors[c] < leftover[c]
+            || (n >= 2 && standard_errors[c] == 0.0 && leftover[c] == 0.0)
+    });
+    let exposure = (log2_gains[0] + log2_gains[1] + log2_gains[2]) / 3.0;
+    Some(ImageFit {
+        record: ImageColourRecord {
+            exposure_offset: exposure as f32,
+            channel_offsets: log2_gains.map(|u| (u - exposure) as f32),
+            calibrated: true,
+        },
+        set,
+        views: of_set().map(|view| view.1).collect(),
+        standard_errors,
+        determined,
+    })
+}
