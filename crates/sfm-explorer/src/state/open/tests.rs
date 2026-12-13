@@ -663,18 +663,19 @@ fn the_photographs_beside_a_bare_file_name_are_in_the_current_directory() {
     );
 }
 
-/// A path is one word of a command as it is when no shell splits or expands
-/// it, and in double quotes when one would.
+/// A path is one word of a command as it is when it holds only letters,
+/// digits and `-_./:+,=@%`, and in double quotes otherwise, a Windows path
+/// with its backslashes among them.
 #[test]
 fn a_path_in_a_suggested_command_is_quoted_only_when_it_needs_it() {
     assert_eq!(
-        super::shell_word("C:\\work\\ws/images-01_a.b"),
-        "C:\\work\\ws/images-01_a.b"
+        super::shell_word("/work/ws/images-01_a.b"),
+        "/work/ws/images-01_a.b"
     );
     for text in [
+        "C:\\work\\images",
         "/work/my images",
         "/work/a&b",
-        "/work/$HOME",
         "/work/(1)",
         "",
     ] {

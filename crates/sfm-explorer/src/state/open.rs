@@ -298,13 +298,17 @@ fn how_to_make_one(dir: &Path) -> String {
     }
 }
 
-/// `text` as one word of a shell command: as it is when it holds only
-/// characters no shell splits or expands, and in double quotes otherwise.
+/// `text` as one word of a shell command: as it is when it holds only letters,
+/// digits and `-_./:+,=@%`, and in double quotes otherwise, so a path with a
+/// space or a backslash stays one word in bash, PowerShell and cmd. A Windows
+/// path is always quoted, since Git Bash drops an unquoted backslash. Double
+/// quotes do not stop a shell from expanding `$`, a backtick or `!`, so a path
+/// holding one of those is quoted but may still be expanded.
 fn shell_word(text: &str) -> String {
     let plain = !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_alphanumeric() || "-_./:\\+,=@%".contains(c));
+            .all(|c| c.is_alphanumeric() || "-_./:+,=@%".contains(c));
     if plain {
         text.to_string()
     } else {

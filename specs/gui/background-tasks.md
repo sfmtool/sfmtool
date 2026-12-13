@@ -989,8 +989,12 @@ folder of them is better told what it opens than shown the reader's ZIP error:
   in a workspace, found as `sfm solve` finds one (`find_workspace_for_path`,
   the closest ancestor holding `.sfm-workspace.json`), the sentence names
   only the solve, since `sfm ws init` refuses a directory that is a workspace
-  or is inside one. `{dir}` in a command is in double quotes when it holds a
-  character a shell would split it at or expand, such as a space;
+  or is inside one. `{dir}` in a command is as it is when it holds only
+  letters, digits and `-_./:+,=@%`, and in double quotes otherwise, so a path
+  with a space stays one word, and a Windows path is always quoted, since Git
+  Bash drops an unquoted backslash. Double quotes do not stop a shell from
+  expanding `$`, a backtick or `!`, so a path holding one of those is quoted
+  but may still be expanded;
 - anything else that is not a file, with "it is not a file";
 - a file whose extension is not `.sfmr`, in any case, and whose first four
   bytes are not a ZIP local file header, such as a photograph, with "it is not
