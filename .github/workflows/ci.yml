@@ -1515,6 +1515,18 @@ jobs:
   # has finished by the time the step reads the list. On a push to main that
   # includes viewer-coverage, so main's ci-ok reports about 20-35 min after a
   # pull request's would, and a failure there turns main's ci-ok red.
+  #
+  # The jobs API lags a few seconds behind the jobs themselves. In pull request
+  # #1631's run 49028188947, attempt 1, `test-linux-rust` completed at 21:47:08,
+  # this job started at 21:47:10, and at 21:47:12 the API still listed
+  # `test-linux-rust` with no conclusion, so this job failed though every job
+  # had succeeded. Since GitHub starts this job only after every job in `needs`
+  # is done, a job listed with no conclusion is that lag. So while every job
+  # that did not succeed is one with no conclusion yet, the step reads the
+  # list again, 10 s apart, for up to 60 s, and fails if one is still
+  # unfinished then. A job that concluded with anything but success or
+  # skipped fails the step at once. The wait is far inside the job's
+  # timeout-minutes.
   ci-ok:
     needs:
       [
@@ -1550,14 +1562,29 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
-          bad=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[]
-              | select(.name != "ci-ok" and .name != "prune-caches")
-              | select(.conclusion != "success" and .conclusion != "skipped")
-              | "\(.name): \(.conclusion // "not finished")"')
-          if [ -n "$bad" ]; then
-            echo "These jobs did not succeed:"
-            echo "$bad"
-            exit 1
-          fi
+          # Read the list up to 7 times, 10 s apart, while the only jobs that
+          # did not succeed are ones the API does not yet show as finished.
+          for try in 1 2 3 4 5 6 7; do
+            bad=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[]
+                | select(.name != "ci-ok" and .name != "prune-caches")
+                | select(.conclusion != "success" and .conclusion != "skipped")
+                | "\(.name): \(.conclusion // "not finished")"')
+            if [ -z "$bad" ]; then
+              exit 0
+            fi
+            if grep -qv ': not finished$' <<< "$bad"; then
+              echo "These jobs did not succeed:"
+              echo "$bad"
+              exit 1
+            fi
+            if [ "$try" -lt 7 ]; then
+              echo "The API does not show these jobs as finished yet; reading it again in 10 s:"
+              echo "$bad"
+              sleep 10
+            fi
+          done
+          echo "These jobs were still not finished after 60 s:"
+          echo "$bad"
+          exit 1
       - run: echo "CI passed"
