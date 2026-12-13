@@ -331,6 +331,10 @@ impl DemoScene {
                 ],
                 rig_frame_data: None,
                 measurements: MeasurementsData::default(),
+                colour_model: crate::reconstruction::colour_model::StoredColourModel::identity(
+                    image_count,
+                    1,
+                ),
             },
             point_set: PointSet {
                 infinity_point_count: 0,

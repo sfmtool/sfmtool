@@ -23,7 +23,10 @@ use crate::measurements::{
 };
 use crate::patch_normals::PatchFrameRows;
 use crate::types::*;
-use crate::{validate_image_readings, HAS_OBSERVATION_READINGS, OBSERVATION_READING_OPTIONS};
+use crate::{
+    validate_colour_model, validate_image_readings, ColourModelColumns, HAS_OBSERVATION_READINGS,
+    OBSERVATION_READING_OPTIONS,
+};
 
 /// Where one section entry's **uncompressed** bytes go.
 ///
@@ -521,6 +524,15 @@ fn write_sfmr_into<S: EntrySink>(
             "metadata.distance_measurement_count is set, but measurements.distance is None".into(),
         ));
     }
+    // The colour model, against the image and camera counts. A value that
+    // holds none is written with the identity model, which the value holds
+    // after the write, as a reader of the file gets it back.
+    let camera_count = data.cameras.len();
+    let colour_model = data
+        .colour_model
+        .get_or_insert_with(|| ColourModelColumns::identity(image_count, camera_count));
+    validate_colour_model(colour_model, image_count, camera_count)
+        .map_err(SfmrError::InvalidFormat)?;
     // The patch surface (optional), against the points, the frame, the tracks
     // and the bitmaps it belongs to: the reader and verifier refuse what this
     // refuses.
@@ -603,6 +615,12 @@ fn write_sfmr_into<S: EntrySink>(
     if let Some(hash) = measurements_hash {
         section_digests.push(hash);
     }
+    let colour_model = data
+        .colour_model
+        .as_ref()
+        .expect("set before the sink was opened");
+    let colour_model_hash = write_colour_model(&mut sink, colour_model, image_count, camera_count)?;
+    section_digests.push(colour_model_hash);
 
     // === Content hash ===
     let content_hash_value = section_digests.finish();
@@ -616,6 +634,7 @@ fn write_sfmr_into<S: EntrySink>(
         points3d_xxh128: format_hash(points3d_hash),
         tracks_xxh128: format_hash(tracks_hash),
         measurements_xxh128: measurements_hash.map(format_hash),
+        colour_model_xxh128: Some(format_hash(colour_model_hash)),
         derived_xxh128: format_hash(derived_hash),
         content_xxh128: format_hash(content_hash_value),
     };
@@ -1363,6 +1382,59 @@ fn write_tracks<S: EntrySink>(
     write_readings(sink, &ReadingColumn::ALL[2..], &mut tracks_hasher)?;
 
     Ok(tracks_hasher.digest128())
+}
+
+/// Write the `colour_model/` section, its seven entries hashed in
+/// lexicographic path order, and give back the section hash.
+fn write_colour_model<S: EntrySink>(
+    sink: &mut S,
+    columns: &ColourModelColumns,
+    image_count: usize,
+    camera_count: usize,
+) -> Result<u128, SfmrError> {
+    let mut hasher = Xxh3::new();
+    binary_hashed(
+        sink,
+        &entries::colour_model_camera_vignetting_covered_radii(camera_count),
+        &row_major_bytes(&columns.camera_vignetting_covered_radii),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_camera_vignetting_rgb_r2_r4_r6(camera_count),
+        &row_major_bytes(&columns.camera_vignetting_rgb_r2_r4_r6),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_image_channel_offsets_rgb(image_count),
+        &row_major_bytes(&columns.image_channel_offsets_rgb),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_image_exposure_offsets(image_count),
+        &row_major_bytes(&columns.image_exposure_offsets),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_image_record_standard_errors_rgb(image_count),
+        &row_major_bytes(&columns.image_record_standard_errors_rgb),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_image_status(image_count),
+        &row_major_bytes(&columns.image_status),
+        &mut hasher,
+    )?;
+    let bytes = sink.write_json(
+        entries::colour_model_metadata(),
+        &columns.metadata_json(image_count, camera_count),
+    )?;
+    hasher.update(&bytes);
+    Ok(hasher.digest128())
 }
 
 /// Write the `measurements/` section, every kind present, and return its hash

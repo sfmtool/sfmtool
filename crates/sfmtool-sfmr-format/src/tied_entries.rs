@@ -219,6 +219,13 @@ impl TiedEntryContext<'_> {
             entries::tracks_point_indexes(m),
             entries::distance_measurements_metadata().into(),
             entries::distance_measurements_labels().into(),
+            entries::colour_model_metadata().into(),
+            entries::colour_model_image_exposure_offsets(n),
+            entries::colour_model_image_channel_offsets_rgb(n),
+            entries::colour_model_image_status(n),
+            entries::colour_model_image_record_standard_errors_rgb(n),
+            entries::colour_model_camera_vignetting_rgb_r2_r4_r6(metadata.camera_count),
+            entries::colour_model_camera_vignetting_covered_radii(metadata.camera_count),
         ];
         expected.extend(ReadingColumn::ALL.iter().map(|column| column.entry(m)));
         if !(flag("has_normals") && flag("has_uv_frames")) {

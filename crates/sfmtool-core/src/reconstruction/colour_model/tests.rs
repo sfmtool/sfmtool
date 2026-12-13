@@ -7,6 +7,8 @@
 //! `seoul_bull_sculpture`; then the same for the calibration of the images
 //! a model holds as not calibrated.
 
+mod stored;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -1488,8 +1490,8 @@ fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop
         }
     }
     // The fit on every point ends because a round changed nothing by the
-    // tolerance, not because it ran out of rounds: `rounds` is under the
-    // cap of 6. This is a check that the default cap is enough for this
+    // tolerance, not because it ran out of rounds: `rounds` is under 6,
+    // and the cap is 10. This is a check that the default cap is enough for this
     // dataset; what the factor on each view's gain does to the number of
     // rounds is tested on its own, on points of three views.
     assert!(calibration.rounds < 6, "{} rounds", calibration.rounds);
@@ -2162,48 +2164,21 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
         run(&[0; 3], [f32::INFINITY, 0.1, 0.1]),
         Err(ColourCalibrationError::HeldOutLeftover { channel: 0, .. })
     ));
-    // An image that is not calibrated can hold a record a caller gave it.
-    // Its views are read through that record, and what is fitted is added
-    // to it: the result is the record fitted from the identity.
-    let image_cameras = vec![0u32; 6];
-    let truth = random_model(6, 0.5, 0.1, vec![CameraVignetting::default()], 8);
-    let spec = Synthetic {
-        image_sets: vec![(0..6).collect()],
-        image_cameras: image_cameras.clone(),
-        points: 200,
-        views: 4,
-        noise_stops: 0.0,
-        wrong_surface_share: 0.0,
-        max_radius: 1.0,
-        seed: 6,
-    };
-    let rendered = synthetic_tiles(&truth, &spec);
-    let joint = calibrate_tiles(
-        &restricted(&rendered, |image| image < 5),
-        &image_cameras,
-        1,
-        &converged(),
-    );
-    let from_identity = calibrate_uncalibrated_tiles(&rendered, &settled(&joint));
-    let mut records = joint.model.images().to_vec();
-    records[5] = ImageColourRecord {
-        exposure_offset: 0.4,
-        channel_offsets: [0.1, -0.1, 0.0],
-        calibrated: false,
-    };
-    let given = ColourModel::new(records, joint.model.vignetting().to_vec()).unwrap();
-    let from_given = calibrate_uncalibrated_tiles(
-        &rendered,
-        &SettledColourCalibration {
-            model: &given,
-            ..settled(&joint)
-        },
-    );
-    assert!(from_identity.model.images()[5].calibrated);
-    let expected = from_identity.model.images()[5].log2_gains();
-    let error = record_error(&from_given.model, 5, expected);
-    assert!(error < 1e-3, "{error}");
-    assert!(record_error(&given, 5, expected) > 0.05);
+    // An image that is not calibrated holds the identity record, so no
+    // model gives the fit a record of the caller's to start from: `new`
+    // refuses one, in the exposure offset and in a channel offset.
+    for (exposure_offset, channel_offsets) in [(0.4, [0.0; 3]), (0.0, [0.1, -0.1, 0.0])] {
+        let mut records = model.images().to_vec();
+        records[1] = ImageColourRecord {
+            exposure_offset,
+            channel_offsets,
+            calibrated: false,
+        };
+        assert_eq!(
+            ColourModel::new(records, model.vignetting().to_vec()),
+            Err(ColourModelError::UncalibratedRecord { image: 1 })
+        );
+    }
 
     // With no tile, every image is as it was.
     let nothing = run(&[0; 3], [0.1, 0.0, 0.1]).unwrap();

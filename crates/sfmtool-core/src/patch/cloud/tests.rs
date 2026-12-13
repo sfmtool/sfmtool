@@ -1574,6 +1574,7 @@ fn one_image_set(camera: CameraIntrinsics, pose: &RigidTransform) -> ImageSet {
         depth_histogram_counts: Vec::new(),
         rig_frame_data: None,
         measurements: Default::default(),
+        colour_model: crate::reconstruction::colour_model::StoredColourModel::identity(1, 1),
     }
 }
 

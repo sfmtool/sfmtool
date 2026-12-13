@@ -219,6 +219,8 @@ impl SfmrReconstruction {
                 // Physical distances and pixel coordinates are invariant under
                 // a 3D similarity transform.
                 measurements: self.image_set.measurements.clone(),
+                // So is the colour model, which describes the photographs.
+                colour_model: self.image_set.colour_model.clone(),
             },
             point_set: PointSet {
                 infinity_point_count,
@@ -612,6 +614,19 @@ impl SfmrReconstruction {
         let mut metadata = self.metadata.clone();
         new_measurements.set_metadata_counts(&mut metadata);
 
+        // Each kept image keeps its colour record, its standard error and
+        // its connected set in its new place, and each camera its curve. No
+        // record changes, so nothing is recentred.
+        let kept_images: Vec<Option<usize>> =
+            image_indices.iter().map(|&i| Some(i as usize)).collect();
+        let every_camera: Vec<Option<usize>> =
+            (0..self.image_set.cameras.len()).map(Some).collect();
+        let new_colour_model = self
+            .image_set
+            .colour_model_in_step()
+            .rearranged(&kept_images, &every_camera)
+            .map_err(|e| e.to_string())?;
+
         // The point each output point is and the observation each output row
         // is, for the patch surface.
         let surface_point_rows: Vec<Option<usize>> = if drop_orphaned_points {
@@ -642,6 +657,7 @@ impl SfmrReconstruction {
                 depth_histogram_counts: new_depth_histogram_counts,
                 rig_frame_data: new_rig_frame_data,
                 measurements: new_measurements,
+                colour_model: new_colour_model,
             },
             point_set: PointSet {
                 infinity_point_count,

@@ -571,7 +571,8 @@ pub(crate) fn without_inline_keypoints(
 /// Rewrite the current-version `sift_files` `.sfmr` at `path` in place as a
 /// version 16 file written without `tracks/keypoints_xy`, which version 16
 /// allowed: the entry left out, `has_keypoints_xy` false, no patch surface
-/// keys in `points3d/metadata.json` and `metadata.json` at version 16. The
+/// keys in `points3d/metadata.json`, no `colour_model/` section or hash key
+/// and `metadata.json` at version 16. The
 /// readers do not check the content hashes, so they are left as they are.
 pub(crate) fn rewrite_as_version_16_without_keypoints(path: &std::path::Path) {
     use std::io::{Read, Write};
@@ -598,6 +599,14 @@ pub(crate) fn rewrite_as_version_16_without_keypoints(path: &std::path::Path) {
     for (name, compressed) in entries {
         let bytes = match name.as_str() {
             n if n.starts_with("tracks/keypoints_xy.") => continue,
+            // The colour model, which no version before 19 defines.
+            n if n.starts_with("colour_model/") => continue,
+            "content_hash.json.zst" => {
+                let raw = zstd::stream::decode_all(&compressed[..]).unwrap();
+                let mut json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+                json.as_object_mut().unwrap().remove("colour_model_xxh128");
+                zstd::bulk::compress(&serde_json::to_vec(&json).unwrap(), 3).unwrap()
+            }
             "metadata.json.zst" => edit_json(&compressed, "version", serde_json::json!(16)),
             "tracks/metadata.json.zst" => {
                 edit_json(&compressed, "has_keypoints_xy", serde_json::json!(false))

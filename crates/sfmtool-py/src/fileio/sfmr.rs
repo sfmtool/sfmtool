@@ -85,7 +85,11 @@ where
 ///   rig_frame_data (a dict or `None`), and
 ///   measurements (a dict of kinds, `{"distance": {...}}` with the
 ///   `distances`, `units`, `image_indexes`, `endpoints_xy` and `labels`
-///   columns, or `None`).
+///   columns, or `None`), and
+///   colour_model (a dict of the six columns of the file's `colour_model/`
+///   section, named as the file names them, and `calibration`, the record
+///   of the last joint calibration as a dict, or `None` where no image is
+///   calibrated).
 ///
 /// The per-image intrinsic adjustments: `focal_adjustments` is
 /// the `(N,)` float64 focal scale `s` of each image (its focal is its camera's
@@ -343,6 +347,15 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
         "measurements",
         crate::measurements::measurements_to_py(py, &data.measurements)?,
     )?;
+
+    // The colour model: a dict of its columns and its calibration record.
+    match &data.colour_model {
+        Some(columns) => dict.set_item(
+            "colour_model",
+            crate::colour_model::colour_model_to_py(py, columns)?,
+        )?,
+        None => dict.set_item("colour_model", py.None())?,
+    }
 
     Ok(dict.into())
 }
@@ -728,6 +741,9 @@ pub(crate) fn parse_sfmr_data_from_dict(
     // Extract optional measurements from the dict
     let measurements = crate::measurements::extract_measurements(data)?;
 
+    // The colour model, absent or `None` for the identity model
+    let colour_model = crate::colour_model::extract_colour_model(py, data)?;
+
     Ok(SfmrData {
         workspace_dir: None,
         metadata,
@@ -740,6 +756,7 @@ pub(crate) fn parse_sfmr_data_from_dict(
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            colour_model_xxh128: None,
             derived_xxh128: String::new(),
             content_xxh128: String::new(),
         },
@@ -793,6 +810,7 @@ pub(crate) fn parse_sfmr_data_from_dict(
         depth_statistics,
         observed_depth_histogram_counts,
         measurements,
+        colour_model,
     })
 }
 

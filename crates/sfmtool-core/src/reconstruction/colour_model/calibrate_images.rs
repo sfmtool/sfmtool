@@ -54,8 +54,7 @@ pub enum ImageCalibrationOutcome {
     /// The image was not calibrated, and its record was fitted and kept.
     NewlyCalibrated,
     /// The image was not calibrated and the data do not determine its
-    /// record: it keeps the record it was given, the identity, and stays
-    /// not calibrated.
+    /// record: it keeps the identity record and stays not calibrated.
     NotCalibrated,
 }
 
@@ -260,8 +259,7 @@ pub fn calibrate_uncalibrated_images(
 /// calibration: where its record's standard error
 /// ([`image_record_standard_errors_stops_rgb`](UncalibratedImageCalibration::image_record_standard_errors_stops_rgb))
 /// is below `settled.held_out_leftover_stops_rgb` in every channel. An
-/// image that fails keeps the record it was given, the identity, and stays
-/// not calibrated. Calling again
+/// image that fails keeps the identity record and stays not calibrated. Calling again
 /// with the result compares the images still not calibrated with those
 /// this call calibrated as well.
 ///
@@ -644,7 +642,7 @@ pub(super) fn calibrate_images_from_tiles(
             continue;
         }
         progress.check_cancel()?;
-        if let Some(fit) = fit_image(views, records[image].log2_gains(), leftover) {
+        if let Some(fit) = fit_image(views, leftover) {
             calibration.image_observation_counts[image] = fit.views.len() as u32;
             calibration.observation_count += fit.views.len();
             for &at in &fit.views {
@@ -683,15 +681,10 @@ struct ImageFit {
 /// the most of them, the lowest-numbered of several that hold as many.
 /// `None` for an image with no view.
 ///
-/// The views were read through the record the image has, `given` as its
-/// `Δt + c_ch`, so what is fitted is added to it. That is zero for the
-/// identity record, which an image a calibration left not calibrated
-/// holds; a caller's model can hold another.
-fn fit_image(
-    views: &[(u32, usize, [f32; 3])],
-    given: [f32; 3],
-    leftover: [f32; 3],
-) -> Option<ImageFit> {
+/// The views were read through the record the image has, which is the
+/// identity: a [`ColourModel`] holds no other record on an image that is
+/// not calibrated. So what is fitted is the record.
+fn fit_image(views: &[(u32, usize, [f32; 3])], leftover: [f32; 3]) -> Option<ImageFit> {
     let mut counts: std::collections::BTreeMap<u32, usize> = Default::default();
     for (set, _, _) in views {
         *counts.entry(*set).or_default() += 1;
@@ -711,7 +704,6 @@ fn fit_image(
         let mut residuals: Vec<f64> = y.iter().map(|y| y - log2_gains[c]).collect();
         let own = robust_sd(&mut residuals) as f32;
         standard_errors[c] = own.max(leftover[c]) / (n as f32).sqrt();
-        log2_gains[c] += f64::from(given[c]);
     }
     // With a leftover of exactly zero nothing is below it; two views that
     // agree exactly then determine the record.

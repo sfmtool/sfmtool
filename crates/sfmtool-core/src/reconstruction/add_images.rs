@@ -460,6 +460,21 @@ pub fn add_images(
                 as usize
         ]);
     }
+    // An added image is not calibrated: it holds the identity colour record
+    // until a calibration fits it. Every other record and every camera's
+    // curve is carried as it is. Where the model is not in step with the
+    // lists it is left as held, and a save refuses it.
+    let carried: Vec<Option<usize>> = (0..new_count)
+        .map(|i| (i < old_count).then_some(i))
+        .collect();
+    let every_camera: Vec<Option<usize>> = (0..image_set.cameras.len()).map(Some).collect();
+    if let Ok(model) = recon
+        .image_set
+        .colour_model_in_step()
+        .rearranged(&carried, &every_camera)
+    {
+        image_set.colour_model = model;
+    }
     if let Some(old) = &image_set.thumbnails_y_x_rgb {
         let mut column = Array4::<u8>::zeros((new_count, THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3));
         column.slice_mut(s![..old_count, .., .., ..]).assign(&**old);

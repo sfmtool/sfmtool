@@ -475,7 +475,10 @@ fn version_16_and_17_files_read_without_the_patch_surface() {
         assert!(loaded.patch_surface.is_none());
         assert_eq!(verify_sfmr(&old).unwrap(), (true, vec![]));
         let out = written(&mut loaded, tmp.path(), &format!("from_v{version}.sfmr"));
-        assert_eq!(read_sfmr_metadata(&out).unwrap().version, 18);
+        assert_eq!(
+            read_sfmr_metadata(&out).unwrap().version,
+            SFMR_FORMAT_VERSION
+        );
         assert_eq!(
             read_points3d_metadata(&out)["has_patch_surface"],
             serde_json::json!(false)

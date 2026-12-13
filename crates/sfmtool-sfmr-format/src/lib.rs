@@ -14,6 +14,7 @@ compile_error!(
     "sfmtool-sfmr-format requires a little-endian target (binary arrays are stored as little-endian)"
 );
 
+mod colour_model;
 mod depth_stats;
 mod entries;
 mod float16;
@@ -28,6 +29,13 @@ mod types;
 mod verify;
 mod write;
 
+pub use colour_model::{
+    validate_colour_model, ColourCalibrationRecord, ColourImageStatus, ColourModelColumns,
+    StoredColourCalibrationOptions, COLOUR_CHANNEL_OFFSET_SUM_TOLERANCE,
+    COLOUR_MODEL_APPLIED_TO_NAMES, COLOUR_MODEL_APPLY, COLOUR_MODEL_CHANNEL_OFFSETS,
+    COLOUR_MODEL_CLIPPED, COLOUR_MODEL_DECODE, COLOUR_MODEL_EXPOSURE, COLOUR_MODEL_RECENTRING,
+    COLOUR_MODEL_VIGNETTING,
+};
 pub use depth_stats::{compute_depth_statistics, DepthStatsResult};
 pub use image_readings::{validate_image_readings, ImageReadingColumns};
 pub use measurements::{

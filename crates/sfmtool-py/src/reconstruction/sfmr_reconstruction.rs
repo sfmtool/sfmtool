@@ -235,6 +235,9 @@ impl PySfmrReconstruction {
     /// The image readings (``image_to_gray``, ``sharpness``,
     /// ``gradient_structure_tensors_xx_yy_xy``) are optional here: a dict
     /// without them gives a reconstruction whose :meth:`save` gathers them.
+    /// The colour model (``colour_model``, the dict `read_sfmr` returns) is
+    /// optional too: a dict without it, or with ``None``, gives a
+    /// reconstruction with the identity model, no image calibrated.
     ///
     /// Args:
     ///     workspace_dir: Resolved workspace directory path.
@@ -2357,6 +2360,13 @@ impl PySfmrReconstruction {
     /// subset, a reorder or a merge that renames the images moves the rows
     /// with them, and an image this reconstruction does not hold has none,
     /// which :meth:`save` gathers from its ``.sift`` file or its photograph.
+    ///
+    /// The colour model is carried, and no keyword argument sets it. A camera
+    /// keeps its vignetting curve while it is at the same index with the same
+    /// width and height. An image keeps its colour record where this
+    /// reconstruction holds an image of its name with the same camera index
+    /// and that camera kept its curve. Every other image is not calibrated,
+    /// and every other camera has no curve.
     ///
     /// The points' stored errors are not scored again, whatever is replaced:
     /// each keeps its ``rms_reprojection_errors`` entry (a point added by a

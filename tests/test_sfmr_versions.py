@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `.sfmr` versions this build reads: versions 16 to 18. A file of an older
+"""The `.sfmr` versions this build reads: versions 16 to 19. A file of an older
 version some release wrote is refused by every reader with one message,
 raised as `OSError`, naming sfmtool 0.4.1 as the last release that reads it,
 and a version above the current one is refused as unsupported. See
@@ -32,10 +32,18 @@ from tests.conftest import SEOUL_BULL_GROUND_TRUTH, mixed_patch_surface
 def _rewrite(src: Path, dst: Path, version: int, widen: bool) -> Path:
     """Copy `src` to `dst` with `metadata.json`'s version set to `version`,
     and with `widen` each `float16` entry stored as the `float32` entry a
-    version 15 writer stored (a score's deficit `w` as the score `1 - w`)."""
+    version 15 writer stored (a score's deficit `w` as the score `1 - w`).
+    For a version below 19 the `colour_model/` section and its hash key are
+    left out, since no file of such a version holds them."""
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
         for info in zin.infolist():
             name, data = info.filename, zin.read(info)
+            if version < 19 and name.startswith("colour_model/"):
+                continue
+            if version < 19 and name == "content_hash.json.zst":
+                hashes = json.loads(zstd.decompress(data))
+                hashes.pop("colour_model_xxh128", None)
+                data = zstd.compress(json.dumps(hashes).encode())
             if name == "metadata.json.zst":
                 metadata = json.loads(zstd.decompress(data))
                 metadata["version"] = version
@@ -87,22 +95,23 @@ def test_a_version_15_file_is_refused_naming_the_last_release_that_reads_it(
 def test_a_version_above_the_current_one_is_refused_as_unsupported(tmp_path):
     """A version this build does not know yet is refused as unsupported,
     naming no release."""
-    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v19.sfmr", 19, widen=False)
+    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v20.sfmr", 20, widen=False)
     for read in _READERS:
-        with pytest.raises(OSError, match="unsupported .sfmr format version 19"):
+        with pytest.raises(OSError, match="unsupported .sfmr format version 20"):
             read(path)
     ok, errors = verify_sfmr(path)
     assert not ok
     assert errors == [
-        "Invalid format: unsupported .sfmr format version 19 (this build reads "
-        "versions 16 to 18)"
+        "Invalid format: unsupported .sfmr format version 20 (this build reads "
+        "versions 16 to 19)"
     ]
 
 
 @pytest.mark.parametrize("version", [16, 17])
 def test_a_version_16_or_17_file_is_read(tmp_path, version):
-    """A version 16 or 17 file (no patch surface) is accepted by every reader
-    and rewritten at version 18 on save, without a patch surface."""
+    """A version 16 or 17 file (no patch surface, no colour model) is accepted
+    by every reader and rewritten at version 19 on save, without a patch
+    surface and with the identity colour model."""
     shutil.copy(
         SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
         tmp_path / ".sfm-workspace.json",
@@ -119,16 +128,19 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert len(read_sfmr_content_hash(path)) == 32
     recon = SfmrReconstruction.load(path)
     assert recon.metadata()["version"] == version
-    out = tmp_path / "v18.sfmr"
+    out = tmp_path / "v19.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 18
-    assert read_sfmr(out)["patch_height_codes_y_x"] is None
+    assert read_sfmr_metadata(out)["version"] == 19
+    saved = read_sfmr(out)
+    assert saved["patch_height_codes_y_x"] is None
+    assert saved["colour_model"]["calibration"] is None
+    assert not saved["colour_model"]["image_status"].any()
     assert verify_sfmr(out) == (True, [])
 
 
 @pytest.mark.parametrize("version", [16, 17])
 def test_a_version_16_or_17_file_with_patch_surface_keys_is_refused(tmp_path, version):
-    """A version 18 file relabelled 16 or 17 carries the patch surface keys
+    """A current file relabelled 16 or 17 carries the patch surface keys
     (`false` and `null` here), which no writer of those versions wrote, and is
     refused for them."""
     current = tmp_path / "current.sfmr"

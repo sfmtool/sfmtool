@@ -202,6 +202,11 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         }
     }
 
+    if let Some(hash) = verify_colour_model_section(&mut archive, &metadata, &stored, &mut errors)?
+    {
+        section_digests.push(hash);
+    }
+
     // An entry its flag, feature_source or section says the file does not
     // hold, which no section digest above covered.
     errors.extend(context.stray_entry_errors(names.iter().map(String::as_str)));
@@ -1463,6 +1468,120 @@ fn verify_tracks_section<R: Read + Seek>(
             visibility_raw,
         },
     ))
+}
+
+/// Verify the `colour_model/` section: its hash over its seven entries in
+/// lexicographic path order, and the rules [`crate::validate_colour_model`] checks.
+/// Returns the section hash, or `None` for a file older than
+/// [`COLOUR_MODEL_FORMAT_VERSION`], which holds no section, and for a file
+/// whose section cannot be read, which is reported.
+fn verify_colour_model_section<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    metadata: &SfmrMetadata,
+    stored: &ContentHash,
+    errors: &mut Vec<String>,
+) -> Result<Option<u128>, SfmrError> {
+    if metadata.version < COLOUR_MODEL_FORMAT_VERSION {
+        if crate::read::has_entry_under(archive, entries::colour_model_section_prefix())? {
+            errors.push(format!(
+                "version {} .sfmr file must not carry colour_model/ entries (introduced in \
+                 version {COLOUR_MODEL_FORMAT_VERSION})",
+                metadata.version
+            ));
+        }
+        if stored.colour_model_xxh128.is_some() {
+            errors.push(format!(
+                "version {} .sfmr file must not carry colour_model_xxh128 (introduced in \
+                 version {COLOUR_MODEL_FORMAT_VERSION})",
+                metadata.version
+            ));
+        }
+        return Ok(None);
+    }
+    let n = metadata.image_count as usize;
+    let c = metadata.camera_count as usize;
+    let names = [
+        entries::colour_model_camera_vignetting_covered_radii(c),
+        entries::colour_model_camera_vignetting_rgb_r2_r4_r6(c),
+        entries::colour_model_image_channel_offsets_rgb(n),
+        entries::colour_model_image_exposure_offsets(n),
+        entries::colour_model_image_record_standard_errors_rgb(n),
+        entries::colour_model_image_status(n),
+        entries::colour_model_metadata().to_string(),
+    ];
+    if let Some(missing) = names
+        .iter()
+        .find(|name| archive.index_for_name(name).is_none())
+    {
+        errors.push(format!(
+            "the file has no {missing}, which every file of version \
+             {COLOUR_MODEL_FORMAT_VERSION} or later carries"
+        ));
+        return Ok(None);
+    }
+    let mut hasher = Xxh3::new();
+    let mut raw = Vec::with_capacity(names.len());
+    for name in &names {
+        let bytes = read_zst_entry(archive, name)?;
+        hasher.update(&bytes);
+        raw.push(bytes);
+    }
+    let hash = hasher.digest128();
+    match &stored.colour_model_xxh128 {
+        Some(stored_hash) if &format_hash(hash) != stored_hash => errors.push(format!(
+            "Colour model hash mismatch: computed {}, stored {stored_hash}",
+            format_hash(hash)
+        )),
+        Some(_) => {}
+        None => errors.push(
+            "content_hash.json.zst has no colour_model_xxh128, which every file of version 19 \
+             or later carries"
+                .to_string(),
+        ),
+    }
+
+    let check = (|| -> Result<(), String> {
+        let meta: serde_json::Value = serde_json::from_slice(&raw[6])
+            .map_err(|e| format!("colour_model/metadata.json does not parse: {e}"))?;
+        let parsed = crate::colour_model::parse_colour_model_metadata(&meta, n, c)?;
+        if raw[5].len() != n {
+            return Err(format!(
+                "{} holds {} bytes, not {n}",
+                names[5],
+                raw[5].len()
+            ));
+        }
+        let status = crate::colour_model::resolve_image_status(&raw[5], &parsed.legend)?;
+        let shape = |e: ndarray::ShapeError| e.to_string();
+        let columns = crate::ColourModelColumns {
+            camera_vignetting_covered_radii: ndarray::Array1::from_vec(f32_values(
+                &raw[0], &names[0], c,
+            )?),
+            camera_vignetting_rgb_r2_r4_r6: ndarray::Array3::from_shape_vec(
+                (c, 3, 3),
+                f32_values(&raw[1], &names[1], c * 9)?,
+            )
+            .map_err(shape)?,
+            image_channel_offsets_rgb: ndarray::Array2::from_shape_vec(
+                (n, 3),
+                f32_values(&raw[2], &names[2], n * 3)?,
+            )
+            .map_err(shape)?,
+            image_exposure_offsets: ndarray::Array1::from_vec(f32_values(&raw[3], &names[3], n)?),
+            image_record_standard_errors_rgb: ndarray::Array2::from_shape_vec(
+                (n, 3),
+                f32_values(&raw[4], &names[4], n * 3)?,
+            )
+            .map_err(shape)?,
+            image_status: ndarray::Array1::from_vec(status),
+            calibration: parsed.calibration,
+        };
+        crate::validate_colour_model(&columns, n, c)
+    })();
+    if let Err(e) = check {
+        errors.push(e);
+    }
+    Ok(Some(hash))
 }
 
 /// Verify the distance kind of the `measurements/` section, feeding its

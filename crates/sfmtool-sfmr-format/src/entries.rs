@@ -520,3 +520,64 @@ pub(crate) fn distance_measurements_labels() -> &'static str {
 pub(crate) fn distance_measurements_units(count: impl std::fmt::Display) -> String {
     format!("measurements/distance/units.{count}.uint8.zst")
 }
+
+/// `colour_model/` — the directory every entry of the colour model sits
+/// under.
+///
+/// The reader and verifier look for any entry with this prefix to refuse a
+/// file older than version 19 carrying one.
+pub(crate) fn colour_model_section_prefix() -> &'static str {
+    "colour_model/"
+}
+
+/// `colour_model/metadata.json.zst` — the model's definition, the status
+/// legend, the calibration record and the `applied_to` flags.
+pub(crate) fn colour_model_metadata() -> &'static str {
+    "colour_model/metadata.json.zst"
+}
+
+/// `colour_model/image_exposure_offsets` — exposure offset per image.
+pub(crate) fn colour_model_image_exposure_offsets(image_count: impl std::fmt::Display) -> String {
+    format!("colour_model/image_exposure_offsets.{image_count}.float32.zst")
+}
+
+/// `colour_model/image_channel_offsets_rgb` — three channel offsets per
+/// image.
+pub(crate) fn colour_model_image_channel_offsets_rgb(
+    image_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/image_channel_offsets_rgb.{image_count}.3.float32.zst")
+}
+
+/// `colour_model/image_status` — legend-indexed status code per image.
+pub(crate) fn colour_model_image_status(image_count: impl std::fmt::Display) -> String {
+    format!("colour_model/image_status.{image_count}.uint8.zst")
+}
+
+/// `colour_model/image_record_standard_errors_rgb` — the standard error of
+/// each image's record per channel.
+pub(crate) fn colour_model_image_record_standard_errors_rgb(
+    image_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/image_record_standard_errors_rgb.{image_count}.3.float32.zst")
+}
+
+/// `colour_model/camera_vignetting_rgb_r2_r4_r6` — three vignetting
+/// coefficients per channel per camera.
+///
+/// Sized by `camera_count`, not `image_count`.
+pub(crate) fn colour_model_camera_vignetting_rgb_r2_r4_r6(
+    camera_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/camera_vignetting_rgb_r2_r4_r6.{camera_count}.3.3.float32.zst")
+}
+
+/// `colour_model/camera_vignetting_covered_radii` — covered radius per
+/// camera.
+///
+/// Sized by `camera_count`, not `image_count`.
+pub(crate) fn colour_model_camera_vignetting_covered_radii(
+    camera_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/camera_vignetting_covered_radii.{camera_count}.float32.zst")
+}

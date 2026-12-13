@@ -125,6 +125,9 @@ fn restamp_metadata_and_measurements_hashes(src: &Path, dst: &Path) {
     if let Some(h) = meas_hash {
         digests.push(h);
     }
+    if let Some(h) = &stored.colour_model_xxh128 {
+        digests.push(u128::from_str_radix(h, 16).unwrap());
+    }
 
     let updated = ContentHash {
         metadata_xxh128: format_hash(metadata_hash),
@@ -283,6 +286,7 @@ impl SfmrData {
             depth_statistics: self.depth_statistics.clone(),
             observed_depth_histogram_counts: self.observed_depth_histogram_counts.clone(),
             measurements: self.measurements.clone(),
+            colour_model: self.colour_model.clone(),
         }
     }
 }
