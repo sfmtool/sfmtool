@@ -1,17 +1,18 @@
 # Image Photometric Model
 
 **Status:** Draft. A proposal for a per-photograph colour model stored in the
-`.sfmr` file, introduced in four stages. One part of stage 1 is built and has
-a standing spec,
-[core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md):
-the model, the function that applies it to a sample and to a rendered tile,
-the calibration, the calibration of the images a model holds as not
-calibrated against its other records, and the function that carries a model
-to a reconstruction whose images were added, removed or reordered, in
-`sfmtool-core`. That spec describes them, and this draft stays the proposal
-for everything else: the `.sfmr` section and its format version, the
-binding, the `sfm xform` options and the viewer edit of stage 1, and stages
-2 to 4.
+`.sfmr` file, introduced in four stages. Two parts of stage 1 are built and
+have standing specs.
+[core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
+describes the model, the function that applies it to a sample and to a
+rendered tile, the calibration, the calibration of the images a model holds
+as not calibrated against its other records, and how a reconstruction holds
+the model and carries it through the operations that add, remove or reorder
+its images, in `sfmtool-core`.
+[formats/sfmr-file-format.md](../formats/sfmr-file-format.md#11-colour-model-version-19)
+describes the `colour_model/` section of a `.sfmr` file, format version 19.
+This draft stays the proposal for everything else: the binding, the
+`sfm xform` options and the viewer edit of stage 1, and stages 2 to 4.
 
 Decided by the maintainer (2026-10-10, 2026-12-12 and 2026-12-13):
 
@@ -42,9 +43,10 @@ Decided by the maintainer (2026-10-10, 2026-12-12 and 2026-12-13):
   vignetting per camera. The response curve, the chromaticity homography,
   desaturation, a free vignetting centre and a smooth gain field per
   photograph are deferred ([The model](#the-model));
-- the colour model's metadata object, with its `model`, `calibration` and
-  `applied_to` parts, is as [proposed](#the-metadata-object) for the first
-  version, and is adjusted when a need for a change shows;
+- the colour model's metadata object has `model`, `calibration` and
+  `applied_to` parts, built for the first version as the format spec
+  states them ([The metadata object](#the-metadata-object)), and is
+  adjusted when a need for a change shows;
 - the [calibration](#calibration-from-the-reconstructions-own-tracks) is as
   specified, apart from the numeric choices its open questions hold. It is
   run more than once over a reconstruction's life, with better masks each
@@ -56,7 +58,7 @@ Decided by the maintainer (2026-10-10, 2026-12-12 and 2026-12-13):
   section hash is part of `content_xxh128`, because the fitting method will
   change and the format does not rule out values adjusted by hand, so the
   rest of the file does not determine it. Adding the section is a new
-  format version, the next after 18
+  format version, 19
   ([What `format-versions.md` requires](#what-format-versionsmd-requires));
 - the new names this draft proposes spell `colour`, in identifiers as in
   prose ([Proposed interface](#proposed-interface));
@@ -83,8 +85,8 @@ answers.
 Amends, once built (stage by stage in [The four stages](#the-four-stages)):
 
 - [formats/sfmr-file-format.md](../formats/sfmr-file-format.md): the colour
-  model's entries and metadata (stage 1); what the visibility bits and the
-  observation readings mean (stage 2)
+  model's entries and metadata (stage 1, built); what the visibility bits
+  and the observation readings mean (stage 2)
 - [core/patch/texel-agreement-reading.md](../core/patch/texel-agreement-reading.md)
   and [core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md):
   the per-view test that clears visibility bits (stage 2)
@@ -196,9 +198,9 @@ the [file layout](#what-the-sfmr-file-stores) and the
 
 - **Amends:** [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
   and the version table of
-  [formats/format-versions.md](../formats/format-versions.md);
+  [formats/format-versions.md](../formats/format-versions.md), both done;
   [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md),
-  the calibration's spec; [python-bindings.md](../python-bindings.md);
+  the calibration's spec, done; [python-bindings.md](../python-bindings.md);
   the `xform` command's spec; a new edit spec under `gui/edits/`.
 - **Measured before stage 2 begins:**
   - the held-out leftover per channel on the four checked-in datasets and on
@@ -639,9 +641,9 @@ holds. Later runs use better masks, which exclude occluders and
 view-dependent lighting, so the texels and views that feed the fit improve;
 the record and the masks improve by alternating: calibrate, mask through the
 model, calibrate again. Each run replaces the stored record and its
-calibration metadata, which is consistent with the
+calibration metadata, which is consistent with the file's
 [metadata object](#the-metadata-object), whose `calibration` part describes
-the run that wrote it, and with the colour model being primary data, whose
+the last joint calibration, and with the colour model being primary data, whose
 change changes the content hash as any edit does.
 
 1. **Observations.** Every observation of every point that has a patch and
@@ -678,8 +680,9 @@ change changes the content hash as any edit does.
    **held-out leftover** is the robust standard deviation of those gains
    about their per-point median, in stops, per channel, with its part
    common to the three channels and its chromatic part. It is what stage 2
-   carries as the model's term of the expected error, and it is stored
-   ([Calibration state](#the-metadata-object)).
+   carries as the model's term of the expected error, and it is stored,
+   in the `calibration` object of the file's
+   [colour model metadata](../formats/sfmr-file-format.md#colour_modelmetadatajsonzst).
 
 **Consistent texels before masks exist.** The calibration relies on the
 colour-consistency condition of a good pixel and not on contrast: a view's
@@ -763,7 +766,7 @@ This section says what state such an image is in, how each stage treats
 it, how it is calibrated without moving the records of the others, and
 what is computed again when a record changes. The two states are decided.
 The rest is this draft's proposal, of which the calibration of new images
-and the function that carries a model are built.
+and the carrying of the model through the operations are built.
 
 **Two states.** *Decided (2026-12-13):* an image is either **not
 calibrated**, with the identity record, or **calibrated**. There is no
@@ -772,16 +775,18 @@ against settled records as below, or by hand. How well a record is known
 is said by its standard error, not by a state. An image added to a
 reconstruction after a calibration is not calibrated.
 
-**The operations that change the images carry the model.** Proposed: an
+**The operations that change the images carry the model.** Built: an
 operation
 that adds, removes or reorders a reconstruction's images or cameras gives
 its result the colour model of its input, with each kept image's record in
 the image's new place. An added image starts at the identity, not
 calibrated, and an added camera with no curve. Nothing is recentred, so
-every kept record is the one it was. `ColourModel::rearranged` does this
-for a model
-([Carrying a model to another set of images](../core/reconstruction/colour-model.md#carrying-a-model-to-another-set-of-images));
-the operations call it once a reconstruction holds a colour model.
+every kept record is the one it was. `StoredColourModel::rearranged` does
+this for what a reconstruction holds, and
+[The operations](../core/reconstruction/colour-model.md#the-operations)
+gives the rule of each operation. The two states are the model's own rule
+too: `ColourModel::new` refuses a record other than the identity on an
+image that is not calibrated.
 
 **An image that is not calibrated has no colour information.** Proposed:
 everything about it falls back to ZNCC and to the rules that need no
@@ -824,8 +829,8 @@ joins a joint calibration.
   over all of them.
 - **Only a joint calibration fits vignetting.** A camera all of whose
   images are new has no curve until one runs.
-- **It needs the held-out leftover,** so the file has to store it with the
-  model, as the [metadata object](#the-metadata-object) does, and a
+- **It needs the held-out leftover,** which the file stores with the
+  model, in its `calibration` object, and a
   reconstruction with no calibrated image is calibrated jointly first.
 
 **When an image's record changes** (its first calibration, a joint
@@ -842,167 +847,72 @@ computed through the record is computed again in the same edit:
 
 The file then never holds a bit or a reading computed through a record it
 no longer holds, and it does not need to record, per observation, which
-record produced a value. The [metadata object](#the-metadata-object)'s
-`applied_to` flags rest on this. A joint calibration changes every
+record produced a value. What a `true` flag of the
+[metadata object](#the-metadata-object)'s `applied_to` would cover rests
+on this. A joint calibration changes every
 calibrated record, so it computes all of them again. Calibrating one added
 image computes again only what is at the points that image observes, which
 is the reason the other records are held fixed.
 
 ### What the `.sfmr` file stores
 
-This is a proposal, not a format. Where the entries go, that they are
-primary data, and the metadata object are decided, as below; the rest of
-this section is for the maintainer to decide on.
+Built. A `.sfmr` file of version 19 stores the colour model in a section of
+its own, `colour_model/`, which
+[formats/sfmr-file-format.md](../formats/sfmr-file-format.md#11-colour-model-version-19)
+specifies: per image an exposure offset, three channel offsets, a status
+and the standard error of the record, per camera three vignetting
+coefficients per channel and a covered radius, and a metadata object with
+the model's definition, the record of the last joint calibration and the
+`applied_to` flags. Its hash, `colour_model_xxh128`, is part of
+`content_xxh128`, as decided: the colour model is primary data. A
+reconstruction holds the section's contents as a `StoredColourModel` and
+carries it through every operation that changes its images
+([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-colour-model-of-a-reconstruction)).
 
-**The entries.** `N` is the image count and `C` the camera count:
+Where the format as built differs from what this draft proposed, and why:
 
-| Entry | Shape, type | Meaning |
-|---|---|---|
-| `colour_model/metadata.json.zst` | JSON | The model, its calibration state and how the file's readings treat it ([below](#the-metadata-object)) |
-| `colour_model/image_exposure_offsets.{N}.float32.zst` | `(N,)` `float32` | `Δt_i`, stops |
-| `colour_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | `c_i,R`, `c_i,G`, `c_i,B`, stops, each row summing to 0 |
-| `colour_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | A code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
-| `colour_model/image_record_standard_errors_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | Per image and channel, the standard error of the record, in stops, as the calibration that fitted it reported. Proposed with the [two states](#images-that-are-not-calibrated): it is what says how well a record is known, and stage 2's expected error includes it. Its value for an image that is not calibrated, and for a record set by hand, is not decided |
-| `colour_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel, `α_1`, `α_2`, `α_3` |
-| `colour_model/camera_vignetting_covered_radius.{C}.float32.zst` | `(C,)` `float32` | Per camera, the covered radius `R`, finite and not negative, in units of the centre-to-corner distance. The curve is evaluated at `min(r, R)`. `0` for a camera with no data, which has no vignetting |
-
-The covered radius is proposed as an entry of its own and not as a tenth
-value in each camera's row of the coefficients, because it is one value per
-camera where the coefficients are three per channel, and an array of mixed
-meaning would need its layout stated in words.
-
-`float32` is the precision the fit works in. The leftover the values are
-judged against is 0.07 stops or more, and the arrays hold seven values per
-image and ten per camera, so a narrower type would save nothing that
-matters and would need a rounding rule.
-
-**Where the entries go.** *Decided (2026-12-12):* in a section of their
-own, `colour_model/`, as the table shows, with its own
-`colour_model_xxh128` section hash. The model's arrays, its metadata and
-its state are present together or absent together, as the `measurements/`
-section is; the camera JSON objects and the `images/` section are
-unchanged; and a later version of the model changes one section.
-
-The layout not taken put the entries beside the data they describe: the
-per-image arrays in `images/`, the vignetting coefficients as a key of each
-camera's object in `cameras/metadata.json`, as `per_image_adjustments` is,
-and the metadata object as a key of `images/metadata.json`, as
-`image_to_gray` is. It follows how the per-image intrinsic adjustments are
-laid out, but it spreads one model over two sections and two hashes, and
-puts a per-camera parameter that needs the photographs to fit into the
-camera object that other formats and tools also read.
-
-**Primary data, not derived.** *Decided (2026-12-12):* the colour model is
-primary data of the reconstruction. Its section is not part of `derived/`:
-its `colour_model_xxh128` hash is folded into `content_xxh128`, as the
-hashes of the sections that carry the reconstruction itself are. The
-`derived/` section holds values computed from the poses, the positions and
-the tracks, which the file's other sections hold. The colour model cannot be
-computed again from the rest of the file: the fit needs the photographs,
-which the file does not hold, the method that fits it will change over
-time, and the format does not rule out values adjusted by hand. Two files
-with the same images, points and tracks can therefore hold different colour
-models, and from stage 2 the bits and readings depend on which one. The
-cost is that calibrating a reconstruction changes its content hash, as any
-edit does.
-
-**Present or absent.** A file without the section means what a file with
-the identity record and state `not_calibrated` means. A writer stores the
-section when it is handed one, and does not leave it out because the
-record is the identity.
+- **The section is in every version 19 file,** where the draft proposed an
+  optional section that a file without a fitted model leaves out. A
+  required section gives a reconstruction with no fitted model one
+  spelling and one content hash: the identity model, every image not
+  calibrated. A file older than version 19 reads as that model.
+- **An image that is not calibrated holds the identity record, and the
+  format checks it,** with `NaN` standard errors. A calibrated image's
+  standard errors are three finite values or three `NaN`, where they are
+  not known, which is what a record set by hand would store.
+- **The covered radii's entry is
+  `colour_model/camera_vignetting_covered_radii`,** plural as the other
+  per-row columns of the format are.
+- **The `calibration` object has the keys of its state.** In the state
+  `not_calibrated` it holds `state` alone; in the state `calibrated` it
+  holds the counts, the connected sets, the three leftover figures and
+  every option of the fit, the sampler and its threshold among them. The
+  state is `calibrated` exactly when some image is.
+- **`model` holds exactly the text the format states,** and a reader
+  refuses any other, as it refuses another `patch_height_coding`.
 
 #### The metadata object
 
-`colour_model/metadata.json` states the model in the file, so that a reader
-with the file alone can apply the record, in the way `image_to_gray` states
-its formula and `patch_visibility_coding` states its packing.
-*Decided (2026-12-12):* the object's three parts, `model`, `calibration`
-and `applied_to`, are as proposed here for the first version, including
-`applied_to`'s four flags and the two calibration states, and they are
-adjusted when a need for a change shows. Three adjustments are proposed
-since and are not decided, each for
-[images that are not calibrated](#images-that-are-not-calibrated) and each
-described in the list below: the wording of `model`'s `recentring`, what
-the `calibration` part describes once images were calibrated after the
-last joint calibration, and what a `true` flag of `applied_to` covers. A
-sketch, with the proposed wording of `recentring`:
+The three adjustments this draft listed as proposed are settled in the
+format spec as follows:
 
-```json
-{
-  "image_count": 85,
-  "camera_count": 1,
-  "model": {
-    "decode": "L = S/255/12.92 where S/255 <= 0.04045, else ((S/255 + 0.055)/1.055)^2.4, per channel",
-    "apply": "L_common = L / 2^(exposure_offset + channel_offset + log2_vignetting)",
-    "stages": [
-      { "name": "exposure", "scope": "image",
-        "definition": "exposure_offset: stops by which the image is brighter than the common space" },
-      { "name": "channel_offsets", "scope": "image",
-        "definition": "channel_offset per R, G, B, stops, summing to 0 over the channels" },
-      { "name": "vignetting", "scope": "camera",
-        "definition": "log2_vignetting = a1*p^2 + a2*p^4 + a3*p^6 per channel, p = min(r, covered_radius), r the distance of the pixel centre from the image centre divided by the centre-to-corner distance, covered_radius per camera" }
-    ],
-    "recentring": "a joint calibration leaves the mean exposure_offset 0 and the mean channel_offset 0 per channel over the calibrated images of each connected set; an image calibrated afterwards is fitted into that frame and an image removed afterwards moves no other record, so the means are not kept at 0",
-    "clipped": "a sample with a photograph pixel of 0 or 255 in any channel under its taps is left out of the fit"
-  },
-  "image_status_names": ["not_calibrated", "calibrated"],
-  "calibration": {
-    "state": "calibrated",
-    "point_count": 1237,
-    "observation_count": 23405,
-    "image_connected_sets": [0, 0, 0],
-    "held_out_leftover_stops_rgb": [0.136, 0.131, 0.142],
-    "held_out_leftover_common_stops": 0.141,
-    "held_out_leftover_chromatic_stops": 0.055,
-    "options": { "min_observations": 3, "trim_share": 0.8, "max_rounds": 6 }
-  },
-  "applied_to": {
-    "patch_bitmaps": false,
-    "observation_readings": false,
-    "visibility_bits": false,
-    "keypoints": false
-  }
-}
-```
+- **The wording of `model`'s `recentring`** is the string the format
+  states: a joint calibration leaves the means zero over the calibrated
+  images of each connected set, and a later change that calibrates, adds
+  or removes images changes no other record, so the means over the
+  calibrated images of a file need not be zero. A reader does not check
+  the means.
+- **What `calibration` describes after later calibrations:** the last
+  joint calibration, as it ran. Adding, removing or reordering images, or
+  calibrating an image on its own, changes `image_connected_sets` only,
+  which always has one entry per image; the counts, the leftover and the
+  options stay. A file whose last calibrated image was removed has the
+  state `not_calibrated`.
+- **What a `true` flag of `applied_to` covers** is not part of version 19:
+  every flag is `false` and a reader refuses any other value, so no file
+  can carry a claim the format does not define. The proposal for the
+  version that first writes `true` stays here:
 
-(`image_connected_sets` has one entry per image; three are shown. The
-numbers are placeholders of the right size.)
-
-- **`model`** states each stage with its definition, in words and formulas
-  that need no other document. A reader refuses a stage name it does not
-  define, so a second version of the model is a format version change.
-- **`model`'s `recentring`** is worded for a model in which images were
-  calibrated or removed after the last joint calibration
-  ([Images that are not calibrated](#images-that-are-not-calibrated)). The
-  file does not say which images those are, since an image has two states,
-  so a reader cannot check the means on such a file; what it can check for
-  every image is that the channel offsets sum to zero. Removing images
-  from a reconstruction leaves the means over those that remain away from
-  zero too, since no kept record is changed; the next joint calibration
-  recentres.
-- **`calibration`** states whether the record was fitted (`not_calibrated`
-  or `calibrated`), from how many points and observations of this
-  reconstruction, the held-out leftover per channel with its common and
-  chromatic parts, and the settings of the fit. A record set by hand or
-  carried from another file is neither; no state or other mark for it is
-  proposed.
-  The part describes the last joint calibration. Calibrating an added
-  image afterwards changes that image's entry of `image_connected_sets`,
-  to the set of the images it was fitted against, and nothing else in it:
-  the counts and the leftover stay those of the joint calibration, and the
-  leftover is what the added record was judged against.
-  A need noted for later: since the format does not rule out values
-  adjusted by hand, the calibration metadata will have to be able to say
-  that a value did not come from the automatic fit. The first version adds
-  nothing for it, and the form it takes is not decided.
-- **`applied_to`** says how the file's other contents treat the model: for
-  each kind of content computed from the photographs, whether it was
-  computed through the model. At stage 1 every value is `false`, and a
-  stage 1 writer writes nothing else. Stage 2 writes `true` for
-  `visibility_bits` and for the readings it adds, and stage 4 for
-  `keypoints`. A reader then knows whether a stored bit means "sees the
-  surface" or "sees the surface and agrees in colour" without knowing which
-  tool wrote it.
   A flag that is `true` means: computed through the colour model the file
   holds, for the observations of calibrated images. For the observations
   of an image that is not calibrated the content is computed by the rules
@@ -1011,50 +921,38 @@ numbers are placeholders of the right size.)
   or leave it describing an earlier record: when a record changes, what
   was computed through it is computed again in the same edit
   ([Images that are not calibrated](#images-that-are-not-calibrated)), so a
-  `true` flag is always about the records in the file. The four flags and
-  their names are as decided; this fixes what `true` covers.
+  `true` flag is always about the records in the file. Stage 2 writes
+  `true` for `visibility_bits` and for the readings it adds, and stage 4
+  for `keypoints`. A reader then knows whether a stored bit means "sees
+  the surface" or "sees the surface and agrees in colour" without knowing
+  which tool wrote it.
 
-**Keeping it true.** A writer that removes images or cameras removes their
-rows, and one that reorders them reorders the rows. A writer that adds an
-image adds a row at the identity, not calibrated, and one that adds a
-camera adds a row with no curve
-([Images that are not calibrated](#images-that-are-not-calibrated)). A
-writer that replaces a photograph, or changes an image's camera, marks the
-image not calibrated and resets its row. A writer that adds
-tracks or moves poses keeps the record: it is a property of the photographs
-and stays valid, while the leftover in the metadata is a record of the
-calibration that wrote it.
+Still open: the format does not rule out values adjusted by hand, so the
+calibration metadata will have to be able to say that a value did not come
+from the automatic fit. Version 19 has no mark for it, and the form it
+takes is not decided. A record set by hand today is a calibrated image
+with `NaN` standard errors beside the figures of the last joint
+calibration.
 
 #### What `format-versions.md` requires
 
-A new optional entry changes the format's version
-([format-versions.md § When a format's version changes](../formats/format-versions.md#when-a-formats-version-changes)):
-a reader that does not know the section would drop it on a re-save. The
-change consists of
-([§ What a version change consists of](../formats/format-versions.md#what-a-version-change-consists-of)):
+Done as
+[format-versions.md § What a version change consists of](../formats/format-versions.md#what-a-version-change-consists-of)
+lists it: the constant is 19 and the writer writes only that version; the
+reader accepts versions 16 to 19, reads an older file as the identity
+model, and refuses an older file that carries the section or its hash and
+a version 19 file that lacks either; `sfm ws upgrade` rewrites an older
+file by loading and saving it; tests read a file of each older version and
+check what it converts to; the format spec has its "Version 18 → Version
+19" subsection, the tag on the section and a Version History line. The
+checked-in files under `test-data/` are not rewritten. The release notes
+of the release that ships version 19 are still to be written.
 
-- the version constant raised by one (19, if nothing else changes the
-  version first), with the writer writing only that version;
-- the reader accepting the older versions still read and converting a file
-  of one to the in-memory form with no colour model, and refusing an older
-  file that carries the section, as it refuses a version 16 or 17 file that
-  carries a patch surface;
-- `sfm ws upgrade`, which rewrites a `.sfmr` by loading and saving, so it
-  follows from the reader and the writer;
-- tests that read a file of each older version and check what it converts
-  to, and that the reader refuses a newer version;
-- the format spec's "Version 18 → Version 19" subsection, the tags on the
-  new entries and a Version History line;
-- the release notes.
-
-The checked-in files under `test-data/` are not rewritten for it.
-*Decided (2026-12-12):* the colour model is a new format version. The
-alternative not taken was to change version 18 in place, which the rule
-that lets an unreleased version change in place could be read to allow for
-a new section that no checked-in file holds. This draft's reason for a new
-version: development builds have written version 18 files with measured
-surfaces, and a version 18 reader built before the change would drop the
-section from a file that claims a version it reads.
+*Decided (2026-12-12):* the colour model is a new format version. Three
+checked-in files are at version 18 and hold no colour model, so a version
+that requires the section could not be version 18, and a version 18 reader
+built before the change would drop the section from a file that claims a
+version it reads.
 
 ### Proposed interface
 
@@ -1105,12 +1003,23 @@ pub fn calibrate_colour_model(
   `ColourModel::rearranged`, which carries a model to a reconstruction
   whose images or cameras were added, removed or reordered
   ([Images that are not calibrated](#images-that-are-not-calibrated)).
-- **Format crate.** `sfmtool-sfmr-format` reads, writes and validates the
-  section and its metadata.
-- **Binding.** `SfmrReconstruction.calibrate_colour_model(...)` returns a new
+- **Format crate.** Built: `sfmtool-sfmr-format` reads, writes and
+  validates the section and its metadata (`ColourModelColumns`,
+  `validate_colour_model`).
+- **In a reconstruction.** Built: `SfmrReconstruction::colour_model` gives
+  the `StoredColourModel` (the model, each record's standard error and the
+  calibration record), `StoredColourModel::from_calibration` makes one from
+  a joint calibration's result, and `SfmrReconstruction::with_colour_model`
+  returns the reconstruction with it set.
+- **Binding.** Built: the dict `read_sfmr` returns and `write_sfmr` and
+  `SfmrReconstruction.from_data` take carries the section as
+  `colour_model`, a load followed by a save writes it unchanged, and
+  `clone_with_changes` carries it by image name and camera index. Proposed:
+  `SfmrReconstruction.calibrate_colour_model(...)` returns a new
   reconstruction with the model set and the report as a dict; a read-only
   `colour_model` getter; `clone_with_changes(colour_model=...)`, with `None`
-  to drop it. No Python wrapper repeats what the binding does.
+  to reset it to the identity model. No Python wrapper repeats what the
+  binding does.
 - **Applying the record.** Built, in the same spec: a function that maps a
   rendered tile and its sample positions into the common colour space, for
   the viewer and for measurements at stage 1 and for the readings from
@@ -1118,8 +1027,8 @@ pub fn calibrate_colour_model(
   sampler applies the record itself is
   [open question 13](#open-questions).
 - **CLI.** `sfm xform --calibrate-colour-model` and
-  `sfm xform --drop-colour-model`, steps like `--refine-normals` and
-  `--drop-patch-surfaces`.
+  `sfm xform --drop-colour-model`, which resets the model to the identity,
+  steps like `--refine-normals` and `--drop-patch-surfaces`.
 - **Viewer.** An edit, *Calibrate Colour Model*, in the Edit menu, run on
   the background worker and committed as one version of the node, with the
   held-out leftover in the version's label; an MCP tool of the same name;

@@ -25,11 +25,11 @@ system: `.sfmr` data is stored in the canonical right-handed, Z-up world /
 ## Format versions
 
 `metadata.version` records the format version. The current version, which a
-conforming writer writes, is `18`, and the oldest version a reader reads is
-`16`: every entry and key below is that of version 18, with entries added in
-version 17 tagged `(Optional, version 17+)` and those added in version 18
-tagged `(Optional, version 18+)`. A reader refuses a file of any other
-version:
+conforming writer writes, is `19`, and the oldest version a reader reads is
+`16`: every entry and key below is that of version 19, with entries added in
+version 17 tagged `(Optional, version 17+)`, those added in version 18
+tagged `(Optional, version 18+)` and the section added in version 19 tagged
+`(version 19+)`. A reader refuses a file of any other version:
 
 - **Versions 1 to 15**, which releases before sfmtool 0.4 wrote, with a
   message that names the file, its version, the oldest version read and the
@@ -50,7 +50,7 @@ version:
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
   version: `unsupported .sfmr format version V (this build reads versions 16
-  to 18)`.
+  to 19)`.
 
 A writer always writes the current version, whatever optional columns a
 file carries.
@@ -160,6 +160,35 @@ version 18 file a development build wrote before the change, with a measured
 point and its scores, holds that point's scores weighted by the score window.
 A writer with the photographs that reads the point again
 ([Keeping the readings true](#observation-readings-optional)) replaces them.
+
+### Version 18 → Version 19
+
+| Area | Version 18 | Version 19 |
+|------|------------|------------|
+| `colour_model/` section | Not defined | In every file: the colour model's metadata and six columns, per image an exposure offset, three channel offsets, a status and the standard error of the record, per camera a vignetting curve per channel and its covered radius ([Colour model](#11-colour-model-version-19)) |
+| `content_hash.json.zst` | No `colour_model_xxh128` key | `colour_model_xxh128` in every file, folded into `content_xxh128` last, after `measurements_xxh128` where the file has one |
+
+A version 16, 17 or 18 file has no `colour_model/` section and reads as a
+file that holds the identity model: every image not calibrated, no camera
+with a curve, and no calibration. A read followed by a write rewrites it at
+version 19 with that model stored. A reader and a verifier refuse a file
+older than version 19 that carries an entry under `colour_model/` or a
+`colour_model_xxh128` hash, since no writer of those versions wrote them,
+and a version 19 file that lacks the section or the hash. The version
+changed because a version 18 reader does not know the section: it would
+read a file with a fitted colour model as one without, and drop the model
+on a re-save, and its `content_xxh128` check would fail, because
+`colour_model_xxh128` is part of the whole-file digest. Version 18 is
+unreleased (sfmtool 0.4.1 writes version 16), but the three checked-in
+`*_solve_subset_v01.sfmr` files are at version 18 and hold no
+`colour_model/` section, as the version 18 files that development builds
+wrote hold none. A version that requires the section could not be version
+18 without making those files ones a reader refuses, and a version 18
+reader built before the change would drop the section from a file that
+claims a version it reads. So the change took a new version rather than
+changing version 18 in place. The checked-in files are not rewritten: each
+stays at the version it holds, which a reader accepts
+([format-versions.md](format-versions.md#what-a-version-change-consists-of)).
 
 ## Coordinate System Conventions
 
@@ -371,6 +400,14 @@ reconstruction.sfmr (ZIP archive)
         ├── labels.json.zst                    # Human-readable label per measurement
         ├── metadata.json.zst                  # Measurement count and unit_names legend
         └── units.{N}.uint8.zst                # Length unit code per measurement, indexing unit_names
+└── colour_model/                              # (version 19+) The colour model
+    ├── camera_vignetting_covered_radii.{C}.float32.zst    # Covered radius per camera
+    ├── camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst # Vignetting coefficients per camera and channel
+    ├── image_channel_offsets_rgb.{N}.3.float32.zst        # Channel offsets per image, stops
+    ├── image_exposure_offsets.{N}.float32.zst             # Exposure offset per image, stops
+    ├── image_record_standard_errors_rgb.{N}.3.float32.zst # Standard error of each image's record, stops (NaN where not known)
+    ├── image_status.{N}.uint8.zst                         # Status code per image, indexing image_status_names
+    └── metadata.json.zst                                  # The model's definition, the status legend, the calibration record
 ```
 
 **Observation source.** A file declares, at the top level, a
@@ -403,11 +440,13 @@ reads the file as if it were absent, and no hash covers it
 
 **An entry the format defines appears once, under the name the metadata
 gives.** Each entry's name is fixed: its counts are those the metadata states
-(the top-level `image_count`, `point_count` and `observation_count`, or a
+(the top-level `image_count`, `point_count`, `observation_count` and
+`camera_count`, or a
 section's own count, such as `rigs/metadata.json`'s `sensor_count`,
 `derived/depth_statistics.json`'s `num_histogram_buckets` or
 `points3d/metadata.json`'s `patch_bitmap_resolution`), and its shape and dtype
-are those this spec gives it. `points3d/underived_normals_xyz` takes its count
+are those this spec gives it. The `colour_model/` columns take theirs from the top-level
+`image_count` and `camera_count`. `points3d/underived_normals_xyz` takes its count
 from the patch frame instead ([Derived normals](#derived-normals)). A
 section's hash covers an entry under that name only, so a file holding an
 entry of a stem the version defines under any other name, whether a second
@@ -419,6 +458,7 @@ entry holds.
 
 Where:
 - `{N}` = number of items (images, points, measurements, etc.)
+- `{C}` = number of cameras
 - `{S}` = total number of sensors across all rigs
 - `{F}` = number of frames (temporal instants)
 - `{M}` = number of observations (track elements)
@@ -434,7 +474,7 @@ JSON structure describing the reconstruction:
 
 ```json
 {
-  "version": 18,
+  "version": 19,
   "feature_source": "sift_files",
   "operation": "sfm_solve",
   "tool": "colmap",
@@ -471,7 +511,7 @@ JSON structure describing the reconstruction:
 ```
 
 **Field descriptions:**
-- `version`: Format version number, `18` (see [Format versions](#format-versions)).
+- `version`: Format version number, `19` (see [Format versions](#format-versions)).
 - `feature_source`: (required) How each observation's 2D coordinate is carried
   — `"sift_files"` (a reference into a per-image `.sift` file) or
   `"embedded_patches"` (an inline patch-derived keypoint). A file is wholly one
@@ -616,6 +656,7 @@ XXH128 hashes for integrity verification:
   "points3d_xxh128": "...",
   "tracks_xxh128": "...",
   "measurements_xxh128": "...",
+  "colour_model_xxh128": "...",
   "derived_xxh128": "...",
   "content_xxh128": "..."
 }
@@ -636,8 +677,9 @@ in the `content_xxh128` entry below.
 - `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba`, and the patch surface's `patch_height_codes_y_x` and `patch_surface_status` (version 18+; in that order, after `patch_bitmaps_y_x_rgba`, or after `normal_confidence` or `metadata.json` when the bitmaps are absent, and before `patch_u_halfvec_xyz`) — only when they are present.
 - `tracks_xxh128`: The `tracks/` section hash. `feature_indexes` is present for a `sift_files` file and absent for an `embedded_patches` one. `keypoints_xy` participates in either mode (only a version 16 `sift_files` file may lack it) in its lexicographic slot (after `image_indexes`, before `metadata.json`). The optional `observation_confidence` column participates when present, in its lexicographic slot (after `metadata.json`, before `observation_counts`). `reference_observations` participates when present (exactly when `points3d/metadata.json` has `has_uv_frames`), in its lexicographic slot, after `point_indexes`. The patch surface's `patch_visibility_y_x_bits` (version 18+) participates when present, after `observation_counts` and before `plain_bitmap_zncc_deficit` (before `point_indexes` without the observation readings). The eight observation-reading columns participate when `has_observation_readings` is set, each in its lexicographic slot: `blur_matched_bitmap_zncc_deficit` first, before `feature_indexes`; `plain_bitmap_zncc_deficit` after `observation_counts`, before `point_indexes`; and the six `zncc_self_similarity_*` columns last, after `reference_observations`, in the order `cos_view_angle`, `ellipse_axes`, `ellipse_axes_is_at_least`, `ellipse_major_angle`, `tilt_angle`, `zoom`.
 - `measurements_xxh128`: (Optional, version 17+) The `measurements/` section hash, over the entries of every kind present in lexicographic path order: for the distance kind, `measurements/distance/distances`, `measurements/distance/endpoints_xy`, `measurements/distance/image_indexes`, `measurements/distance/labels.json`, `measurements/distance/metadata.json` and `measurements/distance/units`, in that order. Present if and only if the `measurements/` section exists, that is, if at least one kind is present.
+- `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its seven entries in lexicographic path order: `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offsets_rgb`, `image_exposure_offsets`, `image_record_standard_errors_rgb`, `image_status` and `metadata.json`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
 - `derived_xxh128`: (required) The `derived/` section hash, over `depth_statistics.json.zst` then `observed_depth_histogram_counts`. Verified like every other section hash, and **not** part of `content_xxh128`. A file without it is refused.
-- `content_xxh128`: The whole-file digest over the section hashes that say what the reconstruction *is*, in the order metadata, cameras, rigs (if present), frames (if present), images, points3d, tracks, measurements (if present). The `derived/` section is excluded (see "Derived data is verified but not identifying").
+- `content_xxh128`: The whole-file digest over the section hashes that say what the reconstruction *is*, in the order metadata, cameras, rigs (if present), frames (if present), images, points3d, tracks, measurements (if present), colour model (version 19+). The `derived/` section is excluded (see "Derived data is verified but not identifying").
 
 **Note**: The two top-level entries `content_hash.json.zst` and
 `written.json.zst` are outside every section hash and so outside
@@ -2803,7 +2845,7 @@ alone, which the file holds.
   verifier checks the two agree.
 - `has_keypoints_xy`: whether the `keypoints_xy` column below is
   present. It is a presence flag, not a mode flag: `true` in every
-  version 17 or 18 file, of either mode. A version 16 `sift_files` file sets it
+  file of version 17 or later, of either mode. A version 16 `sift_files` file sets it
   exactly when that file carries the column, and a missing flag is `false`
   there. An `embedded_patches` file of any version carries the column, since
   it is that mode's observation coordinate, and a reader and a verifier refuse
@@ -2887,9 +2929,9 @@ The inline 2D keypoint for each observation:
   `sift[feature_indexes[j]]`, and the two need not agree: a producer may write a
   refined position that no `.sift` file holds. The `.sift` files stay the
   referenced source of the feature itself (descriptor, scale, affine shape).
-- **Presence**: `has_keypoints_xy = true`. Required in every version 17 or
-  18 file, of either mode: a writer refuses a `sift_files` file without it, and
-  a reader and a verifier refuse a version 17 or 18 `sift_files` file whose
+- **Presence**: `has_keypoints_xy = true`. Required in every file of version
+  17 or later, of either mode: a writer refuses a `sift_files` file without it, and
+  a reader and a verifier refuse a `sift_files` file of version 17 or later whose
   `has_keypoints_xy` is `false` or absent, or that lacks the entry. A version
   16 `sift_files` file may lack it. A reader MAY build the column for such a
   file from `sift[feature_indexes[j]]`, but only when every `.sift` it reads
@@ -3403,7 +3445,7 @@ every reading, so no reading depends on what a writer puts in it:
 
 These are the samples every writer of the readings has
 read since the readings were first stored, so the rule holds for the readings
-of a version 16 or 17 file as for those of a version 18 one.
+of a version 16 or 17 file as for those of a later one.
 
 ##### A measured point
 
@@ -3622,6 +3664,323 @@ reader and verifier all enforce them:
 - `labels.json.zst` is a JSON array of exactly `distance_measurement_count`
   strings, none of them empty or only white space.
 
+### 11. Colour model (version 19+)
+
+The `colour_model/` section stores the reconstruction's **colour model**: a
+few numbers per image and per camera that say how the photographs differ in
+overall brightness and in colour balance, and how each camera's lens darkens
+the picture away from its centre. Dividing a photograph's pixel values by
+what the model says of that photograph maps them into one colour space that
+the photographs of the reconstruction share, the **common colour space**, in
+which a surface that looks the same from every direction has the same value
+in every photograph that shows it.
+
+Every file of version 19 or later holds the section, with all seven of its
+entries. A file for which no model was fitted holds the **identity model**:
+every image not calibrated, with an exposure offset and channel offsets of
+`0`, and every camera with zero coefficients and a covered radius of `0`.
+Applying the identity model changes no value. The section is required
+rather than optional so that a reconstruction with no fitted model has one
+spelling, and so one `content_xxh128`: were the section optional, a file
+without it and a file holding the identity model would say the same thing
+under two hashes.
+
+`N` is the image count and `C` the camera count, the top-level
+`image_count` and `camera_count`. Row `i` of a per-image entry belongs to
+image `i` and row `k` of a per-camera entry to camera `k`.
+
+| Entry | Shape, type | Meaning |
+|---|---|---|
+| `colour_model/metadata.json.zst` | JSON | The model's definition, the status legend, the record of the calibration and the `applied_to` flags ([below](#colour_modelmetadatajsonzst)) |
+| `colour_model/image_exposure_offsets.{N}.float32.zst` | `(N,)` `float32` | Per image, its exposure offset `Δt`, in stops |
+| `colour_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | Per image, its channel offsets `c_R`, `c_G`, `c_B`, in stops, summing to `0` |
+| `colour_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | Per image, a code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
+| `colour_model/image_record_standard_errors_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | Per image and channel, the standard error of the image's record, in stops; `NaN` where it is not known |
+| `colour_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel (R, G, B), the vignetting coefficients `a_1`, `a_2`, `a_3` |
+| `colour_model/camera_vignetting_covered_radii.{C}.float32.zst` | `(C,)` `float32` | Per camera, its covered radius `R`, in units of the centre-to-corner distance |
+
+#### The model
+
+A stop is a factor of two: an offset of `1` stop is twice as bright. A
+photograph's stored 8-bit value `S` in channel `ch` (R, G or B) at pixel
+position `x`, in image `i` taken with camera `k`, is mapped into the common
+colour space in linear light:
+
+```
+v        = S / 255
+L        = v / 12.92                      where v <= 0.04045
+L        = ((v + 0.055) / 1.055)^2.4      otherwise
+log2 g   = Δt_i + c_i,ch + log2 v_k,ch(r(x))
+L_common = L / 2^(log2 g)
+```
+
+- **The decode** from `S` to `L` is the sRGB decode of IEC 61966-2-1. The
+  model is applied to the decoded, linear value, not to the stored one.
+- **`Δt_i`**, the **exposure offset** of image `i`, is how many stops
+  brighter the photograph is than the common colour space, in all three
+  channels alike: the effect of its exposure time, aperture, gain and the
+  camera's own tone processing together.
+- **`c_i,ch`**, the **channel offsets** of image `i`, are the photograph's
+  colour balance as one offset per channel, in stops. The three sum to `0`,
+  so they hold no overall brightness.
+- **`log2 v_k,ch(r)`**, the **vignetting** of camera `k`, is
+  `a_1 ρ² + a_2 ρ⁴ + a_3 ρ⁶` with `ρ = min(r, R_k)`, where `a_1`, `a_2`,
+  `a_3` are the camera's coefficients for the channel and `R_k` its covered
+  radius. It is `0` at the centre, so the curve holds no overall brightness
+  either.
+- **The radius** `r(x)` is the distance of `x` from the image centre,
+  `(width / 2, height / 2)` of the camera, divided by the distance from the
+  centre to a corner, so it is `0` at the centre and `1` at a corner. A
+  position is in pixels, with the centre of the pixel in column `x` and row
+  `y` at `(x + 0.5, y + 0.5)`.
+- **The covered radius** `R_k` is the largest radius the curve was fitted on
+  data for. At every larger radius the curve keeps the value it has at
+  `R_k`: a polynomial fitted to observations says nothing beyond them, and
+  left to run on it can reach stops of gain at a corner no observation is
+  near. A covered radius of `1` or more holds nothing inside the photograph.
+  A covered radius of `0` holds the curve at its centre value, so the camera
+  has no vignetting whatever its coefficients; a camera with no curve stores
+  zero coefficients and a covered radius of `0`.
+- **A photograph with fewer than three channels** is read as grey: its
+  first channel is taken for R, G and B.
+
+The values are `float32`. The differences the model describes are judged
+against a held-out leftover of hundredths of a stop
+([below](#colour_modelmetadatajsonzst)), and a `float32` near `1` resolves
+`1.2 · 10⁻⁷`, so a narrower type would save seven values per image and ten
+per camera at the cost of a rounding rule, and a wider one would store
+digits no fit determines.
+
+#### The status of an image
+
+Each image is in one of two states, stored as a code into the
+`image_status_names` legend of the metadata, as a per-point constraint is a
+code into its own legend:
+
+- **`not_calibrated`**: the image has no record. Its exposure offset and
+  channel offsets are `0` and its standard errors are `NaN`. The zeros are
+  not a measurement that the photograph matches the common colour space;
+  they say nothing about it. A consumer that compares colours through the
+  model treats the photograph as not in the common colour space.
+- **`calibrated`**: the image's record was fitted, and the photograph
+  divided by it is in the common colour space of the image's connected set
+  ([below](#recentring-and-connected-sets)).
+
+There is no state for how a record was obtained. An image added to a
+reconstruction after a calibration is not calibrated.
+
+A writer states the legend `["not_calibrated", "calibrated"]`. A reader
+resolves each stored code through the legend the file states, which names at
+least one status, only these two, and each at most once.
+
+#### The standard error of a record
+
+`image_record_standard_errors_rgb[i, ch]` is the standard error, in stops,
+of the record of image `i` in channel `ch`, the sum `Δt_i + c_i,ch`, as the
+calibration that fitted the record reported it. It says how well the record
+is known: a consumer that judges a colour difference through the record of
+an image adds it to what it expects the difference to be. A row is three
+finite values that are not negative, or three `NaN` where the standard
+error is not known. The row of an image that is not calibrated is `NaN`.
+
+#### Recentring and connected sets
+
+Adding one constant to the exposure offset of every image, or to one
+channel's offset of every image, changes no comparison between two
+photographs, so the photographs alone do not fix those constants. A **joint
+calibration**, one that fits every image's record and every camera's
+vignetting together, fixes them by **recentring**: over the calibrated
+images of each connected set, it leaves the mean exposure offset `0` and
+the mean channel offset `0` in each channel. No image is taken as the
+reference.
+
+A **connected set** is a set of images whose records are in one common
+colour space: the images a joint calibration joined, directly or through
+other images, by points seen in more than one of them. The exposure of an
+image of one set relative to an image of another is not known.
+`calibration.image_connected_sets` in the metadata gives each image's set.
+
+The means are `0` straight after a joint calibration and need not be `0`
+afterwards. A writer that calibrates an image on its own
+against the records already there, that adds an image or that removes one
+changes no other record, so that everything computed through the other
+records stays valid; the means over the calibrated images the file then
+holds are whatever those changes leave. A reader does not check the means.
+What holds for every image of every file is that its three channel offsets
+sum to `0`, within `10⁻⁴` stops.
+
+#### `colour_model/metadata.json.zst`
+
+The metadata states the model in the file itself, so that a reader with the
+file alone can apply it, and records the calibration that fitted it. It has
+exactly these six keys:
+
+```json
+{
+  "image_count": 17,
+  "camera_count": 1,
+  "model": {
+    "decode": "L = v / 12.92 where v <= 0.04045, else ((v + 0.055) / 1.055)^2.4, with v = S / 255 and S the stored 8-bit value, per channel",
+    "apply": "L_common = L / 2^(exposure_offset + channel_offset + log2_vignetting), per channel, with the exposure_offset and channel_offset of the pixel's image and the log2_vignetting of that image's camera at the pixel",
+    "stages": [
+      { "name": "exposure", "scope": "image",
+        "definition": "exposure_offset: stops by which the image is brighter than the common colour space" },
+      { "name": "channel_offsets", "scope": "image",
+        "definition": "channel_offset per R, G, B, in stops, summing to 0 over the three channels" },
+      { "name": "vignetting", "scope": "camera",
+        "definition": "log2_vignetting = a1*p^2 + a2*p^4 + a3*p^6 per channel, p = min(r, covered_radius), r the distance of the pixel position from the image centre (width / 2, height / 2) divided by the centre-to-corner distance, the centre of the pixel at column x and row y at (x + 0.5, y + 0.5), covered_radius per camera" }
+    ],
+    "recentring": "a joint calibration leaves the mean exposure_offset 0 and the mean channel_offset 0 per channel over the calibrated images of each connected set; a later change that calibrates, adds or removes images changes no other record, so the means over the calibrated images of a file need not be 0",
+    "clipped": "a calibration leaves out of its fit every sample with a photograph pixel of 0 or 255 in any channel under the sample's footprint"
+  },
+  "image_status_names": ["not_calibrated", "calibrated"],
+  "calibration": {
+    "state": "calibrated",
+    "point_count": 259,
+    "observation_count": 1235,
+    "image_connected_sets": [0, 0, 0],
+    "held_out_leftover_stops_rgb": [0.086, 0.075, 0.113],
+    "held_out_leftover_common_stops": 0.084,
+    "held_out_leftover_chromatic_stops": 0.048,
+    "options": {
+      "min_observations": 3,
+      "min_texels": 20,
+      "trim_share": 0.8,
+      "max_rounds": 10,
+      "tolerance_stops": 0.003,
+      "sampler": "per_view",
+      "anisotropic_threshold": 1.5
+    }
+  },
+  "applied_to": {
+    "patch_bitmaps": false,
+    "observation_readings": false,
+    "visibility_bits": false,
+    "keypoints": false
+  }
+}
+```
+
+(`image_connected_sets` has one entry per image; three are shown. The
+metadata is stored with its keys sorted, as every JSON entry is. A number
+that holds a `float32` value is written as that value exactly, so a file
+shows `0.0860000029206276` where the value is the `float32` nearest `0.086`,
+and a reader takes the nearest `float32` of the number it reads.)
+
+- **`image_count`**, **`camera_count`**: the top-level counts, repeated.
+- **`model`** is the definition of [the model](#the-model) in words and
+  formulas: the decode, the formula that applies a record, one entry per
+  term with its name, whether it is stored per image or per camera and its
+  definition, the recentring statement, and which samples a calibration
+  leaves out. It is checked documentation, not a set of parameters: a file
+  holds exactly the object above, and a reader refuses a `model` that
+  differs from it in any key or value. A model with another term or another
+  formula is therefore a change of format version.
+- **`image_status_names`**: the legend
+  [the status of an image](#the-status-of-an-image) is read through.
+- **`calibration`** records the last joint calibration of the model. Its
+  `state` is `calibrated` exactly when at least one image is calibrated, and
+  `not_calibrated` otherwise.
+  - With the state `not_calibrated` the object holds `state` alone.
+  - With the state `calibrated` it holds exactly the eight keys above.
+    `point_count` and `observation_count` are the points and the
+    observations that calibration used. `image_connected_sets` gives, per
+    image, its [connected set](#recentring-and-connected-sets): two images
+    with the same number are in one set, any numbering does, and the entry
+    of an image that is not calibrated says nothing about a record, since
+    the image has none. `held_out_leftover_stops_rgb` is the **held-out
+    leftover** per channel: what the model leaves unexplained, measured as
+    the robust standard deviation, in stops, of the brightness of each
+    view of a point against the point's other views, about the point's
+    median, on points the fit did not use.
+    `held_out_leftover_common_stops` is the same statistic of each view's
+    mean over the three channels and `held_out_leftover_chromatic_stops`
+    that of each channel's difference from that mean. Each leftover is
+    finite and not negative. `options` are the settings of the fit: the
+    fewest views a point needed (`min_observations`, at least `2`), the
+    fewest texels it needed that every view saw and none clipped
+    (`min_texels`, at least `1`), the share of a tile's texels a view's
+    brightness was fitted on (`trim_share`, in `(0, 1]`), the most rounds a
+    fit ran (`max_rounds`, at least `1`), the change in stops under which a
+    fit stopped (`tolerance_stops`, finite and not negative), and the
+    `sampler` the views were rendered with, with its
+    `anisotropic_threshold`, as
+    [The sampler of a render](#the-sampler-of-a-render) defines them:
+    `per_view` with a finite threshold, or `bilinear`, `bilinear_mip` or
+    `anisotropic` with `null`.
+  - The counts, the leftover and the options are those of that calibration
+    as it ran. A writer that later adds, removes or reorders images, or
+    calibrates an image on its own against the records already there,
+    leaves them as they are and changes only `image_connected_sets`, which
+    always has one entry per image of the file. So `point_count` and
+    `observation_count` can exceed what the file holds, and the leftover is
+    the figure every calibrated record of the file was judged against: a
+    record fitted on its own afterwards is kept where its standard error is
+    below it.
+  - A file whose last calibrated image was removed holds the state
+    `not_calibrated` and no figures, since it holds no record that
+    calibration fitted. Its cameras keep their curves.
+- **`applied_to`** names the four kinds of content of a file that are
+  computed from the photographs and could be computed through the colour
+  model: the patch bitmaps, the observation readings, the visibility bits
+  and the keypoints. In version 19 each flag is `false`: nothing a file
+  holds is computed through its colour model, and every value in the other
+  sections means what it means in a file with the identity model. A reader
+  refuses a flag that is not `false`, so a file cannot make a claim this
+  version does not define; a version that computes content through the
+  model defines what its `true` covers
+  ([drafts/image-photometric-model.md](../drafts/image-photometric-model.md#the-metadata-object)
+  proposes it).
+
+#### Keeping the model true
+
+The model describes photographs, so it changes only with them. A writer
+that moves poses or points, or adds or removes tracks, keeps the section as
+it is. A writer that changes the images or the cameras keeps the section in
+step:
+
+- one that removes an image or a camera removes its row, and one that
+  reorders them reorders the rows, with each image's entry of
+  `image_connected_sets`;
+- one that adds an image adds a row at the identity, not calibrated, with
+  `NaN` standard errors and a connected set of its own, and one that adds a
+  camera adds a row of zero coefficients and a covered radius of `0`;
+- one that replaces an image's photograph, or pairs an image with another
+  camera, resets the image's row to the identity, not calibrated, and one
+  that gives a camera another width or height, which makes it the camera of
+  other pictures, resets the camera's row and the rows of its images;
+- none of these changes the record of another image or recentres, and none
+  changes the counts, the leftover or the options of `calibration`, which
+  goes to the state `not_calibrated` only when no calibrated image is left.
+
+#### Presence and validity of the colour model
+
+A valid `colour_model/` section satisfies all of the following; the writer,
+the reader and the verifier all enforce them:
+
+- a file of version 19 or later holds all seven entries and
+  `content_hash.colour_model_xxh128`; a file of an older version holds
+  neither an entry under `colour_model/` nor the hash key;
+- each entry has the shape its name gives for the file's `image_count` and
+  `camera_count`;
+- `metadata.json.zst` holds exactly the six keys, its counts equal the
+  top-level ones, and its `model` and `applied_to` are exactly the objects
+  this version states;
+- `image_status_names` is a non-empty list of unique names from
+  `["not_calibrated", "calibrated"]`, and every `image_status` code is below
+  its length;
+- every exposure offset, channel offset and vignetting coefficient is
+  finite, each image's three channel offsets sum to `0` within `10⁻⁴`, and
+  every covered radius is finite and not negative;
+- an image that is not calibrated has an exposure offset of `0`, channel
+  offsets of `0` and standard errors of `NaN`;
+- a calibrated image's standard errors are three finite values that are not
+  negative, or three `NaN`;
+- `calibration.state` is `calibrated` exactly when some image is calibrated,
+  and the object holds exactly the keys of its state, with
+  `image_connected_sets` one entry per image, each leftover finite and not
+  negative, and each option in its range.
+
 ### Observation source
 
 A file declares at the top level which kind of observation it carries —
@@ -3779,6 +4138,8 @@ frame is per point (not per observation), two views of the same point share
 - `point_indexes[j]` → index into `points3d` arrays
 - `measurements/distance/image_indexes[i, k]` → index into `images` arrays (for endpoint `k ∈ {0, 1}` of distance measurement `i`), or `0xFFFFFFFF` for an absent endpoint
 - `measurements/distance/units[i]` → index into `measurements/distance/metadata.json`'s `unit_names` legend
+- `colour_model/image_status[i]` → index into `colour_model/metadata.json`'s `image_status_names` legend
+- `colour_model/metadata.json`'s `calibration.image_connected_sets[i]` → the connected set of image `i`, a number with no meaning beyond which images share it
 
 ## Compression Details
 
@@ -3854,7 +4215,7 @@ For the structure, a file fails verification when:
   states;
 - `has_feature_indexes` in `tracks/metadata.json` disagrees with
   `feature_source`, an `embedded_patches` file sets `has_keypoints_xy` to
-  `false`, or a version 17 or 18 `sift_files` file does not set it to `true`;
+  `false`, or a `sift_files` file of version 17 or later does not set it to `true`;
 - `keypoints_xy` is not `observation_count` rows of 8 bytes, or a row is not
   finite or lies outside `[0, width) × [0, height)` of its image's camera, the
   constraint [`tracks/keypoints_xy`](#trackskeypoints_xym2float32zst) states;
@@ -3897,7 +4258,11 @@ For the structure, a file fails verification when:
   `distance_measurement_count < 1`, disagrees with top-level
   `distance_measurement_count` or lacks a valid `unit_names` legend, or any
   `measurements/distance/` column has the wrong byte length or breaks a rule
-  of [Measurements](#10-measurements-optional-version-17).
+  of [Measurements](#10-measurements-optional-version-17);
+- a file older than version 19 carries `colour_model_xxh128` or any
+  `colour_model/` entry, a file of version 19 or later lacks the hash or
+  one of the seven entries, or the section breaks a rule of
+  [Presence and validity of the colour model](#presence-and-validity-of-the-colour-model).
 
 A verifier reports every failure it finds rather than stopping at the first; a
 file whose entries it cannot read at all is an error, not a list of failures.
@@ -3931,7 +4296,8 @@ with `SfmrError::VersionNoLongerRead`, which the Python bindings raise as
 `OSError`, and `verify_sfmr` reports it as the file's one error. The
 format crate holds the current version as `SFMR_FORMAT_VERSION`, the
 measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
-gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the version from which a
+gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
+`COLOUR_MODEL_FORMAT_VERSION` (`19`), the version from which a
 `sift_files` file must carry `tracks/keypoints_xy` as
 `SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
 `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
@@ -4331,6 +4697,39 @@ describes. Other parts of this spec are implemented by:
   reconstruction and sets the field. The five units and their lengths in
   metres are `sfmtool_sfmr_format::WORLD_SPACE_UNITS`, re-exported by
   `sfmtool-core`, with `world_space_unit_in_metres` to look one up.
+- The colour model: the columns are `ColourModelColumns`, with the record
+  of the last joint calibration as `ColourCalibrationRecord` and its options
+  as `StoredColourCalibrationOptions`, and the status codes are
+  `ColourImageStatus`, in
+  [`colour_model.rs`](../../crates/sfmtool-sfmr-format/src/colour_model.rs).
+  `validate_colour_model` checks the columns and the record against the
+  image and camera counts, and read, write and verify all route through it;
+  the metadata's keys, its `model` and `applied_to` objects and its legend
+  are checked by the parser in the same file, which read and verify share.
+  `ColourModelColumns::identity` is the identity model, which `read_sfmr`
+  returns for a file older than version 19 and `write_sfmr` stores for a
+  value whose `SfmrData::colour_model` is `None`. `write_sfmr` stores it
+  too for a value that holds an identity model of other counts
+  (`ColourModelColumns::is_identity`), as a value whose images or cameras
+  were replaced after it was read does, since an identity model of any
+  counts says only that nothing was fitted; a model with a fitted value
+  and other counts is refused. The strings of the `model`
+  object are the constants `COLOUR_MODEL_DECODE`, `COLOUR_MODEL_APPLY`,
+  `COLOUR_MODEL_EXPOSURE`, `COLOUR_MODEL_CHANNEL_OFFSETS`,
+  `COLOUR_MODEL_VIGNETTING`, `COLOUR_MODEL_RECENTRING` and
+  `COLOUR_MODEL_CLIPPED`, and the tolerance on the sum of an image's channel
+  offsets is `COLOUR_CHANNEL_OFFSET_SUM_TOLERANCE`. In memory,
+  `SfmrReconstruction::colour_model` gives a `StoredColourModel`, which
+  holds the model as `sfmtool-core`'s `ColourModel` with the standard errors
+  and the calibration record, and which every operation that changes the
+  images carries
+  ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-colour-model-of-a-reconstruction)).
+  Python sees the section in the dict `read_sfmr` returns and `write_sfmr`
+  and `SfmrReconstruction.from_data` take, as `colour_model`: a dict of the six columns under the names of
+  their entries and `calibration`, the record as a dict with
+  `image_connected_sets` as a `uint32` array, or `None` where no image is
+  calibrated; `SfmrReconstruction` has no accessor for the model, and a
+  `load` followed by a `save` writes the section as it was read.
 - Measurements: `MeasurementsData`, the section with one `Option` field per
   kind (`distance: Option<DistanceMeasurementsData>`; the default, every kind
   `None`, means no measurements), `DistanceMeasurementsData`,
@@ -4602,10 +5001,20 @@ appropriate units (e.g., "xyz: (1234.0, -567.0, 2891.0) mm" instead of bare numb
 ## Version History
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that
-reads versions 1 to 15; this build reads versions 16 to 18
+reads versions 1 to 15; this build reads versions 16 to 19
 ([Format versions](#format-versions)).
 
-- **Version 18**: the current version. Adds the optional patch surface,
+- **Version 19**: the current version. Adds the `colour_model/` section,
+  in every file: per image an exposure offset, three channel offsets
+  summing to zero, a status (`not_calibrated` or `calibrated`) and the
+  standard error of the record, per camera three vignetting coefficients
+  per channel and a covered radius past which the curve is held, all in
+  stops, and a metadata object that states the model, the record of the
+  last joint calibration (its connected sets, counts, held-out leftover and
+  options) and four `applied_to` flags, each `false`. Its hash,
+  `colour_model_xxh128`, is part of `content_xxh128`. A file with no fitted
+  model holds the identity model, which is what an older file reads as.
+- **Version 18**: adds the optional patch surface,
   `points3d/patch_height_codes_y_x` (per-texel height codes on the curve
   `h = code · (32 + |code|) / 20193`, `−128` excluded),
   `points3d/patch_surface_status` (per point, `0` unmeasured or `1`
