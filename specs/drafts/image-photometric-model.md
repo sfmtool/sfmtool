@@ -4,7 +4,7 @@
 `.sfmr` file, introduced in four stages. Nothing in it is built: no code, no
 format change and no standing spec changes with this draft.
 
-Decided by the maintainer (2026-10-10, and 2026-12-12 to 2026-12-13):
+Decided by the maintainer (2026-10-10 and 2026-12-12):
 
 - every photograph of a reconstruction carries a **colour record**: a
   per-image part that changes from shot to shot and a per-camera part that a
@@ -455,7 +455,7 @@ in the first version:
 - **Desaturation** (a blend toward luminance per image). Fitted per pair in
   the 2026-10-10 measurement, where it did not separate right members from
   wrong ones, and not fitted per image in any measurement. One case of the
-  2026-12-13 measurement showed a view less saturated than the others.
+  2026-12-12 measurement showed a view less saturated than the others.
   Deferred.
 - **The vignetting centre.** Fixed at the image centre, as it was in the
   measurement. [Open question 12](#open-questions).
@@ -489,7 +489,7 @@ taps is `0` or `255` in any channel, read on the photograph's own pixels as
 core's `clipped_share` reads them, since the sampler's blending moves a
 clipped value off the limit. A texel that is clipped in any view is left
 out of the fit for the whole point, and the count is reported. The
-2026-12-13 measurement read clipping on tile values (at or above 250, at or
+2026-12-12 measurement read clipping on tile values (at or above 250, at or
 below 3) instead, and reports the photograph-level share beside it; which
 rule the calibration uses is [open question 16](#open-questions).
 
@@ -684,7 +684,8 @@ numbers are placeholders of the right size.)
   or `calibrated`), from how many points and observations of this
   reconstruction, the held-out leftover per channel with its common and
   chromatic parts, and the settings of the fit. A record set by hand or
-  carried from another file would need a third state; none is proposed.
+  carried from another file is neither; no state or other mark for it is
+  proposed.
   Since the format does not rule out values adjusted by hand, the
   calibration metadata has to be able to say that a value did not come
   from the automatic fit. The form that takes is not decided.
@@ -730,10 +731,10 @@ The checked-in files under `test-data/` are not rewritten for it.
 *Decided (2026-12-12):* the colour model is a new format version. The
 alternative not taken was to change version 18 in place, which the rule
 that lets an unreleased version change in place could be read to allow for
-a new section that no checked-in file holds; but development builds have
-written version 18 files with measured surfaces, and a version 18 reader
-built before the change would drop the section from a file that claims a
-version it reads.
+a new section that no checked-in file holds. This draft's reason for a new
+version: development builds have written version 18 files with measured
+surfaces, and a version 18 reader built before the change would drop the
+section from a file that claims a version it reads.
 
 ### Proposed interface
 
@@ -800,7 +801,7 @@ pub fn calibrate_colour_model(
 
 ## Measured
 
-Each number is as measured on the named dataset. The 2026-12-13 datasets
+Each number is as measured on the named dataset. The 2026-12-12 datasets
 are copies of the checked-in `dino_dog_toy` and `seoul_bull_sculpture`
 ground truths with measured patch surfaces, and a private 34-photograph
 phone capture at 200 MP ("the private capture" below). Every visual
@@ -843,7 +844,7 @@ which the 2026-12-12 ruling removes.
 
 ### What each model stage explains
 
-(2026-12-13.) The gain that maps a view onto the median of its point's
+(2026-12-12.) The gain that maps a view onto the median of its point's
 other views, per channel, over 1,125 observations of 245 points
 (`seoul_bull_sculpture`), 5,850 of 300 (`dino_dog_toy`) and 4,631 of 500
 (the private capture). Before any model its base-2 logarithm has a trimmed
@@ -866,7 +867,7 @@ explained, on points held out of the fit, as the stages are added in order:
 
 ### The leftover
 
-(2026-12-13.) After the three stages, read on the fit over all the sampled
+(2026-12-12.) After the three stages, read on the fit over all the sampled
 points. On points held out of the fit the per-channel robust standard
 deviation is 0.076, 0.140 and 0.082 stops; the other rows were not read
 held out.
@@ -897,7 +898,7 @@ leaves 0.29 and 0.25 stops.
 
 ### The record against per-tile normalisation
 
-(2026-12-13.) On 39 reviewed views of the private capture, each read three
+(2026-12-12.) On 39 reviewed views of the private capture, each read three
 ways: with per-tile normalisation, with the record only, and with the
 record and then a bounded per-tile gain.
 
@@ -919,7 +920,7 @@ record and then a bounded per-tile gain.
 
 ### The as-is reading on clean views
 
-(2026-12-13; every fit and bar in-sample.) The reading of
+(2026-12-12; every fit and bar in-sample.) The reading of
 [stage 2](#stage-2-masking-and-judging-through-the-colour-model), on views
 flagged clean.
 
@@ -952,7 +953,7 @@ flagged clean.
 
 ### Localization: as is against ZNCC
 
-(2026-12-13.) Fourteen observations of two `dino_dog_toy` points moved more
+(2026-12-12.) Fourteen observations of two `dino_dog_toy` points moved more
 than 2 px between two builds. Each was rendered at both keypoints and
 compared with the median of its point's other views; "right" is the
 keypoint nearer its leave-one-out reprojection.
@@ -969,7 +970,7 @@ The tile-wide level shifts involved are at most 0.11 stops, inside
 
 ### Position significance
 
-(2026-12-13.) On 150 `dino_dog_toy` points, the number of standard
+(2026-12-12.) On 150 `dino_dog_toy` points, the number of standard
 deviations by which a patch's true position beats its nearest confusable
 position 3 grid px or more away (the **localization margin**):
 
@@ -995,12 +996,12 @@ have a disagreeing minority view.
 
 ## Open questions
 
-Questions 1 to 10 are the decisions the 2026-12-13 derivation left to the
+Questions 1 to 10 are the decisions the 2026-12-12 derivation left to the
 maintainer. Questions 11 to 18 are the earlier draft's that still stand and
 those this revision raises. The earlier draft's question on the form of the
 local deviation is closed by the ruling against a per-tile fit.
 
-1. **When the localizer's objective leaves ZNCC.** *Decided (2026-12-13):*
+1. **When the localizer's objective leaves ZNCC.** *Decided (2026-12-12):*
    localization stays ZNCC until stage 4.
 2. **Whether a comparison that is blind to a tile-wide offset by
    construction counts as a per-tile mean term.** Choices: it does, and
