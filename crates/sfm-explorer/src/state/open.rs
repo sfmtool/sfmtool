@@ -262,12 +262,21 @@ fn refused_before_read(path: &Path) -> Option<String> {
     if has_sfmr_extension(path) || starts_as_zip(path) {
         return None;
     }
-    let photographs = path.parent().unwrap_or(Path::new("."));
     Some(format!(
         "Failed to load {shown}: it is not a .sfmr reconstruction file, which is what \
          SfM Explorer opens. {}",
-        how_to_make_one(photographs)
+        how_to_make_one(photographs_beside(path))
     ))
+}
+
+/// The directory of the photograph at `path`, as a command run in the viewer's
+/// current directory names it: `.` for a bare file name, whose parent is the
+/// empty path.
+fn photographs_beside(path: &Path) -> &Path {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    }
 }
 
 /// The sentence saying how to make a reconstruction of the photographs in

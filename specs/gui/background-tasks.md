@@ -995,7 +995,8 @@ folder of them is better told what it opens than shown the reader's ZIP error:
 - a file whose extension is not `.sfmr`, in any case, and whose first four
   bytes are not a ZIP local file header, such as a photograph, with "it is not
   a .sfmr reconstruction file, which is what SfM Explorer opens." followed by
-  the same sentence for the photographs in its directory.
+  the same sentence for the photographs in its directory, which is `.` for a
+  bare file name given on a command line run in that directory.
 
 Each refusal starts "Failed to load {path}: ". A file named `.sfmr`, and a ZIP
 archive under another name, go to the reader, so a damaged reconstruction file

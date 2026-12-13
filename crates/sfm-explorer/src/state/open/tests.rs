@@ -649,6 +649,20 @@ fn a_directory_is_refused_naming_its_reconstruction_files() {
     assert!(state.running_tasks().next().is_none());
 }
 
+/// The photographs beside a file named without a directory, as on a command
+/// line run in their own directory, are in `.`, not in the empty path.
+#[test]
+fn the_photographs_beside_a_bare_file_name_are_in_the_current_directory() {
+    assert_eq!(
+        super::photographs_beside(Path::new("photo.jpg")),
+        Path::new(".")
+    );
+    assert_eq!(
+        super::photographs_beside(Path::new("images/photo.jpg")),
+        Path::new("images")
+    );
+}
+
 /// A path is one word of a command as it is when no shell splits or expands
 /// it, and in double quotes when one would.
 #[test]
