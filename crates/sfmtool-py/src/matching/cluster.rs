@@ -24,6 +24,7 @@ use sfmtool_core::patch::cluster_refine::{
     MAX_PATCH_ELONGATION,
 };
 
+use crate::helpers::value_err;
 use crate::patches::args::parse_patch_window;
 use crate::patches::views::{build_photographs_from_image_list, PyImagePyramidSet, PyramidSet};
 use crate::progress::{run, PyProgress, Watch};
@@ -290,55 +291,17 @@ pub fn clusters_to_pair_matches(
     let features: Cow<'_, [u32]> = to_contiguous!(member_features);
     let img_starts: Cow<'_, [u32]> = to_contiguous!(image_starts);
 
-    // Validate the CSR arrays up front so bad indices surface as ValueError
-    // rather than a panic in the core expansion.
-    let m = images.len();
-    if features.len() != m {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "member_images ({m}) and member_features ({}) must have the same length",
-            features.len()
-        )));
-    }
-    let csr_valid = !starts.is_empty()
-        && starts[0] == 0
-        && starts.windows(2).all(|w| w[0] <= w[1])
-        && *starts.last().unwrap() as usize == m;
-    if !csr_valid {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "cluster_starts must be non-decreasing, start at 0, and end at M ({m})"
-        )));
-    }
-    let img_starts_valid = img_starts.len() >= 2
-        && img_starts[0] == 0
-        && img_starts.windows(2).all(|w| w[0] <= w[1])
-        && *img_starts.last().unwrap() as usize == n;
-    if !img_starts_valid {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "image_starts must be non-decreasing, start at 0, and end at N ({n})"
-        )));
-    }
-    let n_images = img_starts.len() - 1;
-    for i in 0..m {
-        let img = images[i] as usize;
-        if img >= n_images
-            || (img_starts[img] + features[i]) as usize >= img_starts[img + 1] as usize
-        {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "cluster member {i} (image {img}, feature {}) is out of range",
-                features[i]
-            )));
-        }
-    }
-
-    let pairs = py.detach(|| {
-        let clusters = Clusters {
-            cluster_starts: ndarray::Array1::from_vec(starts.into_owned()),
-            member_images: ndarray::Array1::from_vec(images.into_owned()),
-            member_features: ndarray::Array1::from_vec(features.into_owned()),
-        };
-        let view = ArrayView2::from_shape((n, dim), data.as_ref()).expect("contiguous corpus");
-        cluster_match::clusters_to_pair_matches(&clusters, view, &img_starts)
-    });
+    let pairs = py
+        .detach(|| {
+            let clusters = Clusters {
+                cluster_starts: ndarray::Array1::from_vec(starts.into_owned()),
+                member_images: ndarray::Array1::from_vec(images.into_owned()),
+                member_features: ndarray::Array1::from_vec(features.into_owned()),
+            };
+            let view = ArrayView2::from_shape((n, dim), data.as_ref()).expect("contiguous corpus");
+            cluster_match::clusters_to_pair_matches(&clusters, view, &img_starts)
+        })
+        .map_err(value_err)?;
 
     let pair_count = pairs.image_index_pairs.nrows();
     let match_count = pairs.match_feature_indexes.nrows();
@@ -613,7 +576,7 @@ pub fn refine_cluster_patches<'py>(
         aff_data.push((to_contiguous!(a), ash[0]));
     }
 
-    // CSR consistency (mirrors clusters_to_pair_matches's up-front gate).
+    // CSR consistency.
     let cluster_starts = extract_u32_1d(cluster_starts, "cluster_starts")?;
     let member_images = extract_u32_1d(member_images, "member_images")?;
     let member_features = extract_u32_1d(member_features, "member_features")?;

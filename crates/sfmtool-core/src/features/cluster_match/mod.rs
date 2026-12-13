@@ -103,7 +103,8 @@ pub struct PairMatches {
     pub match_descriptor_distances: Array1<f32>,
 }
 
-/// Errors from the background-floor matcher's input validation.
+/// Errors from the input validation of the background-floor matcher and of
+/// [`clusters_to_pair_matches`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClusterMatchError {
     /// The descriptor corpus has no rows.
@@ -120,6 +121,17 @@ pub enum ClusterMatchError {
         width: usize,
         rows: usize,
         indexes: usize,
+    },
+    /// `member_images` and `member_features` differ in length.
+    MemberLengthMismatch { images: usize, features: usize },
+    /// `cluster_starts` is not a valid CSR offset array over the `members`.
+    BadClusterOffsets { members: usize },
+    /// A cluster member names an image `image_starts` does not hold, or a
+    /// feature index past that image's rows.
+    MemberOutOfRange {
+        member: usize,
+        image: u32,
+        feature: u32,
     },
 }
 
@@ -147,6 +159,23 @@ impl std::fmt::Display for ClusterMatchError {
                 f,
                 "neighbour table must be {rows} x {expected_width}; got width {width} \
                  and {indexes} indexes"
+            ),
+            Self::MemberLengthMismatch { images, features } => write!(
+                f,
+                "member_images ({images}) and member_features ({features}) must have the \
+                 same length"
+            ),
+            Self::BadClusterOffsets { members } => write!(
+                f,
+                "cluster_starts must be non-decreasing, start at 0, and end at M ({members})"
+            ),
+            Self::MemberOutOfRange {
+                member,
+                image,
+                feature,
+            } => write!(
+                f,
+                "cluster member {member} (image {image}, feature {feature}) is out of range"
             ),
         }
     }
@@ -299,10 +328,16 @@ fn validate_floor_corpus(
     if n <= params.d {
         return Err(ClusterMatchError::CorpusSmallerThanFloor { n, d: params.d });
     }
+    validate_image_starts(n, image_starts)
+}
+
+/// Check that `image_starts` is a CSR offset array over `n` corpus rows with
+/// at least one image.
+fn validate_image_starts(n: usize, image_starts: &[u32]) -> Result<(), ClusterMatchError> {
     let offsets_valid = image_starts.len() >= 2
         && image_starts[0] == 0
         && image_starts.windows(2).all(|w| w[0] <= w[1])
-        && *image_starts.last().unwrap() as usize == n;
+        && image_starts[image_starts.len() - 1] as usize == n;
     if !offsets_valid {
         return Err(ClusterMatchError::BadOffsets { n });
     }
@@ -488,17 +523,59 @@ pub fn background_floor_clusters_from_neighbors(
 /// matches (each cluster's C(m,2) pairs, bucketed by image pair). `descriptors`
 /// and `image_starts` must be the same arrays the clusters were built from;
 /// they supply the L2 match distances.
+///
+/// The inputs are checked before any work: `image_starts` must be a CSR
+/// offset array over the rows of `descriptors`
+/// ([`ClusterMatchError::BadOffsets`]), the two member arrays must have one
+/// length ([`ClusterMatchError::MemberLengthMismatch`]), `cluster_starts` must
+/// be a CSR offset array over the members
+/// ([`ClusterMatchError::BadClusterOffsets`]), and every member must name an
+/// image of `image_starts` and a feature within that image's rows
+/// ([`ClusterMatchError::MemberOutOfRange`]). The `Clusters` arrays may have
+/// any memory layout.
 pub fn clusters_to_pair_matches(
     clusters: &Clusters,
     descriptors: ArrayView2<'_, u8>,
     image_starts: &[u32],
-) -> PairMatches {
+) -> Result<PairMatches, ClusterMatchError> {
     let timing = *CLUSTER_TIMING;
     let t0 = std::time::Instant::now();
-    let starts = clusters.cluster_starts.as_slice().unwrap();
-    let images = clusters.member_images.as_slice().unwrap();
-    let features = clusters.member_features.as_slice().unwrap();
-    let n_clusters = starts.len().saturating_sub(1);
+    validate_image_starts(descriptors.nrows(), image_starts)?;
+    let starts = clusters.cluster_starts.as_standard_layout();
+    let images = clusters.member_images.as_standard_layout();
+    let features = clusters.member_features.as_standard_layout();
+    let starts = starts.as_slice().expect("standard layout is contiguous");
+    let images = images.as_slice().expect("standard layout is contiguous");
+    let features = features.as_slice().expect("standard layout is contiguous");
+
+    let m = images.len();
+    if features.len() != m {
+        return Err(ClusterMatchError::MemberLengthMismatch {
+            images: m,
+            features: features.len(),
+        });
+    }
+    let csr_valid = !starts.is_empty()
+        && starts[0] == 0
+        && starts.windows(2).all(|w| w[0] <= w[1])
+        && starts[starts.len() - 1] as usize == m;
+    if !csr_valid {
+        return Err(ClusterMatchError::BadClusterOffsets { members: m });
+    }
+    let n_images = image_starts.len() - 1;
+    for (member, (&image, &feature)) in images.iter().zip(features).enumerate() {
+        let img = image as usize;
+        if img >= n_images
+            || image_starts[img] as usize + feature as usize >= image_starts[img + 1] as usize
+        {
+            return Err(ClusterMatchError::MemberOutOfRange {
+                member,
+                image,
+                feature,
+            });
+        }
+    }
+    let n_clusters = starts.len() - 1;
 
     // Each cluster's members are sorted by image, so (a, b) with a < b already
     // has img_lo < img_hi.
@@ -509,8 +586,9 @@ pub fn clusters_to_pair_matches(
             let hi = starts[c + 1] as usize;
             (lo..hi).flat_map(move |a| {
                 ((a + 1)..hi).map(move |b| {
-                    let row_a = (image_starts[images[a] as usize] + features[a]) as usize;
-                    let row_b = (image_starts[images[b] as usize] + features[b]) as usize;
+                    // In range: every member was checked above.
+                    let row_a = image_starts[images[a] as usize] as usize + features[a] as usize;
+                    let row_b = image_starts[images[b] as usize] as usize + features[b] as usize;
                     let dist = l2_distance(descriptors.row(row_a), descriptors.row(row_b));
                     (images[a], images[b], features[a], features[b], dist)
                 })
@@ -549,11 +627,11 @@ pub fn clusters_to_pair_matches(
             match_count,
         );
     }
-    PairMatches {
+    Ok(PairMatches {
         image_index_pairs: Array2::from_shape_vec((pair_count, 2), image_index_pairs).unwrap(),
         match_counts: Array1::from_vec(match_counts),
         match_feature_indexes: Array2::from_shape_vec((match_count, 2), match_feature_indexes)
             .unwrap(),
         match_descriptor_distances: Array1::from_vec(match_descriptor_distances),
-    }
+    })
 }

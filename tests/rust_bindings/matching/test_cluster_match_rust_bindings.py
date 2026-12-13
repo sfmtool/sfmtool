@@ -190,6 +190,27 @@ class TestValidation:
         with pytest.raises(ValueError, match="out of range"):
             clusters_to_pair_matches(starts, images, features, corpus, image_starts)
 
+    def test_conversion_refuses_a_feature_that_would_wrap_its_row(self):
+        # Image 1 starts past row 0, so its start plus u32::MAX wraps in 32
+        # bits to a row of image 0; the check must not wrap with it.
+        corpus, image_starts = _planted_corpus()
+        assert image_starts[1] > 0
+        starts = np.asarray([0, 2], dtype=np.uint32)
+        images = np.asarray([0, 1], dtype=np.uint32)
+        features = np.asarray([0, np.iinfo(np.uint32).max], dtype=np.uint32)
+        with pytest.raises(ValueError, match="cluster member 1 .* out of range"):
+            clusters_to_pair_matches(starts, images, features, corpus, image_starts)
+
+    def test_conversion_validates_image_starts(self):
+        corpus, image_starts = _planted_corpus()
+        starts = np.asarray([0, 2], dtype=np.uint32)
+        images = np.asarray([0, 1], dtype=np.uint32)
+        features = np.asarray([0, 0], dtype=np.uint32)
+        bad = image_starts.copy()
+        bad[-1] -= 1  # ends before the last descriptor row
+        with pytest.raises(ValueError, match="image_starts"):
+            clusters_to_pair_matches(starts, images, features, corpus, bad)
+
     def test_conversion_validates_csr(self):
         corpus, image_starts = _planted_corpus()
         starts = np.asarray([0, 5], dtype=np.uint32)  # ends past M
