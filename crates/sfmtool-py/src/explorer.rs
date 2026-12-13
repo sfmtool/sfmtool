@@ -26,8 +26,9 @@ fn to_python<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound<
 /// groups in the order they are listed under their headings.
 ///
 /// Each dict has `name`; `kind`, which is `"read"`, `"write"`, `"save"` (the
-/// tool writes a file), `"input"` (it presses what a person could press) or
-/// `"quit"` (it ends the viewer); `category`, the heading the tool is listed
+/// tool writes a file), `"input"` (it presses what a person could press),
+/// `"quit"` (it ends the viewer) or `"close"` (it unloads reconstructions);
+/// `category`, the heading the tool is listed
 /// under, such as `"Scene and selection"`;
 /// `advertised`, the tool's entry in a `tools/list` reply as this build of
 /// the viewer serves it, with `name`, `description`, `inputSchema` and

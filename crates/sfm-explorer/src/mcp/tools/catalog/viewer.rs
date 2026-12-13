@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use ToolKind::{Quit, Write};
+use ToolKind::{Close, Quit, Write};
 
 pub(super) fn specs() -> Vec<ToolSpec> {
     vec![
@@ -45,8 +45,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "close_reconstruction",
             description: "Unload one reconstruction, or all of them. This removes it from the \
-                          viewer; it does not delete or modify any file.",
-            kind: Write,
+                          viewer; it does not delete or modify any file. Refused when a \
+                          reconstruction being closed has changes that are not on disk, naming \
+                          them, where the window's Close would ask whether to save: once closed, \
+                          no undo brings those changes back.",
+            kind: Close,
             category: ToolCategory::FilesAndVersions,
             schema: json!({
                 "type": "object",
@@ -61,12 +64,29 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                         "type": "boolean",
                         "description": "Close every loaded reconstruction.",
                     },
+                    "force_close_no_confirmation_no_save": {
+                        "type": "boolean",
+                        "description":
+                            "Close even when a reconstruction being closed has changes that \
+                             are not on disk, losing them, with no prompt. Default false. Long \
+                             on purpose, so it is not set by accident.",
+                    },
                 },
                 "additionalProperties": false,
             }),
             examples: vec![
-                example("Close the reconstruction", json!({ "reconstruction_label": DINO })),
+                example(
+                    "Close the reconstruction, which is refused while it has unsaved changes",
+                    json!({ "reconstruction_label": DINO }),
+                ),
                 example("Close every reconstruction", json!({ "all": true })),
+                example(
+                    "Close the reconstruction and lose its unsaved changes",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "force_close_no_confirmation_no_save": true,
+                    }),
+                ),
             ],
         },
         ToolSpec {

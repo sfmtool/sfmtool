@@ -68,25 +68,73 @@ pub(super) fn opened_reply(
     Ok(entry)
 }
 
-pub(super) fn close_reconstruction(state: &mut AppState, target: CloseTarget) -> JsonReply {
-    let closed: Vec<String> = match target {
-        // A camera model proposal open on a node being closed is applied
-        // first, as the window's close applies it; where that starts the
-        // background task, the close meets a busy node and is refused.
+/// `close_reconstruction`: unload one node or all of them, or refuse because
+/// a change would be lost.
+///
+/// The refusal asks what the Scene panel's Close and File ▸ Close All ask
+/// before they put up the close prompt, whether a node being closed is dirty,
+/// and names the dirty nodes in the prompt's own sentence, as [`quit`] does.
+/// With `discard_unsaved` the answer is the prompt's Don't Save, given in
+/// advance, and the reply's `discarded` names what was lost.
+///
+/// A camera model proposal open on a node being closed is applied first, as
+/// the window's close applies it, so a node the Apply gives a version is dirty
+/// by the time it is asked about; where the Apply starts the background task,
+/// the close meets a busy node and is refused with the busy sentence, which no
+/// override answers, so it comes before the question about unsaved changes.
+pub(super) fn close_reconstruction(
+    state: &mut AppState,
+    target: CloseTarget,
+    discard_unsaved: bool,
+) -> JsonReply {
+    let (closed, discarded) = match target {
         CloseTarget::All => {
-            let labels: Vec<String> = state.scene.iter().map(|n| n.label.clone()).collect();
             state.end_camera_model_proposal_implicitly();
+            if let Some((_, why)) = state.locked_nodes().into_iter().next() {
+                return Err(ToolError::new(why));
+            }
+            let dirty = state.dirty_labels();
+            refuse_to_discard(&dirty, discard_unsaved, "File ▸ Close All")?;
+            let labels: Vec<String> = state.scene.iter().map(|n| n.label.clone()).collect();
             state.close_all().map_err(ToolError::new)?;
-            labels
+            (labels, dirty)
         }
         CloseTarget::One(label) => {
             let id = resolve_reconstruction(state, Some(&label))?;
             state.end_camera_model_proposal_on(id);
+            if let Some(why) = state.busy_refusal(id) {
+                return Err(ToolError::new(why));
+            }
+            let dirty = if state.is_dirty(id) {
+                vec![label.clone()]
+            } else {
+                Vec::new()
+            };
+            refuse_to_discard(&dirty, discard_unsaved, "The Scene panel's Close")?;
             state.close_node(id).map_err(ToolError::new)?;
-            vec![label]
+            (vec![label], dirty)
         }
     };
-    Ok(json!({ "closed": closed }))
+    Ok(json!({ "closed": closed, "discarded": discarded }))
+}
+
+/// The refusal of a close that would lose the changes of the `dirty` nodes,
+/// unless the call said to discard them. `gesture` is what the window offers
+/// for the same close, which would put up the close prompt.
+fn refuse_to_discard(
+    dirty: &[String],
+    discard_unsaved: bool,
+    gesture: &str,
+) -> Result<(), ToolError> {
+    if dirty.is_empty() || discard_unsaved {
+        return Ok(());
+    }
+    Err(ToolError::new(format!(
+        "Did not close: {} {gesture} would ask whether to save first. Save with \
+         save_reconstruction, or pass force_close_no_confirmation_no_save: true to close and \
+         lose those changes.",
+        crate::close_prompt::unsaved_changes_sentence(dirty)
+    )))
 }
 
 pub(super) fn select_reconstruction(state: &mut AppState, label: &str) -> JsonReply {

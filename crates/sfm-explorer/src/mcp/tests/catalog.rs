@@ -1419,19 +1419,20 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Twenty-six JSON reads, the one read that hands back a picture,
-    // ninety writes, six input tools, the two that write a file, and
-    // the one that quits.
+    // eighty-nine writes, six input tools, the two that write a file, the one
+    // that closes reconstructions and the one that quits.
     assert_eq!(catalog.len(), 126, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        90
+        89
     );
     // Two tools can overwrite a file by name, six can press what a person can
-    // press, File ▸ Save included, and one ends the viewer, losing what is not
-    // on disk when forced; those nine are the ones annotated destructive.
+    // press, File ▸ Save included, one ends the viewer and one unloads
+    // reconstructions, each losing what is not on disk when forced; those ten
+    // are the ones annotated destructive.
     let saves: Vec<&str> = catalog
         .iter()
         .filter(|spec| spec.kind == ToolKind::Save)
@@ -1453,6 +1454,12 @@ fn only_the_reads_are_annotated_read_only() {
         .map(|spec| spec.name)
         .collect();
     assert_eq!(quits, ["quit"]);
+    let closes: Vec<&str> = catalog
+        .iter()
+        .filter(|spec| spec.kind == ToolKind::Close)
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(closes, ["close_reconstruction"]);
     // And the annotation a client reads says the same.
     let destructive: Vec<&str> = catalog
         .iter()
@@ -1466,6 +1473,7 @@ fn only_the_reads_are_annotated_read_only() {
     assert_eq!(
         destructive,
         [
+            "close_reconstruction",
             "save_reconstruction",
             "save_point_patch",
             "quit",
@@ -1527,7 +1535,8 @@ fn the_spec_s_counts_are_the_catalog_s_and_the_panels() {
         .count();
     for sentence in [
         format!(
-            "{} write, {} send input, {} write a file each, and one quits the viewer",
+            "{} write, {} send input, {} write a file each, one closes reconstructions, \
+             and one quits the viewer",
             spelled(writes),
             spelled(inputs),
             spelled(saves)

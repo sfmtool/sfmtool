@@ -24,8 +24,8 @@ pub struct CatalogTool {
     /// The tool's name, which is what `tools/call` takes.
     pub name: &'static str,
     /// What the tool does to the viewer: `"read"`, `"write"`, `"save"` (writes
-    /// a file), `"input"` (presses what a person could press) or `"quit"` (ends
-    /// the viewer).
+    /// a file), `"input"` (presses what a person could press), `"quit"` (ends
+    /// the viewer) or `"close"` (unloads reconstructions).
     pub kind: &'static str,
     /// The heading the tool is listed under, such as `"Scene and selection"`
     /// or `"The bench"`. Every tool has one, and [`tool_catalog`] returns the
@@ -70,6 +70,7 @@ pub fn tool_catalog() -> Vec<CatalogTool> {
                 ToolKind::Save => "save",
                 ToolKind::Input => "input",
                 ToolKind::Quit => "quit",
+                ToolKind::Close => "close",
             },
             category: spec.category.title(),
             advertised: serde_json::to_value(super::server::advertise(spec))

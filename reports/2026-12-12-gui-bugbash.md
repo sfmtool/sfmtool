@@ -140,6 +140,8 @@ no reason to expect it to lose work. The handler,
 **Expected:** refused while the node (or, with `all`, any node) is dirty,
 naming it, with a long-named override like `quit`'s.
 
+> _Status (2026-12-12): **Done** — `close_reconstruction` is refused while a node it would close is dirty, naming the dirty reconstructions in the close prompt's sentence as `quit` does, and takes `force_close_no_confirmation_no_save` to close and lose the changes, its reply's `discarded` naming them. The tool has its own `ToolKind::Close` (kind `close` in the catalog) and is annotated `destructiveHint: true`, as `quit` is for the same reason; `mcp-server.md`, `saving.md` § "The close prompt" and the glossary say so, branch `bugbash-fix-02-close-unsaved`._
+
 ## 3. Ctrl+Z after a right-click edit undoes a different reconstruction
 
 Two rules that each hold on their own combine badly. G3 says a right-click
