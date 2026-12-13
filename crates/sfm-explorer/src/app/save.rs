@@ -21,7 +21,8 @@ pub(crate) const SAVE_AS_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortc
 
 /// Ask for a path and write `id` to it, through the same native dialog
 /// `File ▸ Open` uses, opened in the directory of the node's own file
-/// ([`crate::state::AppState::save_dialog_directory`]).
+/// ([`crate::state::AppState::save_dialog_directory`]) on the next version of
+/// its name ([`crate::state::AppState::save_as_suggestion`]).
 ///
 /// `Ok(())` with nothing written when the dialog was dismissed: choosing not to
 /// choose a file is not a failure, and a log line saying so would be noise.
@@ -29,10 +30,7 @@ pub(super) fn save_as_with_dialog(
     state: &mut crate::state::AppState,
     id: crate::scene::ReconId,
 ) -> Result<(), String> {
-    let suggested = state
-        .node(id)
-        .map(|node| format!("{}.sfmr", node.label))
-        .unwrap_or_else(|| "reconstruction.sfmr".to_string());
+    let suggested = state.save_as_suggestion(id);
     let mut dialog = rfd::FileDialog::new()
         .add_filter("SfM Reconstruction", &["sfmr"])
         .set_file_name(suggested);
@@ -103,8 +101,8 @@ pub(super) fn save_outcome(
 /// Save As uses and in the same directory, and then ask what workspace path it
 /// should record.
 ///
-/// The suggested name is the node's label with `-minimal`, so the dialog does
-/// not open on the node's own file, which a minimal copy never replaces.
+/// The suggested name is the stem of the node's file with `-minimal`
+/// ([`crate::state::AppState::save_minimal_suggestion`]).
 /// `Ok(())` with nothing written when the dialog was dismissed.
 ///
 /// **This writes nothing itself.** The chosen file goes into
@@ -116,10 +114,7 @@ pub(super) fn save_minimal_with_dialog(
     state: &mut crate::state::AppState,
     id: crate::scene::ReconId,
 ) -> Result<(), String> {
-    let suggested = state
-        .node(id)
-        .map(|node| format!("{}-minimal.sfmr", node.label))
-        .unwrap_or_else(|| "reconstruction-minimal.sfmr".to_string());
+    let suggested = state.save_minimal_suggestion(id);
     let mut dialog = rfd::FileDialog::new()
         .add_filter("SfM Reconstruction", &["sfmr"])
         .set_file_name(suggested);

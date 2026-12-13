@@ -53,7 +53,9 @@ that directory is deleted it opens without photographs, as an
 counterpart of the native open dialog `File > Open` uses, filtered to `.sfmr`.
 It opens in the directory of the node's own file, the one the node was opened
 from or last saved to (`AppState::save_dialog_directory`), and for a node with
-no path, which only a test makes, wherever the platform's dialog last was.
+no path, which only a test makes, wherever the platform's dialog last was. It
+suggests the next version of the node's file name (§ "The suggested name"), so
+accepting the dialog as it opens writes a new file beside the old one.
 On a chosen path it writes, then sets the node's `path` to that path and the node's
 `label` to the new file's stem, so the tree row, the window title and every
 label-addressed operation name the file the node is now attached to. **A
@@ -65,6 +67,37 @@ user's own change of mind as a failure.
 is the arbitration the Edit menu's shortcuts already use: a field being typed
 into keeps its own editing keys, and the menu items stay reachable whatever has
 focus.
+
+### The suggested name
+
+The name the Save As dialog suggests is built from the stem of the node's own
+file, never from the node's label, which carries the ` (2)` the scene adds to a
+second node of the same name ([scene-graph.md](scene-graph.md)). It is that
+stem's next version (`next_version_file_name` in
+[state/save.rs](../../crates/sfm-explorer/src/state/save.rs), through
+`AppState::save_as_suggestion`):
+
+- **The version is a `v` or `V` and the digits after it, at the end of the
+  stem, following a `_` or a `-`.** That number goes up by one, keeping its
+  number of digits: `bull_v03.sfmr` becomes `bull_v04.sfmr`, `bull-v7.sfmr`
+  becomes `bull-v8.sfmr`, and `bull_v99.sfmr` becomes `bull_v100.sfmr`. Digits
+  elsewhere in the name are not read: `bull_2024_v03.sfmr` becomes
+  `bull_2024_v04.sfmr`.
+- **A stem with no such ending gets `_v01`**: `bull.sfmr` becomes
+  `bull_v01.sfmr`. Other digits at the end are part of the name, not a
+  version, because the names `sfm solve` writes often end in the range of
+  image numbers solved (`…_10-17.sfmr`), and raising that would name a range
+  of images the file does not hold: `…_10-17.sfmr` becomes `…_10-17_v01.sfmr`,
+  as `bull-003.sfmr` becomes `bull-003_v01.sfmr`.
+- **The number skips files that exist.** It is one more than the highest of
+  the stem's own number and the numbers of the `.sfmr` files in the directory
+  whose names differ from the result only in that number, compared without
+  regard to ASCII case, so the suggestion never names an existing file: from
+  `bull_v03.sfmr` with `bull_v05.sfmr` beside it, the suggestion is
+  `bull_v06.sfmr`.
+
+A node with no path, which only a test makes, suggests `reconstruction.sfmr`.
+The person can still edit the name before saving.
 
 ## Materialise on save
 
@@ -143,7 +176,9 @@ disk, and the Edit History panel's disk mark follows it
 `File > Save As Minimal...` writes the file `sfm xform --minimal` writes, as an
 export of the value at the cursor (`AppState::save_minimal_copy`). It asks for
 the path through the same native save dialog, opened in the same directory as
-Save As's and suggesting `{label}-minimal.sfmr`.
+Save As's and suggesting `{stem}-minimal.sfmr`, from the stem of the node's
+file as Save As's suggestion is (`AppState::save_minimal_suggestion`), or
+`reconstruction-minimal.sfmr` for a node with no path.
 
 **One definition of minimal.** The copy is
 `SfmrReconstruction::to_minimal`
@@ -501,6 +536,11 @@ As stating a workspace path records it in place of the measured one and mints
 the version that carries it, so the value the session holds hashes to the file;
 that the Save As dialogs open in the directory of the node's file, follow it to
 the directory a Save As wrote to, and name no directory for a node with no path;
+that the next version of a name raises a `_v`/`-v` ending keeping its width,
+appends `_v01` to any other stem, a solve's image range included, and skips the
+versions in the directory; that Save As suggests the next version of the node's
+file and of the file a Save As wrote, and both dialogs' suggestions for a file
+opened twice carry no ` (2)`;
 that a save of a value without image readings, or of a `sift_files` value
 without inline keypoints, gathers them into the version it mints, whose hash
 is the written file's; that a
