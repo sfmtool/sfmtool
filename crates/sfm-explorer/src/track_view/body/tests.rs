@@ -6753,6 +6753,39 @@ fn the_judgement_marks_the_row_whose_ray_grazes_the_patch() {
     );
 }
 
+/// The caches the panel keeps against a track -- the judgement, the commit
+/// refusal, the tiles and the header's summary -- hold the track they were
+/// computed from. Were they to keep only its address, the track could be freed
+/// once the bench dropped it, a new track allocated at that address, and the
+/// caches read as current for it. That is how the test above failed now and
+/// then: its new track was allocated where the unevaluated track the panel had
+/// judged had been, and the panel kept that track's empty judgement.
+#[test]
+fn the_panel_s_caches_hold_the_track_they_were_computed_from() {
+    let (state, id, label, panel, _ctx) = on_the_bench();
+    let track = state.bench_track(id, &label).expect("on the bench");
+    let held = |panel: &TrackBody| {
+        [
+            panel.judged_for.as_ref().map(|key| &key.2 .0),
+            panel.commit_refusal_for.as_ref().map(|key| &key.1 .0),
+            panel.tiles_for.as_ref().map(|key| &key.1 .0),
+            panel
+                .summary
+                .as_ref()
+                .and_then(|(key, _)| key.3.as_ref())
+                .map(|held| &held.0),
+        ]
+        .map(|held| held.is_some_and(|held| Arc::ptr_eq(held, track)))
+    };
+    assert_eq!(held(&panel), [true; 4]);
+    let track = Arc::downgrade(track);
+    drop(state);
+    assert!(
+        track.upgrade().is_some(),
+        "the track was freed while the panel's caches named it"
+    );
+}
+
 /// *Surface Tiling Mode* starts clear and is a tool setting like *Lock*:
 /// ticking it reports no step and pushes no version, and clearing it again
 /// reports only that the mode was turned off, which ends a sequence under way.
