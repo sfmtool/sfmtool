@@ -5,12 +5,15 @@
 a standing spec,
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md):
 the model, the function that applies it to a sample and to a rendered tile,
-and the calibration, in `sfmtool-core`. That spec describes them, and this
-draft stays the proposal for everything else: the `.sfmr` section and its
-format version, the binding, the `sfm xform` options and the viewer edit of
-stage 1, and stages 2 to 4.
+the calibration, the calibration of the images a model holds as not
+calibrated against its other records, and the function that carries a model
+to a reconstruction whose images were added, removed or reordered, in
+`sfmtool-core`. That spec describes them, and this draft stays the proposal
+for everything else: the `.sfmr` section and its format version, the
+binding, the `sfm xform` options and the viewer edit of stage 1, and stages
+2 to 4.
 
-Decided by the maintainer (2026-10-10 and 2026-12-12):
+Decided by the maintainer (2026-10-10, 2026-12-12 and 2026-12-13):
 
 - every photograph of a reconstruction carries a **colour record**: a
   per-image part that changes from shot to shot and a per-camera part that a
@@ -61,7 +64,13 @@ Decided by the maintainer (2026-10-10 and 2026-12-12):
   ([open question 10](#open-questions)), the calibration's clipping rule is
   the photograph rule ([open question 16](#open-questions)), and its floors
   are derived from the held-out leftover and not from a fixed count
-  ([open question 17](#open-questions)).
+  ([open question 17](#open-questions));
+- an image is in one of two states, not calibrated or calibrated, with no
+  state for how its record was obtained
+  ([Images that are not calibrated](#images-that-are-not-calibrated));
+- a Track View row has one ZNCC, taken through that row's own visibility
+  bits, and no second ZNCC computed alike for every row
+  ([Track View](#track-view-and-what-readings-compare)).
 
 Not decided: the questions under [Open questions](#open-questions), each
 stated as a choice with a recommendation. Some of them are not wholly open:
@@ -225,8 +234,10 @@ applied. The proposal, in the present tense:
   photograph's noise; the colour model's held-out leftover, which is
   proportional to brightness and mostly common to the three channels; a
   registration term proportional to the local gradient; and a blur-mismatch
-  term proportional to the local Laplacian. The result per texel is `q`, a
-  squared distance in units of expected error. The tile's reading is the
+  term proportional to the local Laplacian. The standard error of the
+  record of the view's image adds to the leftover's term, so a view of an
+  image whose record is less well known is expected to differ by more. The
+  result per texel is `q`, a squared distance in units of expected error. The tile's reading is the
   mean of `min(q, c) / 3` over the samples that carry data, so `1` means
   agreement as good as the expected error allows, and the share of texels
   at the cap `c` is the part of the view that fails the diffuse test.
@@ -244,6 +255,21 @@ applied. The proposal, in the present tense:
 - **Comparing gradients as is** is a candidate reading the maintainer is
   deciding on. It is not a replacement for the colour test in masking; see
   [Comparing gradients as is](#comparing-gradients-as-is).
+- **An image that is not calibrated** has no colour information, and its
+  observations are treated by the rules that need no colour model
+  ([Images that are not calibrated](#images-that-are-not-calibrated)):
+  - its views are left out of the consensus, which is a median over the
+    calibrated views that see the texel;
+  - its observations' visibility bits are set by the rules that exist
+    today and are listed below: the texel projects off the photograph, the
+    stored surface hides it, or the view's cell shift is strongly against
+    the surface;
+  - the colour reading has no value for its observations;
+  - a patch takes a calibrated view as the reference view of its stored
+    bitmap where it has one. It takes a view of an image that is not
+    calibrated only where it has no calibrated view, and its bitmap is
+    then in that photograph's own colours, with no record that maps it
+    into the common colour space, so a view is scored against it by ZNCC.
 
 What the producer writes to the bits today, which stage 2 changes: an
 included texel's bit is cleared for a view where the texel projects off the
@@ -264,6 +290,8 @@ and nothing per view feeds into that.
   § "Scores against the stored bitmap",
   [core/patch/reference-view.md](../core/patch/reference-view.md),
   [core/reconstruction/patch-surface.md](../core/reconstruction/patch-surface.md),
+  [gui/track-view.md](../gui/track-view.md) (the mark on a row of an image
+  that is not calibrated, the colour reading and its hover),
   and [formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
   ([The visibility bits](../formats/sfmr-file-format.md#the-visibility-bits),
   [Observation readings](../formats/sfmr-file-format.md#observation-readings-optional),
@@ -282,6 +310,38 @@ and nothing per view feeds into that.
     observations a person would exclude;
   - the median weighted by viewing direction against the plain median, on
     tracks with a burst of adjacent views.
+
+#### Track View and what readings compare
+
+Track View shows the observations of one point as rows, each with its
+readings and the bars that judge them
+([gui/track-view.md](../gui/track-view.md)). With some images calibrated
+and some not, its rows are not all read the same way. The proposal:
+
+- **ZNCC does not depend on the colour model.** It removes each window's
+  level and contrast, so rows of calibrated images and rows of images that
+  are not calibrated are on one ZNCC scale at every stage. Shift,
+  projection error and self-similarity do not involve colour.
+- **A row has a single ZNCC, taken through that row's own visibility
+  bits.** *Decided (2026-12-13):* there is no second ZNCC computed alike
+  for every row for the sake of comparing them. The consequence: from stage
+  2 a calibrated row's ZNCC is taken over the texels left after the colour
+  test cleared the texels where the view is occluded or lit differently,
+  and the ZNCC of a row of an image that is not calibrated is not. A partly
+  occluded view of an image that is not calibrated therefore reads lower,
+  and can fail the ZNCC bar where the same view of a calibrated image
+  passes with a mask. That is how every row of every image is read today,
+  and it ends for an image when the image is calibrated.
+- **A row of an image that is not calibrated** is marked as such, has no
+  colour reading, and is not judged by a bar on the colour reading, as a
+  row with no shift is not judged by the shift bar today.
+- **The colour reading is in units of expected error,** and the expected
+  error includes the reconstruction's held-out leftover and the image's
+  own standard error. So a row's value changes when the model is
+  calibrated again, an image whose record has a larger standard error is
+  judged more leniently, and two values compare as "how far from expected",
+  not as differences in colour and not between files. Track View shows the
+  expected error behind a reading on hover.
 
 ### Stage 3: the colour model and the masks solved together
 
@@ -324,6 +384,11 @@ on any patch whose texture is not balanced about its centre. On the one
 case measured, the as-is objective chose the right one of two candidate
 keypoints on 9 of 14 observations where ZNCC chose it on 14
 ([Measured](#localization-as-is-against-zncc)).
+
+The observations of an image that is not calibrated are localized by ZNCC
+at stage 4 as before it: an objective through the colour model has no
+record to read such a view through
+([Images that are not calibrated](#images-that-are-not-calibrated)).
 
 - **Amends:** [core/patch/patch-keypoint-localization.md](../core/patch/patch-keypoint-localization.md),
   [core/patch/keypoint-subpixel-refinement.md](../core/patch/keypoint-subpixel-refinement.md),
@@ -529,7 +594,10 @@ sum to zero, so they hold no exposure. No image is treated as the truth.
 Pinning one image to the identity was tried in an earlier colour-correction
 experiment and was worse: when the pinned image is a poor representative,
 every other image drifts to match it. `v(0) = 1` by the curve's form, so
-vignetting shares no gauge with exposure.
+vignetting shares no gauge with exposure. A joint calibration recentres
+its result. Calibrating added images afterwards, and removing images, do
+not recentre, so that no other record moves
+([Images that are not calibrated](#images-that-are-not-calibrated)).
 
 **Clipped samples.** A sample is clipped where a photograph pixel under its
 taps is `0` or `255` in any channel, read on the photograph's own pixels as
@@ -679,6 +747,100 @@ have it, with slopes of 0.78 and 0.43, and leaves 0.25 and 0.29 stops of
 the fit. The core has no EXIF reader for these fields today, and the first
 version starts every `Δt` at zero.
 
+### Images that are not calibrated
+
+The images of a reconstruction are not all calibrated at once. A
+calibration leaves an image the data do not determine at the identity, and
+an image added to a reconstruction after a calibration has no record yet.
+This section says what state such an image is in, how each stage treats
+it, how it is calibrated without moving the records of the others, and
+what is computed again when a record changes. The two states are decided.
+The rest is this draft's proposal, of which the calibration of new images
+and the function that carries a model are built.
+
+**Two states.** *Decided (2026-12-13):* an image is either **not
+calibrated**, with the identity record, or **calibrated**. There is no
+state for how a record was obtained: by a joint calibration, on its own
+against settled records as below, or by hand. How well a record is known
+is said by its standard error, not by a state. An image added to a
+reconstruction after a calibration is not calibrated.
+
+**The operations that change the images carry the model.** Proposed: an
+operation
+that adds, removes or reorders a reconstruction's images or cameras gives
+its result the colour model of its input, with each kept image's record in
+the image's new place. An added image starts at the identity, not
+calibrated, and an added camera with no curve. Nothing is recentred, so
+every kept record is the one it was. `ColourModel::rearranged` does this
+for a model
+([Carrying a model to another set of images](../core/reconstruction/colour-model.md#carrying-a-model-to-another-set-of-images));
+the operations call it once a reconstruction holds a colour model.
+
+**An image that is not calibrated has no colour information.** Proposed:
+everything about it falls back to ZNCC and to the rules that need no
+colour model:
+
+- At stage 1 nothing differs, since no reading uses the model.
+- At [stage 2](#stage-2-masking-and-judging-through-the-colour-model) its
+  views are left out of a patch's consensus colour, its observations'
+  visibility bits are set by the rules that exist today, the colour
+  reading has no value for them, and a patch prefers a calibrated view as
+  its reference view.
+  [Track View](#track-view-and-what-readings-compare) marks its rows.
+- At [stage 4](#stage-4-localization-through-the-colour-model) its
+  observations are localized by ZNCC.
+
+This order has no circular dependency. A new image's first observations
+are placed by ZNCC localization, which needs no colour model. Those
+observations are what calibrate it. Once it is calibrated, the readings
+and the localization through the colour model apply to it.
+
+**Calibrating new images against a settled model.** Built:
+`calibrate_uncalibrated_images` fits the record of each image that is not
+calibrated from its views of points that calibrated images also see,
+comparing each view with the point's calibrated views after their records
+are applied, and holds every calibrated record and every camera's
+vignetting as it is
+([Calibrating the images that are not calibrated](../core/reconstruction/colour-model.md#calibrating-the-images-that-are-not-calibrated)).
+It keeps a record by the rule of the joint calibration, the record's
+standard error below the held-out leftover, with the leftover of the
+calibration that settled the model. Poses are handled the same way: an
+image is added without a pose, resected against points that are held
+fixed, and later joins a bundle adjustment; an image is added not
+calibrated, calibrated against records that are held fixed, and later
+joins a joint calibration.
+
+- **Nothing is recentred,** since recentring would move every record and
+  make stale everything computed through them. The recentring constraint
+  then holds over the images the last joint calibration calibrated, not
+  over every calibrated image, and the next joint calibration restores it
+  over all of them.
+- **Only a joint calibration fits vignetting.** A camera all of whose
+  images are new has no curve until one runs.
+- **It needs the held-out leftover,** so the file has to store it with the
+  model, as the [metadata object](#the-metadata-object) does, and a
+  reconstruction with no calibrated image is calibrated jointly first.
+
+**When an image's record changes** (its first calibration, a joint
+calibration that replaces it, an edit by hand), proposed: everything
+computed through the record is computed again in the same edit:
+
+- the visibility bits and colour readings of the image's observations;
+- what was read through the record against the bitmaps of the patches
+  whose reference view the image is, with those bitmaps themselves where
+  the file stores bitmaps through the model;
+- the colour readings and bits of the other views of the points the image
+  observes, since a point's consensus colour is a median over its
+  calibrated views and this image's view enters it, or changes in it.
+
+The file then never holds a bit or a reading computed through a record it
+no longer holds, and it does not need to record, per observation, which
+record produced a value. The [metadata object](#the-metadata-object)'s
+`applied_to` flags rest on this. A joint calibration changes every
+calibrated record, so it computes all of them again. Calibrating one added
+image computes again only what is at the points that image observes, which
+is the reason the other records are held fixed.
+
 ### What the `.sfmr` file stores
 
 This is a proposal, not a format. Where the entries go, that they are
@@ -693,6 +855,7 @@ this section is for the maintainer to decide on.
 | `colour_model/image_exposure_offsets.{N}.float32.zst` | `(N,)` `float32` | `Δt_i`, stops |
 | `colour_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | `c_i,R`, `c_i,G`, `c_i,B`, stops, each row summing to 0 |
 | `colour_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | A code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
+| `colour_model/image_record_standard_errors_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | Per image and channel, the standard error of the record, in stops, as the calibration that fitted it reported. Proposed with the [two states](#images-that-are-not-calibrated): it is what says how well a record is known, and stage 2's expected error includes it. Its value for an image that is not calibrated, and for a record set by hand, is not decided |
 | `colour_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel, `α_1`, `α_2`, `α_3` |
 | `colour_model/camera_vignetting_covered_radius.{C}.float32.zst` | `(C,)` `float32` | Per camera, the covered radius `R`, finite and not negative, in units of the centre-to-corner distance. The curve is evaluated at `min(r, R)`. `0` for a camera with no data, which has no vignetting |
 
@@ -702,7 +865,7 @@ camera where the coefficients are three per channel, and an array of mixed
 meaning would need its layout stated in words.
 
 `float32` is the precision the fit works in. The leftover the values are
-judged against is 0.07 stops or more, and the arrays hold four values per
+judged against is 0.07 stops or more, and the arrays hold seven values per
 image and ten per camera, so a narrower type would save nothing that
 matters and would need a rounding rule.
 
@@ -766,7 +929,7 @@ adjusted when a need for a change shows. A sketch:
       { "name": "vignetting", "scope": "camera",
         "definition": "log2_vignetting = a1*p^2 + a2*p^4 + a3*p^6 per channel, p = min(r, covered_radius), r the distance of the pixel centre from the image centre divided by the centre-to-corner distance, covered_radius per camera" }
     ],
-    "recentring": "over the images of each connected set, the mean exposure_offset is 0 and the mean channel_offset is 0 per channel",
+    "recentring": "a joint calibration leaves the mean exposure_offset 0 and the mean channel_offset 0 per channel over the calibrated images of each connected set; an image calibrated afterwards is fitted into that frame and an image removed afterwards moves no other record, so the means are not kept at 0",
     "clipped": "a sample with a photograph pixel of 0 or 255 in any channel under its taps is left out of the fit"
   },
   "image_status_names": ["not_calibrated", "calibrated"],
@@ -795,12 +958,26 @@ numbers are placeholders of the right size.)
 - **`model`** states each stage with its definition, in words and formulas
   that need no other document. A reader refuses a stage name it does not
   define, so a second version of the model is a format version change.
+- **`model`'s `recentring`** is worded for a model in which images were
+  calibrated or removed after the last joint calibration
+  ([Images that are not calibrated](#images-that-are-not-calibrated)). The
+  file does not say which images those are, since an image has two states,
+  so a reader cannot check the means on such a file; what it can check for
+  every image is that the channel offsets sum to zero. Removing images
+  from a reconstruction leaves the means over those that remain away from
+  zero too, since no kept record is changed; the next joint calibration
+  recentres.
 - **`calibration`** states whether the record was fitted (`not_calibrated`
   or `calibrated`), from how many points and observations of this
   reconstruction, the held-out leftover per channel with its common and
   chromatic parts, and the settings of the fit. A record set by hand or
   carried from another file is neither; no state or other mark for it is
   proposed.
+  The part describes the last joint calibration. Calibrating an added
+  image afterwards changes that image's entry of `image_connected_sets`,
+  to the set of the images it was fitted against, and nothing else in it:
+  the counts and the leftover stay those of the joint calibration, and the
+  leftover is what the added record was judged against.
   A need noted for later: since the format does not rule out values
   adjusted by hand, the calibration metadata will have to be able to say
   that a value did not come from the automatic fit. The first version adds
@@ -813,12 +990,24 @@ numbers are placeholders of the right size.)
   `keypoints`. A reader then knows whether a stored bit means "sees the
   surface" or "sees the surface and agrees in colour" without knowing which
   tool wrote it.
-  What a later calibration run does to flags set for contents computed
-  through an earlier record is not yet specified.
+  A flag that is `true` means: computed through the colour model the file
+  holds, for the observations of calibrated images. For the observations
+  of an image that is not calibrated the content is computed by the rules
+  that need no colour model, whatever the flag, and the per-image status
+  says which images those are. A later calibration does not clear a flag
+  or leave it describing an earlier record: when a record changes, what
+  was computed through it is computed again in the same edit
+  ([Images that are not calibrated](#images-that-are-not-calibrated)), so a
+  `true` flag is always about the records in the file. The four flags and
+  their names are as decided; this fixes what `true` covers.
 
 **Keeping it true.** A writer that removes images or cameras removes their
-rows. A writer that replaces a photograph, or changes an image's camera,
-marks the image not calibrated and resets its row. A writer that adds
+rows, and one that reorders them reorders the rows. A writer that adds an
+image adds a row at the identity, not calibrated, and one that adds a
+camera adds a row with no curve
+([Images that are not calibrated](#images-that-are-not-calibrated)). A
+writer that replaces a photograph, or changes an image's camera, marks the
+image not calibrated and resets its row. A writer that adds
 tracks or moves poses keeps the record: it is a property of the photographs
 and stays valid, while the leftover in the metadata is a record of the
 calibration that wrote it.
@@ -898,6 +1087,11 @@ pub fn calibrate_colour_model(
   needs. It returns an error for input it cannot read; too little data is a
   `not_calibrated` result, not an error. The model type holds the
   parameters only, and the calibration that wrote them is in the report.
+  Built with it: `calibrate_uncalibrated_images`, which calibrates the
+  images a model holds as not calibrated and holds the rest, and
+  `ColourModel::rearranged`, which carries a model to a reconstruction
+  whose images or cameras were added, removed or reordered
+  ([Images that are not calibrated](#images-that-are-not-calibrated)).
 - **Format crate.** `sfmtool-sfmr-format` reads, writes and validates the
   section and its metadata.
 - **Binding.** `SfmrReconstruction.calibrate_colour_model(...)` returns a new
@@ -1154,7 +1348,10 @@ after the colour model.
    whether the reference-view rule prefers a view with a high share of
    passing texels.** Recommended: it loses the exemption at stage 2, since
    the reference is the affected view at about a quarter of affected
-   points; the preference is measured before it enters the rule.
+   points; the preference is measured before it enters the rule. Apart
+   from this question, the rule prefers a view of a calibrated image to a
+   view of one that is not
+   ([stage 2](#stage-2-masking-and-judging-through-the-colour-model)).
 7. **Whether the pass share (per observation, the share of the texels it
    sees that pass) and the diffuse share (per point) are stored.**
    Recommended: yes, from stage 2, so a view with a low pass share is found

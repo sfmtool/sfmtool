@@ -14,13 +14,23 @@ reconstruction itself: it compares the views of each tracked point with one
 another and finds the per-photograph and per-camera numbers that make them
 agree.
 
-This spec covers the model, the function that applies it, and the
-calibration, all in `sfmtool-core`. Nothing reads the model: every score
+A reconstruction's images are not all calibrated at once: an image can be
+added after a calibration. A second calibration fits only the images that
+are not calibrated, each against the calibrated views of the points it
+sees, and leaves every other number of the model as it is, so nothing
+computed through the model before has to be computed again.
+
+This spec covers the model, the function that applies it, the calibration,
+and the calibration of the images that are not calibrated, all in
+`sfmtool-core`. Nothing reads the model: every score
 and mask is computed on tiles as rendered, the `.sfmr` file does not store
 the model, and no binding, command or viewer edit runs the calibration.
 Those parts, and readings computed through the model, are proposed in
 [drafts/image-photometric-model.md](../../drafts/image-photometric-model.md),
-whose measurements chose the model's terms.
+whose measurements chose the model's terms. Its section
+[Images that are not calibrated](../../drafts/image-photometric-model.md#images-that-are-not-calibrated)
+proposes how a reconstruction with some images calibrated and some not is
+treated at each of its stages.
 
 ## Rust API
 
@@ -64,6 +74,8 @@ pub enum ColourModelError {
     NonFinite { what: String },
     ChannelOffsetSum { image: usize, sum: f32 },
     ConnectedSets { sets: usize, images: usize },
+    CountedImages { flags: usize, images: usize },
+    ImageRepeated { image: usize },
     ImageOutOfRange { image: usize, images: usize },
     CameraOutOfRange { camera: usize, cameras: usize },
     CoveredRadius { camera: usize, radius: f32 },
@@ -84,6 +96,16 @@ impl ColourModel {
     pub fn is_identity(&self) -> bool;
     pub fn recentre(&mut self, image_connected_sets: &[u32]) -> Result<(), ColourModelError>;
     pub fn recentring_residual(&self, image_connected_sets: &[u32]) -> Result<f32, ColourModelError>;
+    pub fn recentring_residual_among(
+        &self,
+        image_connected_sets: &[u32],
+        counted: &[bool],
+    ) -> Result<f32, ColourModelError>;
+    pub fn rearranged(
+        &self,
+        images: &[Option<usize>],
+        cameras: &[Option<usize>],
+    ) -> Result<Self, ColourModelError>;
     pub fn photograph_record(
         &self,
         image: usize,
@@ -157,6 +179,9 @@ pub enum ColourCalibrationError {
     NoInlineKeypoints,
     PatchFrames(String),
     ViewCount { views: usize, images: usize },
+    ModelSize { model_images: usize, model_cameras: usize, images: usize, cameras: usize },
+    ConnectedSetCount { sets: usize, images: usize },
+    HeldOutLeftover { channel: usize, value: f32 },
 }
 
 pub fn calibrate_colour_model(
@@ -174,6 +199,51 @@ pub fn calibrate_colour_model_at_views(
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<ColourCalibration, ColourCalibrationError>;
+
+/// A model whose calibrated records are settled, with what the calibration
+/// that settled them reported.
+pub struct SettledColourCalibration<'a> {
+    pub model: &'a ColourModel,
+    pub image_connected_sets: &'a [u32],
+    pub held_out_leftover_stops_rgb: [f32; 3],
+}
+
+pub enum ImageCalibrationOutcome { AlreadyCalibrated, NewlyCalibrated, NotCalibrated }
+impl ImageCalibrationOutcome {
+    pub fn name(self) -> &'static str; // "already_calibrated", "newly_calibrated", "not_calibrated"
+}
+
+pub struct UncalibratedImageCalibration {
+    pub model: ColourModel,
+    pub image_outcomes: Vec<ImageCalibrationOutcome>,
+    pub image_connected_sets: Vec<u32>,
+    pub image_observation_counts: Vec<u32>,
+    pub point_count: usize,
+    pub observation_count: usize,
+    pub common_texel_count: u64,
+    pub clipped_texel_count: u64,
+    pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    pub held_out_leftover_stops_rgb: [f32; 3],
+    pub options: ColourCalibrationOptions,
+}
+
+pub fn calibrate_uncalibrated_images(
+    recon: &SfmrReconstruction,
+    photographs: &PhotographCache,
+    pool: &RegionPool,
+    settled: &SettledColourCalibration<'_>,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<UncalibratedImageCalibration, ColourCalibrationError>;
+
+pub fn calibrate_uncalibrated_images_at_views(
+    recon: &SfmrReconstruction,
+    views: &[Option<ProjectedImage<'_>>],
+    pool: &RegionPool,
+    settled: &SettledColourCalibration<'_>,
+    options: &ColourCalibrationOptions,
+    progress: &Progress<'_>,
+) -> Result<UncalibratedImageCalibration, ColourCalibrationError>;
 
 // sfmtool_core::patch::reference_view
 
@@ -235,6 +305,31 @@ Why it is shaped this way:
   clamp.** A corrected value of a photograph darker than the common space
   can exceed white, and a difference of two encoded values has to keep its
   size there.
+- **Calibrating the images that are not calibrated is its own pair of
+  functions, not a mode of `calibrate_colour_model`.** It takes what the
+  joint calibration does not, a model with its connected sets and held-out
+  leftover (`SettledColourCalibration`), and it returns what the joint
+  calibration has no place for, an outcome per image, while it measures no
+  leftover, runs no rounds and makes no connected sets of its own. As an
+  option of the joint functions, half of `ColourCalibration`'s fields
+  would mean nothing for one mode and the per-image outcome nothing for
+  the other. It shares `ColourCalibrationOptions`, of which it reads
+  `min_observations`, `min_texels`, `trim_share` and `sampler`, and
+  `ColourCalibrationError`, and it has the same two entry points for the
+  same reason.
+- **The leftover is an argument, not a default.** An added record is kept
+  where its standard error is below the settled calibration's held-out
+  leftover, so a caller that has no leftover cannot use these functions:
+  a leftover that is not finite, which is what a calibration that
+  calibrated nothing reports, or is negative, is
+  `ColourCalibrationError::HeldOutLeftover`. No fallback figure is
+  offered, because a made-up leftover would decide which records are kept.
+  A caller without one calibrates jointly.
+- **`rearranged` is one function for adding, dropping and reordering.** An
+  operation that changes a reconstruction's images knows, for each image
+  of its result, which image of its input it is, or that it is new, and
+  that list is the argument. It moves records and changes none, so it
+  needs no photographs and cannot fail on a valid list.
 
 Example, calibrating a reconstruction and mapping one stored colour of its
 first image into the common colour space:
@@ -271,6 +366,40 @@ let record = calibration.model.photograph_record(
 // A mid-grey pixel at the photograph's top-left corner, in linear light in
 // the common colour space.
 let common = record.to_common_linear([128, 128, 128], [0.5, 0.5]);
+```
+
+Example, calibrating one image added to that reconstruction at the end of
+its images, with the records of the others held:
+
+```rust
+use sfmtool_core::reconstruction::colour_model::{
+    calibrate_uncalibrated_images, ImageCalibrationOutcome, SettledColourCalibration,
+};
+
+let with_one_more = SfmrReconstruction::load("scene-with-one-more.sfmr".as_ref(), &Progress::none())?;
+// The model for the larger reconstruction: every image it had, then the new
+// one at the identity, not calibrated; the cameras as they were.
+let images: Vec<Option<usize>> = (0..recon.image_count()).map(Some).chain([None]).collect();
+let cameras: Vec<Option<usize>> = (0..recon.camera_count()).map(Some).collect();
+let model = calibration.model.rearranged(&images, &cameras)?;
+let mut sets = calibration.image_connected_sets.clone();
+sets.push(0); // Not read: the entry of an image that is not calibrated.
+let added = calibrate_uncalibrated_images(
+    &with_one_more,
+    &photographs,
+    &RegionPool::for_kernel_call(),
+    &SettledColourCalibration {
+        model: &model,
+        image_connected_sets: &sets,
+        held_out_leftover_stops_rgb: calibration.held_out_leftover_stops_rgb,
+    },
+    &ColourCalibrationOptions::default(),
+    &Progress::none(),
+)?;
+if added.image_outcomes[recon.image_count()] == ImageCalibrationOutcome::NewlyCalibrated {
+    // `added.model` holds the new image's record, and every other record
+    // and curve of `model` bit for bit.
+}
 ```
 
 ## The model
@@ -333,6 +462,58 @@ images, by points used in the fit. The exposure of one connected set
 relative to another is unknown, and each is recentred on its own.
 `ColourModel::recentre` applies this to any model, given each image's set,
 and `recentring_residual` measures how far a model is from it.
+
+Recentring is a property of a joint calibration's result, not of every
+model. [Calibrating the images that are not calibrated](#calibrating-the-images-that-are-not-calibrated)
+adds records without recentring, and `rearranged` drops images without
+recentring, because recentring moves every calibrated record of a set and
+everything computed through those records would then be computed through
+other ones. After images are calibrated on their own, the means are zero
+over the images the last joint calibration calibrated, and not over every
+calibrated image. After images are dropped, the means over those that
+remain are not zero either, since the dropped records were counted in
+them. What stays true of every model is that each image's channel offsets
+sum to zero, which is what `ColourModel::new` checks; it does not check
+the means, and never did, since a model set by hand need not be recentred.
+The model records for an image only whether it is calibrated, not how, so
+it cannot tell which images to count:
+
+- `recentring_residual` counts every calibrated image. It is zero, to
+  rounding, straight after a joint calibration, and is as large as the
+  added records happen to make it after images were calibrated on their
+  own.
+- `recentring_residual_among` counts the calibrated images its `counted`
+  argument marks, and reads the sum of the channel offsets of every
+  calibrated image. With `counted` the images the last joint calibration
+  calibrated, which the caller has from `image_outcomes`, it is zero to
+  rounding however many images were calibrated since, as long as none of
+  those it counts was dropped.
+
+No comparison between photographs depends on the means being zero: the
+common colour space is whatever frame the calibrated records share, and an
+added record is in that frame.
+
+### Carrying a model to another set of images
+
+`ColourModel::rearranged(images, cameras)` gives the model of a
+reconstruction whose images and cameras were added, removed or reordered.
+Image `j` of the result is image `images[j]` of the model, with its record
+and its state, or a new image where `images[j]` is `None`: at the identity,
+not calibrated. Camera `k` of the result is camera `cameras[k]`, or a
+camera with no curve (zero coefficients, covered radius `0`) where it is
+`None`. An image or camera that neither list names is dropped.
+
+- No record carried over changes, and nothing is recentred.
+- An index past the model is `ImageOutOfRange` or `CameraOutOfRange`, and
+  one image named for two places is `ImageRepeated`: one photograph has
+  one record. One camera may be named for several cameras of the result,
+  each of which then holds its curve, since a camera described twice is
+  one lens.
+- The connected sets and the leftover are not part of the model, so a
+  caller that keeps them rearranges its own list of sets the same way.
+
+No operation that adds, removes or reorders a reconstruction's images
+calls it yet, since a reconstruction does not hold a colour model.
 
 ## The calibration
 
@@ -537,6 +718,223 @@ loss bounds. View dependence that most of a photograph's tiles share is not
 a minority, and the calibration counts it as that photograph's exposure or
 channel offsets.
 
+## Calibrating the images that are not calibrated
+
+`calibrate_uncalibrated_images` and `calibrate_uncalibrated_images_at_views`
+take a reconstruction and a `SettledColourCalibration`: a model in which
+some images are calibrated and some are not, the connected set of each
+calibrated image, and the held-out leftover of the calibration that
+settled the model. They fit the record of each image that is not
+calibrated and return the model with those records added.
+
+### What is held
+
+- **The record of every calibrated image, and every camera's vignetting
+  with its covered radius, are returned bit for bit.** The result's model
+  is a copy of the one given with the newly fitted records written into
+  it.
+- **Nothing is recentred.** The added records are fitted into the frame
+  the settled records are in. [The model](#the-model) says what that does
+  to the recentring constraint.
+- **A camera gets no curve.** A camera that kept no vignetting, or whose
+  covered radius is `0` as that of a camera all of whose images are new
+  is, has no vignetting before and after. Three coefficients per channel
+  need views across the radius and a held-out test, which the joint
+  calibration has; an image of such a camera is fitted with no falloff
+  taken out, so falloff the lens has is in its record as far as the
+  image's views share it.
+
+### Which views are used
+
+For each image that is not calibrated, each of its observations of a point
+that has a patch frame and **at least `min_observations − 1` observations
+in calibrated images** whose photograph is to hand, and never fewer than
+two, all of one connected set. That is as many views to compare with as a
+view has in the joint calibration, where a point needs `min_observations`
+views and each is compared with the others. Two are needed whatever the
+option says, because the point's own term is read from its calibrated
+views against one another ([below](#the-record-of-an-image)).
+
+- **The reference is made of calibrated views only.** A view of another
+  image that is not calibrated is no part of it: its colours can be stops
+  off, and with it in the reference the record of one added image would
+  depend on which others were added with it. A point seen only by images
+  that are not calibrated is therefore not used, and an image all of whose
+  points are such stays not calibrated.
+- **Calibrated views of two connected sets** are in two frames whose
+  exposures relative to one another are unknown, so a point that has them
+  is not used.
+- **Texels.** The observation is rendered as in the joint calibration, as
+  are the point's calibrated views. The texels kept are those the
+  observation and every one of those calibrated views see, less those
+  clipped in any of them by the photograph rule. `common_texel_count` sums
+  the first over the observations and `clipped_texel_count` the texels
+  left out as clipped. An observation left with fewer than `min_texels` is
+  not used. The texels are taken per observation, not per point, so a
+  blown-out added image costs another added image no texel.
+- **An image whose usable observations compare with more than one
+  connected set** is fitted on those of the set that has the most of
+  them, the lowest-numbered of several with as many, and
+  `image_connected_sets` places it in that set.
+
+`calibrate_uncalibrated_images` decodes only the photographs these rules
+read: those of the images that are not calibrated, and of the calibrated
+images that observe a point one of them observes.
+
+### The record of an image
+
+Per view and channel, the measurement is
+
+```
+z = y − s_p,ch        y = −log2 a
+```
+
+with `a` the trimmed gain of [The gain of a view](#the-gain-of-a-view),
+which maps the view's linear values `x` onto `t`. Here `x` is the view
+divided by its camera's vignetting as held, at the tile's mean radius
+powers, and `t` is the per-texel median of the point's calibrated views,
+each divided by its record and its vignetting. `s_p,ch` is the point's own
+term: the median, over the point's calibrated views, of the `y` of each
+one against the other calibrated views, read as the joint calibration
+reads a point of those views alone, on the texels the calibrated views
+share, whether or not the added view sees them.
+
+The image's record in a channel, `u_i,ch = Δt_i + c_i,ch`, is the **Huber
+estimate of the location** of the `z` of its views that have one in every
+channel: the weighted mean under the weights of
+[the fit](#the-fit)'s loss, `1` within `1.345` robust standard deviations
+and that bound over the distance beyond. Then `Δt_i` is the mean of the
+three `u_i,ch` and `c_i,ch` the rest, which sum to zero.
+
+**Why this is the estimator.** With the surface's value in the common
+colour space `s`, a calibrated view divided by its record is `s` and so is
+their median; the added view is `2^u · s` once its vignetting is taken
+out, so the gain onto the reference is `2^−u` and `y = u`. That is exact
+for tiles that differ by a gain alone. Real tiles also differ by noise and
+by a little blur and misregistration, and a least-squares gain onto a
+median of other views then reads low even where the record is right: the
+median has less contrast than any one view, and the view's own noise is in
+`Σ x²`, which the gain divides by. Every `y` of a point is off by about
+the same amount `b_p`, so `y = u + b_p`. The joint fit's term per point
+takes `b_p` with the point's mean offset. Here the point's calibrated
+views measure it: their records are known, so the `y` of each against the
+others is `b_p` and what the settled model leaves, and their median is
+`s_p,ch`. Four things follow:
+
+- **The point's term stays, and is not an unknown of the fit.** It is read
+  from the calibrated views alone, which takes two of them. Without it the
+  records of three images withheld from `seoul_bull_sculpture`'s
+  calibration and added come out 0.047, 0.074 and 0.074 stops from their
+  joint records, each brighter than the images around it; with it they are
+  0.036, 0.008 and 0.037 ([below](#what-it-reports)). `b_p` for a view
+  against the median of `R` views and for one of those against the median
+  of the `R − 1` others is not the same amount exactly; the difference is
+  not modelled.
+- **No factor.** In the joint calibration a view is compared with views
+  whose records are unknowns of the same fit, so its `y` is its offset
+  from a mean that holds its own unknown, `n / (n − 1) · (a_j − ā)`, which
+  the factor `(n − 1) / n` undoes. Here the view being fitted is in no
+  median: not in its own reference, and not in the calibrated views' `y`
+  that give `s_p,ch`. Scaling `z` by `(n − 1) / n` would shrink every
+  record toward zero by that factor.
+- **No rounds.** A round reads the gains again through the model so far.
+  Dividing the view by `2^û` multiplies `x` by a constant, which divides
+  the least-squares gain by that constant and leaves every residual
+  `|t − a·x|`, and so the trim, as it was: `y` read through `û` is `y − û`
+  up to rounding, `s_p,ch` does not involve the view, and the location of
+  the `z` moves by the same `û`. A second round would add zero.
+  `max_rounds` and `tolerance_stops` are not read. For the same reason an
+  image given as not calibrated with a record other than the identity is
+  read through that record and what is fitted is added to it, which gives
+  the record fitted from the identity.
+- **The images are independent.** Each image's record depends only on
+  its own views and on the settled model, so the images are fitted one by
+  one, in any order, and the result for one does not depend on which
+  others are not calibrated.
+
+**The location estimate.** It starts at the median of the `z`, takes the
+robust standard deviation once, about that median (never less than
+`1e-6`), and reweights until a pass moves the estimate by under `1e-7`
+stops, 50 passes at most. The joint fit takes three weighted solves from a
+least-squares start and reads the scale again each time, because a system
+of many unknowns has no median to start from. One unknown has, and from
+the median a minority of far views has no part in the scale; with the
+scale fixed the loss is one convex function and the reweighting descends
+it.
+
+### Which records are kept
+
+An image is calibrated by [the joint calibration's rule](#what-is-kept),
+with the leftover the caller gives in place of the pooled one:
+
+```
+e_i,ch = max(s_i,ch, L_ch) / sqrt(n_i)
+```
+
+with `n_i` the views the record was fitted on, `s_i,ch` the robust
+standard deviation of those views' `z` about the record, and `L_ch` the
+settled calibration's held-out leftover. The image is `NewlyCalibrated`
+where `e_i,ch < L_ch` in all three channels, and also where a channel's
+leftover is exactly zero and two or more views agree exactly. Otherwise it
+keeps the identity record, `NotCalibrated`. An image that was calibrated
+in the model given is `AlreadyCalibrated` and is not measured.
+`image_record_standard_errors_stops_rgb` holds `e_i,ch` for each image
+that was not calibrated, `INFINITY` where it has no usable view, and `NaN`
+for an image that was calibrated already.
+
+- `s_i,ch` is read on the views the record was fitted to, where the joint
+  calibration reads held-out residuals. One number per channel is fitted
+  to `n_i` values, so the in-sample spread reads low by about
+  `sqrt((n_i − 1) / n_i)`, and the larger of it and `L_ch` is taken, as in
+  the joint rule. A record's standard error does not include the errors
+  of the settled records it was fitted against.
+- **Calling again.** The images a call calibrates are references for the
+  next call, so an image whose points only they see can be calibrated by
+  calling again with the result. Its record then rests on records that
+  were themselves fitted alone, and their errors add; a joint calibration
+  fits all of them together.
+
+### What it reports
+
+`progress` receives a phase `render tiles` that counts the points passed,
+and a phase `fit colour records` that counts the images fitted, of those
+that were not calibrated; `calibrate_uncalibrated_images` reports
+`decode photographs` first. A cancel is checked per point while rendering
+and while the gains are read, and per image.
+
+Too little data is a result here too: a model with no calibrated image
+calibrates nothing and returns every image `NotCalibrated`. The errors are
+those of the joint calibration, and three of its own for a
+`SettledColourCalibration` that does not fit: `ModelSize` where the model
+does not hold one record per image and one vignetting per camera of the
+reconstruction, `ConnectedSetCount` where the sets are not one per image,
+and `HeldOutLeftover`.
+
+Measured with the default options, on images withheld from a joint
+calibration (their photographs not given), which leaves them not
+calibrated, and then calibrated by this function. Each record is compared
+with the one a joint calibration of every image gives the same image, with
+both in one frame: the two calibrations' frames differ by a constant per
+channel, taken as the mean difference of the records both calibrated
+jointly. The figure is the largest of the three channels' differences,
+and the images are named by index, from 0.
+
+| Dataset | Withheld | Views fitted on | Stops from the joint record | The other images' records between the two joint calibrations |
+|---|---|---|---|---|
+| `seoul_bull_sculpture`, first ground truth | images 2, 9, 14 of 17 | 100, 56, 73 | 0.036, 0.008, 0.037 | up to 0.041 |
+| `dino_dog_toy` ground truth | images 5, 30, 60, 80 of 85 | 479, 324, 164, 121 | 0.004, 0.004, 0.010, 0.011 | up to 0.013 |
+
+The added records differ from their joint records by about as much as the
+records of the images that were never withheld move when the three or
+four are left out of the joint calibration. On `seoul_bull_sculpture` that
+is most of the difference: leaving out three of seventeen moves the
+records of images 0 to 8 by about −0.025 stops and those of images 10 to
+16 by about +0.03, and each added record follows the images around it.
+The standard errors of the seven records are 0.006 to 0.025 stops. On
+`dino_dog_toy` the calibration of the four takes 0.35 s after the
+photographs are decoded, where the joint calibration of the 85 takes
+2.8 s.
+
 ## Implementation notes
 
 - **The three channels are solved separately.** No unknown is shared
@@ -610,6 +1008,13 @@ The result does not depend on the thread count. Points are rendered and
 their gains read in parallel, each point by one thread, and collected in
 point order; the fit itself is sequential.
 
+The calibration of images that are not calibrated has the same properties.
+Its gains are the same `f32` arithmetic. An image's record is a weighted
+mean of at most a few thousand values of under a few stops, taken in `f64`
+because the median it starts from and the robust standard deviation are
+`sfmtool_core::numeric`'s, and stored as `f32`. The images are fitted one
+after another in image order.
+
 ## Testing
 
 [colour_model/tests.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests.rs)
@@ -651,7 +1056,41 @@ holds:
   the bilinear render;
 - the calibration of a copy of `seoul_bull_sculpture`'s first ground truth
   in a temporary directory: calibrated, one connected set, recentred, and
-  the held-out leftover in a stated range.
+  the held-out leftover in a stated range;
+- `rearranged` adding an image in the middle and at the end and a camera,
+  dropping and reordering, naming one camera twice, and its errors;
+- the calibration of images that are not calibrated, on synthetic tiles:
+  eight of twelve images calibrated jointly and the other four added,
+  their records within 0.03 stops of the truth in the settled frame, the
+  eight records and both cameras' vignetting the same to the bit, the
+  camera all of whose images are new still with no curve, the recentring
+  residual zero among the eight and not over the twelve, one added
+  image's record the same to the bit with another's views taken away, and
+  a second call changing nothing; an added image with one view, one with
+  twelve scattered views, one with none and two whose points have one
+  calibrated view each left not calibrated while another succeeds, with
+  each one's standard error, and two calibrated views required of a point
+  whatever the options ask; an added image whose views compare with two
+  connected sets fitted in the frame of the one with more of them, and a
+  point with calibrated views of both sets not used; one view in five of
+  three added images replaced by another surface a stop brighter leaving
+  each record within 0.05 stops, where the mean of the same measurements
+  is more than 0.15 off; the Huber location of close values, of values
+  with one far off and of values that agree exactly; the errors for
+  connected sets of the wrong length and a leftover that is not finite or
+  is negative; and an image given as not calibrated with a record of its
+  own ending at the record fitted from the identity;
+- the same on the demo scene's photographs with a known record applied:
+  image 0 withheld from a joint calibration and then added, its record
+  recovered at 0.35 stops and at 2.6 stops over, where its clipped samples
+  are left out and counted; the phases and counts in order, a cancel when
+  the fit begins and before the render; and the errors for a model of
+  another size, options out of range and a views slice of the wrong
+  length;
+- on a copy of `seoul_bull_sculpture`: three images withheld from a joint
+  calibration and added through the photograph cache, each within 0.05
+  stops of its record from a joint calibration of all seventeen, which is
+  the test that fails without the point's own term.
 
 `source_clipped_samples` is tested in
 [reference_view/tests.rs](../../../crates/sfmtool-core/src/patch/reference_view/tests.rs)
@@ -671,3 +1110,7 @@ and `leave_one_out_medians` in
 - A leftover per photograph or per viewing angle. The calibration reports
   one set of figures per reconstruction.
 - Changing any reading. No score, mask or search reads the model.
+- Fitting or refitting a camera's vignetting from added images, and moving
+  any settled record when images are added. A joint calibration does both.
+- Carrying a model through the operations that add, remove or reorder a
+  reconstruction's images. `rearranged` is what they would call.
