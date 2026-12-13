@@ -630,9 +630,11 @@ does not decode, whether a single-frame `.zst` entry or one block of a
 the entry or the block, as an entry that does not decode is an error for the
 other formats' verifiers
 ([python-bindings.md § Format errors](../python-bindings.md#format-errors)).
-A `.zst` entry that is not exactly one frame can still decode, but it breaks
-the container's one-frame rule, so it is an `InvalidFormat` failure, which
-`verify_kdf` returns as a verdict.
+A `.zst` entry, or a block of a `.frames` corpus entry, that is not exactly
+one frame can still decode, but it breaks the container's one-frame rule, so
+it is an `InvalidFormat` failure, which `verify_kdf` returns as a verdict.
+Reading such a corpus block refuses it in the same way, naming the corpus and
+block (`descriptor block 0`); opening the file reads no block, so it does not.
 
 The writer streams descriptor and geometry frames into their ZIP entries and
 retains the offsets and hashes; it does not buffer the complete compressed corpus.

@@ -219,16 +219,43 @@ const ZSTD_FRAME_MAGIC: u32 = 0xFD2F_B528;
 /// See `specs/formats/archive-container.md` § "An entry is zstandard frames,
 /// and its suffix says how many".
 pub fn check_one_zst_frame(name: &str, stored: &[u8]) -> Result<(), ArchiveIoError> {
-    let Ok(frame_len) = zstd::zstd_safe::find_frame_compressed_size(stored) else {
-        return Ok(());
-    };
-    let magic = stored.first_chunk::<4>().map(|m| u32::from_le_bytes(*m));
-    if magic == Some(ZSTD_FRAME_MAGIC) && frame_len == stored.len() {
+    if one_frame_or_unparsed(stored) {
         return Ok(());
     }
     Err(ArchiveIoError::InvalidFormat(format!(
         "{name} is not one zstd frame: a .zst entry holds exactly one frame and nothing else"
     )))
+}
+
+/// Refuse the stored bytes of one block of a `.frames` entry, named by
+/// `block` (for example `descriptor block 3`), unless they are exactly one
+/// zstd frame, with no skippable frame and nothing after it.
+///
+/// A `.frames` entry holds one frame per block, and its offsets give each
+/// block's byte range; this checks one such range. Bytes whose first frame
+/// does not parse are not refused here, as for [`check_one_zst_frame`]: the
+/// decoder's error names the block. A format crate calls this on a block's
+/// bytes before decoding them.
+///
+/// See `specs/formats/archive-container.md` § "An entry is zstandard frames,
+/// and its suffix says how many".
+pub fn check_one_block_frame(block: &str, stored: &[u8]) -> Result<(), ArchiveIoError> {
+    if one_frame_or_unparsed(stored) {
+        return Ok(());
+    }
+    Err(ArchiveIoError::InvalidFormat(format!(
+        "{block} is not one zstd frame: a block of a .frames entry is exactly one frame and nothing else"
+    )))
+}
+
+/// Whether `stored` is exactly one zstd frame, or its first frame does not
+/// parse, which is left to the decoder to report.
+fn one_frame_or_unparsed(stored: &[u8]) -> bool {
+    let Ok(frame_len) = zstd::zstd_safe::find_frame_compressed_size(stored) else {
+        return true;
+    };
+    let magic = stored.first_chunk::<4>().map(|m| u32::from_le_bytes(*m));
+    magic == Some(ZSTD_FRAME_MAGIC) && frame_len == stored.len()
 }
 
 /// Expand one entry's stored zstd frames, naming the entry in the error.

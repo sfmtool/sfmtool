@@ -329,6 +329,30 @@ fn mutate_frame_rehashed(
     block: usize,
     mutate: impl FnOnce(&mut Vec<u8>),
 ) {
+    restore_frame_rehashed(
+        good,
+        bad,
+        container_prefix,
+        offsets_prefix,
+        block,
+        |frame| {
+            let mut raw = zstd::decode_all(Cursor::new(frame)).unwrap();
+            mutate(&mut raw);
+            zstd::encode_all(Cursor::new(raw), 3).unwrap()
+        },
+    );
+}
+
+/// Replace the stored bytes of one block of a `.frames` corpus with what
+/// `restore` makes of them, rewriting the offsets to match and every digest.
+fn restore_frame_rehashed(
+    good: &Path,
+    bad: &Path,
+    container_prefix: &str,
+    offsets_prefix: &str,
+    block: usize,
+    restore: impl FnOnce(&[u8]) -> Vec<u8>,
+) {
     let mut entries = read_stored(good);
     let container_name = entry_starting_with(&entries, container_prefix);
     let offsets_name = entry_starting_with(&entries, offsets_prefix);
@@ -339,9 +363,7 @@ fn mutate_frame_rehashed(
         .windows(2)
         .map(|pair| corpus[pair[0] as usize..pair[1] as usize].to_vec())
         .collect();
-    let mut raw = zstd::decode_all(Cursor::new(&frames[block])).unwrap();
-    mutate(&mut raw);
-    frames[block] = zstd::encode_all(Cursor::new(raw), 3).unwrap();
+    frames[block] = restore(&frames[block]);
     let mut rebuilt = Vec::new();
     offsets.clear();
     offsets.push(0);
@@ -975,6 +997,76 @@ fn a_zst_entry_of_two_frames_is_refused() {
         "{errors:?}"
     );
     assert_invalid(kdf_summary(&two_frames, 1 << 20).unwrap_err(), message);
+}
+
+/// A block of a `.frames` corpus is one zstd frame. The first descriptor
+/// block stored as two frames, or as its frame followed by a skippable frame,
+/// decodes to the same bytes, so every digest still holds once the offsets
+/// are rewritten; opening reads no block, and reading the block, the full
+/// verification and the verifier each refuse it, naming the block.
+#[test]
+fn a_corpus_block_that_is_not_exactly_one_frame_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    // A skippable frame: its magic number, a 4-byte length, then that many bytes.
+    let skippable = [
+        &0x184D_2A50_u32.to_le_bytes()[..],
+        &3_u32.to_le_bytes(),
+        &[1, 2, 3],
+    ]
+    .concat();
+    type Restore = Box<dyn Fn(&[u8]) -> Vec<u8>>;
+    let cases: [(&str, Restore); 2] = [
+        (
+            "two-frames",
+            Box::new(|frame| {
+                let raw = zstd::decode_all(Cursor::new(frame)).unwrap();
+                let (head, tail) = raw.split_at(raw.len() / 2);
+                [
+                    zstd::encode_all(Cursor::new(head), 3).unwrap(),
+                    zstd::encode_all(Cursor::new(tail), 3).unwrap(),
+                ]
+                .concat()
+            }),
+        ),
+        (
+            "skippable-after",
+            Box::new(move |frame| [frame, &skippable].concat()),
+        ),
+    ];
+    let expected = KdfFile::<u8>::open(&good, roomy())
+        .unwrap()
+        .descriptor_block_vectors(0)
+        .unwrap();
+    for (case, restore) in cases {
+        let bad = dir.path().join(format!("{case}.kdf"));
+        restore_frame_rehashed(
+            &good,
+            &bad,
+            "features/corpus.",
+            "features/block_offsets.",
+            0,
+            restore,
+        );
+        let entries = read_stored(&bad);
+        let block = &container_frames(&entries, "features/corpus.", "features/block_offsets.")[0];
+        assert_eq!(
+            zstd::decode_all(Cursor::new(block)).unwrap(),
+            expected,
+            "{case} decodes"
+        );
+
+        let message = "descriptor block 0 is not one zstd frame";
+        let file = KdfFile::<u8>::open(&bad, roomy()).unwrap();
+        assert_invalid(file.descriptor_block_vectors(0).unwrap_err(), message);
+        assert_invalid(verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(), message);
+        let (valid, errors) = verify_kdf(&bad).unwrap();
+        assert!(!valid, "{case}");
+        assert!(
+            errors.len() == 1 && errors[0].contains(message),
+            "{case}: {errors:?}"
+        );
+    }
 }
 
 /// A version this build does not read is refused for its version before any

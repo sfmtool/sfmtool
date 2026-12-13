@@ -102,9 +102,14 @@ many:
 - **`.frames`**: independently decodable frames, one per block of rows, stored
   back to back in block order. A companion `.zst` entry of offsets gives each
   frame's byte range within the entry, so a reader decodes one block by seeking
-  to its offset and decoding one frame, and decodes nothing else. Each block's
-  decoded bytes are digested on their own, and the block digests are folded
-  into the section's digest, in an order and by a rule the format fixes.
+  to its offset and decoding one frame, and decodes nothing else. A block's
+  byte range is exactly one zstd frame, with no skippable frame and nothing
+  else before or after it, and a reader refuses a block that holds anything
+  more, naming the block, even when its frames decode. As for `.zst`, every
+  writer writes one frame per block, so the refusal is no change of any
+  format's version. Each block's decoded bytes are digested on their own, and
+  the block digests are folded into the section's digest, in an order and by
+  a rule the format fixes.
 
 The `.frames` form is for data that must be readable block by block, where an
 entry per block would make the entry count grow with the data. `.kdf`'s
@@ -235,7 +240,9 @@ In this repository the container is implemented once, in the
 crate builds its reader, writer and verifier on it. That crate's interface and
 design are specified in [archive-io-crate.md](archive-io-crate.md). Its readers
 refuse a `.zst` entry that is not one frame through `check_one_zst_frame`,
-which the `.kdf` crate, decoding its `.zst` entries itself, calls too.
+which the `.kdf` crate, decoding its `.zst` entries itself, calls too. The
+`.kdf` crate refuses a `.frames` block that is not one frame through
+`check_one_block_frame`.
 
 ## Non-goals
 
