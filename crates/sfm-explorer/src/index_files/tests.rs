@@ -430,13 +430,45 @@ fn open_and_close_refuse_when_there_is_nothing_to_do() {
 ///
 /// The path is written with `/` and a `.` component: on Windows that mixes
 /// the separators, as a native dialog's or a wire caller's path can, and on
-/// every platform the `.` is a spelling the build never produces.
+/// every platform the `.` is a spelling the build never produces. Opening
+/// adopts a stale file, so the files only have to open: a four-descriptor
+/// index and cluster patches made from the node's tracks.
 #[test]
 fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
+    use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8, KdfWriteOptions};
+
     let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = searchable(dir.path());
-    let built_index = state.sift_index(id).expect("built").path.clone();
-    let built_patches = state.cluster_patches(id).expect("built").path.clone();
+    let mut state = crate::state::AppState::new();
+    let sfmr = dir.path().join("demo.sfmr");
+    state.append_node(crate::scene_graph::tests::resectable_node(
+        sfmr.to_str().expect("a UTF-8 temporary path"),
+    ));
+    let id = state.selected_recon.expect("a selected reconstruction");
+    let built_index = state.sift_index_path(id).expect("a saved node");
+    let built_patches = state.cluster_patches_path(id).expect("a saved node");
+
+    let descriptors: Vec<u8> = (0..4 * 128).map(|i| (i * 7 % 251) as u8).collect();
+    let forest = KdForestU8::build(
+        &descriptors,
+        4,
+        128,
+        KdForestParams::default(),
+        &Progress::none(),
+    )
+    .expect("not cancelled");
+    forest
+        .write_kdf(
+            &built_index,
+            None,
+            &KdfWriteOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the index is written");
+    crate::resect::tests::write_cluster_patches_like_tracks(
+        state.node(id).expect("loaded").recon(),
+        &built_patches,
+    );
+
     let spelled = |name: &std::path::Path| {
         std::path::PathBuf::from(format!(
             "{}/./{}",
@@ -467,11 +499,17 @@ fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
         .map(|entry| entry.text.as_str())
         .collect();
     assert!(
-        rows[1].contains(&format!("of demo: {} with", built_index.display())),
+        rows[1].contains(&format!(
+            "of demo: {} -- it is out of date",
+            built_index.display()
+        )),
         "{rows:?}"
     );
     assert!(
-        rows[0].contains(&format!("of demo: {} with", built_patches.display())),
+        rows[0].contains(&format!(
+            "of demo: {} -- it is out of date",
+            built_patches.display()
+        )),
         "{rows:?}"
     );
 }
