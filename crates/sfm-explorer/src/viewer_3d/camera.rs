@@ -8,7 +8,7 @@
 
 use eframe::egui::{Pos2, Rect};
 use nalgebra::{Matrix4, Point3, UnitQuaternion, Vector3, Vector4};
-use sfmtool_core::Camera;
+use sfmtool_core::{numeric, Camera};
 
 /// Camera for 3D viewport navigation.
 ///
@@ -233,15 +233,20 @@ impl ViewportCamera {
 
     /// Computes the end state for zoom-to-fit without applying it.
     ///
-    /// Returns `(position, target_distance)` or `None` if points is empty.
+    /// Returns `(position, target_distance)`, or `None` when no point of
+    /// `points` is finite or the camera's axes are not.
+    ///
+    /// A point with a non-finite coordinate is left out rather than framed: it
+    /// has no place to frame. The box framed runs from the 20th to the 80th
+    /// percentile of the points on each axis, taken by
+    /// [`numeric::quantile_in_place`].
     pub(crate) fn compute_zoom_to_fit(
         &self,
         points: &[Point3<f64>],
         aspect: f64,
     ) -> Option<(Point3<f64>, f64)> {
-        if points.is_empty() {
-            return None;
-        }
+        let finite = |p: &&Point3<f64>| p.coords.iter().all(|c| c.is_finite());
+        let origin = *points.iter().find(finite)?;
 
         // Read the points on the camera's axes (right, up, forward), measured
         // from one of the points rather than from the camera. The fit's answer
@@ -253,34 +258,40 @@ impl ViewportCamera {
         let right = self.camera.right();
         let up = self.camera.up();
         let forward = self.camera.forward();
-        let origin = points[0];
+        let axes_finite = [right, up, forward]
+            .iter()
+            .all(|axis| axis.iter().all(|c| c.is_finite()));
+        if !axes_finite {
+            return None;
+        }
 
         let mut view_xs: Vec<f64> = Vec::with_capacity(points.len());
         let mut view_ys: Vec<f64> = Vec::with_capacity(points.len());
         let mut view_zs: Vec<f64> = Vec::with_capacity(points.len());
-        for p in points {
+        for p in points.iter().filter(finite) {
             let d = p - origin;
             view_xs.push(d.dot(&right));
             view_ys.push(d.dot(&up));
             view_zs.push(d.dot(&forward)); // positive = in front
         }
 
-        view_xs.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
-        view_ys.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
-        view_zs.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
-
-        let n = view_xs.len();
-        let lo = n / 5; // 20th percentile
-        let hi = n * 4 / 5; // 80th percentile
+        // The 20th and 80th percentiles on each axis.
+        let bounds = |values: &mut Vec<f64>| {
+            let lo = numeric::quantile_in_place(values, 0.2);
+            (lo, numeric::quantile_of_sorted(values, 0.8))
+        };
+        let (x_lo, x_hi) = bounds(&mut view_xs);
+        let (y_lo, y_hi) = bounds(&mut view_ys);
+        let (z_lo, z_hi) = bounds(&mut view_zs);
 
         // Percentile bounding box center in camera space
-        let cx = (view_xs[lo] + view_xs[hi]) * 0.5;
-        let cy = (view_ys[lo] + view_ys[hi]) * 0.5;
-        let cz = (view_zs[lo] + view_zs[hi]) * 0.5;
+        let cx = (x_lo + x_hi) * 0.5;
+        let cy = (y_lo + y_hi) * 0.5;
+        let cz = (z_lo + z_hi) * 0.5;
 
         // Size of the bounding box in the view plane (right/up extents)
-        let sx = view_xs[hi] - view_xs[lo];
-        let sy = view_ys[hi] - view_ys[lo];
+        let sx = x_hi - x_lo;
+        let sy = y_hi - y_lo;
 
         // Required distance to frame the bounding box with margin.
         // Check both axes and take the larger required distance.

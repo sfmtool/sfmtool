@@ -652,7 +652,8 @@ fn a_double_click_on_a_point_row_stages_it_and_moves_the_view_onto_it() {
         let image = ImageRef::new(id, 0);
         state.select_image(Some(image));
         let mut held = looking_near(drawn);
-        held.jump_to_camera_view(image, &state.scene[0]);
+        held.jump_to_camera_view(image, &state.scene[0])
+            .expect("a posed image is looked through");
         crate::camera_lock::enter(&mut held, &mut state).expect("a posed image");
         held.finish_transition();
         let before = held.camera.camera.clone();

@@ -2586,7 +2586,11 @@ state its animated entry eases toward (`Viewer3D::jump_through_toward_feature`).
 `fit` and `look_through` go through the same paths the keyboard and
 double-click use (`ViewportCamera::compute_fit` over `scene::FitPoints`,
 `Viewer3D::jump_to_camera_view`), so the agent's framing is the framing a human
-gets. Fitting is over *world* points — the reconstruction's own positions put
+gets. `look_through` and `bench_observation` on a camera image with no pose
+are refused before the view moves, with the sentence every look-through gesture
+writes, *Cannot look through `<image>`: it carries no pose*
+([camera-views.md](camera-views.md) § "Viewing camera N (common operation)").
+Fitting is over *world* points — the reconstruction's own positions put
 through its transform — so an aligned reconstruction is framed where it is
 drawn. Points at infinity add no position: a reconstruction with finite points
 is framed on those, and one with only points at infinity is looked at from the

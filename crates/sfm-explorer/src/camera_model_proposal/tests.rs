@@ -598,7 +598,9 @@ fn the_nodes_other_edits_are_refused_while_a_proposal_is_open() {
 
     let mut viewer = crate::viewer_3d::Viewer3D::new();
     viewer.panel_size = [800, 600];
-    viewer.jump_to_camera_view(ImageRef::new(id, 0), &state.scene[0]);
+    viewer
+        .jump_to_camera_view(ImageRef::new(id, 0), &state.scene[0])
+        .expect("a posed image is looked through");
     let why = crate::camera_lock::refusal(&state, &viewer).expect("greyed");
     assert!(why.contains("camera model proposal"), "{why}");
 }
@@ -643,7 +645,9 @@ fn opening_a_proposal_ends_a_held_lock() {
     viewer.panel_size = [800, 600];
     let image = ImageRef::new(id, 0);
     state.select_image(Some(image));
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     crate::camera_lock::enter(&mut viewer, &mut state).expect("takes the camera in hand");
     assert!(viewer.camera_lock.is_some());
 

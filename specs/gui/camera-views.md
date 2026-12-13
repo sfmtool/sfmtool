@@ -615,6 +615,28 @@ photograph as the background.
 Several actions cause the viewport to view through a specific camera. The
 behavior differs depending on whether the viewport is already in camera view.
 
+**An image with no pose is never looked through.** An image whose rotation or
+translation is not finite has no pose (`SfmrImage::is_posed`), and a view
+through it would put the viewport at NaN. Every action that looks through an
+image asks one check first, `viewer_3d::look_through_refusal`, which the
+`Viewer3D` entries below call before computing a pose, so the actions cannot
+disagree about which images they refuse:
+
+- A deliberate look-through (Z, a double-click on a thumbnail, a Scene tree
+  image row, a Camera Intrinsics image link, a Track View row or a measurement
+  endpoint, and the image menu's `Move Camera`) changes nothing and writes
+  *Cannot look through `<image>`: it carries no pose* to the Action Log as a
+  failed row, which the status line shows. An unposed image draws no frustum,
+  so there is none to double-click.
+- A step onto such an image while in camera view (`,`/`.`, `[`/`]` and
+  playback's camera follow) leaves camera view with the viewport where it
+  stands, and writes the same sentence followed by *Left camera view.* The
+  selection still moves. Staying on the camera stepped from would leave the
+  sequence position behind the selection, so the next step would come back to
+  the refused image.
+- MCP `set_view`'s `look_through` and `bench_observation` forms refuse the call
+  with the same sentence ([mcp-server.md](mcp-server.md)).
+
 **Entering from non-camera-view** (Z key, first double-click):
 
 1. **Set the viewport camera pose** to match camera N's extrinsics

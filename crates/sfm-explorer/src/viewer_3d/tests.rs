@@ -3596,7 +3596,9 @@ fn z_on_the_held_camera_is_refused_and_keeps_the_move() {
     let id = state.selected_recon.expect("a selected reconstruction");
     let image = crate::scene::ImageRef::new(id, 3);
     state.select_image(Some(image));
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     crate::camera_lock::enter(&mut viewer, &mut state).expect("camera view of a posed image");
     viewer.camera.nodal_pan(45.0, 10.0);
     let position = viewer.camera.camera.position;
@@ -3630,4 +3632,162 @@ fn z_on_the_held_camera_is_refused_and_keeps_the_move() {
     let newest = state.action_log.entries().last().expect("a log entry");
     assert!(newest.failed, "{}", newest.text);
     assert_eq!(newest.text, super::LOOK_LOCK_REFUSAL);
+}
+
+// ── Images with no pose ─────────────────────────────────────────────────
+
+/// The demo reconstruction with image `UNPOSED` given a NaN translation, which
+/// is how a `.sfmr` row marks an image with no pose.
+const UNPOSED: usize = 3;
+
+fn with_an_unposed_image() -> (SceneNode, ImageRef, ImageRef) {
+    let mut recon = SfmrReconstruction::demo(64);
+    recon.image_set.images[UNPOSED].translation_xyz = Vector3::new(f64::NAN, 0.0, 0.0);
+    let node = SceneNode::demo(recon);
+    let posed = ImageRef::new(node.id, 0);
+    let unposed = ImageRef::new(node.id, UNPOSED);
+    (node, posed, unposed)
+}
+
+/// Whether the viewport camera's position and orientation are finite.
+fn finite_camera(viewer: &Viewer3D) -> bool {
+    viewer.camera.camera.position.iter().all(|c| c.is_finite())
+        && viewer
+            .camera
+            .camera
+            .orientation
+            .coords
+            .iter()
+            .all(|c| c.is_finite())
+}
+
+/// Every look-through entry on `Viewer3D` refuses an image with no pose in
+/// the shared check's words, naming the image, and leaves the viewport as it
+/// was rather than putting it at NaN.
+#[test]
+fn every_look_through_entry_refuses_an_image_with_no_pose() {
+    let (node, posed, unposed) = with_an_unposed_image();
+    let name = node.recon().image_set.images[UNPOSED].name.clone();
+    let why = super::look_through_refusal(&node, unposed).expect("no pose");
+    assert!(why.contains(&name) && why.contains("no pose"), "{why}");
+    assert_eq!(super::look_through_refusal(&node, posed), None);
+
+    let mut log = crate::action_log::ActionLog::default();
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1600, 900];
+    let position = viewer.camera.camera.position;
+
+    // The animated entries: from free navigation, and toward a feature.
+    viewer.enter_camera_view(unposed, &node, 0.0, &mut log);
+    assert!(
+        viewer.transition_end().is_none(),
+        "a transition was started"
+    );
+    assert_eq!(viewer.camera.camera.position, position);
+    let newest = log.entries().last().expect("a refusal row");
+    assert!(newest.failed, "{}", newest.text);
+    assert_eq!(newest.text, why);
+    let rows = log.entries().len();
+    viewer.look_through_toward_feature(unposed, &node, [10.0, 10.0], 0.0, &mut log);
+    assert!(
+        viewer.transition_end().is_none(),
+        "a transition was started"
+    );
+    assert_eq!(log.entries().len(), rows + 1);
+    assert!(log.entries().last().expect("a refusal row").failed);
+
+    // The immediate entries the MCP surface and Move Camera use.
+    assert_eq!(viewer.jump_to_camera_view(unposed, &node), Err(why.clone()));
+    assert_eq!(
+        viewer.jump_through_toward_feature(unposed, &node, [10.0, 10.0]),
+        Err(why.clone())
+    );
+    assert!(viewer.camera_view.is_none());
+    assert_eq!(viewer.camera.camera.position, position);
+
+    // From camera view of a posed image: the animated switch keeps the view
+    // it is in.
+    viewer
+        .jump_to_camera_view(posed, &node)
+        .expect("a posed image is looked through");
+    let looking_from = viewer.camera.camera.position;
+    viewer.animated_switch_camera_view(unposed, &node, 0.0, &mut log);
+    assert!(
+        viewer.transition_end().is_none(),
+        "a transition was started"
+    );
+    assert_eq!(viewer.camera_view.as_ref().map(|v| v.image), Some(posed));
+    assert_eq!(viewer.camera.camera.position, looking_from);
+    assert!(log.entries().last().expect("a refusal row").failed);
+    assert!(finite_camera(&viewer));
+}
+
+/// A step with `,`/`.`, `[`/`]` or playback onto an image with no pose leaves
+/// camera view where the viewport stands, so the next step goes on from the
+/// selection rather than coming back to the refused image.
+#[test]
+fn a_step_onto_an_image_with_no_pose_leaves_camera_view() {
+    let (node, posed, unposed) = with_an_unposed_image();
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1600, 900];
+    viewer
+        .jump_to_camera_view(posed, &node)
+        .expect("a posed image is looked through");
+    let looking_from = viewer.camera.camera.position;
+
+    let why = viewer
+        .switch_camera_view(unposed, &node)
+        .expect_err("an image with no pose was stepped onto");
+    assert!(
+        why.contains("no pose") && why.ends_with("Left camera view."),
+        "{why}"
+    );
+    assert!(viewer.camera_view.is_none(), "camera view was kept");
+    assert_eq!(viewer.camera.camera.position, looking_from);
+    assert!(finite_camera(&viewer));
+
+    // Outside camera view a step moves nothing and refuses nothing.
+    assert_eq!(viewer.switch_camera_view(unposed, &node), Ok(()));
+}
+
+/// `Z` with an image that has no pose selected is refused with a failed row
+/// naming the image, and the viewport stays where it was.
+#[test]
+fn z_on_an_image_with_no_pose_is_refused() {
+    let (mut viewer, ctx, mut state) = settled();
+    let id = state.selected_recon.expect("a selected reconstruction");
+    state.scene[0].recon_mut().image_set.images[UNPOSED].translation_xyz =
+        Vector3::new(f64::NAN, 0.0, 0.0);
+    let name = state.scene[0].recon().image_set.images[UNPOSED]
+        .name
+        .clone();
+    state.select_image(Some(ImageRef::new(id, UNPOSED)));
+    let position = viewer.camera.camera.position;
+
+    let z = egui::Event::Key {
+        key: egui::Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    run_frame(
+        &mut viewer,
+        &ctx,
+        &mut state,
+        vec![z],
+        OVER_A_POINT,
+        None,
+        None,
+    );
+
+    assert!(viewer.camera_view.is_none(), "Z entered camera view");
+    assert!(
+        viewer.transition_end().is_none(),
+        "a transition was started"
+    );
+    assert_eq!(viewer.camera.camera.position, position);
+    let newest = state.action_log.entries().last().expect("a log entry");
+    assert!(newest.failed, "{}", newest.text);
+    assert!(newest.text.contains(&name), "{}", newest.text);
 }

@@ -645,11 +645,20 @@ impl TabContext<'_> {
             // and a `Looking through …` between every two
             // `Selected image …` would break the coalescing that keeps
             // a scrub to one line.
+            // A step onto an image with no pose leaves camera view, and that
+            // one line is written, once, since playback switches no more
+            // after it.
+            let mut refused = None;
             if let Some(img_idx) = response.request_camera_switch {
                 if self.viewer_3d.camera_view.is_some() && self.viewer_3d.camera_lock.is_none() {
-                    self.viewer_3d
-                        .switch_camera_view(ImageRef::new(id, img_idx), node);
+                    refused = self
+                        .viewer_3d
+                        .switch_camera_view(ImageRef::new(id, img_idx), node)
+                        .err();
                 }
+            }
+            if let Some(why) = refused {
+                self.state.action_log.fail(Kind::View, why);
             }
             if response.has_pointer {
                 // The browser owns the hover when it has the pointer, and
@@ -1691,8 +1700,15 @@ impl TabContext<'_> {
                 // The immediate entry rather than the animated one: the lock
                 // is entered from camera view, and the animated entry does not
                 // arrive there until its ease has finished.
+                // An image that cannot be looked through is refused here, in
+                // the look-through's words, before the lock is tried: the
+                // lock would otherwise be tried on the camera view left as it
+                // was, which is not the image asked for.
                 if let Some(node) = crate::scene::node_by_id(&self.state.scene, image.recon) {
-                    self.viewer_3d.jump_to_camera_view(image, node);
+                    if let Err(why) = self.viewer_3d.jump_to_camera_view(image, node) {
+                        self.state.action_log.fail(Kind::View, why);
+                        return;
+                    }
                 }
                 if let Err(message) = crate::camera_lock::enter(self.viewer_3d, self.state) {
                     self.state.action_log.fail(Kind::View, message);

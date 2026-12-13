@@ -62,7 +62,9 @@ fn looking_through(recon: SfmrReconstruction) -> (AppState, Viewer3D, ReconId) {
     viewer.panel_size = [800, 600];
     let image = ImageRef::new(id, IMAGE);
     state.select_image(Some(image));
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     (state, viewer, id)
 }
 
@@ -139,7 +141,9 @@ fn entering_an_aligned_node_snaps_through_its_transform() {
     let (mut state, mut viewer, _id) = plain();
     align(&mut state);
     let image = ImageRef::new(state.scene[0].id, IMAGE);
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
 
     enter(&mut viewer, &mut state).expect("camera view of a posed image");
 
@@ -177,11 +181,14 @@ fn the_gate_refuses_outside_camera_view_and_while_a_lock_is_held() {
         .contains("already being moved"));
 }
 
+/// Camera view never enters an image with no pose, so the lock meets one only
+/// when the image looked through has lost its pose since; the gate still
+/// refuses it.
 #[test]
 fn the_gate_refuses_an_image_with_no_pose() {
-    let mut recon = SfmrReconstruction::demo(64);
-    recon.image_set.images[IMAGE].translation_xyz = Vector3::new(f64::NAN, 0.0, 0.0);
-    let (state, viewer, _id) = looking_through(recon);
+    let (mut state, viewer, _id) = plain();
+    state.scene[0].recon_mut().image_set.images[IMAGE].translation_xyz =
+        Vector3::new(f64::NAN, 0.0, 0.0);
     assert!(refusal(&state, &viewer)
         .expect("an unposed image")
         .contains("no pose"));
@@ -331,7 +338,9 @@ fn the_committed_pose_crosses_an_aligned_node_s_transform() {
     let (mut state, mut viewer, _id) = measured();
     align(&mut state);
     let image = ImageRef::new(state.scene[0].id, IMAGE);
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     enter(&mut viewer, &mut state).expect("camera view of a posed image");
     viewer.camera.pan(35.0, -20.0, 800.0, 600.0);
     let drawn_centre = viewer.camera.camera.position;
@@ -664,7 +673,9 @@ fn the_photograph_turns_with_the_camera_and_starts_at_the_node_s_own_transform()
     let (mut state, mut viewer, _id) = plain();
     align(&mut state);
     let image = ImageRef::new(state.scene[0].id, IMAGE);
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     enter(&mut viewer, &mut state).expect("camera view of a posed image");
 
     // At the snap the background is drawn exactly as it is with no lock at all.

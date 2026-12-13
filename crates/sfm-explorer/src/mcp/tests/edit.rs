@@ -3411,7 +3411,9 @@ fn another_edit_on_the_node_commits_a_held_lock_too() {
 fn hold_the_camera(state: &mut AppState, viewer: &mut Viewer3D, index: usize) {
     let image = crate::scene::ImageRef::new(state.scene[0].id, index);
     state.select_image(Some(image));
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     crate::camera_lock::enter(viewer, state).expect("camera view of a posed image");
     viewer.camera.nodal_pan(50.0, 0.0);
 }
@@ -3460,7 +3462,9 @@ fn the_cursor_moves_resnap_a_camera_view_onto_the_version_they_land_on() {
     move_camera(&mut state, &mut viewer, 1, &quaternion, &translation);
     let moved = stored_pose(&state, 1);
     state.select_image(Some(image));
-    viewer.jump_to_camera_view(image, &state.scene[0]);
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
     assert_viewport_at(&state, &viewer, &moved, "the look-through");
 
     call(

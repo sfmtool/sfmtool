@@ -715,7 +715,9 @@ order:
    a node with no patch frames, or an image whose photograph cannot be found.
 3. `Move Camera` looks through this image and hands its camera to the
    reviewer, so that every navigation input moves it -- see
-   [edits/move-camera.md](edits/move-camera.md), which owns it.
+   [edits/move-camera.md](edits/move-camera.md), which owns it. Greyed, with
+   the reason as its hover text, for an unposed image, which has no camera to
+   look through.
 4. `Delete Image` removes this image from the reconstruction as one version of
    it -- see [edit-history.md](edit-history.md), which owns it.
 
