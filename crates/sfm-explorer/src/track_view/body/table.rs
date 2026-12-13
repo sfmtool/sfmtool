@@ -69,6 +69,7 @@ use super::{
     MAX_SHIFT_TIP, MIN_ZNCC_LABEL, MIN_ZNCC_MIDDLE_LABEL, MIN_ZNCC_MIDDLE_NAME,
     MIN_ZNCC_MIDDLE_TIP, MIN_ZNCC_NAME, MIN_ZNCC_TIP,
 };
+use crate::bench::ViewOnlyStep;
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
 use crate::table_sort::{paint_sort_triangle, SortRule, SORT_TRIANGLE_HALF_WIDTH};
@@ -1249,7 +1250,7 @@ impl TrackBody {
             self.sort,
             pinned.len(),
             rows,
-            state.bench_edit_refusal(id).as_deref(),
+            state.bench_edit_refusal(id, ViewOnlyStep::Track).as_deref(),
         );
         if clicked.pin {
             if pinned.is_empty() {
@@ -1417,7 +1418,7 @@ impl TrackBody {
             (UNPIN_LABEL.to_string(), rows, NOT_PINNED)
         };
         // A view-only bench or a busy node greys the unpin whatever the rows.
-        let refusal = state.bench_edit_refusal(id);
+        let refusal = state.bench_edit_refusal(id, ViewOnlyStep::Track);
         let (unpin_rows, why_not) = match &refusal {
             Some(why) => (Vec::new(), why.as_str()),
             None => (unpin_rows, why_not),
@@ -1529,7 +1530,7 @@ impl TrackBody {
                 .flatten();
             if let Some(walk) = walk {
                 let button = egui::Button::new(super::ACCEPT_WALK_LABEL);
-                let clicked = match state.bench_edit_refusal(id) {
+                let clicked = match state.bench_edit_refusal(id, ViewOnlyStep::Track) {
                     None => ui.add(button).on_hover_text(walk).clicked(),
                     Some(why) => {
                         ui.add_enabled(false, button).on_disabled_hover_text(why);
@@ -1546,7 +1547,7 @@ impl TrackBody {
             if let Some(offer) = set_reference_offer(track, observation) {
                 let button = egui::Button::new(super::SET_REFERENCE_LABEL);
                 let refusal = state
-                    .bench_edit_refusal(id)
+                    .bench_edit_refusal(id, ViewOnlyStep::Track)
                     .or_else(|| offer.err().map(str::to_string));
                 let clicked = match refusal {
                     None => ui
@@ -1781,7 +1782,7 @@ impl TrackBody {
                     row,
                     observation,
                     judged.as_ref(),
-                    state.bench_edit_refusal(id).as_deref(),
+                    state.bench_edit_refusal(id, ViewOnlyStep::Track).as_deref(),
                     response,
                 ),
                 None,

@@ -20,6 +20,7 @@ use sfmtool_core::bench::{self, BenchItem, EditableMeasurement, ItemKind};
 use sfmtool_core::LengthUnit;
 
 use crate::action_log::{version_step_text, Kind};
+use crate::bench::ViewOnlyStep;
 use crate::document::MeasurementMap;
 use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::scene::{ReconId, SceneNode};
@@ -516,7 +517,7 @@ impl AppState {
         pixel: [f64; 2],
     ) -> Result<MeasurementStarted, String> {
         let id = image.recon;
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::NewMeasurement) {
             return Err(why);
         }
         let index = self.node_index(id)?;
@@ -585,7 +586,12 @@ impl AppState {
             refusals: self
                 .scene
                 .iter()
-                .filter_map(|node| Some((node.id, self.bench_edit_refusal(node.id)?)))
+                .filter_map(|node| {
+                    Some((
+                        node.id,
+                        self.bench_edit_refusal(node.id, ViewOnlyStep::NewMeasurement)?,
+                    ))
+                })
                 .collect(),
         }
     }
@@ -599,7 +605,7 @@ impl AppState {
         id: ReconId,
         label: &str,
     ) -> Result<(usize, Arc<bench::Bench>, Arc<EditableMeasurement>), String> {
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::MeasurementEdit) {
             return Err(why);
         }
         let index = self.node_index(id)?;
@@ -952,7 +958,7 @@ impl AppState {
         Some(EndpointTarget {
             node: focused.node,
             node_label: self.node(focused.node)?.label.clone(),
-            refusal: self.bench_edit_refusal(focused.node),
+            refusal: self.bench_edit_refusal(focused.node, ViewOnlyStep::MeasurementEdit),
             item,
         })
     }
@@ -1037,7 +1043,7 @@ impl AppState {
     /// one sentence.
     pub(crate) fn measurement_commit_refusal(&self, id: ReconId, label: &str) -> Option<String> {
         if let Some(why) = self
-            .bench_edit_refusal(id)
+            .bench_edit_refusal(id, ViewOnlyStep::MeasurementCommit)
             .or_else(|| self.proposal_refusal(id))
         {
             return Some(why);
@@ -1077,7 +1083,7 @@ impl AppState {
         id: ReconId,
         label: &str,
     ) -> Result<MeasurementCommitted, String> {
-        if let Some(why) = self.bench_edit_refusal(id) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::MeasurementCommit) {
             return Err(why);
         }
         if let Some(why) = self.proposal_refusal(id) {
