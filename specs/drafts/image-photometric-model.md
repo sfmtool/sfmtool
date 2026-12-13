@@ -11,9 +11,11 @@ Decided by the maintainer (2026-10-10, and 2026-12-12 to 2026-12-13):
   camera's photographs share. Applying the record maps the photograph's
   stored pixel values into one colour space common to the reconstruction's
   photographs;
-- a **good pixel** is a diffuse surface, one that has the same colour from
-  every viewpoint. After the colour record, a texel of a good surface has the
-  same colour in every view that sees it;
+- a **good pixel** is good evidence for relating positions in 3D space
+  between views, and it meets two conditions: it is a diffuse surface, one
+  that has the same colour from every viewpoint, and its neighbourhood has
+  contrast that fixes its position. After the colour record, a texel of a
+  diffuse surface has the same colour in every view that sees it;
 - once the photographs are in one colour space, two tiles are compared as
   they are: no per-tile mean, gain or offset is fitted, free or penalised.
   ZNCC's free mean exists only to compensate for a colour space that is not
@@ -78,16 +80,32 @@ highlight, or a wrong match.
 
 ### The diffuse-surface principle
 
-A good pixel is a diffuse surface: it has the same colour from every
-viewpoint. The colour model is what makes that testable. After it is
-applied, a texel of a good surface has one colour in every view that sees
-it, to within the photographs' noise and what the model leaves unexplained.
+A good pixel is good evidence for relating positions in 3D space between
+views: for matching one point of a surface across photographs, and so for
+placing keypoints, points and poses. It meets two separate conditions:
+
+- **Colour consistency.** It is a diffuse surface: it has the same colour
+  from every viewpoint. The colour model is what makes that testable. After
+  it is applied, a texel of a diffuse surface has one colour in every view
+  that sees it, to within the photographs' noise and what the model leaves
+  unexplained. The as-is reading of
+  [stage 2](#stage-2-masking-and-judging-through-the-colour-model) tests
+  this per texel and per view.
+- **Contrast.** Its neighbourhood has contrast, which fixes the relative
+  position of the views. Colour consistency alone does not: a flat diffuse
+  surface has the same colour from every viewpoint and locates nothing. The
+  localization margin measures this per patch
+  ([Measured](#position-significance)), and at stage 4 it would replace the
+  bar of the ZNCC self-similarity radius.
+
 A texel that changes with the viewpoint is not a good pixel in the views
 where it differs, whatever the cause: another object in front of the
 surface, a specular highlight, glare, a reflection, the sheen of a fuzzy
 surface seen at a low angle. The draft does not classify causes. It has one
-test, colour agreement between views, and one response, clearing that
-view's visibility bit at that texel.
+test of colour consistency, colour agreement between views, and one
+response, clearing that view's visibility bit at that texel. A consistent
+texel in a neighbourhood without contrast is not evidence for position
+either, but it is not wrong and needs no masking.
 
 Two consequences follow from the principle and are stated here because the
 earlier form of this draft decided otherwise:
@@ -101,8 +119,8 @@ earlier form of this draft decided otherwise:
   the reading's expected error for every texel. It is not absorbed per tile.
 - **View dependence is measured as disagreement, not tolerated.** A surface
   that is not diffuse anywhere (a mirror-like table top) is photometric
-  evidence only as far as its views agree, and diffuse patches are the
-  preferred evidence for poses.
+  evidence only as far as its views agree, and diffuse patches with
+  contrast are the preferred evidence for poses.
 
 ## The four stages
 
@@ -220,13 +238,13 @@ and nothing per view feeds into that.
 
 ### Stage 3: the colour model and the masks solved together
 
-At stage 1 the calibration cannot know which texels are good, so it relies
-on a robust fit. At stage 3 it uses the masks: the colour model is fitted on
-the texels whose bits are set, the bits are then read again through the
-refitted model, and the two steps repeat until the bits and the held-out
-leftover stop changing. The expected-error terms and every bar are
-estimated again each round, so they tighten as the model improves with no
-constant changed by hand.
+At stage 1 the calibration cannot know which texels have a consistent
+colour, so it relies on a robust fit. At stage 3 it uses the masks: the
+colour model is fitted on the texels whose bits are set, the bits are then
+read again through the refitted model, and the two steps repeat until the
+bits and the held-out leftover stop changing. The expected-error terms and
+every bar are estimated again each round, so they tighten as the model
+improves with no constant changed by hand.
 
 - **Amends:** the calibration's spec from stage 1 and
   [core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md).
@@ -496,8 +514,10 @@ record so that each view of a point agrees with the point's other views.
    carries as the model's term of the expected error, and it is stored
    ([Calibration state](#the-metadata-object)).
 
-**Good pixels before masks exist.** At stage 1 the calibration has no
-colour-based mask. It uses what the file already states (the included
+**Consistent texels before masks exist.** The calibration relies on the
+colour-consistency condition of a good pixel and not on contrast: a view's
+gain is read from a flat tile as well as from a textured one. At stage 1 it
+has no colour-based mask. It uses what the file already states (the included
 texels and the stored visibility bits of a measured point) and otherwise
 relies on robustness at three levels: the median over the other views, the
 trimmed fit within a tile, and the Huber loss over observations. On
