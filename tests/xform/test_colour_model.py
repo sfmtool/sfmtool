@@ -195,9 +195,14 @@ def test_the_summary_names_the_images_left_not_calibrated_and_why():
         "  Calibrated 1 of 3 images that were not calibrated, against the "
         "leftover R 0.100, G 0.080, B 0.120 stops; 1 were calibrated already",
         "  Newly calibrated: b.jpg (40 views)",
-        "  Left not calibrated: c.jpg (no view of a point enough calibrated "
-        "images see), d.jpg (standard error 0.200 stops in G, not below 0.080)",
+        "  Left not calibrated: c.jpg (no view that can be compared with "
+        "calibrated views), d.jpg (standard error 0.200 stops in G, not below 0.080)",
     ]
+    # No standard error is below a leftover of 0, so that is the channel named.
+    report["held_out_leftover_stops_rgb"] = [0.0, 0.08, 0.12]
+    assert _uncalibrated_summary(report, names)[2].endswith(
+        "d.jpg (standard error 0.050 stops in R, not below 0.000)"
+    )
     report["image_outcomes"] = ["already_calibrated"] * 4
     report.update(already_calibrated=4, newly_calibrated=0, not_calibrated=0)
     assert _uncalibrated_summary(report, names) == [

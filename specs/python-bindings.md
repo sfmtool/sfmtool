@@ -516,7 +516,8 @@ operation of the same name on `SfmrReconstruction`
 `ColourCalibrationOptions::default()`'s value. A value out of range raises
 `ValueError` before a list of images is built into pyramids
 (`ColourCalibrationOptions::validate`), as does a `sampler` that is not
-`per_view`, `bilinear`, `bilinear_mip` or `anisotropic`, and a negative
+`per_view`, `bilinear`, `bilinear_mip` or `anisotropic`, and a model with no
+calibrated image given to `calibrate_uncalibrated_images`, and a negative
 count raises `OverflowError`. `progress` is a `sfmtool.progress.Progress`
 as [python-progress.md](python-progress.md) specifies: the call runs with
 the GIL released under `Watch::Polled`, since the points are rendered on the
@@ -536,8 +537,10 @@ model of other counts among them, channel offsets that do not sum to zero,
 a record on an image that is not calibrated, a standard error on one, and a
 calibration record that does not match the images calibrated. A key the
 dict does not define raises `ValueError` and a column of another dtype
-`TypeError`, as for the dict `write_sfmr` takes. Without the keyword the
-call carries the model by the rule below.
+`TypeError`, as for the dict `write_sfmr` takes. The model given replaces
+what the call would carry: where the same call renames an image, which the
+rule below would leave not calibrated, the image holds the record the dict
+gives it. Without the keyword the call carries the model by the rule below.
 
 **The dict.** `colour_model` is a dict of the section's six columns, under
 the names of their entries, and `calibration`, a dict or `None`:

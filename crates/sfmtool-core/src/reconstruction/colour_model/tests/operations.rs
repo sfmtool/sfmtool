@@ -9,9 +9,9 @@
 use std::sync::atomic::AtomicBool;
 
 use super::super::{
-    assert_colour_model_carried, ColourCalibrationError, ColourCalibrationOptions,
-    ColourCalibrationState, ColourModel, ColourModelError, ImageCalibrationOutcome,
-    ImageColourRecord, StoredColourModel,
+    assert_colour_model_carried, with_test_colour_model, ColourCalibrationError,
+    ColourCalibrationOptions, ColourCalibrationState, ColourModel, ColourModelError,
+    ImageCalibrationOutcome, ImageColourRecord, StoredColourModel,
 };
 use super::{demo_photographs_through, demo_recon, demo_truth, Photographs};
 use crate::camera::sampler::test_pool;
@@ -57,7 +57,10 @@ fn with_image_0_not_calibrated(recon: &SfmrReconstruction) -> SfmrReconstruction
 
 #[test]
 fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
-    let recon = demo_recon();
+    // The input holds a model already, with an image that is not calibrated,
+    // a curve and a calibration record that are not this calibration's.
+    let recon = &with_test_colour_model(demo_recon());
+    let held = recon.colour_model().clone();
     let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
     let options = ColourCalibrationOptions::default();
     let (calibrated, calibration) = recon
@@ -70,11 +73,15 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
         .unwrap();
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     assert!(calibration.model.images().iter().all(|r| r.calibrated));
-    // The reconstruction holds what the calibration returned, and the input
-    // is as it was.
+    // The reconstruction holds what the calibration returned and nothing of
+    // the model it held, and the input is as it was.
     assert_eq!(
         calibrated.colour_model(),
         &StoredColourModel::from_calibration(&calibration).unwrap()
+    );
+    assert_ne!(
+        calibrated.colour_model().model().vignetting(),
+        held.model().vignetting()
     );
     let record = calibrated.colour_model().calibration().unwrap();
     assert_eq!(record.point_count, calibration.point_count as u64);
@@ -86,7 +93,7 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
         record.image_connected_sets,
         calibration.image_connected_sets
     );
-    assert!(recon.colour_model().is_identity());
+    assert_eq!(recon.colour_model(), &held);
     assert!(calibrated.content_hash.content_xxh128.is_empty());
     // Every point, image and camera is the input's.
     assert_eq!(
@@ -121,6 +128,11 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
             AlreadyCalibrated,
             AlreadyCalibrated
         ]
+    );
+    // The records were judged against the leftover the reconstruction held.
+    assert_eq!(
+        report.held_out_leftover_stops_rgb,
+        before.calibration().unwrap().held_out_leftover_stops_rgb
     );
     let stored = added.colour_model();
     assert_eq!(stored.model(), &report.model);

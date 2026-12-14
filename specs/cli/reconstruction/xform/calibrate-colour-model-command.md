@@ -11,7 +11,7 @@ point with one another in the workspace's photographs, fits those numbers,
 and prints how many images it calibrated and how much brightness difference
 between views the model leaves unexplained. Nothing else changes: every
 point, observation, camera and pose of the input is in the output as it was,
-and no reading of the reconstruction uses the model yet. The model, its
+and no reading of the reconstruction uses the model. The model, its
 calibration and the words this spec uses (**calibrated**, **joint
 calibration**, **held-out leftover**, **covered radius**) are specified in
 [core/reconstruction/colour-model.md](../../../core/reconstruction/colour-model.md).
@@ -186,11 +186,12 @@ image 2's record reset to not calibrated:
 - **`Newly calibrated`** names each newly calibrated image with the views
   its record was fitted on.
 - **`Left not calibrated`** names each image that stays not calibrated with
-  why: `no view of a point enough calibrated images see`, where the image
-  has no view that could be compared with calibrated views of one connected
-  set, or `standard error S stops in C, not below L`, where its record was
-  fitted and its standard error is not below the leftover in channel `C`,
-  the channel where it is furthest above it.
+  why: `no view that can be compared with calibrated views`, where no
+  record was fitted, since no point the image sees has enough calibrated
+  views of one connected set with enough texels they all see, or `standard
+  error S stops in C, not below L`, where its record was fitted and its
+  standard error is not below the leftover in channel `C`, the channel
+  where it is furthest above it.
 
 Both list lines name the first ten images and give the rest as a count.
 

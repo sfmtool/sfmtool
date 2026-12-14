@@ -1468,10 +1468,11 @@ holds the stored model and the reconstruction's handling of it:
 
 [colour_model/tests/operations.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/operations.rs)
 holds the operations on a reconstruction, on the demo scene's photographs
-with a known record applied: a joint calibration stored as
-`from_calibration` makes it, with the points untouched and the input
-unchanged, and saved and read again bit for bit; an image reset to not
-calibrated calibrated again, within 0.03 stops of its joint record, with
+with a known record applied: a joint calibration of a reconstruction that
+held another model stored as `from_calibration` makes it, with nothing of
+the model held, the points untouched and the input unchanged, and saved and
+read again bit for bit; an image reset to not calibrated calibrated again,
+judged against the stored leftover, within 0.03 stops of its joint record, with
 every other record, standard error and curve bit for bit, the record's
 counts, leftover and options kept and its connected sets the
 calibration's, saved and read again bit for bit, and the same image with

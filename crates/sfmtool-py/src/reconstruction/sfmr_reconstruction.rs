@@ -1882,8 +1882,8 @@ impl PySfmrReconstruction {
     /// Raises:
     ///     ValueError: The colour model has no calibrated image, so there is
     ///         no joint calibration to calibrate against (call
-    ///         :meth:`calibrate_colour_model` first); or as
-    ///         :meth:`calibrate_colour_model`.
+    ///         :meth:`calibrate_colour_model` first), which is refused before
+    ///         ``images`` is read; or as :meth:`calibrate_colour_model`.
     ///     OverflowError: A count is negative.
     ///     RuntimeError: A photograph could not be read.
     ///     InterruptedError: ``progress`` was cancelled.
@@ -1909,6 +1909,7 @@ impl PySfmrReconstruction {
     ) -> PyResult<(Self, Bound<'py, PyDict>)> {
         use crate::progress::{run, Watch};
         use sfmtool_core::camera::sampler::RegionPool;
+        use sfmtool_core::reconstruction::colour_model::ColourCalibrationError;
 
         let options = crate::colour_model::calibration_options(
             min_observations,
@@ -1918,7 +1919,15 @@ impl PySfmrReconstruction {
             None,
             sampler,
         )?;
+        // Refuse the settings, and a model with no joint calibration to
+        // calibrate against, before the photographs are decoded; the
+        // operation refuses both itself.
         options.validate().map_err(crate::helpers::kernel_err)?;
+        if (self.inner.image_set.colour_model_in_step().calibration()).is_none() {
+            return Err(crate::helpers::kernel_err(
+                ColourCalibrationError::NoSettledCalibration,
+            ));
+        }
         let posed = crate::patches::views::PosedViews::from_reconstruction(&self.inner);
         let pyramids = crate::patches::views::resolve_pyramids(&posed, images)?;
         let views: Vec<_> = crate::bench::views_of(&posed, &pyramids)

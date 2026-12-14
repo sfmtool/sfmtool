@@ -221,12 +221,18 @@ def _uncalibrated_summary(report: dict, names: list[str]) -> list[str]:
 
 
 def _why_not(errors, views: int, leftover) -> str:
-    """Why an image was left not calibrated: no view of a point that enough
-    calibrated images see, or a record whose standard error is not below the
-    leftover, named in the channel where it is furthest above it."""
+    """Why an image was left not calibrated, in the report's figures: no
+    record was fitted, since none of its views could be compared with
+    calibrated views, or its record's standard error is not below the
+    leftover, named in the channel where it is furthest above it. No
+    standard error is below a leftover of 0, so that channel is the
+    furthest above."""
     if views == 0 or not all(math.isfinite(e) for e in errors):
-        return "no view of a point enough calibrated images see"
-    worst = max(range(3), key=lambda c: errors[c] / leftover[c] if leftover[c] else 0)
+        return "no view that can be compared with calibrated views"
+    worst = max(
+        range(3),
+        key=lambda c: errors[c] / leftover[c] if leftover[c] else math.inf,
+    )
     return (
         f"standard error {errors[worst]:.3f} stops in {'RGB'[worst]}, "
         f"not below {leftover[worst]:.3f}"

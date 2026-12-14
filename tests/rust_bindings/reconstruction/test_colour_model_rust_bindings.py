@@ -161,6 +161,11 @@ def test_the_options_reach_the_calibration_and_are_checked(recon, images):
         recon.calibrate_uncalibrated_images(images, max_rounds=1)
     with pytest.raises(ValueError, match="5 views, got 4"):
         recon.calibrate_colour_model(images[:4])
+    # A setting out of range is refused before the images are looked at.
+    with pytest.raises(ValueError, match="trim_share"):
+        recon.calibrate_colour_model(object(), trim_share=0.0)
+    with pytest.raises(ValueError, match="min_texels"):
+        recon.calibrate_uncalibrated_images(object(), min_texels=0)
 
 
 def test_a_cancelled_progress_raises_interrupted_error(recon, images, calibrated):
@@ -239,6 +244,9 @@ def test_images_are_not_calibrated_on_their_own_without_a_joint_calibration(
 ):
     with pytest.raises(ValueError, match="no calibrated image"):
         recon.calibrate_uncalibrated_images(images)
+    # It is refused before the images are looked at.
+    with pytest.raises(ValueError, match="no calibrated image"):
+        recon.calibrate_uncalibrated_images(object())
 
 
 def test_dropping_the_colour_model_leaves_the_identity_model(recon, calibrated):
@@ -262,6 +270,21 @@ def test_clone_with_changes_sets_a_model_by_hand_with_full_validation(calibrated
     assert changed.content_xxh128 == ""
     # None is the identity model.
     assert out.clone_with_changes(colour_model=None).colour_model_is_identity
+    # The dict the getter gives sets the same model.
+    same = out.clone_with_changes(colour_model=out.colour_model).colour_model
+    for name in COLUMNS:
+        np.testing.assert_array_equal(bits(same)[name], bits(out.colour_model)[name])
+    assert same["calibration"]["options"] == out.colour_model["calibration"]["options"]
+    # The model given is set after the other keyword arguments are applied:
+    # an image renamed in the same call, which the call would carry as not
+    # calibrated, holds the record given.
+    names = list(out.image_names)
+    names[0] = "renamed.jpg"
+    carried = out.clone_with_changes(image_names=names)
+    assert carried.colour_model["image_status"].tolist() == [0, 1, 1, 1, 1]
+    both = out.clone_with_changes(image_names=names, colour_model=out.colour_model)
+    assert both.image_names[0] == "renamed.jpg"
+    assert both.colour_model["image_status"].tolist() == [1] * 5
 
     def refused(error, match, **change):
         model = writeable(out.colour_model)
