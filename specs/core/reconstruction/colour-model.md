@@ -22,14 +22,20 @@ computed through the other records before is still computed through the
 records the model holds.
 
 This spec covers the model, the function that applies it, the calibration,
-the calibration of the images that are not calibrated, and how a
+the calibration of the images that are not calibrated, how a
 reconstruction holds the model and carries it through the operations that
-change its images, all in `sfmtool-core`. A `.sfmr` file stores the model
+change its images, and the operations that calibrate, store and drop it,
+all in `sfmtool-core`. A `.sfmr` file stores the model
 in its `colour_model/` section
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
 Nothing reads the model: every score and mask is computed on tiles as
-rendered, and no binding, command or viewer edit runs the calibration.
-Those parts, and readings computed through the model, are proposed in
+rendered. A Python reconstruction runs the operations through its binding
+([python-bindings.md](../../python-bindings.md#the-colour-model)), and
+`sfm xform --calibrate-colour-model` and `--drop-colour-model` run them
+from the command line
+([cli/reconstruction/xform/calibrate-colour-model-command.md](../../cli/reconstruction/xform/calibrate-colour-model-command.md)).
+No viewer edit runs the calibration. That edit, and readings computed
+through the model, are proposed in
 [drafts/image-photometric-model.md](../../drafts/image-photometric-model.md),
 whose measurements chose the model's terms. Its section
 [Images that are not calibrated](../../drafts/image-photometric-model.md#images-that-are-not-calibrated)
@@ -48,9 +54,15 @@ them needs are beside the tile render, in
 and the median the calibration reads most is in
 [numeric.rs](../../../crates/sfmtool-core/src/numeric.rs). What a
 reconstruction holds is
-[colour_model/stored.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/stored.rs).
-None of it is bound in Python: a Python reconstruction carries its colour
-model through a load, the operations and a save with no accessor for it,
+[colour_model/stored.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/stored.rs),
+and the operations that change it are
+[colour_model/operations.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/operations.rs).
+The Python binding of the operations, the model's getter and
+`clone_with_changes(colour_model=...)` are in
+[sfmr_reconstruction.rs](../../../crates/sfmtool-py/src/reconstruction/sfmr_reconstruction.rs)
+and
+[colour_model.rs](../../../crates/sfmtool-py/src/colour_model.rs)
+([python-bindings.md § "The colour model"](../../python-bindings.md#the-colour-model)),
 and `sfmtool.fileio`'s `read_sfmr` and `write_sfmr` carry the file's
 section in their dict.
 
@@ -160,6 +172,9 @@ pub struct ColourCalibrationOptions {
     pub tolerance_stops: f32,    // 0.003
     pub sampler: SamplerChoice,  // per view
 }
+impl ColourCalibrationOptions {
+    pub fn validate(&self) -> Result<(), ColourCalibrationError>;
+}
 
 pub enum ColourCalibrationState { NotCalibrated, Calibrated }
 impl ColourCalibrationState {
@@ -194,6 +209,8 @@ pub enum ColourCalibrationError {
     ModelSize { model_images: usize, model_cameras: usize, images: usize, cameras: usize },
     ConnectedSetCount { sets: usize, images: usize },
     HeldOutLeftover { channel: usize, value: f32 },
+    NoSettledCalibration,
+    Model(ColourModelError),
 }
 
 pub fn calibrate_colour_model(
@@ -268,6 +285,10 @@ impl StoredColourModel {
         calibration: Option<ColourCalibrationRecord>,
     ) -> Result<Self, ColourModelError>;
     pub fn from_calibration(calibration: &ColourCalibration) -> Result<Self, ColourModelError>;
+    pub fn with_newly_calibrated_images(
+        &self,
+        calibration: &UncalibratedImageCalibration,
+    ) -> Result<Self, ColourModelError>;
     pub fn is_identity(&self) -> bool;
     pub fn model(&self) -> &ColourModel;
     pub fn image_record_standard_errors_stops_rgb(&self) -> &[[f32; 3]];
@@ -301,6 +322,21 @@ pub struct ColourCalibrationRecord {
 impl SfmrReconstruction {
     pub fn colour_model(&self) -> &StoredColourModel;
     pub fn with_colour_model(&self, model: StoredColourModel) -> Result<Self, ColourModelError>;
+    pub fn calibrate_colour_model(
+        &self,
+        views: &[Option<ProjectedImage<'_>>],
+        pool: &RegionPool,
+        options: &ColourCalibrationOptions,
+        progress: &Progress<'_>,
+    ) -> Result<(Self, ColourCalibration), ColourCalibrationError>;
+    pub fn calibrate_uncalibrated_images(
+        &self,
+        views: &[Option<ProjectedImage<'_>>],
+        pool: &RegionPool,
+        options: &ColourCalibrationOptions,
+        progress: &Progress<'_>,
+    ) -> Result<(Self, UncalibratedImageCalibration), ColourCalibrationError>;
+    pub fn drop_colour_model(&self) -> Self;
 }
 impl ImageSet {
     pub fn colour_model(&self) -> &StoredColourModel;
@@ -656,6 +692,86 @@ image gets a set of its own, numbered past every set in use, since its
 exposure relative to every other image is unknown. When no calibrated
 image is left, the record is dropped: the reconstruction then holds no
 record that calibration fitted. The cameras keep their curves.
+
+### Calibrating, storing and dropping the model
+
+Three methods of `SfmrReconstruction` change what a reconstruction holds,
+each returning a new reconstruction and leaving the input as it is, as the
+other operations that replace a whole part of a reconstruction do
+(`to_patch_surfaces`, `drop_patch_surfaces`). They are on the
+reconstruction rather than in the edit layer because, like those, they
+replace a part of the value as a whole: the viewer runs such an operation on
+a worker and commits its result as one version, which is how the draft's
+edit would hold it. The binding and `sfm xform` call these and nothing
+else.
+
+```rust
+let views: Vec<Option<ProjectedImage<'_>>> = /* one per image */;
+let (calibrated, report) =
+    recon.calibrate_colour_model(&views, &pool, &ColourCalibrationOptions::default(), &progress)?;
+println!("{} rounds, leftover {:?} stops", report.rounds, report.held_out_leftover_stops_rgb);
+
+// Later, with images added or reset to not calibrated:
+let (added, outcomes) =
+    later.calibrate_uncalibrated_images(&views, &pool, &ColourCalibrationOptions::default(), &progress)?;
+
+let plain = added.drop_colour_model();
+```
+
+- **`calibrate_colour_model`** runs `calibrate_colour_model_at_views` and
+  stores its result with `StoredColourModel::from_calibration`, which
+  replaces whatever model the reconstruction held. It returns the
+  `ColourCalibration` beside the reconstruction as the report of what was
+  done: the images calibrated, the held-out leftover per channel with its
+  common and chromatic parts, the rounds, each camera's curve and covered
+  radius in its model, and the counts.
+- **`calibrate_uncalibrated_images`** takes its settled calibration from
+  the model the reconstruction holds: the model, the calibration record's
+  connected sets and its held-out leftover. It runs
+  `calibrate_uncalibrated_images_at_views` and stores the result with
+  `StoredColourModel::with_newly_calibrated_images`, and returns the
+  `UncalibratedImageCalibration` as its report. A model with no calibrated
+  image holds no calibration record, so there is no leftover to judge a
+  record by and no settled record to fit against: that is
+  `ColourCalibrationError::NoSettledCalibration`, returned before anything
+  is read, whose message says to calibrate jointly first. A model with a
+  camera's curve and no calibrated image is refused the same way.
+- **`drop_colour_model`** gives the reconstruction the identity model of
+  its images and cameras. A reconstruction that holds the identity model
+  already is returned as it is, with its content hash, since nothing
+  changes; otherwise the value returned carries none until it is saved.
+- **The views** are one per image, `None` for an image whose photograph is
+  not to hand, as `calibrate_colour_model_at_views` takes them, so a caller
+  reads the photographs once, through its own cache, and refuses a missing
+  one as it chooses: `sfm xform` refuses it, and the calibration leaves the
+  image out. Each operation takes the `&Progress` it passes down, and the
+  calibrations' phases and counts are those of the functions they run.
+- **What is stored round-trips.** The stored model goes through
+  `to_columns` on a save, so a save and a load give back every value of the
+  section bit for bit.
+
+`StoredColourModel::with_newly_calibrated_images` is the stored form of a
+calibration of the images that were not calibrated, made from the stored
+model that calibration was settled on:
+
+- the model is the calibration's: every calibrated record and every curve
+  of the stored model bit for bit, with each newly calibrated record added;
+- the standard error of a newly calibrated image is the one the
+  calibration reported, that of an image calibrated already is the stored
+  model's, and an image left not calibrated has none;
+- the calibration record keeps the counts, the held-out leftover and the
+  options of the last joint calibration, which every calibrated record of
+  the result was judged against, and takes the connected sets the
+  calibration gives, which place each newly calibrated image in the set it
+  was fitted against
+  ([formats/sfmr-file-format.md § "Colour model"](../../formats/sfmr-file-format.md#11-colour-model-version-19));
+- it refuses a calibration of another image or camera count
+  (`ColourModelError::Counts`), connected sets that are not one per image
+  (`ColourModelError::ConnectedSets`), outcomes or standard errors that are
+  not, and a result the format would refuse, such as a newly calibrated
+  record beside a stored model with no calibration record
+  (`ColourModelError::Stored`). A result that cannot be stored reaches the
+  operation's caller as `ColourCalibrationError::Model`.
 
 ### The operations
 
@@ -1350,6 +1466,26 @@ holds the stored model and the reconstruction's handling of it:
 - a checked-in ground truth, read in place, loading with the identity
   model.
 
+[colour_model/tests/operations.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/operations.rs)
+holds the operations on a reconstruction, on the demo scene's photographs
+with a known record applied: a joint calibration stored as
+`from_calibration` makes it, with the points untouched and the input
+unchanged, and saved and read again bit for bit; an image reset to not
+calibrated calibrated again, within 0.03 stops of its joint record, with
+every other record, standard error and curve bit for bit, the record's
+counts, leftover and options kept and its connected sets the
+calibration's, saved and read again bit for bit, and the same image with
+its photograph withheld left not calibrated with the model unchanged;
+`with_newly_calibrated_images` refusing a result of another size and one
+beside a model with no calibration record; `NoSettledCalibration` for the
+identity model and for a model with only a camera's curve; options out of
+range and a cancel; and the drop giving the identity model, and giving back
+a reconstruction that holds it already with its content hash. The binding
+is tested in
+[test_colour_model_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_colour_model_rust_bindings.py)
+and the `sfm xform` steps in
+[tests/xform/test_colour_model.py](../../../tests/xform/test_colour_model.py).
+
 [add_images/tests.rs](../../../crates/sfmtool-core/src/reconstruction/add_images/tests.rs)
 checks that an added image is not calibrated, in a connected set of its
 own, with every other record and the leftover kept, and that a fitted
@@ -1385,5 +1521,4 @@ and `leave_one_out_medians` in
 - Relating the colour models of two reconstructions. A merge keeps the
   records of the reconstruction it is built on and leaves the images of the
   others not calibrated.
-- A Python accessor for the model, a command that calibrates, and a viewer
-  edit. The draft proposes them.
+- A viewer edit that calibrates. The draft proposes it.
