@@ -121,10 +121,18 @@ let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts)?;
   `image_starts` against the descriptor rows, the member arrays' lengths,
   `cluster_starts` and every member's image and feature index before it
   expands anything, and returns the first failure as a `ClusterMatchError`.
-  It reads the `Clusters` arrays in any memory layout. It does not check that
-  each cluster's members are sorted by image with at most one per image, as the
-  matcher's clusters are: it takes a member pair's images in the order the
-  cluster lists them, so a cluster out of that order gives a pair with `i ≥ j`.
+  It reads the `Clusters` arrays in any memory layout.
+- **Any cluster file expands to the format's pairwise view.** A cluster file
+  may list a cluster's members in any order and hold several members of one
+  image, so the expansion does not rely on the matcher's order: it puts each
+  member pair lower image first, with its feature indexes and distance in
+  that order, and a pair of members on one image gives no match. This is the
+  pairwise view the [.matches format](../../formats/matches-file-format.md#5-clusters-backbone-alternative-b)
+  defines, every pair `i < j` sorted as `image_pairs/` requires. Two members
+  of one image in a cluster give two matches in each image pair they share
+  with another member, so the expansion is one-to-one within each image pair
+  only for clusters like the matcher's: disjoint, with at most one member per
+  image.
 
 ### Python
 

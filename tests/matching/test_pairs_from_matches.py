@@ -213,3 +213,27 @@ def test_sift_paths_length_mismatch_rejected(tmp_path):
 
     with pytest.raises(ValueError, match="entries for"):
         pairs_from_matches(data, sift_paths=sift_paths[:-1])
+
+
+def test_cluster_expansion_orders_pairs_and_skips_one_image_members():
+    """A cluster file may list a cluster's members in any order and hold
+    several members of one image; the expansion puts each pair lower image
+    first and gives no match for two members on one image."""
+    data = {
+        "has_clusters": True,
+        "image_names": ["a.jpg", "b.jpg", "c.jpg"],
+        "feature_counts": np.array([20, 20, 20], dtype=np.uint32),
+        # Cluster 0 lists image 2 before image 0 and holds two members of
+        # image 2; cluster 1 lists image 1 before image 0.
+        "cluster_starts": np.array([0, 3, 5], dtype=np.uint32),
+        "member_images": np.array([2, 0, 2, 1, 0], dtype=np.uint32),
+        "member_features": np.array([7, 1, 9, 4, 3], dtype=np.uint32),
+    }
+
+    result = pairs_from_matches(data)
+
+    np.testing.assert_array_equal(result["image_index_pairs"], [[0, 1], [0, 2]])
+    np.testing.assert_array_equal(result["match_counts"], [1, 2])
+    np.testing.assert_array_equal(
+        result["match_feature_indexes"], [[3, 4], [1, 7], [1, 9]]
+    )

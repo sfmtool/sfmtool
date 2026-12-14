@@ -387,6 +387,37 @@ fn conversion_reads_clusters_of_any_layout() {
 }
 
 #[test]
+fn conversion_orders_each_pair_and_skips_members_on_one_image() {
+    // Three images of two rows each: image i's feature f is row 2i + f.
+    let corpus: Vec<u8> = (0..6 * DIM).map(|i| (i % 251) as u8).collect();
+    let image_starts = vec![0u32, 2, 4, 6];
+    let view = corpus_view(&corpus);
+    // Cluster 0 lists image 2 before image 0 and holds two members of image
+    // 2; cluster 1 lists image 1 before image 0.
+    let clusters = clusters_of(vec![0, 3, 5], vec![2, 0, 2, 1, 0], vec![0, 1, 1, 1, 0]);
+    let pairs = clusters_to_pair_matches(&clusters, view, &image_starts).unwrap();
+
+    assert_eq!(pairs.image_index_pairs.as_slice().unwrap(), &[0, 1, 0, 2]);
+    assert_eq!(pairs.match_counts.as_slice().unwrap(), &[1, 2]);
+    assert_eq!(
+        pairs.match_feature_indexes.as_slice().unwrap(),
+        &[0, 1, 1, 0, 1, 1]
+    );
+    // Each distance is that of the two rows the match names.
+    let row = |r: usize| view.row(r);
+    let expected = [
+        l2_distance(row(0), row(3)),
+        l2_distance(row(1), row(4)),
+        l2_distance(row(1), row(5)),
+    ];
+    assert_eq!(
+        pairs.match_descriptor_distances.as_slice().unwrap(),
+        &expected
+    );
+    assert!(expected.iter().all(|&d| d > 0.0));
+}
+
+#[test]
 fn deterministic_across_runs() {
     let (corpus, image_starts) = synthetic_corpus(17);
     let n = corpus.len() / DIM;
