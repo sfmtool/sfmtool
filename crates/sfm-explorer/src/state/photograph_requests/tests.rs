@@ -469,9 +469,14 @@ fn the_level_is_read_once_off_the_calling_thread_and_is_the_pyramid_s_level() {
             assert_eq!(queue.len(), 1, "one task however often it is asked");
             let (decodes, hits) = (cache.stats().decodes, cache.stats().hits);
             assert_eq!(queue.run_off_this_thread(), 1);
-            assert!(requests.keeps_a_level());
+            assert_eq!(requests.kept_levels(), vec![(path.clone(), level)]);
             let pixels = level_of(display_level(source, &layout, level, &ctx));
-            assert!(!requests.keeps_a_level(), "handed over once");
+            assert_eq!(
+                requests.kept_levels(),
+                vec![(path.clone(), level)],
+                "kept after it is handed over, in place of the level before"
+            );
+            assert_eq!(queue.len(), 0, "handed over without a read");
             let expected = before.level(level);
             assert_eq!(
                 (pixels.width(), pixels.height(), pixels.channels()),
@@ -533,7 +538,7 @@ fn a_busy_level_read_is_asked_again_on_a_later_frame() {
             assert_eq!(queue.len(), 1, "asked again on a later frame");
             assert_eq!(queue.run_off_this_thread(), 1);
             assert_eq!(cache.stats().decodes, 0, "budget {budget}");
-            assert!(!requests.keeps_a_level());
+            assert!(requests.kept_levels().is_empty());
         }
         drop(other);
         assert!(matches!(
@@ -551,8 +556,8 @@ fn a_busy_level_read_is_asked_again_on_a_later_frame() {
 
 /// The background shares the tile decodes' one task per photograph: while
 /// Image Detail's decode of the photograph runs, a level read of it starts
-/// nothing, and once that decode has ended the level read starts. A level
-/// answered and not taken is dropped when another level is asked for.
+/// nothing, and once that decode has ended the level read starts. A level of
+/// the photograph stays kept until another level of it lands in its place.
 #[test]
 fn a_level_read_waits_its_turn_behind_a_tile_decode_of_the_photograph() {
     let dir = tempfile::tempdir().unwrap();
@@ -578,19 +583,31 @@ fn a_level_read_waits_its_turn_behind_a_tile_decode_of_the_photograph() {
     ));
     assert_eq!(queue.len(), 1, "one task for the photograph");
     assert_eq!(queue.run_off_this_thread(), 1);
-    assert!(!requests.keeps_a_level(), "the task was the tile decode");
+    assert!(
+        requests.kept_levels().is_empty(),
+        "the task was the tile decode"
+    );
     assert!(matches!(
         display_level(source, &layout, 2, &ctx),
         DisplayLevel::Loading
     ));
     assert_eq!(queue.run_off_this_thread(), 1, "the level read, after it");
-    assert!(requests.keeps_a_level());
+    assert_eq!(requests.kept_levels(), vec![(path.clone(), 2)]);
     assert!(matches!(
         display_level(source, &layout, 1, &ctx),
         DisplayLevel::Loading
     ));
-    assert!(!requests.keeps_a_level(), "level 2 dropped");
+    assert_eq!(
+        requests.kept_levels(),
+        vec![(path.clone(), 2)],
+        "level 2 kept while level 1 is read"
+    );
     assert_eq!(queue.run_off_this_thread(), 1);
+    assert_eq!(
+        requests.kept_levels(),
+        vec![(path.clone(), 1)],
+        "level 1 in place of level 2"
+    );
     assert_eq!(
         level_of(display_level(source, &layout, 1, &ctx)).width(),
         18
@@ -630,7 +647,7 @@ fn a_level_read_against_a_stale_layout_reads_the_layout_again() {
             ));
             assert_eq!(queue.run_off_this_thread(), 1);
             assert!(
-                !requests.keeps_a_level(),
+                requests.kept_levels().is_empty(),
                 "budget {budget}, width {width:?}, level {level}"
             );
             assert!(matches!(
@@ -683,6 +700,137 @@ fn a_failed_level_read_is_answered_as_unreadable_and_not_decoded_again() {
         assert_eq!(queue.run_off_this_thread(), 1);
     }
     assert_eq!(cache.stats().misses, 1, "not decoded again");
+}
+
+/// Read level 1 of the photograph `source` names, with one task, and leave it
+/// kept.
+fn read_level_1(source: PhotographSource<'_>, queue: &TaskQueue) {
+    let ctx = egui::Context::default();
+    let layout = known_layout(source, queue);
+    assert!(matches!(
+        display_level(source, &layout, 1, &ctx),
+        DisplayLevel::Loading
+    ));
+    assert_eq!(queue.run_off_this_thread(), 1, "one level read");
+}
+
+/// The background keeps the last three levels asked for, one per photograph:
+/// a kept level is handed over again with no read and becomes the newest, and
+/// a fourth photograph's level pushes out the one asked for longest ago,
+/// which is then read again.
+#[test]
+fn the_background_keeps_the_last_three_levels_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths: Vec<PathBuf> = ["a.png", "b.png", "c.png", "d.png"]
+        .iter()
+        .map(|name| level_photo(dir.path(), name))
+        .collect();
+    let cache = small_tile_cache(1 << 30, 1 << 30);
+    let (requests, queue) = PhotographRequests::queued();
+    let ctx = egui::Context::default();
+    let source = |i: usize| PhotographSource {
+        cache: &cache,
+        requests: &requests,
+        path: &paths[i],
+    };
+    let kept = |names: &[usize]| -> Vec<(PathBuf, usize)> {
+        names.iter().map(|&i| (paths[i].clone(), 1)).collect()
+    };
+    for i in 0..3 {
+        read_level_1(source(i), &queue);
+    }
+    assert_eq!(requests.kept_levels(), kept(&[0, 1, 2]));
+
+    // Asked for again: handed over with no read, and made the newest.
+    let layout = known_layout_now(source(0));
+    assert!(matches!(
+        display_level(source(0), &layout, 1, &ctx),
+        DisplayLevel::Ready(_)
+    ));
+    assert_eq!(queue.len(), 0, "a kept level was read again");
+    assert_eq!(requests.kept_levels(), kept(&[1, 2, 0]));
+
+    // A fourth pushes out the one asked for longest ago.
+    read_level_1(source(3), &queue);
+    assert_eq!(requests.kept_levels(), kept(&[2, 0, 3]));
+    let layout = known_layout_now(source(1));
+    assert!(matches!(
+        display_level(source(1), &layout, 1, &ctx),
+        DisplayLevel::Loading
+    ));
+    assert_eq!(queue.len(), 1, "the level pushed out is read again");
+}
+
+/// The layout the cache already knows for `source`'s photograph.
+fn known_layout_now(source: PhotographSource<'_>) -> Arc<PyramidLayout> {
+    match display_layout(source, &egui::Context::default()) {
+        DisplayLayout::Known(layout) => layout,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `prefetch_level` reads the header of a photograph whose layout is not
+/// known, then the level its choice picks, which is then kept for the
+/// background to take with no read; a kept level, a choice of no level and a
+/// photograph that failed start nothing, not even a check of the failed
+/// file.
+#[test]
+fn prefetch_level_reads_ahead_the_level_the_background_would_draw() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = level_photo(dir.path(), "next.png");
+    let cache = small_tile_cache(1 << 30, 1 << 30);
+    let (requests, queue) = PhotographRequests::queued();
+    let ctx = egui::Context::default();
+    let source = PhotographSource {
+        cache: &cache,
+        requests: &requests,
+        path: &path,
+    };
+    let mut chosen_from = None;
+    prefetch_level(source, |_| panic!("chose before the layout"), &ctx);
+    assert_eq!(queue.run_off_this_thread(), 1, "the header read");
+    prefetch_level(
+        source,
+        |layout| {
+            chosen_from = Some(layout.levels());
+            Some(2)
+        },
+        &ctx,
+    );
+    assert_eq!(chosen_from, Some(known_layout_now(source).levels()));
+    assert_eq!(queue.run_off_this_thread(), 1, "the level read");
+    assert_eq!(requests.kept_levels(), vec![(path.clone(), 2)]);
+
+    prefetch_level(source, |_| Some(2), &ctx);
+    prefetch_level(source, |_| None, &ctx);
+    assert_eq!(queue.len(), 0, "a kept level or no level was read");
+    let layout = known_layout_now(source);
+    assert!(matches!(
+        display_level(source, &layout, 2, &ctx),
+        DisplayLevel::Ready(_)
+    ));
+    assert_eq!(queue.len(), 0, "the background read it again");
+
+    // A photograph whose pixels cannot be read.
+    let broken = dir.path().join("cut_short.png");
+    image::RgbImage::from_fn(64, 64, |x, y| image::Rgb([x as u8, y as u8, 3]))
+        .save(&broken)
+        .unwrap();
+    let bytes = std::fs::read(&broken).unwrap();
+    std::fs::write(&broken, &bytes[..bytes.len() / 2]).unwrap();
+    let source = PhotographSource {
+        cache: &cache,
+        requests: &requests,
+        path: &broken,
+    };
+    let layout = known_layout(source, &queue);
+    assert!(matches!(
+        display_level(source, &layout, 0, &ctx),
+        DisplayLevel::Loading
+    ));
+    assert_eq!(queue.run_off_this_thread(), 1);
+    prefetch_level(source, |_| Some(0), &ctx);
+    assert_eq!(queue.len(), 0, "a failed photograph was asked for");
 }
 
 // ── Track View's renders from peeked tiles ──────────────────────────────

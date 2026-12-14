@@ -849,3 +849,290 @@ fn the_track_rays_are_written_only_when_their_key_changes() {
     assert!(sync(&mut state, &mut renderer, false), "shown again");
     assert_eq!(renderer.track_ray_count(), rays);
 }
+
+// ── A camera-view step lands with its photograph ────────────────────────
+
+/// A frame's camera view as `prepare_uploads` draws it: the step settled,
+/// then the background of the image camera view shows, over a node of the
+/// demo's 8 images whose photographs are on disk, image `i` 8 + 2i px wide
+/// and 4 tall so the texture's size names the image, all but image 5, whose
+/// file is missing. Every read waits in `tasks` until the test runs it.
+struct CameraViewFrames {
+    state: AppState,
+    viewer: crate::viewer_3d::Viewer3D,
+    renderer: crate::scene_renderer::SceneRenderer,
+    gpu: (wgpu::Device, wgpu::Queue),
+    tasks: crate::state::TaskQueue,
+    ctx: egui::Context,
+    id: crate::scene::ReconId,
+    _dir: tempfile::TempDir,
+}
+
+const MISSING: usize = 5;
+
+impl CameraViewFrames {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let mut recon = sfmtool_core::SfmrReconstruction::demo(16);
+        recon.workspace_dir = dir.path().to_path_buf();
+        for (i, image) in recon.image_set.images.iter_mut().enumerate() {
+            image.name = format!("{i}.png");
+            if i != MISSING {
+                image::RgbImage::from_pixel(8 + 2 * i as u32, 4, image::Rgb([i as u8, 0, 0]))
+                    .save(dir.path().join(&image.name))
+                    .unwrap();
+            }
+        }
+        let mut state = AppState::new();
+        let id = state.append_node(crate::scene::SceneNode::demo(recon));
+        state.photographs = std::sync::Arc::new(sfmtool_core::camera::PhotographCache::new(
+            sfmtool_core::camera::PhotographCacheOptions {
+                budget_bytes: 1 << 30,
+                ..Default::default()
+            },
+        ));
+        let (requests, tasks) = crate::state::PhotographRequests::queued();
+        state.photograph_requests = requests;
+        let mut viewer = crate::viewer_3d::Viewer3D::new();
+        viewer.panel_size = [64, 64];
+        let mut renderer = crate::scene_renderer::SceneRenderer::new();
+        renderer.set_size_for_test(64, 64);
+        Self {
+            state,
+            viewer,
+            renderer,
+            gpu: noop_device(),
+            tasks,
+            ctx: egui::Context::default(),
+            id,
+            _dir: dir,
+        }
+    }
+
+    fn image(&self, index: usize) -> ImageRef {
+        ImageRef::new(self.id, index)
+    }
+
+    /// One frame's camera view.
+    fn frame(&mut self) {
+        let (device, queue) = (&self.gpu.0, &self.gpu.1);
+        super::settle_camera_view(
+            &mut self.viewer,
+            &self.state,
+            &mut self.renderer,
+            (device, queue),
+            &self.ctx,
+        );
+        let Some(image) = self.viewer.camera_view.as_ref().map(|view| view.image) else {
+            return;
+        };
+        let node = self.state.node(image.recon).unwrap();
+        let path = crate::state::photograph_path(node.recon(), image.index()).unwrap();
+        let source = crate::state::PhotographSource {
+            cache: &self.state.photographs,
+            requests: &self.state.photograph_requests,
+            path: &path,
+        };
+        let ctx = &self.ctx;
+        self.renderer.upload_bg_image(
+            device,
+            queue,
+            node.recon(),
+            image,
+            || crate::state::display_layout(source, ctx),
+            |layout, level| crate::state::display_level(source, layout, level, ctx),
+        );
+    }
+
+    /// The image whose photograph the background draws, and the texture's
+    /// width.
+    fn shown(&self) -> Option<(ImageRef, u32)> {
+        self.renderer
+            .bg_image_shown_for_test()
+            .map(|(image, _, (width, _))| (image, width))
+    }
+
+    /// Where looking through image `index` puts the viewport camera.
+    fn position_of(&self, index: usize) -> nalgebra::Point3<f64> {
+        let node = self.state.node(self.id).unwrap();
+        crate::viewer_3d::transformed_pose(&node.recon().image_set.images[index], node.transform())
+            .1
+    }
+
+    /// Look through image `index` and run frames and reads until its
+    /// photograph is drawn and `also` holds, at most ten of each.
+    fn look_through(&mut self, index: usize, also: impl Fn(&Self) -> bool) {
+        let image = self.image(index);
+        let node = self.state.node(self.id).unwrap();
+        self.viewer.jump_to_camera_view(image, node).unwrap();
+        for _ in 0..10 {
+            self.frame();
+            if self.shown().map(|(shown, _)| shown) == Some(image) && also(self) {
+                return;
+            }
+            self.tasks.run_off_this_thread();
+        }
+        panic!("image {index}'s photograph was never drawn, or the condition never held");
+    }
+
+    /// Step camera view to image `index`, as `,` / `.` and playback do.
+    fn step(&mut self, index: usize) {
+        let node = self.state.node(self.id).unwrap();
+        self.viewer
+            .switch_camera_view(ImageRef::new(self.id, index), node)
+            .unwrap();
+    }
+
+    fn kept_level_of(&self, index: usize) -> bool {
+        let node = self.state.node(self.id).unwrap();
+        let path = crate::state::photograph_path(node.recon(), index).unwrap();
+        self.state
+            .photograph_requests
+            .kept_levels()
+            .iter()
+            .any(|(kept, _)| *kept == path)
+    }
+}
+
+/// A step onto an image whose photograph has not been read leaves the camera
+/// and the photograph on the image stepped from, frame after frame, while the
+/// header and then the level are read; the frame the level is ready moves the
+/// camera onto the image and draws its photograph, both at once.
+#[test]
+fn a_camera_view_step_lands_with_its_photograph_in_one_frame() {
+    let mut frames = CameraViewFrames::new();
+    frames.look_through(0, |_| true);
+    let from = frames.viewer.camera.camera.position;
+    assert_eq!(from, frames.position_of(0));
+    assert_eq!(frames.shown(), Some((frames.image(0), 8)));
+
+    // Image 3 is no neighbour of image 0, so nothing has read it ahead.
+    frames.step(3);
+    let mut waited = 0;
+    for _ in 0..10 {
+        frames.frame();
+        if frames.viewer.switching_to().is_none() {
+            break;
+        }
+        waited += 1;
+        assert_eq!(frames.viewer.camera.camera.position, from, "moved early");
+        assert_eq!(
+            frames.viewer.camera_view.as_ref().map(|view| view.image),
+            Some(frames.image(0))
+        );
+        assert_eq!(frames.shown(), Some((frames.image(0), 8)), "photo changed");
+        frames.tasks.run_off_this_thread();
+    }
+    assert!(waited >= 2, "the header and the level were read: {waited}");
+    assert_eq!(frames.viewer.camera.camera.position, frames.position_of(3));
+    assert_eq!(
+        frames.viewer.camera_view.as_ref().map(|view| view.image),
+        Some(frames.image(3))
+    );
+    assert_eq!(frames.shown(), Some((frames.image(3), 14)));
+}
+
+/// With no step waiting, the levels of the images either side of the one
+/// shown are read ahead, so a step onto one lands in the first frame with no
+/// read, and so does the step back, the level stepped from being kept.
+#[test]
+fn read_ahead_lands_a_step_and_the_step_back_with_no_read() {
+    let mut frames = CameraViewFrames::new();
+    frames.look_through(0, |frames| {
+        frames.kept_level_of(1) && frames.kept_level_of(7)
+    });
+
+    frames.step(1);
+    frames.frame();
+    assert_eq!(frames.viewer.switching_to(), None, "the step waited");
+    assert_eq!(frames.viewer.camera.camera.position, frames.position_of(1));
+    assert_eq!(frames.shown(), Some((frames.image(1), 10)));
+
+    // The next frame reads ahead around image 1, which asks nothing for
+    // image 0, kept, and the step back lands at once.
+    frames.frame();
+    frames.step(0);
+    frames.frame();
+    assert_eq!(frames.viewer.switching_to(), None, "the step back waited");
+    assert_eq!(frames.viewer.camera.camera.position, frames.position_of(0));
+    assert_eq!(frames.shown(), Some((frames.image(0), 8)));
+}
+
+/// A step onto an image whose photograph cannot be read moves the camera as
+/// soon as the read says so, and draws no photograph.
+#[test]
+fn a_camera_view_step_onto_an_unreadable_photograph_lands_with_none() {
+    let mut frames = CameraViewFrames::new();
+    frames.look_through(0, |_| true);
+    frames.step(MISSING);
+    frames.frame();
+    assert!(
+        frames.viewer.switching_to().is_some(),
+        "landed before the read"
+    );
+    frames.tasks.run_off_this_thread();
+    frames.frame();
+    assert_eq!(frames.viewer.switching_to(), None);
+    assert_eq!(
+        frames.viewer.camera.camera.position,
+        frames.position_of(MISSING)
+    );
+    assert_eq!(frames.shown(), None);
+}
+
+/// Taking the camera in hand while a step waits for its photograph takes the
+/// step's camera, the one the selection names: the lock, camera view and the
+/// selection all name it, no step waits, the camera is at its stored pose, and
+/// the background draws no photograph of another image, then its own once it
+/// lands.
+#[test]
+fn taking_the_camera_in_hand_while_a_step_waits_takes_the_step_s_camera() {
+    let mut frames = CameraViewFrames::new();
+    frames.look_through(0, |_| true);
+    // As `,` / `.` do: the selection moves at once, the view waits.
+    let target = frames.image(3);
+    frames.state.select_image(Some(target));
+    frames.step(3);
+    frames.frame();
+    assert!(
+        frames.viewer.switching_to().is_some(),
+        "landed before the read"
+    );
+
+    crate::camera_lock::enter(&mut frames.viewer, &mut frames.state)
+        .expect("the camera is taken in hand");
+    let names_the_target = |frames: &CameraViewFrames| {
+        let lock = frames.viewer.camera_lock.as_ref().expect("still held");
+        assert_eq!(lock.image, target, "the lock took another camera");
+        assert_eq!(
+            frames.viewer.camera_view.as_ref().map(|view| view.image),
+            Some(target),
+            "camera view is not on the camera held"
+        );
+        assert_eq!(frames.state.selected_image, Some(target));
+        assert_eq!(frames.viewer.switching_to(), None, "a step still waits");
+        assert_eq!(frames.viewer.camera.camera.position, frames.position_of(3));
+    };
+    // Checked after each frame's uploads, which is what that frame draws.
+    let draws_no_other_photograph = |frames: &CameraViewFrames| {
+        if let Some((image, _)) = frames.shown() {
+            assert_eq!(image, target, "another image's photograph is drawn");
+        }
+    };
+    names_the_target(&frames);
+    frames.frame();
+    names_the_target(&frames);
+    draws_no_other_photograph(&frames);
+    assert_eq!(frames.shown(), None, "drawn before its photograph landed");
+    for _ in 0..4 {
+        frames.tasks.run_off_this_thread();
+        frames.frame();
+        names_the_target(&frames);
+        draws_no_other_photograph(&frames);
+    }
+    assert_eq!(
+        frames.shown(),
+        Some((target, 14)),
+        "its photograph never landed"
+    );
+}

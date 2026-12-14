@@ -1986,7 +1986,11 @@ fn a_photograph_is_read_off_the_calling_thread_and_drawn_once_it_lands() {
 
         assert_eq!(bg_texture_size(&r), Some((8, 4)), "budget {budget}");
         assert_eq!(bg_loaded_image(&r), Some(image(0)));
-        assert!(!requests.keeps_a_level(), "the level was handed over");
+        assert_eq!(
+            requests.kept_levels().len(),
+            1,
+            "the level is kept after it is handed over"
+        );
         // Pinhole cameras get the coarsest background mesh: two triangles.
         let n = BG_PINHOLE_SUBDIVISIONS + 1;
         assert_eq!(
@@ -2082,27 +2086,30 @@ fn an_unreadable_photograph_is_read_once_and_draws_nothing() {
     assert_eq!(r.bg_image_loaded, None);
 }
 
+/// While another image's photograph loads, the one the texture holds is
+/// cleared rather than drawn through a camera it was not taken from, and the
+/// new one is drawn once it lands; while another level of the same image
+/// loads after a resize, the level held stays drawn.
 #[test]
-fn switching_images_keeps_the_previous_photograph_until_the_next_lands() {
+fn a_photograph_loading_for_another_image_clears_the_one_held() {
     let (device, queue) = device();
     let recon = demo(4);
     let mut r = renderer_at(64, 64);
-    bg_frame(
-        &mut r,
-        (&device, &queue),
-        &recon,
-        image(0),
-        Answer::Held(&pyramid_of(8, 4)),
-    );
-
-    // Image 1's layout, and then its level, is loading: image 0's photograph
-    // stays, on image 0's mesh.
+    let first = pyramid_of(8, 4);
     let next = pyramid_of(6, 2);
     for answer in [Answer::Loading, Answer::LevelLoading(&next)] {
-        bg_frame(&mut r, (&device, &queue), &recon, image(1), answer);
+        bg_frame(
+            &mut r,
+            (&device, &queue),
+            &recon,
+            image(0),
+            Answer::Held(&first),
+        );
         assert_eq!(bg_loaded_image(&r), Some(image(0)));
-        assert_eq!(bg_texture_size(&r), Some((8, 4)));
-        assert_eq!(r.bg_image_mesh_key.as_ref().unwrap().image, image(0));
+        bg_frame(&mut r, (&device, &queue), &recon, image(1), answer);
+        assert_eq!(bg_loaded_image(&r), None);
+        assert!(r.bg_image_texture.is_none());
+        assert_eq!(r.bg_image_mesh_key, None);
     }
 
     // It lands: image 1's photograph on image 1's mesh.
@@ -2117,8 +2124,22 @@ fn switching_images_keeps_the_previous_photograph_until_the_next_lands() {
     assert_eq!(bg_texture_size(&r), Some((6, 2)));
     assert_eq!(r.bg_image_mesh_key.as_ref().unwrap().image, image(1));
 
-    // An image of another node that is loading clears it: the frame's node
-    // transform is not the shown photograph's.
+    // A resize to a viewport that needs level 1 of image 1, which is loading:
+    // level 0 stays drawn.
+    assert_eq!(background_level(&level_sizes_of(6, 2), 3, 8192), Some(1));
+    r.current_size = (3, 3);
+    bg_frame(
+        &mut r,
+        (&device, &queue),
+        &recon,
+        image(1),
+        Answer::LevelLoading(&next),
+    );
+    assert_eq!(bg_loaded_image(&r), Some(image(1)));
+    assert_eq!(bg_texture_size(&r), Some((6, 2)));
+    r.current_size = (64, 64);
+
+    // An image of another node that is loading clears it too.
     for answer in [Answer::Loading, Answer::LevelLoading(&next)] {
         bg_frame(
             &mut r,

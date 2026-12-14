@@ -315,6 +315,47 @@ pub(crate) struct CameraViewMode {
     /// World-from-camera rotation of the SfM camera being viewed.
     /// Used to compute the relative view rotation for the BG mesh.
     pub(crate) r_world_from_cam: UnitQuaternion<f64>,
+    /// The image a camera-view step goes to, while its photograph is read:
+    /// the camera stays on [`Self::image`], with its photograph, until the
+    /// frame the step's photograph can be drawn, which moves both
+    /// ([`Viewer3D::finish_camera_view_switch`]). Part of the mode, so
+    /// whatever ends or replaces camera view drops it.
+    pub(crate) switching_to: Option<SwitchTarget>,
+}
+
+impl CameraViewMode {
+    /// The image camera view is on in the sequence: the one a step goes to
+    /// while it waits for the photograph, and otherwise the one shown. What
+    /// the next step steps from.
+    pub(crate) fn target(&self) -> ImageRef {
+        self.switching_to
+            .as_ref()
+            .map_or(self.image, |target| target.image)
+    }
+}
+
+/// The image a camera-view step goes to ([`CameraViewMode::switching_to`]),
+/// with its `.sfmr` name, so a version that gives the index to another image
+/// before the photograph is read ends the step rather than moving the camera
+/// onto that image.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SwitchTarget {
+    pub(crate) image: ImageRef,
+    pub(crate) name: String,
+}
+
+/// Whether `target`, the image a camera-view step goes to, is still in
+/// `node` at its index under its name, and can be looked through: what a
+/// step that waited for its photograph checks before the camera moves.
+pub(crate) fn switch_target_holds(node: &SceneNode, target: &SwitchTarget) -> bool {
+    node.id == target.image.recon
+        && node
+            .recon()
+            .image_set
+            .images
+            .get(target.image.index())
+            .is_some_and(|image| image.name == target.name)
+        && look_through_refusal(node, target.image).is_none()
 }
 
 /// 3D viewer state and rendering.
@@ -2055,6 +2096,7 @@ impl Viewer3D {
                 image: image_ref,
                 name: image.name.clone(),
                 r_world_from_cam,
+                switching_to: None,
             },
         }
     }
@@ -2101,17 +2143,29 @@ impl Viewer3D {
                 image: new_image_ref,
                 name: new_image.name.clone(),
                 r_world_from_cam: r_world_from_new_cam,
+                switching_to: None,
             },
         })
     }
 
-    /// Switch from one camera view to another instantly, preserving relative orientation.
+    /// Step camera view to `new_image` with no animation, preserving the
+    /// relative orientation, in the frame its photograph can be drawn.
     ///
-    /// Used by `,`/`.` keys and by animation playback for rapid camera
-    /// switching. **Records nothing**, unlike the two deliberate entries above:
-    /// this one follows a selection step, whose own `Selected image …` entry
-    /// already says which image — and a `Looking through …` between every two
-    /// of those would break the coalescing that keeps a scrub to one line.
+    /// Used by the `,`/`.` and `[`/`]` keys and by animation playback for
+    /// rapid camera switching. The step is recorded as
+    /// [`CameraViewMode::switching_to`] and the camera left where it is: the
+    /// app moves it with [`Self::finish_camera_view_switch`] in the frame the
+    /// renderer has `new_image`'s photograph to draw, so the pose and the
+    /// photograph change together. A step while another waits replaces it,
+    /// and a step back to the image shown ends it. **Records nothing**,
+    /// unlike the two deliberate entries above: this one follows a selection
+    /// step, whose own `Selected image …` entry already says which image —
+    /// and a `Looking through …` between every two of those would break the
+    /// coalescing that keeps a scrub to one line.
+    ///
+    /// A turn or an ease that keeps camera view and is still running is
+    /// landed first, so the step goes on from where it was going and its end
+    /// cannot put back the camera view it started from.
     ///
     /// A step onto an image [`look_through_refusal`] refuses leaves camera
     /// view, keeping the viewport where it is, and returns the refusal for the
@@ -2130,15 +2184,65 @@ impl Viewer3D {
             self.leave_camera_view();
             return Err(format!("{why}. Left camera view."));
         }
-        let Some(state) = self.compute_switch_camera_view(new_image, node) else {
+        if let Some(transition) = self.target_transition.take() {
+            self.land_transition(transition);
+        }
+        let Some(view) = self.camera_view.as_mut() else {
             return Ok(());
+        };
+        view.switching_to = (new_image != view.image).then(|| SwitchTarget {
+            image: new_image,
+            name: node.recon().image_set.images[new_image.index()]
+                .name
+                .clone(),
+        });
+        Ok(())
+    }
+
+    /// The image a camera-view step goes to while its photograph is read
+    /// ([`CameraViewMode::switching_to`]).
+    pub(crate) fn switching_to(&self) -> Option<&SwitchTarget> {
+        self.camera_view.as_ref()?.switching_to.as_ref()
+    }
+
+    /// Whether a camera transition is easing the view.
+    pub(crate) fn in_transition(&self) -> bool {
+        self.target_transition.is_some()
+    }
+
+    /// Move the camera onto the image a camera-view step goes to, preserving
+    /// the relative orientation, as the frame that draws its photograph does.
+    ///
+    /// `node` is the node the step's image belongs to. The step ends instead,
+    /// with the camera left where it is, when that image is not there any
+    /// more under its name, or can no longer be looked through: a version
+    /// removed it, gave its index to another image, or took its pose.
+    pub(crate) fn finish_camera_view_switch(&mut self, node: &SceneNode) {
+        let Some(target) = self.switching_to().cloned() else {
+            return;
+        };
+        if let Some(view) = self.camera_view.as_mut() {
+            view.switching_to = None;
+        }
+        if !switch_target_holds(node, &target) {
+            return;
+        }
+        let Some(state) = self.compute_switch_camera_view(target.image, node) else {
+            return;
         };
         self.camera.camera.position = state.position;
         self.camera.camera.orientation = state.orientation;
         self.camera.camera.target_distance = state.distance;
         self.camera.world_up = state.world_up;
         self.camera_view = Some(state.camera_view);
-        Ok(())
+    }
+
+    /// End a camera-view step that waits for its photograph, leaving the
+    /// camera on the image it shows.
+    pub(crate) fn cancel_camera_view_switch(&mut self) {
+        if let Some(view) = self.camera_view.as_mut() {
+            view.switching_to = None;
+        }
     }
 
     /// Switch from one camera view to another with a smooth animated transition.

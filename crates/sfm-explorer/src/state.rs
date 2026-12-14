@@ -32,7 +32,7 @@ pub(crate) mod open;
 #[cfg(test)]
 pub(crate) use photograph_requests::TaskQueue;
 pub(crate) use photograph_requests::{
-    display_layout, display_level, display_tiles, prefetch_tiles, read_peeked,
+    display_layout, display_level, display_tiles, prefetch_level, prefetch_tiles, read_peeked,
     read_peeked_without_asking, DisplayLayout, DisplayLevel, DisplayTile, PeekedRead,
     PhotographRequests, PhotographSource, BUILDING_MIPMAP_LABEL, UNREADABLE_PHOTOGRAPH,
 };

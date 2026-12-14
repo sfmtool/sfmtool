@@ -10,7 +10,7 @@ use eframe::egui::{self, Rect};
 use nalgebra::Vector3;
 
 use super::{
-    bench_track, Viewer3D, ViewportCamera, DRAG_ZOOM_SPEED, MOUSE_WHEEL_ZOOM_SPEED,
+    bench_track, CameraViewMode, Viewer3D, ViewportCamera, DRAG_ZOOM_SPEED, MOUSE_WHEEL_ZOOM_SPEED,
     TRACKPAD_ZOOM_SPEED,
 };
 use crate::bench::geometry;
@@ -62,11 +62,13 @@ impl Viewer3D {
             return;
         }
         // The camera being looked through outranks the selection: in camera
-        // view the sequence position is where the viewport is.
+        // view the sequence position is where the viewport is, or goes while
+        // a step waits for its photograph, so a key held down steps on from
+        // the last step rather than from the image still shown.
         let current = self
             .camera_view
             .as_ref()
-            .map(|view| view.image)
+            .map(CameraViewMode::target)
             .or(state.selected_image)
             .and_then(|image| image.index_in(recon_id));
         let index = match (current, forward) {
@@ -166,7 +168,7 @@ impl Viewer3D {
         let was_in_camera_view = self
             .camera_view
             .as_ref()
-            .is_some_and(|cv| cv.image.recon == current);
+            .is_some_and(|cv| cv.target().recon == current);
         match carried {
             Some(index) => {
                 let image = ImageRef::new(new_id, index);

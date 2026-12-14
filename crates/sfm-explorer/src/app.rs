@@ -374,6 +374,10 @@ impl App {
         // hands the phase method a non-`Option` `&mut State` rather than relying
         // on it to re-unwrap a field the top-of-function guard already checked.
         let mut egui_winit_state = self.egui_winit_state.take().unwrap();
+        // A camera-view step the pass records is drawn by the next frame's
+        // uploads, so a step that has its photograph kept lands at once
+        // rather than with the next event.
+        let switching_before = self.viewer_3d.switching_to().cloned();
         // `mut` only so the delta can be `clear`ed once handled: since epaint
         // 0.36 a `TexturesDelta` debug-asserts on drop that nothing was left
         // unapplied, and every path out of this function below has to say so.
@@ -385,6 +389,13 @@ impl App {
             self.run_egui_pass(&window, &mut egui_winit_state, &phase)
         };
         self.egui_winit_state = Some(egui_winit_state);
+        if self
+            .viewer_3d
+            .switching_to()
+            .is_some_and(|target| Some(target) != switching_before.as_ref())
+        {
+            self.egui_ctx.request_repaint();
+        }
 
         // A widget listing needs this frame's layout and not its pixels, so it
         // is answered here rather than after the present.
@@ -592,6 +603,16 @@ impl App {
         self.scene_renderer
             .retain_nodes(|id| scene.iter().any(|n| n.id == id));
 
+        // A camera-view step moves the camera here, in the frame its
+        // photograph lands in the texture, before anything below reads the
+        // pose or the image looked through.
+        settle_camera_view(
+            &mut self.viewer_3d,
+            &self.state,
+            &mut self.scene_renderer,
+            (device, queue),
+            &self.egui_ctx,
+        );
         let hidden_image = self.viewer_3d.camera_view.as_ref().map(|cv| cv.image);
 
         // Per-node data upload, keyed on the identity of the node's base.
@@ -1501,6 +1522,110 @@ impl App {
                 // background click while Alt or Ctrl is held: nothing to do.
                 _ => {}
             }
+        }
+    }
+}
+
+/// Move camera view onto the image a step goes to in the frame its photograph
+/// can be drawn, and otherwise read ahead the photographs of the images
+/// before and after the one camera view shows.
+///
+/// While a step waits ([`crate::viewer_3d::CameraViewMode::switching_to`]),
+/// the image it goes to is asked for with
+/// [`crate::scene_renderer::SceneRenderer::upload_bg_image_when_ready`],
+/// which leaves the texture alone until that image's photograph can be
+/// drawn; in the frame it can, its photograph is in the texture and the
+/// camera moves onto the image, so the pose and the photograph change
+/// together. A step whose image has left its node, been given another index
+/// or lost its pose ends, the camera staying where it is, and so does one
+/// found while a camera is held for Move Camera, which never moves off the
+/// image held.
+///
+/// With no step waiting, the levels the background would draw for the images
+/// before and after the one shown in its node are read ahead
+/// ([`crate::state::prefetch_level`]), wrapping at the ends as `,` / `.` do,
+/// so the next step usually finds its level kept and lands in the frame after
+/// the key. Images with no pose are skipped, since no step lands on them.
+fn settle_camera_view(
+    viewer: &mut crate::viewer_3d::Viewer3D,
+    state: &crate::state::AppState,
+    renderer: &mut crate::scene_renderer::SceneRenderer,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    ctx: &egui::Context,
+) {
+    // A turn inside camera view that started after the step is let finish
+    // first; it hands the step back when it lands.
+    let Some(view) = viewer
+        .camera_view
+        .as_ref()
+        .filter(|_| !viewer.in_transition())
+    else {
+        return;
+    };
+    if let Some(target) = view.switching_to.clone() {
+        if viewer.camera_lock.is_some() {
+            viewer.cancel_camera_view_switch();
+            return;
+        }
+        let Some(node) = state
+            .node(target.image.recon)
+            .filter(|node| crate::viewer_3d::switch_target_holds(node, &target))
+        else {
+            viewer.cancel_camera_view_switch();
+            return;
+        };
+        let path = crate::state::photograph_path(node.recon(), target.image.index());
+        let source = path.as_deref().map(|path| crate::state::PhotographSource {
+            cache: &state.photographs,
+            requests: &state.photograph_requests,
+            path,
+        });
+        let ready = renderer.upload_bg_image_when_ready(
+            device,
+            queue,
+            node.recon(),
+            target.image,
+            || {
+                source.map_or(crate::state::DisplayLayout::Unreadable, |source| {
+                    crate::state::display_layout(source, ctx)
+                })
+            },
+            |layout, level| {
+                source.map_or(crate::state::DisplayLevel::Unreadable, |source| {
+                    crate::state::display_level(source, layout, level, ctx)
+                })
+            },
+        );
+        if ready {
+            viewer.finish_camera_view_switch(node);
+        }
+        return;
+    }
+    let Some(node) = state.node(view.image.recon) else {
+        return;
+    };
+    let images = &node.recon().image_set.images;
+    let (n, shown) = (images.len(), view.image.index());
+    if n < 2 || shown >= n {
+        return;
+    }
+    let mut neighbours = vec![(shown + 1) % n, (shown + n - 1) % n];
+    neighbours.dedup();
+    for index in neighbours {
+        if !images[index].is_posed() {
+            continue;
+        }
+        if let Some(path) = crate::state::photograph_path(node.recon(), index) {
+            let source = crate::state::PhotographSource {
+                cache: &state.photographs,
+                requests: &state.photograph_requests,
+                path: &path,
+            };
+            crate::state::prefetch_level(
+                source,
+                |layout| renderer.bg_level_for(device, layout),
+                ctx,
+            );
         }
     }
 }

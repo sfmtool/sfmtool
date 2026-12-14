@@ -1223,9 +1223,18 @@ reconstruction's photographs goes through it except the ones under
   tiles `try_decode_tiles` answered, at every budget. It makes no other call
   to the cache, and never calls `get_level`, so no task of the background
   waits on a slot or on the build count. The
-  level is kept in `PhotographRequests` until the background takes it, one
-  level at most, and a failure is kept and a key or level the photograph
-  does not have handled as for Image Detail's decodes. The background keeps
+  level is kept in `PhotographRequests` after the background takes it, with
+  the last levels asked for, three at most and one per photograph, the one
+  asked for longest ago dropped first, so a camera-view step back to an
+  image just shown finds its level at once; a failure, or a photograph found
+  changed, drops the photograph's level. A failure is kept and a key or level
+  the photograph does not have handled as for Image Detail's decodes.
+  `prefetch_level` starts the same level read for the images before and
+  after the one camera view shows, unless the level is kept or a read of the
+  photograph runs; it starts a header read where the layout is not known,
+  and asks nothing of a photograph that failed or whose mipmap is being made
+  ([camera-views.md](../../gui/camera-views.md) § "A step waits for its
+  photograph"). The background keeps
   the level sizes, so a resize chooses the level again without asking the
   cache ([camera-views.md](../../gui/camera-views.md) § "Photograph
   background").
