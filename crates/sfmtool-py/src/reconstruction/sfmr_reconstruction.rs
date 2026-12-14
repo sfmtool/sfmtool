@@ -2604,7 +2604,17 @@ impl PySfmrReconstruction {
     /// with them, and an image this reconstruction does not hold has none,
     /// which :meth:`save` gathers from its ``.sift`` file or its photograph.
     ///
-    /// The colour model is carried, and no keyword argument sets it. An image
+    /// ``colour_model`` (a dict of the form :attr:`colour_model` gives, or
+    /// ``None`` for the identity model) sets the colour model after every
+    /// other keyword argument is applied. The dict is checked by the
+    /// format's rules against the result's images and cameras: columns of
+    /// other counts, channel offsets that do not sum to zero, a record or a
+    /// standard error on an image that is not calibrated, and a calibration
+    /// record that does not match the images calibrated raise
+    /// ``ValueError``, an unknown key ``ValueError`` and a column of another
+    /// dtype ``TypeError``.
+    ///
+    /// Without it the colour model is carried. An image
     /// is carried by name where this reconstruction holds an image of its
     /// name. A camera takes the vignetting curve of a camera of this
     /// reconstruction where at least one image carried by name uses it, every

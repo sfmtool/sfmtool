@@ -513,8 +513,9 @@ operation of the same name on `SfmrReconstruction`
 
 `images` is one decoded image per image, or an `ImagePyramidSet`, as
 `drop_patch_surfaces` takes them. A setting left `None` takes
-`ColourCalibrationOptions::default()`'s value; a value out of range raises
-`ValueError` before any image is read, as does a `sampler` that is not
+`ColourCalibrationOptions::default()`'s value. A value out of range raises
+`ValueError` before a list of images is built into pyramids
+(`ColourCalibrationOptions::validate`), as does a `sampler` that is not
 `per_view`, `bilinear`, `bilinear_mip` or `anisotropic`, and a negative
 count raises `OverflowError`. `progress` is a `sfmtool.progress.Progress`
 as [python-progress.md](python-progress.md) specifies: the call runs with
