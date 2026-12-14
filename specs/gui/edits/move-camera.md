@@ -90,7 +90,8 @@ implicitly, which is `,`/`.`, `[`/`]`, double-clicking another frustum or
 pressing `Z` with another image selected, selecting anything in another node
 however the selection is made (a Scene tree row, a frustum or a dot in the 3D
 view, an MCP selection tool, opening a file, which selects its node), closing
-the node, an MCP tool that edits it and an MCP `set_view` that leaves camera
+the node, `Sort Images by Name` or the image menu's `Delete Image` on it, an
+MCP tool that edits it and an MCP `set_view` that leaves camera
 view (a fit, a look-through, a placement or an explicit exit; a field-of-view
 change keeps camera view and so keeps the lock, as the zoom controls do),
 **commits** first when the pose has changed by more than the dead band below,

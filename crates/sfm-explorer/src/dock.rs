@@ -1766,9 +1766,21 @@ impl TabContext<'_> {
                     self.state.action_log.fail(Kind::View, message);
                 }
             }
+            // A bulk edit that renumbers the images, applied as the sort is: a
+            // camera held in hand on the node is ended first, and afterwards
+            // camera view moves to its photograph's new index, or ends where
+            // the photograph deleted was the one looked through.
             ImageMenuAction::Delete => {
-                if let Err(message) = self.state.delete_image(image) {
-                    self.state.action_log.fail(Kind::Edit, message);
+                if let Some(moved) =
+                    crate::camera_lock::exit_implicitly_for(self.viewer_3d, self.state, image.recon)
+                {
+                    self.forget_recon(moved);
+                }
+                match self.state.delete_image(image) {
+                    Ok(()) => {
+                        crate::camera_lock::follow_camera_view_image(self.viewer_3d, self.state)
+                    }
+                    Err(message) => self.state.action_log.fail(Kind::Edit, message),
                 }
                 // A bulk edit renumbers the image set, so the panels'
                 // textures are keyed by indexes that now name other images.

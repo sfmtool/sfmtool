@@ -519,10 +519,17 @@ pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
 /// version now at its node's cursor gives that photograph's name.
 ///
 /// Camera view names its image by index, and a version that puts the images
-/// in another order (Sort Images by Name, or a move of the cursor across one)
-/// gives the photograph a new index while its pose stays where it was. The
-/// index is moved and nothing else is: the viewport stays where it is. Where
-/// the version holds no image of that name, camera view is left as it is.
+/// in another order (Sort Images by Name, Delete Image, or a move of the
+/// cursor across either) gives the photograph a new index while its pose stays
+/// where it was. The index is moved and nothing else is: the viewport stays
+/// where it is. Where the version holds no image of that name (the photograph
+/// looked through was deleted, or the cursor moved back past the Add Images
+/// that brought it in), camera view ends with the viewport where it stands, as
+/// the image selection clears: there is no photograph left to look through.
+///
+/// While a camera is held in hand camera view does not end, since the lock
+/// *is* camera view ([`Viewer3D::leave_camera_view`]); an edit of the node
+/// ends a lock held on it before the edit is made.
 pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) {
     let Some(view) = viewer.camera_view.as_mut() else {
         return;
@@ -537,8 +544,9 @@ pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) 
     {
         return;
     }
-    if let Some(index) = images.iter().position(|image| image.name == view.name) {
-        view.image = ImageRef::new(view.image.recon, index);
+    match images.iter().position(|image| image.name == view.name) {
+        Some(index) => view.image = ImageRef::new(view.image.recon, index),
+        None => viewer.leave_camera_view(),
     }
 }
 
