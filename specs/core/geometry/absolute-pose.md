@@ -66,7 +66,8 @@ pycolmap's `estimate_and_refine_absolute_pose`
   it: in front of the camera for its observation and inside the camera
   model's domain (`ray_to_pixel` projects it). An observation whose pixel
   has no ray (`pixel_to_ray` is `None`: past the reach of an
-  `SFMTOOL_FISHEYE` spline, or where a spline that violates the
+  `SFMTOOL_FISHEYE` spline, past `f·π` from the principal point of an
+  `EQUIDISTANT_FISHEYE` camera, or where a spline that violates the
   monotonicity invariant has no preimage) sees no point, on every model,
   though a point near the rim of what the lens sees can project within a
   few pixels of it. Otherwise in front is `x_cam.z < 0` for

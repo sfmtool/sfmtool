@@ -3443,6 +3443,49 @@ fn sfmtool_fisheye_inverse_reports_no_ray_past_the_reach() {
     assert!((u - inside[0]).abs() < 1e-6 && (v - inside[1]).abs() < 1e-6);
 }
 
+/// The distortion-free equidistant map reaches `f·π`, the radius of the
+/// antipode. A pixel past it has no ray, in `EQUIDISTANT_FISHEYE`, in the
+/// `SIMPLE_RADIAL_FISHEYE { k1 = 0 }` convention and in a zero spline alike,
+/// rather than the ray at `2π − θ` on the other side of the axis; a pixel
+/// just inside it round-trips, and the within-reach ray of a pixel past it
+/// is the rim's, near `θ = π`.
+#[test]
+fn equidistant_inverse_reports_no_ray_past_f_pi() {
+    let f = 100.0;
+    let reach = f * std::f64::consts::PI;
+    for cam in [
+        equidistant_native(f, 480, 480),
+        equidistant_seed(f, 480, 480),
+        sfmtool_fisheye_at(f, vec![]),
+        sfmtool_fisheye_at(f, vec![0.0; 8]),
+    ] {
+        for phi in [0.0f64, 1.0, 2.5, 4.0] {
+            let (dx, dy) = (phi.cos(), phi.sin());
+            let at = |r: f64| [240.0 + r * dx, 240.0 + r * dy];
+            for past in [at(reach + 1e-6), at(reach + 2.0)] {
+                assert_eq!(cam.pixel_to_ray(past[0], past[1]), None, "{cam:?}");
+                assert_eq!(cam.pixel_to_ray_batch(&[past]), [None]);
+                let rim = cam.pixel_to_ray_within_reach(past[0], past[1]);
+                assert!(rim[2] > 0.999_999, "the rim ray is not near θ = π: {rim:?}");
+            }
+            for inside in [at(reach - 1e-6), at(reach - 2.0)] {
+                let ray = cam
+                    .pixel_to_ray(inside[0], inside[1])
+                    .expect("a ray inside the reach");
+                let theta = ray[0].hypot(ray[1]).atan2(-ray[2]);
+                let r = ((inside[0] - 240.0).powi(2) + (inside[1] - 240.0).powi(2)).sqrt();
+                assert!((theta - r / f).abs() < 1e-7, "θ {theta} at r {r}");
+                let (u, v) = cam.ray_to_pixel(ray).expect("the ray projects");
+                assert!((u - inside[0]).abs() < 1e-6 && (v - inside[1]).abs() < 1e-6);
+                let back = cam.pixel_to_ray(u, v).expect("the pixel has a ray");
+                for c in 0..3 {
+                    assert!((back[c] - ray[c]).abs() < 1e-9, "{back:?} vs {ray:?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn sfmtool_pinhole_behind_the_camera_is_out_of_domain() {
     // The pinhole's domain, spline or not: rays at or behind the plane

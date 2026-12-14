@@ -90,7 +90,8 @@ the map's **reach**: in pixels `f·θ_d(π)`, the farthest any ray lands from
 the principal point. A monotone spline whose end slope is small reaches
 little past `θ_max`, so a pixel of the image, a corner of a full-frame fisheye
 or anything past the rim of a circular one, can lie past the reach; no ray
-projects there. The bundle adjustment's spline release asks a released map to
+projects there. An inactive spline's reach is `EQUIDISTANT_FISHEYE`'s, `r_d =
+π`, `f·π` in pixels. The bundle adjustment's spline release asks a released map to
 reach the camera's observations
 ([bundle-adjustment.md](../geometry/bundle-adjustment.md) § "The solve", "The
 trend regularization").
@@ -129,6 +130,9 @@ returns `None` and `pixel_to_ray_batch` a `NaN` row for it, as
   monotonicity invariant.
 - A radius past the reach recovers a `θ` above `π` on the linear tail, which
   no ray has, and the ray is `None`.
+- An inactive spline's inverse is `checked_equidistant_to_ray`, the
+  `EQUIDISTANT_FISHEYE` inverse `θ = r_d`, which is `None` past `r_d = π`
+  for the same reason.
 
 A caller drawing an image as a surface needs a vertex at every pixel.
 `CameraIntrinsics::pixel_to_ray_within_reach` gives `pixel_to_ray`'s ray where
@@ -227,7 +231,7 @@ short-circuits on `bspline_is_inactive` to the corresponding
 | `distort_sfmtool_fisheye` | `distort_equidistant` |
 | `undistort_sfmtool_fisheye` | `undistort_equidistant` |
 | `distort_ray_sfmtool_fisheye` | `distort_ray_equidistant_exact` |
-| `sfmtool_fisheye_to_ray` | `equidistant_to_ray` |
+| `sfmtool_fisheye_to_ray` | `checked_equidistant_to_ray` |
 | `sfmtool_fisheye_ray_jacobian` | `radial_fisheye_ray_jacobian(…, k1 = 0)` |
 
 The result is **bit-identical arithmetic**, not agreement to a tolerance,
@@ -260,7 +264,8 @@ which is what delivers the format spec's promotion contract.
 - **The reach**: on a monotone spline whose map reaches `θ = π` inside the
   frame, a pixel past the reach has no ray in the scalar and the batch
   inverse, its within-reach ray is near `θ = π`, and a pixel just inside the
-  reach round-trips.
+  reach round-trips. The same holds at `f·π` for an inactive spline,
+  `EQUIDISTANT_FISHEYE` and `SIMPLE_RADIAL_FISHEYE` with `k1 = 0`.
 - **Jacobian against a central difference** of the projection over a field
   sampled past 90°, and the on-axis Jacobian equal to the pinhole
   `diag(1/rz, 1/rz)` limit.

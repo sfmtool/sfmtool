@@ -22,6 +22,24 @@ pub(in crate::camera::distortion) fn equidistant_to_ray(uu: f64, vv: f64) -> [f6
     [uu * s, vv * s, cos_theta]
 }
 
+/// [`equidistant_to_ray`] where the distortion-free equidistant map has a
+/// ray: `None` past `θ = √(uu² + vv²) = π`, the radius of the antipode, which
+/// no ray maps beyond. Past it [`equidistant_to_ray`] would return the ray at
+/// `2π − θ` on the other side of the axis, which projects to another point.
+///
+/// The inverse of `EQUIDISTANT_FISHEYE`, of `SIMPLE_RADIAL_FISHEYE` with
+/// `k1 = 0` and of an inactive `SFMTOOL_FISHEYE` spline, so the three stay
+/// bit-identical at every radius.
+pub(in crate::camera::distortion) fn checked_equidistant_to_ray(
+    uu: f64,
+    vv: f64,
+) -> Option<[f64; 3]> {
+    if (uu * uu + vv * vv).sqrt() > std::f64::consts::PI {
+        return None;
+    }
+    Some(equidistant_to_ray(uu, vv))
+}
+
 /// Blend a recovered fisheye ray toward the undistorted (identity) ray for
 /// wide angles, returning a unit ray.
 ///

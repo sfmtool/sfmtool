@@ -13,6 +13,8 @@ fisheye reach rule and the out-of-domain fisheye inverse, on branch
 - Effort: small for the equidistant model; medium with the polynomial family.
 - Risk: low — only pixels farther than `f·π` from the principal point change.
 
+> _Status (2026-12-14): **Partially done** — `EQUIDISTANT_FISHEYE`, the `SIMPLE_RADIAL_FISHEYE { k1 = 0 }` convention and an inactive `SFMTOOL_FISHEYE` spline now return no ray past `r_d = π` (`checked_equidistant_to_ray` in `kernels/blend.rs`), which `pixel_to_ray_within_reach` reads on the rim; their doc comments and `sfmtool-fisheye-kernels.md`, `sfmr-file-format.md` and `image-warping.md` state the domain, branch `fix-1214-05-equidistant-inverse-past-pi`. Still open: the polynomial fisheye family (`OPENCV_FISHEYE`, `RADIAL_FISHEYE`, the two thin-prism fisheye models, and `SIMPLE_RADIAL_FISHEYE` with `k1 ≠ 0` past its fold or past `θ = π`) still hands back the identity ray `equidistant_to_ray(x_d, y_d)` past its trust radius, which wraps past `r_d = π`; whether that extrapolation becomes `None`, and from which radius, needs a maintainer's decision._
+
 ## GUI
 
 **The viewer cannot turn the trend regularization off**

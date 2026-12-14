@@ -5,7 +5,7 @@
 
 use super::radial_ray::{radial_ray_jacobian, NormalizedRayJacobian};
 use super::{
-    distort_equidistant, distort_ray_equidistant_exact, equidistant_to_ray,
+    checked_equidistant_to_ray, distort_equidistant, distort_ray_equidistant_exact,
     radial_fisheye_ray_jacobian, undistort_equidistant,
 };
 use crate::camera::distortion::{bspline, UNDISTORT_EPS, UNDISTORT_MAX_ITER};
@@ -180,8 +180,8 @@ pub(in crate::camera::distortion) fn distort_ray_sfmtool_fisheye(
 /// preimage at all (a spline violating the monotonicity invariant, which the
 /// forward map's fold gate takes out of domain).
 ///
-/// Inactive splines short-circuit to [`equidistant_to_ray`] (bit-identity
-/// with `EQUIDISTANT_FISHEYE`).
+/// Inactive splines short-circuit to [`checked_equidistant_to_ray`]
+/// (bit-identity with `EQUIDISTANT_FISHEYE`, whose reach is `r_d = π`).
 pub(in crate::camera::distortion) fn sfmtool_fisheye_to_ray(
     x_d: f64,
     y_d: f64,
@@ -189,7 +189,7 @@ pub(in crate::camera::distortion) fn sfmtool_fisheye_to_ray(
     theta_max: f64,
 ) -> Option<[f64; 3]> {
     if bspline::bspline_is_inactive(coeffs, theta_max) {
-        return Some(equidistant_to_ray(x_d, y_d));
+        return checked_equidistant_to_ray(x_d, y_d);
     }
     let r_d = (x_d * x_d + y_d * y_d).sqrt();
     if r_d < 1e-15 {

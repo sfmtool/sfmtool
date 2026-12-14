@@ -664,7 +664,8 @@ rim-distortion artefact.
 The intrinsics readout is suppressed entirely when the layer is off, so the
 feature tooltip is byte-for-byte what the panel draws without the layer. Over
 a pixel the lens maps no ray to, past the reach of an `SFMTOOL_FISHEYE` spline
-([../core/camera/sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#reach)),
+([../core/camera/sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#reach))
+or `f·π` from the principal point of an `EQUIDISTANT_FISHEYE` camera,
 the readout is the pixel and `no ray: past the reach of the lens`, with no
 ray, angle or displacement.
 

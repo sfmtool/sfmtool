@@ -834,7 +834,8 @@ distortion parameters.
 distortion-free equidistant map `θ = r / f`, carrying `SIMPLE_PINHOLE`'s
 parameter list — one focal length in pixels per radian and a principal point,
 no distortion coefficients. Both directions of the projection are closed form
-and exact at every `θ` up to π.
+and exact at every `θ` up to π. A ray at `θ = π` lands `f·π` from the
+principal point, so a point farther than that has no ray.
 
 COLMAP has no distortion-free equidistant model, so `SIMPLE_RADIAL_FISHEYE`
 with `k = 0` — which parameterizes the identical map — is the carrier across

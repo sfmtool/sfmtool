@@ -1805,7 +1805,8 @@ degrees.
 `generate_bg_distorted_mesh` calls `pixel_to_ray_within_reach` of the
 image's intrinsics for each grid vertex to get a unit ray direction in camera
 local space: `pixel_to_ray`'s ray, or for a pixel past the reach of an
-`SFMTOOL_FISHEYE` spline, which has none, the ray at the rim of that reach
+`SFMTOOL_FISHEYE` spline or `f·π` from the principal point of an
+`EQUIDISTANT_FISHEYE` camera, which has none, the ray at the rim of that reach
 ([sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#inverse)),
 so the image's corners past the reach are drawn folded onto the rim of what
 the lens sees:
