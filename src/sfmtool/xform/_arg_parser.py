@@ -28,13 +28,16 @@ import numpy as np
 
 from .._sfmtool.bench import REFINE_NORMALS_METHODS
 from .._sfmtool.reconstruction import RangeExpr
+from ._colour_model import CALIBRATE_COLOUR_MODEL_IMAGES
 from . import (
     AddPatchBitmapsTransform,
     AddThumbnailsTransform,
     AlignToInputTransform,
     AlignToTransform,
     BundleAdjustTransform,
+    CalibrateColourModelTransform,
     ClassifyPointsAtInfinityTransform,
+    DropColourModelTransform,
     DropImageAdjustmentsTransform,
     DropPatchBitmapsTransform,
     DropPatchSurfacesTransform,
@@ -688,6 +691,31 @@ def parse_fill_surface_gaps_params(param: str) -> FillSurfaceGapsTransform:
     return FillSurfaceGapsTransform(**kwargs)
 
 
+# The one --calibrate-colour-model key: which images the calibration fits.
+_CALIBRATE_COLOUR_MODEL_KEYS: dict[str, Callable[[str], object]] = {
+    "images": str,
+}
+
+
+def parse_calibrate_colour_model_params(param: str) -> CalibrateColourModelTransform:
+    """Parse a ``--calibrate-colour-model`` value: empty, or ``images=WHICH``.
+
+    An empty value and ``images=all`` calibrate jointly, every image and every
+    camera's vignetting together; ``images=uncalibrated`` calibrates only the
+    images the colour model holds as not calibrated. Any other key, a
+    malformed token and another ``images`` value raise ``click.UsageError``.
+    """
+    option = "--calibrate-colour-model"
+    kwargs = _parse_kv_params(param, option, _CALIBRATE_COLOUR_MODEL_KEYS)
+    images = kwargs.get("images", "all")
+    if images not in CALIBRATE_COLOUR_MODEL_IMAGES:
+        raise click.UsageError(
+            f"Invalid value for {option} key 'images': '{images}' is not "
+            f"{' or '.join(CALIBRATE_COLOUR_MODEL_IMAGES)}"
+        )
+    return CalibrateColourModelTransform(images=images)
+
+
 def _parse_find_points_at_infinity(param: str, max_features: int | None):
     """Parse ``eps_deg[,desc_thresh[,min_views[,sigma_px]]]``.
 
@@ -812,6 +840,13 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
     ),
     "--to-patch-surfaces": ("none", lambda _p, _: ToPatchSurfacesTransform()),
     "--drop-patch-surfaces": ("none", lambda _p, _: DropPatchSurfacesTransform()),
+    "--calibrate-colour-model": (
+        "optional",
+        lambda p, _: _parse_optional(
+            p, "--calibrate-colour-model", parse_calibrate_colour_model_params
+        ),
+    ),
+    "--drop-colour-model": ("none", lambda _p, _: DropColourModelTransform()),
     "--remove-narrow-tracks": (
         "required",
         lambda p, _: _parse_scalar(

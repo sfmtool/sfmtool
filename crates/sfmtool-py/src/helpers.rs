@@ -130,6 +130,9 @@ photograph_failure! {
     sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError {
         cancelled: [Cancelled], photograph: [Photograph], wraps: [],
     },
+    sfmtool_core::reconstruction::colour_model::ColourCalibrationError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
     sfmtool_core::patch::spawn::SpawnError {
         cancelled: [], photograph: [Photograph], wraps: [],
     },

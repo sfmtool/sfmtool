@@ -208,6 +208,10 @@ struct DeferredChanges {
     /// passed" and the value what it was passed with, every kind `None` for
     /// `None`, which drops them.
     measurements: Option<sfmtool_core::MeasurementsData>,
+    /// `colour_model`, applied last, once every image and camera is settled:
+    /// the outer `Option` is "was the kwarg passed", the inner one "with a
+    /// dict, or with `None` for the identity model".
+    colour_model: Option<Option<sfmtool_sfmr_format::ColourModelColumns>>,
 }
 
 /// Apply one per-point keyword argument (positions, colors,
@@ -591,6 +595,9 @@ fn apply_image_field(
         "measurements" => {
             deferred.measurements = Some(crate::measurements::measurements_from_py(value)?);
         }
+        "colour_model" => {
+            deferred.colour_model = Some(crate::colour_model::colour_model_from_py(py, value)?);
+        }
         "world_space_unit" => {
             if value.is_none() {
                 recon.metadata.world_space_unit = None;
@@ -887,6 +894,7 @@ fn finalize(
         sharpness,
         gradient_structure_tensors_xx_yy_xy,
         measurements,
+        colour_model,
     } = deferred;
 
     apply_image_count_changes(&mut recon, image_names, camera_indexes)?;
@@ -1040,7 +1048,10 @@ fn finalize(
         pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
     })?;
 
-    settle_colour_model(inner, &mut recon)?;
+    match colour_model {
+        Some(given) => set_colour_model(&mut recon, given)?,
+        None => settle_colour_model(inner, &mut recon)?,
+    }
 
     Ok(recon)
 }
@@ -1143,6 +1154,31 @@ fn settle_colour_model(inner: &SfmrReconstruction, recon: &mut SfmrReconstructio
         pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
     };
     let model = old_model.rearranged(&images, &cameras).map_err(error)?;
+    recon.image_set.set_colour_model(model).map_err(error)
+}
+
+/// Set the colour model `clone_with_changes(colour_model=...)` was passed:
+/// `None` is the identity model of `recon`'s images and cameras, and a dict
+/// is checked by the format's rules against them
+/// ([`StoredColourModel::from_columns`](sfmtool_core::reconstruction::colour_model::StoredColourModel::from_columns)),
+/// so columns of other counts, an identity model's among them, are refused
+/// with `ValueError`.
+fn set_colour_model(
+    recon: &mut SfmrReconstruction,
+    given: Option<sfmtool_sfmr_format::ColourModelColumns>,
+) -> PyResult<()> {
+    use sfmtool_core::reconstruction::colour_model::StoredColourModel;
+
+    let (images, cameras) = (recon.image_count(), recon.camera_count());
+    let error = |e: sfmtool_core::reconstruction::colour_model::ColourModelError| {
+        pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): colour_model: {e}"))
+    };
+    let model = match given {
+        None => StoredColourModel::identity(images, cameras),
+        Some(columns) => {
+            StoredColourModel::from_columns(&columns, images, cameras).map_err(error)?
+        }
+    };
     recon.image_set.set_colour_model(model).map_err(error)
 }
 

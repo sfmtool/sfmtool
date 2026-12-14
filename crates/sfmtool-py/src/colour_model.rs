@@ -7,20 +7,27 @@
 //! them, and `"calibration"`, the record of the last joint calibration as a
 //! dict, or `None` where no image is calibrated.
 //!
-//! It is the file's form, for a caller that reads and writes files as dicts.
-//! A reconstruction carries its colour model through a load and a save with
-//! no Python value involved.
+//! `SfmrReconstruction.colour_model` returns the same dict with read-only
+//! arrays, and `clone_with_changes(colour_model=...)` takes it. This module
+//! also holds what the reconstruction's calibrations take and return: their
+//! settings, and their reports as dicts.
 
 use numpy::IntoPyArray;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyList};
 
+use sfmtool_core::reconstruction::colour_model::{
+    ColourCalibration, ColourCalibrationOptions, ImageCalibrationOutcome,
+    UncalibratedImageCalibration, UncalibratedImageReason,
+};
 use sfmtool_sfmr_format::{
     ColourCalibrationRecord, ColourModelColumns, StoredColourCalibrationOptions,
 };
 
-use crate::helpers::{dtype_name, get_item, get_optional_item, py_to_serde, serde_to_py};
+use crate::helpers::{
+    dtype_name, get_item, get_optional_item, py_to_serde, read_only, serde_to_py,
+};
 
 /// Extract one required numpy array of a colour model dict, copied into
 /// standard (C) layout.
@@ -102,44 +109,55 @@ fn refuse_unknown_keys(dict: &Bound<'_, PyDict>, what: &str, keys: &[&str]) -> P
     Ok(())
 }
 
-/// Convert a file's colour model into its Python form.
+/// `array` as a numpy array, with its writeable flag cleared where
+/// `read_only` asks for it.
+fn to_numpy<'py, T: numpy::Element, D: ndarray::Dimension>(
+    py: Python<'py>,
+    array: ndarray::Array<T, D>,
+    read_only: bool,
+) -> Bound<'py, numpy::PyArray<T, D>> {
+    let array = array.into_pyarray(py);
+    if read_only {
+        crate::helpers::read_only(array)
+    } else {
+        array
+    }
+}
+
+/// Convert a file's colour model into its Python form: arrays the caller
+/// owns for `read_sfmr`'s dict, and read-only arrays, `read_only`, for the
+/// reconstruction's `colour_model` getter, as every array a reconstruction
+/// getter returns is.
 pub(crate) fn colour_model_to_py<'py>(
     py: Python<'py>,
     columns: &ColourModelColumns,
+    read_only: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
+    let c = columns;
     d.set_item(
         "image_exposure_offsets",
-        columns.image_exposure_offsets.clone().into_pyarray(py),
+        to_numpy(py, c.image_exposure_offsets.clone(), read_only),
     )?;
     d.set_item(
         "image_channel_offsets_rgb",
-        columns.image_channel_offsets_rgb.clone().into_pyarray(py),
+        to_numpy(py, c.image_channel_offsets_rgb.clone(), read_only),
     )?;
     d.set_item(
         "image_status",
-        columns.image_status.clone().into_pyarray(py),
+        to_numpy(py, c.image_status.clone(), read_only),
     )?;
     d.set_item(
         "image_record_standard_errors_rgb",
-        columns
-            .image_record_standard_errors_rgb
-            .clone()
-            .into_pyarray(py),
+        to_numpy(py, c.image_record_standard_errors_rgb.clone(), read_only),
     )?;
     d.set_item(
         "camera_vignetting_rgb_r2_r4_r6",
-        columns
-            .camera_vignetting_rgb_r2_r4_r6
-            .clone()
-            .into_pyarray(py),
+        to_numpy(py, c.camera_vignetting_rgb_r2_r4_r6.clone(), read_only),
     )?;
     d.set_item(
         "camera_vignetting_covered_radii",
-        columns
-            .camera_vignetting_covered_radii
-            .clone()
-            .into_pyarray(py),
+        to_numpy(py, c.camera_vignetting_covered_radii.clone(), read_only),
     )?;
     match &columns.calibration {
         None => d.set_item("calibration", py.None())?,
@@ -147,7 +165,11 @@ pub(crate) fn colour_model_to_py<'py>(
             let c = PyDict::new(py);
             c.set_item(
                 "image_connected_sets",
-                ndarray::Array1::from_vec(record.image_connected_sets.clone()).into_pyarray(py),
+                to_numpy(
+                    py,
+                    ndarray::Array1::from_vec(record.image_connected_sets.clone()),
+                    read_only,
+                ),
             )?;
             c.set_item("point_count", record.point_count)?;
             c.set_item("observation_count", record.observation_count)?;
@@ -193,9 +215,24 @@ pub(crate) fn extract_colour_model(
     py: Python<'_>,
     data: &Bound<'_, PyDict>,
 ) -> PyResult<Option<ColourModelColumns>> {
-    let Some(value) = get_optional_item(data, "colour_model")? else {
+    match get_optional_item(data, "colour_model")? {
+        None => Ok(None),
+        Some(value) => colour_model_from_py(py, &value),
+    }
+}
+
+/// The colour model a Python value holds: `None` for `None`, and otherwise
+/// the columns of a dict of the form [`colour_model_to_py`] makes, with the
+/// keys and the arrays' ranks and dtypes checked as
+/// [`extract_colour_model`] checks them. The shapes and the values are the
+/// caller's to check against the reconstruction they are for.
+pub(crate) fn colour_model_from_py(
+    py: Python<'_>,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Option<ColourModelColumns>> {
+    if value.is_none() {
         return Ok(None);
-    };
+    }
     let d = value
         .cast::<PyDict>()
         .map_err(|_| PyTypeError::new_err("colour_model must be a dict or None"))?;
@@ -275,4 +312,182 @@ pub(crate) fn extract_colour_model(
         )?,
         calibration,
     }))
+}
+
+/// The settings of a colour calibration a binding was given, each `None`
+/// taking `ColourCalibrationOptions::default()`'s value. Their ranges are
+/// checked by the calibration itself, which refuses an option out of range
+/// before it reads anything; a sampler name is checked here.
+pub(crate) fn calibration_options(
+    min_observations: Option<usize>,
+    min_texels: Option<usize>,
+    trim_share: Option<f32>,
+    max_rounds: Option<usize>,
+    tolerance_stops: Option<f32>,
+    sampler: Option<&str>,
+) -> PyResult<ColourCalibrationOptions> {
+    let d = ColourCalibrationOptions::default();
+    Ok(ColourCalibrationOptions {
+        min_observations: min_observations.unwrap_or(d.min_observations),
+        min_texels: min_texels.unwrap_or(d.min_texels),
+        trim_share: trim_share.unwrap_or(d.trim_share),
+        max_rounds: max_rounds.unwrap_or(d.max_rounds),
+        tolerance_stops: tolerance_stops.unwrap_or(d.tolerance_stops),
+        sampler: match sampler {
+            Some(name) => crate::patches::args::parse_sampler(name)?,
+            None => d.sampler,
+        },
+    })
+}
+
+/// The dict a joint calibration's report is in Python: what
+/// `SfmrReconstruction.calibrate_colour_model` returns beside the new
+/// reconstruction.
+pub(crate) fn calibration_report_to_py<'py>(
+    py: Python<'py>,
+    calibration: &ColourCalibration,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let images = calibration.model.images();
+    let vignetting = calibration.model.vignetting();
+    d.set_item("state", calibration.state.name())?;
+    d.set_item(
+        "image_calibrated",
+        read_only(ndarray::Array1::from_iter(images.iter().map(|r| r.calibrated)).into_pyarray(py)),
+    )?;
+    d.set_item(
+        "calibrated_image_count",
+        images.iter().filter(|r| r.calibrated).count(),
+    )?;
+    set_per_image(
+        &d,
+        &calibration.image_connected_sets,
+        &calibration.image_observation_counts,
+        &calibration.image_record_standard_errors_stops_rgb,
+    )?;
+    d.set_item("point_count", calibration.point_count)?;
+    d.set_item("observation_count", calibration.observation_count)?;
+    d.set_item("common_texel_count", calibration.common_texel_count)?;
+    d.set_item("clipped_texel_count", calibration.clipped_texel_count)?;
+    d.set_item(
+        "held_out_leftover_stops_rgb",
+        calibration.held_out_leftover_stops_rgb,
+    )?;
+    d.set_item(
+        "held_out_leftover_common_stops",
+        calibration.held_out_leftover_common_stops,
+    )?;
+    d.set_item(
+        "held_out_leftover_chromatic_stops",
+        calibration.held_out_leftover_chromatic_stops,
+    )?;
+    d.set_item(
+        "uncorrected_spread_stops_rgb",
+        calibration.uncorrected_spread_stops_rgb,
+    )?;
+    d.set_item("rounds", calibration.rounds)?;
+    d.set_item(
+        "camera_keeps_vignetting",
+        read_only(
+            ndarray::Array1::from_iter(vignetting.iter().map(|v| !v.is_zero())).into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_covered_radii",
+        read_only(
+            ndarray::Array1::from_iter(vignetting.iter().map(|v| v.covered_radius))
+                .into_pyarray(py),
+        ),
+    )?;
+    Ok(d)
+}
+
+/// The dict the report of a calibration of the images not calibrated is in
+/// Python: what `SfmrReconstruction.calibrate_uncalibrated_images` returns
+/// beside the new reconstruction.
+pub(crate) fn uncalibrated_report_to_py<'py>(
+    py: Python<'py>,
+    calibration: &UncalibratedImageCalibration,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let outcomes = &calibration.image_outcomes;
+    d.set_item(
+        "image_outcomes",
+        PyList::new(py, outcomes.iter().map(|o| o.name()))?,
+    )?;
+    for (key, outcome) in [
+        (
+            "already_calibrated",
+            ImageCalibrationOutcome::AlreadyCalibrated,
+        ),
+        ("newly_calibrated", ImageCalibrationOutcome::NewlyCalibrated),
+        ("not_calibrated", ImageCalibrationOutcome::NotCalibrated),
+    ] {
+        d.set_item(key, outcomes.iter().filter(|&&o| o == outcome).count())?;
+    }
+    let reasons = PyList::empty(py);
+    for reason in &calibration.not_calibrated_reasons {
+        match reason {
+            None => reasons.append(py.None())?,
+            Some(reason) => {
+                let r = PyDict::new(py);
+                r.set_item("reason", reason.name())?;
+                if let UncalibratedImageReason::StandardError {
+                    channel,
+                    standard_error_stops,
+                    held_out_leftover_stops,
+                } = *reason
+                {
+                    r.set_item("channel", ["R", "G", "B"][channel.min(2)])?;
+                    r.set_item("standard_error_stops", standard_error_stops)?;
+                    r.set_item("held_out_leftover_stops", held_out_leftover_stops)?;
+                }
+                reasons.append(r)?;
+            }
+        }
+    }
+    d.set_item("not_calibrated_reasons", reasons)?;
+    set_per_image(
+        &d,
+        &calibration.image_connected_sets,
+        &calibration.image_observation_counts,
+        &calibration.image_record_standard_errors_stops_rgb,
+    )?;
+    d.set_item("point_count", calibration.point_count)?;
+    d.set_item("observation_count", calibration.observation_count)?;
+    d.set_item("common_texel_count", calibration.common_texel_count)?;
+    d.set_item("clipped_texel_count", calibration.clipped_texel_count)?;
+    d.set_item(
+        "held_out_leftover_stops_rgb",
+        calibration.held_out_leftover_stops_rgb,
+    )?;
+    Ok(d)
+}
+
+/// The three per-image columns both reports carry, as read-only arrays.
+fn set_per_image(
+    d: &Bound<'_, PyDict>,
+    connected_sets: &[u32],
+    observation_counts: &[u32],
+    standard_errors: &[[f32; 3]],
+) -> PyResult<()> {
+    let py = d.py();
+    d.set_item(
+        "image_connected_sets",
+        read_only(ndarray::Array1::from_vec(connected_sets.to_vec()).into_pyarray(py)),
+    )?;
+    d.set_item(
+        "image_observation_counts",
+        read_only(ndarray::Array1::from_vec(observation_counts.to_vec()).into_pyarray(py)),
+    )?;
+    d.set_item(
+        "image_record_standard_errors_stops_rgb",
+        read_only(
+            ndarray::Array2::from_shape_fn((standard_errors.len(), 3), |(i, k)| {
+                standard_errors[i][k]
+            })
+            .into_pyarray(py),
+        ),
+    )?;
+    Ok(())
 }

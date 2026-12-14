@@ -471,7 +471,8 @@ The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks
 `render_consensus_atlas`, `DemoScene.render`, `reconstruction` and
 `write_workspace`, and
 `SfmrReconstruction`'s `read_texel_agreement`, `render_patch_surfaces`,
-`drop_patch_surfaces` and `save`: their work runs on the rayon pool, or, for
+`drop_patch_surfaces`, `calibrate_colour_model`,
+`calibrate_uncalibrated_images` and `save`: their work runs on the rayon pool, or, for
 `prune_mipmaps`, walks directories for long stretches with nothing to report,
 so with `Watch::AtEvents` Ctrl+C would wait for them. The photograph cache's
 reads `read_level`, `read_tile` and `read_region` choose per call. A read the

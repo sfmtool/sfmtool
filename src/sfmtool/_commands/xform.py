@@ -213,6 +213,37 @@ from ..xform._arg_parser import (
     ),
 )
 @click.option(
+    "--calibrate-colour-model",
+    is_flag=False,
+    flag_value="",
+    multiple=True,
+    help=(
+        "Calibrate the colour model from the reconstruction's own tracks: per "
+        "image an exposure offset and three channel offsets, per camera a "
+        "vignetting curve, fitted to the brightness of each point's views "
+        "against one another. With no value, or 'images=all', a joint "
+        "calibration fits every image and camera together and replaces the "
+        "model. 'images=uncalibrated' fits only the images the model holds as "
+        "not calibrated, such as images added since, against the records of "
+        "the last joint calibration, which stay as they are. Runs at the "
+        "calibration's default settings. Changes no reading: every score and "
+        "mask is computed as before. Requires an embedded_patches "
+        "reconstruction (convert first with --to-embedded-patches); reads the "
+        "workspace source images, which must still be present where it was "
+        "created."
+    ),
+)
+@click.option(
+    "--drop-colour-model",
+    is_flag=True,
+    multiple=True,
+    help=(
+        "Reset the colour model to the identity model: every image not "
+        "calibrated, no camera with a vignetting curve and no calibration "
+        "record. Reads no files. A no-op when there is none."
+    ),
+)
+@click.option(
     "--drop-thumbnails",
     is_flag=True,
     multiple=True,
@@ -490,6 +521,11 @@ def xform(ctx, input_path, output_path, **kwargs):
       --drop-patch-surfaces               Discard the patch surfaces, measured ones included (reads source images)
 
     \b
+    Colour model:
+      --calibrate-colour-model [images=WHICH]  Calibrate the colour model, jointly or images=uncalibrated only (reads source images)
+      --drop-colour-model                 Reset the colour model to the identity model
+
+    \b
     Heavy columns:
       --drop-thumbnails                   Discard the per-image thumbnails
       --drop-patch-bitmaps                Discard the per-point patch bitmaps (frames kept)
@@ -592,6 +628,12 @@ def xform(ctx, input_path, output_path, **kwargs):
         sfm xform in.sfmr ws/ground_truth.sfmr --minimal wspath=.
 
     \b
+        # Calibrate the colour model, then calibrate the images added since
+        # against it, leaving every other record as it is
+        sfm xform in.sfmr out.sfmr --calibrate-colour-model
+        sfm xform added.sfmr out.sfmr --calibrate-colour-model images=uncalibrated
+
+    \b
         # Re-render the patch bitmaps at a different resolution
         sfm xform in.sfmr out.sfmr --drop-patch-bitmaps --add-patch-bitmaps resolution=32
     """
@@ -644,7 +686,7 @@ def xform(ctx, input_path, output_path, **kwargs):
             "--find-points-at-infinity, --classify-points-at-infinity, "
             "--camera-model, --drop-image-adjustments, --bundle-adjust, --refine-normals, --refine-keypoints, "
             "--localize-keypoints, --fill-surface-gaps, --to-embedded-patches, --to-patch-surfaces, "
-            "--drop-patch-surfaces, "
+            "--drop-patch-surfaces, --calibrate-colour-model, --drop-colour-model, "
             "--drop-thumbnails, --drop-patch-bitmaps, --add-thumbnails, "
             "--add-patch-bitmaps, --minimal, "
             "--align-to, --align-to-input"

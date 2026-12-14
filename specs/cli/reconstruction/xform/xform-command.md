@@ -36,7 +36,7 @@ sfm xform in.sfmr out.sfmr --translate 3,5,-2 --rotate 0,1,0,+25deg
 
 The steps that read photographs through pyramids (`--refine-normals`,
 `--refine-keypoints`, `--localize-keypoints`, `--fill-surface-gaps`,
-`--add-patch-bitmaps` and `--drop-patch-surfaces`) read
+`--add-patch-bitmaps`, `--drop-patch-surfaces` and `--calibrate-colour-model`) read
 them with
 `ImagePyramidSet.read(recon, cache=…)`
 ([patch-cloud.md](../../../core/patch/patch-cloud.md#cameraviews)), the
@@ -995,6 +995,38 @@ were dropped and those points' readings cleared`; the step reaches that only
 for a reconstruction with no inline keypoints to read at. As the other drop
 steps are, it is a no-op, with the line `No patch surfaces to drop`, on a
 reconstruction that holds none.
+
+### Colour Model
+
+#### `--calibrate-colour-model [images=all|uncalibrated]`
+
+Fits the reconstruction's colour model, per image an exposure offset and
+three channel offsets and per camera a vignetting curve, from the brightness
+of each point's views against one another in the workspace's photographs
+(§ "Photographs"), and prints the images calibrated and the held-out
+leftover ([colour-model.md](../../../core/reconstruction/colour-model.md)).
+With no value, or `images=all`, it is a joint calibration, which replaces
+the model; with `images=uncalibrated` only the images the model holds as not
+calibrated are fitted, against the records of the last joint calibration,
+which stay as they are. It needs an `embedded_patches` reconstruction, and
+`images=uncalibrated` a model with a calibrated image. No reading uses the
+model, so nothing else in the output changes.
+
+```bash
+--calibrate-colour-model
+--calibrate-colour-model images=uncalibrated
+```
+
+See [calibrate-colour-model-command.md](calibrate-colour-model-command.md)
+for the output and the summary.
+
+#### `--drop-colour-model`
+
+Resets the colour model to the identity model: every image not calibrated,
+no camera with a vignetting curve and no calibration record. It reads no
+file, and is a no-op, with the line `No colour model to drop`, on a
+reconstruction that holds the identity model. See
+[drop-colour-model-command.md](drop-colour-model-command.md).
 
 ### Heavy Columns
 

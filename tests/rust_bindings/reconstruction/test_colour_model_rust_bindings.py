@@ -1,0 +1,372 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""The colour model operations of `SfmrReconstruction`: `calibrate_colour_model`,
+`calibrate_uncalibrated_images` and `drop_colour_model`, the `colour_model`
+getter and `clone_with_changes(colour_model=...)`, on the demo scene's
+photographs. What the calibrations fit is tested in Rust
+(`crates/sfmtool-core/src/reconstruction/colour_model/tests.rs` and its
+`tests/operations.rs`); these tests check that the binding reaches them, with
+its options, its progress and its errors. See
+`specs/core/reconstruction/colour-model.md` and `specs/python-bindings.md`
+§ "The colour model".
+"""
+
+import numpy as np
+import pytest
+
+from sfmtool.progress import Event, Progress
+from sfmtool.reconstruction import DemoScene
+
+COLUMNS = [
+    "image_exposure_offsets",
+    "image_channel_offsets_rgb",
+    "image_status",
+    "image_record_standard_errors_rgb",
+    "camera_vignetting_rgb_r2_r4_r6",
+    "camera_vignetting_covered_radii",
+]
+
+
+@pytest.fixture(scope="module")
+def scene():
+    return DemoScene.render()
+
+
+@pytest.fixture(scope="module")
+def recon(scene):
+    return scene.reconstruction()
+
+
+@pytest.fixture(scope="module")
+def images(scene):
+    return list(scene.photographs)
+
+
+@pytest.fixture(scope="module")
+def calibrated(recon, images):
+    """The demo reconstruction calibrated jointly once for the module, the
+    report, and the events its progress received."""
+    events = []
+    out, report = recon.calibrate_colour_model(
+        images, progress=Progress(on_event=events.append)
+    )
+    return out, report, events
+
+
+def writeable(model: dict) -> dict:
+    """A copy of a colour model dict whose arrays can be written."""
+    copy = {k: np.array(model[k]) for k in COLUMNS}
+    calibration = model["calibration"]
+    if calibration is not None:
+        calibration = dict(calibration)
+        calibration["image_connected_sets"] = np.array(
+            calibration["image_connected_sets"]
+        )
+        calibration["options"] = dict(calibration["options"])
+    copy["calibration"] = calibration
+    return copy
+
+
+def bits(model: dict) -> dict:
+    """Each float column of a model dict as its bits, so NaNs compare."""
+    return {
+        k: np.asarray(model[k]).view(np.uint32 if k != "image_status" else np.uint8)
+        for k in COLUMNS
+    }
+
+
+def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_report(
+    recon, calibrated
+):
+    out, report, events = calibrated
+    assert report["state"] == "calibrated"
+    assert report["calibrated_image_count"] == recon.image_count == 5
+    assert report["image_calibrated"].tolist() == [True] * 5
+    assert 1 <= report["rounds"] <= 10
+    assert report["point_count"] > 100
+    for name in (
+        "held_out_leftover_stops_rgb",
+        "uncorrected_spread_stops_rgb",
+    ):
+        assert len(report[name]) == 3
+    assert report["image_record_standard_errors_stops_rgb"].shape == (5, 3)
+    assert report["camera_covered_radii"].shape == (1,)
+    # The new value holds what the report says, and the input is unchanged.
+    model = out.colour_model
+    assert model["image_status"].tolist() == [1] * 5
+    record = model["calibration"]
+    assert record["point_count"] == report["point_count"]
+    assert record["observation_count"] == report["observation_count"]
+    np.testing.assert_array_equal(
+        record["held_out_leftover_stops_rgb"],
+        np.float32(report["held_out_leftover_stops_rgb"]),
+    )
+    np.testing.assert_array_equal(
+        record["image_connected_sets"], report["image_connected_sets"]
+    )
+    np.testing.assert_array_equal(
+        model["camera_vignetting_covered_radii"], report["camera_covered_radii"]
+    )
+    np.testing.assert_array_equal(
+        model["image_record_standard_errors_rgb"],
+        report["image_record_standard_errors_stops_rgb"],
+    )
+    assert record["options"]["sampler"] == "per_view"
+    assert not out.colour_model_is_identity
+    assert recon.colour_model_is_identity
+    assert recon.colour_model["calibration"] is None
+    # The phases of the run, in order.
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered.index("render tiles") < entered.index("fit colour model")
+
+
+def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
+    out, report, _ = calibrated
+    model = out.colour_model
+    for name in COLUMNS:
+        with pytest.raises(ValueError, match="read-only"):
+            model[name][...] = 0
+    with pytest.raises(ValueError, match="read-only"):
+        model["calibration"]["image_connected_sets"][0] = 7
+    for name in (
+        "image_calibrated",
+        "image_connected_sets",
+        "image_observation_counts",
+        "image_record_standard_errors_stops_rgb",
+        "camera_keeps_vignetting",
+        "camera_covered_radii",
+    ):
+        with pytest.raises(ValueError, match="read-only"):
+            report[name][0] = 0
+    # A new dict on each read.
+    assert out.colour_model is not model
+
+
+def test_the_options_reach_the_calibration_and_are_checked(recon, images):
+    out, report = recon.calibrate_colour_model(images, max_rounds=1, sampler="bilinear")
+    assert report["rounds"] == 1
+    options = out.colour_model["calibration"]["options"]
+    assert options["max_rounds"] == 1
+    assert options["sampler"] == "bilinear"
+    with pytest.raises(ValueError, match="trim_share"):
+        recon.calibrate_colour_model(images, trim_share=0.0)
+    with pytest.raises(ValueError, match="min_observations"):
+        recon.calibrate_colour_model(images, min_observations=1)
+    with pytest.raises(ValueError, match="unknown sampler"):
+        recon.calibrate_colour_model(images, sampler="nearest")
+    with pytest.raises(OverflowError):
+        recon.calibrate_colour_model(images, min_texels=-1)
+    with pytest.raises(TypeError):
+        recon.calibrate_uncalibrated_images(images, max_rounds=1)
+    with pytest.raises(ValueError, match="5 views, got 4"):
+        recon.calibrate_colour_model(images[:4])
+    # A setting out of range is refused before the images are looked at.
+    with pytest.raises(ValueError, match="trim_share"):
+        recon.calibrate_colour_model(object(), trim_share=0.0)
+    with pytest.raises(ValueError, match="min_texels"):
+        recon.calibrate_uncalibrated_images(object(), min_texels=0)
+
+
+def test_a_cancelled_progress_raises_interrupted_error(recon, images, calibrated):
+    progress = Progress()
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        recon.calibrate_colour_model(images, progress=progress)
+    with pytest.raises(InterruptedError):
+        calibrated[0].calibrate_uncalibrated_images(images, progress=progress)
+
+
+def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, images):
+    out = calibrated[0]
+    before = out.colour_model
+    reset = writeable(before)
+    reset["image_exposure_offsets"][2] = 0
+    reset["image_channel_offsets_rgb"][2] = 0
+    reset["image_status"][2] = 0
+    reset["image_record_standard_errors_rgb"][2] = np.nan
+    one_reset = out.clone_with_changes(colour_model=reset)
+    assert one_reset.colour_model["image_status"].tolist() == [1, 1, 0, 1, 1]
+
+    events = []
+    added, report = one_reset.calibrate_uncalibrated_images(
+        images, progress=Progress(on_event=events.append)
+    )
+    assert report["image_outcomes"] == [
+        "already_calibrated",
+        "already_calibrated",
+        "newly_calibrated",
+        "already_calibrated",
+        "already_calibrated",
+    ]
+    assert (
+        report["already_calibrated"],
+        report["newly_calibrated"],
+        report["not_calibrated"],
+    ) == (4, 1, 0)
+    assert report["not_calibrated_reasons"] == [None] * 5
+    assert report["image_observation_counts"][2] > 0
+    assert np.isnan(
+        report["image_record_standard_errors_stops_rgb"][[0, 1, 3, 4]]
+    ).all()
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered.index("render tiles") < entered.index("fit colour records")
+
+    after = added.colour_model
+    assert after["image_status"].tolist() == [1] * 5
+    # Image 2 is back near its joint record; every other value is the joint
+    # calibration's bit for bit.
+    joint = before["image_exposure_offsets"][2]
+    assert abs(after["image_exposure_offsets"][2] - joint) < 0.03
+    others = [0, 1, 3, 4]
+    was, now = bits(before), bits(after)
+    for name in COLUMNS:
+        if name.startswith("image_"):
+            np.testing.assert_array_equal(now[name][others], was[name][others])
+        else:
+            np.testing.assert_array_equal(now[name], was[name])
+    # The record still describes the joint calibration.
+    for key in (
+        "point_count",
+        "observation_count",
+        "held_out_leftover_stops_rgb",
+        "held_out_leftover_common_stops",
+        "held_out_leftover_chromatic_stops",
+        "options",
+    ):
+        assert after["calibration"][key] == before["calibration"][key]
+    np.testing.assert_array_equal(
+        after["calibration"]["image_connected_sets"], report["image_connected_sets"]
+    )
+
+    # Judged against a leftover far below what its views scatter, with 0 in G,
+    # image 2 is left not calibrated, and the reason names G, where nothing is
+    # below the leftover, with the two figures.
+    strict = writeable(reset)
+    strict["calibration"]["held_out_leftover_stops_rgb"] = [1e-4, 0.0, 1e-4]
+    _, report = out.clone_with_changes(
+        colour_model=strict
+    ).calibrate_uncalibrated_images(images)
+    assert report["image_outcomes"][2] == "not_calibrated"
+    errors = report["image_record_standard_errors_stops_rgb"]
+    assert report["not_calibrated_reasons"] == [
+        None,
+        None,
+        {
+            "reason": "standard_error",
+            "channel": "G",
+            "standard_error_stops": float(errors[2, 1]),
+            "held_out_leftover_stops": 0.0,
+        },
+        None,
+        None,
+    ]
+
+
+def test_images_are_not_calibrated_on_their_own_without_a_joint_calibration(
+    recon, images, calibrated
+):
+    refusal = recon.calibrate_uncalibrated_images_refusal
+    assert "no calibrated image" in refusal
+    assert calibrated[0].calibrate_uncalibrated_images_refusal is None
+    with pytest.raises(ValueError, match="no calibrated image"):
+        recon.calibrate_uncalibrated_images(images)
+    # It is refused before the images are looked at.
+    with pytest.raises(ValueError, match="no calibrated image"):
+        recon.calibrate_uncalibrated_images(object())
+    with pytest.raises(ValueError) as raised:
+        recon.calibrate_uncalibrated_images(images)
+    assert str(raised.value) == refusal
+
+
+def test_dropping_the_colour_model_leaves_the_identity_model(recon, calibrated):
+    dropped, what = calibrated[0].drop_colour_model()
+    # Every one of the five images was calibrated; whether the camera kept a
+    # curve is the calibration's report.
+    assert what == {
+        "calibrated_images": 5,
+        "cameras_with_vignetting": int(calibrated[1]["camera_keeps_vignetting"][0]),
+    }
+    again, nothing = dropped.drop_colour_model()
+    assert nothing == {"calibrated_images": 0, "cameras_with_vignetting": 0}
+    assert dropped.colour_model_is_identity
+    model = dropped.colour_model
+    assert model["calibration"] is None
+    assert model["image_status"].tolist() == [0] * 5
+    assert not model["camera_vignetting_covered_radii"].any()
+    assert not calibrated[0].colour_model_is_identity, "the input is unchanged"
+
+
+def test_clone_with_changes_sets_a_model_by_hand_with_full_validation(calibrated):
+    out = calibrated[0]
+    given = writeable(out.colour_model)
+    given["image_exposure_offsets"] += np.float32(0.25)
+    changed = out.clone_with_changes(colour_model=given)
+    np.testing.assert_array_equal(
+        changed.colour_model["image_exposure_offsets"], given["image_exposure_offsets"]
+    )
+    assert changed.content_xxh128 == ""
+    # None is the identity model.
+    assert out.clone_with_changes(colour_model=None).colour_model_is_identity
+    # The dict the getter gives sets the same model.
+    same = out.clone_with_changes(colour_model=out.colour_model).colour_model
+    for name in COLUMNS:
+        np.testing.assert_array_equal(bits(same)[name], bits(out.colour_model)[name])
+    assert same["calibration"]["options"] == out.colour_model["calibration"]["options"]
+    # The model given is set after the other keyword arguments are applied:
+    # an image renamed in the same call, which the call would carry as not
+    # calibrated, holds the record given.
+    names = list(out.image_names)
+    names[0] = "renamed.jpg"
+    carried = out.clone_with_changes(image_names=names)
+    assert carried.colour_model["image_status"].tolist() == [0, 1, 1, 1, 1]
+    both = out.clone_with_changes(image_names=names, colour_model=out.colour_model)
+    assert both.image_names[0] == "renamed.jpg"
+    assert both.colour_model["image_status"].tolist() == [1] * 5
+
+    def refused(error, match, **change):
+        model = writeable(out.colour_model)
+        for key, value in change.items():
+            model[key] = value
+        with pytest.raises(error, match=match):
+            out.clone_with_changes(colour_model=model)
+
+    # Another image count, offsets that do not sum to zero, a record on an
+    # image that is not calibrated, an unknown key and a wrong dtype.
+    refused(
+        ValueError,
+        "colour_model",
+        image_exposure_offsets=np.zeros(4, dtype=np.float32),
+    )
+    offsets = np.array(out.colour_model["image_channel_offsets_rgb"])
+    offsets[0, 0] += 0.5
+    refused(ValueError, "sum to", image_channel_offsets_rgb=offsets)
+    status = np.array(out.colour_model["image_status"])
+    status[0] = 0
+    refused(ValueError, "not calibrated", image_status=status)
+    refused(ValueError, "unexpected key", vignetting=1)
+    refused(
+        TypeError,
+        "float32",
+        image_exposure_offsets=np.zeros(5, dtype=np.float64),
+    )
+    # An identity model of other counts, which a written dict may hold, is
+    # not this reconstruction's.
+    identity = writeable(out.drop_colour_model()[0].colour_model)
+    identity["image_exposure_offsets"] = np.zeros(4, dtype=np.float32)
+    identity["image_channel_offsets_rgb"] = np.zeros((4, 3), dtype=np.float32)
+    identity["image_status"] = np.zeros(4, dtype=np.uint8)
+    identity["image_record_standard_errors_rgb"] = np.full(
+        (4, 3), np.nan, dtype=np.float32
+    )
+    with pytest.raises(ValueError, match="colour_model"):
+        out.clone_with_changes(colour_model=identity)
+    # A missing column raises KeyError naming it, as every dict `write_sfmr`
+    # and `from_data` take does; a missing `calibration` is `None`.
+    missing = writeable(out.colour_model)
+    del missing["image_status"]
+    with pytest.raises(KeyError, match="image_status"):
+        out.clone_with_changes(colour_model=missing)
+    no_record = writeable(out.drop_colour_model()[0].colour_model)
+    del no_record["calibration"]
+    assert out.clone_with_changes(colour_model=no_record).colour_model_is_identity

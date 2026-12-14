@@ -7,6 +7,7 @@
 //! `seoul_bull_sculpture`; then the same for the calibration of the images
 //! a model holds as not calibrated.
 
+mod operations;
 mod stored;
 
 use std::path::PathBuf;

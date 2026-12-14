@@ -481,21 +481,89 @@ and `sfm embed-patches` passes it.
 
 ### The colour model
 
-`SfmrReconstruction` has one read-only property for the colour model,
-`colour_model_is_identity`: `True` where no image is calibrated and no
-camera has a vignetting curve, which `sfm merge` reads to say when it
-leaves an input's colour model out. It has no getter for the model's
-values and no setter, and no keyword argument of `clone_with_changes` sets
-the model. A `load` followed by a `save` writes the file's `colour_model/`
-section as it was read, and the dict of `read_sfmr`, `write_sfmr` and
-`from_data` holds it under `colour_model` ([`fileio`](#fileio)).
+`SfmrReconstruction` has two read-only properties for the colour model.
+`colour_model` is the model as a dict of the form below, built on each read
+with read-only arrays, in the one spelling a file stores (`+0` for a `-0`,
+the format's one `NaN`), as `observation_readings` and `measurements` are
+built on each read. `colour_model_is_identity` is `True` where no image is
+calibrated and no camera has a vignetting curve, which `sfm merge` reads to
+say when it leaves an input's colour model out. A `load` followed by a
+`save` writes the file's `colour_model/` section as it was read, and the
+dict of `read_sfmr`, `write_sfmr` and `from_data` holds it under
+`colour_model` ([`fileio`](#fileio)).
+
+**The operations.** Three methods return a new reconstruction with the
+model changed and leave the input as it is; each is the `sfmtool-core`
+operation of the same name on `SfmrReconstruction`
+([core/reconstruction/colour-model.md § "Calibrating, storing and dropping the model"](core/reconstruction/colour-model.md#calibrating-storing-and-dropping-the-model)):
+
+- `calibrate_colour_model(images, *, min_observations=None,
+  min_texels=None, trim_share=None, max_rounds=None, tolerance_stops=None,
+  sampler=None, progress=None)` calibrates jointly and returns
+  `(reconstruction, report)`;
+- `calibrate_uncalibrated_images(images, *, min_observations=None,
+  min_texels=None, trim_share=None, sampler=None, progress=None)`
+  calibrates the images the model holds as not calibrated against its
+  settled records and returns `(reconstruction, report)`. It takes no
+  `max_rounds` or `tolerance_stops`, which that calibration does not read,
+  and raises `ValueError` where the model has no calibrated image. Its
+  report says, in `not_calibrated_reasons`, why each image it left not
+  calibrated was left so: a dict whose `reason` is `"no_comparable_view"`,
+  or `"standard_error"` with the `channel` (`"R"`, `"G"` or `"B"`) and the
+  `standard_error_stops` and `held_out_leftover_stops` there, the core's
+  `UncalibratedImageReason`. The read-only property
+  `calibrate_uncalibrated_images_refusal` is the sentence of the
+  `ValueError` it would raise before reading anything, or `None` where it
+  can run, from the check the operation makes
+  (`SfmrReconstruction::can_calibrate_uncalibrated_images`);
+- `drop_colour_model()` returns `(reconstruction, dropped)`: the
+  reconstruction with the identity model, or as it is, content hash
+  included, where it holds the identity model already, and a dict of what
+  the model held, `calibrated_images` and `cameras_with_vignetting` (the
+  core's `DroppedColourModel`).
+
+`images` is one decoded image per image, or an `ImagePyramidSet`, as
+`drop_patch_surfaces` takes them. A setting left `None` takes
+`ColourCalibrationOptions::default()`'s value. A value out of range raises
+`ValueError` before a list of images is built into pyramids
+(`ColourCalibrationOptions::validate`), as does a `sampler` that is not
+`per_view`, `bilinear`, `bilinear_mip` or `anisotropic`, and a model with no
+calibrated image given to `calibrate_uncalibrated_images`, and a negative
+count raises `OverflowError`. `progress` is a `sfmtool.progress.Progress`
+as [python-progress.md](python-progress.md) specifies: the call runs with
+the GIL released under `Watch::Polled`, since the points are rendered on the
+rayon pool, a cancelled `Progress` raises `InterruptedError`, Ctrl+C raises
+`KeyboardInterrupt`, and a photograph that cannot be read raises
+`RuntimeError` (the core error goes through `kernel_err`). Each report is a
+dict whose per-image and per-camera columns are read-only numpy arrays; the
+methods' docstrings list their keys.
+
+**`clone_with_changes(colour_model=...)`** sets the model by hand: a dict
+of the form below replaces it after every other keyword argument is
+applied, checked by the format's rules against the result's image and
+camera counts in Rust (`StoredColourModel::from_columns`), and `None`
+replaces it with the identity model. A refusal raises `ValueError` naming
+`colour_model`: columns of another image or camera count, an identity
+model of other counts among them, channel offsets that do not sum to zero,
+a record on an image that is not calibrated, a standard error on one, and a
+calibration record that does not match the images calibrated. A key the
+dict does not define raises `ValueError`, a column of another dtype
+`TypeError` and a missing column `KeyError`, as for the dict `write_sfmr`
+takes (below). The model given replaces
+what the call would carry: where the same call renames an image, which the
+rule below would leave not calibrated, the image holds the record the dict
+gives it. Without the keyword the call carries the model by the rule below.
 
 **The dict.** `colour_model` is a dict of the section's six columns, under
 the names of their entries, and `calibration`, a dict or `None`:
 
 - a key the dict, its `calibration` or the calibration's `options` does
-  not define raises `ValueError`, and a column that is not an array of its
-  rank and dtype raises `TypeError`;
+  not define raises `ValueError`, a column that is not an array of its
+  rank and dtype raises `TypeError`, and a missing column, or a missing
+  key of a `calibration` dict or of its `options` but
+  `anisotropic_threshold`, which is `None` when missing, raises `KeyError`
+  naming it, as a missing key of the rest of the dict `write_sfmr` and
+  `from_data` take does; a missing `calibration` is `None`;
 - the columns have the shapes the file's image and camera counts give.
   One other form is taken: an identity model of other counts, each column
   of its shape for some image count and some camera count with nothing
@@ -736,6 +804,7 @@ Paths in the *Source* column are relative to
 | | `SfmrReconstruction.to_embedded_patches` | [sift-to-patch-reconstruction.md](core/patch/sift-to-patch-reconstruction.md) |
 | | `SfmrReconstruction.triangulation_diagnostics` | [batch-triangulation-api.md](core/reconstruction/batch-triangulation-api.md) |
 | | `SfmrReconstruction.find_points_at_infinity` | [find-points-at-infinity.md](cli/reconstruction/xform/find-points-at-infinity.md) |
+| | `SfmrReconstruction.colour_model`, `calibrate_colour_model`, `calibrate_uncalibrated_images`, `drop_colour_model`, with the dicts and settings in [colour_model.rs](../crates/sfmtool-py/src/colour_model.rs) | [colour-model.md](core/reconstruction/colour-model.md); § "The colour model" above |
 | [reconstruction/edited.rs](../crates/sfmtool-py/src/reconstruction/edited.rs) | `EditedReconstruction`, `PointMap` | [edited-reconstruction.md](core/reconstruction/edited-reconstruction.md) |
 | | `EditedReconstruction.bundle_adjust` | [bundle-adjust.md](core/reconstruction/bundle-adjust.md) |
 | | `EditedReconstruction.move_camera` | [move-camera.md](core/reconstruction/move-camera.md) |

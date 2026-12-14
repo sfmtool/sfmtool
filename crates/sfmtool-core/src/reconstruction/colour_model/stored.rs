@@ -15,7 +15,8 @@ use crate::camera::sampler::{Sampler, SamplerChoice};
 
 use super::{
     CameraVignetting, ColourCalibration, ColourCalibrationOptions, ColourCalibrationState,
-    ColourModel, ColourModelError, ImageColourRecord,
+    ColourModel, ColourModelError, ImageCalibrationOutcome, ImageColourRecord,
+    UncalibratedImageCalibration,
 };
 
 /// The colour model a reconstruction holds: the [`ColourModel`], per image
@@ -152,6 +153,84 @@ impl StoredColourModel {
                 options: stored_options(&calibration.options),
             }),
         )
+    }
+
+    /// This stored model with the records that
+    /// [`calibrate_uncalibrated_images`](super::calibrate_uncalibrated_images)
+    /// fitted against it added: what a reconstruction holds after the images
+    /// that were not calibrated were calibrated on their own.
+    ///
+    /// `calibration` is the result of a calibration whose settled model was
+    /// this one's ([`SfmrReconstruction::calibrate_uncalibrated_images`](crate::SfmrReconstruction::calibrate_uncalibrated_images)
+    /// makes that call). The result holds `calibration.model`; per image the
+    /// standard error the calibration reported for a newly calibrated image,
+    /// this model's for an image that was calibrated already, and none for
+    /// an image left not calibrated. The calibration record keeps the counts,
+    /// the held-out leftover and the options of the last joint calibration
+    /// and takes the connected sets `calibration` gives, which place each
+    /// newly calibrated image in the set it was fitted against
+    /// (`specs/formats/sfmr-file-format.md` § "Colour model").
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Counts`] where `calibration` is not of this
+    /// model's image and camera counts, [`ColourModelError::ConnectedSets`]
+    /// where its connected sets are not one per image, and
+    /// [`ColourModelError::Stored`] where its outcomes or standard errors
+    /// are not one per image or the result breaks a rule of the stored
+    /// colour model, as a newly calibrated image does when this model holds
+    /// no calibration record.
+    pub fn with_newly_calibrated_images(
+        &self,
+        calibration: &UncalibratedImageCalibration,
+    ) -> Result<Self, ColourModelError> {
+        let images = self.model.images().len();
+        let cameras = self.model.vignetting().len();
+        let model = &calibration.model;
+        if model.images().len() != images || model.vignetting().len() != cameras {
+            return Err(ColourModelError::Counts {
+                model_images: model.images().len(),
+                model_cameras: model.vignetting().len(),
+                images,
+                cameras,
+            });
+        }
+        let sets = calibration.image_connected_sets.len();
+        if sets != images {
+            return Err(ColourModelError::ConnectedSets { sets, images });
+        }
+        let (outcomes, standard_errors) = (
+            calibration.image_outcomes.len(),
+            calibration.image_record_standard_errors_stops_rgb.len(),
+        );
+        if outcomes != images || standard_errors != images {
+            return Err(ColourModelError::Stored {
+                why: format!(
+                    "the calibration gives {outcomes} outcomes and {standard_errors} standard \
+                     errors for a colour model of {images} images"
+                ),
+            });
+        }
+        let errors = (calibration.image_outcomes.iter())
+            .enumerate()
+            .map(|(image, outcome)| match outcome {
+                ImageCalibrationOutcome::NewlyCalibrated => {
+                    calibration.image_record_standard_errors_stops_rgb[image]
+                }
+                ImageCalibrationOutcome::AlreadyCalibrated => {
+                    self.image_record_standard_errors_stops_rgb[image]
+                }
+                ImageCalibrationOutcome::NotCalibrated => [f32::NAN; 3],
+            })
+            .collect();
+        let record = self
+            .calibration
+            .as_ref()
+            .map(|record| ColourCalibrationRecord {
+                image_connected_sets: calibration.image_connected_sets.clone(),
+                ..record.clone()
+            });
+        Self::new(model.clone(), errors, record)
     }
 
     /// Whether this is an identity model: no image calibrated and no camera

@@ -1,18 +1,25 @@
 # Image Photometric Model
 
 **Status:** Draft. A proposal for a per-photograph colour model stored in the
-`.sfmr` file, introduced in four stages. Two parts of stage 1 are built and
-have standing specs.
+`.sfmr` file, introduced in four stages. All of stage 1 but its viewer edit
+is built and has standing specs.
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
 describes the model, the function that applies it to a sample and to a
 rendered tile, the calibration, the calibration of the images a model holds
-as not calibrated against its other records, and how a reconstruction holds
+as not calibrated against its other records, how a reconstruction holds
 the model and carries it through the operations that add, remove or reorder
-its images, in `sfmtool-core`.
+its images, and the operations that calibrate, store and drop it, in
+`sfmtool-core`.
 [formats/sfmr-file-format.md](../formats/sfmr-file-format.md#11-colour-model-version-19)
 describes the `colour_model/` section of a `.sfmr` file, format version 19.
-This draft stays the proposal for everything else: the binding, the
-`sfm xform` options and the viewer edit of stage 1, and stages 2 to 4.
+[python-bindings.md § "The colour model"](../python-bindings.md#the-colour-model)
+describes the binding, and
+[calibrate-colour-model-command.md](../cli/reconstruction/xform/calibrate-colour-model-command.md)
+and
+[drop-colour-model-command.md](../cli/reconstruction/xform/drop-colour-model-command.md)
+the `sfm xform` steps. This draft stays the proposal for everything else:
+the viewer edit of stage 1 ([Proposed interface](#proposed-interface)) and
+stages 2 to 4.
 
 Decided by the maintainer (2026-10-10, 2026-12-12 and 2026-12-13):
 
@@ -200,8 +207,9 @@ the [file layout](#what-the-sfmr-file-stores) and the
   and the version table of
   [formats/format-versions.md](../formats/format-versions.md), both done;
   [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md),
-  the calibration's spec, done; [python-bindings.md](../python-bindings.md);
-  the `xform` command's spec; a new edit spec under `gui/edits/`.
+  the calibration's spec, done; [python-bindings.md](../python-bindings.md)
+  and the `xform` command's spec, with a spec of each of its two steps,
+  done; a new edit spec under `gui/edits/`.
 - **Measured before stage 2 begins:**
   - the held-out leftover per channel on the four checked-in datasets and on
     a reconstruction whose poses are not converged, since tolerances set on
@@ -916,76 +924,30 @@ A settings struct is `*Options`
 entries for **colour model**, **colour record** and **held-out leftover**
 ([GLOSSARY.md](../GLOSSARY.md) § "The colour model").
 
-```rust
-/// The colour model of a reconstruction: one record per image and the
-/// vignetting of each camera.
-pub struct ColourModel { /* … */ }
+Everything of stage 1 but the viewer is built, and its interface is in the
+standing specs: the model, the calibrations, the stored model and the
+operations on a reconstruction (`SfmrReconstruction::calibrate_colour_model`,
+`calibrate_uncalibrated_images` and `drop_colour_model`) in
+[core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#calibrating-storing-and-dropping-the-model);
+the file's section in
+[formats/sfmr-file-format.md](../formats/sfmr-file-format.md#11-colour-model-version-19);
+the binding in
+[python-bindings.md § "The colour model"](../python-bindings.md#the-colour-model);
+and `sfm xform --calibrate-colour-model` and `--drop-colour-model` in
+[calibrate-colour-model-command.md](../cli/reconstruction/xform/calibrate-colour-model-command.md)
+and
+[drop-colour-model-command.md](../cli/reconstruction/xform/drop-colour-model-command.md).
+Whether the sampler applies the record itself, rather than
+`tile_in_common_colour` after the render, is
+[open question 13](#open-questions).
 
-/// One image's part: its exposure offset and channel offsets, in stops,
-/// and whether it was calibrated.
-pub struct ImageColourRecord { /* … */ }
-
-pub struct ColourCalibrationOptions { /* … */ }
-
-/// The fitted model with what the fit measured: the held-out leftover and
-/// the per-image counts.
-pub struct ColourCalibration { /* … */ }
-
-pub fn calibrate_colour_model(
-    reconstruction: &SfmrReconstruction,
-    photographs: &PhotographCache,
-    pool: &RegionPool,
-    options: &ColourCalibrationOptions,
-    progress: &Progress,
-) -> Result<ColourCalibration, ColourCalibrationError>;
-```
-
-- **Core.** Built:
-  [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
-  gives the interface as it is, with the options and their defaults. The
-  calibration takes a `&Progress`, since it renders every observation, and
-  the region pool its caller made for the call, as every render of a whole
-  reconstruction does. It returns the model with its report in one value,
-  so a caller cannot keep the model and lose the leftover that stage 2
-  needs. It returns an error for input it cannot read; too little data is a
-  `not_calibrated` result, not an error. The model type holds the
-  parameters only, and the calibration that wrote them is in the report.
-  Built with it: `calibrate_uncalibrated_images`, which calibrates the
-  images a model holds as not calibrated and holds the rest, and
-  `ColourModel::rearranged`, which carries a model to a reconstruction
-  whose images or cameras were added, removed or reordered
-  ([Images that are not calibrated](#images-that-are-not-calibrated)).
-- **Format crate.** Built: `sfmtool-sfmr-format` reads, writes and
-  validates the section and its metadata (`ColourModelColumns`,
-  `validate_colour_model`).
-- **In a reconstruction.** Built: `SfmrReconstruction::colour_model` gives
-  the `StoredColourModel` (the model, each record's standard error and the
-  calibration record), `StoredColourModel::from_calibration` makes one from
-  a joint calibration's result, and `SfmrReconstruction::with_colour_model`
-  returns the reconstruction with it set.
-- **Binding.** Built: the dict `read_sfmr` returns and `write_sfmr` and
-  `SfmrReconstruction.from_data` take carries the section as
-  `colour_model`, a load followed by a save writes it unchanged, and
-  `clone_with_changes` carries it by image name and camera index. Proposed:
-  `SfmrReconstruction.calibrate_colour_model(...)` returns a new
-  reconstruction with the model set and the report as a dict; a read-only
-  `colour_model` getter; `clone_with_changes(colour_model=...)`, with `None`
-  to reset it to the identity model. No Python wrapper repeats what the
-  binding does.
-- **Applying the record.** Built, in the same spec: a function that maps a
-  rendered tile and its sample positions into the common colour space, for
-  the viewer and for measurements at stage 1 and for the readings from
-  stage 2. Whether the
-  sampler applies the record itself is
-  [open question 13](#open-questions).
-- **CLI.** `sfm xform --calibrate-colour-model` and
-  `sfm xform --drop-colour-model`, which resets the model to the identity,
-  steps like `--refine-normals` and `--drop-patch-surfaces`.
-- **Viewer.** An edit, *Calibrate Colour Model*, in the Edit menu, run on
-  the background worker and committed as one version of the node, with the
-  held-out leftover in the version's label; an MCP tool of the same name;
-  and a Track View toggle that shows each row's tile through the record, so
-  a person can judge the calibration.
+Proposed, the **viewer**: an edit, *Calibrate Colour Model*, in the Edit
+menu, run on the background worker as the bulk edits that replace a part of
+a reconstruction are, through `SfmrReconstruction::calibrate_colour_model`,
+and committed as one version of the node, with the held-out leftover in the
+version's label; an MCP tool of the same name; and a Track View toggle
+that shows each row's tile through the record, so a person can judge the
+calibration.
 
 ## Measured
 

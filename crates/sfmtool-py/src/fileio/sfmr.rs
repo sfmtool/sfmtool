@@ -352,7 +352,7 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
     match &data.colour_model {
         Some(columns) => dict.set_item(
             "colour_model",
-            crate::colour_model::colour_model_to_py(py, columns)?,
+            crate::colour_model::colour_model_to_py(py, columns, false)?,
         )?,
         None => dict.set_item("colour_model", py.None())?,
     }

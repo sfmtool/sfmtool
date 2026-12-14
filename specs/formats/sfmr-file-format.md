@@ -4758,8 +4758,9 @@ describes. Other parts of this spec are implemented by:
   and `SfmrReconstruction.from_data` take, as `colour_model`: a dict of the six columns under the names of
   their entries and `calibration`, the record as a dict with
   `image_connected_sets` as a `uint32` array, or `None` where no image is
-  calibrated; `SfmrReconstruction` has no accessor for the model, and a
-  `load` followed by a `save` writes the section as it was read.
+  calibrated; `SfmrReconstruction.colour_model` gives a dict of that form for a
+  reconstruction in memory, and a `load` followed by a `save` writes the
+  section as it was read.
 - Measurements: `MeasurementsData`, the section with one `Option` field per
   kind (`distance: Option<DistanceMeasurementsData>`; the default, every kind
   `None`, means no measurements), `DistanceMeasurementsData`,
