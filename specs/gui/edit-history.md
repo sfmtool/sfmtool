@@ -207,8 +207,9 @@ looks through by index and by name, and an undo, a redo or a jump, a sort of
 the images and a `delete_camera_image` (the image menu's `Delete Image` as
 well) put it back on the image of that name in the version at the cursor
 (`camera_lock::follow_camera_view_image`). Where that version has no image of
-the name, because the photograph looked through is the one deleted, camera view
-ends with the viewport where it stands, as the selection clears; an undo that
+the name, because the photograph looked through is the one deleted or the
+cursor has moved back past the Add Images that brought it in, camera view ends
+with the viewport where it stands, as the selection clears; an undo that
 puts the image back does not enter it again, camera view not being part of a
 version. An edit of the node ends a camera held in hand on it first
 ([edits/move-camera.md](edits/move-camera.md)).

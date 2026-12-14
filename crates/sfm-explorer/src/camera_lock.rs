@@ -522,10 +522,10 @@ pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
 /// in another order (Sort Images by Name, Delete Image, or a move of the
 /// cursor across either) gives the photograph a new index while its pose stays
 /// where it was. The index is moved and nothing else is: the viewport stays
-/// where it is. Where the version holds no image of that name, which only a
-/// deletion of the photograph looked through gives, camera view ends with the
-/// viewport where it stands, as the image selection clears: there is no
-/// photograph left to look through.
+/// where it is. Where the version holds no image of that name (the photograph
+/// looked through was deleted, or the cursor moved back past the Add Images
+/// that brought it in), camera view ends with the viewport where it stands, as
+/// the image selection clears: there is no photograph left to look through.
 ///
 /// While a camera is held in hand camera view does not end, since the lock
 /// *is* camera view ([`Viewer3D::leave_camera_view`]); an edit of the node
