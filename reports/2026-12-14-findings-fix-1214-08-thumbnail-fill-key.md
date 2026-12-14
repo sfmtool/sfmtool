@@ -15,6 +15,7 @@ image names it looked for, rather than the base's address, on the branch
   and the drive finds its node in the scene. A node closed while a read of
   one of its rows runs keeps that entry for the rest of the session, since a
   `ReconId` is never reused (`ReconId::next`). Each entry is one image name.
+  Read from the code, not confirmed by running.
 - **Proposed fix:** drop the entries of nodes no longer in the scene in the
   same `retain` over the scene's ids that `drive_added_rows` runs on
   `names_checked`.
