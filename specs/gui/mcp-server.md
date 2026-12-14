@@ -5495,7 +5495,7 @@ which for the joint calibration carries the held-out leftover:
 ```jsonc
 { "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
   "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops",
-  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops, from 259 points and 1235 observations in 3 rounds",
+  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops, from 259 points and 1235 observations in 3 rounds (v3 → v4)",
   "dirty": true, "changed": true }
 ```
 
