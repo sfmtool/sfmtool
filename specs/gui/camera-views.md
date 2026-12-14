@@ -1043,14 +1043,18 @@ A second step while one waits replaces it, and steps on from it rather than
 from the image shown, so a key held down moves on through the sequence and
 nothing queues up; a step back to the image shown ends it. Leaving camera
 view, entering it again on any image, an animated switch, a step onto an
-image with no pose (which leaves camera view, as above), taking the camera in
-hand for Move Camera (`camera_lock::enter`), and a version or a node change
-that removes the image, gives its index to another image or takes its pose
-all end a waiting step, the camera staying where it is. The lock holds the
-image the view shows, and a step never lands while it is held, so the camera
-in hand is never moved off its image. No step is recorded under the lock:
-`,`/`.` and `[`/`]` end the lock before they step, as above, and playback
-switches no camera while one is held. A
+image with no pose (which leaves camera view, as above), and a version or a
+node change that removes the image, gives its index to another image or
+takes its pose all end a waiting step, the camera staying where it is.
+
+Taking the camera in hand for Move Camera (`camera_lock::enter`) while a step
+waits takes the step's camera, the one the selection already names, so the
+lock, camera view and the selection name the same image. It does what a jump
+from camera view does: the camera snaps to that image's stored pose, camera
+view moves onto the image, the step ends, and the background draws no
+photograph until the image's own lands. A step never lands while a lock is
+held, and none is recorded under one: `,`/`.` and `[`/`]` end the lock before
+they step, as above, and playback switches no camera while one is held. A
 turn or an ease inside camera view that is running when a step is recorded
 is landed first, and one that starts while a step waits is let finish
 before the step lands.

@@ -87,21 +87,23 @@ impl CameraLock {
 /// can.
 ///
 /// The Edit menu's gate and the edit's own precondition, so the entry and the
-/// lock cannot disagree about when a camera can be taken in hand.
+/// lock cannot disagree about when a camera can be taken in hand. It judges
+/// the camera the lock would take: the image a camera-view step goes to while
+/// it waits for its photograph ([`held_image`]), and otherwise the one shown.
 pub(crate) fn refusal(state: &AppState, viewer: &Viewer3D) -> Option<String> {
     if viewer.camera_lock.is_some() {
         return Some("A camera is already being moved; commit or cancel it first".to_string());
     }
-    let Some(view) = viewer.camera_view.as_ref() else {
+    let Some(image) = held_image(state, viewer) else {
         return Some("Look through a camera first -- select an image and press Z".to_string());
     };
-    let Some(node) = state.node(view.image.recon) else {
+    let Some(node) = state.node(image.recon) else {
         return Some("That reconstruction is no longer loaded".to_string());
     };
     if state.camera_model_proposal_on(node.id).is_some() {
         return Some("Apply or cancel the camera model proposal first".to_string());
     }
-    let Some(image) = node.recon().image_set.images.get(view.image.index()) else {
+    let Some(image) = node.recon().image_set.images.get(image.index()) else {
         return Some("That image is no longer in the reconstruction".to_string());
     };
     if !image.is_posed() {
@@ -110,23 +112,35 @@ pub(crate) fn refusal(state: &AppState, viewer: &Viewer3D) -> Option<String> {
     None
 }
 
+/// The camera the lock takes: the image a camera-view step goes to while it
+/// waits for its photograph, which the selection already names, and
+/// otherwise the image camera view shows. A step that no longer holds (its
+/// image left its node, or its index names another image) is not taken, as
+/// the frame would end it. `None` outside camera view.
+fn held_image(state: &AppState, viewer: &Viewer3D) -> Option<ImageRef> {
+    let view = viewer.camera_view.as_ref()?;
+    let target = view.switching_to.as_ref().filter(|target| {
+        state
+            .node(target.image.recon)
+            .is_some_and(|node| crate::viewer_3d::switch_target_holds(node, target))
+    });
+    Some(target.map_or(view.image, |target| target.image))
+}
+
 /// Take the camera being looked through in hand.
 ///
 /// Snaps the viewport to that camera's **stored** pose, keeping the field of
 /// view: a free-look offset the reviewer happened to be holding is not an edit
-/// anybody made, and the lens is not what is being moved. A camera-view step
-/// still waiting for its photograph ends: the camera taken in hand is the one
-/// the view shows, and the step landing later would move the view off it.
-/// Returns the sentence saying why not when the lock cannot be entered.
+/// anybody made, and the lens is not what is being moved. While a camera-view
+/// step waits for its photograph, the camera taken is the step's image, the
+/// one the selection names: camera view moves onto it at once, as a jump does,
+/// the step ends, and the background draws no photograph until that image's
+/// lands. Returns the sentence saying why not when the lock cannot be entered.
 pub(crate) fn enter(viewer: &mut Viewer3D, state: &mut AppState) -> Result<(), String> {
     if let Some(why) = refusal(state, viewer) {
         return Err(format!("Cannot move the camera: {why}."));
     }
-    let image = viewer
-        .camera_view
-        .as_ref()
-        .expect("checked by refusal")
-        .image;
+    let image = held_image(state, viewer).expect("checked by refusal");
     let node = state
         .node(image.recon)
         .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
@@ -158,7 +172,14 @@ pub(crate) fn enter(viewer: &mut Viewer3D, state: &mut AppState) -> Result<(), S
     let basename = lock.basename(node).to_string();
     let label = node.label.clone();
 
-    viewer.cancel_camera_view_switch();
+    if let Some(view) = viewer.camera_view.as_mut() {
+        if view.image != image {
+            // The step's image: `snap_to` gives the view its rotation.
+            view.name = recon.image_set.images[image.index()].name.clone();
+            view.image = image;
+        }
+        view.switching_to = None;
+    }
     snap_to(viewer, &lock.stored, node);
     viewer.camera_lock = Some(lock);
     // The eraser brush would push a version between the lock's start and its

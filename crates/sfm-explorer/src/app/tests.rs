@@ -1080,13 +1080,18 @@ fn a_camera_view_step_onto_an_unreadable_photograph_lands_with_none() {
     assert_eq!(frames.shown(), None);
 }
 
-/// Taking the camera in hand ends a step that waits for its photograph: the
-/// lock holds the image camera view shows, and the step's photograph landing
-/// afterwards moves neither the camera nor camera view off it.
+/// Taking the camera in hand while a step waits for its photograph takes the
+/// step's camera, the one the selection names: the lock, camera view and the
+/// selection all name it, no step waits, the camera is at its stored pose, and
+/// the background draws no photograph of another image, then its own once it
+/// lands.
 #[test]
-fn taking_the_camera_in_hand_ends_a_waiting_camera_view_step() {
+fn taking_the_camera_in_hand_while_a_step_waits_takes_the_step_s_camera() {
     let mut frames = CameraViewFrames::new();
     frames.look_through(0, |_| true);
+    // As `,` / `.` do: the selection moves at once, the view waits.
+    let target = frames.image(3);
+    frames.state.select_image(Some(target));
     frames.step(3);
     frames.frame();
     assert!(
@@ -1095,22 +1100,39 @@ fn taking_the_camera_in_hand_ends_a_waiting_camera_view_step() {
     );
 
     crate::camera_lock::enter(&mut frames.viewer, &mut frames.state)
-        .expect("the camera looked through is taken in hand");
-    let held = frames.viewer.camera.camera.position;
+        .expect("the camera is taken in hand");
+    let names_the_target = |frames: &CameraViewFrames| {
+        let lock = frames.viewer.camera_lock.as_ref().expect("still held");
+        assert_eq!(lock.image, target, "the lock took another camera");
+        assert_eq!(
+            frames.viewer.camera_view.as_ref().map(|view| view.image),
+            Some(target),
+            "camera view is not on the camera held"
+        );
+        assert_eq!(frames.state.selected_image, Some(target));
+        assert_eq!(frames.viewer.switching_to(), None, "a step still waits");
+        assert_eq!(frames.viewer.camera.camera.position, frames.position_of(3));
+    };
+    // Checked after each frame's uploads, which is what that frame draws.
+    let draws_no_other_photograph = |frames: &CameraViewFrames| {
+        if let Some((image, _)) = frames.shown() {
+            assert_eq!(image, target, "another image's photograph is drawn");
+        }
+    };
+    names_the_target(&frames);
+    frames.frame();
+    names_the_target(&frames);
+    draws_no_other_photograph(&frames);
+    assert_eq!(frames.shown(), None, "drawn before its photograph landed");
     for _ in 0..4 {
         frames.tasks.run_off_this_thread();
         frames.frame();
+        names_the_target(&frames);
+        draws_no_other_photograph(&frames);
     }
-    let lock = frames.viewer.camera_lock.as_ref().expect("still held");
-    assert_eq!(lock.image, frames.image(0));
-    assert_eq!(frames.viewer.switching_to(), None, "the step was kept");
     assert_eq!(
-        frames.viewer.camera_view.as_ref().map(|view| view.image),
-        Some(frames.image(0)),
-        "camera view left the held image"
-    );
-    assert_eq!(
-        frames.viewer.camera.camera.position, held,
-        "the camera moved"
+        frames.shown(),
+        Some((target, 14)),
+        "its photograph never landed"
     );
 }
