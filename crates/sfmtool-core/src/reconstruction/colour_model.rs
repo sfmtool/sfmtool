@@ -22,7 +22,12 @@
 //! holds as not calibrated against its other records, which it leaves as
 //! they are. [`StoredColourModel`] is what a reconstruction holds and a
 //! `.sfmr` file stores: the model, the standard error of each record and
-//! what the last joint calibration measured. No reading uses the model:
+//! what the last joint calibration measured.
+//! [`SfmrReconstruction::calibrate_colour_model`](crate::SfmrReconstruction::calibrate_colour_model),
+//! [`SfmrReconstruction::calibrate_uncalibrated_images`](crate::SfmrReconstruction::calibrate_uncalibrated_images)
+//! and
+//! [`SfmrReconstruction::drop_colour_model`](crate::SfmrReconstruction::drop_colour_model)
+//! are the operations that change what a reconstruction holds. No reading uses the model:
 //! every score and mask in the crate is computed on the tiles as rendered.
 //! `specs/core/reconstruction/colour-model.md` specifies all of it.
 //!
@@ -49,6 +54,7 @@ mod calibrate;
 mod calibrate_images;
 mod fit;
 mod gains;
+mod operations;
 mod stored;
 #[cfg(test)]
 mod tests;

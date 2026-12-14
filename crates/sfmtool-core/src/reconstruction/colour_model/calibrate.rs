@@ -83,9 +83,12 @@ impl Default for ColourCalibrationOptions {
 }
 
 impl ColourCalibrationOptions {
-    /// `Ok` when every option is in its range, and otherwise the first one
-    /// that is not, named with its range.
-    pub(super) fn validate(&self) -> Result<(), ColourCalibrationError> {
+    /// `Ok` when every option is in its range, and otherwise
+    /// [`ColourCalibrationError::Options`] for the first one that is not,
+    /// named with its range. Every calibration checks its options this way
+    /// before it reads anything; a caller that decodes photographs for one
+    /// can check them before the decode.
+    pub fn validate(&self) -> Result<(), ColourCalibrationError> {
         let refuse = |why: String| Err(ColourCalibrationError::Options(why));
         if self.min_observations < 2 {
             return refuse(format!(
@@ -248,6 +251,14 @@ pub enum ColourCalibrationError {
     /// 1, 2 for R, G, B) is `value`, which is not finite or is negative, so
     /// no standard error can be judged against it.
     HeldOutLeftover { channel: usize, value: f32 },
+    /// [`SfmrReconstruction::calibrate_uncalibrated_images`] was called on a
+    /// reconstruction whose colour model has no calibrated image, so there is
+    /// no joint calibration to settle new records against: no settled record
+    /// to compare with and no held-out leftover to judge them by.
+    NoSettledCalibration,
+    /// The calibration's result could not be stored in the reconstruction;
+    /// the error says which rule of the stored colour model it broke.
+    Model(super::ColourModelError),
 }
 
 impl std::fmt::Display for ColourCalibrationError {
@@ -289,6 +300,12 @@ impl std::fmt::Display for ColourCalibrationError {
                  (calibrate the colour model jointly to get one)",
                 ["R", "G", "B"].get(*channel).copied().unwrap_or("?")
             ),
+            Self::NoSettledCalibration => f.write_str(
+                "the colour model has no calibrated image, so there is no joint calibration \
+                 to calibrate the other images against; calibrate the colour model jointly \
+                 first",
+            ),
+            Self::Model(e) => write!(f, "the colour model cannot be stored: {e}"),
         }
     }
 }

@@ -1,0 +1,295 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The operations on a reconstruction's colour model, on the demo scene's
+//! photographs with a known record applied: a joint calibration stored, the
+//! images not calibrated calibrated against the stored model, the model
+//! dropped, and each result saved and read again.
+
+use std::sync::atomic::AtomicBool;
+
+use super::super::{
+    assert_colour_model_carried, ColourCalibrationError, ColourCalibrationOptions,
+    ColourCalibrationState, ColourModel, ColourModelError, ImageCalibrationOutcome,
+    ImageColourRecord, StoredColourModel,
+};
+use super::{demo_photographs_through, demo_recon, demo_truth, Photographs};
+use crate::camera::sampler::test_pool;
+use crate::progress::Progress;
+use crate::SfmrReconstruction;
+
+/// `recon` saved under a temporary directory and read again. The demo has
+/// no workspace to resolve, so the file is read as columns.
+fn saved_and_read(recon: &SfmrReconstruction) -> SfmrReconstruction {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("recon.sfmr");
+    recon.save(&path, &Progress::none()).unwrap();
+    SfmrReconstruction::from_sfmr_data(sfmtool_sfmr_format::read_sfmr(&path).unwrap()).unwrap()
+}
+
+/// The bits of every record and curve of a model's images and cameras.
+fn record_bits(model: &ColourModel, images: std::ops::Range<usize>) -> Vec<u32> {
+    model.images()[images]
+        .iter()
+        .flat_map(|r| [r.exposure_offset].into_iter().chain(r.channel_offsets))
+        .chain(model.vignetting().iter().flat_map(|v| {
+            v.coefficients_rgb
+                .into_iter()
+                .flatten()
+                .chain([v.covered_radius])
+        }))
+        .map(f32::to_bits)
+        .collect()
+}
+
+/// `recon`, whose model is calibrated, with image 0 reset to not calibrated
+/// and every other part of the stored model as it was.
+fn with_image_0_not_calibrated(recon: &SfmrReconstruction) -> SfmrReconstruction {
+    let stored = recon.colour_model();
+    let mut records = stored.model().images().to_vec();
+    records[0] = ImageColourRecord::IDENTITY;
+    let mut errors = stored.image_record_standard_errors_stops_rgb().to_vec();
+    errors[0] = [f32::NAN; 3];
+    let model = ColourModel::new(records, stored.model().vignetting().to_vec()).unwrap();
+    let reset = StoredColourModel::new(model, errors, stored.calibration().cloned()).unwrap();
+    recon.with_colour_model(reset).unwrap()
+}
+
+#[test]
+fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
+    let recon = demo_recon();
+    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
+    let options = ColourCalibrationOptions::default();
+    let (calibrated, calibration) = recon
+        .calibrate_colour_model(
+            &photographs.views(),
+            test_pool(),
+            &options,
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
+    assert!(calibration.model.images().iter().all(|r| r.calibrated));
+    // The reconstruction holds what the calibration returned, and the input
+    // is as it was.
+    assert_eq!(
+        calibrated.colour_model(),
+        &StoredColourModel::from_calibration(&calibration).unwrap()
+    );
+    let record = calibrated.colour_model().calibration().unwrap();
+    assert_eq!(record.point_count, calibration.point_count as u64);
+    assert_eq!(
+        record.held_out_leftover_stops_rgb,
+        calibration.held_out_leftover_stops_rgb
+    );
+    assert_eq!(
+        record.image_connected_sets,
+        calibration.image_connected_sets
+    );
+    assert!(recon.colour_model().is_identity());
+    assert!(calibrated.content_hash.content_xxh128.is_empty());
+    // Every point, image and camera is the input's.
+    assert_eq!(
+        calibrated.content_xxh128().unwrap().points3d_xxh128,
+        recon.content_xxh128().unwrap().points3d_xxh128
+    );
+    assert_colour_model_carried(&calibrated, &saved_and_read(&calibrated));
+}
+
+#[test]
+fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest_bit_for_bit() {
+    use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated, NotCalibrated};
+    let recon = demo_recon();
+    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
+    let views = photographs.views();
+    let options = ColourCalibrationOptions::default();
+    let (calibrated, _) = recon
+        .calibrate_colour_model(&views, test_pool(), &options, &Progress::none())
+        .unwrap();
+    let before = calibrated.colour_model();
+    let reset = with_image_0_not_calibrated(&calibrated);
+
+    let (added, report) = reset
+        .calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
+        .unwrap();
+    assert_eq!(
+        report.image_outcomes,
+        [
+            NewlyCalibrated,
+            AlreadyCalibrated,
+            AlreadyCalibrated,
+            AlreadyCalibrated,
+            AlreadyCalibrated
+        ]
+    );
+    let stored = added.colour_model();
+    assert_eq!(stored.model(), &report.model);
+    assert!(stored.model().images()[0].calibrated);
+    // Image 0 is back within a few hundredths of a stop of its joint record.
+    let (joint, alone) = (before.model().images()[0], stored.model().images()[0]);
+    for c in 0..3 {
+        let difference = (joint.log2_gains()[c] - alone.log2_gains()[c]).abs();
+        assert!(difference < 0.03, "image 0 moved by {difference} stops");
+    }
+    // Every other record, every curve and every other standard error are
+    // the joint calibration's bit for bit.
+    assert_eq!(
+        record_bits(stored.model(), 1..5),
+        record_bits(before.model(), 1..5)
+    );
+    let error_bits = |m: &StoredColourModel| -> Vec<[u32; 3]> {
+        m.image_record_standard_errors_stops_rgb()
+            .iter()
+            .map(|e| e.map(f32::to_bits))
+            .collect()
+    };
+    assert_eq!(error_bits(stored)[1..], error_bits(before)[1..]);
+    assert_eq!(
+        stored.image_record_standard_errors_stops_rgb()[0],
+        report.image_record_standard_errors_stops_rgb[0]
+    );
+    // The record still describes the joint calibration, with the connected
+    // sets this calibration gave.
+    let (was, is) = (before.calibration().unwrap(), stored.calibration().unwrap());
+    assert_eq!(is.image_connected_sets, report.image_connected_sets);
+    assert_eq!(
+        (is.point_count, is.observation_count, is.options),
+        (was.point_count, was.observation_count, was.options)
+    );
+    assert_eq!(
+        is.held_out_leftover_stops_rgb,
+        was.held_out_leftover_stops_rgb
+    );
+    assert_eq!(
+        (
+            is.held_out_leftover_common_stops,
+            is.held_out_leftover_chromatic_stops
+        ),
+        (
+            was.held_out_leftover_common_stops,
+            was.held_out_leftover_chromatic_stops
+        )
+    );
+    assert_colour_model_carried(&added, &saved_and_read(&added));
+
+    // The result is stored only against a model of its own size, and a
+    // newly calibrated record only beside a calibration record.
+    assert!(matches!(
+        StoredColourModel::identity(4, 1).with_newly_calibrated_images(&report),
+        Err(ColourModelError::Counts {
+            model_images: 5,
+            images: 4,
+            ..
+        })
+    ));
+    assert!(matches!(
+        StoredColourModel::identity(5, 1).with_newly_calibrated_images(&report),
+        Err(ColourModelError::Stored { .. })
+    ));
+
+    // Without image 0's photograph its record cannot be fitted: it stays not
+    // calibrated, with no standard error, and the model is the one given.
+    let mut without = views.clone();
+    without[0] = None;
+    let (kept, report) = reset
+        .calibrate_uncalibrated_images(&without, test_pool(), &options, &Progress::none())
+        .unwrap();
+    assert_eq!(report.image_outcomes[0], NotCalibrated);
+    assert_eq!(kept.colour_model(), reset.colour_model());
+    assert!(
+        kept.colour_model().image_record_standard_errors_stops_rgb()[0]
+            .iter()
+            .all(|e| e.is_nan())
+    );
+}
+
+#[test]
+fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
+    let recon = demo_recon();
+    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
+    let refused = recon.calibrate_uncalibrated_images(
+        &photographs.views(),
+        test_pool(),
+        &ColourCalibrationOptions::default(),
+        &Progress::none(),
+    );
+    assert_eq!(
+        refused.err(),
+        Some(ColourCalibrationError::NoSettledCalibration)
+    );
+    // A camera's curve with no calibrated image is no joint calibration
+    // either.
+    let model = recon.colour_model();
+    let mut vignetting = model.model().vignetting().to_vec();
+    vignetting[0].coefficients_rgb = [[-0.25, 0.0, 0.0]; 3];
+    vignetting[0].covered_radius = 0.8;
+    let curve_only = recon
+        .with_colour_model(
+            StoredColourModel::new(
+                ColourModel::new(model.model().images().to_vec(), vignetting).unwrap(),
+                model.image_record_standard_errors_stops_rgb().to_vec(),
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        curve_only
+            .calibrate_uncalibrated_images(
+                &photographs.views(),
+                test_pool(),
+                &ColourCalibrationOptions::default(),
+                &Progress::none(),
+            )
+            .err(),
+        Some(ColourCalibrationError::NoSettledCalibration)
+    );
+    // Options out of range and a cancel are the calibration's own errors.
+    let bad = ColourCalibrationOptions {
+        min_texels: 0,
+        ..Default::default()
+    };
+    assert!(matches!(
+        recon.calibrate_colour_model(&photographs.views(), test_pool(), &bad, &Progress::none()),
+        Err(ColourCalibrationError::Options(_))
+    ));
+    let flag = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&flag);
+    assert!(matches!(
+        recon.calibrate_colour_model(
+            &photographs.views(),
+            test_pool(),
+            &ColourCalibrationOptions::default(),
+            &cancelled
+        ),
+        Err(ColourCalibrationError::Cancelled)
+    ));
+}
+
+#[test]
+fn dropping_the_colour_model_leaves_the_identity_model() {
+    let recon = demo_recon();
+    let calibrated = recon
+        .with_colour_model(StoredColourModel::for_tests(
+            recon.image_count(),
+            recon.camera_count(),
+        ))
+        .unwrap();
+    let dropped = calibrated.drop_colour_model();
+    assert_eq!(
+        dropped.colour_model(),
+        &StoredColourModel::identity(recon.image_count(), recon.camera_count())
+    );
+    assert!(dropped.colour_model().calibration().is_none());
+    assert!(dropped.content_hash.content_xxh128.is_empty());
+    // The calibrated input is unchanged, and a reconstruction with the
+    // identity model already is returned as it is.
+    assert!(!calibrated.colour_model().is_identity());
+    let loaded = saved_and_read(recon);
+    let again = loaded.drop_colour_model();
+    assert!(!again.content_hash.content_xxh128.is_empty());
+    assert_eq!(
+        again.content_hash.content_xxh128,
+        loaded.content_hash.content_xxh128
+    );
+}
