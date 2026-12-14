@@ -1121,6 +1121,11 @@ There's no special exit action; you just start moving the camera center.
 Pressing Z again (with no frustum selected) performs zoom-to-fit as usual.
 Pressing Home also exits camera view (explicit reset).
 
+Camera view also ends, with the viewport where it stands, when the photograph
+it looks through is deleted, by Delete Image or by a redo of one, as
+[edit-history.md](edit-history.md) says; an undo that puts the image back does
+not enter it again.
+
 ---
 
 ## Distorted Frustum Rendering
