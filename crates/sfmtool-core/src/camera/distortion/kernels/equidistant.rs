@@ -12,7 +12,7 @@
 //! `SFMTOOL_FISHEYE` spline models use as their base.
 
 use super::radial_ray::{radial_ray_jacobian, NormalizedRayJacobian};
-use super::{blend_fisheye_ray, equidistant_to_ray};
+use super::{blend_fisheye_ray, checked_equidistant_to_ray, equidistant_to_ray};
 use crate::camera::distortion::{UNDISTORT_EPS, UNDISTORT_MAX_ITER};
 
 /// OpenCV fisheye (equidistant) distortion.
@@ -295,29 +295,30 @@ pub(in crate::camera::distortion) fn equidistant_fisheye_to_ray(
 /// which is a ray, not a rounding error. This is the inverse the bundle
 /// adjustment's retriangulation and direction re-estimation read.
 ///
-/// `k1 = 0` short-circuits to [`equidistant_to_ray`], keeping the
+/// `k1 = 0` short-circuits to [`checked_equidistant_to_ray`], keeping the
 /// `SimpleRadialFisheye { k1 = 0 }` convention bit-identical to the native
-/// `EQUIDISTANT_FISHEYE` model at every radius. Past the fold (`r_d` above
+/// `EQUIDISTANT_FISHEYE` model at every radius: `None` past `r_d = π`, where
+/// no ray maps. With `k1 ≠ 0` the result is always `Some`. Past the fold (`r_d` above
 /// the map's peak, where Newton reports non-convergence) the identity
 /// extrapolation is kept: there is no inverse to return there.
 pub(in crate::camera::distortion) fn simple_radial_fisheye_to_ray(
     x_d: f64,
     y_d: f64,
     k1: f64,
-) -> [f64; 3] {
+) -> Option<[f64; 3]> {
     if k1 == 0.0 {
-        return equidistant_to_ray(x_d, y_d);
+        return checked_equidistant_to_ray(x_d, y_d);
     }
     let r_d = (x_d * x_d + y_d * y_d).sqrt();
     if r_d < 1e-15 {
-        return [0.0, 0.0, 1.0];
+        return Some([0.0, 0.0, 1.0]);
     }
     let (theta, converged) = recover_theta_equidistant(r_d, k1, 0.0, 0.0, 0.0);
     if !converged {
-        return equidistant_to_ray(x_d, y_d);
+        return Some(equidistant_to_ray(x_d, y_d));
     }
     let s = theta.sin() / r_d;
-    [x_d * s, y_d * s, theta.cos()]
+    Some([x_d * s, y_d * s, theta.cos()])
 }
 
 /// Project a unit ray through the equidistant fisheye model, working in theta-space.

@@ -117,7 +117,8 @@ impl CameraIntrinsics {
     ///
     /// `None` where no ray projects to the pixel
     /// ([`CameraModel::undistort_to_ray`]): past the reach of an
-    /// `SFMTOOL_FISHEYE` spline, the radius it maps `θ = π` to, and where a
+    /// `SFMTOOL_FISHEYE` spline, the radius it maps `θ = π` to, past `f·π`
+    /// from the principal point for `EQUIDISTANT_FISHEYE`, and where a
     /// spline that violates the monotonicity invariant has no preimage.
     pub fn pixel_to_ray(&self, u: f64, v: f64) -> Option<[f64; 3]> {
         if let Some(step) = self.rolling_shutter_step() {
@@ -132,7 +133,8 @@ impl CameraIntrinsics {
     }
 
     /// The ray through pixel `(u, v)`, or where the lens maps no ray to it
-    /// (past the reach of an `SFMTOOL_FISHEYE` spline), the ray of the
+    /// (past the reach of an `SFMTOOL_FISHEYE` spline or of
+    /// `EQUIDISTANT_FISHEYE`), the ray of the
     /// farthest pixel on the segment from the principal point to `(u, v)`
     /// that has one, found by bisection to `2⁻³⁰` of the segment.
     ///

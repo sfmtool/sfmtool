@@ -326,7 +326,8 @@ destination pixel, we call `pixel_to_ray` on the destination camera to get a
 ray, then project that ray into the source camera to get the source pixel
 coordinates. `pixel_to_ray` returns `None` for a pixel no ray projects to,
 past the reach of an `SFMTOOL_FISHEYE` spline
-([sfmtool-fisheye-kernels.md](sfmtool-fisheye-kernels.md#reach)), and the
+([sfmtool-fisheye-kernels.md](sfmtool-fisheye-kernels.md#reach)) or `f·π`
+from the principal point of an `EQUIDISTANT_FISHEYE` camera, and the
 warp map leaves such a destination pixel `NaN`, as it does one whose ray the
 source does not see.
 

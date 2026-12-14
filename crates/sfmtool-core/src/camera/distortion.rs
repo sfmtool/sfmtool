@@ -743,10 +743,11 @@ impl CameraModel {
     /// `(0, 0, −1)`).
     ///
     /// `None` where no ray maps to the point: past the reach of an
-    /// `SFMTOOL_FISHEYE` spline (the radius it maps `θ = π` to), and where a
-    /// spline model's map has no preimage for the radius at all (a spline
-    /// that violates the monotonicity invariant). Every other model has a ray
-    /// for every point.
+    /// `SFMTOOL_FISHEYE` spline (the radius it maps `θ = π` to), past
+    /// `r_d = π` for `EQUIDISTANT_FISHEYE` and `SIMPLE_RADIAL_FISHEYE` with
+    /// `k1 = 0` (the same reach with no spline), and where a spline model's
+    /// map has no preimage for the radius at all (a spline that violates the
+    /// monotonicity invariant). Every other model has a ray for every point.
     pub fn undistort_to_ray(&self, x_d: f64, y_d: f64) -> Option<[f64; 3]> {
         // Equirectangular is derived directly in the canonical frame; every
         // other model runs the legacy optical-frame kernels and maps the
@@ -804,8 +805,8 @@ impl CameraModel {
 
             // Distortion-free equidistant: `θ = r_d` outright — no Newton
             // recovery and no wide-angle blend, both of which exist only to
-            // cope with the distortion polynomial.
-            CameraModel::EquidistantFisheye { .. } => equidistant_to_ray(x_d, y_d),
+            // cope with the distortion polynomial. No ray past `r_d = π`.
+            CameraModel::EquidistantFisheye { .. } => checked_equidistant_to_ray(x_d, y_d)?,
 
             // Radial spline: the exact Newton inverse of the monotone
             // `θ_d(θ)`, no wide-angle blend (same policy as
@@ -831,7 +832,7 @@ impl CameraModel {
             CameraModel::SimpleRadialFisheye {
                 radial_distortion_k1: k,
                 ..
-            } => simple_radial_fisheye_to_ray(x_d, y_d, *k),
+            } => simple_radial_fisheye_to_ray(x_d, y_d, *k)?,
 
             CameraModel::RadialFisheye {
                 radial_distortion_k1: k1,

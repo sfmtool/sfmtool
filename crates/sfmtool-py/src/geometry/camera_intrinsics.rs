@@ -487,7 +487,9 @@ impl PyCameraIntrinsics {
     ///     List [rx, ry, rz] unit ray direction in camera space, or None
     ///     where the lens maps no ray to the pixel: past the reach of an
     ///     ``SFMTOOL_FISHEYE`` spline (the radius it maps 180° off the axis
-    ///     to), or where a spline that is not monotone has no preimage.
+    ///     to), past ``focal_length * pi`` from the principal point for
+    ///     ``EQUIDISTANT_FISHEYE``, or where a spline that is not monotone
+    ///     has no preimage.
     fn pixel_to_ray(&self, u: f64, v: f64) -> Option<[f64; 3]> {
         self.inner.pixel_to_ray(u, v)
     }
