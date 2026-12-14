@@ -450,10 +450,12 @@ pub(crate) struct TrackBody {
     /// observation index, rendered the first time the pointer rests on the
     /// tile and dropped with [`TrackBody::common_tiles`].
     common_contexts: HashMap<usize, Option<tile::DrawnContext>>,
-    /// The colour model [`TrackBody::common_tiles`] were mapped through, held
-    /// rather than named by the version it came from, so a recalibration, a
-    /// drop, an undo or a redo that changes the node's model drops them and an
-    /// edit that leaves the model as it was keeps them.
+    /// The colour model [`TrackBody::common_tiles`] and
+    /// [`TrackBody::common_contexts`] were mapped through, held rather than
+    /// named by the version it came from, so a recalibration, a drop, an undo
+    /// or a redo that changes the node's model drops them and an edit that
+    /// leaves the model as it was keeps them. `None` while neither holds a
+    /// picture.
     common_for: Option<ColourModel>,
     /// The self-similarity surface plot of each observation, by observation
     /// index, with the surface and tolerance it was drawn from. Checked
@@ -1493,6 +1495,7 @@ impl TrackBody {
         )?;
         let tile = self.unless_failed(observation, tile);
         let texture_id = tile.as_ref().map(|texture| texture.id());
+        self.note_mapped_through(recon);
         self.common_tiles.insert(observation, tile);
         texture_id
     }
@@ -1534,6 +1537,7 @@ impl TrackBody {
                     format!("bench_common_tile_context_{}_{observation}", image.index()),
                 )
             });
+            self.note_mapped_through(recon);
             self.common_contexts.insert(observation, drawn);
         }
         self.common_contexts
@@ -1558,18 +1562,26 @@ impl TrackBody {
         self.common_colour && common_colour_refusal(recon, track).is_none()
     }
 
-    /// Drop the tiles mapped into the common colour space when the colour
-    /// model they were mapped through is not the one `recon` holds, so a
-    /// recalibration, a drop, an undo or a redo shows the model the node
-    /// holds now on the frame it lands. Compared only while the box is
-    /// ticked, since nothing is mapped while it is clear; the comparison is
-    /// of one record per image and one curve per camera.
+    /// Drop the tiles and hover views mapped into the common colour space
+    /// when the colour model they were mapped through is not the one `recon`
+    /// holds, so a recalibration, a drop, an undo or a redo shows the model
+    /// the node holds now on the frame it lands.
+    ///
+    /// Run on every frame before anything is drawn, whatever the box holds:
+    /// a click ticks the box partway through a frame, after this has run, and
+    /// the rows below it then read the mapped pictures on that same frame,
+    /// so they must already be the current model's. Kept pictures are what
+    /// can be stale, so with none kept there is nothing to compare and
+    /// [`TrackBody::common_for`] is cleared; the first picture mapped after
+    /// that records the model it was mapped through
+    /// ([`TrackBody::note_mapped_through`]). With pictures kept the
+    /// comparison is of one record per image and one curve per camera.
     fn recolour_if_stale(&mut self, recon: &SfmrReconstruction) {
-        if !self.common_colour {
+        if self.common_tiles.is_empty() && self.common_contexts.is_empty() {
+            self.common_for = None;
             return;
         }
-        let model = recon.colour_model().model();
-        if self.common_for.as_ref() == Some(model) {
+        if self.common_for.as_ref() == Some(recon.colour_model().model()) {
             return;
         }
         self.common_tiles.clear();
@@ -1577,7 +1589,18 @@ impl TrackBody {
         self.needs.retain(|(_, picture), _| {
             !matches!(picture, Picture::CommonTile | Picture::CommonContext)
         });
-        self.common_for = Some(model.clone());
+        self.common_for = None;
+    }
+
+    /// Record the colour model a picture about to be kept was mapped through,
+    /// `recon`'s, where no kept picture has recorded one yet. Every kept
+    /// picture was mapped on a frame whose [`Self::recolour_if_stale`] left
+    /// the kept ones current, through the model `recon` holds on that frame,
+    /// so they all share the one model recorded.
+    fn note_mapped_through(&mut self, recon: &SfmrReconstruction) {
+        if self.common_for.is_none() {
+            self.common_for = Some(recon.colour_model().model().clone());
+        }
     }
 
     /// The header's left column: the track's own patch ([`show_track_patch`])

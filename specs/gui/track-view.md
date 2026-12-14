@@ -869,9 +869,12 @@ can judge a calibration by eye: where the model is right, the tiles of one
 point seen in differently exposed photographs look alike in brightness and
 colour. The box stands under the track's own patch, in both modes, as the
 *Visibility* box stands under the patch surface beside it. It is clear when
-the viewer starts. Its hover text says what it draws, that a value brighter
-than white is drawn white, that a row whose image is not calibrated keeps
-its tile and is marked, and that only the drawing changes.
+the viewer starts. Its hover text, in its own words rather than these, says
+what it draws and what it is for, that a value brighter than white is drawn
+white, that a row whose image is not calibrated keeps its tile as rendered
+and is marked, and that only the drawing changes: every reading, bar and
+verdict is taken on the tiles as rendered, and the track's own patch is drawn
+as stored.
 
 **It changes what is drawn and nothing else.** Every reading, bar, verdict,
 score and cell of the table is taken on the tiles as rendered, as the colour
@@ -961,12 +964,19 @@ are dropped with the tiles, when the track's `Arc` or label changes, and also
 whenever the colour model the node holds at its cursor is not the one they
 were mapped through. The body holds that model itself (`common_for`, a copy of
 its one record per image and one curve per camera), not an address or the
-version it came from, as the tiles' key holds the track's `Arc`; it is
-compared on each frame the box is ticked, before any row draws. So a
-calibration, a drop, an undo or a redo draws the node's model on the frame it
-lands, with no frame of the old one, even where the step keeps the bench
-track's `Arc`, and an edit that leaves the model as it was keeps the mapped
-pictures. The mapping is done where the tile is rendered, on the GUI thread
+version it came from, as the tiles' key holds the track's `Arc`, and records
+it when it keeps the first mapped picture after holding none. It compares that
+model with the node's on every frame it holds a mapped picture, whether the
+box is ticked or not, before anything is drawn (`recolour_if_stale`): a click
+ticks the box partway through its frame, after that point, and the rows below
+the box draw on that same frame from what is kept. So a calibration, a drop,
+an undo or a redo draws the node's model on the frame it lands or on the frame
+that ticks the box after it, with no frame of the old one, even where the step
+keeps the bench track's `Arc`, and an edit that leaves the model as it was
+keeps the mapped pictures. With no mapped picture kept there is nothing to
+compare; with some kept, the comparison is of one record per image and one
+curve per camera, which is linear in the image count and estimated at 0.1 to
+0.3 ms per frame at 100,000 images. The mapping is done where the tile is rendered, on the GUI thread
 from photograph tiles decoded off it (§ "The observation table"), and is
 per-texel arithmetic on the rendered picture: a position per texel from the
 warp, and a decode, three gains and an encode per texel. Measured in the
@@ -2898,7 +2908,10 @@ texels, so their geometry is checked without reading pixels off the screen.
   tiles as rendered and ticking it again the same mapped textures; *Calibrate
   Colour Model* draws every row through its new record and none as before;
   *Drop Colour Model* draws every tile as rendered; and its undo the
-  calibrated model's tiles again.
+  calibrated model's tiles again. With the box ticked by a click, cleared by
+  a click, the model calibrated again while it is clear and the box ticked
+  by a third click, the frame of that click itself draws every row through
+  the new model.
 - **Edited mode and the table**:
   [body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs).
   These tests establish the rest of § "One body in two modes", section by

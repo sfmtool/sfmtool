@@ -161,6 +161,35 @@ fn drawn_tile<'a>(
     &uploaded[&texture]
 }
 
+/// Two frames with the pointer at `at`, the second clicking there, adding
+/// what they uploaded to `uploaded`: the click lands on the second frame,
+/// which is the last one drawn.
+fn click_at(
+    panel: &mut TrackBody,
+    ctx: &egui::Context,
+    state: &AppState,
+    at: egui::Pos2,
+    uploaded: &mut Uploaded,
+) {
+    frame(
+        panel,
+        ctx,
+        state,
+        vec![egui::Event::PointerMoved(at)],
+        uploaded,
+    );
+    let mut events = vec![egui::Event::PointerMoved(at)];
+    for pressed in [true, false] {
+        events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    frame(panel, ctx, state, events, uploaded);
+}
+
 /// How each row's tile was coloured on the last frame, in observation order.
 fn colours(panel: &TrackBody) -> Vec<TileColour> {
     let mut rows: Vec<_> = panel.rows().iter().collect();
@@ -196,7 +225,7 @@ fn a_calibrated_row_draws_its_tile_in_the_common_colour_space_and_the_others_are
     frames(&mut panel, &ctx, &state, &mut uploaded);
     assert!(colours(&panel).iter().all(|&c| c == TileColour::AsRendered));
     let at = menu_entry_pos(&mut panel, &ctx, &state, COMMON_COLOUR_LABEL);
-    at_pointer(&mut panel, &ctx, &state, at, true);
+    click_at(&mut panel, &ctx, &state, at, &mut uploaded);
     assert!(panel.common_colour, "a click ticks the box");
     frames(&mut panel, &ctx, &state, &mut uploaded);
 
@@ -459,5 +488,54 @@ fn the_mapped_tiles_follow_the_box_and_the_colour_model() {
             *drawn_tile(&panel, &uploaded, o) == *picture,
             "row {o} undone"
         );
+    }
+}
+
+/// The frame whose click ticks the box draws the tiles of the model the
+/// node holds then, even where the box was ticked before, cleared, and the
+/// model changed while it was clear: the click ticks the box partway through
+/// the frame, after the panel looked at the model, and egui need not draw
+/// another frame after it.
+#[test]
+fn the_frame_that_ticks_the_box_draws_the_current_model() {
+    let start = with_exposures_raised(calibrated_demo(), 0.5);
+    let (mut state, id, label) = on_the_bench(start);
+    let track = track(&state, id, &label);
+    let rows = track.observations.len();
+    let mut panel = TrackBody::new();
+    let ctx = egui::Context::default();
+    let mut uploaded = Uploaded::new();
+    frames(&mut panel, &ctx, &state, &mut uploaded);
+    let at = menu_entry_pos(&mut panel, &ctx, &state, COMMON_COLOUR_LABEL);
+    let click = |panel: &mut TrackBody, state: &AppState, uploaded: &mut Uploaded| {
+        click_at(panel, &ctx, state, at, uploaded);
+    };
+
+    click(&mut panel, &state, &mut uploaded);
+    assert!(panel.common_colour, "the click ticks the box");
+    frames(&mut panel, &ctx, &state, &mut uploaded);
+    let before: Vec<egui::ColorImage> = (0..rows)
+        .map(|o| drawn_tile(&panel, &uploaded, o).clone())
+        .collect();
+    click(&mut panel, &state, &mut uploaded);
+    assert!(!panel.common_colour, "the click clears the box");
+
+    state
+        .start_calibrate_colour_model(id, ColourCalibrationKind::Joint)
+        .expect("not refused");
+    state.finish_background_tasks();
+    assert!(Arc::ptr_eq(&self::track(&state, id, &label), &track));
+
+    click(&mut panel, &state, &mut uploaded);
+    assert!(panel.common_colour, "the click ticks the box again");
+    for (o, old) in before.iter().enumerate() {
+        assert_eq!(colours(&panel)[o], TileColour::Common, "row {o}");
+        let (_, common) = rendered_and_common(&state, id, &track, o);
+        let drawn = drawn_tile(&panel, &uploaded, o);
+        assert!(
+            *drawn == common.expect("calibrated"),
+            "row {o} on the click frame"
+        );
+        assert!(*drawn != *old, "row {o} drew the old model's tile");
     }
 }
