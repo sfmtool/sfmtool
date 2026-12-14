@@ -1537,7 +1537,9 @@ impl App {
 /// drawn; in the frame it can, its photograph is in the texture and the
 /// camera moves onto the image, so the pose and the photograph change
 /// together. A step whose image has left its node, been given another index
-/// or lost its pose ends, the camera staying where it is.
+/// or lost its pose ends, the camera staying where it is, and so does one
+/// found while a camera is held for Move Camera, which never moves off the
+/// image held.
 ///
 /// With no step waiting, the levels the background would draw for the images
 /// before and after the one shown in its node are read ahead
@@ -1561,6 +1563,10 @@ fn settle_camera_view(
         return;
     };
     if let Some(target) = view.switching_to.clone() {
+        if viewer.camera_lock.is_some() {
+            viewer.cancel_camera_view_switch();
+            return;
+        }
         let Some(node) = state
             .node(target.image.recon)
             .filter(|node| crate::viewer_3d::switch_target_holds(node, &target))

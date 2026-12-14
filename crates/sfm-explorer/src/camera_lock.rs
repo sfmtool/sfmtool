@@ -114,8 +114,10 @@ pub(crate) fn refusal(state: &AppState, viewer: &Viewer3D) -> Option<String> {
 ///
 /// Snaps the viewport to that camera's **stored** pose, keeping the field of
 /// view: a free-look offset the reviewer happened to be holding is not an edit
-/// anybody made, and the lens is not what is being moved. Returns the sentence
-/// saying why not when the lock cannot be entered.
+/// anybody made, and the lens is not what is being moved. A camera-view step
+/// still waiting for its photograph ends: the camera taken in hand is the one
+/// the view shows, and the step landing later would move the view off it.
+/// Returns the sentence saying why not when the lock cannot be entered.
 pub(crate) fn enter(viewer: &mut Viewer3D, state: &mut AppState) -> Result<(), String> {
     if let Some(why) = refusal(state, viewer) {
         return Err(format!("Cannot move the camera: {why}."));
@@ -156,6 +158,7 @@ pub(crate) fn enter(viewer: &mut Viewer3D, state: &mut AppState) -> Result<(), S
     let basename = lock.basename(node).to_string();
     let label = node.label.clone();
 
+    viewer.cancel_camera_view_switch();
     snap_to(viewer, &lock.stored, node);
     viewer.camera_lock = Some(lock);
     // The eraser brush would push a version between the lock's start and its

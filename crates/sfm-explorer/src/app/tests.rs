@@ -1079,3 +1079,38 @@ fn a_camera_view_step_onto_an_unreadable_photograph_lands_with_none() {
     );
     assert_eq!(frames.shown(), None);
 }
+
+/// Taking the camera in hand ends a step that waits for its photograph: the
+/// lock holds the image camera view shows, and the step's photograph landing
+/// afterwards moves neither the camera nor camera view off it.
+#[test]
+fn taking_the_camera_in_hand_ends_a_waiting_camera_view_step() {
+    let mut frames = CameraViewFrames::new();
+    frames.look_through(0, |_| true);
+    frames.step(3);
+    frames.frame();
+    assert!(
+        frames.viewer.switching_to().is_some(),
+        "landed before the read"
+    );
+
+    crate::camera_lock::enter(&mut frames.viewer, &mut frames.state)
+        .expect("the camera looked through is taken in hand");
+    let held = frames.viewer.camera.camera.position;
+    for _ in 0..4 {
+        frames.tasks.run_off_this_thread();
+        frames.frame();
+    }
+    let lock = frames.viewer.camera_lock.as_ref().expect("still held");
+    assert_eq!(lock.image, frames.image(0));
+    assert_eq!(frames.viewer.switching_to(), None, "the step was kept");
+    assert_eq!(
+        frames.viewer.camera_view.as_ref().map(|view| view.image),
+        Some(frames.image(0)),
+        "camera view left the held image"
+    );
+    assert_eq!(
+        frames.viewer.camera.camera.position, held,
+        "the camera moved"
+    );
+}

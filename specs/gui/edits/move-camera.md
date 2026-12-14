@@ -54,7 +54,10 @@ by the implicit rule below.
 On entry the viewport is **snapped to the camera's exact pose**, the same
 placement entering camera view performs, so a free-look offset the reviewer
 happened to have does not become an edit nobody made. The snap keeps the
-viewport's field of view: the lens is not what is being moved.
+viewport's field of view: the lens is not what is being moved. The camera taken
+in hand is the one the view shows, and a camera-view step still waiting for its
+photograph ends ([`../camera-views.md`](../camera-views.md) § "A step waits for
+its photograph"), so the view never moves off the camera held.
 
 **While locked**, every navigation input moves the pending pose rather than the
 viewport alone. No input leaves camera view while the lock is held, because the
