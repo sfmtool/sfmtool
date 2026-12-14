@@ -244,3 +244,16 @@ fn the_names_are_remembered_by_a_weak_to_the_base_looked_for() {
     assert_eq!(Arc::strong_count(&base), strong, "the entry held no Arc");
     assert_eq!(Arc::weak_count(&base), weak - 1, "the entry held a Weak");
 }
+
+/// A closed node's entry is dropped once the node has left the scene, so it
+/// keeps no base's allocation for the rest of the session.
+#[test]
+fn a_closed_nodes_names_entry_is_dropped() {
+    let (_dir, saved, _) = saved_out_of_core_recon();
+    let (mut state, id, _tasks, _paths) = opened(&saved, 1 << 30);
+    assert!(!state.drive_thumbnail_fills());
+    assert!(state.thumbnail_fills.names_checked.contains_key(&id));
+    state.close_node(id).expect("the node closes");
+    assert!(!state.drive_thumbnail_fills());
+    assert!(!state.thumbnail_fills.names_checked.contains_key(&id));
+}

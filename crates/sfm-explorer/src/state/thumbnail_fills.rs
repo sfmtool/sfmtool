@@ -73,8 +73,8 @@ pub(crate) struct ThumbnailFills {
     /// new base at that address, which would then read as checked. A `Weak`
     /// keeps the allocation, so no other base can be placed at its address
     /// while the entry names it, but not the reconstruction's arrays, which
-    /// an `Arc` would keep alive after an undo history or a closed node let
-    /// the base go: nothing removes a closed node's entry.
+    /// an `Arc` would keep alive after an undo history let the base go. A
+    /// closed node's entry is dropped by the next drive.
     names_checked: HashMap<ReconId, Weak<SfmrReconstruction>>,
 }
 
@@ -111,6 +111,10 @@ impl AppState {
     ///
     /// [`DisplayThumbnails::with_names`]: crate::display_thumbnails::DisplayThumbnails::with_names
     fn drive_added_rows(&mut self) -> bool {
+        let scene = &self.scene;
+        self.thumbnail_fills
+            .names_checked
+            .retain(|id, _| scene.iter().any(|node| node.id == *id));
         for node in &self.scene {
             let base = &node.edited().base;
             if self
