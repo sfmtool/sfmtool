@@ -16,28 +16,29 @@ two run at the same time (§ "Two queues"), so a bundle adjustment of one
 reconstruction does not stop a person opening another file or fitting a track
 on another reconstruction's bench. A task started while its queue is busy
 **waits** behind the tasks already waiting there, and starts when they have
-landed. The twenty-three operations are `Open`, which reads files and
-makes them nodes (§ "Opening a file"); the eight whole-value edits, `Bundle
-adjust`, `Convert to embedded patches`, `Convert to patch surfaces`, `Drop
-patch surfaces`, `Retriangulate all points`, `Refit all points`, `Switch camera
-model` and `Prune covered observations`; `Add image to
-tracks`; the eleven the bench runs, `Fit track`, `Set track stage`, `Finite
-difference normal`, `Grid plane normal`, `Grown plane normal`, `Pairwise flow
-normal`, `Search descriptors`, `Geometry
-search`, `Build index files`, `Create track at pixel` and `Find nearby tracks`
-([bench.md](bench.md)); `Build SIFT files`, which builds the `.sift` files the
-index files are read from ([index-files.md](index-files.md) § "Building the
-.sift files"); and `Find points`, which computes the track table
+landed. The table under § "Two queues" names every operation, and a test
+holds a copy of it to `Operation::ALL`; they are of a few kinds. `Open` reads files and
+makes them nodes (§ "Opening a file"), and `Load demo data` writes the demo
+scene and opens it as a node (§ "Loading demo data"). The whole-reconstruction
+edits, `Bundle adjust`, `Add images` and `Calibrate colour model` among them,
+read one reconstruction and push its next version
+([edits/README.md](edits/README.md)). The bench's steps, `Fit track`, `Grown
+plane normal` and `Find nearby tracks` among them, run from the bench, and
+`Build index files` builds the index files some of them read
+([bench.md](bench.md)). `Build SIFT files` builds the `.sift` files the index
+files are read from ([index-files.md](index-files.md) § "Building the .sift
+files"), and `Find points` computes the track table
 columns a `find_points` call needs and the track table cache lacks
-([mcp-server.md](mcp-server.md) § "`find_points`"). `Switch camera model` is a camera model proposal's
-Apply: the switch of one camera followed by the retriangulation of the tracks
-its images observe, as one version
+([mcp-server.md](mcp-server.md) § "`find_points`"). `Switch camera model` is a
+camera model proposal's Apply: the switch of one camera followed by the
+retriangulation of the tracks its images observe, as one version
 ([edits/switch-camera-model.md](edits/switch-camera-model.md)); it polls the
-flag on either side of the switch and inside the retriangulation. Every one of them is **cancellable**. Five
-more are **quiet tasks**: work the viewer starts by itself to keep a panel
-current, which runs from the fast queue, gives way to every task someone asks
-for, locks no node, writes no row for running and is not reported on the wire
-(§ "Quiet tasks"). `Live evaluation` keeps the bench's measurements current
+flag on either side of the switch and inside the retriangulation. Every
+operation is **cancellable**. Five of them are **quiet tasks**: work the viewer
+starts by itself to keep a panel current, which runs from the fast queue,
+gives way to every task someone asks for, locks no node, writes no row for
+running and is not reported on the wire (§ "Quiet tasks"). `Live evaluation`
+keeps the bench's measurements current
 ([bench.md](bench.md) § "Live evaluation"). `Camera model proposal` is a
 camera model proposal's job: it switches the camera and, for its preview,
 retriangulates the tracks while the proposal is open, and Apply installs its
