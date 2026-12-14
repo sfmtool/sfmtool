@@ -162,12 +162,6 @@ fn transform(transform: &sfmtool_core::Se3Transform) -> Value {
     })
 }
 
-/// The palette name of a node's tint, or `None` when it is drawn in its own
-/// colors.
-///
-/// The name rather than the RGB triple, because a name is what
-/// `set_reconstruction_display` accepts back and what the `Tint` menu shows the
-/// human — the two of them have to be able to say the same word.
 /// A scene entry's `colour_model` block: `calibrated_images`, how many images
 /// the model holds as calibrated, and `held_out_leftover_stops_rgb`, the last
 /// joint calibration's held-out leftover per channel in stops, `null` where
@@ -186,6 +180,12 @@ fn colour_model(recon: &SfmrReconstruction) -> Value {
     })
 }
 
+/// The palette name of a node's tint, or `None` when it is drawn in its own
+/// colors.
+///
+/// The name rather than the RGB triple, because a name is what
+/// `set_reconstruction_display` accepts back and what the `Tint` menu shows the
+/// human — the two of them have to be able to say the same word.
 fn tint_name(node: &SceneNode) -> Option<String> {
     match node.tint {
         scene::NodeTint::Original => None,

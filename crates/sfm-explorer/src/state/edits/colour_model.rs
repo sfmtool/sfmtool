@@ -71,8 +71,10 @@ impl ColourCalibrationKind {
 /// camera model proposal's sentence folded in, observations with no inline
 /// keypoint, points with no patch frame, no posed image), asked through the
 /// gate the whole-value runs that read photographs share, in sentences that
-/// name what a calibration does. They are the core calibration's own
-/// refusals asked before the gesture. Whether every photograph can be read is
+/// name what a calibration does. The keypoint reason is the core
+/// calibration's own refusal asked before the gesture; the other two refuse a
+/// run with no patch to render or no pose to render it at, which the core
+/// would answer with no image calibrated. Whether every photograph can be read is
 /// not asked here, because it reads files and the menu asks this every frame
 /// it is open; the job refuses it on the worker.
 pub(crate) fn calibrate_colour_model_refusal(
