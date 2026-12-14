@@ -27,11 +27,11 @@ use crate::scene::ReconId;
 use crate::state::AppState;
 
 /// The pictures one frame uploaded, by texture.
-type Uploaded = HashMap<egui::TextureId, egui::ColorImage>;
+pub(super) type Uploaded = HashMap<egui::TextureId, egui::ColorImage>;
 
 /// One frame of the panel with `events`, adding every whole picture it
 /// uploaded to `uploaded`.
-fn frame(
+pub(super) fn frame(
     panel: &mut TrackBody,
     ctx: &egui::Context,
     state: &AppState,

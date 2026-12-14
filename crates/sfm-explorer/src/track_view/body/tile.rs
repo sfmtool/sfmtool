@@ -64,6 +64,14 @@
 //! not at the display resolution ([`tile_sampler`]): the sampler rule applied
 //! to the same Jacobian the *Zoom* column reads, so a view is drawn with the
 //! sampler the bench's kernels render it with.
+//!
+//! **With *Common colour* ticked a track-stage row of a calibrated image is
+//! drawn in the common colour space** ([`common_image`], [`common_context`]):
+//! the same picture, each texel mapped through the row's photograph's colour
+//! record by core's `tile_in_common_colour` at the photograph position the
+//! texel was read at (`view_tile_sample_positions` of the same warp), and
+//! encoded again for display, clamped to `0 ..= 255`. No reading is taken
+//! on it.
 
 use std::borrow::Cow;
 
@@ -75,8 +83,11 @@ use sfmtool_core::camera::{CameraIntrinsics, PhotographReadError, TiledPhotograp
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::cloud::{OrientedPatch, SurfaceSide};
 use sfmtool_core::patch::cluster_refine::{sample_source_member_grid, ClusterRefineParams};
+use sfmtool_core::patch::normal_refine::{ProjectedImage, TileRender};
+use sfmtool_core::patch::reference_view::{view_tile_sample_positions, ViewTile};
 use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::progress::Progress;
+use sfmtool_core::reconstruction::colour_model::{tile_in_common_colour, PhotographColourRecord};
 use sfmtool_core::reconstruction::PatchSurfaceHeights;
 use sfmtool_core::SfmrReconstruction;
 
@@ -300,6 +311,133 @@ pub(super) fn image(
     }
 }
 
+/// The colour record of the photograph of `recon`'s image `image`, or `None`
+/// where the image is not calibrated in `recon`'s colour model: such an
+/// image has no colour information, so its tiles are drawn as rendered. The
+/// record is made for the photograph's size, its camera's width and height,
+/// the size a calibration reads it at.
+pub(super) fn colour_record(
+    recon: &SfmrReconstruction,
+    image: u32,
+) -> Option<PhotographColourRecord> {
+    let image = image as usize;
+    let model = recon.colour_model().model();
+    if !model.images().get(image)?.calibrated {
+        return None;
+    }
+    let camera_index = recon.image_set.images.get(image)?.camera_index as usize;
+    let camera = recon.image_set.cameras.get(camera_index)?;
+    model
+        .photograph_record(image, camera_index, camera.width, camera.height)
+        .ok()
+}
+
+/// Whether any image of `recon` is calibrated in its colour model: without
+/// one the *Common colour* box has nothing to draw.
+pub(super) fn any_image_calibrated(recon: &SfmrReconstruction) -> bool {
+    (recon.colour_model().model().images().iter()).any(|record| record.calibrated)
+}
+
+/// The picture [`image()`] draws for one track-stage row, in the common colour
+/// space of `record`, the colour record of the row's photograph
+/// ([`colour_record`]): each texel mapped by [`in_common_colour`] at the
+/// photograph position the warp read it at. `None` where [`image()`] renders
+/// nothing, and at the cluster stage, whose tile is the refinement kernel's
+/// grid rather than a warp of the patch, so has no such positions.
+pub(super) fn common_image(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+    observation: usize,
+    surface: Option<&RenderSurface>,
+    src: &TiledPhotograph,
+    pool: &RegionPool,
+    record: &PhotographColourRecord,
+) -> Result<Option<egui::ColorImage>, PhotographReadError> {
+    let Some((patch_frame, camera, pose, keypoint)) =
+        track_tile_geometry(recon, track, observation)
+    else {
+        return Ok(None);
+    };
+    let Some(picture) = image(recon, track, observation, surface, src, pool)? else {
+        return Ok(None);
+    };
+    let row_surface = row_surface(surface, track, observation);
+    let view = ProjectedImage {
+        camera: &camera,
+        cam_from_world: &pose,
+        source: src,
+    };
+    let positions = view_tile_sample_positions(
+        patch_frame,
+        row_surface.as_ref().map(|surface| &surface.heights),
+        &view,
+        Some(keypoint),
+        super::patch::PATCH_RES as usize,
+    );
+    Ok(Some(in_common_colour(
+        &picture,
+        &positions,
+        record,
+        patch_frame,
+    )))
+}
+
+/// `picture`, a square render of one photograph whose texel `k`, row-major,
+/// was read at photograph position `positions[k]`, mapped into the common
+/// colour space through `record`, the colour record of that photograph, by
+/// core's `tile_in_common_colour`, and encoded again for display by
+/// `CommonColourTile::encoded_rgb`, each value rounded and clamped to
+/// `0 ..= 255`.
+///
+/// A texel without colour (alpha `0`, a texel the view does not show of a
+/// patch surface) or with no position stays as it was, as does a texel off
+/// the photograph, which is black and maps to black. `patch_frame` is the
+/// frame the picture was rendered through, for the `ViewTile` the core
+/// function takes, which reads only the tile's samples and the flags saying
+/// which carry data.
+pub(super) fn in_common_colour(
+    picture: &egui::ColorImage,
+    positions: &[Option<[f32; 2]>],
+    record: &PhotographColourRecord,
+    patch_frame: &OrientedPatch,
+) -> egui::ColorImage {
+    let [w, h] = picture.size;
+    let mut samples = ndarray::Array3::<u8>::zeros((h, w, 3));
+    let mut valid = Vec::with_capacity(w * h);
+    for (k, pixel) in picture.pixels.iter().enumerate() {
+        let [r, g, b, a] = pixel.to_array();
+        samples[[k / w, k % w, 0]] = r;
+        samples[[k / w, k % w, 1]] = g;
+        samples[[k / w, k % w, 2]] = b;
+        valid.push(a != 0);
+    }
+    let coverage = valid.iter().filter(|&&v| v).count() as f64 / valid.len().max(1) as f64;
+    let tile = ViewTile {
+        samples,
+        valid,
+        patch_frame: patch_frame.clone(),
+        jacobian: None,
+        sampler: super::patch::FALLBACK_SAMPLER,
+        coverage,
+        clipped_share: None,
+        viewing_angle: None,
+        render: TileRender::FlatSquare,
+    };
+    let common = tile_in_common_colour(&tile, positions, record)
+        .expect("a square three-channel tile with one position per texel");
+    let encoded = common.encoded_rgb();
+    let pixels = (picture.pixels.iter().enumerate())
+        .map(|(k, &pixel)| {
+            if !common.valid[k] {
+                return pixel;
+            }
+            let level = |c: usize| encoded[[k / w, k % w, c]].round().clamp(0.0, 255.0) as u8;
+            egui::Color32::from_rgb(level(0), level(1), level(2))
+        })
+        .collect();
+    egui::ColorImage::new([w, h], pixels)
+}
+
 /// A tile in context: the picture the hover view draws, and the places it
 /// marks on it, each in the picture's own texels, `(0, 0)` its top-left corner
 /// and `(side, side)` its bottom-right.
@@ -367,6 +505,41 @@ pub(super) fn context(
     src: &TiledPhotograph,
     pool: &RegionPool,
 ) -> Result<Option<TileContext>, PhotographReadError> {
+    context_through(recon, track, observation, surface, src, pool, None)
+}
+
+/// The hover view [`context()`] draws for one track-stage row, in the common
+/// colour space of `record`, the colour record of the row's photograph, as
+/// [`common_image`] draws the tile: the picture around the tile mapped at the
+/// positions of its own warp, and the tile in its middle mapped at its own,
+/// so the middle is [`common_image`]'s tile texel for texel. `None` where
+/// [`context()`] is, and at the cluster stage, as for [`common_image`].
+pub(super) fn common_context(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+    observation: usize,
+    surface: Option<&RenderSurface>,
+    src: &TiledPhotograph,
+    pool: &RegionPool,
+    record: &PhotographColourRecord,
+) -> Result<Option<TileContext>, PhotographReadError> {
+    if !matches!(track.stage, Stage::Track(_)) {
+        return Ok(None);
+    }
+    context_through(recon, track, observation, surface, src, pool, Some(record))
+}
+
+/// [`context()`], with every picture in it mapped through `record` where
+/// there is one ([`common_context`]).
+fn context_through(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+    observation: usize,
+    surface: Option<&RenderSurface>,
+    src: &TiledPhotograph,
+    pool: &RegionPool,
+    record: Option<&PhotographColourRecord>,
+) -> Result<Option<TileContext>, PhotographReadError> {
     let Some(row) = track.observations.get(observation) else {
         return Ok(None);
     };
@@ -398,9 +571,19 @@ pub(super) fn context(
             let mut picture = super::patch::patch_frame_color_image(
                 &wide, None, camera, &pose, src, pool, side, sampler,
             )?;
+            let view = ProjectedImage {
+                camera,
+                cam_from_world: &pose,
+                source: src,
+            };
+            if let Some(record) = record {
+                // `wide` is already where it is drawn, so no keypoint slides it.
+                let positions = view_tile_sample_positions(&wide, None, &view, None, side as usize);
+                picture = in_common_colour(&picture, &positions, record, &wide);
+            }
             let row_surface = row_surface(surface, track, observation);
             if let Some(row_surface) = &row_surface {
-                let tile = super::patch::patch_frame_color_image(
+                let mut tile = super::patch::patch_frame_color_image(
                     &tile_patch_frame,
                     Some(row_surface),
                     camera,
@@ -410,6 +593,16 @@ pub(super) fn context(
                     tile_side,
                     tile_sampler(recon, track, observation, surface),
                 )?;
+                if let Some(record) = record {
+                    let positions = view_tile_sample_positions(
+                        &tile_patch_frame,
+                        Some(&row_surface.heights),
+                        &view,
+                        None,
+                        tile_side as usize,
+                    );
+                    tile = in_common_colour(&tile, &positions, record, &tile_patch_frame);
+                }
                 paste_middle(&mut picture, &tile);
             }
             let heights = row_surface.as_ref().map(|surface| &surface.heights);

@@ -63,11 +63,11 @@ use super::{
     bar_box, max_self_similarity_radius, measurements, percent, provenance_text, radius_number,
     row_ellipse, row_grids, row_radius, row_surface, self_similarity_cell_color,
     self_similarity_ellipse_text, significant, zncc_cell_color, BodyMode, BoxHover, BoxName,
-    BoxesMoved, Judgement, RowGrids, TrackBody, TrackBodyResponse, MAX_PROJECTION_ERROR_LABEL,
-    MAX_PROJECTION_ERROR_NAME, MAX_PROJECTION_ERROR_TIP, MAX_SELF_SIMILARITY_LABEL,
-    MAX_SELF_SIMILARITY_NAME, MAX_SELF_SIMILARITY_TIP, MAX_SHIFT_LABEL, MAX_SHIFT_NAME,
-    MAX_SHIFT_TIP, MIN_ZNCC_LABEL, MIN_ZNCC_MIDDLE_LABEL, MIN_ZNCC_MIDDLE_NAME,
-    MIN_ZNCC_MIDDLE_TIP, MIN_ZNCC_NAME, MIN_ZNCC_TIP,
+    BoxesMoved, Judgement, RowGrids, TileColour, TrackBody, TrackBodyResponse,
+    MAX_PROJECTION_ERROR_LABEL, MAX_PROJECTION_ERROR_NAME, MAX_PROJECTION_ERROR_TIP,
+    MAX_SELF_SIMILARITY_LABEL, MAX_SELF_SIMILARITY_NAME, MAX_SELF_SIMILARITY_TIP, MAX_SHIFT_LABEL,
+    MAX_SHIFT_NAME, MAX_SHIFT_TIP, MIN_ZNCC_LABEL, MIN_ZNCC_MIDDLE_LABEL, MIN_ZNCC_MIDDLE_NAME,
+    MIN_ZNCC_MIDDLE_TIP, MIN_ZNCC_NAME, MIN_ZNCC_TIP, NOT_CALIBRATED_MARK,
 };
 use crate::bench::ViewOnlyStep;
 use crate::scene::{ImageRef, ReconId};
@@ -172,6 +172,9 @@ pub(crate) struct RowSummary {
     /// Whether the row drew a rendered tile, rather than the empty frame that
     /// stands in when there is nothing to render.
     pub(crate) tile: bool,
+    /// How the tile was coloured: as rendered, in the common colour space, or
+    /// as rendered and marked not calibrated (*Common colour*).
+    pub(crate) tile_colour: TileColour,
     /// Whether the row drew the crop of its photograph around the patch's
     /// outline, rather than the empty frame that stands in for it.
     pub(crate) crop: bool,
@@ -1816,7 +1819,7 @@ impl TrackBody {
             egui::pos2(x0 + cols.tile, cy - TILE_SIZE / 2.0),
             egui::vec2(TILE_SIZE, TILE_SIZE),
         );
-        let tile = self.ensure_tile(ui.ctx(), recon, track, observation, state);
+        let (tile, colour) = self.ensure_shown_tile(ui.ctx(), recon, track, observation, state);
         match tile {
             Some(texture) => {
                 ui.painter().image(
@@ -1836,6 +1839,9 @@ impl TrackBody {
                         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                         egui::Color32::WHITE,
                     );
+                }
+                if colour == TileColour::NotCalibrated {
+                    paint_not_calibrated(ui, tile_rect);
                 }
             }
             None => {
@@ -1857,7 +1863,24 @@ impl TrackBody {
             )
             .on_hover_ui(|ui| {
                 ui.label(egui::RichText::new(&name).strong());
-                match self.ensure_context(ui.ctx(), recon, track, observation, state) {
+                let drawn = match colour {
+                    TileColour::Common => self
+                        .row_colour_record(recon, track, observation)
+                        .and_then(|record| {
+                            self.ensure_common_context(
+                                ui.ctx(),
+                                recon,
+                                track,
+                                observation,
+                                state,
+                                &record,
+                            )
+                        }),
+                    TileColour::AsRendered | TileColour::NotCalibrated => {
+                        self.ensure_context(ui.ctx(), recon, track, observation, state)
+                    }
+                };
+                match drawn {
                     Some(drawn) => drawn.show(ui),
                     // Asked about in the arm, not in a guard, which would
                     // borrow the panel while the answer does.
@@ -1868,7 +1891,7 @@ impl TrackBody {
                             ui.label(match self.read_failure(observation) {
                                 Some(why) => read_failure_text(why),
                                 // Not drawn yet: its photograph tiles are loading.
-                                None if !self.contexts.contains_key(&observation) => {
+                                None if !self.context_asked(observation, colour) => {
                                     HOVER_LOADING.to_string()
                                 }
                                 None => "Nothing around this patch could be rendered.".to_string(),
@@ -1877,6 +1900,9 @@ impl TrackBody {
                     }
                 }
                 if let Some(caption) = self.visibility_caption(row.image) {
+                    ui.label(caption);
+                }
+                if let Some(caption) = colour.caption() {
                     ui.label(caption);
                 }
             });
@@ -2231,6 +2257,7 @@ impl TrackBody {
             checks,
             grids,
             tile: tile.is_some(),
+            tile_colour: colour,
             crop: cropped,
             self_similarity_plot: plotted,
             reference,
@@ -2259,6 +2286,29 @@ use crate::state::BUILDING_MIPMAP_LABEL;
 /// The hover text of a tile or crop cell whose photograph read failed: `why`.
 pub(super) fn read_failure_text(why: &str) -> String {
     format!("The photograph could not be read: {why}")
+}
+
+/// Over the tile `rect` of a row whose image is not calibrated, drawn as
+/// rendered while *Common colour* is in effect: [`NOT_CALIBRATED_MARK`] in
+/// the tile's top-left corner, drawn as the Image Browser draws its `no pose`
+/// mark on a thumbnail (amber words on a dark backing, so they read over a
+/// bright photograph and a dark one alike), in the small text style and
+/// wrapped to the tile's width, which is narrower than a thumbnail, so the
+/// two words stand on two lines. The
+/// tile's hover view says what it means.
+fn paint_not_calibrated(ui: &egui::Ui, rect: egui::Rect) {
+    const INSET: f32 = 2.0;
+    let galley = ui.painter().layout(
+        NOT_CALIBRATED_MARK.to_string(),
+        egui::TextStyle::Small.resolve(ui.style()),
+        crate::image_browser::MARK_COLOUR,
+        rect.width() - 3.0 * INSET,
+    );
+    let at = rect.left_top() + egui::vec2(INSET, INSET);
+    let backing = egui::Rect::from_min_size(at, galley.size()).expand(INSET);
+    ui.painter()
+        .rect_filled(backing, 2.0, crate::image_browser::MARK_BACKING);
+    ui.painter().galley(at, galley, egui::Color32::WHITE);
 }
 
 impl TrackBody {

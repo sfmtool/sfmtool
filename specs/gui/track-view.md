@@ -52,7 +52,8 @@ holds the copy and go-to icon buttons the header draws beside a point ID in
 either mode, and
 [body/](../../crates/sfm-explorer/src/track_view/body/) is the one body that
 draws both modes: `mod.rs` the header, the toolbar and the boxes, `table.rs` the
-observation table, `tile.rs` the tile each row draws and its hover view,
+observation table, `tile.rs` the tile each row draws and its hover view, as
+rendered and in the common colour space (§ "Common colour"),
 `crop.rs` the values of a row's crop read off its track, `surface_plot.rs` the self-similarity surface plot,
 [`patch_surface.rs`](../../crates/sfm-explorer/src/track_view/body/patch_surface.rs)
 the pictures of the track's patch surface (§ "The patch surface"), `reference.rs` the
@@ -618,8 +619,8 @@ nothing else on the bench: the bench as a list is the Scene tree's.
 and the viewed track and its bars are `AppState`'s, so a step taken anywhere, in
 this panel, in the Scene tree or by an undo, shows here on the next frame. What
 the body owns is about looking rather than about the track: where the boxes
-stand during a drag, whether *Lock* is ticked, the tiles and crops it has
-rendered, the header's summary, and the bars' judgement of each row.
+stand during a drag, whether *Lock* and *Common colour* are ticked, the tiles
+and crops it has rendered, the header's summary, and the bars' judgement of each row.
 
 #### The header
 
@@ -711,7 +712,8 @@ a direction before any number is read.
 
 **The track's own patch stands at the left, under the header**, 64 points
 square (`STORED_PATCH_SIZE`) with nearest filtering and no label, since the
-picture says what it is. The line under the header, the toolbar and the
+picture says what it is, with the *Common colour* box under it (§ "Common
+colour"). The line under the header, the toolbar and the
 geometry search box stand to its right, and the table's separator runs directly
 under it. At the track stage it is the patch bitmap
 (`TrackPayload::bitmap`): for the viewed track that is the point's stored patch,
@@ -857,6 +859,120 @@ track with no surface. A view of a measured surface whose render is the flat
 render (a field included everywhere at height `0` that the view sees whole)
 draws the same picture, but its tile still follows the measured surface, as
 its readings do, so its hover view says the box shows the patch surface.
+
+#### Common colour
+
+A reconstruction holds a colour model, one colour record per photograph
+([`../core/reconstruction/colour-model.md`](../core/reconstruction/colour-model.md)),
+and the **Common colour** box draws each row's tile through it, so a person
+can judge a calibration by eye: where the model is right, the tiles of one
+point seen in differently exposed photographs look alike in brightness and
+colour. The box stands under the track's own patch, in both modes, as the
+*Visibility* box stands under the patch surface beside it. It is clear when
+the viewer starts. Its hover text says what it draws, that a value brighter
+than white is drawn white, that a row whose image is not calibrated keeps
+its tile and is marked, and that only the drawing changes.
+
+**It changes what is drawn and nothing else.** Every reading, bar, verdict,
+score and cell of the table is taken on the tiles as rendered, as the colour
+model is applied by no reading at this stage
+([`../drafts/image-photometric-model.md`](../drafts/image-photometric-model.md)),
+and toggling the box pushes no version and writes no Action Log row. It is a
+control (G10 of [`interaction-rules.md`](interaction-rules.md)) and a tool
+setting of the body for the reason *Lock* is: kept for the session, not in a
+version, not saved with the layout, and, like *Visibility*, not on the wire;
+an agent reads it from `get_widgets`, where it is the check box named
+`Common colour`, and ticks it with `click`, and a `screenshot` of the panel
+shows the tiles it draws.
+
+**What it draws.** With the box ticked, each track-stage row of an image the
+colour model holds as calibrated draws two pictures in the common colour
+space: its tile in the *Patch* column, and that tile's hover view. Each is
+the picture the box clear draws, mapped by core's `tile_in_common_colour`
+through the colour record of the row's photograph
+(`ColourModel::photograph_record` at its camera's width and height), each
+texel at the photograph position the warp read it at
+(`view_tile_sample_positions` of the same patch frame, surface, keypoint and
+resolution), so the vignetting is applied at each texel's own place on the
+photograph, then encoded again by `CommonColourTile::encoded_rgb`, rounded
+and clamped to `0 ..= 255` ([`tile::common_image`](../../crates/sfm-explorer/src/track_view/body/tile.rs)).
+The hover view maps its picture around the tile at that picture's own
+positions and the tile in its middle at the tile's, so its middle is the
+mapped tile texel for texel (`tile::common_context`). A texel without colour,
+one the view does not show of a measured patch surface, stays transparent, and
+a texel off the photograph stays black. A value the correction lifts past
+white is drawn white, and nothing marks a tile that was clamped: no picture of
+the panel marks a display clamp, and the hover text says it happens.
+
+**What it does not draw through the model**, and why:
+
+- **The crop.** It is the photograph as it is around the patch's outline, the
+  pixels Image Detail draws, and Image Detail draws no photograph through the
+  model.
+- **The *ZNCC* cell's hover**, which shows the stored bitmap, the bitmap as
+  blurred and the row's tile as rendered: they are the pictures the score
+  was read on.
+- **The track's own patch**, in the header and in its chip in the recent items
+  strip, is drawn as stored. A stored bitmap holds the bytes of one render
+  with no record of where its samples were read: the render of the reference
+  observation, or in an older file a mean of the views, or for a bitmap for
+  judging a render from several rows, so it has no one photograph's record to
+  be drawn through and no positions for the vignetting. The reference's own
+  row is the render the bitmap was made from, and its tile is drawn through
+  its record beside the other rows, so the comparison the box is for is among
+  the rows.
+
+**A row of an image that is not calibrated** has no colour record (it is
+treated as having no colour information,
+[`../drafts/image-photometric-model.md`](../drafts/image-photometric-model.md#images-that-are-not-calibrated)),
+so its tile and the tile's hover view are drawn as rendered, and the tile
+carries the mark `not calibrated` in its top-left corner: amber words on a dark
+backing, as the Image Browser draws its `no pose` mark on a thumbnail
+([`multi-panel-image-browser.md`](multi-panel-image-browser.md)), in the small
+text style and wrapped to the tile's width, on two lines. The rows the box did not change
+are the marked ones. The tile's hover view ends with a line saying which:
+`Colour: in the common colour space, through this photograph's colour
+record`, or `Colour: as rendered, since this image is not calibrated in the
+colour model and has no colour record to draw it through`.
+
+**The box is greyed where it has nothing to draw**, with its hover text
+saying why, and keeps its tick while greyed, as *Lock* is at the cluster
+stage:
+
+- **At the cluster stage**, whose tiles are the grid the refinement kernel
+  samples rather than renders of the patch, so they have no warp to read the
+  positions from: *"At the cluster stage a row's tile is the grid the
+  refinement kernel samples, not the patch rendered from its photograph, so
+  it is drawn as read. Move the track to the track stage to see its tiles in
+  the common colour space."*
+- **Where no image is calibrated**, as in a file with the identity model or
+  after *Drop Colour Model*: *"No image of this reconstruction is calibrated
+  in its colour model, so every tile would be drawn as rendered. Calibrate
+  Colour Model, on the reconstruction's context menu in the Scene tree,
+  calibrates it."* The toolbar's entries are greyed with their reason in the
+  same way, rather than drawn enabled and doing nothing.
+
+**The mapped pictures are cached beside the tiles.** Each row's mapped tile
+and its hover view are rendered the first time they are asked for and kept by
+observation index (`TrackBody::common_tiles`, `common_contexts`), apart from
+the tiles as rendered, so clearing the box draws the kept tiles as rendered
+and ticking it again draws the kept mapped ones without mapping again. They
+are dropped with the tiles, when the track's `Arc` or label changes, and also
+whenever the colour model the node holds at its cursor is not the one they
+were mapped through. The body holds that model itself (`common_for`, a copy of
+its one record per image and one curve per camera), not an address or the
+version it came from, as the tiles' key holds the track's `Arc`; it is
+compared on each frame the box is ticked, before any row draws. So a
+calibration, a drop, an undo or a redo draws the node's model on the frame it
+lands, with no frame of the old one, even where the step keeps the bench
+track's `Arc`, and an edit that leaves the model as it was keeps the mapped
+pictures. The mapping is done where the tile is rendered, on the GUI thread
+from photograph tiles decoded off it (§ "The observation table"), and is
+per-texel arithmetic on the rendered picture: a position per texel from the
+warp, and a decode, three gains and an encode per texel. Measured in the
+test build on the demo scene, it adds about 1.3 ms to a tile's 0.9 ms render
+at 64 texels a side, and about 7.5 ms to its hover view's 3.3 ms at 320, once
+per row and model.
 
 #### The toolbar
 
@@ -1616,7 +1732,7 @@ that is not there prints a bare `-`, with no unit.
 | Column | Cluster stage | Track stage |
 |---|---|---|
 | Crop | the photograph around the observation's parallelogram, with the parallelogram over it; hovering it shows it in context, with the patch's two axes in pixels | the photograph around the patch's outline as Image Detail draws it, with the outline over it; hovering it shows it in context, with the projection and the patch's two axes in pixels |
-| Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`, following a measured patch surface (§ "The patch surface"); hovering it shows it in context, with the projection |
+| Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`, following a measured patch surface (§ "The patch surface"); hovering it shows it in context, with the projection; with *Common colour* ticked, in the common colour space where the row's image is calibrated and marked `not calibrated` where it is not (§ "Common colour") |
 | Keep (Edited) | a switch, on for `in` and off for `out`, then a pushpin, solid on a verdict set by hand and a faint outline otherwise; each takes clicks over the whole height of the row; the cell is tinted by what the bars propose | same |
 | Verdict (Viewed) | absent: a cluster has no Viewed mode | `in` or `out`, the verdict the read-only bars give the row, with the number of bars an `out` row fails in brackets (`out (2)`), in a cell tinted green or red by it; `-` untinted where nothing has measured the row, or on the pinned reference row the bars cannot judge until the bitmap is rendered again |
 | Img | the image's index; hovering it shows the file name whole, as hovering *Name* does | the same |
@@ -2763,6 +2879,26 @@ texels, so their geometry is checked without reading pixels off the screen.
   surface paint the scale and the *Visibility* box and give each drawn tile
   an overlay, none with the box cleared; with an unmeasured surface they paint
   `unmeasured` and no box; and on a node with no patch surfaces neither.
+- **Common colour** (§ "Common colour"):
+  [track_view/body/tests/common_colour.rs](../../crates/sfm-explorer/src/track_view/body/tests/common_colour.rs),
+  on a bench track of the demo scene, whose photographs are given an
+  exposure each, with the model a joint calibration of them finds. The box
+  starts clear and a click ticks it; then each row of a calibrated image
+  uploads the tile core's `tile_in_common_colour` maps at the positions of
+  `view_tile_sample_positions`, which is not the tile as rendered, and the
+  row of the image reset to not calibrated uploads the tile as rendered and
+  carries the one `not calibrated` mark painted. Ticking it leaves every
+  row's cells, checks, grids, verdict and hover texts and the panel's
+  response as they were with it clear, on an evaluated track. With no image
+  calibrated it is greyed with its sentence, a click leaves it clear, and a
+  tick held from before draws every tile as rendered and unmarked. A model
+  whose records are the identity on calibrated images draws every tile as
+  rendered. On a bench track whose `Arc` each step keeps, starting from a
+  model whose exposures are raised half a stop, clearing the box draws the
+  tiles as rendered and ticking it again the same mapped textures; *Calibrate
+  Colour Model* draws every row through its new record and none as before;
+  *Drop Colour Model* draws every tile as rendered; and its undo the
+  calibrated model's tiles again.
 - **Edited mode and the table**:
   [body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs).
   These tests establish the rest of § "One body in two modes", section by
@@ -2979,7 +3115,10 @@ texels, so their geometry is checked without reading pixels off the screen.
   [tests/ui_basic.rs](../../crates/sfm-explorer/tests/ui_basic.rs): a real
   viewer refuses a `screenshot` of `camera_intrinsics`, which the stock grid
   keeps behind Track View, with a message naming "Track View". It does not test
-  the box, since what the box decides is covered headlessly.
+  the box, since what the box decides is covered headlessly. On seoul_bull's
+  ground truth, whose colour model is the identity, it finds *Save Patch...*
+  and *Load Patch...* enabled and the *Common colour* box greyed and clear in
+  both modes.
 
 ---
 

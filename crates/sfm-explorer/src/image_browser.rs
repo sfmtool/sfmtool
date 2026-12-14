@@ -90,6 +90,13 @@ fn image_name(recon: &SfmrReconstruction, index: Option<usize>) -> String {
 /// The mark drawn in the corner of the thumbnail of an image with no pose.
 pub(crate) const NO_POSE_MARK: &str = "no pose";
 
+/// The colour of the words of a mark drawn over a picture, such as
+/// [`NO_POSE_MARK`] on a thumbnail.
+pub(crate) const MARK_COLOUR: egui::Color32 = egui::Color32::from_rgb(255, 210, 120);
+
+/// The dark backing behind a mark drawn over a picture.
+pub(crate) const MARK_BACKING: egui::Color32 = egui::Color32::from_black_alpha(180);
+
 /// The lines of the tooltip on thumbnail `index`: the image's name as the
 /// reconstruction stores it, the path it is read from (`workspace_dir` joined
 /// with the name, as Image Detail reads it), and its index among the images,
@@ -796,15 +803,11 @@ impl ImageBrowser {
             // tooltip explains (`unposed`).
             if !recon.image_set.images[i].is_posed() {
                 let galley = ui.ctx().fonts_mut(|fonts| {
-                    fonts.layout_no_wrap(
-                        NO_POSE_MARK.to_owned(),
-                        font.clone(),
-                        egui::Color32::from_rgb(255, 210, 120),
-                    )
+                    fonts.layout_no_wrap(NO_POSE_MARK.to_owned(), font.clone(), MARK_COLOUR)
                 });
                 let at = thumb_rect.left_top() + egui::vec2(3.0, 3.0);
                 let backing = egui::Rect::from_min_size(at, galley.size()).expand(2.0);
-                painter.rect_filled(backing, 2.0, egui::Color32::from_black_alpha(180));
+                painter.rect_filled(backing, 2.0, MARK_BACKING);
                 painter.galley(at, galley, egui::Color32::WHITE);
             }
 
