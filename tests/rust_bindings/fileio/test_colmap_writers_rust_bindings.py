@@ -7,8 +7,8 @@
 An array whose rows have the wrong width is a `ValueError` naming it, raised
 by the binding as it reads the array. Arrays of the right width whose lengths
 disagree, or a camera, image, point or feature index out of range, are an
-`OSError` from the writer, raised before anything is written. Neither writer panics on such
-input.
+`OSError` from the writer, raised before anything is written. Neither writer
+panics on such input.
 """
 
 import numpy as np
