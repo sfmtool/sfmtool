@@ -192,10 +192,12 @@ const MAX_KEPT_TILES: usize = 32;
 /// The most levels kept for the 3D view's background, the one asked for
 /// longest ago dropped first: the level camera view shows and the levels of
 /// the images before and after it, which [`prefetch_level`] reads ahead, so a
-/// step either way, and a step back, finds its level kept. Each is at most
-/// 8192 x 6144 RGB, 151 MB, under the GPU's texture limit, and is the
-/// viewport's size or up to twice it: about 9 MB for a 2040 x 1536
-/// photograph in a 1920 px viewport.
+/// step either way, and a step back, finds its level kept. Each is the level
+/// the background draws, as RGB: its longer side is under twice the
+/// viewport's, about 9 MB for a 2040 x 1536 photograph in a 1920 px
+/// viewport, and within the GPU's texture limit of 8192, so at most
+/// 8192 x 6144, 151 MB, for a 4:3 photograph and 8192 x 8192, 201 MB, for a
+/// square one.
 const MAX_KEPT_LEVELS: usize = 3;
 
 /// A file's length and modification time, which tell a file that changed
