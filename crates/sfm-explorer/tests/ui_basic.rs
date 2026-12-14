@@ -1424,6 +1424,9 @@ fn file_menu_items() {
 
 /// Track View's own toolbar lists *Load Patch...* and *Save Patch...* in both
 /// modes: on the viewed point, and on the track after it is put on the bench.
+/// Its header lists the *Common colour* check box in both, greyed and clear,
+/// since the file holds the identity colour model and no image is
+/// calibrated.
 #[test]
 fn track_view_lists_the_patch_file_actions_in_both_modes() {
     let viewer = seoul_bull_in_the_3d_viewer();
@@ -1438,7 +1441,12 @@ fn track_view_lists_the_patch_file_actions_in_both_modes() {
     let actions = |listing: &Value| {
         let save = find_widget(listing, "button", "Save Patch...")?;
         let load = find_widget(listing, "button", "Load Patch...")?;
-        (save["enabled"] == true && load["enabled"] == true).then_some(())
+        let colour = find_widget(listing, "check_box", "Common colour")?;
+        (save["enabled"] == true
+            && load["enabled"] == true
+            && colour["enabled"] == false
+            && colour["toggled"] == false)
+            .then_some(())
     };
     viewer.wait_for(
         panel.clone(),

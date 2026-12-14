@@ -28,8 +28,12 @@ change its images, and the operations that calibrate, store and drop it,
 all in `sfmtool-core`. A `.sfmr` file stores the model
 in its `colour_model/` section
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
-Nothing reads the model: every score and mask is computed on tiles as
-rendered. A Python reconstruction runs the operations through its binding
+No score or mask is computed through the model: every one is computed on
+tiles as rendered. Outside its calibrations the model is applied in one
+place, a picture: Track View's *Common colour* box draws each row's tile
+through `tile_in_common_colour`
+([gui/track-view.md § "Common colour"](../../gui/track-view.md#common-colour)).
+A Python reconstruction runs the operations through its binding
 ([python-bindings.md](../../python-bindings.md#the-colour-model)), and
 `sfm xform --calibrate-colour-model` and `--drop-colour-model` run them
 from the command line
