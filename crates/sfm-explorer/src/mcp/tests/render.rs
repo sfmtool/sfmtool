@@ -1180,6 +1180,94 @@ fn a_move_across_a_deleted_camera_image_follows_it_by_name() {
     assert_eq!(after, Value::Null, "{after}");
 }
 
+/// Camera view follows the photograph it looks through across a
+/// `delete_camera_image` and the moves of the cursor across one, as the
+/// selection does: down an index when an earlier image goes, back with the
+/// undo, and ended when the photograph itself goes -- by the delete or by a
+/// redo of it -- which an undo does not undo.
+#[test]
+fn camera_view_follows_its_photograph_across_a_deleted_camera_image() {
+    let (mut state, mut viewer) = two_reconstructions();
+    let looking_through = |viewer: &Viewer3D| {
+        viewer
+            .camera_view
+            .as_ref()
+            .map(|view| (view.image.index(), view.name.clone()))
+    };
+    let name = "images/A_005.jpg".to_string();
+    call(
+        &mut state,
+        &mut viewer,
+        "set_view",
+        json!({ "look_through": { "camera_image": 5 } }),
+    );
+    assert_eq!(looking_through(&viewer), Some((5, name.clone())));
+
+    // Deleting an earlier image moves the photograph down an index.
+    call(
+        &mut state,
+        &mut viewer,
+        "delete_camera_image",
+        json!({ "reconstruction_label": "alpha", "camera_image": 1 }),
+    );
+    assert_eq!(looking_through(&viewer), Some((4, name.clone())));
+    let out = call(&mut state, &mut viewer, "get_scene", json!({}));
+    assert_eq!(out["view"]["looking_through"]["name"], json!(name), "{out}");
+    call(
+        &mut state,
+        &mut viewer,
+        "undo",
+        json!({ "reconstruction_label": "alpha" }),
+    );
+    assert_eq!(looking_through(&viewer), Some((5, name.clone())));
+    call(
+        &mut state,
+        &mut viewer,
+        "redo",
+        json!({ "reconstruction_label": "alpha" }),
+    );
+    assert_eq!(looking_through(&viewer), Some((4, name.clone())));
+    call(
+        &mut state,
+        &mut viewer,
+        "undo",
+        json!({ "reconstruction_label": "alpha" }),
+    );
+
+    // Deleting the photograph looked through ends camera view, and the undo
+    // that puts the image back does not enter it again.
+    call(
+        &mut state,
+        &mut viewer,
+        "delete_camera_image",
+        json!({ "reconstruction_label": "alpha", "camera_image": 5 }),
+    );
+    assert_eq!(looking_through(&viewer), None);
+    call(
+        &mut state,
+        &mut viewer,
+        "undo",
+        json!({ "reconstruction_label": "alpha" }),
+    );
+    assert_eq!(looking_through(&viewer), None);
+
+    // A redo of that delete, looking through the photograph, ends it too.
+    call(
+        &mut state,
+        &mut viewer,
+        "set_view",
+        json!({ "look_through": { "camera_image": 5 } }),
+    );
+    assert_eq!(looking_through(&viewer), Some((5, name.clone())));
+    call(
+        &mut state,
+        &mut viewer,
+        "redo",
+        json!({ "reconstruction_label": "alpha" }),
+    );
+    assert_eq!(looking_through(&viewer), None);
+}
+
 // ── The index files and the search through them ────────────────────────
 
 /// `get_bench` reports the index files a search would read, the index-files

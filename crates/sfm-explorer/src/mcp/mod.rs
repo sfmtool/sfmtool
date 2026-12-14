@@ -1962,14 +1962,18 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             options,
         } => edit::prune_covered_observations(state, &reconstruction_label, &options),
+        // Camera view follows its photograph to the index the deletion gives
+        // it, or ends where the photograph deleted was the one looked through.
         Command::DeleteCameraImage {
             reconstruction_label,
             camera_image,
-        } => done(edit::delete_camera_image(
-            state,
-            &reconstruction_label,
-            &camera_image,
-        )),
+        } => {
+            let reply = edit::delete_camera_image(state, &reconstruction_label, &camera_image);
+            if reply.is_ok() {
+                crate::camera_lock::follow_camera_view_image(viewer, state);
+            }
+            done(reply)
+        }
         Command::MoveCameraImage {
             reconstruction_label,
             camera_image,

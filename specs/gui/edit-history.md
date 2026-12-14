@@ -203,10 +203,15 @@ by an image index *are* dropped, by all four
 viewer").
 
 **Camera view** follows the photograph by the same rule. It names the image it
-looks through by index and by name, and an undo, a redo or a jump, and a sort
-of the images, put it back on the image of that name in the version at the
-cursor (`camera_lock::follow_camera_view_image`), leaving it as it is where that
-version has no image of the name.
+looks through by index and by name, and an undo, a redo or a jump, a sort of
+the images and a `delete_camera_image` (the image menu's `Delete Image` as
+well) put it back on the image of that name in the version at the cursor
+(`camera_lock::follow_camera_view_image`). Where that version has no image of
+the name, because the photograph looked through is the one deleted, camera view
+ends with the viewport where it stands, as the selection clears; an undo that
+puts the image back does not enter it again, camera view not being part of a
+version. An edit of the node ends a camera held in hand on it first
+([edits/move-camera.md](edits/move-camera.md)).
 
 ## The Edit menu and its shortcuts
 
@@ -406,7 +411,12 @@ a selection following the renumbering of an image deletion onto the same point
 and coming back through the undo, the photograph on screen staying on screen
 across an undo, a redo and a jump, that photograph being found again by name
 across the renumbering an image deletion makes and its undo, and a deleted
-photograph clearing the selection, and the three log texts. The jump is there
+photograph clearing the selection, and the three log texts. Camera view
+following its photograph across a `delete_camera_image` and its undo and redo,
+and ending where that photograph is deleted, is covered over the wire in
+`crates/sfm-explorer/src/mcp/tests/render.rs`, and through the image menu's
+`Delete Image`, with a held camera ended first, in
+`crates/sfm-explorer/src/dock/tests.rs`. The jump is there
 too: a jump back landing where a run of undos would have, a jump forward
 returning to the version it came from, the selection arriving at the same index
 a run of undos leaves it at across a point edit and a renumbering, one log entry

@@ -746,3 +746,48 @@ fn track_view_edited_mode_owns_both_hover_fields() {
     state.forget_unowned_hover();
     assert_eq!(state.hovered_image, None, "kept with no owner");
 }
+
+// ── The image menu's Delete Image, as the dock applies it ───────────────
+
+/// The image menu's `Delete Image` moves camera view down an index with its
+/// photograph when an earlier image goes, ending a camera held in hand on
+/// the node first, and ends camera view when the photograph looked through is
+/// the one deleted.
+#[test]
+fn delete_image_moves_camera_view_with_its_photograph_or_ends_it() {
+    let mut state = AppState::new();
+    state.append_node(demo_node());
+    let id = state.scene[0].id;
+    state.select_recon(id);
+    let viewed = ImageRef::new(id, 5);
+    let images = state.node(id).unwrap().recon().image_set.images.len();
+    let name = state.node(id).unwrap().recon().image_set.images[5]
+        .name
+        .clone();
+    let mut track_view = TrackView::new();
+    with_tabs(&mut state, &mut track_view, |tabs, _ui| {
+        tabs.viewer_3d.panel_size = [640, 480];
+        let looking_through = |tabs: &TabContext<'_>| {
+            tabs.viewer_3d
+                .camera_view
+                .as_ref()
+                .map(|view| (view.image.index(), view.name.clone()))
+        };
+        tabs.state.select_image(Some(viewed));
+        tabs.viewer_3d
+            .jump_to_camera_view(viewed, tabs.state.node(id).unwrap())
+            .expect("the image is posed");
+        crate::camera_lock::enter(tabs.viewer_3d, tabs.state).expect("a camera to hold");
+
+        tabs.apply_image_menu_action(ImageRef::new(id, 1), ImageMenuAction::Delete);
+        assert!(tabs.viewer_3d.camera_lock.is_none(), "the lock was kept");
+        assert_eq!(looking_through(tabs), Some((4, name.clone())));
+
+        tabs.apply_image_menu_action(ImageRef::new(id, 4), ImageMenuAction::Delete);
+        assert_eq!(looking_through(tabs), None);
+    });
+    assert_eq!(
+        state.node(id).unwrap().recon().image_set.images.len(),
+        images - 2
+    );
+}

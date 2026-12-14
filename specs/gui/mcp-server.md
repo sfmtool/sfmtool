@@ -7929,7 +7929,9 @@ where a test hands no host over.
   `selection.point` exactly where they were, and so does a jump. Across a
   `delete_camera_image` the selection follows the photograph by name -- back to
   the index it held before the renumbering -- and a delete of the photograph
-  being looked at clears it, which an undo does not undo.
+  being looked at clears it, which an undo does not undo. Camera view follows
+  the photograph it looks through the same way, and ends where that photograph
+  is the one a `delete_camera_image`, or a redo of one, takes away.
 - **The counts are the version's**: a commit that writes one observation fewer
   than the point it replaces moves `get_scene`'s `observations` by one, and an
   undo moves it back.

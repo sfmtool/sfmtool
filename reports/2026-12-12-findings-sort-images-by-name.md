@@ -29,6 +29,15 @@ entry and the MCP tool `sort_camera_images_by_name`).
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-14): **Done** — the image menu's `Delete Image` and MCP
+> `delete_camera_image` call `camera_lock::follow_camera_view_image` after a
+> successful delete, the menu entry ending a camera held in hand on the node
+> first as the sort does, and `follow_camera_view_image` now ends camera view
+> where the version holds no image of its name, so a delete of the photograph
+> looked through, or a redo of one, ends it; specs `edit-history.md`,
+> `edits/move-camera.md` and `mcp-server.md` updated, branch
+> `fix-1214-04-delete-image-camera-view`._
+
 **A jump in the Edit History panel does not resnap camera view, where Undo and Redo do**
 
 - **Location:** `TabContext::show_edit_history` in
