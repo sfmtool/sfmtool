@@ -366,8 +366,8 @@ fn colmap_rigs_frames_to_py<'py>(
 ///     whose arrays disagree in length or name a rig, frame or sensor it does
 ///     not hold.
 ///   OSError: per-image, per-point or per-observation arrays that disagree in
-///     length, or a camera or track image index out of range, before any file
-///     is written; or a failure to write a file.
+///     length, or a camera index or track image, point or feature index out of
+///     range, before any file is written; or a failure to write a file.
 #[pyfunction]
 pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<()> {
     let cameras: Vec<SfmrCamera> = extract_cameras_as_sfmr(&get_item(data, "cameras")?)?;

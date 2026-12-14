@@ -33,8 +33,10 @@ const INVALID_POINT3D_ID: u64 = u64::MAX;
 /// `save_colmap_binary` does.
 ///
 /// Data whose per-image, per-point or per-observation arrays disagree in
-/// length, or whose camera or track image indexes are out of range, is
-/// [`ColmapIoError::InvalidData`], returned before any file is written.
+/// length, or whose camera indexes or track image, point or feature indexes
+/// are out of range, is [`ColmapIoError::InvalidData`], returned before any
+/// file is written. A track feature index is in range when it is less than
+/// its image's count of `keypoints_per_image`.
 pub fn write_colmap_binary(dir: &Path, data: &ColmapWriteData) -> Result<(), ColmapIoError> {
     validate_write_data(data)?;
     std::fs::create_dir_all(dir)?;
@@ -97,7 +99,8 @@ fn implicit_rigs_frames(data: &ColmapWriteData) -> (Vec<ColmapRig>, Vec<ColmapFr
 }
 
 /// Validate that all arrays in `ColmapWriteData` have consistent lengths and
-/// that its camera and track image indexes are in range.
+/// that its camera indexes and its track image, point and feature indexes are
+/// in range.
 fn validate_write_data(data: &ColmapWriteData) -> Result<(), ColmapIoError> {
     let n = data.image_names.len();
     if data.camera_indexes.len() != n {
@@ -175,6 +178,30 @@ fn validate_write_data(data: &ColmapWriteData) -> Result<(), ColmapIoError> {
         if img_idx as usize >= n {
             return Err(ColmapIoError::InvalidData(format!(
                 "track_image_indexes[{i}] is {img_idx}, out of range for {n} images"
+            )));
+        }
+    }
+    // An observation is written both in its point's track in `points3D.bin`
+    // and as its keypoint's point ID in `images.bin`, so a point or feature
+    // index out of range would leave the two files disagreeing.
+    for (i, &pt_idx) in data.track_point3d_indexes.iter().enumerate() {
+        if pt_idx as usize >= p {
+            return Err(ColmapIoError::InvalidData(format!(
+                "track_point3d_indexes[{i}] is {pt_idx}, out of range for {p} points"
+            )));
+        }
+    }
+    for (i, (&img_idx, &feat_idx)) in data
+        .track_image_indexes
+        .iter()
+        .zip(data.track_feature_indexes)
+        .enumerate()
+    {
+        let num_keypoints = data.keypoints_per_image[img_idx as usize].len();
+        if feat_idx as usize >= num_keypoints {
+            return Err(ColmapIoError::InvalidData(format!(
+                "track_feature_indexes[{i}] is {feat_idx}, out of range for \
+                 {num_keypoints} keypoints in image {img_idx}"
             )));
         }
     }
@@ -321,9 +348,7 @@ fn write_points3d_bin(path: &Path, data: &ColmapWriteData) -> Result<(), ColmapI
         let pt_idx = data.track_point3d_indexes[i] as usize;
         let img_idx = data.track_image_indexes[i];
         let feat_idx = data.track_feature_indexes[i];
-        if pt_idx < num_points {
-            tracks_by_point[pt_idx].push((img_idx, feat_idx));
-        }
+        tracks_by_point[pt_idx].push((img_idx, feat_idx));
     }
 
     for (pt_idx, track) in tracks_by_point.iter().enumerate() {

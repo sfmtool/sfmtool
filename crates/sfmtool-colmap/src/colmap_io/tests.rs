@@ -982,33 +982,72 @@ fn simple_radial_fisheye_import_claims_zero_k_and_keeps_the_rest() {
 }
 
 #[test]
-fn an_out_of_range_camera_or_track_image_index_is_refused_before_writing() {
+fn an_out_of_range_camera_or_track_index_is_refused_before_writing() {
     let cameras = vec![make_pinhole_camera(640, 480, 500.0, 500.0, 320.0, 240.0)];
     let image_names = vec!["a.jpg".to_string(), "b.jpg".to_string()];
     let quaternions_wxyz = vec![[1.0, 0.0, 0.0, 0.0]; 2];
     let translations_xyz = vec![[0.0, 0.0, 0.0]; 2];
-    let keypoints_per_image: Vec<Vec<[f64; 2]>> = vec![vec![[1.0, 2.0]], vec![[3.0, 4.0]]];
+    // Image 0 has one keypoint and image 1 has two.
+    let keypoints_per_image: Vec<Vec<[f64; 2]>> =
+        vec![vec![[1.0, 2.0]], vec![[3.0, 4.0], [5.0, 6.0]]];
     let positions_xyz = vec![[0.0, 0.0, 1.0]];
     let colors_rgb = vec![[0u8, 0, 0]];
     let reprojection_errors = vec![0.0];
-    let track_feature_indexes = vec![0u32, 0];
-    let track_point3d_indexes = vec![0u32, 0];
 
-    let cases: [(&[u32], &[u32], &str); 3] = [
-        (&[0, 0], &[0, 1], ""),
+    // (camera_indexes, track_image_indexes, track_feature_indexes,
+    // track_point3d_indexes, message); an empty message is a valid call.
+    type Case<'a> = (&'a [u32], &'a [u32], &'a [u32], &'a [u32], &'a str);
+    let cases: [Case; 6] = [
+        (&[0, 0], &[0, 1], &[0, 1], &[0, 0], ""),
         (
             &[0, 1],
             &[0, 1],
+            &[0, 1],
+            &[0, 0],
             "camera_indexes[1] is 1, out of range for 1 cameras",
         ),
         (
             &[0, 0],
             &[0, 2],
+            &[0, 1],
+            &[0, 0],
             "track_image_indexes[1] is 2, out of range for 2 images",
+        ),
+        (
+            &[0, 0],
+            &[0, 1],
+            &[0, 1],
+            &[0, 1],
+            "track_point3d_indexes[1] is 1, out of range for 1 points",
+        ),
+        (
+            &[0, 0],
+            &[0, 1],
+            &[0, 2],
+            &[0, 0],
+            "track_feature_indexes[1] is 2, out of range for 2 keypoints in image 1",
+        ),
+        // Feature index 1 is in range for image 1 but not for image 0.
+        (
+            &[0, 0],
+            &[0, 1],
+            &[1, 1],
+            &[0, 0],
+            "track_feature_indexes[0] is 1, out of range for 1 keypoints in image 0",
         ),
     ];
     let tmp = tempfile::tempdir().unwrap();
-    for (i, (camera_indexes, track_image_indexes, message)) in cases.into_iter().enumerate() {
+    for (
+        i,
+        (
+            camera_indexes,
+            track_image_indexes,
+            track_feature_indexes,
+            track_point3d_indexes,
+            message,
+        ),
+    ) in cases.into_iter().enumerate()
+    {
         let write_data = ColmapWriteData {
             cameras: &cameras,
             image_names: &image_names,
@@ -1019,8 +1058,8 @@ fn an_out_of_range_camera_or_track_image_index_is_refused_before_writing() {
             colors_rgb: &colors_rgb,
             reprojection_errors: &reprojection_errors,
             track_image_indexes,
-            track_feature_indexes: &track_feature_indexes,
-            track_point3d_indexes: &track_point3d_indexes,
+            track_feature_indexes,
+            track_point3d_indexes,
             keypoints_per_image: &keypoints_per_image,
             rigs: None,
             frames: None,

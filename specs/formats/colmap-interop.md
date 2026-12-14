@@ -142,8 +142,12 @@ and cross unchanged. Keypoint coordinates are also copied unchanged.
 ## What each direction stores and drops
 
 - **Binary write** checks that the per-image, per-point and per-observation
-  slices have matching lengths and that every camera index and track image
-  index is in range, and refuses the call otherwise, before writing any file.
+  slices have matching lengths, that every camera index and track image index
+  is in range, that every track point index is less than the number of points,
+  and that every track feature index is less than its image's keypoint count,
+  and refuses the call otherwise, before writing any file. Each observation is
+  written twice, in its point's track in `points3D.bin` and as its keypoint's
+  point ID in `images.bin`, so these checks keep the two files in agreement.
   When the caller passes neither rigs nor frames, it writes the implicit rigs
   and frames that the `.sfmr` format defines (one single-sensor rig per
   camera, one frame per image, see

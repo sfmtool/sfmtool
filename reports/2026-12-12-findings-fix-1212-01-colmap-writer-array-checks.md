@@ -28,3 +28,5 @@ arrays they are given before indexing them).
   `specs/formats/colmap-interop.md` § "What each direction stores and drops".
 - **Effort:** Small.
 - **Risk:** Low; a caller that relied on the silent skip gets an error.
+
+> _Status (2026-12-14): **Done** — `validate_write_data` refuses a track point index at or past the number of points and a track feature index at or past its image's keypoint count with `ColmapIoError::InvalidData` naming the array, entry and bound, before any file is written; `write_points3d_bin` no longer skips an out-of-range point; `specs/formats/colmap-interop.md` § "What each direction stores and drops" says so. Branch `fix-1214-02-colmap-binary-index-ranges`._

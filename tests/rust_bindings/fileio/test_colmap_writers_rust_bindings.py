@@ -6,8 +6,8 @@
 
 An array whose rows have the wrong width is a `ValueError` naming it, raised
 by the binding as it reads the array. Arrays of the right width whose lengths
-disagree, or a camera or image index out of range, are an `OSError` from the
-writer, raised before anything is written. Neither writer panics on such
+disagree, or a camera, image, point or feature index out of range, are an
+`OSError` from the writer, raised before anything is written. Neither writer panics on such
 input.
 """
 
@@ -234,6 +234,16 @@ _BINARY_CASES = [
         _set("track_image_indexes", np.array([0, 2], np.uint32)),
         OSError,
         r"track_image_indexes\[1\] is 2, out of range for 2 images",
+    ),
+    (
+        _set("track_point3d_indexes", np.array([0, 1], np.uint32)),
+        OSError,
+        r"track_point3d_indexes\[1\] is 1, out of range for 1 points",
+    ),
+    (
+        _set("track_feature_indexes", np.array([0, 1], np.uint32)),
+        OSError,
+        r"track_feature_indexes\[1\] is 1, out of range for 1 keypoints in image 1",
     ),
     (
         _set_rig("sensor_quaternions_wxyz", np.tile([1.0, 0.0, 0.0, 0.0], (1, 1))),
