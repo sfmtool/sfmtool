@@ -695,6 +695,7 @@ impl SfmrReconstruction {
         let mut metadata = self.metadata.clone();
         metadata.feature_source = self.feature_source().to_string();
         metadata.image_count = image_count as u32;
+        metadata.camera_count = self.image_set.cameras.len() as u32;
         metadata.point_count = point_count as u32;
         metadata.observation_count = observation_count as u32;
         metadata.infinity_point_count = self.point_set.infinity_point_count as u32;
