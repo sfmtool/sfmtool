@@ -33,6 +33,7 @@ _ERROR_TYPES = {
     "ConsensusAtlasBatchError",
     "BuildError",
     "AddImageToTracksError",
+    "ColourCalibrationError",
     "SpawnError",
     "PatchCloudError",
     "CloudRenderError",

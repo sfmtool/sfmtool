@@ -4,8 +4,10 @@
 """The colour model of a `.sfmr` file through Python: the dict `read_sfmr`
 returns and `write_sfmr` takes, a reconstruction's load and save, the rule
 `clone_with_changes` carries it by, the commands that change images, and
-`sfm ws upgrade`. Python has no accessor for a reconstruction's colour model,
-so every test reads it back from a file it wrote under `tmp_path`. See
+`sfm ws upgrade`. Each test reads the model back from a file it wrote under
+`tmp_path`, so what it checks is what the file holds; the reconstruction's
+`colour_model` getter and its operations are tested in
+`tests/rust_bindings/reconstruction/test_colour_model_rust_bindings.py`. See
 `specs/formats/sfmr-file-format.md` § "11. Colour model (version 19+)"."""
 
 import shutil

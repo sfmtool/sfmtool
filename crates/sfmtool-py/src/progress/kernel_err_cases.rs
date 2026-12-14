@@ -34,6 +34,7 @@ use sfmtool_core::patch::spawn::SpawnError;
 use sfmtool_core::patch::stored_bitmap::CloudRenderError;
 use sfmtool_core::patch::{PatchInputError, PatchKernelError};
 use sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError;
+use sfmtool_core::reconstruction::colour_model::ColourCalibrationError;
 use sfmtool_core::spherical::consensus_atlas::ConsensusAtlasBatchError;
 use sfmtool_core::spherical::per_tile_source_stack::BuildError;
 use sfmtool_core::spherical::photometric_ransac::RansacPhotometricError;
@@ -327,6 +328,27 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         AddImageToTracksError,
         "input",
         AddImageToTracksError::NoKeypoints
+    );
+
+    case!(
+        ColourCalibrationError,
+        "cancelled",
+        ColourCalibrationError::Cancelled
+    );
+    case!(
+        ColourCalibrationError,
+        "cancelled",
+        ColourCalibrationError::Photograph(ReadCancelled)
+    );
+    case!(
+        ColourCalibrationError,
+        "photograph",
+        ColourCalibrationError::Photograph(not_found())
+    );
+    case!(
+        ColourCalibrationError,
+        "input",
+        ColourCalibrationError::NoSettledCalibration
     );
 
     case!(
