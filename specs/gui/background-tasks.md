@@ -17,7 +17,7 @@ reconstruction does not stop a person opening another file or fitting a track
 on another reconstruction's bench. A task started while its queue is busy
 **waits** behind the tasks already waiting there, and starts when they have
 landed. The table under § "Two queues" names every operation, and a test
-holds it to `Operation::ALL`; they are of a few kinds. `Open` reads files and
+holds a copy of it to `Operation::ALL`; they are of a few kinds. `Open` reads files and
 makes them nodes (§ "Opening a file"), and `Load demo data` writes the demo
 scene and opens it as a node (§ "Loading demo data"). The whole-reconstruction
 edits, `Bundle adjust`, `Add images` and `Calibrate colour model` among them,
@@ -36,8 +36,9 @@ retriangulation of the tracks its images observe, as one version
 flag on either side of the switch and inside the retriangulation. Every
 operation is **cancellable**. Five of them are **quiet tasks**: work the viewer
 starts by itself to keep a panel current, which runs from the fast queue,
-gives way to every task someone asks for, locks no node, writes no row for running and is not reported on the wire
-(§ "Quiet tasks"). `Live evaluation` keeps the bench's measurements current
+gives way to every task someone asks for, locks no node, writes no row for
+running and is not reported on the wire (§ "Quiet tasks"). `Live evaluation`
+keeps the bench's measurements current
 ([bench.md](bench.md) § "Live evaluation"). `Camera model proposal` is a
 camera model proposal's job: it switches the camera and, for its preview,
 retriangulates the tracks while the proposal is open, and Apply installs its
