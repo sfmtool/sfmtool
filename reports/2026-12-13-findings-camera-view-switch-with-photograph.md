@@ -13,6 +13,8 @@ outside that change.
 - Effort: small.
 - Risk: none (spec only).
 
+> _Status (2026-12-14): **Done** — `specs/gui/image-animation.md` now describes `last_time` and the one-step advance counted from the frame that stepped, rounded up to the next drawn frame with no catch-up after a stall, and no longer claims timing independent of the render frame rate; the rate shortfall this causes is recorded in `reports/2026-12-14-findings-fix-1214-09-image-animation-spec.md`, branch `fix-1214-09-image-animation-spec`._
+
 ## GUI
 
 **An eased entry into camera view asks for the photograph only when the ease ends**

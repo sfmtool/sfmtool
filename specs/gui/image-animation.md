@@ -36,7 +36,8 @@ The image browser holds an `AnimationState` that tracks:
 - Whether playback is active (`playing: bool`)
 - Playback direction (`direction: PlayDirection` — Forward / Backward)
 - Frames per second (`fps: f32`, default 10.0, range 1-60)
-- Accumulated time since last frame advance (`accumulated_time: f64`)
+- The time of the last frame advance (`last_time: f64`), set when playback starts and at each
+  advance
 - Whether to loop at sequence boundaries (`looping: bool`, default true)
 
 ### Controls
@@ -62,10 +63,18 @@ the navigation minibar (no width reduction of the barcode):
 
 ### Playback Behavior
 
-1. **Frame advance**: On each frame, if playing, accumulate `dt` from `ui.input(|i| i.time)`
-   (wall-clock time tracking, not `stable_dt` which is smoothed and may drift). When
-   `accumulated_time >= 1.0 / fps`, emit a selection change and subtract the frame interval.
-   This ensures consistent timing regardless of render framerate.
+1. **Frame advance**: Times are read from egui's input time, `ui.input(|i| i.time)`, the
+   wall-clock time of the frame being drawn, not from `stable_dt`, which is smoothed. While
+   playing, each drawn frame compares its time with `last_time`. When at least one frame
+   interval, 1 / *fps*, has passed, playback steps one image, emits the selection change, and
+   sets `last_time` to this frame's time; otherwise it does nothing that frame. Each interval
+   is therefore counted from the frame that stepped, and an advance can happen only in a drawn
+   frame, so the interval is rounded up to the next drawn frame. The rate is at most the set
+   rate, and lower when 1 / *fps* is not a whole number of the window's frame periods: on a
+   60 Hz display a 40 fps setting steps every second frame, at 30 fps. A late frame is not made
+   up: after a stall of any length, such as a slow frame or a wait for a photograph (§ "Camera
+   View Fly-Through"), the next drawn frame steps one image, never several, and the next
+   interval starts from it, so playback skips no image.
 
 2. **Auto-selection**: When no image is selected and play is pressed, start from image 0
    (forward) or the last image (backward).
@@ -120,9 +129,10 @@ the photograph is in the texture and the camera has moved onto it. The next adva
 frame interval since the last one has passed and the switch has landed, whichever is later, so no
 image is skipped and none is drawn with another's photograph. The frame rate is the set rate while
 the photographs are read faster than it, as the read ahead of the next image usually makes them,
-and the rate the photographs are read at while that is slower: 1 / *fps* or the read time of the
-next image's level, whichever is longer, per image. Outside camera view nothing waits, and
-playback runs at the set rate.
+and the rate the photographs are read at while that is slower: each image is shown for 1 / *fps*
+or the read time of the next image's level, whichever is longer, rounded up to the next drawn
+frame as § "Playback Behavior" item 1 says. Outside camera view nothing waits, and each image is
+shown for 1 / *fps* rounded up the same way.
 
 A frame that advances onto an image with no pose leaves camera view with the viewport where it
 stands, as a `,`/`.` step onto one does, and writes one failed Action Log row naming the image
