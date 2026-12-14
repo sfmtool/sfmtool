@@ -69,12 +69,18 @@ the navigation minibar (no width reduction of the barcode):
    interval, 1 / *fps*, has passed, playback steps one image, emits the selection change, and
    sets `last_time` to this frame's time; otherwise it does nothing that frame. Each interval
    is therefore counted from the frame that stepped, and an advance can happen only in a drawn
-   frame, so the interval is rounded up to the next drawn frame. The rate is at most the set
-   rate, and lower when 1 / *fps* is not a whole number of the window's frame periods: on a
-   60 Hz display a 40 fps setting steps every second frame, at 30 fps. A late frame is not made
-   up: after a stall of any length, such as a slow frame or a wait for a photograph (§ "Camera
-   View Fly-Through"), the next drawn frame steps one image, never several, and the next
-   interval starts from it, so playback skips no image.
+   frame, so the interval is rounded up to the next drawn frame. While playing, the image
+   browser asks for a redraw every frame, so frames are drawn as fast as the window's surface
+   presents them. That depends on the surface's present mode, the first one the GPU adapter
+   lists: on Metal it is `Fifo`, which waits for the display; on DX12 it is `Mailbox`, which
+   does not; on Vulkan it is whichever the driver lists first. The rate is at most the set
+   rate, and lower when 1 / *fps* is not a whole number of the window's frame periods: when
+   frames are drawn at a 60 Hz display's rate, a 40 fps setting steps every second frame, at 30
+   fps; when they are drawn much faster than the set rate, each image is late by less than one
+   of those frame periods. A late frame is not made up: after a stall of any length, such as a
+   slow frame or a wait for a photograph (§ "Camera View Fly-Through"), the next drawn frame
+   steps one image, never several, and the next interval starts from it, so playback skips no
+   image.
 
 2. **Auto-selection**: When no image is selected and play is pressed, start from image 0
    (forward) or the last image (backward).
