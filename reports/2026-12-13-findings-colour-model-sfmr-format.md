@@ -28,3 +28,5 @@ findings are outside that change.
 - Proposed fix: set `metadata.camera_count` from the camera list in `to_sfmr_data`, beside the other counts, and add a test that saves a clone with one more camera and no operation.
 - Effort: small.
 - Risk: low.
+
+> _Status (2026-12-14): **Done** — `to_sfmr_data` sets `metadata.camera_count` from the camera list beside the other counts; the Rust test `a_save_writes_the_camera_count_of_an_edited_camera_list` saves and reads back a value with one more and then one fewer camera with no stamp, and `test_a_clone_leaves_an_image_of_another_name_or_camera_not_calibrated` now saves its clones without an operation, branch `fix-1214-03-save-camera-count`._

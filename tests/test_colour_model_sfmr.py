@@ -328,9 +328,9 @@ def test_a_clone_leaves_an_image_of_another_name_or_camera_not_calibrated(calibr
 
     def saved_model(clone, name):
         out = path.with_name(name)
-        # Saved with an operation, which brings the metadata's camera count
-        # to the cameras the clone has.
-        clone.save(out, operation="clone")
+        # Saved with no operation stamped: the save itself writes the camera
+        # count of the clone's cameras.
+        clone.save(out)
         return read_sfmr(out)["colour_model"]
 
     def reset(model, image):

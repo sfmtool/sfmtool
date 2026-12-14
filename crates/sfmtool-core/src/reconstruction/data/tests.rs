@@ -1199,6 +1199,37 @@ fn saved_demo(points: usize) -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, path)
 }
 
+/// A save writes the camera count of the camera list, so a value whose camera
+/// list an edit grew or shrank saves and reads back without a
+/// [`SfmrReconstruction::stamp_save`] first, as one whose image or point count
+/// changed does.
+#[test]
+fn a_save_writes_the_camera_count_of_an_edited_camera_list() {
+    let (dir, path) = saved_demo(16);
+
+    let mut grown = SfmrReconstruction::load(&path, &Progress::none()).unwrap();
+    assert_eq!(grown.metadata.camera_count, 1);
+    let second = grown.image_set.cameras[0].clone();
+    grown.image_set.cameras.push(second);
+    let last = grown.image_set.images.len() - 1;
+    grown.image_set.images[last].camera_index = 1;
+    let grown_path = dir.path().join("grown.sfmr");
+    grown.save(&grown_path, &Progress::none()).unwrap();
+    let read = SfmrReconstruction::load(&grown_path, &Progress::none()).unwrap();
+    assert_eq!(read.metadata.camera_count, 2);
+    assert_eq!(read.camera_count(), 2);
+    assert_eq!(read.image_set.images[last].camera_index, 1);
+
+    let mut shrunk = read;
+    shrunk.image_set.images[last].camera_index = 0;
+    shrunk.image_set.cameras.pop();
+    let shrunk_path = dir.path().join("shrunk.sfmr");
+    shrunk.save(&shrunk_path, &Progress::none()).unwrap();
+    let read = SfmrReconstruction::load(&shrunk_path, &Progress::none()).unwrap();
+    assert_eq!(read.metadata.camera_count, 1);
+    assert_eq!(read.camera_count(), 1);
+}
+
 /// Every number a load writes into the value, as bit patterns: the poses, the
 /// points, their patch frames and the observation columns. Bits rather than a
 /// tolerance, because the question is whether reporting moved anything at all.
