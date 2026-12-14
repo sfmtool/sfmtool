@@ -26,3 +26,10 @@ MCP tools) on branch `colour-model-viewer-edit`, outside that change.
   test that reads the count back, as the tool count's is read.
 - Effort: small.
 - Risk: low; prose only.
+
+> _Status (2026-12-14): **Done** — the paragraph now points at the table
+> under § "Two queues", which a test holds to `Operation::ALL`, and names
+> each kind of operation by example rather than listing them with a count;
+> the glossary's **quiet task** entry, whose list of quiet operations left
+> out `Build mipmaps`, points at the same table, branch
+> `fix-1214-06-background-tasks-operation-list`._
