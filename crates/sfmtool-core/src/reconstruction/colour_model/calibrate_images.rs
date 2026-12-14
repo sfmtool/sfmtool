@@ -70,6 +70,37 @@ impl ImageCalibrationOutcome {
     }
 }
 
+/// Why [`calibrate_uncalibrated_images`] left an image not calibrated.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum UncalibratedImageReason {
+    /// No view of the image could be compared with calibrated views: none
+    /// of its observations is of a point with enough calibrated views of
+    /// one connected set, with their photographs to hand, and enough
+    /// texels they and the view all see unclipped. No record was fitted.
+    NoComparableView,
+    /// A record was fitted, and its standard error is not below the
+    /// held-out leftover in at least one channel. `channel` (0, 1, 2 for R,
+    /// G, B) is the channel where it is furthest above it, as a ratio of
+    /// the two, a channel whose leftover is 0 counting as furthest; with
+    /// two such channels, the first.
+    StandardError {
+        channel: usize,
+        standard_error_stops: f32,
+        held_out_leftover_stops: f32,
+    },
+}
+
+impl UncalibratedImageReason {
+    /// The reason's name in a report: `no_comparable_view` or
+    /// `standard_error`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::NoComparableView => "no_comparable_view",
+            Self::StandardError { .. } => "standard_error",
+        }
+    }
+}
+
 /// A colour model with the records of some of its images newly fitted, and
 /// what the fit measured: the result of [`calibrate_uncalibrated_images`].
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +112,9 @@ pub struct UncalibratedImageCalibration {
     pub model: ColourModel,
     /// Per image, what was done with it.
     pub image_outcomes: Vec<ImageCalibrationOutcome>,
+    /// Per image, why it was left not calibrated: `Some` exactly for an
+    /// image whose outcome is [`ImageCalibrationOutcome::NotCalibrated`].
+    pub not_calibrated_reasons: Vec<Option<UncalibratedImageReason>>,
     /// Per image, its connected set: the sets given, with each newly
     /// calibrated image in the set of the calibrated images it was fitted
     /// against. The entry of an image that stays not calibrated is the one
@@ -591,6 +625,9 @@ pub(super) fn calibrate_images_from_tiles(
                 }
             })
             .collect(),
+        not_calibrated_reasons: (records.iter())
+            .map(|record| (!record.calibrated).then_some(UncalibratedImageReason::NoComparableView))
+            .collect(),
         image_connected_sets: settled.image_connected_sets.to_vec(),
         image_observation_counts: vec![0; image_count],
         point_count: 0,
@@ -649,10 +686,14 @@ pub(super) fn calibrate_images_from_tiles(
                 point_used[at] = true;
             }
             calibration.image_record_standard_errors_stops_rgb[image] = fit.standard_errors;
-            if fit.determined {
-                calibration.model.images[image] = fit.record;
-                calibration.image_outcomes[image] = ImageCalibrationOutcome::NewlyCalibrated;
-                calibration.image_connected_sets[image] = fit.set;
+            match fit.refusal {
+                None => {
+                    calibration.model.images[image] = fit.record;
+                    calibration.image_outcomes[image] = ImageCalibrationOutcome::NewlyCalibrated;
+                    calibration.image_connected_sets[image] = fit.set;
+                    calibration.not_calibrated_reasons[image] = None;
+                }
+                Some(reason) => calibration.not_calibrated_reasons[image] = Some(reason),
             }
         }
         fitted += 1;
@@ -670,8 +711,9 @@ struct ImageFit {
     /// The places of the points whose views the record was fitted on.
     views: Vec<usize>,
     standard_errors: [f32; 3],
-    /// Whether the standard error is below the leftover in every channel.
-    determined: bool,
+    /// `None` where the standard error is below the leftover in every
+    /// channel, and otherwise why the record is not kept.
+    refusal: Option<UncalibratedImageReason>,
 }
 
 /// Fit one image's record to `views`, each the connected set its point's
@@ -707,10 +749,31 @@ fn fit_image(views: &[(u32, usize, [f32; 3])], leftover: [f32; 3]) -> Option<Ima
     }
     // With a leftover of exactly zero nothing is below it; two views that
     // agree exactly then determine the record.
-    let determined = (0..3).all(|c| {
+    let kept = |c: usize| {
         standard_errors[c] < leftover[c]
             || (n >= 2 && standard_errors[c] == 0.0 && leftover[c] == 0.0)
-    });
+    };
+    // The channel a refused record is reported in: the one whose standard
+    // error is furthest above its leftover, a leftover of 0 counting as
+    // furthest, the first of several as far.
+    let above = |c: usize| {
+        if leftover[c] > 0.0 {
+            standard_errors[c] / leftover[c]
+        } else {
+            f32::INFINITY
+        }
+    };
+    let refusal = (0..3)
+        .filter(|&c| !kept(c))
+        .fold(None, |worst: Option<usize>, c| match worst {
+            Some(w) if above(w) >= above(c) => Some(w),
+            _ => Some(c),
+        })
+        .map(|channel| UncalibratedImageReason::StandardError {
+            channel,
+            standard_error_stops: standard_errors[channel],
+            held_out_leftover_stops: leftover[channel],
+        });
     let exposure = (log2_gains[0] + log2_gains[1] + log2_gains[2]) / 3.0;
     Some(ImageFit {
         record: ImageColourRecord {
@@ -721,6 +784,6 @@ fn fit_image(views: &[(u32, usize, [f32; 3])], leftover: [f32; 3]) -> Option<Ima
         set,
         views: of_set().map(|view| view.1).collect(),
         standard_errors,
-        determined,
+        refusal,
     })
 }

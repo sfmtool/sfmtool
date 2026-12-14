@@ -86,14 +86,13 @@ sfm xform added.sfmr out.sfmr --calibrate-colour-model images=uncalibrated
   against the calibrated records and judged by the held-out leftover of the
   last joint calibration, which the colour model holds only while some image
   is calibrated. A colour model with no calibrated image is refused before
-  any photograph is read:
+  any photograph is read, with the sentence the binding's
+  `calibrate_uncalibrated_images_refusal` gives, which is the refusal of the
+  operation itself:
 
   ```
-  Error: --calibrate-colour-model: images=uncalibrated calibrates images against a joint calibration, and the colour model has no calibrated image; run `sfm xform --calibrate-colour-model` first
+  Error: --calibrate-colour-model: the colour model has no calibrated image, so there is no joint calibration to calibrate the other images against; calibrate the colour model jointly first
   ```
-
-  The binding refuses the same case itself, with a `ValueError` of its own
-  sentence, for a caller that reaches it another way.
 - **The photographs**, one per image, `workspace_dir / image_name`, read by
   `ImagePyramidSet.read(recon, cache=…)` through the run's photograph cache
   ([xform-command.md § "Photographs"](xform-command.md#photographs)). A
@@ -174,7 +173,7 @@ image 2's record reset to not calibrated:
   fit colour records...
     ...done (0.0s)
   1 newly calibrated, 0 left not calibrated
-  Calibrated 1 of 1 images that were not calibrated, against the leftover R 0.086, G 0.075, B 0.113 stops; 16 were calibrated already
+  Calibrated 1 of 1 image that was not calibrated, against the leftover R 0.086, G 0.075, B 0.113 stops; 16 were calibrated already
   Newly calibrated: seoul_bull_sculpture_03.jpg (100 views)
 ```
 
@@ -182,16 +181,24 @@ image 2's record reset to not calibrated:
   calibrated, the held-out leftover of the last joint calibration they were
   judged against, and the images calibrated already. Where every image is
   calibrated already, the one line is `Every one of the N images is
-  calibrated already`.
+  calibrated already`, or `The one image is calibrated already`.
 - **`Newly calibrated`** names each newly calibrated image with the views
   its record was fitted on.
 - **`Left not calibrated`** names each image that stays not calibrated with
-  why: `no view that can be compared with calibrated views`, where no
-  record was fitted, since no point the image sees has enough calibrated
-  views of one connected set with enough texels they all see, or `standard
-  error S stops in C, not below L`, where its record was fitted and its
-  standard error is not below the leftover in channel `C`, the channel
-  where it is furthest above it.
+  why, as the report's `not_calibrated_reasons` gives it (the core's
+  `UncalibratedImageReason`,
+  [colour-model.md § "Which records are kept"](../../../core/reconstruction/colour-model.md#which-records-are-kept)):
+  `no view that can be compared with calibrated views` for
+  `no_comparable_view`, where no record was fitted, since no point the
+  image sees has enough calibrated views of one connected set with enough
+  texels they all see; or `standard error S stops in C, not below L` for
+  `standard_error`, where its record was fitted and its standard error `S`
+  is not below the leftover `L` in channel `C`, the channel where it is
+  furthest above it. The step formats the reason and works out none of it.
+
+Each sentence reads for one and for many: `1 image`, `1 view`, `1 round`
+and `1 was calibrated already` beside `17 images`, `100 views`, `3 rounds`
+and `16 were calibrated already`.
 
 Both list lines name the first ten images and give the rest as a count.
 
@@ -214,6 +221,8 @@ counts, leftover and covered radius are the file's; that an image whose
 record is reset is calibrated again by `images=uncalibrated`, the summary
 naming it with its views, and that every other record, standard error and
 curve and the record's counts and leftover are kept bit for bit; the
-summary's lines for images left not calibrated, for given figures; and that
-`images=uncalibrated` on a model with no calibrated image and a
-`sift_files` reconstruction are refused with nothing written.
+summary's lines for images left not calibrated, for given reasons, and each
+sentence for one and for many; and that
+`images=uncalibrated` on a model with no calibrated image, with the
+binding's sentence, and a `sift_files` reconstruction are refused with
+nothing written.

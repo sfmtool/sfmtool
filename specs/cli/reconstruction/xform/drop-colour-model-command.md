@@ -24,7 +24,7 @@ registered in `_TRANSFORM_OPTIONS` in
 [_arg_parser.py](../../../../src/sfmtool/xform/_arg_parser.py) and declared
 as the `--drop-colour-model` Click option in
 [xform.py](../../../../src/sfmtool/_commands/xform.py). It calls
-`SfmrReconstruction.drop_colour_model`.
+`SfmrReconstruction.drop_colour_model` and prints the counts it returns.
 
 ```bash
 # Drop a colour model and calibrate a new one jointly in one command
@@ -52,13 +52,18 @@ curve before the drop. On the `seoul_bull_sculpture` ground truth after
 
 ```
   [1/1] Drop colour model
-  Dropped the colour model: 17 of 17 images were calibrated and 1 of 1 cameras had a vignetting curve
+  Dropped the colour model: 17 of 17 images were calibrated and 1 of 1 camera had a vignetting curve
 ```
 
-A camera has a curve where its coefficients are not all `0` and its covered
-radius is past the centre. As the other drop steps are, it is a no-op, with
-the line `No colour model to drop`, on a reconstruction that holds the
-identity model, and its output is then the input's reconstruction as it was.
+The two counts are the `dropped` dict `SfmrReconstruction.drop_colour_model`
+returns beside the reconstruction: the images the model held as calibrated,
+and the cameras that had a curve, coefficients that are not all `0` and a
+covered radius past the centre. The sentence reads for one and for many
+(`1 of 1 image was calibrated`, `17 of 17 images were calibrated`).
+
+As the other drop steps are, it is a no-op, with the line `No colour model
+to drop`, on a reconstruction that holds the identity model, and its output
+is then the input's reconstruction as it was.
 
 ## Testing
 

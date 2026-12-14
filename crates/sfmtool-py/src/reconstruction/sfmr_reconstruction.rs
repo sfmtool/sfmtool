@@ -1875,9 +1875,18 @@ impl PySfmrReconstruction {
     /// (``(N, 3)`` float32: ``inf`` for an image not calibrated with no
     /// usable view, ``nan`` for one calibrated already),
     /// ``point_count``, ``observation_count``, ``common_texel_count``,
-    /// ``clipped_texel_count`` and ``held_out_leftover_stops_rgb``, the
-    /// leftover the standard errors were judged against. Its arrays are
-    /// read-only.
+    /// ``clipped_texel_count``, ``held_out_leftover_stops_rgb``, the
+    /// leftover the standard errors were judged against, and
+    /// ``not_calibrated_reasons``, a list with one entry per image: ``None``
+    /// for an image that was calibrated already or is newly calibrated, and
+    /// for an image left not calibrated a dict whose ``reason`` is
+    /// ``"no_comparable_view"`` (no view of it could be compared with
+    /// calibrated views, and no record was fitted) or ``"standard_error"``
+    /// (its record's standard error is not below the leftover), the latter
+    /// with ``channel`` (``"R"``, ``"G"`` or ``"B"``, the channel where the
+    /// standard error is furthest above the leftover, a leftover of 0
+    /// counting as furthest), ``standard_error_stops`` and
+    /// ``held_out_leftover_stops`` in that channel. Its arrays are read-only.
     ///
     /// Raises:
     ///     ValueError: The colour model has no calibrated image, so there is
@@ -1909,8 +1918,6 @@ impl PySfmrReconstruction {
     ) -> PyResult<(Self, Bound<'py, PyDict>)> {
         use crate::progress::{run, Watch};
         use sfmtool_core::camera::sampler::RegionPool;
-        use sfmtool_core::reconstruction::colour_model::ColourCalibrationError;
-
         let options = crate::colour_model::calibration_options(
             min_observations,
             min_texels,
@@ -1923,11 +1930,9 @@ impl PySfmrReconstruction {
         // calibrate against, before the photographs are decoded; the
         // operation refuses both itself.
         options.validate().map_err(crate::helpers::kernel_err)?;
-        if (self.inner.image_set.colour_model_in_step().calibration()).is_none() {
-            return Err(crate::helpers::kernel_err(
-                ColourCalibrationError::NoSettledCalibration,
-            ));
-        }
+        self.inner
+            .can_calibrate_uncalibrated_images()
+            .map_err(crate::helpers::kernel_err)?;
         let posed = crate::patches::views::PosedViews::from_reconstruction(&self.inner);
         let pyramids = crate::patches::views::resolve_pyramids(&posed, images)?;
         let views: Vec<_> = crate::bench::views_of(&posed, &pyramids)
@@ -1944,13 +1949,36 @@ impl PySfmrReconstruction {
         Ok((Self::new(inner), report))
     }
 
+    /// Why :meth:`calibrate_uncalibrated_images` cannot run on this
+    /// reconstruction, as the sentence of the ``ValueError`` it would raise
+    /// before reading its images, or ``None`` where it can: the colour model
+    /// has a calibrated image, and so a joint calibration to calibrate the
+    /// other images against. It is the check the operation makes.
+    #[getter]
+    fn calibrate_uncalibrated_images_refusal(&self) -> Option<String> {
+        self.inner
+            .can_calibrate_uncalibrated_images()
+            .err()
+            .map(|e| e.to_string())
+    }
+
     /// This reconstruction with its colour model dropped, as a new
     /// reconstruction: the identity model, every image not calibrated, every
     /// camera with no vignetting curve and no calibration record. A
     /// reconstruction that holds the identity model already comes back as
     /// it is, with its content hash.
-    fn drop_colour_model(&self) -> Self {
-        Self::new(self.inner.drop_colour_model())
+    ///
+    /// Returns ``(SfmrReconstruction, dropped)``, ``dropped`` a dict of what
+    /// the model held: ``calibrated_images``, the images that were
+    /// calibrated, and ``cameras_with_vignetting``, the cameras that had a
+    /// vignetting curve (coefficients that are not all 0 and a covered radius
+    /// past the centre).
+    fn drop_colour_model<'py>(&self, py: Python<'py>) -> PyResult<(Self, Bound<'py, PyDict>)> {
+        let (inner, dropped) = self.inner.drop_colour_model();
+        let d = PyDict::new(py);
+        d.set_item("calibrated_images", dropped.calibrated_images)?;
+        d.set_item("cameras_with_vignetting", dropped.cameras_with_vignetting)?;
+        Ok((Self::new(inner), d))
     }
 
     /// Decide every point with the point-or-bearing test and store it the way
@@ -2620,8 +2648,10 @@ impl PySfmrReconstruction {
     /// other counts, channel offsets that do not sum to zero, a record or a
     /// standard error on an image that is not calibrated, and a calibration
     /// record that does not match the images calibrated raise
-    /// ``ValueError``, an unknown key ``ValueError`` and a column of another
-    /// dtype ``TypeError``.
+    /// ``ValueError``, an unknown key ``ValueError``, a column of another
+    /// dtype ``TypeError``, and a missing column ``KeyError`` naming it, as
+    /// for every dict ``write_sfmr`` and ``from_data`` take; a missing
+    /// ``calibration`` is ``None``.
     ///
     /// Without it the colour model is carried. An image
     /// is carried by name where this reconstruction holds an image of its

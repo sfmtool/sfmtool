@@ -242,9 +242,18 @@ impl ImageCalibrationOutcome {
     pub fn name(self) -> &'static str; // "already_calibrated", "newly_calibrated", "not_calibrated"
 }
 
+pub enum UncalibratedImageReason {
+    NoComparableView,
+    StandardError { channel: usize, standard_error_stops: f32, held_out_leftover_stops: f32 },
+}
+impl UncalibratedImageReason {
+    pub fn name(self) -> &'static str; // "no_comparable_view" or "standard_error"
+}
+
 pub struct UncalibratedImageCalibration {
     pub model: ColourModel,
     pub image_outcomes: Vec<ImageCalibrationOutcome>,
+    pub not_calibrated_reasons: Vec<Option<UncalibratedImageReason>>,
     pub image_connected_sets: Vec<u32>,
     pub image_observation_counts: Vec<u32>,
     pub point_count: usize,
@@ -336,7 +345,13 @@ impl SfmrReconstruction {
         options: &ColourCalibrationOptions,
         progress: &Progress<'_>,
     ) -> Result<(Self, UncalibratedImageCalibration), ColourCalibrationError>;
-    pub fn drop_colour_model(&self) -> Self;
+    pub fn can_calibrate_uncalibrated_images(&self) -> Result<(), ColourCalibrationError>;
+    pub fn drop_colour_model(&self) -> (Self, DroppedColourModel);
+}
+
+pub struct DroppedColourModel {
+    pub calibrated_images: usize,
+    pub cameras_with_vignetting: usize,
 }
 impl ImageSet {
     pub fn colour_model(&self) -> &StoredColourModel;
@@ -700,10 +715,10 @@ each returning a new reconstruction and leaving the input as it is, as the
 other operations that replace a whole part of a reconstruction do
 (`to_patch_surfaces`, `drop_patch_surfaces`). They are on the
 reconstruction rather than in the edit layer because, like those, they
-replace a part of the value as a whole: the viewer runs such an operation on
-a worker and commits its result as one version, which is how the draft's
-edit would hold it. The binding and `sfm xform` call these and nothing
-else.
+replace a part of the value as a whole, and the edit layer holds edits of
+points; the viewer runs `to_patch_surfaces` and `drop_patch_surfaces` as
+bulk edits on a worker and commits each result as one version. The
+binding and `sfm xform` call these and nothing else.
 
 ```rust
 let views: Vec<Option<ProjectedImage<'_>>> = /* one per image */;
@@ -715,7 +730,8 @@ println!("{} rounds, leftover {:?} stops", report.rounds, report.held_out_leftov
 let (added, outcomes) =
     later.calibrate_uncalibrated_images(&views, &pool, &ColourCalibrationOptions::default(), &progress)?;
 
-let plain = added.drop_colour_model();
+let (plain, dropped) = added.drop_colour_model();
+println!("{} images were calibrated", dropped.calibrated_images);
 ```
 
 - **`calibrate_colour_model`** runs `calibrate_colour_model_at_views` and
@@ -735,11 +751,19 @@ let plain = added.drop_colour_model();
   record by and no settled record to fit against: that is
   `ColourCalibrationError::NoSettledCalibration`, returned before anything
   is read, whose message says to calibrate jointly first. A model with a
-  camera's curve and no calibrated image is refused the same way.
+  camera's curve and no calibrated image is refused the same way. The
+  check is `can_calibrate_uncalibrated_images`, which a caller that reads
+  photographs for the operation makes first, and the operation makes it
+  itself. Its report gives, for each image it left not calibrated, why
+  (`not_calibrated_reasons`,
+  [Which records are kept](#which-records-are-kept)).
 - **`drop_colour_model`** gives the reconstruction the identity model of
   its images and cameras. A reconstruction that holds the identity model
   already is returned as it is, with its content hash, since nothing
   changes; otherwise the value returned carries none until it is saved.
+  Beside it is a `DroppedColourModel`: how many images the model held as
+  calibrated, and how many cameras had a curve, one whose
+  `CameraVignetting::is_zero` is false.
 - **The views** are one per image, `None` for an image whose photograph is
   not to hand, as `calibrate_colour_model_at_views` takes them, so a caller
   reads the photographs once, through its own cache, and refuses a missing
@@ -1228,6 +1252,13 @@ where `e_i,ch < L_ch` in all three channels, and also where a channel's
 leftover is exactly zero and two or more views agree exactly. Otherwise it
 keeps the identity record, `NotCalibrated`. An image that was calibrated
 in the model given is `AlreadyCalibrated` and is not measured.
+`not_calibrated_reasons` says why each `NotCalibrated` image was left so
+(`UncalibratedImageReason`): `NoComparableView` where no view of it could
+be compared with calibrated views, so no record was fitted, and
+`StandardError` where a record was fitted and `e_i,ch` is not below
+`L_ch` in some channel, with the channel where it is furthest above it
+(as the ratio `e_i,ch / L_ch`, a channel whose leftover is 0 counting as
+furthest, the first of several as far) and the two figures there.
 `image_record_standard_errors_stops_rgb` holds `e_i,ch` for each image
 that was not calibrated, `INFINITY` where it has no usable view, and `NaN`
 for an image that was calibrated already.
@@ -1476,12 +1507,19 @@ judged against the stored leftover, within 0.03 stops of its joint record, with
 every other record, standard error and curve bit for bit, the record's
 counts, leftover and options kept and its connected sets the
 calibration's, saved and read again bit for bit, and the same image with
-its photograph withheld left not calibrated with the model unchanged;
+its photograph withheld left not calibrated, with the reason
+`NoComparableView`, and the model unchanged; the same image judged against
+a leftover far below what its views scatter left not calibrated with the
+reason `StandardError` naming the channel furthest above the leftover and
+the two figures, and the channel whose leftover is 0 where one is;
+`can_calibrate_uncalibrated_images` refusing what the operation refuses and
+passing a calibrated model;
 `with_newly_calibrated_images` refusing a result of another size and one
 beside a model with no calibration record; `NoSettledCalibration` for the
 identity model and for a model with only a camera's curve; options out of
 range and a cancel; and the drop giving the identity model, and giving back
-a reconstruction that holds it already with its content hash. The binding
+a reconstruction that holds it already with its content hash, with the
+calibrated images and the cameras with a curve counted. The binding
 is tested in
 [test_colour_model_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_colour_model_rust_bindings.py)
 and the `sfm xform` steps in

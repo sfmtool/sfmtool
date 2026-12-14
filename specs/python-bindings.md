@@ -506,10 +506,21 @@ operation of the same name on `SfmrReconstruction`
   calibrates the images the model holds as not calibrated against its
   settled records and returns `(reconstruction, report)`. It takes no
   `max_rounds` or `tolerance_stops`, which that calibration does not read,
-  and raises `ValueError` where the model has no calibrated image;
-- `drop_colour_model()` returns the reconstruction with the identity model,
-  or the reconstruction as it is, content hash included, where it holds the
-  identity model already.
+  and raises `ValueError` where the model has no calibrated image. Its
+  report says, in `not_calibrated_reasons`, why each image it left not
+  calibrated was left so: a dict whose `reason` is `"no_comparable_view"`,
+  or `"standard_error"` with the `channel` (`"R"`, `"G"` or `"B"`) and the
+  `standard_error_stops` and `held_out_leftover_stops` there, the core's
+  `UncalibratedImageReason`. The read-only property
+  `calibrate_uncalibrated_images_refusal` is the sentence of the
+  `ValueError` it would raise before reading anything, or `None` where it
+  can run, from the check the operation makes
+  (`SfmrReconstruction::can_calibrate_uncalibrated_images`);
+- `drop_colour_model()` returns `(reconstruction, dropped)`: the
+  reconstruction with the identity model, or as it is, content hash
+  included, where it holds the identity model already, and a dict of what
+  the model held, `calibrated_images` and `cameras_with_vignetting` (the
+  core's `DroppedColourModel`).
 
 `images` is one decoded image per image, or an `ImagePyramidSet`, as
 `drop_patch_surfaces` takes them. A setting left `None` takes
@@ -536,8 +547,9 @@ replaces it with the identity model. A refusal raises `ValueError` naming
 model of other counts among them, channel offsets that do not sum to zero,
 a record on an image that is not calibrated, a standard error on one, and a
 calibration record that does not match the images calibrated. A key the
-dict does not define raises `ValueError` and a column of another dtype
-`TypeError`, as for the dict `write_sfmr` takes. The model given replaces
+dict does not define raises `ValueError`, a column of another dtype
+`TypeError` and a missing column `KeyError`, as for the dict `write_sfmr`
+takes (below). The model given replaces
 what the call would carry: where the same call renames an image, which the
 rule below would leave not calibrated, the image holds the record the dict
 gives it. Without the keyword the call carries the model by the rule below.
@@ -546,8 +558,12 @@ gives it. Without the keyword the call carries the model by the rule below.
 the names of their entries, and `calibration`, a dict or `None`:
 
 - a key the dict, its `calibration` or the calibration's `options` does
-  not define raises `ValueError`, and a column that is not an array of its
-  rank and dtype raises `TypeError`;
+  not define raises `ValueError`, a column that is not an array of its
+  rank and dtype raises `TypeError`, and a missing column, or a missing
+  key of a `calibration` dict or of its `options` but
+  `anisotropic_threshold`, which is `None` when missing, raises `KeyError`
+  naming it, as a missing key of the rest of the dict `write_sfmr` and
+  `from_data` take does; a missing `calibration` is `None`;
 - the columns have the shapes the file's image and camera counts give.
   One other form is taken: an identity model of other counts, each column
   of its shape for some image count and some camera count with nothing

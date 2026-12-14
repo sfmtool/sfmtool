@@ -19,7 +19,7 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::reconstruction::colour_model::{
     ColourCalibration, ColourCalibrationOptions, ImageCalibrationOutcome,
-    UncalibratedImageCalibration,
+    UncalibratedImageCalibration, UncalibratedImageReason,
 };
 use sfmtool_sfmr_format::{
     ColourCalibrationRecord, ColourModelColumns, StoredColourCalibrationOptions,
@@ -425,6 +425,28 @@ pub(crate) fn uncalibrated_report_to_py<'py>(
     ] {
         d.set_item(key, outcomes.iter().filter(|&&o| o == outcome).count())?;
     }
+    let reasons = PyList::empty(py);
+    for reason in &calibration.not_calibrated_reasons {
+        match reason {
+            None => reasons.append(py.None())?,
+            Some(reason) => {
+                let r = PyDict::new(py);
+                r.set_item("reason", reason.name())?;
+                if let UncalibratedImageReason::StandardError {
+                    channel,
+                    standard_error_stops,
+                    held_out_leftover_stops,
+                } = *reason
+                {
+                    r.set_item("channel", ["R", "G", "B"][channel.min(2)])?;
+                    r.set_item("standard_error_stops", standard_error_stops)?;
+                    r.set_item("held_out_leftover_stops", held_out_leftover_stops)?;
+                }
+                reasons.append(r)?;
+            }
+        }
+    }
+    d.set_item("not_calibrated_reasons", reasons)?;
     set_per_image(
         &d,
         &calibration.image_connected_sets,

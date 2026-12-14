@@ -204,6 +204,7 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
         report["newly_calibrated"],
         report["not_calibrated"],
     ) == (4, 1, 0)
+    assert report["not_calibrated_reasons"] == [None] * 5
     assert report["image_observation_counts"][2] > 0
     assert np.isnan(
         report["image_record_standard_errors_stops_rgb"][[0, 1, 3, 4]]
@@ -238,19 +239,56 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
         after["calibration"]["image_connected_sets"], report["image_connected_sets"]
     )
 
+    # Judged against a leftover far below what its views scatter, with 0 in G,
+    # image 2 is left not calibrated, and the reason names G, where nothing is
+    # below the leftover, with the two figures.
+    strict = writeable(reset)
+    strict["calibration"]["held_out_leftover_stops_rgb"] = [1e-4, 0.0, 1e-4]
+    _, report = out.clone_with_changes(
+        colour_model=strict
+    ).calibrate_uncalibrated_images(images)
+    assert report["image_outcomes"][2] == "not_calibrated"
+    errors = report["image_record_standard_errors_stops_rgb"]
+    assert report["not_calibrated_reasons"] == [
+        None,
+        None,
+        {
+            "reason": "standard_error",
+            "channel": "G",
+            "standard_error_stops": float(errors[2, 1]),
+            "held_out_leftover_stops": 0.0,
+        },
+        None,
+        None,
+    ]
+
 
 def test_images_are_not_calibrated_on_their_own_without_a_joint_calibration(
-    recon, images
+    recon, images, calibrated
 ):
+    refusal = recon.calibrate_uncalibrated_images_refusal
+    assert "no calibrated image" in refusal
+    assert calibrated[0].calibrate_uncalibrated_images_refusal is None
     with pytest.raises(ValueError, match="no calibrated image"):
         recon.calibrate_uncalibrated_images(images)
     # It is refused before the images are looked at.
     with pytest.raises(ValueError, match="no calibrated image"):
         recon.calibrate_uncalibrated_images(object())
+    with pytest.raises(ValueError) as raised:
+        recon.calibrate_uncalibrated_images(images)
+    assert str(raised.value) == refusal
 
 
 def test_dropping_the_colour_model_leaves_the_identity_model(recon, calibrated):
-    dropped = calibrated[0].drop_colour_model()
+    dropped, what = calibrated[0].drop_colour_model()
+    # Every one of the five images was calibrated; whether the camera kept a
+    # curve is the calibration's report.
+    assert what == {
+        "calibrated_images": 5,
+        "cameras_with_vignetting": int(calibrated[1]["camera_keeps_vignetting"][0]),
+    }
+    again, nothing = dropped.drop_colour_model()
+    assert nothing == {"calibrated_images": 0, "cameras_with_vignetting": 0}
     assert dropped.colour_model_is_identity
     model = dropped.colour_model
     assert model["calibration"] is None
@@ -314,7 +352,7 @@ def test_clone_with_changes_sets_a_model_by_hand_with_full_validation(calibrated
     )
     # An identity model of other counts, which a written dict may hold, is
     # not this reconstruction's.
-    identity = writeable(out.drop_colour_model().colour_model)
+    identity = writeable(out.drop_colour_model()[0].colour_model)
     identity["image_exposure_offsets"] = np.zeros(4, dtype=np.float32)
     identity["image_channel_offsets_rgb"] = np.zeros((4, 3), dtype=np.float32)
     identity["image_status"] = np.zeros(4, dtype=np.uint8)
@@ -323,3 +361,12 @@ def test_clone_with_changes_sets_a_model_by_hand_with_full_validation(calibrated
     )
     with pytest.raises(ValueError, match="colour_model"):
         out.clone_with_changes(colour_model=identity)
+    # A missing column raises KeyError naming it, as every dict `write_sfmr`
+    # and `from_data` take does; a missing `calibration` is `None`.
+    missing = writeable(out.colour_model)
+    del missing["image_status"]
+    with pytest.raises(KeyError, match="image_status"):
+        out.clone_with_changes(colour_model=missing)
+    no_record = writeable(out.drop_colour_model()[0].colour_model)
+    del no_record["calibration"]
+    assert out.clone_with_changes(colour_model=no_record).colour_model_is_identity

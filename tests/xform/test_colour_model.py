@@ -23,7 +23,7 @@ from sfmtool.fileio import read_sfmr_metadata, verify_sfmr
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.xform import CalibrateColourModelTransform
 from sfmtool.xform._arg_parser import parse_calibrate_colour_model_params
-from sfmtool.xform._colour_model import _uncalibrated_summary
+from sfmtool.xform._colour_model import _joint_summary, _uncalibrated_summary
 
 from ..conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH
 
@@ -153,7 +153,7 @@ def test_an_image_reset_is_calibrated_on_its_own_and_the_rest_kept(workspace):
     assert views, result.output
     assert int(views[1]) > 0
     assert (
-        "  Calibrated 1 of 1 images that were not calibrated, against the "
+        "  Calibrated 1 of 1 image that was not calibrated, against the "
         f"leftover R {leftover[0]:.3f}, G {leftover[1]:.3f}, B {leftover[2]:.3f} "
         "stops; 16 were calibrated already\n"
     ) in result.output
@@ -172,7 +172,9 @@ def test_an_image_reset_is_calibrated_on_its_own_and_the_rest_kept(workspace):
     assert after["calibration"]["held_out_leftover_stops_rgb"] == leftover
 
 
-def test_the_summary_names_the_images_left_not_calibrated_and_why():
+def test_the_summary_prints_why_each_image_was_left_not_calibrated():
+    """The step formats the report's reasons; the reasons themselves are
+    tested in Rust and in the binding's tests."""
     report = {
         "image_outcomes": [
             "already_calibrated",
@@ -185,35 +187,81 @@ def test_the_summary_names_the_images_left_not_calibrated_and_why():
         "not_calibrated": 2,
         "held_out_leftover_stops_rgb": [0.1, 0.08, 0.12],
         "image_observation_counts": np.array([0, 40, 0, 3], dtype=np.uint32),
-        "image_record_standard_errors_stops_rgb": np.array(
-            [[np.nan] * 3, [0.01] * 3, [np.inf] * 3, [0.05, 0.2, 0.06]],
-            dtype=np.float32,
-        ),
+        "not_calibrated_reasons": [
+            None,
+            None,
+            {"reason": "no_comparable_view"},
+            {
+                "reason": "standard_error",
+                "channel": "G",
+                "standard_error_stops": 0.2,
+                "held_out_leftover_stops": 0.08,
+            },
+        ],
     }
     names = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
     assert _uncalibrated_summary(report, names) == [
         "  Calibrated 1 of 3 images that were not calibrated, against the "
-        "leftover R 0.100, G 0.080, B 0.120 stops; 1 were calibrated already",
+        "leftover R 0.100, G 0.080, B 0.120 stops; 1 was calibrated already",
         "  Newly calibrated: b.jpg (40 views)",
         "  Left not calibrated: c.jpg (no view that can be compared with "
         "calibrated views), d.jpg (standard error 0.200 stops in G, not below 0.080)",
     ]
-    # No standard error is below a leftover of 0, so that is the channel named.
-    report["held_out_leftover_stops_rgb"] = [0.0, 0.08, 0.12]
-    assert _uncalibrated_summary(report, names)[2].endswith(
-        "d.jpg (standard error 0.050 stops in R, not below 0.000)"
-    )
     report["image_outcomes"] = ["already_calibrated"] * 4
+    report["not_calibrated_reasons"] = [None] * 4
     report.update(already_calibrated=4, newly_calibrated=0, not_calibrated=0)
     assert _uncalibrated_summary(report, names) == [
         "  Every one of the 4 images is calibrated already"
     ]
+    assert _uncalibrated_summary(report, names[:1]) == [
+        "  The one image is calibrated already"
+    ]
+
+
+def test_each_summary_sentence_reads_for_one_and_for_many():
+    one = {
+        "image_outcomes": ["newly_calibrated", "already_calibrated"],
+        "already_calibrated": 1,
+        "newly_calibrated": 1,
+        "not_calibrated": 0,
+        "held_out_leftover_stops_rgb": [0.1, 0.08, 0.12],
+        "image_observation_counts": np.array([1, 0], dtype=np.uint32),
+        "not_calibrated_reasons": [None, None],
+    }
+    assert _uncalibrated_summary(one, ["a.jpg", "b.jpg"]) == [
+        "  Calibrated 1 of 1 image that was not calibrated, against the "
+        "leftover R 0.100, G 0.080, B 0.120 stops; 1 was calibrated already",
+        "  Newly calibrated: a.jpg (1 view)",
+    ]
+    joint = {
+        "calibrated_image_count": 1,
+        "point_count": 1,
+        "observation_count": 1,
+        "rounds": 1,
+        "held_out_leftover_stops_rgb": [0.1, 0.08, 0.12],
+        "held_out_leftover_common_stops": 0.09,
+        "held_out_leftover_chromatic_stops": 0.03,
+        "camera_keeps_vignetting": np.array([False]),
+        "camera_covered_radii": np.array([0.5], dtype=np.float32),
+        "image_calibrated": np.array([True]),
+    }
+    assert _joint_summary(joint, ["a.jpg"])[0] == (
+        "  Calibrated 1 of 1 image from 1 point and 1 observation in 1 round"
+    )
+    joint.update(point_count=2, observation_count=3, rounds=4)
+    assert _joint_summary(joint, ["a.jpg", "b.jpg"])[0] == (
+        "  Calibrated 1 of 2 images from 2 points and 3 observations in 4 rounds"
+    )
 
 
 def test_images_are_not_calibrated_on_their_own_without_a_joint_calibration(
     workspace,
 ):
     workspace_dir, _ = workspace
+    refusal = SfmrReconstruction.load(
+        workspace_dir / "ground_truth.sfmr"
+    ).calibrate_uncalibrated_images_refusal
+    assert refusal
     result = _xform(
         workspace_dir,
         "ground_truth.sfmr",
@@ -221,11 +269,7 @@ def test_images_are_not_calibrated_on_their_own_without_a_joint_calibration(
         "--calibrate-colour-model=images=uncalibrated",
     )
     assert result.exit_code == 1
-    assert (
-        "Error: --calibrate-colour-model: images=uncalibrated calibrates images "
-        "against a joint calibration, and the colour model has no calibrated "
-        "image; run `sfm xform --calibrate-colour-model` first"
-    ) in result.output
+    assert f"Error: --calibrate-colour-model: {refusal}" in result.output
     assert not (workspace_dir / "refused.sfmr").exists()
 
 
@@ -250,11 +294,12 @@ def test_dropping_the_colour_model_leaves_the_identity_model(workspace):
         workspace_dir, "calibrated.sfmr", "dropped.sfmr", "--drop-colour-model"
     )
     assert result.exit_code == 0, result.output
-    model = SfmrReconstruction.load(workspace_dir / "calibrated.sfmr").colour_model
-    curves = int(model["camera_vignetting_rgb_r2_r4_r6"].any())
+    _, dropped = SfmrReconstruction.load(
+        workspace_dir / "calibrated.sfmr"
+    ).drop_colour_model()
     assert (
         "  Dropped the colour model: 17 of 17 images were calibrated and "
-        f"{curves} of 1 cameras had a vignetting curve\n"
+        f"{dropped['cameras_with_vignetting']} of 1 camera had a vignetting curve\n"
     ) in result.output
     dropped = SfmrReconstruction.load(workspace_dir / "dropped.sfmr")
     assert dropped.colour_model_is_identity

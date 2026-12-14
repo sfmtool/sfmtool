@@ -15,8 +15,6 @@ steps print their reports. See
 ``specs/core/reconstruction/colour-model.md``.
 """
 
-import math
-
 from .._sfmtool.reconstruction import SfmrReconstruction
 
 # The values of --calibrate-colour-model's ``images`` key: which images a
@@ -60,16 +58,12 @@ class CalibrateColourModelTransform:
 
         # An embedded_patches reconstruction, which `apply_transforms` has
         # checked this one is, holds the patch frames and keypoints the views
-        # are rendered at. Refuse a model with no joint calibration to
-        # calibrate against before the photographs are decoded, naming the
-        # step that gives it one.
+        # are rendered at. Ask the binding whether the images not calibrated
+        # can be calibrated before the photographs are decoded.
         uncalibrated = self.images == "uncalibrated"
-        if uncalibrated and recon.colour_model["calibration"] is None:
-            raise ValueError(
-                "--calibrate-colour-model: images=uncalibrated calibrates images "
-                "against a joint calibration, and the colour model has no "
-                "calibrated image; run `sfm xform --calibrate-colour-model` first"
-            )
+        refusal = uncalibrated and recon.calibrate_uncalibrated_images_refusal
+        if refusal:
+            raise ValueError(f"--calibrate-colour-model: {refusal}")
         images = ImagePyramidSet.read(recon, cache=cache)
         # The run's stages are printed as they start and end, with the count
         # of points every few seconds, and Ctrl-C stops it: the binding runs
@@ -114,23 +108,18 @@ class DropColourModelTransform:
     """
 
     def apply(self, recon: SfmrReconstruction) -> SfmrReconstruction:
-        model = recon.colour_model
         if recon.colour_model_is_identity:
             print("  No colour model to drop")
             return recon
-        calibrated = int((model["image_status"] == 1).sum())
-        # A camera has a curve where its coefficients are not all 0 and its
-        # covered radius is past the centre: a covered radius of 0 holds the
-        # curve at its value at the centre, which is no vignetting.
-        coefficients = model["camera_vignetting_rgb_r2_r4_r6"].any(axis=(1, 2))
-        curves = int(
-            (coefficients & (model["camera_vignetting_covered_radii"] > 0)).sum()
-        )
-        out = recon.drop_colour_model()
+        out, dropped = recon.drop_colour_model()
+        images, cameras = recon.image_count, recon.camera_count
+        calibrated = dropped["calibrated_images"]
+        curves = dropped["cameras_with_vignetting"]
         print(
-            f"  Dropped the colour model: {calibrated} of {recon.image_count} images "
-            f"were calibrated and {curves} of {recon.camera_count} cameras had a "
-            "vignetting curve"
+            f"  Dropped the colour model: {calibrated} of {images} "
+            f"image{'' if images == 1 else 's'} "
+            f"{'was' if calibrated == 1 else 'were'} calibrated and {curves} of "
+            f"{cameras} camera{'' if cameras == 1 else 's'} had a vignetting curve"
         )
         return out
 
@@ -157,10 +146,13 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     chromatic parts, the rounds, which cameras keep a vignetting curve and to
     what radius, and the images left not calibrated."""
     calibrated = report["calibrated_image_count"]
+    images, points = len(names), report["point_count"]
+    observations, rounds = report["observation_count"], report["rounds"]
     lines = [
-        f"  Calibrated {calibrated} of {len(names)} images from "
-        f"{report['point_count']} points and {report['observation_count']} "
-        f"observations in {report['rounds']} rounds"
+        f"  Calibrated {calibrated} of {images} image{'' if images == 1 else 's'} "
+        f"from {points} point{'' if points == 1 else 's'} and {observations} "
+        f"observation{'' if observations == 1 else 's'} in {rounds} "
+        f"round{'' if rounds == 1 else 's'}"
     ]
     if calibrated == 0:
         lines.append(
@@ -190,50 +182,45 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
 def _uncalibrated_summary(report: dict, names: list[str]) -> list[str]:
     """The ``xform`` summary of a calibration of the images not calibrated:
     how many were newly calibrated and which, and which were left not
-    calibrated and why, against the leftover they were judged by."""
+    calibrated and why, as the report's ``not_calibrated_reasons`` says,
+    against the leftover they were judged by."""
     outcomes = report["image_outcomes"]
     fitted = report["newly_calibrated"] + report["not_calibrated"]
-    leftover = report["held_out_leftover_stops_rgb"]
+    already = report["already_calibrated"]
     if fitted == 0:
+        if len(names) == 1:
+            return ["  The one image is calibrated already"]
         return [f"  Every one of the {len(names)} images is calibrated already"]
     lines = [
-        f"  Calibrated {report['newly_calibrated']} of {fitted} images that were not "
-        f"calibrated, against the leftover {_stops(leftover)} stops; "
-        f"{report['already_calibrated']} were calibrated already"
+        f"  Calibrated {report['newly_calibrated']} of {fitted} "
+        f"image{'' if fitted == 1 else 's'} that {'was' if fitted == 1 else 'were'} "
+        f"not calibrated, against the leftover "
+        f"{_stops(report['held_out_leftover_stops_rgb'])} stops; {already} "
+        f"{'was' if already == 1 else 'were'} calibrated already"
     ]
-    errors = report["image_record_standard_errors_stops_rgb"]
     views = report["image_observation_counts"]
     newly = [
-        f"{names[i]} ({views[i]} views)"
+        f"{names[i]} ({views[i]} view{'' if views[i] == 1 else 's'})"
         for i, o in enumerate(outcomes)
         if o == "newly_calibrated"
     ]
     if newly:
         lines.append(f"  Newly calibrated: {_images(newly)}")
     left = [
-        f"{names[i]} ({_why_not(errors[i], views[i], leftover)})"
-        for i, o in enumerate(outcomes)
-        if o == "not_calibrated"
+        f"{names[i]} ({_reason(reason)})"
+        for i, reason in enumerate(report["not_calibrated_reasons"])
+        if reason is not None
     ]
     if left:
         lines.append(f"  Left not calibrated: {_images(left)}")
     return lines
 
 
-def _why_not(errors, views: int, leftover) -> str:
-    """Why an image was left not calibrated, in the report's figures: no
-    record was fitted, since none of its views could be compared with
-    calibrated views, or its record's standard error is not below the
-    leftover, named in the channel where it is furthest above it. No
-    standard error is below a leftover of 0, so that channel is the
-    furthest above."""
-    if views == 0 or not all(math.isfinite(e) for e in errors):
+def _reason(reason: dict) -> str:
+    """One entry of a report's ``not_calibrated_reasons`` as a phrase."""
+    if reason["reason"] == "no_comparable_view":
         return "no view that can be compared with calibrated views"
-    worst = max(
-        range(3),
-        key=lambda c: errors[c] / leftover[c] if leftover[c] else math.inf,
-    )
     return (
-        f"standard error {errors[worst]:.3f} stops in {'RGB'[worst]}, "
-        f"not below {leftover[worst]:.3f}"
+        f"standard error {reason['standard_error_stops']:.3f} stops in "
+        f"{reason['channel']}, not below {reason['held_out_leftover_stops']:.3f}"
     )

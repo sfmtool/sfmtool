@@ -66,9 +66,10 @@ pub use calibrate::{
 };
 pub use calibrate_images::{
     calibrate_uncalibrated_images, calibrate_uncalibrated_images_at_views, ImageCalibrationOutcome,
-    SettledColourCalibration, UncalibratedImageCalibration,
+    SettledColourCalibration, UncalibratedImageCalibration, UncalibratedImageReason,
 };
 
+pub use operations::DroppedColourModel;
 /// What the last joint calibration of a stored colour model measured, and
 /// the settings it ran with, as a `.sfmr` file records them.
 pub use sfmtool_sfmr_format::{ColourCalibrationRecord, StoredColourCalibrationOptions};

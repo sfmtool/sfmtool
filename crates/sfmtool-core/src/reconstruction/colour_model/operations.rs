@@ -20,6 +20,19 @@ use super::{
     UncalibratedImageCalibration,
 };
 
+/// What [`SfmrReconstruction::drop_colour_model`] dropped: what the model
+/// held before the drop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DroppedColourModel {
+    /// The images that were calibrated.
+    pub calibrated_images: usize,
+    /// The cameras that had a vignetting curve: coefficients that are not
+    /// all 0 and a covered radius past the centre
+    /// ([`CameraVignetting::is_zero`](super::CameraVignetting::is_zero) is
+    /// false).
+    pub cameras_with_vignetting: usize,
+}
+
 impl SfmrReconstruction {
     /// Calibrate this reconstruction's colour model jointly, every image's
     /// record and every camera's vignetting together, and return the
@@ -87,7 +100,8 @@ impl SfmrReconstruction {
     ///
     /// The [`UncalibratedImageCalibration`] returned beside it is the report
     /// of what was done: each image's outcome, the standard errors of the
-    /// records fitted, the leftover they were judged against and the counts.
+    /// records fitted, why each image left not calibrated was left so, the
+    /// leftover the records were judged against and the counts.
     ///
     /// # Errors
     ///
@@ -106,10 +120,11 @@ impl SfmrReconstruction {
         options: &ColourCalibrationOptions,
         progress: &Progress<'_>,
     ) -> Result<(Self, UncalibratedImageCalibration), ColourCalibrationError> {
+        self.can_calibrate_uncalibrated_images()?;
         let stored = self.image_set.colour_model_in_step();
-        let Some(record) = stored.calibration() else {
-            return Err(ColourCalibrationError::NoSettledCalibration);
-        };
+        let record = stored
+            .calibration()
+            .expect("can_calibrate_uncalibrated_images found a calibration record");
         let settled = SettledColourCalibration {
             model: stored.model(),
             image_connected_sets: &record.image_connected_sets,
@@ -126,20 +141,43 @@ impl SfmrReconstruction {
         Ok((out, calibration))
     }
 
+    /// `Ok` where [`Self::calibrate_uncalibrated_images`] can run on this
+    /// reconstruction's colour model, and otherwise the error it returns
+    /// before it reads anything: [`ColourCalibrationError::NoSettledCalibration`]
+    /// where the model has no calibrated image. The operation makes this
+    /// check itself; a caller that reads photographs for it can make it
+    /// first.
+    pub fn can_calibrate_uncalibrated_images(&self) -> Result<(), ColourCalibrationError> {
+        match self.image_set.colour_model_in_step().calibration() {
+            Some(_) => Ok(()),
+            None => Err(ColourCalibrationError::NoSettledCalibration),
+        }
+    }
+
     /// This reconstruction with its colour model dropped: the identity
     /// model, every image not calibrated, every camera with no curve and no
     /// calibration record, as a new value with no content hash (the input is
-    /// unchanged). A reconstruction that holds the identity model already is
-    /// returned as it is, content hash included, since nothing changes.
-    pub fn drop_colour_model(&self) -> Self {
-        if self.image_set.colour_model_in_step().is_identity() {
-            return self.clone();
+    /// unchanged), and what the dropped model held. A reconstruction that
+    /// holds the identity model already is returned as it is, content hash
+    /// included, since nothing changes.
+    pub fn drop_colour_model(&self) -> (Self, DroppedColourModel) {
+        let held = self.image_set.colour_model_in_step();
+        let dropped = DroppedColourModel {
+            calibrated_images: (held.model().images().iter())
+                .filter(|record| record.calibrated)
+                .count(),
+            cameras_with_vignetting: (held.model().vignetting().iter())
+                .filter(|curve| !curve.is_zero())
+                .count(),
+        };
+        if held.is_identity() {
+            return (self.clone(), dropped);
         }
         let identity = StoredColourModel::identity(self.image_count(), self.camera_count());
         let mut out = self.clone_for_edit();
         out.image_set
             .set_colour_model(identity)
             .expect("the identity model of the set's own counts fits it");
-        out
+        (out, dropped)
     }
 }
