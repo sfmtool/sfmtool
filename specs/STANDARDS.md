@@ -639,8 +639,9 @@ of scope: other file types, such as WGSL shaders, shell scripts and specs.
 ## Rustdoc builds without warnings
 
 Every doc comment in the workspace builds under `pixi run doc`
-(`cargo doc --workspace --no-deps --document-private-items`) with no
-warnings. `[workspace.lints.rustdoc]` in the root `Cargo.toml` denies each
+(`cargo doc --workspace --no-deps --document-private-items`, after
+`cargo clean --doc` empties the doc output directory) with no warnings.
+`[workspace.lints.rustdoc]` in the root `Cargo.toml` denies each
 warn-by-default rustdoc lint, and each crate opts in with
 `[lints] workspace = true`, so a plain `cargo doc` fails the same way. This
 exists because doc comments here carry invariants and links to the specs, and

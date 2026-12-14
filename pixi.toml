@@ -92,7 +92,21 @@ ui-test ="cargo test -p sfm-explorer --features ui-tests --test ui_basic -- --te
 # `[workspace.lints.rustdoc]` in Cargo.toml, so a plain `cargo doc` fails the
 # same way this task does. The PyO3 build script needs a Python interpreter, so
 # this must run in an environment that has one — `lint` and `test` both do.
-doc = "cargo doc --workspace --no-deps --document-private-items"
+#
+# `cargo clean --doc` first deletes the doc output directory, `doc` under the
+# target directory (it follows CARGO_TARGET_DIR and `build.target-dir`, but not
+# a `--target-dir` passed after `pixi run doc`, which reaches only `cargo doc`).
+# Rustdoc keeps files shared by every crate there, such as `search.index` and
+# the trait implementor lists, and never removes the items of branches that no
+# longer exist, so the directory only grows. Each crate's rustdoc reads and
+# rewrites all of those files, one crate at a time. On one machine, after many
+# branch switches, the directory had grown to 1013 MB and the task took 33
+# minutes, about 170 s per crate; documenting one small crate took 185 s there
+# and 2.4 s into an empty directory. Started from an empty directory the whole
+# task takes under a minute and the directory is about 360 MB. Deleting it
+# makes cargo document every crate again on each run, so a run with nothing
+# changed takes about 30 s rather than 7 s.
+doc = "cargo clean --doc && cargo doc --workspace --no-deps --document-private-items"
 
 # The same UI suite on Linux, given a display to open its windows on. A
 # headless box — a container, a CI runner, an SSH session — has no X server,
