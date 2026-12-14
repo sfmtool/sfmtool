@@ -36,17 +36,19 @@ fn replace_once(text: &str, from: &str, to: &str, what: &str) -> String {
     text.replacen(from, to, 1)
 }
 
-/// `entries` of a file this build wrote without a patch surface, edited
-/// as text into what a writer of `version` wrote for the same value: the
-/// version in `metadata.json`, and without the two patch surface keys of
-/// `points3d/metadata.json`, which versions 16 and 17 do not define. Edited
+/// `entries` of a file this build wrote, edited as text into what a writer
+/// of `version` wrote for the same value: the version in `metadata.json`,
+/// without the `colour_model/` section, which no version before 19 defines,
+/// and, for a file without a patch surface, without the two patch surface
+/// keys of `points3d/metadata.json`, which versions 16 and 17 do not define. Edited
 /// as text rather than parsed and written again, so that the edit itself
 /// spells nothing.
 fn as_written_at(entries: &mut BTreeMap<String, Vec<u8>>, version: u32) {
     if version == SFMR_FORMAT_VERSION {
         return;
     }
-    assert!(version < PATCH_SURFACE_FORMAT_VERSION, "version {version}");
+    assert!(version < COLOUR_MODEL_FORMAT_VERSION, "version {version}");
+    entries.retain(|name, _| !name.starts_with("colour_model/"));
     let mut edit = |name: &str, f: &dyn Fn(&str) -> String| {
         let text = String::from_utf8(entries[name].clone()).unwrap();
         entries.insert(name.to_string(), f(&text).into_bytes());
@@ -60,6 +62,9 @@ fn as_written_at(entries: &mut BTreeMap<String, Vec<u8>>, version: u32) {
             "version",
         )
     });
+    if version >= PATCH_SURFACE_FORMAT_VERSION {
+        return;
+    }
     edit("points3d/metadata.json.zst", &|text| {
         let text = replace_once(
             text,
@@ -191,7 +196,7 @@ const UNGUARDED: &[&str] = &[
 const FIXED_VALUE_JSON: &[(&str, &str)] = &[
     (
         "metadata.json.zst",
-        r#"{"version":18,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
+        r#"{"version":19,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
     ),
     (
         "cameras/metadata.json.zst",
@@ -212,6 +217,10 @@ const FIXED_VALUE_JSON: &[(&str, &str)] = &[
     (
         "tracks/metadata.json.zst",
         r#"{"has_feature_indexes":true,"has_keypoints_xy":true,"has_observation_confidence":false,"observation_count":8,"patch_visibility_coding":{"bit_index":"bit i of an observation's row is texel (y, x) of its point's patch, i = y * patch_surface_resolution + x","bit_order":"bit i is bit (i mod 8) of byte floor(i / 8) of the row, bit 0 the least significant","meaning":"1 where the observation's photograph shows the patch's surface at the texel, 0 elsewhere and at every excluded texel","padding":"the bits of the last byte of a row after the last texel are 0"}}"#,
+    ),
+    (
+        "colour_model/metadata.json.zst",
+        r#"{"applied_to":{"keypoints":false,"observation_readings":false,"patch_bitmaps":false,"visibility_bits":false},"calibration":{"state":"not_calibrated"},"camera_count":1,"image_count":3,"image_status_names":["not_calibrated","calibrated"],"model":{"apply":"L_common = L / 2^(exposure_offset + channel_offset + log2_vignetting), per channel, with the exposure_offset and channel_offset of the pixel's image and the log2_vignetting of that image's camera at the pixel","clipped":"a calibration leaves out of its fit every sample with a photograph pixel of 0 or 255 in any channel under the sample's footprint","decode":"L = v / 12.92 where v <= 0.04045, else ((v + 0.055) / 1.055)^2.4, with v = S / 255 and S the stored 8-bit value, per channel","recentring":"a joint calibration leaves the mean exposure_offset 0 and the mean channel_offset 0 per channel over the calibrated images of each connected set; a later change that calibrates, adds or removes images changes no other record, so the means over the calibrated images of a file need not be 0","stages":[{"definition":"exposure_offset: stops by which the image is brighter than the common colour space","name":"exposure","scope":"image"},{"definition":"channel_offset per R, G, B, in stops, summing to 0 over the three channels","name":"channel_offsets","scope":"image"},{"definition":"log2_vignetting = a1*p^2 + a2*p^4 + a3*p^6 per channel, p = min(r, covered_radius), r the distance of the pixel position from the image centre (width / 2, height / 2) divided by the centre-to-corner distance, the centre of the pixel at column x and row y at (x + 0.5, y + 0.5), covered_radius per camera","name":"vignetting","scope":"camera"}]}}"#,
     ),
 ];
 

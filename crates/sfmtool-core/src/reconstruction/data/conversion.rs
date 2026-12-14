@@ -25,6 +25,7 @@ use crate::camera::CameraIntrinsics;
 use crate::features::sift::{ImageReadings, ImageToGray};
 use crate::progress::Progress;
 use crate::progress_note;
+use crate::reconstruction::colour_model::StoredColourModel;
 
 use super::{
     compute_observation_offsets, count_points_at_infinity, ImageSet, ObservationSource,
@@ -558,6 +559,25 @@ impl SfmrReconstruction {
             .map_err(SfmrError::InvalidFormat)?;
         }
 
+        // The colour model, checked against the images and cameras: the
+        // format reader has done so for a file, and the raw PyO3 `from_data`
+        // builder reaches here unchecked. A value that holds none, or an
+        // identity model of any counts, is the identity model with no image
+        // calibrated.
+        let colour_model = match &data.colour_model {
+            Some(columns) if !columns.is_identity() => {
+                // A caller's columns may spell a zero or a NaN another way
+                // than a file does; a file's are canonical already.
+                let mut columns = columns.clone();
+                columns.canonicalize();
+                StoredColourModel::from_columns(&columns, images.len(), cameras.len())
+                    .map_err(|e| SfmrError::InvalidFormat(e.to_string()))?
+            }
+            // An identity model says only that nothing was fitted, whatever
+            // counts it was made for.
+            _ => StoredColourModel::identity(images.len(), cameras.len()),
+        };
+
         let mut metadata = data.metadata;
         data.measurements.set_metadata_counts(&mut metadata);
 
@@ -578,6 +598,7 @@ impl SfmrReconstruction {
                 depth_histogram_counts,
                 rig_frame_data: data.rig_frame_data,
                 measurements: data.measurements,
+                colour_model,
             },
             point_set: PointSet {
                 points,
@@ -920,6 +941,7 @@ impl SfmrReconstruction {
             depth_statistics: self.image_set.depth_statistics.clone(),
             observed_depth_histogram_counts,
             measurements: self.image_set.measurements.clone(),
+            colour_model: Some(self.image_set.colour_model_in_step().to_columns()),
         }
     }
 }

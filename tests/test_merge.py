@@ -81,8 +81,12 @@ class TestMergeValidation:
 
 
 class TestMergeSubsets:
-    def test_merge_two_overlapping_subsets(self, seoul_bull_workspace, tmp_path):
-        """Split into 1-10 and 6-17, merge, verify image count and names match."""
+    def test_merge_two_overlapping_subsets(
+        self, seoul_bull_workspace, tmp_path, capsys
+    ):
+        """Split into 1-10 and 6-17, merge, verify image count and names match.
+        Neither input holds a fitted colour model, so the merge prints no note
+        about one."""
         original_path = seoul_bull_workspace
         original = SfmrReconstruction.load(original_path)
 
@@ -112,6 +116,7 @@ class TestMergeSubsets:
         )
 
         merged = SfmrReconstruction.load(merged_path)
+        assert "Colour model" not in capsys.readouterr().out
 
         assert merged.image_count == original.image_count
         original_names = {Path(n).name for n in original.image_names}

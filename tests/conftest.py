@@ -294,7 +294,8 @@ def rewrite_sfmr_as_version_16_without_keypoints(src: Path, dst: Path) -> Path:
     """Copy the current-version ``sift_files`` `.sfmr` at ``src`` to ``dst`` as
     a version 16 file written without ``tracks/keypoints_xy``, which version
     16 allowed: the entry left out, ``has_keypoints_xy`` false, no patch
-    surface keys in ``points3d/metadata.json`` (version 16 defines none) and
+    surface keys in ``points3d/metadata.json`` and no ``colour_model/``
+    section or hash key (version 16 defines none of them) and
     ``metadata.json`` at version 16. The readers do not check the content
     hashes, so they are left as they are."""
     import zipfile
@@ -313,9 +314,12 @@ def rewrite_sfmr_as_version_16_without_keypoints(src: Path, dst: Path) -> Path:
     points3d.pop("has_patch_surface", None)
     points3d.pop("patch_surface_resolution", None)
     entries["points3d/metadata.json.zst"] = zstd.compress(json.dumps(points3d).encode())
+    hashes = json.loads(zstd.decompress(entries["content_hash.json.zst"]))
+    hashes.pop("colour_model_xxh128", None)
+    entries["content_hash.json.zst"] = zstd.compress(json.dumps(hashes).encode())
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as out:
         for name, raw in entries.items():
-            if not name.startswith("tracks/keypoints_xy."):
+            if not name.startswith(("tracks/keypoints_xy.", "colour_model/")):
                 out.writestr(name, raw)
     return dst
 

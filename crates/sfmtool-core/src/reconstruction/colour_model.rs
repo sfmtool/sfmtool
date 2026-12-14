@@ -20,7 +20,9 @@
 //! tile, [`calibrate_colour_model`] fits them, and
 //! [`calibrate_uncalibrated_images`] fits the records of the images a model
 //! holds as not calibrated against its other records, which it leaves as
-//! they are. No reading uses the model:
+//! they are. [`StoredColourModel`] is what a reconstruction holds and a
+//! `.sfmr` file stores: the model, the standard error of each record and
+//! what the last joint calibration measured. No reading uses the model:
 //! every score and mask in the crate is computed on the tiles as rendered.
 //! `specs/core/reconstruction/colour-model.md` specifies all of it.
 //!
@@ -47,6 +49,7 @@ mod calibrate;
 mod calibrate_images;
 mod fit;
 mod gains;
+mod stored;
 #[cfg(test)]
 mod tests;
 
@@ -60,11 +63,20 @@ pub use calibrate_images::{
     SettledColourCalibration, UncalibratedImageCalibration,
 };
 
+/// What the last joint calibration of a stored colour model measured, and
+/// the settings it ran with, as a `.sfmr` file records them.
+pub use sfmtool_sfmr_format::{ColourCalibrationRecord, StoredColourCalibrationOptions};
+pub use stored::StoredColourModel;
+#[cfg(test)]
+pub(crate) use stored::{assert_colour_model_carried, with_test_colour_model};
+
 /// How far the three channel offsets of one image may sum from zero, in
 /// stops, before [`ColourModel::new`] refuses them: `f32` rounding of three
 /// offsets of a few stops is under `1e-6`, so a sum past this is a caller's
-/// offsets that were never centred.
-pub const CHANNEL_OFFSET_SUM_TOLERANCE: f32 = 1e-4;
+/// offsets that were never centred. It is the tolerance the `.sfmr` format
+/// checks a stored model against.
+pub const CHANNEL_OFFSET_SUM_TOLERANCE: f32 =
+    sfmtool_sfmr_format::COLOUR_CHANNEL_OFFSET_SUM_TOLERANCE;
 
 /// One image's part of the colour model: how much brighter the photograph is
 /// than the common colour space, in stops (base-2 logarithms of a gain).
@@ -76,7 +88,8 @@ pub struct ImageColourRecord {
     /// channel, in stops, summing to zero so they hold no exposure.
     pub channel_offsets: [f32; 3],
     /// Whether a calibration fitted this record. An image that is not
-    /// calibrated keeps the identity record.
+    /// calibrated holds the identity record: [`ColourModel::new`] refuses
+    /// any other record on one.
     pub calibrated: bool,
 }
 
@@ -144,6 +157,21 @@ pub enum ColourModelError {
     /// Image `image`'s channel offsets sum to `sum` stops, further from zero
     /// than [`CHANNEL_OFFSET_SUM_TOLERANCE`].
     ChannelOffsetSum { image: usize, sum: f32 },
+    /// Image `image` is not calibrated and its record is not the identity.
+    /// An image has two states: not calibrated, with the identity record,
+    /// or calibrated.
+    UncalibratedRecord { image: usize },
+    /// A model of `model_images` images and `model_cameras` cameras was
+    /// given for a reconstruction of `images` images and `cameras` cameras.
+    Counts {
+        model_images: usize,
+        model_cameras: usize,
+        images: usize,
+        cameras: usize,
+    },
+    /// The standard errors or the calibration record given with a model
+    /// break a rule of the stored colour model; `why` says which.
+    Stored { why: String },
     /// `image_connected_sets` has `sets` entries where the model has `images`
     /// images.
     ConnectedSets { sets: usize, images: usize },
@@ -179,6 +207,22 @@ impl std::fmt::Display for ColourModelError {
                 "the channel offsets of image {image} sum to {sum} stops; they must sum to 0 \
                  (within {CHANNEL_OFFSET_SUM_TOLERANCE})"
             ),
+            Self::UncalibratedRecord { image } => write!(
+                f,
+                "image {image} is not calibrated and its record is not the identity; an image \
+                 that is not calibrated has an exposure offset and channel offsets of 0"
+            ),
+            Self::Counts {
+                model_images,
+                model_cameras,
+                images,
+                cameras,
+            } => write!(
+                f,
+                "the colour model holds {model_images} images and {model_cameras} cameras but \
+                 the reconstruction has {images} images and {cameras} cameras"
+            ),
+            Self::Stored { why } => write!(f, "{why}"),
             Self::ConnectedSets { sets, images } => write!(
                 f,
                 "image_connected_sets has {sets} entries but the colour model has {images} images"
@@ -226,8 +270,9 @@ impl std::error::Error for ColourModelError {}
 /// The colour model of a reconstruction: one [`ImageColourRecord`] per image
 /// and one [`CameraVignetting`] per camera.
 ///
-/// The fields are private so that every value holds finite parameters and
-/// channel offsets that sum to zero: [`Self::new`] checks a caller's, and
+/// The fields are private so that every value holds finite parameters,
+/// channel offsets that sum to zero and the identity record on every image
+/// that is not calibrated: [`Self::new`] checks a caller's, and
 /// [`Self::identity`] and the calibration make their own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColourModel {
@@ -251,8 +296,10 @@ impl ColourModel {
     /// # Errors
     ///
     /// [`ColourModelError::NonFinite`] for a parameter that is not finite,
-    /// and [`ColourModelError::ChannelOffsetSum`] for an image whose channel
-    /// offsets do not sum to zero.
+    /// [`ColourModelError::ChannelOffsetSum`] for an image whose channel
+    /// offsets do not sum to zero, and
+    /// [`ColourModelError::UncalibratedRecord`] for an image that is not
+    /// calibrated and holds a record other than the identity.
     pub fn new(
         images: Vec<ImageColourRecord>,
         vignetting: Vec<CameraVignetting>,
@@ -271,6 +318,11 @@ impl ColourModel {
             let sum: f32 = record.channel_offsets.iter().sum();
             if sum.abs() > CHANNEL_OFFSET_SUM_TOLERANCE {
                 return Err(ColourModelError::ChannelOffsetSum { image, sum });
+            }
+            if !record.calibrated
+                && (record.exposure_offset != 0.0 || record.channel_offsets != [0.0; 3])
+            {
+                return Err(ColourModelError::UncalibratedRecord { image });
             }
         }
         for (camera, v) in vignetting.iter().enumerate() {

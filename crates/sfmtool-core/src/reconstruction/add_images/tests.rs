@@ -378,6 +378,76 @@ fn an_image_taken_out_is_added_back_unposed_with_its_photographs_values() {
 }
 
 #[test]
+fn an_added_image_is_not_calibrated_and_every_other_colour_record_is_kept() {
+    use crate::reconstruction::colour_model::{ImageColourRecord, StoredColourModel};
+    let (original, index, _workspace) = ground_truth();
+    let calibrated = original
+        .with_colour_model(StoredColourModel::for_tests(
+            original.image_count(),
+            original.camera_count(),
+        ))
+        .unwrap();
+    let was = calibrated.colour_model().clone();
+    assert!(was.model().images()[index].calibrated);
+    let removed = without(&calibrated, index);
+    let n = removed.image_count();
+    let added = add_images(&removed, &[add(NAME, None)], &Progress::none()).unwrap();
+
+    let model = added.colour_model();
+    // The image that was taken out and added back holds no record: the one
+    // it had went with it.
+    assert_eq!(model.model().images()[n], ImageColourRecord::IDENTITY);
+    assert!(model.image_record_standard_errors_stops_rgb()[n]
+        .iter()
+        .all(|e| e.is_nan()));
+    // Every other image holds the record, the standard error and the
+    // connected set it had, and the camera its curve.
+    let kept: Vec<usize> = (0..original.image_count())
+        .filter(|&i| i != index)
+        .collect();
+    let sets = &model.calibration().unwrap().image_connected_sets;
+    let old_sets = &was.calibration().unwrap().image_connected_sets;
+    for (new, &old) in kept.iter().enumerate() {
+        assert_eq!(model.model().images()[new], was.model().images()[old]);
+        assert_eq!(
+            model.image_record_standard_errors_stops_rgb()[new].map(f32::to_bits),
+            was.image_record_standard_errors_stops_rgb()[old].map(f32::to_bits)
+        );
+        assert_eq!(sets[new], old_sets[old]);
+    }
+    assert_eq!(model.model().vignetting(), was.model().vignetting());
+    // The added image is in a set of its own, and the leftover the kept
+    // records were judged against is still there to judge its record by.
+    assert!(!sets[..n].contains(&sets[n]));
+    assert_eq!(
+        model.calibration().unwrap().held_out_leftover_stops_rgb,
+        was.calibration().unwrap().held_out_leftover_stops_rgb
+    );
+}
+
+#[test]
+fn a_fitted_colour_model_out_of_step_with_the_cameras_refuses_the_call() {
+    use crate::reconstruction::colour_model::StoredColourModel;
+    let (original, index, _workspace) = ground_truth();
+    let mut removed = without(&original, index)
+        .with_colour_model(StoredColourModel::for_tests(
+            original.image_count() - 1,
+            original.camera_count(),
+        ))
+        .unwrap();
+    // A camera added in place: the model holds a curve for one camera of two.
+    let second = removed.image_set.cameras[0].clone();
+    removed.image_set.cameras.push(second);
+    match add_images(&removed, &[add(NAME, None)], &Progress::none()) {
+        Err(AddImagesError::ColourModel { reason }) => assert_eq!(
+            reason,
+            "camera 1 is out of range for a colour model of 1 cameras"
+        ),
+        other => panic!("expected the colour model's refusal, got {:?}", other.err()),
+    }
+}
+
+#[test]
 fn a_reconstruction_with_thumbnails_gets_the_photographs_thumbnail() {
     let (original, index, _workspace) = ground_truth();
     let mut removed = without(&original, index);
@@ -649,6 +719,12 @@ fn each_refusal_says_what_was_refused() {
     let name = || "f_01.jpg".to_string();
     for (error, parts) in [
         (AddImagesError::Rig, &["rig frames"][..]),
+        (
+            AddImagesError::ColourModel {
+                reason: "camera 1 is out of range".into(),
+            },
+            &["colour model does not fit", "camera 1 is out of range"],
+        ),
         (AddImagesError::NoWorkspace, &["no workspace directory"]),
         (
             AddImagesError::InvalidName {

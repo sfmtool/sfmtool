@@ -58,7 +58,7 @@ pub struct ColourCalibrationOptions {
     /// The share of a tile's texels, those with the smallest residuals, that
     /// a view's gain is fitted on: 0.8. In `(0, 1]`.
     pub trim_share: f32,
-    /// The most rounds a fit runs: 6. At least 1.
+    /// The most rounds a fit runs: 10. At least 1.
     pub max_rounds: usize,
     /// A fit stops after the round that changes no exposure offset, channel
     /// offset or vignetting value (at the corner and at half the corner
@@ -75,7 +75,7 @@ impl Default for ColourCalibrationOptions {
             min_observations: 3,
             min_texels: 20,
             trim_share: 0.8,
-            max_rounds: 6,
+            max_rounds: 10,
             tolerance_stops: 0.003,
             sampler: SamplerChoice::per_view(),
         }

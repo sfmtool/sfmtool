@@ -873,7 +873,13 @@ impl OptionalPresence {
 /// version; [`crate::read_sfmr`] accepts every version from
 /// [`SFMR_OLDEST_READ_VERSION`] to this one. See
 /// `specs/formats/sfmr-file-format.md` § "Format versions".
-pub const SFMR_FORMAT_VERSION: u32 = 18;
+pub const SFMR_FORMAT_VERSION: u32 = 19;
+
+/// First `.sfmr` format version that defines the `colour_model/` section and
+/// `colour_model_xxh128` ([`crate::ColourModelColumns`]). Every file of this
+/// version or a later one holds the section; a file of an older version holds
+/// none and reads as the identity model with no image calibrated.
+pub const COLOUR_MODEL_FORMAT_VERSION: u32 = 19;
 
 /// First `.sfmr` format version that defines the optional `measurements/`
 /// section, top-level `distance_measurement_count` and `measurements_xxh128`.
@@ -942,7 +948,9 @@ fn default_feature_source() -> String {
 ///
 /// All hash values are plain 32-character lowercase hex strings.
 /// The `rigs_xxh128`, `frames_xxh128` and `measurements_xxh128` fields are only
-/// present when the `.sfmr` file contains the corresponding optional section.
+/// present when the `.sfmr` file contains the corresponding optional section,
+/// and `colour_model_xxh128` in every file of version
+/// [`COLOUR_MODEL_FORMAT_VERSION`] or later.
 ///
 /// [`Default`] is the "no file behind this value" state: every hash the empty
 /// string and all optional sections absent. It is what a reconstruction built
@@ -968,6 +976,14 @@ pub struct ContentHash {
     /// `content_xxh128` after `tracks_xxh128`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measurements_xxh128: Option<String>,
+    /// Hash of the `colour_model/` section, over its entries in lexicographic
+    /// path order. Present in every file of version
+    /// [`COLOUR_MODEL_FORMAT_VERSION`] or later and absent from an older one,
+    /// and folded into `content_xxh128` last, after `measurements_xxh128`
+    /// where the file has one: the colour model is part of what the
+    /// reconstruction is, not derived from the rest of the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour_model_xxh128: Option<String>,
     /// Hash of the `derived/` section.
     ///
     /// Verified like every other section hash, and deliberately **not** folded
@@ -1348,4 +1364,16 @@ pub struct SfmrData {
     /// field per kind; every kind `None` (the default) when the file carries
     /// no measurements.
     pub measurements: crate::MeasurementsData,
+
+    // Colour model
+    /// The colour model stored in the `colour_model/` section. Always `Some`
+    /// in a value [`crate::read_sfmr`] returns: a file older than
+    /// [`COLOUR_MODEL_FORMAT_VERSION`] reads as the identity model with no
+    /// image calibrated. `None` in a value built in memory means that same
+    /// identity model, for the value's image and camera counts, and a write
+    /// stores it and sets this field to it. An identity model of other
+    /// counts ([`crate::ColourModelColumns::is_identity`]) means it too, so a
+    /// value whose images or cameras were replaced after it was read still
+    /// writes; a model with a fitted value and other counts is refused.
+    pub colour_model: Option<crate::ColourModelColumns>,
 }

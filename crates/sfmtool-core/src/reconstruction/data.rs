@@ -44,6 +44,7 @@ use sfmtool_sfmr_format::{
 use crate::camera::intrinsics::IntrinsicAdjustment;
 use crate::camera::CameraIntrinsics;
 use crate::features::sift::ImageReadings;
+use crate::reconstruction::colour_model::{ColourModelError, StoredColourModel};
 
 mod affine_shape;
 mod conversion;
@@ -574,6 +575,27 @@ impl SfmrReconstruction {
     /// every kind `None` when there are none.
     pub fn measurements(&self) -> &MeasurementsData {
         &self.image_set.measurements
+    }
+
+    /// The colour model of the reconstruction: one record per image and one
+    /// vignetting curve per camera, each record's standard error, and what
+    /// the last joint calibration measured. See [`ImageSet::colour_model`].
+    pub fn colour_model(&self) -> &StoredColourModel {
+        self.image_set.colour_model()
+    }
+
+    /// This reconstruction with its colour model replaced by `model`, as a
+    /// new value that is no longer the file this one was read from
+    /// ([`Self::clone_for_edit`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Counts`] where `model` does not hold one record
+    /// per image and one vignetting curve per camera of this reconstruction.
+    pub fn with_colour_model(&self, model: StoredColourModel) -> Result<Self, ColourModelError> {
+        let mut out = self.clone_for_edit();
+        out.image_set.set_colour_model(model)?;
+        Ok(out)
     }
 
     /// The intrinsics image `image_index` was taken with. See

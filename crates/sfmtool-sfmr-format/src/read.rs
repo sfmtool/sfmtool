@@ -21,7 +21,8 @@ use crate::observation_readings::{
 };
 use crate::types::*;
 use crate::{
-    validate_image_readings, ImageReadingColumns, ObservationReadingColumns, PatchSurfaceColumns,
+    validate_colour_model, validate_image_readings, ColourModelColumns, ImageReadingColumns,
+    ObservationReadingColumns, PatchSurfaceColumns,
 };
 
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, SfmrError> {
@@ -113,7 +114,8 @@ fn read_metadata<R: std::io::Read + std::io::Seek>(
 
 /// Refuse an archive of `version` that holds an entry no writer of that
 /// version wrote: a `measurements/` entry before
-/// [`MEASUREMENTS_FORMAT_VERSION`], or a patch surface entry before
+/// [`MEASUREMENTS_FORMAT_VERSION`], a `colour_model/` entry before
+/// [`COLOUR_MODEL_FORMAT_VERSION`], or a patch surface entry before
 /// [`PATCH_SURFACE_FORMAT_VERSION`]. Only entry names are read, so every
 /// reader asks this, the cheap ones included.
 fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
@@ -124,6 +126,14 @@ fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
         return Err(SfmrError::InvalidFormat(format!(
             "version {version} .sfmr file must not carry measurements/ entries (introduced in \
              version {MEASUREMENTS_FORMAT_VERSION})"
+        )));
+    }
+    if version < COLOUR_MODEL_FORMAT_VERSION
+        && has_entry_under(archive, entries::colour_model_section_prefix())?
+    {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {version} .sfmr file must not carry colour_model/ entries (introduced in \
+             version {COLOUR_MODEL_FORMAT_VERSION})"
         )));
     }
     if version < PATCH_SURFACE_FORMAT_VERSION {
@@ -252,7 +262,107 @@ pub fn read_sfmr_content_hash(path: &Path) -> Result<ContentHash, SfmrError> {
                 .into(),
         ));
     }
+    check_colour_model_hash_key(&metadata, &content_hash)?;
     Ok(content_hash)
+}
+
+/// Refuse a `content_hash.json` whose `colour_model_xxh128` does not go with
+/// the file's version: required from [`COLOUR_MODEL_FORMAT_VERSION`] on,
+/// where every file holds the section, and not allowed before it.
+fn check_colour_model_hash_key(
+    metadata: &SfmrMetadata,
+    content_hash: &ContentHash,
+) -> Result<(), SfmrError> {
+    let has_key = content_hash.colour_model_xxh128.is_some();
+    if metadata.version < COLOUR_MODEL_FORMAT_VERSION && has_key {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {} .sfmr file must not carry colour_model_xxh128 (introduced in version \
+             {COLOUR_MODEL_FORMAT_VERSION})",
+            metadata.version
+        )));
+    }
+    if metadata.version >= COLOUR_MODEL_FORMAT_VERSION && !has_key {
+        return Err(SfmrError::InvalidFormat(
+            "content_hash.json.zst has no colour_model_xxh128, which every file of version \
+             19 or later carries"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Read the `colour_model/` section of a file of version
+/// [`COLOUR_MODEL_FORMAT_VERSION`] or later, checked by
+/// [`validate_colour_model`]. A file of an older version holds no section,
+/// which [`refuse_entries_newer_than_version`] has checked, and reads as the
+/// identity model with no image calibrated.
+fn read_colour_model_section(
+    archive: &mut zip::ZipArchive<std::fs::File>,
+    metadata: &SfmrMetadata,
+    content_hash: &ContentHash,
+) -> Result<ColourModelColumns, SfmrError> {
+    check_colour_model_hash_key(metadata, content_hash)?;
+    let n = metadata.image_count as usize;
+    let c = metadata.camera_count as usize;
+    if metadata.version < COLOUR_MODEL_FORMAT_VERSION {
+        return Ok(ColourModelColumns::identity(n, c));
+    }
+    if archive
+        .index_for_name(entries::colour_model_metadata())
+        .is_none()
+    {
+        return Err(SfmrError::InvalidFormat(format!(
+            "the file has no {}, which every file of version {COLOUR_MODEL_FORMAT_VERSION} or \
+             later carries",
+            entries::colour_model_metadata()
+        )));
+    }
+    let meta: serde_json::Value = read_json_entry(archive, entries::colour_model_metadata())?;
+    let parsed = crate::colour_model::parse_colour_model_metadata(&meta, n, c)
+        .map_err(SfmrError::InvalidFormat)?;
+    let reshape = |name: &str, e: ndarray::ShapeError| {
+        SfmrError::ShapeMismatch(format!("colour_model/{name} reshape: {e}"))
+    };
+    let exposure: Vec<f32> =
+        read_binary_array(archive, &entries::colour_model_image_exposure_offsets(n), n)?;
+    let channels: Vec<f32> = read_binary_array(
+        archive,
+        &entries::colour_model_image_channel_offsets_rgb(n),
+        n * 3,
+    )?;
+    let status_raw: Vec<u8> =
+        read_binary_array(archive, &entries::colour_model_image_status(n), n)?;
+    let status = crate::colour_model::resolve_image_status(&status_raw, &parsed.legend)
+        .map_err(SfmrError::InvalidFormat)?;
+    let errors: Vec<f32> = read_binary_array(
+        archive,
+        &entries::colour_model_image_record_standard_errors_rgb(n),
+        n * 3,
+    )?;
+    let vignetting: Vec<f32> = read_binary_array(
+        archive,
+        &entries::colour_model_camera_vignetting_rgb_r2_r4_r6(c),
+        c * 9,
+    )?;
+    let radii: Vec<f32> = read_binary_array(
+        archive,
+        &entries::colour_model_camera_vignetting_covered_radii(c),
+        c,
+    )?;
+    let columns = ColourModelColumns {
+        image_exposure_offsets: Array1::from_vec(exposure),
+        image_channel_offsets_rgb: Array2::from_shape_vec((n, 3), channels)
+            .map_err(|e| reshape("image_channel_offsets_rgb", e))?,
+        image_status: Array1::from_vec(status),
+        image_record_standard_errors_rgb: Array2::from_shape_vec((n, 3), errors)
+            .map_err(|e| reshape("image_record_standard_errors_rgb", e))?,
+        camera_vignetting_rgb_r2_r4_r6: Array3::from_shape_vec((c, 3, 3), vignetting)
+            .map_err(|e| reshape("camera_vignetting_rgb_r2_r4_r6", e))?,
+        camera_vignetting_covered_radii: Array1::from_vec(radii),
+        calibration: parsed.calibration,
+    };
+    validate_colour_model(&columns, n, c).map_err(SfmrError::InvalidFormat)?;
+    Ok(columns)
 }
 
 /// Read a complete `.sfmr` file into columnar data.
@@ -346,6 +456,8 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         &cameras,
     )?;
 
+    let colour_model = read_colour_model_section(&mut archive, &metadata, &content_hash)?;
+
     // `infinity_point_count` is recomputed from the `w` column, so the value
     // describes the points it was read with.
     metadata.infinity_point_count = (0..point_count)
@@ -395,6 +507,7 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         observation_counts: tracks.observation_counts,
         reference_observations: tracks.reference_observations,
         measurements,
+        colour_model: Some(colour_model),
     })
 }
 

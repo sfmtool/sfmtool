@@ -17,6 +17,7 @@ use crate::camera::{
     CameraIntrinsics, ImageIntrinsicsList, IntrinsicAdjustment, RollingShutterScanlines,
 };
 use crate::features::sift::{ImageReadings, ImageToGray};
+use crate::reconstruction::colour_model::{ColourModelError, StoredColourModel};
 
 use super::SfmrImage;
 
@@ -101,9 +102,10 @@ impl PerImageAdjustments {
 /// drops or reorders images works on this set and an operation that only
 /// moves points leaves it alone. The columns are parallel to `images`, except
 /// `cameras` and `per_image_adjustments`, which `SfmrImage::camera_index`
-/// indexes into, `rig_frame_data`, which groups images into rig frames, and
+/// indexes into, `rig_frame_data`, which groups images into rig frames,
 /// `measurements`, which records physical distances between pixel pairs in
-/// `images`.
+/// `images`, and the colour model, which holds one record per image and one
+/// vignetting curve per camera.
 #[derive(Clone)]
 pub struct ImageSet {
     /// Camera intrinsic parameters, indexed by `SfmrImage::camera_index`.
@@ -149,6 +151,20 @@ pub struct ImageSet {
     /// between pairs of points observed in `images`. Every kind `None` (the
     /// default) when the reconstruction carries no measurements.
     pub measurements: MeasurementsData,
+    /// The colour model: one record per image and one vignetting curve per
+    /// camera, with each record's standard error and what the last joint
+    /// calibration measured. The identity model, no image calibrated, until
+    /// a calibration is stored.
+    ///
+    /// It is in step with `images` and `cameras`: an edit that adds,
+    /// removes or reorders either carries it with
+    /// [`StoredColourModel::rearranged`]. A value whose lists a caller
+    /// replaced in place holds a model of the old counts;
+    /// [`Self::colour_model_in_step`] says what that stands for, and a save
+    /// refuses a model with a fitted value and another image or camera
+    /// count. Read it with [`Self::colour_model`] and replace it with
+    /// [`Self::set_colour_model`].
+    pub(crate) colour_model: StoredColourModel,
 }
 
 impl ImageSet {
@@ -185,6 +201,60 @@ impl ImageSet {
     /// Number of camera models.
     pub fn camera_count(&self) -> usize {
         self.cameras.len()
+    }
+
+    /// The colour model of these images and cameras, as held.
+    pub fn colour_model(&self) -> &StoredColourModel {
+        &self.colour_model
+    }
+
+    /// The colour model a save writes and an edit carries: the model held,
+    /// or, where that is an identity model of other counts than this set's,
+    /// the identity model of this set's counts.
+    ///
+    /// The fields `images` and `cameras` are public, and a caller that
+    /// replaces either in place leaves the model at the old counts. An
+    /// identity model says nothing was fitted whatever its counts, so it
+    /// stands for the identity model of the lists as they are. A model with
+    /// a calibrated image or a camera's curve does not: its rows belong to
+    /// the images and cameras it was fitted for, so it is returned as held,
+    /// and a save refuses it.
+    pub fn colour_model_in_step(&self) -> Cow<'_, StoredColourModel> {
+        let model = self.colour_model.model();
+        let in_step = model.images().len() == self.images.len()
+            && model.vignetting().len() == self.cameras.len();
+        if in_step || !self.colour_model.is_identity() {
+            Cow::Borrowed(&self.colour_model)
+        } else {
+            Cow::Owned(StoredColourModel::identity(
+                self.images.len(),
+                self.cameras.len(),
+            ))
+        }
+    }
+
+    /// Replace the colour model.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Counts`] where `model` does not hold one record
+    /// per image and one vignetting curve per camera of this set; the model
+    /// held is then left as it is.
+    pub fn set_colour_model(&mut self, model: StoredColourModel) -> Result<(), ColourModelError> {
+        let (model_images, model_cameras) = (
+            model.model().images().len(),
+            model.model().vignetting().len(),
+        );
+        if model_images != self.images.len() || model_cameras != self.cameras.len() {
+            return Err(ColourModelError::Counts {
+                model_images,
+                model_cameras,
+                images: self.images.len(),
+                cameras: self.cameras.len(),
+            });
+        }
+        self.colour_model = model;
+        Ok(())
     }
 
     /// The intrinsics image `image_index` was taken with: its camera's, with

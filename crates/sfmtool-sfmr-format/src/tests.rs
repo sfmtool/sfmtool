@@ -5,6 +5,7 @@ use crate::*;
 use ndarray::{Array1, Array2, Array4};
 use std::collections::BTreeMap;
 
+mod colour_model;
 mod entry_names;
 mod image_names;
 mod image_readings;
@@ -91,6 +92,7 @@ fn make_test_data() -> SfmrData {
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            colour_model_xxh128: None,
             content_xxh128: String::new(),
         },
         rig_frame_data: None,
@@ -236,6 +238,7 @@ fn make_test_data() -> SfmrData {
         },
         observed_depth_histogram_counts: Array2::zeros((image_count, num_buckets)),
         measurements: MeasurementsData::default(),
+        colour_model: None,
     }
 }
 
@@ -722,7 +725,11 @@ fn test_content_hash_populated() {
 
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    // Frozen at format version 18, which stamps the new version into
+    // Frozen at format version 19, which stamps the new version into
+    // `metadata.json`, hashed, and folds the hash of the `colour_model/`
+    // section into the content hash; the fixture holds the identity model.
+    // Before that it was frozen at format version 18, which stamps the new
+    // version into
     // `metadata.json` and writes `has_patch_surface` and
     // `patch_surface_resolution` into `points3d/metadata.json`, both hashed;
     // the fixture has no patch surface. Before that it was frozen at format
@@ -756,7 +763,7 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "3cdef5436b590856131cbe2c1135830d"
+        "bd7574851e531d854b9def452b5bfe66"
     );
 
     // All hashes should be non-empty 32-char hex strings
@@ -772,15 +779,50 @@ fn test_content_hash_populated() {
 }
 
 /// Copy the archive at `src` to `dst` with `metadata.json`'s version set to
-/// `version` and nothing else changed.
+/// `version`. For a version before the colour model the `colour_model/`
+/// section and its hash key are left out too
+/// ([`without_colour_model`]), since no file of such a version holds them.
+/// Nothing else is changed, and no hash is recomputed.
 fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
-    rewrite_entries(src, dst, |name, raw| {
-        (name == "metadata.json.zst").then(|| {
-            let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+    use std::io::Write;
+    let mut entries = decompressed_entries(src);
+    if version < u64::from(COLOUR_MODEL_FORMAT_VERSION) {
+        entries = without_colour_model(entries);
+    }
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, raw) in entries {
+        let raw = if name == "metadata.json.zst" {
+            let mut json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
             json["version"] = serde_json::json!(version);
             serde_json::to_vec(&json).unwrap()
+        } else {
+            raw
+        };
+        zip.start_file(name, stored).unwrap();
+        zip.write_all(&zstd::bulk::compress(&raw, 3).unwrap())
+            .unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// `entries` (decompressed) without the `colour_model/` section and without
+/// the `colour_model_xxh128` key of `content_hash.json`: what a file older
+/// than version 19 holds of them. The other hashes are left as they are.
+pub(crate) fn without_colour_model(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    entries
+        .into_iter()
+        .filter(|(name, _)| !name.starts_with("colour_model/"))
+        .map(|(name, raw)| {
+            if name != "content_hash.json.zst" {
+                return (name, raw);
+            }
+            let mut json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+            json.as_object_mut().unwrap().remove("colour_model_xxh128");
+            (name, serde_json::to_vec(&json).unwrap())
         })
-    });
+        .collect()
 }
 
 /// The patch surface of `data` at resolution `r` whose every point is
@@ -848,10 +890,17 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
     let points3d = digest("points3d/").unwrap();
     let tracks = digest("tracks/").unwrap();
     let measurements = digest("measurements/");
+    let colour_model = digest("colour_model/");
     let mut digests = SectionDigests::new();
     for h in [Some(metadata), Some(cameras), rigs, frames]
         .into_iter()
-        .chain([Some(images), Some(points3d), Some(tracks), measurements])
+        .chain([
+            Some(images),
+            Some(points3d),
+            Some(tracks),
+            measurements,
+            colour_model,
+        ])
         .flatten()
     {
         digests.push(h);
@@ -865,6 +914,7 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
         points3d_xxh128: format_hash(points3d),
         tracks_xxh128: format_hash(tracks),
         measurements_xxh128: hex(measurements),
+        colour_model_xxh128: hex(colour_model),
         derived_xxh128: format_hash(digest("derived/").unwrap()),
         content_xxh128: format_hash(digests.finish()),
     }
@@ -897,12 +947,15 @@ pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Pa
 /// `version`, 16 or 17, wrote for the same value: `metadata.json` at
 /// `version`, and none of the patch surface's keys in `points3d/metadata.json`
 /// and `tracks/metadata.json`, which those versions do not define. A file with
-/// a patch surface has no such version, so its entries stay.
+/// a patch surface has no such version, so its entries stay. The
+/// `colour_model/` section, which those versions do not define either, is
+/// left out ([`without_colour_model`]).
 pub(crate) fn as_version_before_patch_surface(
     entries: Vec<(String, Vec<u8>)>,
     version: u32,
 ) -> Vec<(String, Vec<u8>)> {
     assert!(version < PATCH_SURFACE_FORMAT_VERSION);
+    let entries = without_colour_model(entries);
     let edit = |raw: &[u8], f: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
         let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
         f(json.as_object_mut().unwrap());
@@ -1123,7 +1176,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
         let dst = dir.join(format!("v{version}.sfmr"));
         relabel_version(&src, &dst, version.into());
         let expected = format!(
-            "unsupported .sfmr format version {version} (this build reads versions 16 to 18)"
+            "unsupported .sfmr format version {version} (this build reads versions 16 to 19)"
         );
         for (reader, error) in every_reader_error(&dst) {
             match error {
@@ -1216,6 +1269,7 @@ fn test_empty_reconstruction() {
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            colour_model_xxh128: None,
             content_xxh128: String::new(),
         },
         rig_frame_data: None,
@@ -1259,6 +1313,7 @@ fn test_empty_reconstruction() {
         },
         observed_depth_histogram_counts: Array2::zeros((0, num_buckets)),
         measurements: MeasurementsData::default(),
+        colour_model: None,
     };
 
     let tmp = tempfile::tempdir().unwrap();
@@ -3668,6 +3723,34 @@ fn entry_names_are_pinned() {
         "tracks/point_indexes.17.uint32.zst"
     );
 
+    // The colour model.  image_count = 11, camera_count = 2.
+    assert_eq!(e::colour_model_section_prefix(), "colour_model/");
+    assert_eq!(e::colour_model_metadata(), "colour_model/metadata.json.zst");
+    assert_eq!(
+        e::colour_model_image_exposure_offsets(11),
+        "colour_model/image_exposure_offsets.11.float32.zst"
+    );
+    assert_eq!(
+        e::colour_model_image_channel_offsets_rgb(11),
+        "colour_model/image_channel_offsets_rgb.11.3.float32.zst"
+    );
+    assert_eq!(
+        e::colour_model_image_status(11),
+        "colour_model/image_status.11.uint8.zst"
+    );
+    assert_eq!(
+        e::colour_model_image_record_standard_errors_rgb(11),
+        "colour_model/image_record_standard_errors_rgb.11.3.float32.zst"
+    );
+    assert_eq!(
+        e::colour_model_camera_vignetting_rgb_r2_r4_r6(2),
+        "colour_model/camera_vignetting_rgb_r2_r4_r6.2.3.3.float32.zst"
+    );
+    assert_eq!(
+        e::colour_model_camera_vignetting_covered_radii(2),
+        "colour_model/camera_vignetting_covered_radii.2.float32.zst"
+    );
+
     // Distance measurements.  distance_measurement_count = 37.
     assert_eq!(e::measurements_section_prefix(), "measurements/");
     assert_eq!(
@@ -3737,6 +3820,13 @@ fn archive_entry_names_pin_call_sites() {
 
     let expected = [
         "cameras/metadata.json.zst",
+        "colour_model/camera_vignetting_covered_radii.1.float32.zst",
+        "colour_model/camera_vignetting_rgb_r2_r4_r6.1.3.3.float32.zst",
+        "colour_model/image_channel_offsets_rgb.3.3.float32.zst",
+        "colour_model/image_exposure_offsets.3.float32.zst",
+        "colour_model/image_record_standard_errors_rgb.3.3.float32.zst",
+        "colour_model/image_status.3.uint8.zst",
+        "colour_model/metadata.json.zst",
         "content_hash.json.zst",
         "derived/depth_statistics.json.zst",
         "derived/observed_depth_histogram_counts.3.128.uint32.zst",
@@ -4180,6 +4270,7 @@ fn a_file_carrying_the_retired_lineage_key_reads_verifies_and_drops_it_on_a_save
         u128::from_str_radix(&stored.images_xxh128, 16).unwrap(),
         u128::from_str_radix(&stored.points3d_xxh128, 16).unwrap(),
         u128::from_str_radix(&stored.tracks_xxh128, 16).unwrap(),
+        u128::from_str_radix(stored.colour_model_xxh128.as_ref().unwrap(), 16).unwrap(),
     ] {
         digests.push(digest);
     }

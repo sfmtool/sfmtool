@@ -280,6 +280,7 @@ fn build_points(
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            colour_model_xxh128: None,
             content_xxh128: String::new(),
         },
         image_set: ImageSet {
@@ -295,6 +296,9 @@ fn build_points(
             depth_histogram_counts: Vec::new(),
             rig_frame_data: None,
             measurements: Default::default(),
+            colour_model: crate::reconstruction::colour_model::StoredColourModel::identity(
+                n_images, 1,
+            ),
         },
         point_set: PointSet {
             points,

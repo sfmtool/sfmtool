@@ -235,6 +235,9 @@ impl PySfmrReconstruction {
     /// The image readings (``image_to_gray``, ``sharpness``,
     /// ``gradient_structure_tensors_xx_yy_xy``) are optional here: a dict
     /// without them gives a reconstruction whose :meth:`save` gathers them.
+    /// The colour model (``colour_model``, the dict `read_sfmr` returns) is
+    /// optional too: a dict without it, or with ``None``, gives a
+    /// reconstruction with the identity model, no image calibrated.
     ///
     /// Args:
     ///     workspace_dir: Resolved workspace directory path.
@@ -436,6 +439,14 @@ impl PySfmrReconstruction {
     #[getter]
     fn camera_count(&self) -> usize {
         self.inner.camera_count()
+    }
+
+    /// Whether the colour model is an identity model: no image is calibrated
+    /// and no camera has a vignetting curve, so nothing was fitted. ``False``
+    /// for a reconstruction that holds a calibrated image or a camera's curve.
+    #[getter]
+    fn colour_model_is_identity(&self) -> bool {
+        self.inner.image_set.colour_model_in_step().is_identity()
     }
 
     /// Number of physical distance measurements (`0` when absent).
@@ -2357,6 +2368,16 @@ impl PySfmrReconstruction {
     /// subset, a reorder or a merge that renames the images moves the rows
     /// with them, and an image this reconstruction does not hold has none,
     /// which :meth:`save` gathers from its ``.sift`` file or its photograph.
+    ///
+    /// The colour model is carried, and no keyword argument sets it. An image
+    /// is carried by name where this reconstruction holds an image of its
+    /// name. A camera takes the vignetting curve of a camera of this
+    /// reconstruction where at least one image carried by name uses it, every
+    /// such image used that one camera here, and the two have the same width
+    /// and height; the cameras' indexes play no part, so renumbering the
+    /// cameras moves each curve with its images. An image carried by name
+    /// keeps its colour record where its camera took a curve. Every other
+    /// image is not calibrated, and every other camera has no curve.
     ///
     /// The points' stored errors are not scored again, whatever is replaced:
     /// each keeps its ``rms_reprojection_errors`` entry (a point added by a

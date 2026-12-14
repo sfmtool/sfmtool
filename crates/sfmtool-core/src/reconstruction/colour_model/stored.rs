@@ -1,0 +1,456 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The colour model as a reconstruction holds it and a `.sfmr` file stores
+//! it: the model, the standard error of each image's record, and what the
+//! last joint calibration measured.
+
+use ndarray::{Array1, Array2, Array3};
+use sfmtool_sfmr_format::{
+    validate_colour_model, ColourCalibrationRecord, ColourImageStatus, ColourModelColumns,
+    ReadingSampler, StoredColourCalibrationOptions,
+};
+
+use crate::camera::sampler::{Sampler, SamplerChoice};
+
+use super::{
+    CameraVignetting, ColourCalibration, ColourCalibrationOptions, ColourCalibrationState,
+    ColourModel, ColourModelError, ImageColourRecord,
+};
+
+/// The colour model a reconstruction holds: the [`ColourModel`], per image
+/// the standard error of its record, and the record of the last joint
+/// calibration.
+///
+/// The fields are private so that every value is one a `.sfmr` file can
+/// store: [`Self::new`] checks a caller's parts against the rules of the
+/// format's `colour_model/` section, and every other constructor makes
+/// parts that keep them. Those rules, beyond the model's own:
+///
+/// - an image that is not calibrated has no standard error (`NaN` in each
+///   channel), and a calibrated image has three that are finite and not
+///   negative, or three `NaN` where they are not known;
+/// - the calibration record is present exactly when some image is
+///   calibrated, with one connected set per image.
+#[derive(Debug, Clone)]
+pub struct StoredColourModel {
+    model: ColourModel,
+    image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    calibration: Option<ColourCalibrationRecord>,
+}
+
+impl PartialEq for StoredColourModel {
+    /// Two standard errors that are both `NaN` are equal: both say the
+    /// error is not known.
+    fn eq(&self, other: &Self) -> bool {
+        let same = |a: &[f32; 3], b: &[f32; 3]| {
+            a.iter()
+                .zip(b)
+                .all(|(a, b)| a == b || (a.is_nan() && b.is_nan()))
+        };
+        self.model == other.model
+            && self.calibration == other.calibration
+            && self.image_record_standard_errors_stops_rgb.len()
+                == other.image_record_standard_errors_stops_rgb.len()
+            && self
+                .image_record_standard_errors_stops_rgb
+                .iter()
+                .zip(&other.image_record_standard_errors_stops_rgb)
+                .all(|(a, b)| same(a, b))
+    }
+}
+
+impl StoredColourModel {
+    /// The identity model with no image calibrated and no calibration: what
+    /// a reconstruction holds before any calibration, and what a `.sfmr`
+    /// file older than version 19 reads as.
+    pub fn identity(image_count: usize, camera_count: usize) -> Self {
+        Self {
+            model: ColourModel::identity(image_count, camera_count),
+            image_record_standard_errors_stops_rgb: vec![[f32::NAN; 3]; image_count],
+            calibration: None,
+        }
+    }
+
+    /// A stored model of a caller's parts: `model`, the standard error of
+    /// each image's record in stops per channel (`NaN` where it is not
+    /// known, and for every image that is not calibrated), and the record
+    /// of the joint calibration that fitted the calibrated records, `None`
+    /// exactly when no image is calibrated.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Stored`] where the parts break a rule of the
+    /// stored colour model
+    /// ([`validate_colour_model`]),
+    /// with the rule in its message.
+    pub fn new(
+        model: ColourModel,
+        image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+        calibration: Option<ColourCalibrationRecord>,
+    ) -> Result<Self, ColourModelError> {
+        let stored = Self {
+            model,
+            image_record_standard_errors_stops_rgb,
+            calibration,
+        };
+        validate_colour_model(
+            &stored.to_columns(),
+            stored.model.images().len(),
+            stored.model.vignetting().len(),
+        )
+        .map_err(|why| ColourModelError::Stored { why })?;
+        Ok(stored)
+    }
+
+    /// What a reconstruction stores of a joint calibration's result: its
+    /// model, the standard error of each calibrated image's record, and its
+    /// connected sets, counts, held-out leftover and options. A calibration
+    /// that calibrated no image is stored as the identity model with no
+    /// calibration record.
+    ///
+    /// The standard error of an image the calibration left not calibrated
+    /// is not stored: that image holds no fitted record.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`], for a calibration whose figures a file cannot
+    /// store; one [`calibrate_colour_model`](super::calibrate_colour_model)
+    /// returned has none.
+    pub fn from_calibration(calibration: &ColourCalibration) -> Result<Self, ColourModelError> {
+        let images = calibration.model.images();
+        if calibration.state == ColourCalibrationState::NotCalibrated
+            || images.iter().all(|record| !record.calibrated)
+        {
+            return Ok(Self::identity(
+                images.len(),
+                calibration.model.vignetting().len(),
+            ));
+        }
+        let errors = images
+            .iter()
+            .enumerate()
+            .map(|(image, record)| {
+                calibration
+                    .image_record_standard_errors_stops_rgb
+                    .get(image)
+                    .copied()
+                    .filter(|_| record.calibrated)
+                    .unwrap_or([f32::NAN; 3])
+            })
+            .collect();
+        Self::new(
+            calibration.model.clone(),
+            errors,
+            Some(ColourCalibrationRecord {
+                image_connected_sets: calibration.image_connected_sets.clone(),
+                point_count: calibration.point_count as u64,
+                observation_count: calibration.observation_count as u64,
+                held_out_leftover_stops_rgb: calibration.held_out_leftover_stops_rgb,
+                held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
+                held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
+                options: stored_options(&calibration.options),
+            }),
+        )
+    }
+
+    /// Whether this is an identity model: no image calibrated and no camera
+    /// with a curve. Identity models of different image and camera counts
+    /// say the same thing, that nothing was fitted.
+    pub fn is_identity(&self) -> bool {
+        self.model.images.iter().all(|record| !record.calibrated)
+            && self
+                .model
+                .vignetting
+                .iter()
+                .all(|v| *v == CameraVignetting::default())
+    }
+
+    /// The model: one record per image and one vignetting per camera.
+    pub fn model(&self) -> &ColourModel {
+        &self.model
+    }
+
+    /// Per image and channel, the standard error of the image's record
+    /// (`Δt + c_ch`) in stops, as the calibration that fitted it reported:
+    /// `NaN` where it is not known, and for an image that is not
+    /// calibrated.
+    pub fn image_record_standard_errors_stops_rgb(&self) -> &[[f32; 3]] {
+        &self.image_record_standard_errors_stops_rgb
+    }
+
+    /// What the last joint calibration measured, or `None` where no image
+    /// is calibrated. Its counts, leftover and options are those of that
+    /// calibration as it ran, whatever images were added, removed or
+    /// calibrated on their own since.
+    pub fn calibration(&self) -> Option<&ColourCalibrationRecord> {
+        self.calibration.as_ref()
+    }
+
+    /// The stored model of a reconstruction whose images and cameras were
+    /// added, removed or reordered: [`ColourModel::rearranged`] for the
+    /// model, with the standard errors and the connected sets moved the
+    /// same way.
+    ///
+    /// Image `j` of the result is image `images[j]` of this model, with its
+    /// record, standard error and connected set, or a new image where
+    /// `images[j]` is `None`: not calibrated, with no standard error, and
+    /// in a connected set of its own, numbered past every set in use, since
+    /// its exposure relative to every other image is unknown. Camera `k` of
+    /// the result is camera `cameras[k]`, or a camera with no curve.
+    ///
+    /// The calibration record's counts, held-out leftover and options are
+    /// kept as they are: they describe the last joint calibration as it
+    /// ran, and the leftover is what the kept records were judged against.
+    /// Where no calibrated image is left the record is dropped, since the
+    /// result holds no record that calibration fitted.
+    ///
+    /// # Errors
+    ///
+    /// As [`ColourModel::rearranged`].
+    pub fn rearranged(
+        &self,
+        images: &[Option<usize>],
+        cameras: &[Option<usize>],
+    ) -> Result<Self, ColourModelError> {
+        let model = self.model.rearranged(images, cameras)?;
+        let errors = images
+            .iter()
+            .map(|source| {
+                source.map_or([f32::NAN; 3], |image| {
+                    self.image_record_standard_errors_stops_rgb[image]
+                })
+            })
+            .collect();
+        let calibration = self.calibration.as_ref().map(|record| {
+            let mut next = record
+                .image_connected_sets
+                .iter()
+                .max()
+                .map_or(0, |&highest| highest.saturating_add(1));
+            let image_connected_sets = images
+                .iter()
+                .map(|source| match source {
+                    Some(image) => record.image_connected_sets[*image],
+                    None => {
+                        let set = next;
+                        next = next.saturating_add(1);
+                        set
+                    }
+                })
+                .collect();
+            ColourCalibrationRecord {
+                image_connected_sets,
+                ..record.clone()
+            }
+        });
+        Ok(Self {
+            model,
+            image_record_standard_errors_stops_rgb: errors,
+            calibration,
+        }
+        .without_a_record_no_image_holds())
+    }
+
+    /// This model with its calibration record dropped where no image is
+    /// calibrated.
+    fn without_a_record_no_image_holds(mut self) -> Self {
+        if self.model.images.iter().all(|record| !record.calibrated) {
+            self.calibration = None;
+        }
+        self
+    }
+
+    /// The columns and calibration record of the `.sfmr` file's
+    /// `colour_model/` section that hold this model, each value in the one
+    /// spelling a file stores
+    /// ([`ColourModelColumns::canonicalize`]): a `-0` this model holds is
+    /// written `+0`, and a `NaN` standard error as the one `NaN`.
+    pub fn to_columns(&self) -> ColourModelColumns {
+        let images = self.model.images();
+        let vignetting = self.model.vignetting();
+        let n = images.len();
+        let mut columns = ColourModelColumns {
+            image_exposure_offsets: Array1::from_iter(images.iter().map(|r| r.exposure_offset)),
+            image_channel_offsets_rgb: Array2::from_shape_fn((n, 3), |(i, k)| {
+                images[i].channel_offsets[k]
+            }),
+            image_status: Array1::from_iter(images.iter().map(|r| {
+                if r.calibrated {
+                    ColourImageStatus::Calibrated.code()
+                } else {
+                    ColourImageStatus::NotCalibrated.code()
+                }
+            })),
+            image_record_standard_errors_rgb: Array2::from_shape_fn(
+                (self.image_record_standard_errors_stops_rgb.len(), 3),
+                |(i, k)| self.image_record_standard_errors_stops_rgb[i][k],
+            ),
+            camera_vignetting_rgb_r2_r4_r6: Array3::from_shape_fn(
+                (vignetting.len(), 3, 3),
+                |(c, ch, k)| vignetting[c].coefficients_rgb[ch][k],
+            ),
+            camera_vignetting_covered_radii: Array1::from_iter(
+                vignetting.iter().map(|v| v.covered_radius),
+            ),
+            calibration: self.calibration.clone(),
+        };
+        columns.canonicalize();
+        columns
+    }
+
+    /// The stored model `columns` hold, for a reconstruction of
+    /// `image_count` images and `camera_count` cameras.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Stored`] where the columns break a rule of the
+    /// section
+    /// ([`validate_colour_model`]),
+    /// which includes columns of another image or camera count.
+    pub fn from_columns(
+        columns: &ColourModelColumns,
+        image_count: usize,
+        camera_count: usize,
+    ) -> Result<Self, ColourModelError> {
+        validate_colour_model(columns, image_count, camera_count)
+            .map_err(|why| ColourModelError::Stored { why })?;
+        let images = (0..image_count)
+            .map(|i| ImageColourRecord {
+                exposure_offset: columns.image_exposure_offsets[i],
+                channel_offsets: [0, 1, 2].map(|k| columns.image_channel_offsets_rgb[[i, k]]),
+                calibrated: columns.image_status[i] == ColourImageStatus::Calibrated.code(),
+            })
+            .collect();
+        let vignetting = (0..camera_count)
+            .map(|c| CameraVignetting {
+                coefficients_rgb: [0, 1, 2].map(|ch| {
+                    [0, 1, 2].map(|k| columns.camera_vignetting_rgb_r2_r4_r6[[c, ch, k]])
+                }),
+                covered_radius: columns.camera_vignetting_covered_radii[c],
+            })
+            .collect();
+        Ok(Self {
+            model: ColourModel::new(images, vignetting)?,
+            image_record_standard_errors_stops_rgb: (0..image_count)
+                .map(|i| [0, 1, 2].map(|k| columns.image_record_standard_errors_rgb[[i, k]]))
+                .collect(),
+            calibration: columns.calibration.clone(),
+        })
+    }
+}
+
+/// The options of a calibration as a file records them.
+fn stored_options(options: &ColourCalibrationOptions) -> StoredColourCalibrationOptions {
+    StoredColourCalibrationOptions {
+        min_observations: u32::try_from(options.min_observations).unwrap_or(u32::MAX),
+        min_texels: u32::try_from(options.min_texels).unwrap_or(u32::MAX),
+        trim_share: options.trim_share,
+        max_rounds: u32::try_from(options.max_rounds).unwrap_or(u32::MAX),
+        tolerance_stops: options.tolerance_stops,
+        sampler: match options.sampler {
+            SamplerChoice::PerView { .. } => ReadingSampler::PerView,
+            SamplerChoice::Fixed(Sampler::Bilinear) => ReadingSampler::Bilinear,
+            SamplerChoice::Fixed(Sampler::BilinearMip) => ReadingSampler::BilinearMip,
+            SamplerChoice::Fixed(Sampler::Anisotropic) => ReadingSampler::Anisotropic,
+        },
+        anisotropic_threshold: options.sampler.anisotropic_threshold(),
+    }
+}
+
+#[cfg(test)]
+impl StoredColourModel {
+    /// A stored model of `images` images and `cameras` cameras with a
+    /// distinct value in every place, for tests: every image calibrated but
+    /// image 1, image 2 with a standard error that is not known, the images
+    /// in two connected sets, every camera with a curve, and a calibration
+    /// record.
+    pub(crate) fn for_tests(images: usize, cameras: usize) -> Self {
+        let records = (0..images)
+            .map(|i| {
+                if i == 1 {
+                    return ImageColourRecord::IDENTITY;
+                }
+                let step = i as f32 / 64.0;
+                ImageColourRecord {
+                    exposure_offset: 0.25 - step,
+                    // `+ 0.0` so that image 0 holds `+0`, the spelling a file
+                    // stores, and a round trip gives back the same bits.
+                    channel_offsets: [step, -0.5 * step + 0.0, -0.5 * step + 0.0],
+                    calibrated: true,
+                }
+            })
+            .collect();
+        let vignetting = (0..cameras)
+            .map(|c| CameraVignetting {
+                coefficients_rgb: [0, 1, 2]
+                    .map(|ch| [0, 1, 2].map(|k| -0.125 * (c + ch + 1) as f32 + 0.03125 * k as f32)),
+                covered_radius: 0.75 + c as f32 / 16.0,
+            })
+            .collect();
+        let errors = (0..images)
+            .map(|i| match i {
+                1 | 2 => [f32::NAN; 3],
+                _ => [0.01, 0.02, 0.03].map(|e| e + i as f32 / 1024.0),
+            })
+            .collect();
+        Self::new(
+            ColourModel::new(records, vignetting).unwrap(),
+            errors,
+            Some(ColourCalibrationRecord {
+                image_connected_sets: (0..images as u32).map(|i| i % 2).collect(),
+                point_count: 259,
+                observation_count: 1235,
+                held_out_leftover_stops_rgb: [0.086, 0.075, 0.113],
+                held_out_leftover_common_stops: 0.084,
+                held_out_leftover_chromatic_stops: 0.048,
+                options: stored_options(&ColourCalibrationOptions::default()),
+            }),
+        )
+        .unwrap()
+    }
+}
+
+/// `recon` with [`StoredColourModel::for_tests`] for its images and cameras:
+/// a fitted model for a test of an edit to carry.
+#[cfg(test)]
+pub(crate) fn with_test_colour_model(
+    recon: &crate::SfmrReconstruction,
+) -> crate::SfmrReconstruction {
+    recon
+        .with_colour_model(StoredColourModel::for_tests(
+            recon.image_count(),
+            recon.camera_count(),
+        ))
+        .unwrap()
+}
+
+/// Assert that `after` holds the colour model of `before` bit for bit: every
+/// value of every column of the file's section, and the calibration record.
+#[cfg(test)]
+pub(crate) fn assert_colour_model_carried(
+    before: &crate::SfmrReconstruction,
+    after: &crate::SfmrReconstruction,
+) {
+    let (was, is) = (
+        before.colour_model().to_columns(),
+        after.colour_model().to_columns(),
+    );
+    assert!(!was.is_identity(), "the test's model is a fitted one");
+    let bits = |values: Vec<f32>| values.into_iter().map(f32::to_bits).collect::<Vec<_>>();
+    let floats = |c: &ColourModelColumns| {
+        bits(
+            c.image_exposure_offsets
+                .iter()
+                .chain(&c.image_channel_offsets_rgb)
+                .chain(&c.image_record_standard_errors_rgb)
+                .chain(&c.camera_vignetting_rgb_r2_r4_r6)
+                .chain(&c.camera_vignetting_covered_radii)
+                .copied()
+                .collect(),
+        )
+    };
+    assert_eq!(floats(&is), floats(&was));
+    assert_eq!(is.image_status, was.image_status);
+    assert_eq!(is.calibration, was.calibration);
+}

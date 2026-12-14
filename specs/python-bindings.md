@@ -479,6 +479,62 @@ observations matched by image name, and a point that names none is
 unmeasured. The compaction behind `sfm xform --localize-keypoints`
 and `sfm embed-patches` passes it.
 
+### The colour model
+
+`SfmrReconstruction` has one read-only property for the colour model,
+`colour_model_is_identity`: `True` where no image is calibrated and no
+camera has a vignetting curve, which `sfm merge` reads to say when it
+leaves an input's colour model out. It has no getter for the model's
+values and no setter, and no keyword argument of `clone_with_changes` sets
+the model. A `load` followed by a `save` writes the file's `colour_model/`
+section as it was read, and the dict of `read_sfmr`, `write_sfmr` and
+`from_data` holds it under `colour_model` ([`fileio`](#fileio)).
+
+**The dict.** `colour_model` is a dict of the section's six columns, under
+the names of their entries, and `calibration`, a dict or `None`:
+
+- a key the dict, its `calibration` or the calibration's `options` does
+  not define raises `ValueError`, and a column that is not an array of its
+  rank and dtype raises `TypeError`;
+- the columns have the shapes the file's image and camera counts give.
+  One other form is taken: an identity model of other counts, each column
+  of its shape for some image count and some camera count with nothing
+  fitted in it. It stands for the identity model of the file's counts, so
+  a dict that `read_sfmr` returned still writes after its `cameras` or
+  images were replaced. Columns of any other shape, zeros in a column of
+  another trailing dimension among them, are refused, as are columns of
+  other counts that hold a fitted value: `write_sfmr` and `from_data`
+  raise `ValueError`, as each does for any other entry the format refuses;
+- a `-0` and a `NaN` of any bit pattern are taken and written as `+0` and
+  the format's one `NaN`.
+
+**`clone_with_changes`** carries the model by this rule, applied after
+every keyword argument. A calibrated image's correction is its own record
+and its camera's curve together, so the rule keeps each image with the
+curve its record was fitted with, or resets it:
+
+- an image is **carried by name** where the source holds an image of its
+  name. Where a name occurs twice in the source, the first image of that
+  name is carried, to one image;
+- a camera takes the vignetting curve and covered radius of a source
+  camera where at least one image carried by name uses it, every such
+  image used that one source camera, and the two cameras have the same
+  width and height. The cameras' indexes play no part, so a call that
+  renumbers the cameras moves each curve with its images. Any other camera
+  has no curve: one that no carried image uses, one whose carried images
+  used two source cameras, and one of another size. So images moved from
+  one camera onto a new camera of the same size keep their records and the
+  new camera takes a copy of that camera's curve, and an image moved onto
+  a camera that keeps images of its own leaves that camera with no curve
+  and all of its images not calibrated;
+- an image carried by name keeps its colour record, with its standard
+  error and its connected set, where its camera took a curve. Every other
+  image is not calibrated, and the calibration record is dropped when no
+  calibrated image is left.
+
+[core/reconstruction/colour-model.md § The operations](core/reconstruction/colour-model.md#the-operations)
+gives the rule of every other operation.
+
 ## Signal handlers during a run
 
 Every binding that takes `progress` runs Python's signal handlers while its
@@ -654,7 +710,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None` | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the version 19 colour model as `colour_model`, a dict of the section's six columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |

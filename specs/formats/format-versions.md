@@ -18,7 +18,7 @@ Each format crate has one constant for the version its writer writes:
 
 | Format | Constant | Current version | Oldest version read |
 |--------|----------|-----------------|---------------------|
-| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 18 | 16 |
+| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 19 | 16 |
 | `.matches` | [`MATCHES_FORMAT_VERSION`](../../crates/sfmtool-matches-format/src/types.rs) | 10 | 10 |
 | `.sift` | [`SIFT_FORMAT_VERSION`](../../crates/sfmtool-sift-format/src/types.rs) | 2 | 2 |
 | `.camrig` | [`CAMRIG_FORMAT_VERSION`](../../crates/sfmtool-camrig-format/src/types.rs) | 2 | 2 |
@@ -61,7 +61,8 @@ file as newer than it reads, which is the safe outcome, and tells the new
 reader which rules an older file follows. The cases met so far:
 
 - **A new required entry or key.** `.sfmr` version 15 requires each image's
-  sharpness and gradient structure tensor, and `.sift` version 2 requires
+  sharpness and gradient structure tensor, `.sfmr` version 19 requires the
+  `colour_model/` section, and `.sift` version 2 requires
   `image_to_gray` and the same two readings. The version tells a reader
   whether a file must have them.
 - **A new optional entry.** In this project a new optional entry also changes
@@ -106,7 +107,11 @@ version ([The read window](#the-read-window)), so the only files a reader of
 the changed version refuses are ones development builds wrote. Where a
 checked-in file holds it, the change takes a new version, as `.sfmr` version
 18 did rather than changing version 17
-([sfmr-file-format.md § Version 17 → Version 18](sfmr-file-format.md#version-17--version-18)).
+([sfmr-file-format.md § Version 17 → Version 18](sfmr-file-format.md#version-17--version-18)),
+and as version 19 did rather than changing version 18, since three
+checked-in files are at version 18 and version 19 requires a section they
+do not hold
+([§ Version 18 → Version 19](sfmr-file-format.md#version-18--version-19)).
 
 ## What a version change consists of
 

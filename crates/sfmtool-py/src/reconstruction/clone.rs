@@ -1040,7 +1040,110 @@ fn finalize(
         pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
     })?;
 
+    settle_colour_model(inner, &mut recon)?;
+
     Ok(recon)
+}
+
+/// Carry `inner`'s colour model to the images and cameras `recon` has once
+/// every keyword argument is applied.
+///
+/// A calibrated image's correction is its own record with the vignetting
+/// curve of the camera it was fitted with, so the rule keeps each image
+/// with that curve or resets it:
+///
+/// - An image is **carried by name** where `inner` holds an image of its
+///   name: the first image of that name, given to one image of `recon`.
+/// - A camera of `recon` takes the curve and covered radius of a camera of
+///   `inner` where at least one image carried by name uses it, every such
+///   image used that one camera of `inner`, and the two cameras have the
+///   same width and height. The indexes of the two cameras play no part, so
+///   a call that renumbers the cameras moves each curve with its images.
+///   Any other camera has no curve: one no carried image uses, one whose
+///   carried images come from two cameras of `inner`, and one of another
+///   size.
+/// - An image carried by name keeps its record, with its standard error and
+///   its connected set, where its camera took a curve, which is then the
+///   curve its record was fitted with. Every other image is not calibrated.
+///
+/// So a subset, a reorder or a merge built on `inner` moves the records
+/// with their images, and the images a merge brings from another
+/// reconstruction are not calibrated.
+fn settle_colour_model(inner: &SfmrReconstruction, recon: &mut SfmrReconstruction) -> PyResult<()> {
+    /// The cameras of `inner` that the carried images of one camera of
+    /// `recon` used.
+    #[derive(Clone, Copy)]
+    enum Source {
+        NoImage,
+        One(usize),
+        Several,
+    }
+    let old_model = inner.image_set.colour_model_in_step();
+    let model_images = old_model.model().images().len();
+    let model_cameras = old_model.model().vignetting().len();
+
+    let mut by_name: HashMap<&str, usize> = HashMap::new();
+    for (i, image) in inner.image_set.images.iter().enumerate() {
+        by_name.entry(image.name.as_str()).or_insert(i);
+    }
+    let mut taken = vec![false; inner.image_set.images.len()];
+    let carried: Vec<Option<usize>> = recon
+        .image_set
+        .images
+        .iter()
+        .map(|image| {
+            let &i = by_name.get(image.name.as_str())?;
+            (i < model_images && !std::mem::replace(&mut taken[i], true)).then_some(i)
+        })
+        .collect();
+
+    let mut sources = vec![Source::NoImage; recon.image_set.cameras.len()];
+    for (image, source) in recon.image_set.images.iter().zip(&carried) {
+        let (Some(i), Some(slot)) = (source, sources.get_mut(image.camera_index as usize)) else {
+            continue;
+        };
+        let old = inner.image_set.images[*i].camera_index as usize;
+        *slot = match *slot {
+            Source::NoImage => Source::One(old),
+            Source::One(camera) if camera == old => Source::One(camera),
+            _ => Source::Several,
+        };
+    }
+    let cameras: Vec<Option<usize>> = recon
+        .image_set
+        .cameras
+        .iter()
+        .zip(&sources)
+        .map(|(camera, source)| match *source {
+            Source::One(old) if old < model_cameras => inner
+                .image_set
+                .cameras
+                .get(old)
+                .filter(|was| was.width == camera.width && was.height == camera.height)
+                .map(|_| old),
+            _ => None,
+        })
+        .collect();
+    let images: Vec<Option<usize>> = recon
+        .image_set
+        .images
+        .iter()
+        .zip(&carried)
+        .map(|(image, source)| {
+            source.filter(|_| {
+                cameras
+                    .get(image.camera_index as usize)
+                    .copied()
+                    .flatten()
+                    .is_some()
+            })
+        })
+        .collect();
+    let error = |e: sfmtool_core::reconstruction::colour_model::ColourModelError| {
+        pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
+    };
+    let model = old_model.rearranged(&images, &cameras).map_err(error)?;
+    recon.image_set.set_colour_model(model).map_err(error)
 }
 
 /// Apply `image_names`, which may change the image count, then check

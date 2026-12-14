@@ -435,6 +435,21 @@ fn a_bearing_whose_rays_have_a_depth_crosses_to_finite() {
 }
 
 #[test]
+fn a_bundle_adjustment_keeps_the_colour_model_bit_for_bit() {
+    use crate::reconstruction::colour_model::{
+        assert_colour_model_carried, with_test_colour_model,
+    };
+    let source = with_test_colour_model(&perturbed());
+    let (out, _) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
+        .expect("well posed");
+    assert_ne!(
+        out.image_set.images[1].translation_xyz,
+        source.image_set.images[1].translation_xyz
+    );
+    assert_colour_model_carried(&source, &out);
+}
+
+#[test]
 fn a_held_point_comes_back_exactly() {
     let mut source = perturbed();
     let mut columns = PointConstraintColumns::all_free(source.point_set.points.len());
