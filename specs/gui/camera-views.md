@@ -132,7 +132,8 @@ a row-major `[f64; 9]` that `compute_frustum_corners()` expects.
 ### World-space rotation
 
 `SfmrImage` provides a helper to produce the camera-to-world rotation in the
-format that `compute_frustum_corners()` expects. Defined in `reconstruction.rs`:
+format that `compute_frustum_corners()` expects. Defined in
+[reconstruction/data.rs](../../crates/sfmtool-core/src/reconstruction/data.rs):
 
 ```rust
 impl SfmrImage {
