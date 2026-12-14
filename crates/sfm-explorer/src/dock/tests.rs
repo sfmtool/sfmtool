@@ -791,3 +791,71 @@ fn delete_image_moves_camera_view_with_its_photograph_or_ends_it() {
         images - 2
     );
 }
+
+// ── The Edit History panel's jump, as the dock applies it ───────────────
+
+/// A jump in the Edit History panel puts camera view on the pose the version
+/// it lands on gives the photograph, as the Edit menu's Undo and Redo do.
+#[test]
+fn an_edit_history_jump_resnaps_camera_view_onto_the_version_it_lands_on() {
+    let mut state = AppState::new();
+    state.append_node(demo_node());
+    let id = state.scene[0].id;
+    state.select_recon(id);
+    let viewed = ImageRef::new(id, 5);
+    let pose = |state: &AppState| {
+        sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), 5)
+    };
+    let apart = |a: &sfmtool_core::Se3Transform, b: &sfmtool_core::Se3Transform| {
+        (
+            a.rotation
+                .as_nalgebra()
+                .rotation_to(b.rotation.as_nalgebra())
+                .angle()
+                .to_degrees(),
+            (a.translation - b.translation).norm(),
+        )
+    };
+    let stored = pose(&state);
+    let mut track_view = TrackView::new();
+    with_tabs(&mut state, &mut track_view, |tabs, _ui| {
+        tabs.viewer_3d.panel_size = [640, 480];
+        tabs.state.select_image(Some(viewed));
+        tabs.viewer_3d
+            .jump_to_camera_view(viewed, tabs.state.node(id).unwrap())
+            .expect("the image is posed");
+        crate::camera_lock::enter(tabs.viewer_3d, tabs.state).expect("a camera to hold");
+        tabs.viewer_3d.camera.nodal_pan(60.0, 20.0);
+        crate::camera_lock::commit(tabs.viewer_3d, tabs.state).expect("a movable camera");
+        let moved = pose(tabs.state);
+        assert!(
+            apart(&moved, &stored).0 > 1.0,
+            "the move changed nothing for the jump to undo"
+        );
+        let versions: Vec<_> = tabs.state.scene[0]
+            .history
+            .versions()
+            .iter()
+            .map(|version| version.serial)
+            .collect();
+        assert_eq!(versions.len(), 2);
+
+        for (serial, expected, what) in [
+            (versions[0], &stored, "the jump back"),
+            (versions[1], &moved, "the jump forward"),
+        ] {
+            tabs.apply_edit_history_jump(id, serial);
+            let (degrees, distance) = apart(&pose(tabs.state), expected);
+            assert!(
+                degrees < 1e-9 && distance < 1e-9,
+                "{what} landed on a version with another pose"
+            );
+            let at = crate::camera_lock::pending_pose(tabs.viewer_3d, &tabs.state.scene[0]);
+            let (degrees, distance) = apart(&at, expected);
+            assert!(
+                degrees < 1e-9 && distance < 1e-9,
+                "{what}: the viewport is {degrees} deg and {distance} away from the version's pose"
+            );
+        }
+    });
+}

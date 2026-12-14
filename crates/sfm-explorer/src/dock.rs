@@ -13,6 +13,7 @@ use egui_dock::TabViewer;
 use sfmtool_core::progress::Progress;
 
 use crate::action_log::Kind;
+use crate::document::VersionSerial;
 use crate::image_browser::ImageBrowser;
 use crate::image_detail::ImageDetail;
 use crate::image_menu::ImageMenuAction;
@@ -575,17 +576,25 @@ impl TabContext<'_> {
     fn show_edit_history(&mut self, ui: &mut egui::Ui) {
         let response = crate::edit_history_panel::show(ui, self.state);
         if let Some((id, serial)) = response.jump {
-            if let Err(message) = self.state.jump_to_version(id, serial) {
-                self.state.action_log.fail(Kind::Edit, message);
-            } else {
-                // The cursor moved over any number of steps, one of which may
-                // have been a bulk edit, so the image-keyed textures the panels
-                // hold are statements about an image set that has been renumbered.
-                self.forget_recon(id);
-                // Camera view follows its photograph across such a step.
-                crate::camera_lock::follow_camera_view_image(self.viewer_3d, self.state);
-            }
+            self.apply_edit_history_jump(id, serial);
         }
+    }
+
+    /// Move `id`'s history cursor to `serial`, as a click on a version row
+    /// of the Edit History panel asks.
+    fn apply_edit_history_jump(&mut self, id: ReconId, serial: VersionSerial) {
+        if let Err(message) = self.state.jump_to_version(id, serial) {
+            self.state.action_log.fail(Kind::Edit, message);
+            return;
+        }
+        // The cursor moved over any number of steps, one of which may have
+        // been a bulk edit, so the image-keyed textures the panels hold are
+        // statements about an image set that has been renumbered.
+        self.forget_recon(id);
+        // Camera view follows its photograph and the pose the version gives
+        // it, as after the Edit menu's Undo and Redo and the wire's cursor
+        // moves.
+        crate::camera_lock::resnap_camera_view(self.viewer_3d, self.state);
     }
 
     /// The Image Browser tab: the selected reconstruction's image strip, and
