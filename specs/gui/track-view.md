@@ -975,9 +975,10 @@ that ticks the box after it, with no frame of the old one, even where the step
 keeps the bench track's `Arc`, and an edit that leaves the model as it was
 keeps the mapped pictures. With no mapped picture kept there is nothing to
 compare; with some kept, the comparison is of one record per image and one
-curve per camera, which is linear in the image count and estimated at 0.1 to
-0.3 ms per frame at 100,000 images. The mapping is done where the tile is rendered, on the GUI thread
-from photograph tiles decoded off it (§ "The observation table"), and is
+curve per camera, which is linear in the image count: measured in a release
+build at about 0.3 ms per frame for a model of 100,000 images. The mapping is
+done where the tile is rendered, on the GUI thread from photograph tiles
+decoded off it (§ "The observation table"), and is
 per-texel arithmetic on the rendered picture: a position per texel from the
 warp, and a decode, three gains and an encode per texel. Measured in the
 test build on the demo scene, it adds about 1.3 ms to a tile's 0.9 ms render
