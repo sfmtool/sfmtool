@@ -264,7 +264,7 @@ impl AppState {
 
 /// The identity, stated, after the fold of a pending overlay where there was
 /// one: both edits keep every point at its index.
-fn identity_after(folded: Option<PointMap>) -> PointMap {
+pub(super) fn identity_after(folded: Option<PointMap>) -> PointMap {
     let mut steps = Vec::new();
     steps.extend(folded);
     steps.push(PointMap::Removed(Vec::new()));

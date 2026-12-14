@@ -865,6 +865,17 @@ impl DecodedViews {
             .collect()
     }
 
+    /// Per image, its view, or `None` for an image the step does not read:
+    /// the form an operation takes that leaves out an image with no
+    /// photograph to hand rather than reading a placeholder.
+    pub(crate) fn view_slots(&self) -> Vec<Option<ProjectedImage<'_>>> {
+        self.views()
+            .into_iter()
+            .zip(&self.present)
+            .map(|(view, &present)| present.then_some(view))
+            .collect()
+    }
+
     /// The borrowed form a patch kernel takes.
     pub(crate) fn views(&self) -> Vec<ProjectedImage<'_>> {
         self.cameras
@@ -880,6 +891,7 @@ impl DecodedViews {
     }
 }
 
+mod colour_model;
 mod fill_surface_gaps;
 mod patch_surfaces;
 mod refine_all_normals;
@@ -887,6 +899,12 @@ mod refit_all_points;
 mod sort_images;
 mod switch_camera_model;
 
+#[cfg(test)]
+pub(crate) use colour_model::tests as colour_model_tests;
+pub(crate) use colour_model::{
+    calibrate_colour_model_refusal, calibrate_images_not_calibrated_refusal, colour_model_state,
+    drop_colour_model_refusal, ColourCalibrationKind,
+};
 #[cfg(test)]
 pub(crate) use fill_surface_gaps::tests::{filled_state, gap_state, mixed_report};
 pub(crate) use fill_surface_gaps::{fill_surface_gaps_refusal, FillSurfaceGapsRun};

@@ -34,8 +34,10 @@ rendered. A Python reconstruction runs the operations through its binding
 `sfm xform --calibrate-colour-model` and `--drop-colour-model` run them
 from the command line
 ([cli/reconstruction/xform/calibrate-colour-model-command.md](../../cli/reconstruction/xform/calibrate-colour-model-command.md)).
-No viewer edit runs the calibration. That edit, and readings computed
-through the model, are proposed in
+The viewer runs them as edits of a reconstruction
+([gui/edits/calibrate-colour-model.md](../../gui/edits/calibrate-colour-model.md),
+[gui/edits/drop-colour-model.md](../../gui/edits/drop-colour-model.md)).
+Readings computed through the model are proposed in
 [drafts/image-photometric-model.md](../../drafts/image-photometric-model.md),
 whose measurements chose the model's terms. Its section
 [Images that are not calibrated](../../drafts/image-photometric-model.md#images-that-are-not-calibrated)
@@ -716,9 +718,10 @@ other operations that replace a whole part of a reconstruction do
 (`to_patch_surfaces`, `drop_patch_surfaces`). They are on the
 reconstruction rather than in the edit layer because, like those, they
 replace a part of the value as a whole, and the edit layer holds edits of
-points; the viewer runs `to_patch_surfaces` and `drop_patch_surfaces` as
-bulk edits on a worker and commits each result as one version. The
-binding and `sfm xform` call these and nothing else.
+points; the viewer runs `to_patch_surfaces` and `drop_patch_surfaces`, and
+these three, as bulk edits on a worker and commits each result as one
+version. The binding, `sfm xform` and the viewer call these and nothing
+else.
 
 ```rust
 let views: Vec<Option<ProjectedImage<'_>>> = /* one per image */;
@@ -767,7 +770,7 @@ println!("{} images were calibrated", dropped.calibrated_images);
 - **The views** are one per image, `None` for an image whose photograph is
   not to hand, as `calibrate_colour_model_at_views` takes them, so a caller
   reads the photographs once, through its own cache, and refuses a missing
-  one as it chooses: `sfm xform` refuses it, and the calibration leaves the
+  one as it chooses: `sfm xform` and the viewer refuse it, and the calibration leaves the
   image out. Each operation takes the `&Progress` it passes down, and the
   calibrations' phases and counts are those of the functions they run.
 - **What is stored round-trips.** The stored model goes through
@@ -1560,4 +1563,3 @@ and `leave_one_out_medians` in
 - Relating the colour models of two reconstructions. A merge keeps the
   records of the reconstruction it is built on and leaves the images of the
   others not calibrated.
-- A viewer edit that calibrates. The draft proposes it.

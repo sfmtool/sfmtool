@@ -94,7 +94,9 @@ pub(crate) const NO_POSE_MARK: &str = "no pose";
 /// reconstruction stores it, the path it is read from (`workspace_dir` joined
 /// with the name, as Image Detail reads it), and its index among the images,
 /// marked `0-based` beside the number of images so it is not read as a count
-/// from 1, its camera, and `unposed` for an image with no pose.
+/// from 1, its camera, `unposed` for an image with no pose, and `colour
+/// calibrated` for an image the reconstruction's colour model holds as
+/// calibrated.
 fn hover_lines(recon: &SfmrReconstruction, index: usize) -> [String; 3] {
     let image = &recon.image_set.images[index];
     let mut about = format!(
@@ -104,6 +106,10 @@ fn hover_lines(recon: &SfmrReconstruction, index: usize) -> [String; 3] {
     );
     if !image.is_posed() {
         about.push_str(", unposed");
+    }
+    let colour_model = recon.image_set.colour_model_in_step();
+    if (colour_model.model().images().get(index)).is_some_and(|record| record.calibrated) {
+        about.push_str(", colour calibrated");
     }
     [
         image.name.clone(),

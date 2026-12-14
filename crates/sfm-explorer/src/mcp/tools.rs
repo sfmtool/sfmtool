@@ -665,6 +665,15 @@ pub(crate) fn parse(
         "drop_patch_surfaces" => Command::DropPatchSurfaces {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
+        "calibrate_colour_model" => Command::CalibrateColourModel {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
+        "calibrate_uncalibrated_images" => Command::CalibrateUncalibratedImages {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
+        "drop_colour_model" => Command::DropColourModel {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
         "retriangulate_point" => Command::RetriangulatePoint {
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,

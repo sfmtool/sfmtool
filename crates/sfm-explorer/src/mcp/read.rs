@@ -471,6 +471,15 @@ pub(super) fn get_camera_image(
         "center": render::point(&image.camera_center()),
         "observations": render::observations_per_image(recon)[index],
         "reproj_error": reproj_error,
+        // Whether the reconstruction's colour model holds this image as
+        // calibrated (calibrate_colour_model, calibrate_uncalibrated_images).
+        "colour_calibrated": recon
+            .image_set
+            .colour_model_in_step()
+            .model()
+            .images()
+            .get(index)
+            .is_some_and(|record| record.calibrated),
     }))
 }
 

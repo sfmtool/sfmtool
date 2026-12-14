@@ -15,6 +15,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reconstruction carries the world_space_unit its file declares, and \
                           the view carries the unit its positions and distances are in; either \
                           is null for scene units, a length of whatever size the solve gave it. \
+                          Each also carries its colour_model: how many images are calibrated \
+                          and the last joint calibration's held-out leftover per channel. \
                           The view's unit is the selected reconstruction's, as its display \
                           transform draws it: null with no selection, for a selection that \
                           declares none, or for a display scale that lands between the units. \
@@ -122,7 +124,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           image_intrinsics (the focal lengths and principal point in pixels, \
                           every parameter by name, and the rolling shutter's scanlines and \
                           rates or null, with the adjustment applied), how many observations \
-                          it carries, and a reprojection-error summary. The error summary is \
+                          it carries, whether the colour model holds it as colour_calibrated, \
+                          and a reprojection-error summary. The error summary is \
                           null when it cannot be computed — an embedded-patches \
                           reconstruction has no .sift file to read features from.",
             kind: Read,

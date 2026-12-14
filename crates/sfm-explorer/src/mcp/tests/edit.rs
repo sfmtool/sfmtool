@@ -1684,7 +1684,17 @@ fn convert_to_embedded_patches_is_refused_on_an_embedded_node() {
 /// Run a deferring tool on `run_a` and answer it the way the frame does once
 /// its task has landed, returning the reply and the operation it named.
 fn deferred_call(state: &mut AppState, viewer: &mut Viewer3D, name: &str) -> (Value, String) {
-    let map = json!({ "reconstruction_label": "run_a" })
+    deferred_call_on(state, viewer, name, "run_a")
+}
+
+/// [`deferred_call`] on the node `label`.
+fn deferred_call_on(
+    state: &mut AppState,
+    viewer: &mut Viewer3D,
+    name: &str,
+    label: &str,
+) -> (Value, String) {
+    let map = json!({ "reconstruction_label": label })
         .as_object()
         .cloned()
         .expect("an object");
@@ -1761,6 +1771,106 @@ fn the_patch_surface_tools_convert_and_drop() {
     let error = refused_call(&mut state, &mut viewer, "drop_patch_surfaces", label);
     assert!(error.0.contains("holds no patch surfaces"), "{error}");
     assert_eq!(version_count(&state), 3);
+}
+
+/// `calibrate_uncalibrated_images`, `drop_colour_model` and
+/// `calibrate_colour_model` each run on a worker and answer with the version
+/// they pushed and the Action Log's sentence as `report`; `get_scene`'s
+/// `colour_model` and `get_camera_image`'s `colour_calibrated` follow each
+/// one; and each is refused at once, in the greyed entry's sentence, where
+/// the model does not allow it.
+#[test]
+fn the_colour_model_tools_calibrate_and_drop() {
+    use crate::state::edits::colour_model_tests::{
+        calibrated_demo, colour_state_of, with_images_not_calibrated,
+    };
+    let (mut state, id) = colour_state_of(with_images_not_calibrated(calibrated_demo(), &[0]));
+    state.select_recon(id);
+    state.window = Some(FakeWindow::default().info());
+    let mut viewer = Viewer3D::new();
+    let label = json!({ "reconstruction_label": "demo" });
+    let image_0 = json!({ "reconstruction_label": "demo", "camera_image": 0 });
+    let colour_model = |state: &mut AppState, viewer: &mut Viewer3D| {
+        call(state, viewer, "get_scene", json!({}))["scene"][0]["colour_model"].clone()
+    };
+    let calibrated_0 = |state: &mut AppState, viewer: &mut Viewer3D| {
+        call(state, viewer, "get_camera_image", image_0.clone())["colour_calibrated"].clone()
+    };
+    let scene = colour_model(&mut state, &mut viewer);
+    assert_eq!(scene["calibrated_images"], json!(4), "{scene}");
+    assert_eq!(
+        scene["held_out_leftover_stops_rgb"]
+            .as_array()
+            .map(Vec::len),
+        Some(3),
+        "{scene}"
+    );
+    assert_eq!(calibrated_0(&mut state, &mut viewer), json!(false));
+
+    let (reply, operation) = deferred_call_on(
+        &mut state,
+        &mut viewer,
+        "calibrate_uncalibrated_images",
+        "demo",
+    );
+    assert_eq!(operation, "Calibrate images not calibrated");
+    assert_eq!(version_count(&state), 2);
+    assert_eq!(reply["changed"], json!(true), "{reply}");
+    assert_eq!(
+        reply["label"],
+        json!("Calibrated 1 image of demo that was not calibrated")
+    );
+    let report = reply["report"].as_str().expect("a report");
+    assert!(report.contains("4 images calibrated already"), "{report}");
+    assert_eq!(calibrated_0(&mut state, &mut viewer), json!(true));
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "calibrate_uncalibrated_images",
+        label.clone(),
+    );
+    assert!(error.0.contains("is calibrated already"), "{error}");
+
+    let (reply, operation) = deferred_call_on(&mut state, &mut viewer, "drop_colour_model", "demo");
+    assert_eq!(operation, "Drop colour model");
+    assert_eq!(version_count(&state), 3);
+    let report = reply["report"].as_str().expect("a report");
+    assert!(
+        report.starts_with("Dropped the colour model of demo: 5 of 5 images were calibrated"),
+        "{report}"
+    );
+    let scene = colour_model(&mut state, &mut viewer);
+    assert_eq!(
+        scene,
+        json!({ "calibrated_images": 0, "held_out_leftover_stops_rgb": null })
+    );
+    assert_eq!(calibrated_0(&mut state, &mut viewer), json!(false));
+    let error = refused_call(&mut state, &mut viewer, "drop_colour_model", label.clone());
+    assert!(error.0.contains("identity colour model"), "{error}");
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "calibrate_uncalibrated_images",
+        label,
+    );
+    assert!(error.0.contains("no calibrated image"), "{error}");
+
+    let (reply, operation) =
+        deferred_call_on(&mut state, &mut viewer, "calibrate_colour_model", "demo");
+    assert_eq!(operation, "Calibrate colour model");
+    assert_eq!(version_count(&state), 4);
+    let version = reply["label"].as_str().expect("a label");
+    assert!(
+        version.starts_with("Calibrated the colour model of demo: 5 of 5 images, held-out"),
+        "{version}"
+    );
+    let report = reply["report"].as_str().expect("a report");
+    assert!(report.starts_with(version), "{report}");
+    assert_eq!(
+        colour_model(&mut state, &mut viewer)["calibrated_images"],
+        json!(5)
+    );
+    assert_eq!(calibrated_0(&mut state, &mut viewer), json!(true));
 }
 
 /// The id in a handle goes on naming its operation after that operation has
@@ -3007,6 +3117,9 @@ fn every_editing_tool_requires_its_reconstruction_label() {
         ("convert_to_embedded_patches", json!({})),
         ("convert_to_patch_surfaces", json!({})),
         ("drop_patch_surfaces", json!({})),
+        ("calibrate_colour_model", json!({})),
+        ("calibrate_uncalibrated_images", json!({})),
+        ("drop_colour_model", json!({})),
     ] {
         let error = refused_call(&mut state, &mut viewer, name, arguments);
         assert!(error.0.contains("reconstruction_label"), "{name}: {error}");

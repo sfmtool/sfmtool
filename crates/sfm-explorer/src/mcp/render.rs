@@ -140,6 +140,11 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // drop_patch_surfaces takes it out of, and the one in which
         // refine_all_normals with method masked_plane stores what it measures.
         "patch_surfaces": node.edited().has_patch_surface(),
+        // What the colour model holds: how many images are calibrated, and
+        // the held-out leftover of the last joint calibration, null where no
+        // image is. What calibrate_colour_model,
+        // calibrate_uncalibrated_images and drop_colour_model change.
+        "colour_model": colour_model(recon),
         // The SIFT index and the cluster patches beside this node's `.sfmr`,
         // in the shape `get_bench` reports them: the files a bench search
         // reads are a fact about the reconstruction, so the scene entry is
@@ -163,6 +168,24 @@ fn transform(transform: &sfmtool_core::Se3Transform) -> Value {
 /// The name rather than the RGB triple, because a name is what
 /// `set_reconstruction_display` accepts back and what the `Tint` menu shows the
 /// human — the two of them have to be able to say the same word.
+/// A scene entry's `colour_model` block: `calibrated_images`, how many images
+/// the model holds as calibrated, and `held_out_leftover_stops_rgb`, the last
+/// joint calibration's held-out leftover per channel in stops, `null` where
+/// the model holds no calibration record, which is exactly where no image is
+/// calibrated.
+fn colour_model(recon: &SfmrReconstruction) -> Value {
+    let model = recon.image_set.colour_model_in_step();
+    let calibrated = (model.model().images().iter())
+        .filter(|record| record.calibrated)
+        .count();
+    json!({
+        "calibrated_images": calibrated,
+        "held_out_leftover_stops_rgb": model
+            .calibration()
+            .map(|record| record.held_out_leftover_stops_rgb),
+    })
+}
+
 fn tint_name(node: &SceneNode) -> Option<String> {
     match node.tint {
         scene::NodeTint::Original => None,

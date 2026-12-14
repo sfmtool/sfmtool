@@ -790,6 +790,52 @@ pub(super) fn patch_surfaces(state: &mut AppState, label: &str, drop: bool) -> s
     }
 }
 
+/// Which of the colour model's three edits a call asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ColourModelEdit {
+    /// `calibrate_colour_model`: the joint calibration.
+    Joint,
+    /// `calibrate_uncalibrated_images`: only the images not calibrated.
+    ImagesNotCalibrated,
+    /// `drop_colour_model`.
+    Drop,
+}
+
+/// `calibrate_colour_model`, `calibrate_uncalibrated_images` and
+/// `drop_colour_model`: the Scene panel's `Calibrate Colour Model`,
+/// `Calibrate Images Not Calibrated` and `Drop Colour Model`, started on a
+/// worker and answered as `drop_patch_surfaces` is, with the version or a
+/// handle; a calibration that leaves the model as it was answers with
+/// `changed: false`. A refusal to begin is immediate, in the sentence the
+/// greyed menu entry carries.
+pub(super) fn colour_model(
+    state: &mut AppState,
+    label: &str,
+    which: ColourModelEdit,
+) -> super::Outcome {
+    use crate::state::edits::ColourCalibrationKind;
+    let id = match resolve_reconstruction(state, Some(label)) {
+        Ok(id) => id,
+        Err(error) => return super::Outcome::Done(Err(error)),
+    };
+    let since = state.action_log.revision();
+    let started = match which {
+        ColourModelEdit::Joint => {
+            state.start_calibrate_colour_model(id, ColourCalibrationKind::Joint)
+        }
+        ColourModelEdit::ImagesNotCalibrated => {
+            state.start_calibrate_colour_model(id, ColourCalibrationKind::ImagesNotCalibrated)
+        }
+        ColourModelEdit::Drop => state.start_drop_colour_model(id),
+    };
+    match started {
+        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
+        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
+            unchanged_reply(state, id, since)
+        }),
+    }
+}
+
 /// The answer of a call that asked for a background task: the deferral the
 /// frame turns into a result or a handle when `started` names the task it
 /// started, or `fallback`'s answer when the step started nothing.

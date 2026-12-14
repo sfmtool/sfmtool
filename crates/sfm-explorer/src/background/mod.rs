@@ -420,6 +420,54 @@ impl Operation {
         quiet: false,
     };
 
+    /// One node's colour model calibrated jointly from its photographs, as
+    /// `sfm xform --calibrate-colour-model` does
+    /// (`specs/gui/edits/calibrate-colour-model.md`).
+    ///
+    /// Cancellable because the photographs are decoded with the flag polled
+    /// between them, and `SfmrReconstruction::calibrate_colour_model` polls it
+    /// through the render of the tiles and between its fits, and hands back
+    /// `ColourCalibrationError::Cancelled` with nothing built.
+    pub(crate) const CALIBRATE_COLOUR_MODEL: Operation = Operation {
+        name: "Calibrate colour model",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
+    /// The images of one node's colour model that are not calibrated,
+    /// calibrated against its calibrated records, as `sfm xform
+    /// --calibrate-colour-model images=uncalibrated` does
+    /// (`specs/gui/edits/calibrate-colour-model.md`).
+    ///
+    /// Cancellable as [`Self::CALIBRATE_COLOUR_MODEL`] is:
+    /// `SfmrReconstruction::calibrate_uncalibrated_images` polls the flag
+    /// through the render of the tiles and between the images it fits.
+    pub(crate) const CALIBRATE_IMAGES_NOT_CALIBRATED: Operation = Operation {
+        name: "Calibrate images not calibrated",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
+    /// One node's colour model dropped, leaving the identity model, as `sfm
+    /// xform --drop-colour-model` does (`specs/gui/edits/drop-colour-model.md`).
+    ///
+    /// Cancellable before it starts: the drop is one copy of the value with
+    /// no poll inside it, so the job reads the flag in front of it.
+    pub(crate) const DROP_COLOUR_MODEL: Operation = Operation {
+        name: "Drop colour model",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
     /// Every point of one node re-solved from its own observations, at the
     /// poses and the lenses the value already holds
     /// (`specs/gui/edits/retriangulate-point.md`).
@@ -952,13 +1000,16 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 33] = [
+    pub(crate) const ALL: [Operation; 36] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
         Operation::TO_EMBEDDED_PATCHES,
         Operation::TO_PATCH_SURFACES,
         Operation::DROP_PATCH_SURFACES,
+        Operation::CALIBRATE_COLOUR_MODEL,
+        Operation::CALIBRATE_IMAGES_NOT_CALIBRATED,
+        Operation::DROP_COLOUR_MODEL,
         Operation::RETRIANGULATE_ALL_POINTS,
         Operation::REFIT_ALL_POINTS,
         Operation::REFINE_ALL_NORMALS,

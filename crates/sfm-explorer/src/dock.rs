@@ -1585,6 +1585,13 @@ impl TabContext<'_> {
         if let Some(id) = response.drop_patch_surfaces {
             let _ = self.state.start_drop_patch_surfaces(id);
         }
+        // The colour model's three, landing as the conversion's does.
+        if let Some((id, kind)) = response.calibrate_colour_model {
+            let _ = self.state.start_calibrate_colour_model(id, kind);
+        }
+        if let Some(id) = response.drop_colour_model {
+            let _ = self.state.start_drop_colour_model(id);
+        }
         if let Some(id) = response.retriangulate_all_points {
             let _ = self.state.start_retriangulate_all_points(id);
         }

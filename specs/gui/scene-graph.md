@@ -397,13 +397,15 @@ fixed-height for virtualization.
   Observations`, `Add Images...`, `Sort Images by Name`, `Build SIFT Files`,
   `Build Index Files`,
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
-  Surfaces`, `Close`.
+  Surfaces`, `Calibrate Colour Model`, `Calibrate Images Not Calibrated`,
+  `Drop Colour Model`, `Close`.
   While a camera model proposal is open on the node
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
   Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Prune
   Covered Observations`, `Add Images...`, `Sort Images by Name`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
-  Surfaces`) are greyed with *"Apply or cancel the camera
+  Surfaces`, `Calibrate Colour Model`, `Calibrate Images Not Calibrated`, `Drop
+  Colour Model`) are greyed with *"Apply or cancel the camera
   model proposal first."*, after a busy node's sentence; `Close` applies the
   proposal first.
   **`Solo` is not in the menu** — it is the row's `S` (see "Comparison
@@ -643,6 +645,25 @@ fixed-height for virtualization.
   `drop_patch_surfaces_refusal`, which the wire's `convert_to_patch_surfaces`
   and `drop_patch_surfaces` and the edits themselves also ask, and
   `get_scene`'s `patch_surfaces` reports the mode ([mcp-server.md](mcp-server.md)).
+- **`Calibrate Colour Model`**, **`Calibrate Images Not Calibrated`** and
+  **`Drop Colour Model`**, directly under `Drop Patch Surfaces`, replace the
+  node's colour model, each as the node's next version on a worker thread
+  ([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md),
+  [edits/drop-colour-model.md](edits/drop-colour-model.md)). The first
+  calibrates it jointly from every photograph the points observe, the second
+  calibrates only the images the model holds as not calibrated against its
+  calibrated records, and the third resets it to the identity model. No point
+  moves, so the row map is the identity after any pending point edits are
+  folded in. The calibrations are greyed for Refit All Points' reasons in its
+  order, in sentences that name a calibration's work; the second also on a
+  model with no calibrated image, in the core's sentence, and on one whose
+  every image is calibrated; the drop on a node that holds the identity model,
+  and its hover text ends with what the model holds, the images calibrated and
+  the last joint calibration's held-out leftover. The gates are
+  `state::edits::calibrate_colour_model_refusal`,
+  `calibrate_images_not_calibrated_refusal` and `drop_colour_model_refusal`,
+  which the wire's `calibrate_colour_model`, `calibrate_uncalibrated_images`
+  and `drop_colour_model` and the edits themselves also ask.
 - Expanded by default: with one file loaded the node's groups are the whole
   panel, and with a handful the tree is still what answers "what is in here".
   Its Camera Images and Points groups start *collapsed* — the image list is the
@@ -1857,6 +1878,15 @@ bundle from `retain_nodes` on the next frame.
   photograph readable, which drops the bitmap column; and each refusal in the
   gate's sentence, logged as a failure with nothing pushed. Each is cancelled
   in `background/tests.rs` with every other cancellable operation.
+- **The reconstruction row's colour model entries**, through the same whole
+  frames: drawn directly **under** `Drop Patch Surfaces`, in order; on the
+  demo scene's identity model only `Calibrate Colour Model` live, on a
+  calibrated model `Calibrate Images Not Calibrated` dead and `Drop Colour
+  Model` live with the model's state in its hover text, and all three dead on
+  a node with no patch frames. The edits themselves are tested in
+  `state/edits/colour_model/tests.rs`
+  ([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md)
+  § "Testing").
 - **The reconstruction row's hover** names the node's file, and says the node
   came from none where it has no path; both hover the **name**, the part of the
   row the tooltip has to reach.
@@ -1935,7 +1965,9 @@ bundle from `retain_nodes` on the next frame.
   Observations`, `Add Images...` and `Build SIFT Files` are enabled, `Sort Images by
   Name` is greyed since the demo's images are in order, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no
-  patch surfaces, and `Build Index Files` is greyed until `.sift` files
+  patch surfaces, `Calibrate Colour Model` is enabled and `Calibrate Images
+  Not Calibrated` and `Drop Colour Model` greyed since the demo holds the
+  identity colour model, and `Build Index Files` is greyed until `.sift` files
   exist. A
   submenu's contents exist only once it is opened, and are covered
   headlessly. The window title is covered by lib tests only:

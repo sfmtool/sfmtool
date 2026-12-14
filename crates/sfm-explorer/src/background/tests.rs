@@ -693,6 +693,9 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Convert to embedded patches", Slow, true, false),
         ("Convert to patch surfaces", Slow, true, false),
         ("Drop patch surfaces", Slow, true, false),
+        ("Calibrate colour model", Slow, true, false),
+        ("Calibrate images not calibrated", Slow, true, false),
+        ("Drop colour model", Slow, true, false),
         ("Retriangulate all points", Slow, true, false),
         ("Refit all points", Slow, true, false),
         ("Refine all normals", Slow, true, false),
@@ -1018,6 +1021,39 @@ fn real_task(operation: Operation) -> RealTask {
             let job = state
                 .drop_patch_surfaces_job(id)
                 .expect("the fixture holds patch surfaces");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // The colour model's three, over the demo scene with its photographs:
+        // the joint calibration on its identity model, the calibration of the
+        // images not calibrated with two of them reset on a calibrated value,
+        // and the drop of that calibrated value's model.
+        "Calibrate colour model" | "Calibrate images not calibrated" | "Drop colour model" => {
+            use crate::state::edits::colour_model_tests::{
+                calibrated_demo, colour_state, colour_state_of, with_images_not_calibrated,
+            };
+            use crate::state::edits::ColourCalibrationKind;
+            let (state, id) = match operation.name {
+                "Calibrate colour model" => colour_state(),
+                "Calibrate images not calibrated" => {
+                    colour_state_of(with_images_not_calibrated(calibrated_demo(), &[0, 3]))
+                }
+                _ => colour_state_of(calibrated_demo().clone()),
+            };
+            let job = match operation.name {
+                "Calibrate colour model" => {
+                    state.calibrate_colour_model_job(id, ColourCalibrationKind::Joint)
+                }
+                "Calibrate images not calibrated" => {
+                    state.calibrate_colour_model_job(id, ColourCalibrationKind::ImagesNotCalibrated)
+                }
+                _ => state.drop_colour_model_job(id),
+            }
+            .expect("the fixture can be calibrated and dropped");
             RealTask {
                 state,
                 id,
