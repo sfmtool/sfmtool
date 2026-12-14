@@ -1,0 +1,271 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""`sfm xform --calibrate-colour-model` and `--drop-colour-model`, end to end.
+
+The runs are on a copy of the seoul_bull ground truth and its photographs in
+a temporary directory, which is the copy's workspace. One joint calibration is
+shared by the module. See
+`specs/cli/reconstruction/xform/calibrate-colour-model-command.md` and
+`specs/cli/reconstruction/xform/drop-colour-model-command.md`.
+"""
+
+import re
+import shutil
+
+import click
+import numpy as np
+import pytest
+from click.testing import CliRunner
+
+from sfmtool.cli import main
+from sfmtool.fileio import read_sfmr_metadata, verify_sfmr
+from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.xform import CalibrateColourModelTransform
+from sfmtool.xform._arg_parser import parse_calibrate_colour_model_params
+from sfmtool.xform._colour_model import _uncalibrated_summary
+
+from ..conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH
+
+COLUMNS = [
+    "image_exposure_offsets",
+    "image_channel_offsets_rgb",
+    "image_status",
+    "image_record_standard_errors_rgb",
+    "camera_vignetting_rgb_r2_r4_r6",
+    "camera_vignetting_covered_radii",
+]
+
+
+def _xform(workspace, source, output, *steps):
+    return CliRunner().invoke(
+        main, ["xform", str(workspace / source), str(workspace / output), *steps]
+    )
+
+
+@pytest.fixture(scope="module")
+def workspace(tmp_path_factory):
+    """A workspace with the seoul_bull photographs and the ground truth as
+    ``ground_truth.sfmr``, and that ground truth calibrated jointly once as
+    ``calibrated.sfmr``, with the command's output."""
+    workspace_dir = tmp_path_factory.mktemp("colour_model")
+    marker = SEOUL_BULL_DIR / ".sfm-workspace.json"
+    shutil.copy(marker, workspace_dir / marker.name)
+    for image in SEOUL_BULL_DIR.glob("seoul_bull_sculpture_*.jpg"):
+        shutil.copy(image, workspace_dir / image.name)
+    shutil.copy(SEOUL_BULL_GROUND_TRUTH, workspace_dir / "ground_truth.sfmr")
+    result = _xform(
+        workspace_dir,
+        "ground_truth.sfmr",
+        "calibrated.sfmr",
+        "--calibrate-colour-model",
+    )
+    assert result.exit_code == 0, result.output
+    return workspace_dir, result.output
+
+
+def test_the_option_takes_which_images_to_calibrate():
+    assert parse_calibrate_colour_model_params("").images == "all"
+    assert parse_calibrate_colour_model_params("images=all").images == "all"
+    assert (
+        parse_calibrate_colour_model_params("images=uncalibrated").images
+        == "uncalibrated"
+    )
+    for bad, match in (
+        ("images=some", "is not all or uncalibrated"),
+        ("rounds=3", "Unknown --calibrate-colour-model key 'rounds'"),
+        ("uncalibrated", "expected key=value"),
+    ):
+        with pytest.raises(click.UsageError, match=match):
+            parse_calibrate_colour_model_params(bad)
+    with pytest.raises(ValueError):
+        CalibrateColourModelTransform(images="some")
+
+
+def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace):
+    workspace_dir, output = workspace
+    path = workspace_dir / "calibrated.sfmr"
+    assert read_sfmr_metadata(path)["version"] == 19
+    verify_sfmr(path)
+    recon = SfmrReconstruction.load(path)
+    model = recon.colour_model
+    record = model["calibration"]
+    assert model["image_status"].tolist() == [1] * 17
+    match = re.search(
+        r"  Calibrated 17 of 17 images from (\d+) points and (\d+) observations "
+        r"in (\d+) rounds\n",
+        output,
+    )
+    assert match, output
+    assert int(match[1]) == record["point_count"]
+    assert int(match[2]) == record["observation_count"]
+    assert 1 <= int(match[3]) <= 10
+    leftover = record["held_out_leftover_stops_rgb"]
+    assert (
+        f"  Held-out leftover: R {leftover[0]:.3f}, G {leftover[1]:.3f}, "
+        f"B {leftover[2]:.3f} stops (common "
+        f"{record['held_out_leftover_common_stops']:.3f}, chromatic "
+        f"{record['held_out_leftover_chromatic_stops']:.3f})\n"
+    ) in output
+    radius = model["camera_vignetting_covered_radii"][0]
+    if model["camera_vignetting_rgb_r2_r4_r6"].any():
+        assert f"  Vignetting kept: camera 0 to radius {radius:.2f}\n" in output
+    else:
+        assert "  Vignetting kept: by no camera\n" in output
+    assert "Left not calibrated" not in output
+    # The run's stages and their notes come before the summary.
+    assert output.index("  render tiles...") < output.index("  fit colour model...")
+    assert output.index("  fit colour model...") < output.index("  Calibrated 17")
+    # The input's own file is the identity model.
+    assert SfmrReconstruction.load(
+        workspace_dir / "ground_truth.sfmr"
+    ).colour_model_is_identity
+
+
+def test_an_image_reset_is_calibrated_on_its_own_and_the_rest_kept(workspace):
+    workspace_dir, _ = workspace
+    calibrated = SfmrReconstruction.load(workspace_dir / "calibrated.sfmr")
+    before = calibrated.colour_model
+    reset = {k: np.array(before[k]) for k in COLUMNS}
+    reset["calibration"] = before["calibration"]
+    reset["image_exposure_offsets"][2] = 0
+    reset["image_channel_offsets_rgb"][2] = 0
+    reset["image_status"][2] = 0
+    reset["image_record_standard_errors_rgb"][2] = np.nan
+    calibrated.clone_with_changes(colour_model=reset).save(
+        str(workspace_dir / "reset.sfmr"), operation="test"
+    )
+
+    result = _xform(
+        workspace_dir,
+        "reset.sfmr",
+        "added.sfmr",
+        "--calibrate-colour-model",
+        "images=uncalibrated",
+    )
+    assert result.exit_code == 0, result.output
+    leftover = before["calibration"]["held_out_leftover_stops_rgb"]
+    after = SfmrReconstruction.load(workspace_dir / "added.sfmr").colour_model
+    views = re.search(
+        r"  Newly calibrated: seoul_bull_sculpture_03\.jpg \((\d+) views\)\n",
+        result.output,
+    )
+    assert views, result.output
+    assert int(views[1]) > 0
+    assert (
+        "  Calibrated 1 of 1 images that were not calibrated, against the "
+        f"leftover R {leftover[0]:.3f}, G {leftover[1]:.3f}, B {leftover[2]:.3f} "
+        "stops; 16 were calibrated already\n"
+    ) in result.output
+    assert after["image_status"].tolist() == [1] * 17
+    assert (
+        abs(after["image_exposure_offsets"][2] - before["image_exposure_offsets"][2])
+        < 0.05
+    )
+    others = [i for i in range(17) if i != 2]
+    for name in COLUMNS:
+        was, now = np.asarray(before[name]), np.asarray(after[name])
+        if name.startswith("image_"):
+            was, now = was[others], now[others]
+        assert was.tobytes() == now.tobytes(), name
+    assert after["calibration"]["point_count"] == before["calibration"]["point_count"]
+    assert after["calibration"]["held_out_leftover_stops_rgb"] == leftover
+
+
+def test_the_summary_names_the_images_left_not_calibrated_and_why():
+    report = {
+        "image_outcomes": [
+            "already_calibrated",
+            "newly_calibrated",
+            "not_calibrated",
+            "not_calibrated",
+        ],
+        "already_calibrated": 1,
+        "newly_calibrated": 1,
+        "not_calibrated": 2,
+        "held_out_leftover_stops_rgb": [0.1, 0.08, 0.12],
+        "image_observation_counts": np.array([0, 40, 0, 3], dtype=np.uint32),
+        "image_record_standard_errors_stops_rgb": np.array(
+            [[np.nan] * 3, [0.01] * 3, [np.inf] * 3, [0.05, 0.2, 0.06]],
+            dtype=np.float32,
+        ),
+    }
+    names = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+    assert _uncalibrated_summary(report, names) == [
+        "  Calibrated 1 of 3 images that were not calibrated, against the "
+        "leftover R 0.100, G 0.080, B 0.120 stops; 1 were calibrated already",
+        "  Newly calibrated: b.jpg (40 views)",
+        "  Left not calibrated: c.jpg (no view of a point enough calibrated "
+        "images see), d.jpg (standard error 0.200 stops in G, not below 0.080)",
+    ]
+    report["image_outcomes"] = ["already_calibrated"] * 4
+    report.update(already_calibrated=4, newly_calibrated=0, not_calibrated=0)
+    assert _uncalibrated_summary(report, names) == [
+        "  Every one of the 4 images is calibrated already"
+    ]
+
+
+def test_images_are_not_calibrated_on_their_own_without_a_joint_calibration(
+    workspace,
+):
+    workspace_dir, _ = workspace
+    result = _xform(
+        workspace_dir,
+        "ground_truth.sfmr",
+        "refused.sfmr",
+        "--calibrate-colour-model=images=uncalibrated",
+    )
+    assert result.exit_code == 1
+    assert (
+        "Error: --calibrate-colour-model: images=uncalibrated calibrates images "
+        "against a joint calibration, and the colour model has no calibrated "
+        "image; run `sfm xform --calibrate-colour-model` first"
+    ) in result.output
+    assert not (workspace_dir / "refused.sfmr").exists()
+
+
+def test_a_sift_files_reconstruction_is_refused(seoul_bull_sfmr_only):
+    """A sift_files reconstruction has no patch to render a view on."""
+    output = seoul_bull_sfmr_only.with_name("calibrated.sfmr")
+    result = CliRunner().invoke(
+        main,
+        ["xform", str(seoul_bull_sfmr_only), str(output), "--calibrate-colour-model"],
+    )
+    assert result.exit_code == 2
+    assert (
+        "Calibrate colour model (every image) requires an embedded_patches "
+        "reconstruction"
+    ) in result.output
+    assert not output.exists()
+
+
+def test_dropping_the_colour_model_leaves_the_identity_model(workspace):
+    workspace_dir, _ = workspace
+    result = _xform(
+        workspace_dir, "calibrated.sfmr", "dropped.sfmr", "--drop-colour-model"
+    )
+    assert result.exit_code == 0, result.output
+    model = SfmrReconstruction.load(workspace_dir / "calibrated.sfmr").colour_model
+    curves = int(model["camera_vignetting_rgb_r2_r4_r6"].any())
+    assert (
+        "  Dropped the colour model: 17 of 17 images were calibrated and "
+        f"{curves} of 1 cameras had a vignetting curve\n"
+    ) in result.output
+    dropped = SfmrReconstruction.load(workspace_dir / "dropped.sfmr")
+    assert dropped.colour_model_is_identity
+    assert dropped.colour_model["calibration"] is None
+    again = _xform(workspace_dir, "dropped.sfmr", "again.sfmr", "--drop-colour-model")
+    assert again.exit_code == 0, again.output
+    assert "  No colour model to drop\n" in again.output
+
+
+def test_the_help_lists_both_steps():
+    result = CliRunner().invoke(main, ["xform", "--help"])
+    assert result.exit_code == 0
+    text = " ".join(result.output.split())
+    assert (
+        "--calibrate-colour-model TEXT Calibrate the colour model from the "
+        "reconstruction's own tracks:"
+    ) in text
+    assert ("--drop-colour-model Reset the colour model to the identity model:") in text
+    assert "--calibrate-colour-model [images=WHICH] Calibrate the colour model" in text

@@ -1,0 +1,218 @@
+# `sfm xform --calibrate-colour-model`
+
+`sfm xform --calibrate-colour-model` fits a reconstruction's colour model
+from its own tracks and stores it in the output. The photographs of a
+reconstruction are taken at different exposures and white balances, and
+through lenses that darken toward the corners, so one piece of surface has
+different pixel values in different photographs. The colour model says by
+how much: per image an exposure offset and three channel offsets, and per
+camera a vignetting curve, all in stops. The step compares the views of each
+point with one another in the workspace's photographs, fits those numbers,
+and prints how many images it calibrated and how much brightness difference
+between views the model leaves unexplained. Nothing else changes: every
+point, observation, camera and pose of the input is in the output as it was,
+and no reading of the reconstruction uses the model yet. The model, its
+calibration and the words this spec uses (**calibrated**, **joint
+calibration**, **held-out leftover**, **covered radius**) are specified in
+[core/reconstruction/colour-model.md](../../../core/reconstruction/colour-model.md).
+
+## Command syntax
+
+```
+sfm xform <input.sfmr> [<output.sfmr>] --calibrate-colour-model[=images=WHICH] [...]
+```
+
+The value is optional.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `images` | `all` | Which images are fitted. `all` is a joint calibration: every image's record and every camera's vignetting are fitted together, and the result replaces the colour model the input held. `uncalibrated` fits only the images the colour model holds as not calibrated, against the records of the last joint calibration, which stay as they are bit for bit, as do the cameras' curves. |
+
+A joint calibration is the default because it is the one that needs nothing
+from the input: it fits a reconstruction that was never calibrated as well as
+one that was. `images=uncalibrated` is for images added after a calibration,
+which are not calibrated, or for images a joint calibration could not
+determine.
+
+The calibration runs at its default settings
+([colour-model.md](../../../core/reconstruction/colour-model.md#rust-api),
+`ColourCalibrationOptions`), and none of them is exposed here; a script sets
+them through the binding's keywords
+([python-bindings.md § "The colour model"](../../../python-bindings.md#the-colour-model)).
+
+Any other key, a malformed token, a repeated key and an `images` value other
+than `all` and `uncalibrated` are usage errors before the reconstruction is
+loaded:
+
+```
+Error: Invalid value for --calibrate-colour-model key 'images': 'some' is not all or uncalibrated
+```
+
+The step is `CalibrateColourModelTransform` in
+[_colour_model.py](../../../../src/sfmtool/xform/_colour_model.py),
+registered in `_TRANSFORM_OPTIONS` in
+[_arg_parser.py](../../../../src/sfmtool/xform/_arg_parser.py), whose
+`parse_calibrate_colour_model_params` reads the key, and declared as the
+`--calibrate-colour-model` Click option in
+[xform.py](../../../../src/sfmtool/_commands/xform.py). It calls
+`SfmrReconstruction.calibrate_colour_model` for `images=all` and
+`SfmrReconstruction.calibrate_uncalibrated_images` for
+`images=uncalibrated`, returns the reconstruction the binding gives and
+prints the binding's report; it decides nothing itself.
+
+```bash
+# Calibrate a reconstruction's colour model
+sfm xform in.sfmr out.sfmr --calibrate-colour-model
+
+# Calibrate the images added since, leaving every other record as it is
+sfm xform added.sfmr out.sfmr --calibrate-colour-model images=uncalibrated
+```
+
+## What it requires
+
+- **An `embedded_patches` reconstruction.** A view is rendered at its
+  stored keypoint on the point's patch, which an `embedded_patches`
+  reconstruction always holds, so `CalibrateColourModelTransform` sets
+  `required_feature_source = "embedded_patches"`, and `xform/_apply.py`
+  refuses a `sift_files` reconstruction, whose points have no patch to
+  calibrate from, at that step, before any photograph is read, and the
+  command writes nothing:
+
+  ```
+  Error: Calibrate colour model (every image) requires an embedded_patches reconstruction (this one is sift_files); run `sfm xform --to-embedded-patches` (or `sfm embed-patches`) first.
+  ```
+
+- **For `images=uncalibrated`, a joint calibration.** The images are fitted
+  against the calibrated records and judged by the held-out leftover of the
+  last joint calibration, which the colour model holds only while some image
+  is calibrated. A colour model with no calibrated image is refused before
+  any photograph is read:
+
+  ```
+  Error: --calibrate-colour-model: images=uncalibrated calibrates images against a joint calibration, and the colour model has no calibrated image; run `sfm xform --calibrate-colour-model` first
+  ```
+
+  The binding refuses the same case itself, with a `ValueError` of its own
+  sentence, for a caller that reaches it another way.
+- **The photographs**, one per image, `workspace_dir / image_name`, read by
+  `ImagePyramidSet.read(recon, cache=…)` through the run's photograph cache
+  ([xform-command.md § "Photographs"](xform-command.md#photographs)). A
+  missing photograph or an unresolvable workspace is a `FileNotFoundError`,
+  and a photograph not its camera's size a `ValueError`.
+
+Any other refusal of the binding (a reconstruction whose patch frames do not
+agree with its points, for one) is raised as a `ValueError` whose message
+starts with `--calibrate-colour-model:`, and the command writes nothing.
+
+## What it writes
+
+The output holds the input's reconstruction with its colour model replaced
+by the calibration's result, in the `.sfmr` file's `colour_model/` section
+([formats/sfmr-file-format.md § "Colour model"](../../../formats/sfmr-file-format.md#11-colour-model-version-19)):
+
+- **`images=all`**: the fitted model, the standard error of each calibrated
+  image's record, and a calibration record of this calibration: each
+  image's connected set, the points and observations it used, its held-out
+  leftover and its options. A calibration that calibrates no image writes
+  the identity model.
+- **`images=uncalibrated`**: the model held, with each newly calibrated
+  image's record and standard error added. Every other record, standard
+  error and curve is the input's bit for bit, nothing is recentred, and the
+  calibration record still describes the last joint calibration: its counts,
+  leftover and options are unchanged, and only its connected sets take the
+  set each newly calibrated image was fitted in.
+
+The section is part of `content_xxh128`, so the output's content hash
+differs from the input's whenever the model does.
+
+## Console output
+
+The step prints the calibration's two stages as they start and end, each
+stage's closing note, and then the summary. On the `seoul_bull_sculpture`
+ground truth with no value:
+
+```
+  [1/1] Calibrate colour model (every image)
+  render tiles...
+    ...done (0.0s)
+  259 of 280 points used
+  fit colour model...
+    ...done (0.1s)
+  calibrated, 17 of 17 images
+  Calibrated 17 of 17 images from 259 points and 1235 observations in 3 rounds
+  Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.048)
+  Vignetting kept: camera 0 to radius 0.83
+```
+
+- **The stage lines and their notes** are the calibration's own, reported
+  through the `sfmtool.progress.Progress` the step hands the binding and
+  printed by `_StageEcho` (in
+  [_progress.py](../../../../src/sfmtool/_progress.py)).
+- **`Calibrated`** gives the images calibrated of the reconstruction's
+  images, the points and observations the fit used, and the rounds the fit
+  on every point ran. Where no image is calibrated the line after it says
+  that the colour model is the identity model, and no other line follows.
+- **`Held-out leftover`** is what the model leaves unexplained per channel,
+  in stops, with its part common to the three channels and its chromatic
+  part.
+- **`Vignetting kept`** names each camera that keeps a curve and the
+  covered radius past which the curve is held, in units of the
+  centre-to-corner distance, or says `by no camera`.
+- **`Left not calibrated`**, printed only where there are such images,
+  names the images the data do not determine, the first ten and the rest as
+  a count.
+
+With `images=uncalibrated` the stages are `render tiles` and `fit colour
+records`, and the summary, on the same ground truth calibrated and then with
+image 2's record reset to not calibrated:
+
+```
+  [1/1] Calibrate colour model (the images not calibrated)
+  render tiles...
+    ...done (0.0s)
+  100 of 280 points used
+  fit colour records...
+    ...done (0.0s)
+  1 newly calibrated, 0 left not calibrated
+  Calibrated 1 of 1 images that were not calibrated, against the leftover R 0.086, G 0.075, B 0.113 stops; 16 were calibrated already
+  Newly calibrated: seoul_bull_sculpture_03.jpg (100 views)
+```
+
+- **`Calibrated`** gives the images newly calibrated of those that were not
+  calibrated, the held-out leftover of the last joint calibration they were
+  judged against, and the images calibrated already. Where every image is
+  calibrated already, the one line is `Every one of the N images is
+  calibrated already`.
+- **`Newly calibrated`** names each newly calibrated image with the views
+  its record was fitted on.
+- **`Left not calibrated`** names each image that stays not calibrated with
+  why: `no view of a point enough calibrated images see`, where the image
+  has no view that could be compared with calibrated views of one connected
+  set, or `standard error S stops in C, not below L`, where its record was
+  fitted and its standard error is not below the leftover in channel `C`,
+  the channel where it is furthest above it.
+
+Both list lines name the first ten images and give the rest as a count.
+
+## Progress and Ctrl-C
+
+While a stage runs, `_StageEcho` prints every 5 s how far its count of
+points has got. Ctrl-C stops the run: the binding runs Python's signal
+handlers every 50 ms while it waits, the `KeyboardInterrupt` they raise ends
+the step, and `sfm xform` prints `Aborted!`, exits with status 1 and writes
+no output.
+
+## Testing
+
+[tests/xform/test_colour_model.py](../../../../tests/xform/test_colour_model.py)
+runs on a copy of the seoul_bull ground truth and its photographs under a
+temporary directory, with one joint calibration shared by the module. It
+checks the option's key and its usage errors; that the calibrated file is
+version 19 with every image calibrated and verifies, and that the summary's
+counts, leftover and covered radius are the file's; that an image whose
+record is reset is calibrated again by `images=uncalibrated`, the summary
+naming it with its views, and that every other record, standard error and
+curve and the record's counts and leftover are kept bit for bit; the
+summary's lines for images left not calibrated, for given figures; and that
+`images=uncalibrated` on a model with no calibrated image and a
+`sift_files` reconstruction are refused with nothing written.
