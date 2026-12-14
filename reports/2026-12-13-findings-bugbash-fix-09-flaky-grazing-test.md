@@ -31,6 +31,14 @@ change.
 - **Effort:** small. **Risk:** low; holding the `Arc` keeps one old base
   alive until the next drive sees the new one, or a `Weak` keeps none.
 
+> _Status (2026-12-14): **Done** — `names_checked` holds a `Weak` to the base
+> and compares it with the node's base by pointer; the `Weak` keeps the
+> allocation, so no new base can take its address, and keeps none of the
+> base's arrays, which an `Arc` would keep for a closed node since nothing
+> removes its entry (recorded in that branch's findings file). A test checks
+> that the entry holds a `Weak` and no `Arc`, branch
+> `fix-1214-08-thumbnail-fill-key`._
+
 **An MCP transport test times out on a loaded machine**
 
 - **Location:** `crates/sfm-explorer/src/mcp/tests/server.rs`,

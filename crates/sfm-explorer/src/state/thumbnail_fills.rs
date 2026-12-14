@@ -26,12 +26,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use ndarray::Array3;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::thumbnail::{display_thumbnail_row, NotCurrentMipmap};
-use sfmtool_core::THUMBNAIL_SIZE;
+use sfmtool_core::{SfmrReconstruction, THUMBNAIL_SIZE};
 
 use super::build_mipmaps::lock;
 use super::AppState;
@@ -66,8 +66,16 @@ pub(crate) struct ThumbnailFills {
     /// The rows those reads brought back that no frame has given a node yet.
     added: AddedRows,
     /// Per node, the base whose image names were last looked for in its
-    /// display column, by address, so the names are looked for once a base.
-    names_checked: HashMap<ReconId, usize>,
+    /// display column, so the names are looked for once a base.
+    ///
+    /// The entry holds a `Weak` to the base and is compared by pointer. A bare
+    /// address could name a base already freed, and the allocator could put a
+    /// new base at that address, which would then read as checked. A `Weak`
+    /// keeps the allocation, so no other base can be placed at its address
+    /// while the entry names it, but not the reconstruction's arrays, which
+    /// an `Arc` would keep alive after an undo history or a closed node let
+    /// the base go: nothing removes a closed node's entry.
+    names_checked: HashMap<ReconId, Weak<SfmrReconstruction>>,
 }
 
 impl AppState {
@@ -105,11 +113,17 @@ impl AppState {
     fn drive_added_rows(&mut self) -> bool {
         for node in &self.scene {
             let base = &node.edited().base;
-            let address = Arc::as_ptr(base) as usize;
-            if self.thumbnail_fills.names_checked.get(&node.id) == Some(&address) {
+            if self
+                .thumbnail_fills
+                .names_checked
+                .get(&node.id)
+                .is_some_and(|checked| std::ptr::eq(checked.as_ptr(), Arc::as_ptr(base)))
+            {
                 continue;
             }
-            self.thumbnail_fills.names_checked.insert(node.id, address);
+            self.thumbnail_fills
+                .names_checked
+                .insert(node.id, Arc::downgrade(base));
             let Some(display) = &node.display_thumbnails else {
                 continue;
             };
