@@ -141,7 +141,9 @@ jobs:
       # Rustdoc warnings are denied by `[workspace.lints.rustdoc]` in Cargo.toml,
       # so this fails on a broken doc link with no extra flags here. The `lint`
       # environment carries a Python interpreter for the same reason clippy needs
-      # one: sfmtool-py's PyO3 build script.
+      # one: sfmtool-py's PyO3 build script. The task deletes target/doc before
+      # it documents anything, so the copy the target cache restores is never
+      # read (pixi.toml says why the task deletes it).
       - name: Cargo doc
         run: pixi run -e lint doc
 
