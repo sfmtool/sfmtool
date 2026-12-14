@@ -3740,6 +3740,89 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
     assert_eq!(patch_surface_clicks(&mut state, id), (false, false));
 }
 
+// -- The colour model's entries ---------------------------------------------
+
+/// Whether a click on each of the colour model's three entries of `id`'s
+/// menu, in order, reports the node; each entry is asserted drawn.
+fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool; 3] {
+    use crate::state::edits::ColourCalibrationKind::{ImagesNotCalibrated, Joint};
+    let names = [
+        "calibrate_colour_model",
+        "calibrate_images_not_calibrated",
+        "drop_colour_model",
+    ];
+    names.map(|name| {
+        let (mut panel, ctx) = settled(state);
+        open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+        assert!(
+            panel.hit_rect(row_id(id, name)).is_some(),
+            "the menu drew no {name} entry"
+        );
+        let response = click(&mut panel, &ctx, state, row_id(id, name));
+        match name {
+            "calibrate_colour_model" => response.calibrate_colour_model == Some((id, Joint)),
+            "calibrate_images_not_calibrated" => {
+                response.calibrate_colour_model == Some((id, ImagesNotCalibrated))
+            }
+            _ => response.drop_colour_model == Some(id),
+        }
+    })
+}
+
+/// The three entries sit directly under `Drop Patch Surfaces`, in order. On
+/// the demo scene's identity model only the joint calibration is live; on a
+/// calibrated one the calibration of the images not calibrated is dead with
+/// every image calibrated, and the drop is live, its hover text saying how
+/// many images are calibrated; and on a node with no patch frames, which
+/// holds the identity model, all three are dead.
+#[test]
+fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_model() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state, colour_state_of};
+    let (mut state, id) = colour_state();
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let rect = |name: &str| {
+        panel
+            .hit_rect(row_id(id, name))
+            .unwrap_or_else(|| panic!("no {name} entry"))
+    };
+    let rects = [
+        rect("drop_patch_surfaces"),
+        rect("calibrate_colour_model"),
+        rect("calibrate_images_not_calibrated"),
+        rect("drop_colour_model"),
+    ];
+    for pair in rects.windows(2) {
+        assert!(pair[0].bottom() <= pair[1].top(), "{rects:?}");
+        assert!(
+            pair[1].top() - pair[0].bottom() < pair[1].height(),
+            "{rects:?}"
+        );
+    }
+    assert_eq!(colour_model_clicks(&mut state, id), [true, false, false]);
+
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    assert_eq!(colour_model_clicks(&mut state, id), [true, false, true]);
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let pos = panel
+        .hit_rect(row_id(id, "drop_colour_model"))
+        .expect("the menu is up")
+        .center();
+    let texts = hover_texts_after_a_click(&mut panel, &ctx, &mut state, pos);
+    assert!(
+        texts.iter().any(|t| t.contains(
+            "Undo (Ctrl+Z) puts the colour model back. 5 of 5 images are calibrated; the last \
+             joint calibration's held-out leftover is R 0."
+        )),
+        "{texts:?}"
+    );
+
+    let mut state = resectable_scene();
+    let id = state.scene[0].id;
+    assert_eq!(colour_model_clicks(&mut state, id), [false, false, false]);
+}
+
 /// `Bundle Adjust...` is live on a node with a pixel per observation and a
 /// posed image, sits directly above `Retriangulate All Points`, and reports the
 /// node it was opened on rather than the selection.

@@ -10,7 +10,8 @@
 //! retriangulate, refit, prune covered
 //! observations, add images, sort images by name, build the .sift files and
 //! the index files,
-//! convert to embedded patches, convert to and drop patch surfaces, close),
+//! convert to embedded patches, convert to and drop patch surfaces,
+//! calibrate and drop the colour model, close),
 //! the three
 //! Index Files rows' ([`index_files_menu`], [`sift_index_menu`],
 //! [`cluster_patches_menu`]) carry the ways to give a node its index files or
@@ -69,6 +70,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     }
     show_convert_entry(ui, node, out);
     show_patch_surface_entries(ui, node, out);
+    show_colour_model_entries(ui, node, out);
     ui.separator();
     if ui.button("Close").clicked() {
         out.response.close_node = Some(node.id);
@@ -586,6 +588,93 @@ fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tre
         .clicked()
     {
         out.response.drop_patch_surfaces = Some(node.id);
+        ui.close();
+    }
+}
+
+/// What the entry that calibrates a node's colour model jointly is called, in
+/// the menu and in the tests that aim at it.
+pub(crate) const CALIBRATE_COLOUR_MODEL: &str = "Calibrate Colour Model";
+
+/// What the entry that calibrates the images of a node's colour model that
+/// are not calibrated is called, in the menu and in the tests that aim at it.
+pub(crate) const CALIBRATE_IMAGES_NOT_CALIBRATED: &str = "Calibrate Images Not Calibrated";
+
+/// What the entry that drops a node's colour model is called, in the menu and
+/// in the tests that aim at it.
+pub(crate) const DROP_COLOUR_MODEL: &str = "Drop Colour Model";
+
+/// `Calibrate Colour Model`, `Calibrate Images Not Calibrated` and `Drop
+/// Colour Model`, directly under `Drop Patch Surfaces`: like that pair, they
+/// replace a part the reconstruction holds as one version, here its colour
+/// model, and the drop is the way back to the identity model.
+///
+/// Each is greyed rather than hidden when it cannot run, on the sentence of
+/// its own gate (`state::edits::calibrate_colour_model_refusal`,
+/// `calibrate_images_not_calibrated_refusal`, `drop_colour_model_refusal`),
+/// which the wire's tools and the edits ask too. The drop's hover text ends
+/// with what the model holds (`state::edits::colour_model_state`), and on a
+/// node that holds the identity model it is greyed saying so, so the entry is
+/// where a person reads the model's state.
+fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+    use crate::state::edits::ColourCalibrationKind;
+    let edit = out.edit_refusal(node.id).map(str::to_string);
+    let refusal = crate::state::edits::calibrate_colour_model_refusal(node, edit.as_deref());
+    let entry = ui
+        .add_enabled(refusal.is_none(), egui::Button::new(CALIBRATE_COLOUR_MODEL))
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Fit every image's exposure and colour balance and every camera's vignetting from \
+             the colours the points' patches have in each photograph, as one version that \
+             replaces the colour model. An image the data do not determine is left not \
+             calibrated. Reads every photograph the points observe. Runs on a worker thread \
+             and can be cancelled; Undo (Ctrl+Z) puts the colour model back.",
+        );
+    if out
+        .hit(row_id(node.id, "calibrate_colour_model"), entry)
+        .clicked()
+    {
+        out.response.calibrate_colour_model = Some((node.id, ColourCalibrationKind::Joint));
+        ui.close();
+    }
+    let refusal =
+        crate::state::edits::calibrate_images_not_calibrated_refusal(node, edit.as_deref());
+    let entry = ui
+        .add_enabled(
+            refusal.is_none(),
+            egui::Button::new(CALIBRATE_IMAGES_NOT_CALIBRATED),
+        )
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Fit the exposure and colour balance of each image that is not calibrated against \
+             the calibrated images that see the same points, as one version. Every calibrated \
+             image and every camera's vignetting stay as they are. Reads every photograph the \
+             points observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) puts \
+             the colour model back.",
+        );
+    if out
+        .hit(row_id(node.id, "calibrate_images_not_calibrated"), entry)
+        .clicked()
+    {
+        out.response.calibrate_colour_model =
+            Some((node.id, ColourCalibrationKind::ImagesNotCalibrated));
+        ui.close();
+    }
+    let refusal = crate::state::edits::drop_colour_model_refusal(node, edit.as_deref());
+    let entry = ui
+        .add_enabled(refusal.is_none(), egui::Button::new(DROP_COLOUR_MODEL))
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(format!(
+            "Reset the colour model to the identity model, as one version: every image not \
+             calibrated and every camera without a vignetting curve. Reads no files. Runs on a \
+             worker thread; Undo (Ctrl+Z) puts the colour model back. {}",
+            crate::state::edits::colour_model_state(node)
+        ));
+    if out
+        .hit(row_id(node.id, "drop_colour_model"), entry)
+        .clicked()
+    {
+        out.response.drop_colour_model = Some(node.id);
         ui.close();
     }
 }

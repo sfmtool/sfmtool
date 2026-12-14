@@ -1525,6 +1525,78 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
             ],
         },
+        ToolSpec {
+            name: "calibrate_colour_model",
+            description: "Calibrate one reconstruction's colour model jointly, as one version \
+                          that replaces the model it holds: every image's exposure offset and \
+                          channel offsets and every camera's vignetting are fitted together \
+                          from the colours each point's patch has in the photographs, at the \
+                          calibration's default settings, as sfm xform \
+                          --calibrate-colour-model does. An image the data do not determine is \
+                          left not calibrated. Reads the photograph of every image some point \
+                          observes; one that cannot be read refuses the run. No point moves \
+                          and every point keeps its index unless a point edit is pending, as \
+                          for convert_to_patch_surfaces. On a worker thread, replying as \
+                          convert_to_patch_surfaces does, with the Action Log's sentence as \
+                          report: the images calibrated, the held-out leftover per channel in \
+                          stops (also in the version's label), and the points, observations \
+                          and rounds it was fitted from. A run that leaves the model as it was \
+                          pushes no version and replies changed: false. Refused on a \
+                          reconstruction with no inline keypoints, no patch frames or no posed \
+                          image. get_scene's colour_model and get_camera_image's \
+                          colour_calibrated read the result.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![example(
+                "Calibrate the colour model from the reconstruction's own tracks",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
+            name: "calibrate_uncalibrated_images",
+            description: "Calibrate the images of one reconstruction's colour model that are \
+                          not calibrated, as one version: each such image's record is fitted \
+                          against the calibrated images that see the same points, and kept \
+                          where its standard error is below the held-out leftover of the last \
+                          joint calibration in every channel; every calibrated record and \
+                          every camera's vignetting stay as they are. As sfm xform \
+                          --calibrate-colour-model images=uncalibrated does, at the default \
+                          settings. Reads the photographs and replies as \
+                          calibrate_colour_model does; the report counts the images newly \
+                          calibrated, the images left not calibrated with the reasons the \
+                          calibration gives (no view that can be compared with calibrated \
+                          views, or a standard error not below the leftover) and the images \
+                          calibrated already. A run that calibrates no image pushes no version \
+                          and replies changed: false. Refused as calibrate_colour_model is, on \
+                          a colour model with no calibrated image (calibrate_colour_model \
+                          first) and on one whose every image is calibrated.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![example(
+                "Calibrate the images added since the last joint calibration",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
+            name: "drop_colour_model",
+            description: "Reset one reconstruction's colour model to the identity model, as \
+                          one version: every image not calibrated, every camera with no \
+                          vignetting curve and no calibration record, as sfm xform \
+                          --drop-colour-model does. Reads no file. On a worker thread, \
+                          replying as convert_to_patch_surfaces does, with a report naming how \
+                          many images were calibrated and how many cameras had a curve; undo \
+                          puts the model back. Refused on a reconstruction that holds the \
+                          identity model.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![example(
+                "Drop the reconstruction's colour model",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
     ]
 }
 

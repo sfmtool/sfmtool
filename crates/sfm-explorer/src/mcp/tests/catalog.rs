@@ -325,6 +325,18 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             "drop_patch_surfaces",
             json!({ "reconstruction_label": "alpha" }),
         ),
+        (
+            "calibrate_colour_model",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
+        (
+            "calibrate_uncalibrated_images",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
+        (
+            "drop_colour_model",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
         ("get_bench", json!({ "reconstruction_label": "alpha" })),
         (
             "get_bench_track",
@@ -1432,15 +1444,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Twenty-seven JSON reads, the one read that hands back a picture,
-    // ninety-one writes, six input tools, the two that write a file, the one
+    // ninety-four writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 129, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 132, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        91
+        94
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads

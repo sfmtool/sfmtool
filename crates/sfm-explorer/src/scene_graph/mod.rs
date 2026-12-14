@@ -227,6 +227,19 @@ pub(crate) struct SceneGraphResponse {
     /// version, through `AppState::start_drop_patch_surfaces`, which sends it
     /// to a worker after the frame.
     pub(crate) drop_patch_surfaces: Option<ReconId>,
+    /// `Calibrate Colour Model` or `Calibrate Images Not Calibrated` chosen
+    /// from a reconstruction's context menu: calibrate the node's colour model
+    /// jointly, or only its images that are not calibrated, as the node's next
+    /// version. Each reads every photograph the points observe, so
+    /// `AppState::start_calibrate_colour_model` sends it to a worker after the
+    /// frame.
+    pub(crate) calibrate_colour_model:
+        Option<(ReconId, crate::state::edits::ColourCalibrationKind)>,
+    /// `Drop Colour Model` chosen from a reconstruction's context menu: reset
+    /// the node's colour model to the identity model, as its next version,
+    /// through `AppState::start_drop_colour_model`, which sends it to a worker
+    /// after the frame.
+    pub(crate) drop_colour_model: Option<ReconId>,
     /// `Bundle Adjust...` chosen from a reconstruction's context menu: ask,
     /// through `AppState::open_bundle_adjust`, whether the focal lengths are
     /// released, and on `Run` refine every pose and point of this node as its

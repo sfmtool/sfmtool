@@ -1,8 +1,8 @@
 # Image Photometric Model
 
 **Status:** Draft. A proposal for a per-photograph colour model stored in the
-`.sfmr` file, introduced in four stages. All of stage 1 but its viewer edit
-is built and has standing specs.
+`.sfmr` file, introduced in four stages. All of stage 1 but a Track View
+toggle is built and has standing specs.
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
 describes the model, the function that applies it to a sample and to a
 rendered tile, the calibration, the calibration of the images a model holds
@@ -17,8 +17,10 @@ describes the binding, and
 [calibrate-colour-model-command.md](../cli/reconstruction/xform/calibrate-colour-model-command.md)
 and
 [drop-colour-model-command.md](../cli/reconstruction/xform/drop-colour-model-command.md)
-the `sfm xform` steps. This draft stays the proposal for everything else:
-the viewer edit of stage 1 ([Proposed interface](#proposed-interface)) and
+the `sfm xform` steps. The viewer's edits that calibrate and drop the model are
+[gui/edits/calibrate-colour-model.md](../gui/edits/calibrate-colour-model.md)
+and [gui/edits/drop-colour-model.md](../gui/edits/drop-colour-model.md). This draft stays the proposal for everything else:
+the Track View toggle of stage 1 ([Proposed interface](#proposed-interface)) and
 stages 2 to 4.
 
 Decided by the maintainer (2026-10-10, 2026-12-12 and 2026-12-13):
@@ -209,7 +211,7 @@ the [file layout](#what-the-sfmr-file-stores) and the
   [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md),
   the calibration's spec, done; [python-bindings.md](../python-bindings.md)
   and the `xform` command's spec, with a spec of each of its two steps,
-  done; a new edit spec under `gui/edits/`.
+  done; the viewer's edit specs under `gui/edits/`, done.
 - **Measured before stage 2 begins:**
   - the held-out leftover per channel on the four checked-in datasets and on
     a reconstruction whose poses are not converged, since tolerances set on
@@ -924,7 +926,7 @@ A settings struct is `*Options`
 entries for **colour model**, **colour record** and **held-out leftover**
 ([GLOSSARY.md](../GLOSSARY.md) § "The colour model").
 
-Everything of stage 1 but the viewer is built, and its interface is in the
+Everything of stage 1 but a Track View toggle is built, and its interface is in the
 standing specs: the model, the calibrations, the stored model and the
 operations on a reconstruction (`SfmrReconstruction::calibrate_colour_model`,
 `calibrate_uncalibrated_images` and `drop_colour_model`) in
@@ -941,13 +943,13 @@ Whether the sampler applies the record itself, rather than
 `tile_in_common_colour` after the render, is
 [open question 13](#open-questions).
 
-Proposed, the **viewer**: an edit, *Calibrate Colour Model*, in the Edit
-menu, run on the background worker as the bulk edits that replace a part of
-a reconstruction are, through `SfmrReconstruction::calibrate_colour_model`,
-and committed as one version of the node, with the held-out leftover in the
-version's label; an MCP tool of the same name; and a Track View toggle
-that shows each row's tile through the record, so a person can judge the
-calibration.
+The viewer's edits are built: *Calibrate Colour Model*, *Calibrate Images
+Not Calibrated* and *Drop Colour Model* on the reconstruction row's context
+menu, with MCP tools of the same names in identifier form
+([gui/edits/calibrate-colour-model.md](../gui/edits/calibrate-colour-model.md),
+[gui/edits/drop-colour-model.md](../gui/edits/drop-colour-model.md)).
+Proposed, a **Track View toggle** that shows each row's tile through the
+record, so a person can judge the calibration.
 
 ## Measured
 

@@ -600,6 +600,20 @@ pub(crate) enum Command {
     DropPatchSurfaces {
         reconstruction_label: String,
     },
+    /// Calibrate one node's colour model jointly from its photographs, as one
+    /// version.
+    CalibrateColourModel {
+        reconstruction_label: String,
+    },
+    /// Calibrate the images of one node's colour model that are not
+    /// calibrated, against its calibrated records, as one version.
+    CalibrateUncalibratedImages {
+        reconstruction_label: String,
+    },
+    /// Reset one node's colour model to the identity model, as one version.
+    DropColourModel {
+        reconstruction_label: String,
+    },
     /// One node's bench: the items, their kinds, origins, stages and counts,
     /// and the focused item when it is on that bench.
     GetBench {
@@ -2078,6 +2092,19 @@ pub(crate) fn apply_with_window(
         Command::DropPatchSurfaces {
             reconstruction_label,
         } => edit::patch_surfaces(state, &reconstruction_label, true),
+        Command::CalibrateColourModel {
+            reconstruction_label,
+        } => edit::colour_model(state, &reconstruction_label, edit::ColourModelEdit::Joint),
+        Command::CalibrateUncalibratedImages {
+            reconstruction_label,
+        } => edit::colour_model(
+            state,
+            &reconstruction_label,
+            edit::ColourModelEdit::ImagesNotCalibrated,
+        ),
+        Command::DropColourModel {
+            reconstruction_label,
+        } => edit::colour_model(state, &reconstruction_label, edit::ColourModelEdit::Drop),
         Command::GetBench {
             reconstruction_label,
         } => done(bench::get_bench(state, &reconstruction_label)),

@@ -229,6 +229,23 @@ fn hovering_a_thumbnail_names_the_image_in_full() {
     );
 }
 
+/// The tooltip's third line ends with `colour calibrated` for an image the
+/// colour model holds as calibrated, and says nothing of colour for one it
+/// does not.
+#[test]
+fn the_tooltip_says_which_images_are_colour_calibrated() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, with_images_not_calibrated};
+    let recon = with_images_not_calibrated(calibrated_demo(), &[0]);
+    assert_eq!(
+        super::hover_lines(&recon, 0)[2],
+        "image index 0 (0-based, 5 images), camera 0"
+    );
+    assert_eq!(
+        super::hover_lines(&recon, 1)[2],
+        "image index 1 (0-based, 5 images), camera 0, colour calibrated"
+    );
+}
+
 /// An image with no pose, such as one Add Images appended after the posed
 /// ones, is drawn with the `no pose` mark in its thumbnail's corner, and the
 /// posed images are not.

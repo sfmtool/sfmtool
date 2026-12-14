@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and twenty-nine tools. Twenty-eight read -- twenty-seven that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety-one
+One hundred and thirty-two tools. Twenty-eight read -- twenty-seven that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety-four
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -261,6 +261,9 @@ spelling").
 | `convert_to_embedded_patches` | write | Change one reconstruction's observations from `.sift` feature indexes to inline keypoints against a patch frame, on a worker thread |
 | `convert_to_patch_surfaces` | write | Give every point of one reconstruction an unmeasured patch surface, on a worker thread |
 | `drop_patch_surfaces` | write | Discard one reconstruction's patch surfaces, measured ones included, rendering those points again on the flat square, on a worker thread |
+| `calibrate_colour_model` | write | Calibrate one reconstruction's colour model jointly from its photographs, as one version, on a worker thread |
+| `calibrate_uncalibrated_images` | write | Calibrate the images of one reconstruction's colour model that are not calibrated, against its calibrated records, as one version, on a worker thread |
+| `drop_colour_model` | write | Reset one reconstruction's colour model to the identity model, as one version, on a worker thread |
 
 **The bench**
 
@@ -354,7 +357,7 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the twenty-seven reads and `screenshot` carry
-`readOnlyHint: true`, the ninety-one writes `destructiveHint: false` (none of
+`readOnlyHint: true`, the ninety-four writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made or loses a change no undo
 brings back: `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
@@ -682,6 +685,10 @@ addressable. No arguments.
       "feature_source": "sift_files",     // or "embedded_patches"
       "has_patch_data": false,            // narrower: the frames *and* the bitmaps
       "patch_surfaces": false,            // holds patch surfaces (convert_to_patch_surfaces)
+      "colour_model": {                   // what the colour model holds (calibrate_colour_model)
+        "calibrated_images": 17,          //   the images it holds as calibrated
+        "held_out_leftover_stops_rgb": [0.086, 0.075, 0.113]  // the last joint calibration's; null where none is
+      },
       "index_files": {                   // the files beside this node's .sfmr
         "sift_index": {                   //   that a bench search reads
           "state": "current",             // or "stale", or "none"
@@ -864,7 +871,8 @@ looking at is the one at the cursor, and this block reports it.
   "translation_xyz": [0.10, -1.88, 0.51],
   "center": [0.28, -1.85, 0.49],
   "observations": 1187,
-  "reproj_error": { "mean": 0.61, "median": 0.48, "p95": 1.72 } }
+  "reproj_error": { "mean": 0.61, "median": 0.48, "p95": 1.72 },
+  "colour_calibrated": true }        // the colour model holds it as calibrated
 
 // get_camera_intrinsics { "reconstruction_label": "seoul_bull",
 //                         "camera_intrinsics_index": 0 }
@@ -4402,7 +4410,8 @@ surviving base point ([document-model.md](document-model.md) § "Two kinds of
 edit"). The fold moves no image index. So `move_camera_image`, `switch_camera_model`,
 `add_camera_image_to_tracks`, `add_camera_images`, `retriangulate_all_points`, `refit_all_points`,
 `refine_all_normals`, `fill_surface_gaps`, `convert_to_embedded_patches`,
-`convert_to_patch_surfaces`, `drop_patch_surfaces`,
+`convert_to_patch_surfaces`, `drop_patch_surfaces`, `calibrate_colour_model`,
+`calibrate_uncalibrated_images`, `drop_colour_model`,
 `bake_reconstruction_transform` and
 `scale_reconstruction_to_median_measurement`, which move no
 index of their own, renumber points whenever a point edit is pending, and
@@ -5006,7 +5015,8 @@ table that say so: this one, `open_reconstruction`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
 `fill_surface_gaps`,
 `convert_to_embedded_patches`, `convert_to_patch_surfaces`,
-`drop_patch_surfaces`, `create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
+`drop_patch_surfaces`, `calibrate_colour_model`, `calibrate_uncalibrated_images`,
+`drop_colour_model`, `create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
 bench's `fit_bench_track`, `fit_bench_track_normal`, `set_bench_track_stage`,
 `search_bench_track_descriptors` and `search_bench_track_geometry`. Each starts
 one of the operations `background::Operation` declares, and each answers
@@ -5450,6 +5460,60 @@ slots close up first (§ "The editing family").
 `Convert to Embedded Patches`, and on one that already holds patch surfaces;
 `drop_patch_surfaces` on one that holds none; each in the sentence its greyed
 entry in the Scene tree carries.
+
+### `calibrate_colour_model` / `calibrate_uncalibrated_images` / `drop_colour_model`
+
+The three edits that replace a node's colour model
+([../core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)),
+the Scene tree's `Calibrate Colour Model`, `Calibrate Images Not Calibrated`
+and `Drop Colour Model`
+([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md),
+[edits/drop-colour-model.md](edits/drop-colour-model.md)).
+
+```jsonc
+// calibrate_colour_model        { "reconstruction_label": "seoul_bull" }
+// calibrate_uncalibrated_images { "reconstruction_label": "seoul_bull" }
+// drop_colour_model             { "reconstruction_label": "seoul_bull" }
+```
+
+`calibrate_colour_model` runs `SfmrReconstruction::calibrate_colour_model`,
+the joint calibration, and `calibrate_uncalibrated_images` runs
+`calibrate_uncalibrated_images`, which fits only the images the model holds as
+not calibrated against its calibrated records; each reads the photograph of
+every image some point observes, at the calibration's default settings, and
+one that cannot be read refuses the run. `drop_colour_model` runs
+`drop_colour_model`, which leaves the identity model and reads no file. No
+point moves: every point keeps its index unless a point edit was pending,
+whose deleted slots close up first (§ "The editing family").
+
+**All three run on a worker thread** and answer as `convert_to_patch_surfaces`
+does, with `"operation": "Calibrate colour model"`, `"Calibrate images not
+calibrated"` or `"Drop colour model"` in a handle; a cancelled one pushes no
+version. The `report` is the Action Log sentence and the `label` the version's,
+which for the joint calibration carries the held-out leftover:
+
+```jsonc
+{ "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
+  "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops",
+  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops, from 259 points and 1235 observations in 3 rounds (v3 → v4)",
+  "dirty": true, "changed": true }
+```
+
+The other two report *"Calibrated 1 image of seoul_bull that was not
+calibrated: judged against the held-out leftover R 0.086, G 0.075, B 0.113
+stops, 16 images calibrated already"*, with the images left not calibrated and
+their reasons where there are any, and *"Dropped the colour model of
+seoul_bull: 17 of 17 images were calibrated and 1 of 1 camera had a vignetting
+curve"*. A calibration that leaves the model as it was pushes no version and
+replies `"changed": false`. `get_scene`'s `colour_model` and
+`get_camera_image`'s `colour_calibrated` read what each left.
+
+Each is refused at once, in the sentence its greyed entry in the Scene tree
+carries: the two calibrations for the reasons `refit_all_points` refuses for,
+in its order (no inline keypoint, no patch frame, no posed image);
+`calibrate_uncalibrated_images` also on a colour model with no calibrated
+image, in the core's sentence, and on one whose every image is calibrated;
+`drop_colour_model` on a node that holds the identity model.
 
 ### `retriangulate_point` / `retriangulate_all_points`
 
@@ -7881,7 +7945,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and twenty-nine tools**, twenty-eight of them reads, six of the
+- **The catalog is one hundred and thirty-two tools**, twenty-eight of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

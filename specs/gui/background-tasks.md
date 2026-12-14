@@ -169,6 +169,9 @@ pub(crate) struct Operation {
 | Convert to embedded patches | slow | yes | no |
 | Convert to patch surfaces | slow | yes | no |
 | Drop patch surfaces | slow | yes | no |
+| Calibrate colour model | slow | yes | no |
+| Calibrate images not calibrated | slow | yes | no |
+| Drop colour model | slow | yes | no |
 | Retriangulate all points | slow | yes | no |
 | Refit all points | slow | yes | no |
 | Refine all normals | slow | yes | no |
