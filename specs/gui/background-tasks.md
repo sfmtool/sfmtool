@@ -1199,8 +1199,8 @@ fills in.
 
 `bundle_adjust` fills in most of it. It counts its rounds against the schedule
 and its LM iterations against the budget, so its line's fill is measured rather
-than the band, and it polls the cancel flag between rounds and between iterations, so
-Cancel is live ([operation-progress.md](operation-progress.md)).
+than the band, and it polls the cancel flag between rounds, between iterations and
+inside each rung of the damping ladder, so Cancel is live ([operation-progress.md](operation-progress.md)).
 
 `to_embedded_patches` fills in the phases, the count and the fraction: `patch
 frames`, `read keypoints` and `assemble` from the core conversion, then `patch

@@ -9477,6 +9477,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
     assert!(worst < 1e-3, "largest residual {worst} px");
 }
 
+mod parallel;
 mod per_image;
 mod trend;
 

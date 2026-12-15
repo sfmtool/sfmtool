@@ -6,7 +6,8 @@ and, in its last four sections, those behind the regularization and the
 step-guard retry of a released spline, those behind its trend regularization
 and reach rule, those behind the per-image release of each image's focal and
 principal point, and those behind each image's radial correction and
-rolling-shutter rates.
+rolling-shutter rates. Its final section times the parallel Schur elimination
+and a cancellation inside the damping ladder.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -1158,3 +1159,55 @@ mean hold of width `10⁻⁶` holds the mean far inside any width.
 The reconstruction-level adjustment's race on the same file, which chose rows,
 is in
 [../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md#the-first-race-on-the-dino-candidate).
+
+## Parallel elimination and cancellation inside the ladder
+
+The Schur elimination, the linearization, the back-substitution and the cost
+run in parallel, bit for bit as their serial loops
+([bundle-adjustment.md](bundle-adjustment.md#the-solve), "Parallel and
+deterministic"), and the solve polls for a cancel inside each damping-ladder
+rung. The timings were taken on a 333-image reconstruction of a hiking video
+with 18,207 points and 461,985 kept observations in its first round, so a
+reduced system of 2,002 columns (4 lens, 6 per image) at the base width. The
+cameras were held, and the runs were of the first round of the default schedule
+with a budget of three iterations, whose ladders ran 1, 8 and 6 rungs. The
+machine was an i9-14900HX (24 cores, 32 threads, capped at 4 GHz), shared with
+other work that kept 10 to 16 of its threads busy throughout, so the times
+vary by up to 2× from run to run with the code unchanged. The LU factorization
+is serial in both, and its time moved from 2.2 to 5.1 s with the load alone.
+Seconds per rung, median over the 15 rungs of each run:
+
+| Stage | Serial, two runs | Parallel, three runs |
+|---|---|---|
+| Schur elimination | 6.4, 9.0 (fastest rung 3.6) | 2.6, 3.3, 2.8 (fastest rung 1.9) |
+| LU factorization and solve | 2.5, 3.1 | 2.2, 5.1, 4.7 |
+| back-substitution | 0.019, 0.026 | 0.034, 0.022 |
+| cost | 0.029, 0.036 | 0.028, 0.023 |
+
+The three iterations took 175 and 262 s serially and 161 and 138 s in
+parallel. The elimination is 2 to 3 times faster under that load, short of the
+6 times the column ownership gave in an unloaded measurement of the
+elimination alone, and the factorization is now the larger part of a rung. The
+first parallel run in the table formed every pair's whole block in the lens
+task. The other two form only the lens columns there. The difference between
+them is within the load's noise. Every parallel run's output was identical to the
+serial run's in every bit: poses, points, cameras, tracks, the report and the
+cost each iteration reported.
+
+The cost's sum stays serial. A sum of per-thread partial sums would round
+differently from the serial sum, and the cost decides whether a rung's step is
+accepted. Summing the 461,985 terms in one pass takes under a millisecond.
+
+A cancellation took 7.0 and 127.3 s to return when the solve polled only
+between iterations: the second landed at the start of an 8-rung ladder. With a
+poll at the top of each rung, every 1024 points of the elimination and before
+each factorization, the call returned 0.18 to 1.97 s after the flag was set,
+over cancels set 1.5, 3, 6, 15, 25 and 35 s into the solve. The longest waits
+are a factorization already under way, which is not interruptible.
+
+On the test-data reconstructions the change costs nothing visible: the seoul
+bull ground truth with its cameras held took 0.04 s before and 0.05 to 0.07 s
+after, the waking of the thread pool on a solve that small. The 17-image seoul
+bull solve with every release on took 1.3 to 2.0 s before and 1.4 to 1.8 s
+after. The 85-image dino solve with its focal released took 2.6 to 2.8 s before
+and 1.7 to 2.7 s after.
