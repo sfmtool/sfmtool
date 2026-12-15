@@ -168,7 +168,9 @@ placed are in one file and one history.
   *Triangulate Clusters*, the cluster table) read the node's own clusters file,
   so none of them asks which file. Each refuses when there is none, naming
   *Build Cluster Patches* and *Load Clusters File...*, or when it is stale,
-  naming the image that differs.
+  naming the image that differs. *Resect Image* greys its `TracksAndClusters`
+  source instead (§ "Resect Image's options"), and *Triangulate Clusters* on
+  the reconstruction's own unplaced points (§ 5) reads no clusters file.
 - **Several nodes can hold one file.** The viewer does not write a clusters
   file it has loaded, so two nodes holding the same file cannot write over each
   other's changes, and every reconstruction of a workspace can hold the
@@ -344,11 +346,12 @@ Two photographs added with *Add Images* to a reconstruction of 34 posed images
 today. *Resect Image* refused both.
 
 - `20261122_155004.jpg` was refused with "inlier fraction 0.13 below the 0.30
-  gate". Its estimate from the clusters alone was the same pose for every seed
-  and every `max_cluster_residual_px` tried, so the gate was the only thing in
-  the way. Given that pose outside the viewer, *Add Image to Tracks* joined 36
-  tracks; a resection from those tracks and the clusters gave 0.16 and was
-  refused, and one from the tracks alone gave 0.42 and was accepted, 0.12°
+  gate". Its estimate from the clusters alone was the same pose, to within
+  0.02 scene units, for every seed and every `max_cluster_residual_px` tried,
+  and the gate alone refused it. Given that pose outside the viewer, *Add
+  Image to Tracks* joined 36 tracks; a resection from those tracks and the
+  clusters gave 0.16 and was refused, and one from the tracks alone gave 0.42
+  and was accepted, 0.12°
   from the clusters' pose, with a median residual of 1.5 px afterwards. In
   the viewer none of that was possible: *Resect Image* always uses
   `TracksAndClusters`, and the gate is over all pairs (`finite_estimate` in
@@ -427,7 +430,8 @@ observation it adds is placed by the patch's appearance in the photograph, so
 a resection from them that clears the gate is evidence that the pose is
 right. A starting pose that is too far off finds few observations, or ones
 that agree on no pose, and the resection is refused. This is the path
-`20261122_155004.jpg` took outside the viewer.
+`20261122_155004.jpg` took outside the viewer, where its starting pose was the
+clusters' estimate taken at a gate of 0.
 
 ### Cluster support
 
@@ -484,12 +488,14 @@ and the clusters file stays the pool they are copied from (§ 2).
   of `0.0` (no observation projects), the free constraint, and the colour of
   the photograph at the reference member's keypoint.
 - **Each of its observations stores its own affine shape**, in a new
-  per-observation column. For a placed point seen by a posed image the shape
-  is not stored: it is derived from the patch frame at the observation's
-  anchor ([../formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
+  per-observation column. For a placed point with a patch frame, seen by a
+  posed image, the shape is not stored: it is derived from the patch frame at
+  the observation's anchor
+  ([../formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
   § "Deriving keypoint shape, scale, and orientation"). That derivation needs
-  a position and a pose, so it gives nothing for an observation of an
-  unplaced point or an observation in an unposed image, and those are the
+  a position and a pose as well as the frame, so it gives nothing for an
+  observation of an unplaced point or an observation in an unposed image, and
+  those are the
   observations whose shapes are stored. The column follows
   `points3d/underived_normals_xyz`: `tracks/underived_keypoint_shapes`, `K`
   rows, the `k`-th row the shape of the `k`-th such observation in

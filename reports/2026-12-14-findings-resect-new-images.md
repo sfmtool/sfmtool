@@ -54,6 +54,8 @@ second image more than 3 inliers.
 - Risk: medium; a gate over the tracks alone could accept a target whose few
   tracks are wrong. A floor on the number of track inliers would bound that.
 
+> _Status (2026-12-14): **Not done** — `specs/drafts/hand-driven-reconstruction.md` § "Resect Image's options" plans the second option, the viewer's *Resect Image* offering the `Tracks` source and `accept_gate`, and leaves the gate's rule as it is; branch `draft-sfmr-clusters`._
+
 ## GUI
 
 **A newly added image whose clusters are mostly wrong has no way to get a first pose in the viewer**
@@ -82,6 +84,8 @@ second image more than 3 inliers.
   Image to Tracks's ZNCC bar and positional bound limit that, and undo
   reverses it.
 
+> _Status (2026-12-14): **Not done** — `specs/drafts/hand-driven-reconstruction.md` § "A starting pose" plans a *Set Starting Pose* step (the 3D view's camera or a named posed image's pose), and § "Resect Image's options" a settable `accept_gate` in place of a "Register anyway" choice; branch `draft-sfmr-clusters`._
+
 **An image that shares no reconstructed structure cannot be registered, and the refusal does not say so**
 - Location: `crates/sfmtool-core/src/geometry/resect_images.rs` (the cluster
   pairs, and the refusal text); `specs/gui/edits/resect-image.md` §
@@ -104,3 +108,5 @@ second image more than 3 inliers.
   that such an image cannot supply, so that is not proposed.
 - Effort: small.
 - Risk: low; it changes only the report.
+
+> _Status (2026-12-14): **Not done** — `specs/drafts/hand-driven-reconstruction.md` § "Cluster support" plans a read-only count beside the next-best-view count that names the posed image an unposed one shares the most clusters with, and § 5 "Hybrid tracks on the bench" the tracks that build structure there; the refusal text is unchanged; branch `draft-sfmr-clusters`._
