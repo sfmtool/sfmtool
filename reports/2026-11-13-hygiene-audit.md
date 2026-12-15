@@ -241,6 +241,8 @@ All 16 files (4,369 lines) were read in full, with Python probes against the reb
 - Effort: low.
 - Risk: low — peak memory rises by one `Option<[f64;2]>` per patch view.
 
+> _Status (2026-12-15): **Done** — already fixed by PR #1484: `PatchCloud.refine_keypoints` builds every patch's seeds up front and calls `refine_patch_cloud_keypoints` with the `Progress` it runs under through `progress::run`, so it has no loop of its own and a cancelled call raises `InterruptedError`. Its seeds still come from a `(point, image)` lookup in the binding rather than a core `stored_keypoints_for_views`, which the finding above on resolving patch views and keypoints tracks._
+
 **Let Python cancel the patch kernels, with one progress interface in the core drivers**
 - Location: bindings `localize_keypoints.rs:305-317`, `member_coherence.rs:306-317`, `select_views.rs:206-217`, `render_bitmaps.rs:128-145,222-235`, `cloud.rs:83-92,285`, `spawn.rs:170`, `consensus_atlas.rs:110`, `photometric_ransac.rs:153`; core drivers `view_selection.rs:1238`, `keypoint_localize.rs:837`, `member_coherence.rs:561`, `observation_reading.rs:200`, `stored_bitmap.rs:309`.
 - Problem:
