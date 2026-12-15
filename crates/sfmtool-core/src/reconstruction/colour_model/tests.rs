@@ -1371,7 +1371,14 @@ fn a_tile_through_the_identity_model_is_the_tile_and_reads_the_same() {
     };
     let tile = render(SamplerChoice::per_view());
     let reading = view_tile_ellipse(&tile);
-    let positions = view_tile_sample_positions(patch, None, view, Some(keypoint), 24);
+    let positions = view_tile_sample_positions(
+        patch,
+        None,
+        view.camera,
+        view.cam_from_world,
+        Some(keypoint),
+        24,
+    );
     assert_eq!(positions.len(), 24 * 24);
     assert!(
         tile.valid.iter().all(|&v| v),

@@ -1513,8 +1513,8 @@ fn file_menu_items() {
 
 /// Track View's own toolbar lists *Load Patch...* and *Save Patch...* in both
 /// modes: on the viewed point, and on the track after it is put on the bench.
-/// Its header lists the *Common colour* check box in both, greyed and clear,
-/// since the file holds the identity colour model and no image is
+/// Its header lists the *Colour Correction* check box in both, greyed and
+/// clear, since the file holds the identity colour model and no image is
 /// calibrated.
 #[test]
 fn track_view_lists_the_patch_file_actions_in_both_modes() {
@@ -1530,7 +1530,7 @@ fn track_view_lists_the_patch_file_actions_in_both_modes() {
     let actions = |listing: &Value| {
         let save = find_widget(listing, "button", "Save Patch...")?;
         let load = find_widget(listing, "button", "Load Patch...")?;
-        let colour = find_widget(listing, "check_box", "Common colour")?;
+        let colour = find_widget(listing, "check_box", "Colour Correction")?;
         (save["enabled"] == true
             && load["enabled"] == true
             && colour["enabled"] == false

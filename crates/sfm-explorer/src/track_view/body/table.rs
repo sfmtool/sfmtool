@@ -172,8 +172,9 @@ pub(crate) struct RowSummary {
     /// Whether the row drew a rendered tile, rather than the empty frame that
     /// stands in when there is nothing to render.
     pub(crate) tile: bool,
-    /// How the tile was coloured: as rendered, in the common colour space, or
-    /// as rendered and marked not calibrated (*Common colour*).
+    /// How the tile was coloured: as rendered, in the reference photograph's
+    /// colours, as rendered on the reference's own row, or as rendered and
+    /// marked not calibrated (*Colour Correction*).
     pub(crate) tile_colour: TileColour,
     /// Whether the row drew the crop of its photograph around the patch's
     /// outline, rather than the empty frame that stands in for it.
@@ -1864,19 +1865,22 @@ impl TrackBody {
             .on_hover_ui(|ui| {
                 ui.label(egui::RichText::new(&name).strong());
                 let drawn = match colour {
-                    TileColour::Common => self
-                        .row_colour_record(recon, track, observation)
-                        .and_then(|record| {
-                            self.ensure_common_context(
+                    TileColour::Corrected => self
+                        .correction_reference(recon, track)
+                        .and_then(|reference| {
+                            super::row_correction(recon, track, observation, reference)
+                        })
+                        .and_then(|correction| {
+                            self.ensure_corrected_context(
                                 ui.ctx(),
                                 recon,
                                 track,
                                 observation,
                                 state,
-                                &record,
+                                &correction,
                             )
                         }),
-                    TileColour::AsRendered | TileColour::NotCalibrated => {
+                    TileColour::AsRendered | TileColour::Reference | TileColour::NotCalibrated => {
                         self.ensure_context(ui.ctx(), recon, track, observation, state)
                     }
                 };
@@ -2290,7 +2294,7 @@ pub(super) fn read_failure_text(why: &str) -> String {
 }
 
 /// Over the tile `rect` of a row whose image is not calibrated, drawn as
-/// rendered while *Common colour* is in effect: [`NOT_CALIBRATED_MARK`] in
+/// rendered while *Colour Correction* is in effect: [`NOT_CALIBRATED_MARK`] in
 /// the tile's top-left corner, drawn as the Image Browser draws its `no pose`
 /// mark on a thumbnail (amber words on a dark backing, so they read over a
 /// bright photograph and a dark one alike), in the small text style and

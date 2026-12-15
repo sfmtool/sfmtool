@@ -68,7 +68,7 @@ pub fn clipped_share(pyramid: &ImageU8Pyramid, outline: &[[f64; 2]]) -> Option<f
 pub fn source_clipped_share(source: &TiledPhotograph, outline: &[[f64; 2]],
     progress: &Progress<'_>) -> Result<Option<f64>, PhotographReadError>; // the same share, a tile at a time
 pub fn view_tile_sample_positions(patch: &OrientedPatch, surface: Option<&PatchSurfaceHeights>,
-    view: &ProjectedImage<'_>, keypoint: Option<[f64; 2]>,
+    camera: &CameraIntrinsics, cam_from_world: &RigidTransform, keypoint: Option<[f64; 2]>,
     resolution: usize) -> Vec<Option<[f32; 2]>>; // where the render reads each sample
 pub fn source_clipped_samples(source: &TiledPhotograph, positions: &[Option<[f32; 2]>],
     jacobian: Option<[[f64; 2]; 2]>,
@@ -266,9 +266,10 @@ is the tile the rule read.
 separately.** A tile does not keep its warp map. A caller that needs where
 each sample was read, as applying a colour model's vignetting does, calls
 `view_tile_sample_positions` with the render's patch, surface, keypoint and
-resolution: it builds the map with the function `render_view_tile_on_surface`
-builds its own with, and returns each sample's photograph position, or `None`
-where the warp cannot place it. `source_clipped_samples` then says, per
+resolution and the view's camera and pose: it builds the map with the
+function `render_view_tile_on_surface` builds its own with, and returns each
+sample's photograph position, or `None` where the warp cannot place it. It
+reads no photograph, so it takes none. `source_clipped_samples` then says, per
 sample, whether any of the photograph's full-resolution pixels under the
 sample's footprint is `0` or `255` in a colour channel, the pixel rule of the
 clipped share. The footprint is the axis-aligned box one grid pixel maps to

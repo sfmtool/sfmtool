@@ -15,7 +15,8 @@ use crate::camera::tiled_photograph::{
     PhotographReadError, PhotographTile, TileKey, TiledPhotograph,
 };
 use crate::camera::warp_map::patch_surface_grid_jacobian;
-use crate::camera::WarpMap;
+use crate::camera::{CameraIntrinsics, WarpMap};
+use crate::geometry::RigidTransform;
 use crate::patch::blur_matched::TilePlanes;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::{viewing_angle, ProjectedImage, TileRender, ViewingAngle};
@@ -187,7 +188,13 @@ pub fn render_view_tile_on_surface(
     );
     let sampler = sampler.for_jacobian(jacobian);
     let channels = view.source.channels() as usize;
-    let mut map = tile_warp_map(&patch_frame, surface, view, resolution);
+    let mut map = tile_warp_map(
+        &patch_frame,
+        surface,
+        view.camera,
+        view.cam_from_world,
+        resolution,
+    );
     let r = resolution as u32;
     let valid: Vec<bool> = (0..r * r).map(|k| map.is_valid(k % r, k / r)).collect();
     let outline = tile_outline(&map);
@@ -228,46 +235,51 @@ pub fn render_view_tile_on_surface(
     })
 }
 
-/// The warp a tile of `patch_frame` in `view` is rendered through: where each
-/// sample's place on `surface` projects on the photograph
-/// ([`WarpMap::from_patch_surface`]).
+/// The warp a tile of `patch_frame` is rendered through in the view of
+/// `camera` at `cam_from_world`: where each sample's place on `surface`
+/// projects on the photograph ([`WarpMap::from_patch_surface`]).
 fn tile_warp_map(
     patch_frame: &OrientedPatch,
     surface: Option<&PatchSurfaceHeights>,
-    view: &ProjectedImage<'_>,
+    camera: &CameraIntrinsics,
+    cam_from_world: &RigidTransform,
     resolution: usize,
 ) -> WarpMap {
     WarpMap::from_patch_surface(
         patch_frame,
         surface,
-        view.camera,
-        view.cam_from_world,
+        camera,
+        cam_from_world,
         resolution as u32,
     )
 }
 
-/// Where on `view`'s photograph each sample of a tile is read: for each of
-/// the `R×R` samples, row-major, the photograph position `[x, y]` in pixels
-/// (a pixel's centre is at its index plus `0.5`) that
-/// [`render_view_tile_on_surface`] samples for the same `patch`, `surface`,
-/// `keypoint` and `resolution`, or `None` where the warp cannot place the
-/// sample. A position can lie off the photograph; the tile's
-/// [`ViewTile::valid`] says which samples carry image data.
+/// Where on the photograph of the view of `camera` at `cam_from_world` each
+/// sample of a tile is read: for each of the `R×R` samples, row-major, the
+/// photograph position `[x, y]` in pixels (a pixel's centre is at its index
+/// plus `0.5`) that [`render_view_tile_on_surface`] samples for the same
+/// `patch`, `surface`, `keypoint` and `resolution` in that view, or `None`
+/// where the warp cannot place the sample. A position can lie off the
+/// photograph; the tile's [`ViewTile::valid`] says which samples carry image
+/// data.
 ///
 /// The render does not keep its warp, so a caller that needs the positions,
 /// as applying a colour model's vignetting does
 /// ([`tile_in_common_colour`](crate::reconstruction::colour_model::tile_in_common_colour)),
-/// asks for them here; both build the same map.
+/// asks for them here; both build the same map. It is geometry alone, so it
+/// takes the view's camera and pose rather than its photograph, and a caller
+/// can ask where a view would read a tile without that photograph decoded.
 pub fn view_tile_sample_positions(
     patch: &OrientedPatch,
     surface: Option<&PatchSurfaceHeights>,
-    view: &ProjectedImage<'_>,
+    camera: &CameraIntrinsics,
+    cam_from_world: &RigidTransform,
     keypoint: Option<[f64; 2]>,
     resolution: usize,
 ) -> Vec<Option<[f32; 2]>> {
     let resolution = resolution.max(2);
-    let patch_frame = patch.seen_at_keypoint(view.camera, view.cam_from_world, keypoint);
-    let map = tile_warp_map(&patch_frame, surface, view, resolution);
+    let patch_frame = patch.seen_at_keypoint(camera, cam_from_world, keypoint);
+    let map = tile_warp_map(&patch_frame, surface, camera, cam_from_world, resolution);
     let r = resolution as u32;
     (0..r * r)
         .map(|k| {
