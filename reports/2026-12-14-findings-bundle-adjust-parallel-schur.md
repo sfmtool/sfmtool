@@ -21,8 +21,8 @@ The findings below are outside that change.
   non-finite values into the polynomial fits, where numpy's least squares
   raises `LinAlgError: SVD did not converge`. The command stops with a
   traceback rather than analysing the posed images or saying what it cannot
-  read. It was seen on a 917-image reconstruction with unposed images, on
-  `C:/DataSets/PhotogrammetryVids/20250712_195736354/sfmr/20260717-00-solve-20250712_195736354_5-917-plus10.sfmr`.
+  read. It was seen on a 239-image reconstruction of a video capture in
+  which two images had been added and left unposed.
   The path from unposed image to `np.polyfit` is confirmed in the code. The
   failure itself was observed earlier and was not run again on this branch.
 - **Proposed fix:** skip unposed images when building a sequence's pose
