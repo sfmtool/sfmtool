@@ -1020,9 +1020,8 @@ view's pan starts on, so a hit test made then would be given a pointer several
 pixels from the press, which a small handle is often no longer under, and what
 the person gets is a pan. So the pan is suppressed from the **press**, for as
 long as the button is down over a handle, and a press that hits no handle
-leaves the view's own drag exactly as it was. A press on a handle
-that never moves is a click: it selects that observation's row and edits
-nothing.
+leaves the view's own drag exactly as it was. A press on a handle that never
+moves is a click: it selects that observation's row and edits nothing.
 
 The reach is nine panel pixels for a dot, a corner or the arrowhead and eight
 from an edge's polyline or the normal's segment, generous against the marks they
@@ -1404,11 +1403,11 @@ threshold, opens a context menu at the pointer. A right **drag** is the zoom
 above, and the threshold is what tells the two apart, so a zoom gesture never
 puts a menu up. The zoom and the pan start only past the threshold, so a right
 click that moves a little leaves the view as it was, and their first step takes
-in the motion made under it, so the content stays under the cursor. The menu is opened on
-egui's own `clicked_by(Secondary)` rather than on the raw platform button state
-the pan/zoom handler reads, which is what makes that distinction available at
-all. A **left** press opens nothing however
-long it is held (G3; the module documentation of
+in the motion made under it, so a drag moves the view as far as the pointer
+moved. The menu is opened on egui's own `clicked_by(Secondary)` rather than on
+the raw platform button state the pan/zoom handler reads, which is what makes
+that distinction available at all. A **left** press opens nothing however long
+it is held (G3; the module documentation of
 [`context_menu.rs`](../../crates/sfm-explorer/src/context_menu.rs) says why).
 
 The right-click follows G3 of

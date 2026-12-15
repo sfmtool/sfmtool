@@ -770,10 +770,9 @@ impl ImageDetail {
         // frame the view's pan starts on too. Waiting for `drag_started` would
         // hit-test a pointer that far from the press, which a small handle is
         // often no longer under, and the gesture would be a pan. So the handle
-        // is taken at the press, against the
-        // geometry this frame starts from -- which is the geometry the person
-        // pressed on, since nothing has panned yet -- and from that moment the
-        // pan is suppressed.
+        // is taken at the press, against the geometry this frame starts from --
+        // which is the geometry the person pressed on, since nothing has panned
+        // yet -- and from that moment the pan is suppressed.
         if self.bench_drag.is_none()
             && pressed
             && !chord
