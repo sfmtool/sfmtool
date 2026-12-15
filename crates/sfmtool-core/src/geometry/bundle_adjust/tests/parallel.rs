@@ -91,7 +91,7 @@ impl<const CAM_COLS: usize> Synthetic<CAM_COLS> {
         // A ranged point's reference image, its own observations' image for
         // every third.
         let reference = |p: usize, ci: usize| {
-            (ranged && p % 5 == 1).then(|| if p % 3 == 0 { ci } else { p % n_im })
+            (ranged && p % 5 == 1).then(|| if p.is_multiple_of(3) { ci } else { p % n_im })
         };
         let blocks: Vec<ObsBlocks<CAM_COLS>> = obs
             .iter()
