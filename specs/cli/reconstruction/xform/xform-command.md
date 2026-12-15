@@ -562,7 +562,8 @@ order and the cameras where `cameras=` was given, `Drop per-image adjustments
 
 #### `--bundle-adjust [cameras=0+1,cross=off,principal_point=on,image_focal=on,...,scanlines=rows,trend=off]`
 
-Applies bundle adjustment via pycolmap to refine camera poses and 3D point positions.
+Applies bundle adjustment, via pycolmap or sfmtool's own adjustment (below), to
+refine camera poses and 3D point positions.
 The value is optional, as for `--refine-normals`: bare `--bundle-adjust` takes no
 parameters, `cameras=` (also `--bundle-adjust=cameras=0`) and
 `principal_point=` apply to both paths below, and `cross=` and the per-image keys (`image_focal=`,

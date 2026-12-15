@@ -420,8 +420,8 @@ class BundleAdjustTransform:
         print("  Running bundle adjustment...")
 
         # COLMAP's adjustment refuses a point with fewer than two observations,
-        # which an image filter such as --include-range routinely leaves. Drop
-        # them here, as sfmtool's adjustment drops a point under its min_track.
+        # which an image filter such as --include-range routinely leaves. Delete
+        # them here, as sfmtool's adjustment deletes a point under its min_track.
         supported = np.asarray(recon.observation_counts) >= 2
         n_short = int(np.count_nonzero(~supported))
         if n_short:
