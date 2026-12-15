@@ -5,11 +5,15 @@
 //! track pairs, its bearings and its cluster pairs.
 //!
 //! Every pair is scored in pixels. A pair with a finite position is scored by
-//! its reprojection distance. A bearing (a track whose point is at infinity) is
-//! scored by the angle between its held-out world direction, rotated into the
-//! camera, and the ray the target observed it along, times the camera's own
-//! focal length: the currency the rotation-only path uses. A bearing therefore
-//! constrains the rotation and says nothing about the translation.
+//! its reprojection distance, read through `geometry::pose_residual` so the
+//! camera sees it by the same rule growth and pose refinement use: a point
+//! with no positive range along the observed ray of a ray-path camera, or
+//! behind a perspective camera, is not seen. A bearing (a track whose point is
+//! at infinity) is scored by the angle between its held-out world direction,
+//! rotated into the camera, and the ray the target observed it along, times
+//! the camera's own focal length: the currency the rotation-only path uses. A
+//! bearing therefore constrains the rotation and says nothing about the
+//! translation.
 //!
 //! RANSAC draws its minimal P3P samples from the **tracks** when the target has
 //! at least three finite track pairs, and from every finite pair (tracks and
@@ -28,6 +32,7 @@ use crate::camera::report::angle_between;
 use crate::camera::CameraIntrinsics;
 use crate::geometry::absolute_pose::p3p_solve;
 use crate::geometry::pose_refine::{compose_pose_jacobian, project_with_jac, INVALID_RESIDUAL};
+use crate::geometry::pose_residual::{in_front, residual_norm};
 use crate::numeric::{quantile, splitmix64};
 
 use super::{Pose, INLIER_PX};
@@ -279,17 +284,15 @@ fn score(camera: &CameraIntrinsics, ppr: f64, pairs: &[Pair], pose: Pose) -> Sco
 }
 
 /// One pair's residual in pixels under `pose`: the reprojection distance of a
-/// finite position (infinite outside the camera model's domain), or the angle
-/// of a bearing times `ppr`.
+/// finite position (infinite where the camera does not see it, by the rule of
+/// `geometry::pose_residual`, or outside the camera model's domain), or the
+/// angle of a bearing times `ppr`.
 pub(super) fn residual_px(camera: &CameraIntrinsics, ppr: f64, pair: &Pair, pose: &Pose) -> f64 {
     let (rotation, translation) = pose;
     match pair.world {
         World::Point(x) => {
             let local = rotation * Vector3::new(x[0], x[1], x[2]) + translation;
-            match camera.ray_to_pixel([local.x, local.y, local.z]) {
-                Some((u, v)) => (u - pair.uv[0]).hypot(v - pair.uv[1]),
-                None => f64::INFINITY,
-            }
+            residual_norm(camera, &pair.uv, Some(&pair.ray), &local).unwrap_or(f64::INFINITY)
         }
         World::Direction(d) => {
             let local = rotation * d;
@@ -320,14 +323,20 @@ fn rows(
     match pair.world {
         World::Point(x) => {
             let rotated = rotation * Vector3::new(x[0], x[1], x[2]);
-            match project_with_jac(camera, rotated + translation, analytic) {
+            let local = rotated + translation;
+            let projected = if in_front(camera, Some(&pair.ray), &local) {
+                project_with_jac(camera, local, analytic)
+            } else {
+                None
+            };
+            match projected {
                 Some(((u, v), jp)) => {
                     let j = compose_pose_jacobian(&jp, &rotated);
                     out.push((u - pair.uv[0], j[0]));
                     out.push((v - pair.uv[1], j[1]));
                 }
-                // Outside the domain: a large residual with no derivative, so
-                // it is penalized without steering the step.
+                // Not seen or outside the domain: a large residual with no
+                // derivative, so it is penalized without steering the step.
                 None => {
                     out.push((INVALID_RESIDUAL, [0.0; 6]));
                     out.push((0.0, [0.0; 6]));

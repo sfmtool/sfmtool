@@ -648,9 +648,11 @@ pub fn average_rotations<'py>(
 /// the posed images, the normalised sum of their unit world-frame rays. Each
 /// of those observations is reprojected from the bearing through its image's
 /// rotation alone and refused when the pixel distance is not below
-/// ``max_error_px`` or the bearing has no projection in the image (behind a
-/// perspective camera, or outside a lens model's domain). Observations in
-/// images that are not posed take no part.
+/// ``max_error_px`` or the camera does not see the bearing (behind a
+/// perspective camera, 90° or more from the observation's ray for a
+/// ray-path camera, observed at a pixel the lens maps no ray to, or outside a
+/// lens model's domain). Observations in images that are not posed take no
+/// part.
 ///
 /// Args:
 ///     cameras: List of ``CameraIntrinsics``.
@@ -675,8 +677,8 @@ pub fn average_rotations<'py>(
 ///     A dict ``{"bearings" (n_clusters, 3) float64 unit world-frame
 ///     directions, NaN for a cluster with no observation in a posed image or
 ///     whose rays sum to zero; "residuals_px" (n_obs,) float64, NaN for an
-///     observation in an image that is not posed and inf where the bearing
-///     has no projection; "refused" (n_obs,) bool}``, with ``n_clusters`` the
+///     observation in an image that is not posed and inf where the camera
+///     does not see the bearing; "refused" (n_obs,) bool}``, with ``n_clusters`` the
 ///     largest cluster index plus one.
 ///
 /// Raises:

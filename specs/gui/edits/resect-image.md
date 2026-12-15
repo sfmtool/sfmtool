@@ -172,8 +172,10 @@ of the others.
   do not count toward it) is estimated by the finite path in
   [resect_images/finite.rs](../../../crates/sfmtool-core/src/geometry/resect_images/finite.rs):
   - **Residuals.** Every pair is scored in pixels through the image's own
-    camera model. A finite pair's residual is its reprojection distance. A
-    bearing's residual is the angle between its held-out direction, rotated
+    camera model. A finite pair's residual is its reprojection distance,
+    infinite where the camera does not see the point by the rule of
+    [absolute-pose.md](../../core/geometry/absolute-pose.md) § Definitions
+    ("Seen"), the one pose refinement uses. A bearing's residual is the angle between its held-out direction, rotated
     into the camera, and the ray the target observed it along, times the
     camera's focal length (the larger of the two): the currency the
     rotation-only path uses. A bearing therefore constrains the rotation and

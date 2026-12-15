@@ -19,8 +19,11 @@ use crate::helpers::value_err;
 /// Per-observation reprojection residual `(proj − observed)` in pixels.
 ///
 /// Poses are canonical world-to-camera (`x_cam = R·X + t`; the camera looks
-/// along −Z). An observation with no valid projection gets
-/// `(invalid_residual, 0)`; see `specs/core/geometry/reprojection-residuals.md`.
+/// along −Z). An observation whose camera does not see its point (behind a
+/// perspective camera, with no positive range along the observation's ray
+/// for a ray-path camera such as a fisheye, or observed at a pixel the lens
+/// maps no ray to), or whose point has no valid projection, gets `(invalid_residual, 0)`; see
+/// `specs/core/geometry/reprojection-residuals.md`.
 ///
 /// Args:
 ///     camera: ``CameraIntrinsics`` shared by all images.

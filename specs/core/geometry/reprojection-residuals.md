@@ -24,8 +24,14 @@ function.
   including fisheye). One model covers every image; per-observation models are
   out of scope.
 - Per-image world-to-camera pose `(R_img, t_img)` in the canonical convention
-  (`x_cam = R·X + t`; the camera looks along `−Z`, a point in front has
-  `z < 0`), `R` supplied as a WXYZ unit quaternion.
+  (`x_cam = R·X + t`; the camera looks along `−Z`), `R` supplied as a WXYZ
+  unit quaternion.
+- **Seen**: whether the camera sees `x_cam` for an observation, by the rule
+  pose refinement and growth use ([absolute-pose.md](absolute-pose.md)
+  § Definitions): an observation whose pixel has no ray (`pixel_to_ray` is
+  `None`) sees nothing; otherwise a perspective camera sees `z < 0`, and a
+  ray-path camera (fisheye, equirectangular), which images past 90° off
+  axis, sees a point with positive range along the observation's ray.
 - `n_pt` world points `X_p` in the canonical world frame.
 - `n_obs` observations, each a triple `(image, point, uv)`: image `i` observed
   point `p` at pixel `uv`.
@@ -108,14 +114,18 @@ assert_eq!(inlier_fraction(&res, 1.0), 1.0);
 ```
 
 For each observation `k`: transform its point into the camera frame,
-`x_cam = R_img · X_pt + t_img`, project it with the model-general
-`CameraIntrinsics::ray_to_pixel`, and emit `(u − uv_x, v − uv_y)`. The output
-is a flat `(dx, dy)` per observation, in input order — observation `k`'s result
-depends only on `k`, and the pass is parallel over observations.
+`x_cam = R_img · X_pt + t_img`, test that the camera sees it, project it with
+the model-general `CameraIntrinsics::ray_to_pixel`, and emit
+`(u − uv_x, v − uv_y)`. The output is a flat `(dx, dy)` per observation, in
+input order — observation `k`'s result depends only on `k`, and the pass is
+parallel over observations.
 
-**Invalid observations.** A point that is non-finite, behind the camera, or
-outside the model's valid domain (`ray_to_pixel` returns `None`) has no
-meaningful pixel residual. Rather than drop it — which would silently shrink
+**Invalid observations.** A point that is non-finite, not seen, or outside
+the model's valid domain (`ray_to_pixel` returns `None`) has no meaningful
+pixel residual. The seen test matters for a ray-path camera: the equidistant
+family projects both its axis and the axis's antipode onto the principal
+point, so without it a point behind an observation at the principal point
+would score as an exact fit. Rather than drop it — which would silently shrink
 the observation count a downstream trim or inlier tally reasons over — its
 residual is set to `(invalid_residual, 0)`. The magnitude is the caller's
 choice. [`inlier_fraction`](#inlier-fraction) counts the observation as an
@@ -124,14 +134,14 @@ The choice matters to other uses of the residuals: `f64::INFINITY` lets a
 caller drop the observation with a finiteness test, while a large finite value
 keeps a sum of squares finite, as a least-squares cost needs.
 
-Only the point is checked for finiteness, not the pose. A non-finite rotation
-or translation goes into `ray_to_pixel` as it is, so its observations get
-`(invalid_residual, 0)` only where the camera model's domain test rejects the
-resulting ray; otherwise the residual is whatever the projection gives, usually
-with NaN or infinite components. Under a pinhole model a NaN quaternion gives
-`(NaN, NaN)`, while a translation of `−∞` along `z` puts the point at the
-principal point and gives a finite residual. `inlier_fraction` counts a NaN
-residual as an outlier, since a NaN norm is never below the threshold.
+Only the point is checked for finiteness, not the pose. A NaN in the rotation
+or translation makes `x_cam` NaN, which no camera sees, so its observations
+get `(invalid_residual, 0)`. An infinite translation goes into the seen test
+and `ray_to_pixel` as it is: under a pinhole model a translation of `−∞`
+along `z` puts the point in front, at the principal point, and gives a finite
+residual, and where a projection of an infinite point gives NaN or infinite
+components the residual carries them. `inlier_fraction` counts a NaN residual
+as an outlier, since a NaN norm is never below the threshold.
 
 ## Inlier fraction
 
@@ -184,6 +194,9 @@ accepts and scores as `0.0`.
 - **Invalid handling**: a point behind the camera with a finite
   `invalid_residual`, and a non-finite point with `inf`, each return
   `(invalid_residual, 0)`, and `inlier_fraction` counts both as outliers.
+  Under an equidistant fisheye, of two points that both project onto an
+  observation at the principal point, the one on the far side of its ray
+  returns `(invalid_residual, 0)`.
 - **Multi-image indexing**: observations spanning several images each pick up
   the correct per-image pose.
 - **Refusals**: each `ReprojectionInputError` variant is returned for the

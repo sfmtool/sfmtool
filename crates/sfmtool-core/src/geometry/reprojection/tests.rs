@@ -210,6 +210,38 @@ fn fisheye_residuals_are_zero_past_ninety_degrees() {
 }
 
 #[test]
+fn fisheye_refuses_the_point_on_the_far_side_of_the_observed_ray() {
+    let cam = CameraIntrinsics {
+        model: CameraModel::EquidistantFisheye {
+            focal_length: 138.0,
+            principal_point_x: 240.0,
+            principal_point_y: 240.0,
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    };
+    // The axis and its antipode both project onto the principal point, where
+    // both observations sit; only the point ahead lies along the observed
+    // ray.
+    let points = [0.0, 0.0, -5.0, 0.0, 0.0, 5.0];
+    assert_eq!(cam.ray_to_pixel([0.0, 0.0, 5.0]), Some((240.0, 240.0)));
+    let uv = [240.0, 240.0, 240.0, 240.0];
+    let res = reprojection_residuals(
+        &cam,
+        &[1.0, 0.0, 0.0, 0.0],
+        &[0.0, 0.0, 0.0],
+        &points,
+        &uv,
+        &[0, 0],
+        &[0, 1],
+        1e6,
+    )
+    .unwrap();
+    assert_eq!(res, [0.0, 0.0, 1e6, 0.0]);
+}
+
+#[test]
 fn arrays_that_do_not_fit_are_refused() {
     use ReprojectionInputError as E;
     let cam = simple_pinhole();
