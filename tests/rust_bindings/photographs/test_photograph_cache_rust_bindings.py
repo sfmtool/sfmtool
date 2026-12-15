@@ -99,7 +99,11 @@ def test_layout_describes_an_in_core_and_an_out_of_core_photograph(tmp_path):
     small = _photograph(ws / "small.png", 60, 40)
     cache = PhotographCache(budget_bytes=0)
 
-    out = cache.layout(big)
+    events = []
+    out = cache.layout(big, progress=Progress(on_event=events.append))
+    # With no mipmap, the original is read for its region test.
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["read original"]
     assert (out.width, out.height, out.levels) == (1600, 100, 7)
     assert out.out_of_core and out.region_readable is False
     # Level 2, 400 px wide, is the first to fit in one 512 px tile.
@@ -114,6 +118,11 @@ def test_layout_describes_an_in_core_and_an_out_of_core_photograph(tmp_path):
     assert inside.stored_levels == 0
     assert len(inside.level_sizes) == inside.levels
     assert "PhotographLayout(width=60, height=40" in repr(inside)
+
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        cache.layout(big, progress=cancelled)
 
 
 def test_reads_are_read_only_arrays_of_the_pixels_kernels_sample(tmp_path):

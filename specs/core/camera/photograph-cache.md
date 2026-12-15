@@ -211,7 +211,8 @@ impl PhotographCache {
     /// region answer, making no mipmap; the three reads answer the pixels
     /// every kernel samples, reading the photograph as `get` answers it, so
     /// making a missing or stale mipmap first.
-    pub fn read_layout(&self, path: &Path) -> Result<PhotographLayout, GetError>;
+    pub fn read_layout(&self, path: &Path, progress: &Progress<'_>)
+        -> Result<PhotographLayout, GetError>;
     pub fn read_level(&self, path: &Path, level: usize, progress: &Progress<'_>)
         -> Result<ImageU8, TileError>;
     pub fn read_tile(&self, path: &Path, key: TileKey, progress: &Progress<'_>)
@@ -876,9 +877,14 @@ script compares its pixels with what the viewer and the kernels sample.
   photograph checks the coarsest mip level file as `request_layout` does,
   answering from its record when it is current and otherwise from the region
   test of the original, read whole as a build reads it, so a build made
-  next records the same answer. It makes no mipmap, decodes no pixel and is
-  kept by no slot: the blocking form of `layout` and `request_layout`. Its
-  errors are the `GetError`s a `get` answers from the header.
+  next records the same answer. That read and test run as the phase
+  `read original` of the caller's `Progress`, since for a large original
+  they can take longer than a second, and the call answers
+  `GetError::Cancelled` when the `Progress` is cancelled before it reads the
+  header, once the mipmap is checked, or once the original is read. It makes
+  no mipmap, decodes no pixel and is kept by no slot: the blocking form of
+  `layout` and `request_layout`. Its other errors are the `GetError`s a `get`
+  answers from the header.
 - **`read_level`, `read_tile` and `read_region`** answer level `level`
   whole, the core of the photograph tile `key` without its border, and the
   rectangle `rect` of a level, as one `ImageU8`. Each reads the photograph
@@ -1615,7 +1621,10 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   on the same synthetic photographs, one in core, one region-readable and
   one with no restart markers: `read_layout` answering the layout `get`
   answers and the region answer, before the mipmap is made and after,
-  making none, and a photograph outside every workspace in core; every level
+  making none, and a photograph outside every workspace in core;
+  `read_layout` reading the original of a missing mipmap as the phase
+  `read original` and no phase once the mipmap is current, and answering
+  `Cancelled` when cancelled before the call or during that phase; every level
   read whole, its first and last tiles and a region across four tiles equal
   to what a kernel samples from the same file through another cache, a
   `Bilinear` render at level 0 and a `BilinearMip` render pinned to each

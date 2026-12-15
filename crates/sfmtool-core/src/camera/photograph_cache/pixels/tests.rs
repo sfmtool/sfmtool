@@ -6,7 +6,7 @@
 //! workspace, read with tiles of 128.
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::camera::mipmap::test_support::{encode_jpeg, synthetic_rgb, JpegOptions};
@@ -45,21 +45,75 @@ fn read_layout_answers_the_layout_get_reads_under_and_makes_no_mipmap() {
     let cache = cache_of(GIB);
     for (path, region_readable) in three(&ws) {
         let files = ws.mipmap_files();
-        let before = cache.read_layout(&path).unwrap();
+        let before = cache.read_layout(&path, &Progress::none()).unwrap();
         assert_eq!(ws.mipmap_files(), files, "{path:?}: no mipmap made");
         assert_eq!(before.region_readable, region_readable, "{path:?}");
         assert_eq!(before.layout.is_out_of_core(), region_readable.is_some());
         let photograph = cache.get(&path, &Progress::none()).unwrap();
         assert_eq!(*before.layout, *photograph.layout(), "{path:?}");
-        assert_eq!(cache.read_layout(&path).unwrap(), before, "{path:?}");
+        assert_eq!(
+            cache.read_layout(&path, &Progress::none()).unwrap(),
+            before,
+            "{path:?}"
+        );
     }
     let outside = tempfile::tempdir().unwrap();
     let path = outside.path().join("big.jpg");
     std::fs::write(&path, readable_jpeg()).unwrap();
-    let layout = cache.read_layout(&path).unwrap();
+    let layout = cache.read_layout(&path, &Progress::none()).unwrap();
     assert_eq!(layout.region_readable, None);
     assert!(!layout.layout.is_out_of_core());
     assert_eq!(layout.layout.level_size(0), (WIDTH, HEIGHT));
+}
+
+/// `read_layout` reads an out-of-core original whose mipmap is missing as the
+/// phase `read original`, and no phase once the mipmap is current; a
+/// `Progress` cancelled before the call, or while the original is read, makes
+/// it `Cancelled`.
+#[test]
+fn read_layout_reads_the_original_as_a_phase_and_can_be_cancelled() {
+    let ws = Workspace::new();
+    let path = ws.photograph("a.jpg", &readable_jpeg());
+    let cache = cache_of(GIB);
+    let phases = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase, .. } = event {
+            phases.lock().unwrap().push(phase.to_string());
+        }
+    };
+    cache.read_layout(&path, &Progress::to(&sink)).unwrap();
+    assert_eq!(*phases.lock().unwrap(), ["read original"]);
+
+    let cancel = AtomicBool::new(true);
+    assert_eq!(
+        cache.read_layout(&path, &Progress::none().cancelled_by(&cancel)),
+        Err(GetError::Cancelled)
+    );
+    let cancel = AtomicBool::new(false);
+    let cancel_on_read = |event: Event<'_>| {
+        if let Event::Enter {
+            phase: "read original",
+            ..
+        } = event
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    };
+    assert_eq!(
+        cache.read_layout(&path, &Progress::to(&cancel_on_read).cancelled_by(&cancel)),
+        Err(GetError::Cancelled)
+    );
+    assert!(cancel.load(Ordering::Relaxed));
+
+    cache.get(&path, &Progress::none()).unwrap();
+    phases.lock().unwrap().clear();
+    let layout = cache.read_layout(&path, &Progress::to(&sink)).unwrap();
+    assert_eq!(layout.region_readable, Some(true));
+    assert!(
+        phases.lock().unwrap().is_empty(),
+        "{:?}",
+        phases.lock().unwrap()
+    );
 }
 
 /// A level `l` rendered by a kernel, a map whose texel `(c, r)` samples the
@@ -216,7 +270,7 @@ fn reads_refuse_what_the_photograph_does_not_have() {
     let cache = cache_of(GIB);
     let none = &Progress::none();
     let rect = |x0, y0, x1, y1| LevelRect { x0, y0, x1, y1 };
-    let levels = cache.read_layout(&path).unwrap().layout.levels();
+    let levels = cache.read_layout(&path, none).unwrap().layout.levels();
     let out_of_range = [
         cache.read_level(&path, levels, none),
         cache.read_region(&path, 0, rect(0, 0, WIDTH + 1, 10), none),
@@ -258,7 +312,7 @@ fn reads_refuse_what_the_photograph_does_not_have() {
         other => panic!("{:?}", other.map(|_| ())),
     }
     assert_eq!(
-        cache.read_layout(&gone),
+        cache.read_layout(&gone, none),
         Err(GetError::NotFound(gone.clone()))
     );
 
@@ -279,7 +333,7 @@ fn reads_refuse_what_the_photograph_does_not_have() {
     let path = broken.path().join("a.jpg");
     std::fs::write(&path, readable_jpeg()).unwrap();
     assert!(matches!(
-        cache.read_layout(&path),
+        cache.read_layout(&path, none),
         Err(GetError::Workspace(_))
     ));
     assert!(matches!(

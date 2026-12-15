@@ -55,16 +55,31 @@ impl PhotographCache {
     /// form of [`Self::layout`] and [`Self::request_layout`], kept by no
     /// slot.
     ///
+    /// Reading and testing the original reads the whole file, which for a
+    /// large photograph can take longer than a second, so it runs as the
+    /// phase `read original` of `progress`, which is checked for
+    /// cancellation before the header is read, after the mipmap check and
+    /// after the original is read.
+    ///
     /// # Errors
     ///
     /// The [`GetError`] a `get` would answer from the header:
     /// [`GetError::NotFound`], [`GetError::Unreadable`] for a header or an
     /// original that cannot be read, [`GetError::Workspace`] for an invalid
-    /// `mipmap_options`, and [`GetError::TooLarge`].
-    pub fn read_layout(&self, path: &Path) -> Result<PhotographLayout, GetError> {
+    /// `mipmap_options`, and [`GetError::TooLarge`];
+    /// [`GetError::Cancelled`] when `progress` is cancelled.
+    pub fn read_layout(
+        &self,
+        path: &Path,
+        progress: &Progress<'_>,
+    ) -> Result<PhotographLayout, GetError> {
+        let cancelled = |_| GetError::Cancelled;
+        progress.check_cancel().map_err(cancelled)?;
         let setting = self.setting_for(path);
         let (width, height) = self.header(path, &setting)?;
-        let layout = match self.check_files(path, &setting) {
+        let checked = self.check_files(path, &setting);
+        progress.check_cancel().map_err(cancelled)?;
+        let layout = match checked {
             Checked::InCore => PhotographLayout {
                 layout: Arc::new(self.layout_for(width, height)),
                 region_readable: None,
@@ -82,13 +97,17 @@ impl PhotographCache {
                             width,
                             height,
                         })?;
+                let phase = progress.phase("read original");
                 let bytes = std::fs::read(path).map_err(|e| match e.kind() {
                     std::io::ErrorKind::NotFound => GetError::NotFound(path.to_path_buf()),
                     _ => GetError::Unreadable(format!("{}: {e}", path.display())),
                 })?;
+                progress.check_cancel().map_err(cancelled)?;
+                let region_readable = region_layout(&bytes).is_ok();
+                drop(phase);
                 PhotographLayout {
                     layout: Arc::new(layout),
-                    region_readable: Some(region_layout(&bytes).is_ok()),
+                    region_readable: Some(region_readable),
                 }
             }
         };
