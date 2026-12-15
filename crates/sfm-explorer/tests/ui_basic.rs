@@ -397,6 +397,23 @@ const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
 /// runner can take more than 5s.
 const CONTENT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Budget for work the viewer does in a few frames that a test waits on whole:
+/// one read call ([`McpViewer::call`]), and the process ending after File >
+/// Quit.
+///
+/// The viewer answers a call its GUI thread has not answered within its own
+/// ten seconds with an error, and that limit is the viewer's, not this
+/// suite's. The hosted Windows runner draws through a software adapter, and
+/// on some of its hosts the call that waits on the first frame to draw a
+/// scene just loaded has run past those ten seconds, and an exit after File >
+/// Quit past ten seconds too, where on most hosts both take a few seconds. So
+/// a read call the viewer timed out is sent again until this budget has
+/// passed, which costs a passing test nothing, and a viewer that never answers
+/// still fails within this budget plus the viewer's ten seconds. It matches
+/// [`LAUNCH_TIMEOUT`], because the first frame of a scene pays the same kind
+/// of GPU set-up as the first frame of a launch.
+const VIEWER_TIMEOUT: Duration = Duration::from_secs(60);
+
 // --- The smoke test: the accessibility tree, read through UI Automation ---
 
 /// The viewer's window, as UI Automation sees it, and what a subtree query
@@ -916,6 +933,9 @@ struct McpViewer {
     /// serialization lock.
     guard: Guard,
     address: String,
+    /// The tools the viewer annotates `readOnlyHint`, read from its
+    /// `tools/list` the first time a call times out. See [`McpViewer::call`].
+    read_only_tools: std::cell::OnceCell<Vec<String>>,
 }
 
 impl McpViewer {
@@ -1016,7 +1036,11 @@ impl McpViewer {
             .and_then(|(_, rest)| rest.strip_suffix("/mcp"))
             .unwrap_or_else(|| panic!("no endpoint in {line:?}"))
             .to_string();
-        let viewer = McpViewer { guard, address };
+        let viewer = McpViewer {
+            guard,
+            address,
+            read_only_tools: std::cell::OnceCell::new(),
+        };
 
         viewer.rpc(
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ui-test","version":"0"}}}"#,
@@ -1058,13 +1082,70 @@ impl McpViewer {
     }
 
     /// Call one tool and return its result, refusal or not. Counted and timed
-    /// for the `UIPROBE` line.
+    /// for the `UIPROBE` line, a call that fails included.
+    ///
+    /// A read-only tool the viewer answers with its apply timeout is sent
+    /// again until [`VIEWER_TIMEOUT`] has passed since the first send: the
+    /// GUI thread was still in a slow frame, and a read asked twice changes
+    /// nothing. Each such call prints a `UIPROBE RESENT` line once it is
+    /// answered or given up on, so a log shows which tool waited and for how
+    /// long. Any other tool is sent once, because the GUI thread still applies
+    /// a call whose caller has stopped waiting, and a second `click` would
+    /// press twice.
     fn call(&self, name: &str, arguments: Value) -> Value {
+        let body = tool_body(name, arguments);
         let started = Instant::now();
-        let result = self.rpc(&tool_body(name, arguments));
+        let mut sends = 0;
+        let parsed = loop {
+            let parsed = try_rpc(&self.address, &body).unwrap_or_else(|e| panic!("{e}"));
+            sends += 1;
+            if !is_apply_timeout(&parsed)
+                || started.elapsed() >= VIEWER_TIMEOUT
+                || !self.is_read_only(name)
+            {
+                break parsed;
+            }
+        };
+        let elapsed = started.elapsed();
         CALLS.fetch_add(1, Ordering::Relaxed);
-        CALL_NANOS.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
-        result
+        CALL_NANOS.fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
+        if sends > 1 {
+            // Every send but an answered last one met the viewer's timeout.
+            let timeouts = sends - usize::from(!is_apply_timeout(&parsed));
+            let test = std::thread::current()
+                .name()
+                .unwrap_or("<unnamed>")
+                .to_string();
+            println!(
+                "\nUIPROBE RESENT test={test} tool={name} timeouts={timeouts} answered={} \
+                 call_ms={}",
+                !is_apply_timeout(&parsed),
+                elapsed.as_millis(),
+            );
+        }
+        assert_eq!(parsed["error"], Value::Null, "{parsed}");
+        parsed["result"].clone()
+    }
+
+    /// Whether the viewer annotates `name` read-only, which is what makes a
+    /// call to it safe to send twice.
+    fn is_read_only(&self, name: &str) -> bool {
+        self.read_only_tools
+            .get_or_init(|| {
+                // Answered by the server thread from the compiled-in catalog,
+                // so it does not wait on the GUI thread that just timed out.
+                let listing =
+                    self.rpc(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#);
+                listing["tools"]
+                    .as_array()
+                    .expect("a tools array")
+                    .iter()
+                    .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
+                    .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .iter()
+            .any(|tool| tool == name)
     }
 
     /// Call one tool that must succeed, and return its `structuredContent`.
@@ -1182,6 +1263,14 @@ fn tool_body(name: &str, arguments: Value) -> String {
         "params": { "name": name, "arguments": arguments },
     })
     .to_string()
+}
+
+/// Whether `response` is the viewer's answer to a call its GUI thread did not
+/// answer within the viewer's apply timeout (`mcp::server::timeout_message`).
+fn is_apply_timeout(response: &Value) -> bool {
+    response["error"]["message"]
+        .as_str()
+        .is_some_and(|message| message.starts_with("The viewer did not answer within"))
 }
 
 /// POST one JSON-RPC body to `address` and return the whole parsed response.
@@ -1532,8 +1621,8 @@ fn quit_menu_item_exits_the_process() {
     std::thread::spawn(move || try_rpc(&address, &body));
 
     assert!(
-        viewer.guard.wait_for_exit(Duration::from_secs(10)),
-        "File > Quit did not exit the process"
+        viewer.guard.wait_for_exit(VIEWER_TIMEOUT),
+        "File > Quit did not exit the process within {VIEWER_TIMEOUT:?}"
     );
 }
 

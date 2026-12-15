@@ -888,6 +888,21 @@ and a `click` reply after the frame in which a menu or dialog it opened
 appears, so a test asserts on a menu straight from the click that opened it.
 Anything that can take more frames — a background load, a layout change —
 is polled for with `McpViewer::wait_for`, a `get_widgets` loop with a deadline.
+
+**The viewer's ten-second apply timeout is not the suite's.** The viewer
+answers a call its GUI thread has not answered within ten seconds with an
+error ([mcp-server.md](mcp-server.md) § "Parameters"), and on a hosted Windows
+runner, which draws through the WARP software device, one frame can take
+longer than that: the call that waits on the first frame to draw a scene just
+loaded has run past ten seconds on some hosts, where it takes a few seconds on
+most. `McpViewer::call` therefore sends a call that timed out again, as long as
+the viewer's `tools/list` annotates the tool `readOnlyHint` and
+`VIEWER_TIMEOUT` (60 s, the launch's budget) has not passed since the first
+send. Only a read is sent again, because the GUI thread still applies a call
+whose caller has stopped waiting, and a second `click` would press twice. A
+viewer that never answers still fails the test, within that budget plus the
+viewer's ten seconds. The exit File > Quit causes is waited on for the same
+budget.
 Names repeat across roles (the HUD has a `Points` check box, slider and
 label), so lookups take a role and a name. A menu item drawn with a keyboard
 shortcut carries it in its name (`Save Ctrl+S`, `Save ⌘S` on macOS), and a
@@ -1006,6 +1021,14 @@ guard, which is sound only because `UI_TEST_LOCK` keeps exactly one guard alive
 at a time. The `ui-test` pixi task, and its Linux form, pass `--nocapture`,
 since libtest discards a passing test's stdout and these lines are wanted on
 green runs above all.
+
+A call that was sent again prints a line of its own once it is answered or
+given up on, naming the tool, how many of the viewer's timeouts it met, whether
+it was answered, and its whole wait, which `call_ms` also counts:
+
+```text
+UIPROBE RESENT test=toggle_hud_layer_checkbox tool=get_widgets timeouts=1 answered=true call_ms=12408
+```
 
 `window_appears` prints the denominator the walk averages need, once per run:
 
