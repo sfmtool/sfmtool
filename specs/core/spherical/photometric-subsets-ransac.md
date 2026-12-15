@@ -325,8 +325,9 @@ Where `MAD(x) = median(|x - median(x)|)`.
   whole-number validities and patch-L1 scores bounded by 255. The
   per-row mean luminance and `patch_l1_score` sum over one scoring
   patch in blocks, a partial per pixel row and then the partials, which
-  keeps the rounding under `0.01` of a u8 level even at a 128-pixel
-  scoring patch, against an inlier threshold of a few levels. The
+  keeps the rounding under `0.01` of a u8 level at a 128-pixel
+  scoring patch and `0.04` at a 512-pixel one, against an inlier
+  threshold of a few levels. The
   module docs of
   [`photometric_ransac.rs`](../../../crates/sfmtool-core/src/spherical/photometric_ransac.rs)
   give the bound of each sum.

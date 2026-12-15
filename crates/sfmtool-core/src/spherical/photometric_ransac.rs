@@ -32,7 +32,9 @@
 //!   partial per pixel row and then the partials, which bounds the relative
 //!   rounding by about `(ss + ss·C) · 2^-24`: `10^-4` of a level at the
 //!   default `ss = 2` and under `0.01` of a level at a 128-pixel scoring
-//!   patch. The validity sums add whole numbers, so they are exact.
+//!   patch. The bound grows in proportion to `ss`, which no parameter caps
+//!   (the largest level is the rig's patch size): under `0.04` of a level
+//!   at 512 pixels. The validity sums add whole numbers, so they are exact.
 //! - The consensus patch averages the `subset_size` rows of one hypothesis,
 //!   a few terms. The mean inlier score averages at most the rows of one
 //!   tile, one per source, and only breaks ties between hypotheses with the
