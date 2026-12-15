@@ -1763,7 +1763,7 @@ impl PySfmrReconstruction {
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
     /// ``"anisotropic"``). ``progress``, a :class:`sfmtool.progress.Progress`,
     /// receives the phases ``render tiles``, with a count of ``points``, and
-    /// ``fit colour model``, with a count of ``fits`` up to 20; cancelling it
+    /// ``fit colour model``, with a count of ``fits`` up to 23; cancelling it
     /// stops the call. The points are rendered in parallel with the GIL
     /// released, while the calling thread takes the GIL every 50 ms to run
     /// Python's signal handlers and deliver the events, so Ctrl+C, or an
@@ -1784,9 +1784,10 @@ impl PySfmrReconstruction {
     /// ``held_out_leftover_levels_rgb`` (three floats, the held-out leftover
     /// in stored levels, ``nan`` when nothing was calibrated),
     /// ``uncorrected_spread_stops_rgb``, ``rounds`` (the rounds the fit on
-    /// every point ran), ``converged`` (whether that fit met
-    /// ``tolerance_stops`` rather than ending on ``max_rounds`` short of
-    /// it; ``True`` when nothing was calibrated),
+    /// every point that gave the model ran), ``converged`` (whether that fit
+    /// met ``tolerance_stops`` rather than ending on ``max_rounds`` short of
+    /// it, which holds no response where it did not; ``True`` when nothing
+    /// was calibrated),
     /// ``camera_keeps_vignetting`` (``(C,)`` bool),
     /// ``camera_covered_radii`` (``(C,)`` float32),
     /// ``camera_response_coefficients`` (``(C,)`` float32, each camera's
@@ -1808,11 +1809,14 @@ impl PySfmrReconstruction {
     /// with one entry per camera: ``None`` for a camera whose response is
     /// calibrated, and otherwise a dict whose ``reason`` is ``"no_data"``
     /// (nothing to fit a curve to), ``"not_converged"`` (a fit of its
-    /// response did not meet ``tolerance_stops`` in ``max_rounds``),
+    /// response did not meet ``tolerance_stops`` in ``max_rounds``; given to
+    /// every camera whose response was kept where the fit on every point
+    /// with it did not, the model then fitted with no response),
     /// ``"not_increasing"`` (a fit's curve is not strictly increasing),
-    /// ``"not_better"`` (with ``levels_without_rgb`` and ``levels_with_rgb``,
-    /// three floats each: the camera's held-out leftover in stored levels per
-    /// channel, lower with the responses in fewer than two channels) or
+    /// ``"not_better"`` (with ``levels_without`` and ``levels_with``, two
+    /// floats: the camera's held-out leftover in stored levels, its three
+    /// channels' residuals taken together, without and with the responses,
+    /// where it is not lower with them: equal, higher or ``nan``) or
     /// ``"not_determined"`` (with ``z``, ``min_z`` and
     /// ``coefficient_standard_error``: ``z`` is under ``min_z``, 3). Its
     /// arrays are read-only.

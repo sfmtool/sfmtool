@@ -5,10 +5,11 @@ one coefficient of a curve that corrects the sRGB decode above stored value
 128 by the pixel's brightest channel, held above a covered level, fitted
 with the image records and kept for a camera only where, in this order,
 its two half fits met their tolerance and are increasing, it lowers the
-camera's held-out leftover in stored levels in at least two of the three
-channels, and its coefficient is at least three standard errors from zero
-(`z ≥ 3`), the standard error from a jackknife over groups of photographs
-whose fits must also meet their tolerance and stay increasing, stored as
+camera's held-out leftover in stored levels, its three channels' residuals
+taken together, and its coefficient is at least three standard errors from
+zero (`z ≥ 3`), the standard error from a jackknife over groups of
+photographs whose fits must also meet their tolerance and stay increasing,
+and where the model's own fit with it meets its tolerance too, stored as
 `.sfmr` format version 20.
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)
 specifies the model ([The response](../core/reconstruction/colour-model.md#the-response)),
@@ -43,15 +44,20 @@ alternative set aside is named, with what would change the choice.
    Set aside: a solve from one row per texel alternating with the records'
    fit, with a regressor from the other views, which is biased toward a
    shoulder on points of few views.
-3. **The rule: converged and increasing, better held out in two channels
-   of three, then `z ≥ 3`**, with the standard error from a delete-a-group
-   jackknife over eight groups of photographs, run only for a camera that
-   passed the first two
+3. **The rule: converged and increasing, better held out in stored levels
+   pooled over the channels, then `z ≥ 3`**, with the standard error from a
+   delete-a-group jackknife over eight groups of photographs, run only for
+   a camera that passed the first two, and the model's own fit converged
    ([What is kept](../core/reconstruction/colour-model.md#what-is-kept)).
    Set aside: the vignetting rule alone, in stops, which a curve of the
    wrong sign can pass by making a stop smaller; "better" alone; "better"
-   on the camera's views and channels pooled, which one channel can carry;
-   a standard error from the fit's normal equations, which takes a
+   in at least two channels of three, which on the four smaller files let
+   a channel's split-to-split variation decide (`seattle_backyard`'s solve
+   file was kept in six of seven splits of the points and `NotBetter` in
+   the seventh, where the pooled figure is lower in all seven); a margin on
+   the pooled figure, since `z` already decides whether the data determine
+   a curve and condition 2 only checks that held-out prediction is no
+   worse; a standard error from the fit's normal equations, which takes a
    camera's views as independent; half the difference of the two half
    fits, which is one difference and gave `kerry_park`'s two ground truths
    standard errors of 0.028 and 0.255 for one camera; a jackknife over
@@ -159,7 +165,7 @@ curves; neither replaces the look.
 
 **The verdicts.** The standing spec gives each of the eight checked-in
 files' verdict, `b`, `z` under seven groupings and with a refit per
-photograph, and its leftover in stored levels per channel
+photograph, and its leftover in stored levels pooled over the channels
 ([The held-out leftover](../core/reconstruction/colour-model.md#the-held-out-leftover)).
 Under `z ≥ 3` both of `dino_dog_toy`'s files and both of `kerry_park`'s
 keep their responses, `seattle_backyard`'s solve file keeps one and its
@@ -192,16 +198,12 @@ with the figures; this change addresses none of them.
   fits with them; which difference between the points causes it is not
   established, and the pairs of photographs the reading uses span as much
   exposure in the ground truths as in the solve files.
-- **Condition 2 moves with the split of the points on the four smaller
-  files.** Over seven splits of the points, two or more channels are lower
-  with the response in four of seven on each of `seoul_bull_sculpture`'s
-  files and in six of seven on each of `seattle_backyard`'s, and
-  `seattle_backyard`'s solve file's verdict changes with it, kept in six
-  and `NotBetter` in one: only its green channel is lower by more than the
-  split-to-split variation. The other three files are refused in every
-  split, by `z` where condition 2 passes. The camera's leftover pooled
-  over its channels, which choice 3 set aside, is lower on that solve file
-  in all seven splits, by 0.1% to 3.1%.
+- **Condition 2 is read on one split of the points.** Over seven splits
+  the pooled leftover is lower with the response in every split on every
+  file that keeps one, by 0.1% to 3.1% on `seattle_backyard`'s solve file,
+  the smallest margin; on the three files that keep none its sign changes
+  with the split, and `z` refuses each of them wherever condition 2
+  passes.
 - **Grouping photographs by image index splits a rig's simultaneous
   frames** between groups, which makes `z` optimistic where the two frames
   of one moment share an error.

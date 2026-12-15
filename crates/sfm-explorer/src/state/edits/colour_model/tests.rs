@@ -526,8 +526,8 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
         ..CameraResponse::default()
     };
     let not_better = UncalibratedResponseReason::NotBetter {
-        levels_without_rgb: [3.0603, 2.5192, 3.153],
-        levels_with_rgb: [3.0992, 2.5293, 3.1897],
+        levels_without: 2.9433,
+        levels_with: 2.9516,
     };
     let not_determined = UncalibratedResponseReason::NotDetermined {
         z: 1.366,
@@ -551,9 +551,8 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
         text(&[(not(208.0), Some(not_better))]),
         format!(
             "{opening}response calibrated: by no camera; response not calibrated: camera 0 \
-             (not better: held-out leftover R 3.10, G 2.53, B 3.19 stored levels with the \
-             response against R 3.06, G 2.52, B 3.15 without, lower in fewer than two \
-             channels)"
+             (not better: held-out leftover 2.95 stored levels with the response, not below \
+             2.94 without)"
         )
     );
     assert_eq!(

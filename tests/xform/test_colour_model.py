@@ -119,10 +119,10 @@ def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace)
     ) in output
     # seoul_bull's camera has data for a response and its response is not
     # calibrated, so the summary lists it with a reason. Which reason is not
-    # pinned: it is `not_better`, the leftover in stored levels higher with
-    # the response by 0.01 to 0.04 in each channel, too close to pin; the
-    # reasons themselves are tested in Rust, on constructed cases with wide
-    # margins.
+    # pinned: it is `not_better`, the camera's leftover in stored levels
+    # higher with the response by 0.008 (2.943 against 2.952), too close to
+    # pin; the reasons themselves are tested in Rust, on constructed cases
+    # with wide margins.
     assert model["camera_response_status"].tolist() == [0]
     assert "  Response calibrated: by no camera\n" in output
     assert "  Response not calibrated: camera 0 (" in output
@@ -351,8 +351,8 @@ def test_the_summary_states_each_cameras_response():
                 0.0,
                 {
                     "reason": "not_better",
-                    "levels_without_rgb": [3.0603, 2.5192, 3.153],
-                    "levels_with_rgb": [3.0992, 2.5293, 3.1897],
+                    "levels_without": 2.9433,
+                    "levels_with": 2.9516,
                 },
             ),
             (False, 240.0, 0.0, {"reason": "not_increasing"}),
@@ -376,9 +376,8 @@ def test_the_summary_states_each_cameras_response():
         "camera 5 to stored level 211, -2.38 stops there",
         "  Response not calibrated: camera 1 (not determined: its coefficient is 1.37 "
         "standard errors from zero, under the 3 needed), camera 3 (not better: "
-        "held-out leftover R 3.10, G 2.53, B 3.19 stored levels with the response "
-        "against R 3.06, G 2.52, B 3.15 without, lower in fewer than two channels), "
-        "camera 4 (not "
+        "held-out leftover 2.95 stored levels with the response, not below 2.94 "
+        "without), camera 4 (not "
         "increasing: the curve of a fit of its response is not strictly increasing, "
         "so two stored levels would stand for one light), camera 6 (not converged: a "
         "fit of its response did not meet the tolerance in the rounds allowed), "

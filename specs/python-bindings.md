@@ -503,8 +503,9 @@ operation of the same name on `SfmrReconstruction`
   sampler=None, progress=None)` calibrates jointly and returns
   `(reconstruction, report)`. Beside the records, the vignetting and the
   held-out leftover in stops, its report holds `rounds` and `converged`,
-  the rounds of the fit on every point and whether it met its tolerance
-  rather than ending on `max_rounds` (`True` where nothing was calibrated),
+  the rounds of the fit on every point that gave the model and whether it
+  met its tolerance rather than ending on `max_rounds`, that fit holding no
+  response where it did not (`True` where nothing was calibrated),
   and the core's response
   figures: `held_out_leftover_levels_rgb`, the held-out leftover in stored
   levels per channel (`NaN` where nothing was calibrated);
@@ -525,9 +526,11 @@ operation of the same name on `SfmrReconstruction`
   response is calibrated and otherwise a dict shaped as an entry of
   `not_calibrated_reasons` is: its `reason` is `"no_data"`,
   `"not_converged"`, `"not_increasing"`, `"not_better"` with the
-  camera's held-out leftover in stored levels per channel without and with
-  the responses, `levels_without_rgb` and `levels_with_rgb` (three floats
-  each), or `"not_determined"` with `z`, the `min_z` it was under (3)
+  camera's held-out leftover in stored levels, its three channels'
+  residuals taken together, without and with the responses,
+  `levels_without` and `levels_with` (two floats, the second not below the
+  first or one of them `NaN`), or `"not_determined"` with `z`, the `min_z`
+  it was under (3)
   and the `coefficient_standard_error` (the core's
   `UncalibratedResponseReason`);
 - `calibrate_uncalibrated_images(images, *, min_observations=None,

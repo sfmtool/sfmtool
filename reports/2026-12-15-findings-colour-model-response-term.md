@@ -22,8 +22,9 @@ what that change covers.
 - **Effort:** an hour of runs. **Risk:** none.
 
 > _Status (2026-12-15): **Not done** — under the keep rule as built (better
-> held out in two channels, then `z` of at least 3), `dino_dog_toy` and both
-> of `kerry_park`'s ground truths keep their responses, so all the figures
+> held out in stored levels pooled over the channels, then `z` of at least
+> 3), `dino_dog_toy` and both of `kerry_park`'s ground truths keep their
+> responses, so all the figures
 > named here are still those of calibrations that fit none; they and Track
 > View's mapping time remain to be measured, branch
 > `colour-model-response-term`._

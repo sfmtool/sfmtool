@@ -39,7 +39,7 @@ RESPONSE_REASONS = {
     "no_data": set(),
     "not_converged": set(),
     "not_increasing": set(),
-    "not_better": {"levels_without_rgb", "levels_with_rgb"},
+    "not_better": {"levels_without", "levels_with"},
     "not_determined": {"z", "min_z", "coefficient_standard_error"},
 }
 

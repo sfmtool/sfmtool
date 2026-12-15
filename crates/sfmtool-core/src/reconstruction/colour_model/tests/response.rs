@@ -6,9 +6,10 @@
 //! it.
 
 use super::super::calibrate::{
-    calibrate_at_views, calibrate_from_tiles, calibrate_from_tiles_holding, in_first_half,
+    calibrate_at_views, calibrate_from_tiles, calibrate_from_tiles_with, in_first_half,
     response_jackknife_group, response_reason_on_half_fits, response_reason_on_jackknife,
-    response_z, HalfFitEvidence, JackknifeEvidence, ReadViews, Rendered, ResponseTerm, TrimHold,
+    response_z, CalibrationTestOptions, HalfFitEvidence, JackknifeEvidence, ReadViews, Rendered,
+    ResponseTerm, TrimHold,
 };
 use super::super::gains::{read_point, GainScratch, GainTexels, PointReads, ResponseTables};
 use super::super::*;
@@ -476,6 +477,32 @@ fn the_calibration_recovers_a_known_response_and_finds_none_where_none_was_appli
     );
 }
 
+/// The bits of a calibration's model, its figures in stops and in stored
+/// levels, its images' standard errors, its rounds and whether its fit on
+/// every point converged: what a calibration that keeps no response shares
+/// with the calibration without the term.
+fn model_and_figures(c: &ColourCalibration) -> Vec<u32> {
+    let mut values = bits(&c.model, 0..c.model.images().len());
+    values.extend(
+        (c.held_out_leftover_stops_rgb.into_iter())
+            .chain([
+                c.held_out_leftover_common_stops,
+                c.held_out_leftover_chromatic_stops,
+            ])
+            .chain(c.held_out_leftover_levels_rgb)
+            .chain(c.uncorrected_spread_stops_rgb)
+            .chain(
+                c.image_record_standard_errors_stops_rgb
+                    .iter()
+                    .flatten()
+                    .copied(),
+            )
+            .map(f32::to_bits),
+    );
+    values.extend([c.rounds as u32, u32::from(c.converged)]);
+    values
+}
+
 #[test]
 fn a_camera_with_no_range_of_exposure_or_no_bright_texel_gets_no_response() {
     // Every photograph at one exposure: a curve changes every view of a
@@ -522,13 +549,14 @@ fn a_camera_with_no_range_of_exposure_or_no_bright_texel_gets_no_response() {
             );
         }
         UncalibratedResponseReason::NotBetter {
-            levels_without_rgb,
-            levels_with_rgb,
+            levels_without,
+            levels_with,
         } => {
-            let lower = (0..3)
-                .filter(|&c| levels_with_rgb[c] < levels_without_rgb[c])
-                .count();
-            assert!(lower < 2, "{reason:?}");
+            assert_ne!(
+                levels_with.partial_cmp(&levels_without),
+                Some(std::cmp::Ordering::Less),
+                "{reason:?}"
+            );
             // Refused before the jackknife: no standard error was read.
             assert!(calibration.camera_response_coefficient_standard_errors[0].is_nan());
             assert!(calibration.camera_response_z_values[0].is_nan());
@@ -547,28 +575,7 @@ fn a_camera_with_no_range_of_exposure_or_no_bright_texel_gets_no_response() {
         &Progress::none(),
     )
     .unwrap();
-    let covered = |c: &ColourCalibration| -> Vec<u32> {
-        let mut values = bits(&c.model, 0..12);
-        values.extend(
-            (c.held_out_leftover_stops_rgb.into_iter())
-                .chain([
-                    c.held_out_leftover_common_stops,
-                    c.held_out_leftover_chromatic_stops,
-                ])
-                .chain(c.held_out_leftover_levels_rgb)
-                .chain(c.uncorrected_spread_stops_rgb)
-                .chain(
-                    c.image_record_standard_errors_stops_rgb
-                        .iter()
-                        .flatten()
-                        .copied(),
-                )
-                .map(f32::to_bits),
-        );
-        values.push(c.rounds as u32);
-        values
-    };
-    assert_eq!(covered(&calibration), covered(&without));
+    assert_eq!(model_and_figures(&calibration), model_and_figures(&without));
     assert_eq!(
         calibration.image_connected_sets,
         without.image_connected_sets
@@ -596,8 +603,8 @@ fn a_camera_with_no_range_of_exposure_or_no_bright_texel_gets_no_response() {
         (UncalibratedResponseReason::NotIncreasing, "not_increasing"),
         (
             UncalibratedResponseReason::NotBetter {
-                levels_without_rgb: [2.9; 3],
-                levels_with_rgb: [3.0; 3],
+                levels_without: 2.9,
+                levels_with: 3.0,
             },
             "not_better",
         ),
@@ -817,50 +824,44 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
 #[test]
 fn the_keep_rule_takes_its_reasons_in_order_each_on_a_wide_margin() {
     // The half fits of a response that passes widely: converged, increasing,
-    // and a leftover in stored levels 30% lower with it in every channel.
+    // and a pooled leftover in stored levels 30% lower with it.
     let halves = HalfFitEvidence {
         converged: true,
         increasing: true,
-        levels_without_rgb: [5.0; 3],
-        levels_with_rgb: [3.5; 3],
+        levels_without: 5.0,
+        levels_with: 3.5,
     };
     assert_eq!(response_reason_on_half_fits(&halves), None);
-    // Better in two channels is enough, the third 30% higher.
-    let two = HalfFitEvidence {
-        levels_with_rgb: [3.5, 6.5, 3.5],
-        ..halves
-    };
-    assert_eq!(response_reason_on_half_fits(&two), None);
-    // Lower in one channel only, the other two 30% higher: not better, with
-    // the figures per channel.
-    let one = HalfFitEvidence {
-        levels_with_rgb: [3.5, 6.5, 6.5],
+    // 30% higher with it: not better, with the two figures.
+    let higher = HalfFitEvidence {
+        levels_with: 6.5,
         ..halves
     };
     assert_eq!(
-        response_reason_on_half_fits(&one),
+        response_reason_on_half_fits(&higher),
         Some(UncalibratedResponseReason::NotBetter {
-            levels_without_rgb: [5.0; 3],
-            levels_with_rgb: [3.5, 6.5, 6.5],
+            levels_without: 5.0,
+            levels_with: 6.5,
         })
     );
-    // A channel whose two figures are equal is not lower, nor is one that is
-    // `NaN`: one lower and one tied, or one lower and one `NaN`, is not
-    // better; two lower beside a tie or a `NaN` is.
-    for third in [5.0, f32::NAN] {
-        assert!(matches!(
-            response_reason_on_half_fits(&HalfFitEvidence {
-                levels_with_rgb: [3.5, third, 6.5],
-                ..halves
-            }),
-            Some(UncalibratedResponseReason::NotBetter { .. })
-        ));
+    // Two equal figures are not lower, and neither is a `NaN` on either
+    // side.
+    for (without, with) in [(5.0, 5.0), (5.0, f32::NAN), (f32::NAN, 3.5)] {
+        let reason = response_reason_on_half_fits(&HalfFitEvidence {
+            levels_without: without,
+            levels_with: with,
+            ..halves
+        });
+        let Some(UncalibratedResponseReason::NotBetter {
+            levels_without,
+            levels_with,
+        }) = reason
+        else {
+            panic!("{without} against {with}: {reason:?}");
+        };
         assert_eq!(
-            response_reason_on_half_fits(&HalfFitEvidence {
-                levels_with_rgb: [3.5, third, 3.5],
-                ..halves
-            }),
-            None
+            (levels_without.to_bits(), levels_with.to_bits()),
+            (without.to_bits(), with.to_bits())
         );
     }
     // The first that fails is the reason: not converged, not increasing, not
@@ -868,7 +869,7 @@ fn the_keep_rule_takes_its_reasons_in_order_each_on_a_wide_margin() {
     let all = HalfFitEvidence {
         converged: false,
         increasing: false,
-        ..one
+        ..higher
     };
     assert_eq!(
         response_reason_on_half_fits(&all),
@@ -970,41 +971,39 @@ fn a_response_refused_on_its_half_fits_runs_no_fit_of_the_jackknife() {
     // Twelve images of one camera, one half of the points stored through a
     // strong shoulder and the other through the sRGB curve: each half fit's
     // curve is wrong for the half it is read on, and the response raises the
-    // camera's leftover in stored levels in every channel.
+    // camera's leftover in stored levels.
     let base = random_model(12, 0.7, 0.1, vec![vignetting(-0.4, -0.1)], 41);
     let shouldered = with_response(&base, vec![shoulder(-3.0, 255.0)]);
     let spec = one_camera(400, 0.02, 77);
     let rendered = halves_stored_through(&shouldered, &base, &spec);
-    let run = |rendered: &Rendered| {
+    let run = |rendered: &Rendered, test: CalibrationTestOptions| {
         let fits = std::sync::atomic::AtomicUsize::new(0);
-        let calibration = calibrate_from_tiles_holding(
+        let calibration = calibrate_from_tiles_with(
             rendered,
             &spec.image_cameras,
             1,
             &converged(),
             ResponseTerm::Fitted,
-            TrimHold::AfterFreeRounds,
+            test,
             &fits,
             &Progress::none(),
         )
         .unwrap();
         (calibration, fits.into_inner())
     };
-    let (refused, fits) = run(&rendered);
+    let (refused, fits) = run(&rendered, CalibrationTestOptions::default());
     let Some(UncalibratedResponseReason::NotBetter {
-        levels_without_rgb,
-        levels_with_rgb,
+        levels_without,
+        levels_with,
     }) = refused.camera_response_reasons[0]
     else {
         panic!("{:?}", refused.camera_response_reasons);
     };
-    // Higher with the response in every channel, by about a tenth.
-    for c in 0..3 {
-        assert!(
-            levels_with_rgb[c] > 1.05 * levels_without_rgb[c],
-            "{levels_with_rgb:?} against {levels_without_rgb:?}"
-        );
-    }
+    // Higher with the response, by about a tenth.
+    assert!(
+        levels_with > 1.05 * levels_without,
+        "{levels_with} against {levels_without}"
+    );
     // No standard error was read, and the fit on every point and the
     // refits were not run: the pairs without vignetting, with it and with
     // the responses, and the fit on every point with the terms kept.
@@ -1017,7 +1016,7 @@ fn a_response_refused_on_its_half_fits_runs_no_fit_of_the_jackknife() {
     // every point and a refit for each group of photographs holding an
     // image; the model returned is that fit on every point, not run again.
     let rendered = synthetic_tiles_of_brightness(&shouldered, &spec, 2.5);
-    let (kept, fits) = run(&rendered);
+    let (kept, fits) = run(&rendered, CalibrationTestOptions::default());
     assert_eq!(kept.camera_response_reasons, vec![None]);
     let mut groups: Vec<usize> = (0..12).map(response_jackknife_group).collect();
     groups.sort_unstable();
@@ -1025,6 +1024,38 @@ fn a_response_refused_on_its_half_fits_runs_no_fit_of_the_jackknife() {
     assert!(groups.len() >= 3, "{groups:?}");
     assert_eq!(fits, 2 + 2 + 2 + 1 + groups.len());
     assert!(kept.camera_response_z_values[0] > 5.0 * RESPONSE_MIN_Z);
+
+    // The same calibration with the fit on every point and the refits
+    // capped at one round, which none of them meets its tolerance in: the
+    // response passes its half fits as before and is refused by the
+    // jackknife as not converged, its standard error and `z` read all the
+    // same. The model returned is then fitted on every point with no
+    // response, a fit more, and is the calibration without the term, to
+    // the bit.
+    let (capped, fits) = run(
+        &rendered,
+        CalibrationTestOptions {
+            jackknife_max_rounds: Some(1),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        capped.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NotConverged)]
+    );
+    assert!(capped.camera_response_coefficient_standard_errors[0].is_finite());
+    assert!(capped.camera_response_z_values[0].is_finite());
+    assert_eq!(fits, 2 + 2 + 2 + 1 + groups.len() + 1);
+    let without = calibrate_from_tiles(
+        &rendered,
+        &spec.image_cameras,
+        1,
+        &converged(),
+        ResponseTerm::Left,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(model_and_figures(&capped), model_and_figures(&without));
 }
 
 /// [`synthetic_tiles_of_brightness`] of [`one_camera`]'s twelve images with
@@ -1067,13 +1098,16 @@ fn holding_each_gain_s_trimmed_texels_ends_a_fit_that_otherwise_does_not_settle(
         ..Default::default()
     };
     let run = |hold| {
-        calibrate_from_tiles_holding(
+        calibrate_from_tiles_with(
             &rendered,
             &spec.image_cameras,
             1,
             &options,
             ResponseTerm::Fitted,
-            hold,
+            CalibrationTestOptions {
+                hold,
+                ..Default::default()
+            },
             &std::sync::atomic::AtomicUsize::new(0),
             &Progress::none(),
         )
@@ -1133,13 +1167,13 @@ fn a_fit_that_ends_on_its_cap_is_not_converged_and_keeps_no_response() {
 }
 
 #[test]
-fn a_camera_whose_photographs_are_in_two_groups_has_no_standard_error() {
+fn a_camera_in_two_groups_has_no_standard_error_and_a_model_fit_not_converging_keeps_none() {
     // Twenty-four images of one scene; camera 1 took those in the first two
     // groups of photographs the standard error is read over, so no refit
     // that leaves a group out reads a third group of its views. Its standard
     // error is infinite, its `z` 0, and it is not determined. A shoulder of
-    // 3 stops at 255 puts camera 1 past the half fits' conditions, its leftover
-    // in stored levels lower with the response in all three channels.
+    // 3 stops at 255 puts camera 1 past the half fits' conditions, its pooled
+    // leftover in stored levels lower with the response.
     let groups: Vec<usize> = (0..24).map(response_jackknife_group).collect();
     let first = groups[0];
     let second = *groups.iter().find(|&&g| g != first).unwrap();
@@ -1161,20 +1195,33 @@ fn a_camera_whose_photographs_are_in_two_groups_has_no_standard_error() {
         seed: 17,
     };
     let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
-    let calibration = calibrate_tiles(&rendered, &image_cameras, 2, &converged());
+    let run = |term, test| {
+        let fits = std::sync::atomic::AtomicUsize::new(0);
+        let calibration = calibrate_from_tiles_with(
+            &rendered,
+            &image_cameras,
+            2,
+            &converged(),
+            term,
+            test,
+            &fits,
+            &Progress::none(),
+        )
+        .unwrap();
+        (calibration, fits.into_inner())
+    };
+    let (calibration, kept_fits) = run(ResponseTerm::Fitted, CalibrationTestOptions::default());
     assert_eq!(
         calibration.camera_response_coefficient_standard_errors[1],
         f32::INFINITY
     );
     assert_eq!(calibration.camera_response_z_values[1], 0.0);
-    assert_eq!(
-        calibration.camera_response_reasons[1],
-        Some(UncalibratedResponseReason::NotDetermined {
-            z: 0.0,
-            min_z: RESPONSE_MIN_Z,
-            coefficient_standard_error: f32::INFINITY,
-        })
-    );
+    let refused_1 = Some(UncalibratedResponseReason::NotDetermined {
+        z: 0.0,
+        min_z: RESPONSE_MIN_Z,
+        coefficient_standard_error: f32::INFINITY,
+    });
+    assert_eq!(calibration.camera_response_reasons[1], refused_1);
     // Camera 0's photographs are in the other six groups: its standard
     // error is read, and its response is kept.
     assert!(
@@ -1183,6 +1230,43 @@ fn a_camera_whose_photographs_are_in_two_groups_has_no_standard_error() {
         calibration.camera_response_coefficient_standard_errors
     );
     assert_eq!(calibration.camera_response_reasons[0], None);
+    assert!(calibration.model.response()[0].calibrated);
+
+    // Camera 0's response is kept and camera 1's is not, so the model is
+    // fitted on every point after the fits that decide the responses, with
+    // camera 0's response alone. Capped at one round, that fit does not meet
+    // its tolerance: camera 0's response is refused as not converged, camera
+    // 1 keeps its reason, and the model is fitted on every point again with
+    // no response. That calibration is the calibration without the term, to
+    // the bit, its fit converged.
+    let (capped, capped_fits) = run(
+        ResponseTerm::Fitted,
+        CalibrationTestOptions {
+            final_max_rounds: Some(1),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        capped.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NotConverged), refused_1]
+    );
+    assert!(capped.model.response().iter().all(|r| !r.calibrated));
+    // The `z` the jackknife read stays reported.
+    assert_eq!(
+        (capped.camera_response_z_values.iter())
+            .map(|z| z.to_bits())
+            .collect::<Vec<_>>(),
+        (calibration.camera_response_z_values.iter())
+            .map(|z| z.to_bits())
+            .collect::<Vec<_>>()
+    );
+    // Every image is calibrated here, so the pair of half fits with no
+    // response is one already run: one fit more, the fit on every point.
+    assert!(capped.model.images().iter().all(|r| r.calibrated));
+    assert_eq!(capped_fits, kept_fits + 1);
+    let (without, _) = run(ResponseTerm::Left, CalibrationTestOptions::default());
+    assert!(capped.converged);
+    assert_eq!(model_and_figures(&capped), model_and_figures(&without));
 }
 
 #[test]

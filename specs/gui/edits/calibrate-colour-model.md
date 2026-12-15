@@ -190,9 +190,8 @@ ground truth, whose camera's response is not calibrated:
 Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover
 R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from
 259 points and 1235 observations in 3 rounds; response calibrated: by no
-camera; response not calibrated: camera 0 (not better: held-out leftover R
-3.10, G 2.53, B 3.19 stored levels with the response against R 3.06, G 2.52,
-B 3.15 without, lower in fewer than two channels) (v3 → v4)
+camera; response not calibrated: camera 0 (not better: held-out leftover
+2.95 stored levels with the response, not below 2.94 without) (v3 → v4)
 ```
 
 Where the fit on every point ended on the most rounds allowed without

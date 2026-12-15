@@ -490,11 +490,11 @@ pub(crate) fn calibration_report_to_py<'py>(
                     | UncalibratedResponseReason::NotConverged
                     | UncalibratedResponseReason::NotIncreasing => {}
                     UncalibratedResponseReason::NotBetter {
-                        levels_without_rgb,
-                        levels_with_rgb,
+                        levels_without,
+                        levels_with,
                     } => {
-                        r.set_item("levels_without_rgb", levels_without_rgb)?;
-                        r.set_item("levels_with_rgb", levels_with_rgb)?;
+                        r.set_item("levels_without", levels_without)?;
+                        r.set_item("levels_with", levels_with)?;
                     }
                     UncalibratedResponseReason::NotDetermined {
                         z,

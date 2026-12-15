@@ -269,10 +269,9 @@ def _response_reason(reason: dict) -> str:
         )
     if name == "not_better":
         return (
-            "not better: held-out leftover "
-            f"{_levels_2(reason['levels_with_rgb'])} stored levels with the "
-            f"response against {_levels_2(reason['levels_without_rgb'])} "
-            "without, lower in fewer than two channels"
+            f"not better: held-out leftover {reason['levels_with']:.2f} stored "
+            f"levels with the response, not below {reason['levels_without']:.2f} "
+            "without"
         )
     # An infinite standard error is that of a camera whose photographs fall
     # in too few of the jackknife's groups to read one from.
@@ -285,13 +284,6 @@ def _response_reason(reason: dict) -> str:
         f"not determined: its coefficient is {reason['z']:.2f} standard errors "
         f"from zero, under the {reason['min_z']:g} needed"
     )
-
-
-def _levels_2(values) -> str:
-    """Three per-channel figures in stored levels to two places, as
-    ``R 3.10, G 2.53, B 3.19``: a camera's held-out leftover with and
-    without its response, which can differ in the second place."""
-    return ", ".join(f"{c} {v:.2f}" for c, v in zip("RGB", values))
 
 
 def _reason(reason: dict) -> str:

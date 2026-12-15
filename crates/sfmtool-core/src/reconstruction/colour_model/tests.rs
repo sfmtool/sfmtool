@@ -1246,7 +1246,7 @@ fn the_calibration_reports_its_phases_and_counts_in_order_and_stops_when_cancell
                 "{unit}: {of_unit:?}"
             );
         }
-        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 20);
+        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 23);
     }
     // Cancelled when the fit begins: the render is done and no fit runs to
     // its end.
