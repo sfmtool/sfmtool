@@ -1809,10 +1809,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           current SIFT index is kept when the cluster patches are the file that \
                           is missing or out of date; otherwise both are rebuilt, replacing what \
                           is there. Refused when the reconstruction has never been saved, and \
-                          when no .sift file of the node can be found, when build_sift_files \
-                          has to run first. It reads every descriptor and photograph of the \
-                          capture, so it runs on a worker \
-                          thread and answers as fit_bench_track does.",
+                          when no .sift file of the node can be found; build_sift_files makes \
+                          them first. It reads every descriptor and photograph of the capture, \
+                          so it runs on a worker thread and answers as fit_bench_track does.",
             kind: Write,
             category: ToolCategory::FilesAndVersions,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
