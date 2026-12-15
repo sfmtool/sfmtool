@@ -20,7 +20,7 @@ use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::reconstruction::colour_model::{
     ColourCalibration, ColourCalibrationError, ColourCalibrationOptions, DroppedColourModel,
     ImageCalibrationOutcome, StoredColourModel, UncalibratedImageCalibration,
-    UncalibratedImageReason,
+    UncalibratedImageReason, UncalibratedResponseReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -39,7 +39,7 @@ pub(crate) mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ColourCalibrationKind {
     /// `Calibrate Colour Model`: every image's record and every camera's
-    /// vignetting fitted together, replacing the model.
+    /// vignetting and response fitted together, replacing the model.
     Joint,
     /// `Calibrate Images Not Calibrated`: only the images the model holds as
     /// not calibrated, against its calibrated records.
@@ -133,7 +133,7 @@ pub(crate) fn drop_colour_model_refusal(node: &SceneNode, busy: Option<&str>) ->
     is_identity(node).then(|| {
         format!(
             "{} holds the identity colour model: no image is calibrated and no camera has a \
-             vignetting curve.",
+             vignetting curve or a response.",
             node.label
         )
     })
@@ -145,21 +145,30 @@ fn is_identity(node: &SceneNode) -> bool {
 }
 
 /// What the colour model of `node` holds, as one sentence: how many of its
-/// images are calibrated and the held-out leftover of the last joint
-/// calibration, or that no image is. What `Drop Colour Model`'s hover text
-/// ends with, so a person reads the model's state where they would drop it.
+/// images are calibrated, the held-out leftover of the last joint
+/// calibration and how many of its cameras have a calibrated response, or
+/// that no image is, with the cameras where some camera's response is
+/// calibrated. What `Drop Colour Model`'s hover text ends with, so a person
+/// reads the model's state where they would drop it.
 pub(crate) fn colour_model_state(node: &SceneNode) -> String {
     let model = node.recon().image_set.colour_model_in_step();
     let images = model.model().images();
     let calibrated = images.iter().filter(|record| record.calibrated).count();
+    let responses = model.model().response();
+    let with_response = responses.iter().filter(|r| r.calibrated).count();
+    let cameras = format!(
+        "cameras with a calibrated response: {with_response} of {}",
+        responses.len()
+    );
     match model.calibration() {
         Some(record) if calibrated > 0 => format!(
             "{calibrated} of {} {} calibrated; the last joint calibration's held-out leftover \
-             is {}.",
+             is {}; {cameras}.",
             counted(images.len(), "image", "images"),
             if calibrated == 1 { "is" } else { "are" },
             stops(record.held_out_leftover_stops_rgb)
         ),
+        _ if with_response > 0 => format!("No image is calibrated; {cameras}."),
         _ => "No image is calibrated.".to_string(),
     }
 }
@@ -169,6 +178,14 @@ pub(crate) fn colour_model_state(node: &SceneNode) -> String {
 pub(crate) fn stops(values: [f32; 3]) -> String {
     let [r, g, b] = values;
     format!("R {r:.3}, G {g:.3}, B {b:.3} stops")
+}
+
+/// Three per-channel figures in stored levels, as `R 3.1, G 2.5, B 3.2
+/// stored levels`, the form `sfm xform --calibrate-colour-model` prints them
+/// in.
+fn levels(values: [f32; 3]) -> String {
+    let [r, g, b] = values;
+    format!("R {r:.1}, G {g:.1}, B {b:.1} stored levels")
 }
 
 /// `was` for one, `were` for any other count.
@@ -205,27 +222,107 @@ fn calibrated_count(calibration: &ColourCalibration) -> usize {
 }
 
 /// What a joint calibration did, as the Action Log says it: the version
-/// label, then the points, observations and rounds it was fitted from, and
-/// the images it left not calibrated.
+/// label, then the held-out leftover in stored levels, the points,
+/// observations and rounds it was fitted from, the response of each camera
+/// in the words of `sfm xform --calibrate-colour-model`'s `Response
+/// calibrated` and `Response not calibrated` lines, and the images it left
+/// not calibrated. Where it calibrated no image it says the model is the
+/// identity model, with no leftover and no response.
 pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String {
     let images = calibration.model.images().len();
     let left = images - calibrated_count(calibration);
-    let mut text = format!(
-        "{}, from {} and {} in {}",
-        joint_label(label, calibration),
+    let fitted_from = format!(
+        "from {} and {} in {}",
         counted(calibration.point_count, "point", "points"),
         counted(calibration.observation_count, "observation", "observations"),
         counted(calibration.rounds, "round", "rounds"),
     );
     if left == images {
-        text.push_str("; the colour model is the identity model");
-    } else if left > 0 {
+        return format!(
+            "{}, {fitted_from}; the colour model is the identity model",
+            joint_label(label, calibration)
+        );
+    }
+    let mut text = format!(
+        "{} and {}, {fitted_from}; response calibrated: {}",
+        joint_label(label, calibration),
+        levels(calibration.held_out_leftover_levels_rgb),
+        responses_calibrated(calibration),
+    );
+    if let Some(not_calibrated) = responses_not_calibrated(calibration) {
+        text.push_str(&format!("; response not calibrated: {not_calibrated}"));
+    }
+    if left > 0 {
         text.push_str(&format!(
             "; {} left not calibrated",
             counted(left, "image", "images")
         ));
     }
     text
+}
+
+/// The cameras whose response a joint calibration calibrated, each with the
+/// stored level its curve was fitted to and its `log2 w` there, as
+/// `camera 0 to stored level 236, -1.28 stops there`, or `by no camera`.
+fn responses_calibrated(calibration: &ColourCalibration) -> String {
+    let calibrated: Vec<String> = (calibration.model.response().iter().enumerate())
+        .filter(|(_, response)| response.calibrated)
+        .map(|(camera, response)| {
+            format!(
+                "camera {camera} to stored level {:.0}, {:.2} stops there",
+                response.covered_level,
+                response.log2_gain(response.covered_level)
+            )
+        })
+        .collect();
+    if calibrated.is_empty() {
+        "by no camera".to_string()
+    } else {
+        calibrated.join(", ")
+    }
+}
+
+/// The cameras with data for a response whose response a joint calibration
+/// left not calibrated, each with why, as `camera 0 (not better: …)`, or
+/// `None` where there is none. A camera with no data had nothing to fit, so
+/// it is left out, as the command's summary leaves it out.
+fn responses_not_calibrated(calibration: &ColourCalibration) -> Option<String> {
+    let not_calibrated: Vec<String> = (calibration.camera_response_reasons.iter().enumerate())
+        .filter_map(|(camera, reason)| {
+            let why = response_reason(reason.as_ref()?)?;
+            Some(format!("camera {camera} ({why})"))
+        })
+        .collect();
+    (!not_calibrated.is_empty()).then(|| not_calibrated.join(", "))
+}
+
+/// Why a camera's response was left not calibrated, as a phrase in the
+/// command's words, or `None` for a camera with no data.
+fn response_reason(reason: &UncalibratedResponseReason) -> Option<String> {
+    // The match names every reason, so a reason added to the core does not
+    // compile until the entry has words for it.
+    match *reason {
+        UncalibratedResponseReason::NoData => None,
+        UncalibratedResponseReason::NotIncreasing => Some(
+            "not increasing: the curve of a half fit is not strictly increasing, so two \
+             stored levels would stand for one light"
+                .to_string(),
+        ),
+        UncalibratedResponseReason::NotDetermined {
+            standard_error_stops,
+            held_out_leftover_stops,
+        } => Some(format!(
+            "not determined: standard error {standard_error_stops:.3} stops, not below the \
+             leftover {held_out_leftover_stops:.3}"
+        )),
+        UncalibratedResponseReason::NotBetter {
+            levels_without,
+            levels_with,
+        } => Some(format!(
+            "not better: leftover {levels_with:.2} stored levels with the response, not below \
+             {levels_without:.2} without"
+        )),
+    }
 }
 
 /// The version label of a calibration of the images that were not
@@ -308,7 +405,8 @@ pub(crate) fn images_not_calibrated_text(
 }
 
 /// The Action Log's sentence for a drop of `label`'s colour model, which held
-/// what `dropped` says, over `images` images and `cameras` cameras.
+/// what `dropped` says, over `images` images and `cameras` cameras, in the
+/// words `sfm xform --drop-colour-model` prints.
 pub(crate) fn dropped_text(
     label: &str,
     images: usize,
@@ -316,13 +414,14 @@ pub(crate) fn dropped_text(
     dropped: DroppedColourModel,
 ) -> String {
     format!(
-        "Dropped the colour model of {label}: {} of {} {} calibrated and {} of {} had a \
-         vignetting curve",
+        "Dropped the colour model of {label}: {} of {} {} calibrated, {} of {} had a \
+         vignetting curve and {} had a calibrated response",
         dropped.calibrated_images,
         counted(images, "image", "images"),
         was(dropped.calibrated_images),
         dropped.cameras_with_vignetting,
         counted(cameras, "camera", "cameras"),
+        dropped.cameras_with_response,
     )
 }
 

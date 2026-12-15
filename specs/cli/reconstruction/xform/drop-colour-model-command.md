@@ -3,11 +3,12 @@
 `sfm xform --drop-colour-model` removes what a calibration fitted from a
 reconstruction's colour model. The colour model says, per image, how much
 brighter the photograph is than the others overall and in each colour
-channel, and per camera how its lens darkens toward the corners
+channel, and per camera how its lens darkens toward the corners and its
+response, how the curve it stores light through differs from the sRGB curve
 ([core/reconstruction/colour-model.md](../../../core/reconstruction/colour-model.md)).
 The step resets it to the **identity model**, the model of a reconstruction
 nothing was fitted for: every image not calibrated, no camera with a
-vignetting curve, and no calibration record. It changes nothing else, and
+vignetting curve or a response, and no calibration record. It changes nothing else, and
 reads no file. A later `--calibrate-colour-model` fits a new model from
 nothing
 ([calibrate-colour-model-command.md](calibrate-colour-model-command.md)).
@@ -40,26 +41,32 @@ The output holds the input's reconstruction with the identity model in the
 `.sfmr` file's `colour_model/` section
 ([formats/sfmr-file-format.md § "Colour model"](../../../formats/sfmr-file-format.md#11-colour-model-version-19)):
 every exposure and channel offset `0`, every standard error `NaN`, every
-camera's coefficients and covered radius `0`, and the calibration record's
+camera's coefficients and covered radius `0`, every camera's response
+coefficient and covered level `0` and its response not calibrated, and the
+calibration record's
 state `not_calibrated` with no figures. A file read from it applies no
 correction to any photograph.
 
 ## Console output
 
-The step prints how many images were calibrated and how many cameras had a
-curve before the drop. On the `seoul_bull_sculpture` ground truth after
-`--calibrate-colour-model`:
+The step prints how many images were calibrated, how many cameras had a
+curve and how many had a calibrated response before the drop. On the
+`seoul_bull_sculpture` ground truth after `--calibrate-colour-model`, whose
+camera keeps no response:
 
 ```
   [1/1] Drop colour model
-  Dropped the colour model: 17 of 17 images were calibrated and 1 of 1 camera had a vignetting curve
+  Dropped the colour model: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting curve and 0 had a calibrated response
 ```
 
-The two counts are the `dropped` dict `SfmrReconstruction.drop_colour_model`
-returns beside the reconstruction: the images the model held as calibrated,
-and the cameras that had a curve, coefficients that are not all `0` and a
-covered radius past the centre. The sentence reads for one and for many
-(`1 of 1 image was calibrated`, `17 of 17 images were calibrated`).
+The three counts are the `dropped` dict `SfmrReconstruction.drop_colour_model`
+returns beside the reconstruction: the images the model held as calibrated
+(`calibrated_images`), the cameras that had a curve, coefficients that are
+not all `0` and a covered radius past the centre
+(`cameras_with_vignetting`), and the cameras whose response was calibrated
+(`cameras_with_response`). The sentence reads for one and for many
+(`1 of 1 image was calibrated`, `17 of 17 images were calibrated`,
+`0 of 2 cameras had a vignetting curve and 1 had a calibrated response`).
 
 As the other drop steps are, it is a no-op, with the line `No colour model
 to drop`, on a reconstruction that holds the identity model, and its output

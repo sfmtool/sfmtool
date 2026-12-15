@@ -11,9 +11,10 @@ use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::reconstruction::colour_model::{
-    srgb_decode, srgb_encode, ColourCalibration, ColourCalibrationOptions, ColourCalibrationState,
-    ColourModel, DroppedColourModel, ImageCalibrationOutcome, ImageColourRecord, StoredColourModel,
-    UncalibratedImageCalibration, UncalibratedImageReason,
+    srgb_decode, srgb_encode, CameraResponse, CameraVignetting, ColourCalibration,
+    ColourCalibrationOptions, ColourCalibrationState, ColourModel, DroppedColourModel,
+    ImageCalibrationOutcome, ImageColourRecord, StoredColourModel, UncalibratedImageCalibration,
+    UncalibratedImageReason, UncalibratedResponseReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -87,9 +88,44 @@ pub(crate) fn with_images_not_calibrated(
         records[image] = ImageColourRecord::IDENTITY;
         errors[image] = [f32::NAN; 3];
     }
-    let model = ColourModel::new(records, stored.model().vignetting().to_vec()).unwrap();
+    let model = ColourModel::new(
+        records,
+        stored.model().vignetting().to_vec(),
+        stored.model().response().to_vec(),
+    )
+    .unwrap();
     let reset = StoredColourModel::new(model, errors, stored.calibration().cloned()).unwrap();
     recon.with_colour_model(reset).unwrap()
+}
+
+/// A calibrated response with a strong shoulder: `log2 w` falls to `-2`
+/// stops at stored level 255, held from stored level 230.
+pub(crate) const SHOULDER: CameraResponse = CameraResponse {
+    coefficient: -2.0,
+    covered_level: 230.0,
+    calibrated: true,
+};
+
+/// `recon`'s colour model with every camera's response `response`, every
+/// other part of the stored model as it was.
+pub(crate) fn with_response(
+    recon: &SfmrReconstruction,
+    response: CameraResponse,
+) -> SfmrReconstruction {
+    let stored = recon.colour_model();
+    let model = ColourModel::new(
+        stored.model().images().to_vec(),
+        stored.model().vignetting().to_vec(),
+        vec![response; stored.model().response().len()],
+    )
+    .unwrap();
+    let changed = StoredColourModel::new(
+        model,
+        stored.image_record_standard_errors_stops_rgb().to_vec(),
+        stored.calibration().cloned(),
+    )
+    .unwrap();
+    recon.with_colour_model(changed).unwrap()
 }
 
 /// The newest Action Log entry's text and whether it failed.
@@ -130,7 +166,10 @@ fn bits(model: &StoredColourModel) -> Vec<u32> {
         .chain(&columns.image_record_standard_errors_rgb)
         .chain(&columns.camera_vignetting_rgb_r2_r4_r6)
         .chain(&columns.camera_vignetting_covered_radii)
+        .chain(&columns.camera_response_q2)
+        .chain(&columns.camera_response_covered_levels)
         .map(|v| v.to_bits())
+        .chain(columns.camera_response_status.iter().map(|&s| u32::from(s)))
         .collect()
 }
 
@@ -160,7 +199,10 @@ fn the_joint_calibration_is_an_undoable_version_with_its_leftover_in_the_label()
     );
     assert!(label.ends_with(" stops"), "{label}");
     assert!(
-        text.starts_with(&format!("{label}, from ")) && text.contains(" observations in "),
+        text.starts_with(&format!("{label} and R "))
+            && text.contains(" stored levels, from ")
+            && text.contains(" observations in ")
+            && text.contains("; response calibrated: "),
         "{text}"
     );
     assert!(
@@ -237,6 +279,7 @@ fn the_images_not_calibrated_are_calibrated_and_the_rest_kept_bit_for_bit() {
         );
     }
     assert_eq!(after.model().vignetting(), before.model().vignetting());
+    assert_eq!(after.model().response(), before.model().response());
 
     state.undo(id).expect("one version to undo");
     assert_eq!(bits(&model(&state)), bits(&before));
@@ -258,7 +301,7 @@ fn the_drop_leaves_the_identity_model_and_its_undo_restores_the_model() {
         "Dropped the colour model of demo"
     );
     assert!(
-        text.starts_with("Dropped the colour model of demo: 5 of 5 images were calibrated and "),
+        text.starts_with("Dropped the colour model of demo: 5 of 5 images were calibrated, "),
         "{text}"
     );
     assert!(model(&state).is_identity());
@@ -296,7 +339,7 @@ fn each_edit_is_refused_in_its_greyed_entry_s_sentence() {
         state.drop_colour_model_refusal(id).as_deref(),
         Some(
             "demo holds the identity colour model: no image is calibrated and no camera has \
-             a vignetting curve."
+             a vignetting curve or a response."
         )
     );
     assert!(state.start_drop_colour_model(id).is_err());
@@ -344,8 +387,40 @@ fn a_photograph_that_cannot_be_read_fails_the_calibration() {
 }
 
 /// A joint calibration's report with `calibrated` of `images` images
-/// calibrated, from `points` points, without running one.
+/// calibrated, from `points` points, without running one, with one camera
+/// whose response is not calibrated for want of data.
 fn joint_report(images: usize, calibrated: usize, points: usize) -> ColourCalibration {
+    with_responses(
+        joint_report_of(images, calibrated, points),
+        &[(
+            CameraResponse::default(),
+            Some(UncalibratedResponseReason::NoData),
+        )],
+    )
+}
+
+/// [`joint_report`] with a camera per entry of `responses`, each with its
+/// response and the reason it is not calibrated.
+fn with_responses(
+    report: ColourCalibration,
+    responses: &[(CameraResponse, Option<UncalibratedResponseReason>)],
+) -> ColourCalibration {
+    let model = ColourModel::new(
+        report.model.images().to_vec(),
+        vec![CameraVignetting::default(); responses.len()],
+        responses.iter().map(|(response, _)| *response).collect(),
+    )
+    .unwrap();
+    ColourCalibration {
+        model,
+        camera_response_standard_errors_stops: vec![0.05; responses.len()],
+        camera_response_reasons: responses.iter().map(|(_, reason)| *reason).collect(),
+        ..report
+    }
+}
+
+/// [`joint_report`] with no camera.
+fn joint_report_of(images: usize, calibrated: usize, points: usize) -> ColourCalibration {
     let records = (0..images)
         .map(|i| ImageColourRecord {
             calibrated: i < calibrated,
@@ -353,7 +428,7 @@ fn joint_report(images: usize, calibrated: usize, points: usize) -> ColourCalibr
         })
         .collect();
     ColourCalibration {
-        model: ColourModel::new(records, Vec::new()).unwrap(),
+        model: ColourModel::new(records, Vec::new(), Vec::new()).unwrap(),
         state: if calibrated > 0 {
             ColourCalibrationState::Calibrated
         } else {
@@ -368,35 +443,53 @@ fn joint_report(images: usize, calibrated: usize, points: usize) -> ColourCalibr
         held_out_leftover_stops_rgb: [0.0864, 0.075, 0.1126],
         held_out_leftover_common_stops: 0.05,
         held_out_leftover_chromatic_stops: 0.04,
+        held_out_leftover_levels_rgb: [3.06, 2.52, 3.15],
         uncorrected_spread_stops_rgb: [0.5; 3],
         image_record_standard_errors_stops_rgb: vec![[0.01; 3]; images],
+        camera_response_standard_errors_stops: Vec::new(),
+        camera_response_reasons: Vec::new(),
         rounds: points,
         options: ColourCalibrationOptions::default(),
     }
 }
 
 /// The joint calibration's label and entry read correctly for one and for
-/// many, and say so where no image was calibrated.
+/// many, carry the leftover in stored levels and the response of each camera
+/// with data, and say so where no image was calibrated.
 #[test]
 fn the_joint_calibration_s_words_read_for_one_and_for_many() {
     assert_eq!(
+        joint_label("bull", &joint_report(1, 1, 1)),
+        "Calibrated the colour model of bull: 1 of 1 image, held-out leftover R 0.086, \
+         G 0.075, B 0.113 stops"
+    );
+    assert_eq!(
         joint_text("bull", &joint_report(1, 1, 1)),
         "Calibrated the colour model of bull: 1 of 1 image, held-out leftover R 0.086, \
-         G 0.075, B 0.113 stops, from 1 point and 1 observation in 1 round"
+         G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 1 point and 1 \
+         observation in 1 round; response calibrated: by no camera"
     );
     assert_eq!(
         joint_text("bull", &joint_report(17, 15, 280)),
         "Calibrated the colour model of bull: 15 of 17 images, held-out leftover R 0.086, \
-         G 0.075, B 0.113 stops, from 280 points and 280 observations in 280 rounds; 2 \
-         images left not calibrated"
+         G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 280 points and \
+         280 observations in 280 rounds; response calibrated: by no camera; 2 images left \
+         not calibrated"
     );
     assert_eq!(
         joint_text("bull", &joint_report(17, 16, 2)),
         "Calibrated the colour model of bull: 16 of 17 images, held-out leftover R 0.086, \
-         G 0.075, B 0.113 stops, from 2 points and 2 observations in 2 rounds; 1 image \
-         left not calibrated"
+         G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 2 points and 2 \
+         observations in 2 rounds; response calibrated: by no camera; 1 image left not \
+         calibrated"
     );
-    let none = joint_report(3, 0, 0);
+    let none = with_responses(
+        joint_report_of(3, 0, 0),
+        &[(
+            CameraResponse::default(),
+            Some(UncalibratedResponseReason::NoData),
+        )],
+    );
     assert_eq!(
         joint_label("bull", &none),
         "Calibrated the colour model of bull: no image calibrated"
@@ -405,6 +498,74 @@ fn the_joint_calibration_s_words_read_for_one_and_for_many() {
         joint_text("bull", &none),
         "Calibrated the colour model of bull: no image calibrated, from 0 points and 0 \
          observations in 0 rounds; the colour model is the identity model"
+    );
+}
+
+/// The joint calibration's entry gives each camera's response in the words
+/// of `sfm xform --calibrate-colour-model`'s summary: the cameras whose
+/// response it calibrated, with the stored level the curve reaches and its
+/// `log2 w` there, for one and for several, and the cameras with data it
+/// left not calibrated, with each reason; a camera with no data is left out.
+#[test]
+fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
+    let dino = CameraResponse {
+        coefficient: -1.765,
+        covered_level: 236.0,
+        calibrated: true,
+    };
+    let kerry = CameraResponse {
+        coefficient: -5.582,
+        covered_level: 211.0,
+        calibrated: true,
+    };
+    let not = |covered_level| CameraResponse {
+        covered_level,
+        ..CameraResponse::default()
+    };
+    let not_better = UncalibratedResponseReason::NotBetter {
+        levels_without: 2.943,
+        levels_with: 2.952,
+    };
+    let not_determined = UncalibratedResponseReason::NotDetermined {
+        standard_error_stops: 0.477,
+        held_out_leftover_stops: 0.063,
+    };
+    let text = |responses: &[(CameraResponse, Option<UncalibratedResponseReason>)]| {
+        joint_text(
+            "bull",
+            &with_responses(joint_report_of(17, 17, 259), responses),
+        )
+    };
+    let opening = "Calibrated the colour model of bull: 17 of 17 images, held-out leftover \
+                   R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from \
+                   259 points and 259 observations in 259 rounds; ";
+    assert_eq!(
+        text(&[(dino, None)]),
+        format!("{opening}response calibrated: camera 0 to stored level 236, -1.28 stops there")
+    );
+    assert_eq!(
+        text(&[(not(208.0), Some(not_better))]),
+        format!(
+            "{opening}response calibrated: by no camera; response not calibrated: camera 0 \
+             (not better: leftover 2.95 stored levels with the response, not below 2.94 \
+             without)"
+        )
+    );
+    assert_eq!(
+        text(&[
+            (not(0.0), Some(UncalibratedResponseReason::NoData)),
+            (dino, None),
+            (not(215.0), Some(not_determined)),
+            (kerry, None),
+            (not(240.0), Some(UncalibratedResponseReason::NotIncreasing)),
+        ]),
+        format!(
+            "{opening}response calibrated: camera 1 to stored level 236, -1.28 stops there, \
+             camera 3 to stored level 211, -2.38 stops there; response not calibrated: camera \
+             2 (not determined: standard error 0.477 stops, not below the leftover 0.063), \
+             camera 4 (not increasing: the curve of a half fit is not strictly increasing, so \
+             two stored levels would stand for one light)"
+        )
     );
 }
 
@@ -491,24 +652,28 @@ fn the_images_not_calibrated_words_read_for_one_and_for_many() {
 /// The drop's entry reads correctly for one and for many.
 #[test]
 fn the_drop_s_words_read_for_one_and_for_many() {
-    let dropped = |calibrated_images, cameras_with_vignetting| DroppedColourModel {
-        calibrated_images,
-        cameras_with_vignetting,
-    };
+    let dropped =
+        |calibrated_images, cameras_with_vignetting, cameras_with_response| DroppedColourModel {
+            calibrated_images,
+            cameras_with_vignetting,
+            cameras_with_response,
+        };
     assert_eq!(
-        dropped_text("bull", 1, 1, dropped(1, 1)),
-        "Dropped the colour model of bull: 1 of 1 image was calibrated and 1 of 1 camera had \
-         a vignetting curve"
+        dropped_text("bull", 1, 1, dropped(1, 1, 0)),
+        "Dropped the colour model of bull: 1 of 1 image was calibrated, 1 of 1 camera had a \
+         vignetting curve and 0 had a calibrated response"
     );
     assert_eq!(
-        dropped_text("bull", 17, 2, dropped(16, 0)),
-        "Dropped the colour model of bull: 16 of 17 images were calibrated and 0 of 2 \
-         cameras had a vignetting curve"
+        dropped_text("bull", 17, 2, dropped(16, 0, 1)),
+        "Dropped the colour model of bull: 16 of 17 images were calibrated, 0 of 2 cameras \
+         had a vignetting curve and 1 had a calibrated response"
     );
 }
 
 /// What the drop entry's hover text says of the model: the images
-/// calibrated, for one and for many, with the leftover, or that none is.
+/// calibrated, for one and for many, with the leftover and the cameras with
+/// a calibrated response, or that none is, with the cameras where some
+/// camera's response is calibrated.
 #[test]
 fn the_colour_model_s_state_reads_for_one_and_for_many() {
     let leftover = super::stops(
@@ -519,18 +684,37 @@ fn the_colour_model_s_state_reads_for_one_and_for_many() {
             .held_out_leftover_stops_rgb,
     );
     let state_of = |recon: SfmrReconstruction| colour_model_state(&SceneNode::demo(recon));
+    let cameras = calibrated_demo().camera_count();
     assert_eq!(
-        state_of(calibrated_demo().clone()),
+        state_of(with_response(calibrated_demo(), CameraResponse::default())),
         format!(
             "5 of 5 images are calibrated; the last joint calibration's held-out leftover is \
-             {leftover}."
+             {leftover}; cameras with a calibrated response: 0 of {cameras}."
         )
     );
+    let shoulder = with_response(calibrated_demo(), SHOULDER);
     assert_eq!(
-        state_of(with_images_not_calibrated(calibrated_demo(), &[0, 1, 2, 3])),
+        state_of(with_images_not_calibrated(&shoulder, &[0, 1, 2, 3])),
         format!(
             "1 of 5 images is calibrated; the last joint calibration's held-out leftover is \
-             {leftover}."
+             {leftover}; cameras with a calibrated response: {cameras} of {cameras}."
+        )
+    );
+    // Every image not calibrated, so no calibration record, and every camera
+    // with a calibrated response.
+    let identity = crate::test_support::demo_scene().recon.clone();
+    let model = ColourModel::new(
+        identity.colour_model().model().images().to_vec(),
+        identity.colour_model().model().vignetting().to_vec(),
+        vec![SHOULDER; cameras],
+    )
+    .unwrap();
+    let errors = vec![[f32::NAN; 3]; model.images().len()];
+    let responses_only = StoredColourModel::new(model, errors, None).unwrap();
+    assert_eq!(
+        state_of(identity.with_colour_model(responses_only).unwrap()),
+        format!(
+            "No image is calibrated; cameras with a calibrated response: {cameras} of {cameras}."
         )
     );
     assert_eq!(

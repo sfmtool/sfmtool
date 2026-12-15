@@ -11,7 +11,8 @@ the model and carries it through the operations that add, remove or reorder
 its images, and the operations that calibrate, store and drop it, in
 `sfmtool-core`.
 [formats/sfmr-file-format.md](../formats/sfmr-file-format.md#11-colour-model-version-19)
-describes the `colour_model/` section of a `.sfmr` file, format version 19.
+describes the `colour_model/` section of a `.sfmr` file, format version 19,
+with each camera's response from version 20.
 [python-bindings.md § "The colour model"](../python-bindings.md#the-colour-model)
 describes the binding, and
 [calibrate-colour-model-command.md](../cli/reconstruction/xform/calibrate-colour-model-command.md)
@@ -579,10 +580,13 @@ in the first version:
   brightness dependence of an exposure change) is constrained where
   exposure varies by 1 to 3 stops: it adds 1.6 and 4.5 points on two
   datasets and makes the third worse held out. The first version fixes the
-  decode to sRGB's. A response stage is the first candidate for a second
-  version, and [open question 11](#open-questions) holds it.
-  [colour-model-response-term.md](colour-model-response-term.md) proposes
-  that stage, from a later measurement.
+  decode to sRGB's. *Built since, as `.sfmr` version 20:* a response per
+  camera, one coefficient of a curve that corrects the sRGB decode above
+  stored value 128 by the pixel's brightest channel, kept for a camera only
+  where the data determine it and it lowers the held-out leftover in stored
+  levels ([core/reconstruction/colour-model.md § "The response"](../core/reconstruction/colour-model.md#the-response);
+  what is still open is in
+  [colour-model-response-term.md](colour-model-response-term.md)).
 - **The chromaticity homography** (eight parameters per image in place of
   the two free channel offsets). The gains of a patch cannot constrain it.
   In the 2026-10-10 measurement a per-pair homography left a larger
@@ -1221,12 +1225,14 @@ after the colour model.
     parts). Angle bins are added at stage 2 if the bars measured there need
     them.
 11. **The response curve.** *Decided (2026-12-12) for the first version:*
-    sRGB's decode, fixed. Open for a second version. Choices: a
-    highlight-compression term per camera; PPISP's four-parameter curve per
-    camera and channel. Recommended: the one-parameter term measured on the
-    datasets of stage 1's validation before a second version.
-    [colour-model-response-term.md](colour-model-response-term.md) proposes
-    the term: one curve per camera, read at the pixel's brightest channel.
+    sRGB's decode, fixed. *Decided (2026-12-14) and built as `.sfmr`
+    version 20:* a highlight-compression term per camera, one coefficient
+    of a curve read at the pixel's brightest channel, specified in
+    [core/reconstruction/colour-model.md § "The response"](../core/reconstruction/colour-model.md#the-response)
+    and [formats/sfmr-file-format.md](../formats/sfmr-file-format.md#the-response).
+    PPISP's four-parameter curve per camera and channel was set aside. The
+    choices that can still be overruled are in
+    [colour-model-response-term.md](colour-model-response-term.md).
 12. **The vignetting centre and channels.** *Decided (2026-12-12) for the
     first version:* the image centre and one curve per channel, as
     measured. Open for a later version. Choices for the centre: the image

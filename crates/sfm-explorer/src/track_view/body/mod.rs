@@ -455,10 +455,12 @@ pub(crate) struct TrackBody {
     /// The colour model and the reference observation
     /// [`TrackBody::corrected_tiles`] and [`TrackBody::corrected_contexts`]
     /// were mapped through. The model is held rather than named by the
-    /// version it came from, so a recalibration, a drop, an undo or a redo
-    /// that changes the node's model drops them and an edit that leaves the
-    /// model as it was keeps them; a change of the track's reference drops
-    /// them too. `None` while neither holds a picture.
+    /// version it came from, its records, vignetting curves and responses
+    /// all compared, so a recalibration, a drop, an undo or a redo that
+    /// changes any of them, a camera's response alone included, drops them
+    /// and an edit that leaves the model as it was keeps them; a change of
+    /// the track's reference drops them too. `None` while neither holds a
+    /// picture.
     corrected_for: Option<(ColourModel, Option<usize>)>,
     /// The self-similarity surface plot of each observation, by observation
     /// index, with the surface and tolerance it was drawn from. Checked
@@ -1604,8 +1606,8 @@ impl TrackBody {
     /// compare and [`TrackBody::corrected_for`] is cleared; the first picture
     /// mapped after that records the model and the reference it was mapped
     /// through ([`TrackBody::note_mapped_through`]). With pictures kept the
-    /// comparison is of one record per image and one curve per camera, and
-    /// of one observation index.
+    /// comparison is of one record per image and one vignetting curve and one
+    /// response per camera, and of one observation index.
     fn recolour_if_stale(&mut self, recon: &SfmrReconstruction, track: &EditableTrack) {
         if self.corrected_tiles.is_empty() && self.corrected_contexts.is_empty() {
             self.corrected_for = None;

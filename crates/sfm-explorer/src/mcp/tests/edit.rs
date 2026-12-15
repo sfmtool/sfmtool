@@ -1776,15 +1776,18 @@ fn the_patch_surface_tools_convert_and_drop() {
 /// `calibrate_uncalibrated_images`, `drop_colour_model` and
 /// `calibrate_colour_model` each run on a worker and answer with the version
 /// they pushed and the Action Log's sentence as `report`; `get_scene`'s
-/// `colour_model` and `get_camera_image`'s `colour_calibrated` follow each
-/// one; and each is refused at once, in the greyed entry's sentence, where
-/// the model does not allow it.
+/// `colour_model`, with the cameras whose response is calibrated, and
+/// `get_camera_image`'s `colour_calibrated` follow each one; and each is
+/// refused at once, in the greyed entry's sentence, where the model does not
+/// allow it.
 #[test]
 fn the_colour_model_tools_calibrate_and_drop() {
     use crate::state::edits::colour_model_tests::{
-        calibrated_demo, colour_state_of, with_images_not_calibrated,
+        calibrated_demo, colour_state_of, with_images_not_calibrated, with_response, SHOULDER,
     };
-    let (mut state, id) = colour_state_of(with_images_not_calibrated(calibrated_demo(), &[0]));
+    let cameras = calibrated_demo().camera_count();
+    let shoulder = with_response(calibrated_demo(), SHOULDER);
+    let (mut state, id) = colour_state_of(with_images_not_calibrated(&shoulder, &[0]));
     state.select_recon(id);
     state.window = Some(FakeWindow::default().info());
     let mut viewer = Viewer3D::new();
@@ -1798,6 +1801,7 @@ fn the_colour_model_tools_calibrate_and_drop() {
     };
     let scene = colour_model(&mut state, &mut viewer);
     assert_eq!(scene["calibrated_images"], json!(4), "{scene}");
+    assert_eq!(scene["cameras_with_response"], json!(cameras), "{scene}");
     assert_eq!(
         scene["held_out_leftover_stops_rgb"]
             .as_array()
@@ -1839,10 +1843,18 @@ fn the_colour_model_tools_calibrate_and_drop() {
         report.starts_with("Dropped the colour model of demo: 5 of 5 images were calibrated"),
         "{report}"
     );
+    assert!(
+        report.contains(&format!(" and {cameras} had a calibrated response (")),
+        "{report}"
+    );
     let scene = colour_model(&mut state, &mut viewer);
     assert_eq!(
         scene,
-        json!({ "calibrated_images": 0, "held_out_leftover_stops_rgb": null })
+        json!({
+            "calibrated_images": 0,
+            "cameras_with_response": 0,
+            "held_out_leftover_stops_rgb": null,
+        })
     );
     assert_eq!(calibrated_0(&mut state, &mut viewer), json!(false));
     let error = refused_call(&mut state, &mut viewer, "drop_colour_model", label.clone());
@@ -1866,9 +1878,21 @@ fn the_colour_model_tools_calibrate_and_drop() {
     );
     let report = reply["report"].as_str().expect("a report");
     assert!(report.starts_with(version), "{report}");
+    assert!(report.contains("; response calibrated: "), "{report}");
+    let scene = colour_model(&mut state, &mut viewer);
+    assert_eq!(scene["calibrated_images"], json!(5));
+    let with_response = (state.scene[0]
+        .recon()
+        .colour_model()
+        .model()
+        .response()
+        .iter())
+    .filter(|response| response.calibrated)
+    .count();
     assert_eq!(
-        colour_model(&mut state, &mut viewer)["calibrated_images"],
-        json!(5)
+        scene["cameras_with_response"],
+        json!(with_response),
+        "{scene}"
     );
     assert_eq!(calibrated_0(&mut state, &mut viewer), json!(true));
 }

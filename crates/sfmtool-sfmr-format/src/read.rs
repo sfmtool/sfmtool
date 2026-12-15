@@ -136,6 +136,14 @@ fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
              version {COLOUR_MODEL_FORMAT_VERSION})"
         )));
     }
+    if version < COLOUR_RESPONSE_FORMAT_VERSION
+        && has_entry_under(archive, entries::colour_model_camera_response_prefix())?
+    {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {version} .sfmr file must not carry colour_model/camera_response_ entries \
+             (introduced in version {COLOUR_RESPONSE_FORMAT_VERSION})"
+        )));
+    }
     if version < PATCH_SURFACE_FORMAT_VERSION {
         let names: Vec<String> = archive
             .file_names()
@@ -295,7 +303,10 @@ fn check_colour_model_hash_key(
 /// [`COLOUR_MODEL_FORMAT_VERSION`] or later, checked by
 /// [`validate_colour_model`]. A file of an older version holds no section,
 /// which [`refuse_entries_newer_than_version`] has checked, and reads as the
-/// identity model with no image calibrated.
+/// identity model with no image calibrated. A file older than
+/// [`COLOUR_RESPONSE_FORMAT_VERSION`] holds the section without the three
+/// response entries, which the same check has refused, and reads with the
+/// identity response on every camera.
 fn read_colour_model_section(
     archive: &mut zip::ZipArchive<std::fs::File>,
     metadata: &SfmrMetadata,
@@ -318,7 +329,7 @@ fn read_colour_model_section(
         )));
     }
     let meta: serde_json::Value = read_json_entry(archive, entries::colour_model_metadata())?;
-    let parsed = crate::colour_model::parse_colour_model_metadata(&meta, n, c)
+    let parsed = crate::colour_model::parse_colour_model_metadata(&meta, n, c, metadata.version)
         .map_err(SfmrError::InvalidFormat)?;
     let reshape = |name: &str, e: ndarray::ShapeError| {
         SfmrError::ShapeMismatch(format!("colour_model/{name} reshape: {e}"))
@@ -332,7 +343,7 @@ fn read_colour_model_section(
     )?;
     let status_raw: Vec<u8> =
         read_binary_array(archive, &entries::colour_model_image_status(n), n)?;
-    let status = crate::colour_model::resolve_image_status(&status_raw, &parsed.legend)
+    let status = crate::colour_model::resolve_status("image_status", &status_raw, &parsed.legend)
         .map_err(SfmrError::InvalidFormat)?;
     let errors: Vec<f32> = read_binary_array(
         archive,
@@ -359,7 +370,48 @@ fn read_colour_model_section(
         camera_vignetting_rgb_r2_r4_r6: Array3::from_shape_vec((c, 3, 3), vignetting)
             .map_err(|e| reshape("camera_vignetting_rgb_r2_r4_r6", e))?,
         camera_vignetting_covered_radii: Array1::from_vec(radii),
+        camera_response_q2: Array1::zeros(0),
+        camera_response_covered_levels: Array1::zeros(0),
+        camera_response_status: Array1::zeros(0),
         calibration: parsed.calibration,
+    };
+    let columns = if metadata.version < COLOUR_RESPONSE_FORMAT_VERSION {
+        columns.with_identity_response()
+    } else {
+        // Named here, as the verifier names it, rather than left to the ZIP
+        // reader's message, which does not say which entry is missing.
+        if let Some(missing) = entries::colour_model_camera_response_entries(c)
+            .into_iter()
+            .find(|name| archive.index_for_name(name).is_none())
+        {
+            return Err(SfmrError::InvalidFormat(format!(
+                "the file has no {missing}, which every file of version \
+                 {COLOUR_RESPONSE_FORMAT_VERSION} or later carries"
+            )));
+        }
+        let response_status_raw: Vec<u8> =
+            read_binary_array(archive, &entries::colour_model_camera_response_status(c), c)?;
+        ColourModelColumns {
+            camera_response_q2: Array1::from_vec(read_binary_array(
+                archive,
+                &entries::colour_model_camera_response_q2(c),
+                c,
+            )?),
+            camera_response_covered_levels: Array1::from_vec(read_binary_array(
+                archive,
+                &entries::colour_model_camera_response_covered_levels(c),
+                c,
+            )?),
+            camera_response_status: Array1::from_vec(
+                crate::colour_model::resolve_status(
+                    "camera_response_status",
+                    &response_status_raw,
+                    &parsed.response_legend,
+                )
+                .map_err(SfmrError::InvalidFormat)?,
+            ),
+            ..columns
+        }
     };
     validate_colour_model(&columns, n, c).map_err(SfmrError::InvalidFormat)?;
     Ok(columns)

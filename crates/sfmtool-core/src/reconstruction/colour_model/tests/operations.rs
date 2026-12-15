@@ -14,7 +14,7 @@ use super::super::{
     DroppedColourModel, ImageCalibrationOutcome, ImageColourRecord, StoredColourModel,
     UncalibratedImageReason,
 };
-use super::{demo_photographs_through, demo_recon, demo_truth, Photographs};
+use super::{demo_photographs_through, demo_recon, demo_truth, without_response, Photographs};
 use crate::camera::sampler::test_pool;
 use crate::progress::Progress;
 use crate::SfmrReconstruction;
@@ -51,7 +51,7 @@ fn with_image_0_not_calibrated(recon: &SfmrReconstruction) -> SfmrReconstruction
     records[0] = ImageColourRecord::IDENTITY;
     let mut errors = stored.image_record_standard_errors_stops_rgb().to_vec();
     errors[0] = [f32::NAN; 3];
-    let model = ColourModel::new(records, stored.model().vignetting().to_vec()).unwrap();
+    let model = without_response(records, stored.model().vignetting().to_vec()).unwrap();
     let reset = StoredColourModel::new(model, errors, stored.calibration().cloned()).unwrap();
     recon.with_colour_model(reset).unwrap()
 }
@@ -305,7 +305,7 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
     let curve_only = recon
         .with_colour_model(
             StoredColourModel::new(
-                ColourModel::new(model.model().images().to_vec(), vignetting).unwrap(),
+                without_response(model.model().images().to_vec(), vignetting).unwrap(),
                 model.image_record_standard_errors_stops_rgb().to_vec(),
                 None,
             )
@@ -370,6 +370,7 @@ fn dropping_the_colour_model_leaves_the_identity_model() {
         DroppedColourModel {
             calibrated_images: recon.image_count() - 1,
             cameras_with_vignetting: 1,
+            cameras_with_response: 1,
         }
     );
     assert_eq!(
@@ -388,6 +389,7 @@ fn dropping_the_colour_model_leaves_the_identity_model() {
         DroppedColourModel {
             calibrated_images: 0,
             cameras_with_vignetting: 0,
+            cameras_with_response: 0,
         }
     );
     assert!(!again.content_hash.content_xxh128.is_empty());

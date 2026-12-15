@@ -8,18 +8,19 @@
 //! a model holds as not calibrated.
 
 mod operations;
+mod response;
 mod stored;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use super::calibrate::{calibrate_from_tiles, ReadViews, Rendered};
+use super::calibrate::{calibrate_from_tiles, ReadViews, Rendered, ResponseTerm};
 use super::calibrate_images::{calibrate_images_from_tiles, split_views, Referenced};
 use super::fit::{fit_increment, huber_location, FitRow, FitTerms};
 use super::gains::{
-    read_gains_against_references, GainScratch, PointTiles, ReferencedPoint, TileView,
-    UncalibratedView,
+    read_gains_against_references, GainScratch, PointTiles, ReferencedPoint, ResponseTables,
+    TileView, UncalibratedView,
 };
 use super::*;
 use crate::camera::image::ImageU8;
@@ -36,6 +37,16 @@ use crate::reconstruction::data::default_demo_scene;
 use crate::SfmrReconstruction;
 
 // ---- Random numbers and truths ----
+
+/// A model of `images` and `vignetting` in which every camera has the
+/// identity response: [`ColourModel::new`] with no response term.
+pub(super) fn without_response(
+    images: Vec<ImageColourRecord>,
+    vignetting: Vec<CameraVignetting>,
+) -> Result<ColourModel, ColourModelError> {
+    let response = vec![CameraResponse::default(); vignetting.len()];
+    ColourModel::new(images, vignetting, response)
+}
 
 /// A uniform number in `[0, 1)`.
 fn uniform(state: &mut u64) -> f64 {
@@ -70,7 +81,7 @@ fn random_model(
             }
         })
         .collect();
-    ColourModel::new(records, vignetting).unwrap()
+    without_response(records, vignetting).unwrap()
 }
 
 /// One vignetting curve in the three channels, a little apart, covered out
@@ -115,11 +126,24 @@ const TEXELS: usize = 64;
 /// texture, and each view of it is that texture multiplied by the gain of
 /// the view's image at a random radius, encoded to 8 bits.
 fn synthetic_tiles(truth: &ColourModel, spec: &Synthetic) -> Rendered {
+    synthetic_tiles_of_brightness(truth, spec, 1.0)
+}
+
+/// [`synthetic_tiles`] with every texture `brightness` times as bright, each
+/// view encoded through the response of its camera in `truth`. At `1` the
+/// textures store values up to about 150 before any gain, under the level a
+/// response starts at.
+fn synthetic_tiles_of_brightness(
+    truth: &ColourModel,
+    spec: &Synthetic,
+    brightness: f64,
+) -> Rendered {
+    let curves: Vec<ResponseCurve> = truth.response().iter().map(|r| r.curve()).collect();
     let mut state = spec.seed;
     let mut points = Vec::new();
     let texture = |state: &mut u64| -> Vec<[f64; 3]> {
         (0..TEXELS)
-            .map(|_| [0; 3].map(|_| 0.04 + 0.26 * uniform(state)))
+            .map(|_| [0; 3].map(|_| brightness * (0.04 + 0.26 * uniform(state))))
             .collect()
     };
     for point in 0..spec.points {
@@ -152,10 +176,12 @@ fn synthetic_tiles(truth: &ColourModel, spec: &Synthetic) -> Rendered {
                 let mut rgb = Vec::with_capacity(TEXELS * 3);
                 let error = [0; 3].map(|_| spec.noise_stops * normal(&mut state));
                 for texel in &shown {
-                    for c in 0..3 {
+                    let light = [0, 1, 2].map(|c| {
                         let stops = f64::from(record[c] + falloff[c]) + error[c];
-                        let stored = srgb_encode((texel[c] * stops.exp2()) as f32).round();
-                        rgb.push(stored.clamp(1.0, 254.0) as u8);
+                        (texel[c] * stops.exp2()) as f32
+                    });
+                    for stored in curves[camera as usize].encode(light) {
+                        rgb.push(stored.round().clamp(1.0, 254.0) as u8);
                     }
                 }
                 TileView {
@@ -195,7 +221,15 @@ fn calibrate_tiles(
     cameras: usize,
     options: &ColourCalibrationOptions,
 ) -> ColourCalibration {
-    calibrate_from_tiles(rendered, image_cameras, cameras, options, &Progress::none()).unwrap()
+    calibrate_from_tiles(
+        rendered,
+        image_cameras,
+        cameras,
+        options,
+        ResponseTerm::Fitted,
+        &Progress::none(),
+    )
+    .unwrap()
 }
 
 /// The largest difference between the image records of two models, in
@@ -245,7 +279,7 @@ fn the_encode_inverts_the_decode_for_every_stored_value() {
 
 #[test]
 fn a_record_divides_by_its_exposure_channel_offsets_and_vignetting() {
-    let model = ColourModel::new(
+    let model = without_response(
         vec![
             ImageColourRecord::IDENTITY,
             ImageColourRecord {
@@ -266,10 +300,10 @@ fn a_record_divides_by_its_exposure_channel_offsets_and_vignetting() {
     assert!((record.normalised_radius([400.0, 300.0]) - 1.0).abs() < 1e-6);
     assert!((record.normalised_radius([0.0, 0.0]) - 1.0).abs() < 1e-6);
     // At the centre the vignetting is 1: the gains are the image's.
-    let centre = record.log2_gains([200.0, 150.0]);
+    let centre = record.log2_gains([200.0, 150.0], 200.0);
     assert_eq!(centre, [1.5, 0.75, 0.75]);
     // Half way to the corner, r² = 1/4: −1/4, −1/16 and −1/64 stops.
-    let half = record.log2_gains([300.0, 225.0]);
+    let half = record.log2_gains([300.0, 225.0], 200.0);
     for (got, want) in half
         .iter()
         .zip([1.5 - 0.25, 0.75 - 0.0625, 0.75 - 0.015_625])
@@ -291,7 +325,7 @@ fn a_record_divides_by_its_exposure_channel_offsets_and_vignetting() {
             .to_common_linear([7, 100, 250], [10.0, 20.0]),
         [srgb_decode(7), srgb_decode(100), srgb_decode(250)]
     );
-    assert_ne!(identity.correction_factors([0.0, 0.0]), [1.0; 3]);
+    assert_ne!(identity.correction_factors([0.0, 0.0], 0.0), [1.0; 3]);
     assert!(ColourModel::identity(3, 2).is_identity());
     assert!(!model.is_identity());
 }
@@ -328,7 +362,7 @@ fn past_its_covered_radius_a_vignetting_curve_keeps_its_value_there() {
 
     // A photograph's record holds it too: a sample at a corner is corrected
     // as a sample at the covered radius is.
-    let model = ColourModel::new(
+    let model = without_response(
         vec![ImageColourRecord {
             exposure_offset: 0.25,
             channel_offsets: [0.0; 3],
@@ -342,7 +376,10 @@ fn past_its_covered_radius_a_vignetting_curve_keeps_its_value_there() {
     let on_cover = [350.0, 150.0];
     assert!((record.normalised_radius(on_cover) - 0.6).abs() < 1e-6);
     for corner in [[0.0, 0.0], [400.0, 300.0], [400.0, 0.0]] {
-        let (held, cover) = (record.log2_gains(corner), record.log2_gains(on_cover));
+        let (held, cover) = (
+            record.log2_gains(corner, 0.0),
+            record.log2_gains(on_cover, 0.0),
+        );
         for ((held, cover), curve) in held.iter().zip(cover).zip(at_cover) {
             assert!((held - cover).abs() < 1e-6, "{held} against {cover}");
             assert!((held - (0.25 + curve)).abs() < 1e-6);
@@ -364,7 +401,7 @@ fn past_its_covered_radius_a_vignetting_curve_keeps_its_value_there() {
     };
     assert_eq!(uncovered.log2_gains(0.9), [0.0; 3]);
     assert!(uncovered.is_zero());
-    assert!(ColourModel::new(vec![], vec![uncovered])
+    assert!(without_response(vec![], vec![uncovered])
         .unwrap()
         .is_identity());
 }
@@ -379,7 +416,7 @@ fn the_calibration_reads_a_view_past_the_covered_radius_at_the_held_value() {
         coefficients_rgb: [[-0.5, -0.2, 0.3], [1.4, -4.9, 4.9], [0.0, 0.0, -1.0]],
         covered_radius: 0.6,
     };
-    let model = ColourModel::new(
+    let model = without_response(
         vec![ImageColourRecord {
             exposure_offset: 0.25,
             channel_offsets: [0.1, -0.3, 0.2],
@@ -459,7 +496,7 @@ fn a_calibration_covers_the_radii_its_views_reach_and_holds_the_curve_past_them(
     let record = calibration.model.photograph_record(0, 0, 640, 480).unwrap();
     let cover = fitted.log2_gains(expected);
     let image = calibration.model.images()[0].log2_gains();
-    let corner = record.log2_gains([640.0, 480.0]);
+    let corner = record.log2_gains([640.0, 480.0], 0.0);
     for c in 0..3 {
         assert!((corner[c] - (image[c] + cover[c])).abs() < 1e-6);
         let truth_at_cover = truth.vignetting()[0].log2_gains(expected)[c];
@@ -481,15 +518,15 @@ fn invalid_parameters_and_indexes_are_errors() {
         calibrated: true,
     };
     assert!(matches!(
-        ColourModel::new(vec![record(f32::NAN, [0.0; 3])], vec![]),
+        without_response(vec![record(f32::NAN, [0.0; 3])], vec![]),
         Err(ColourModelError::NonFinite { .. })
     ));
     assert!(matches!(
-        ColourModel::new(vec![record(0.0, [f32::INFINITY, 0.0, 0.0])], vec![]),
+        without_response(vec![record(0.0, [f32::INFINITY, 0.0, 0.0])], vec![]),
         Err(ColourModelError::NonFinite { .. })
     ));
     assert_eq!(
-        ColourModel::new(
+        without_response(
             vec![record(0.0, [0.0; 3]), record(0.0, [0.1, 0.1, 0.0])],
             vec![]
         ),
@@ -498,11 +535,11 @@ fn invalid_parameters_and_indexes_are_errors() {
     let mut falloff = CameraVignetting::default();
     falloff.coefficients_rgb[2][1] = f32::NAN;
     assert!(matches!(
-        ColourModel::new(vec![], vec![falloff]),
+        without_response(vec![], vec![falloff]),
         Err(ColourModelError::NonFinite { .. })
     ));
     let covered = |covered_radius: f32| {
-        ColourModel::new(
+        without_response(
             vec![],
             vec![
                 CameraVignetting::default(),
@@ -597,7 +634,7 @@ fn recentring_zeroes_each_set_and_keeps_every_comparison_within_a_set() {
     // A model made by `new` from the recentred records is accepted: each
     // calibrated
     // image's offsets sum to zero.
-    ColourModel::new(model.images[..4].to_vec(), vec![]).unwrap();
+    without_response(model.images[..4].to_vec(), vec![]).unwrap();
 }
 
 // ---- The calibration on synthetic tiles ----
@@ -878,6 +915,7 @@ fn a_fit_stops_inside_its_solve_when_cancelled() {
             image,
             camera: 0,
             radius_powers: [0.0; 3],
+            response: [0.0; 3],
             y: [offsets[image as usize] - mean; 3],
         })
     };
@@ -886,6 +924,7 @@ fn a_fit_stops_inside_its_solve_when_cancelled() {
     let terms = FitTerms {
         images: &[true; 4],
         vignetting: &[false],
+        response: &[false],
     };
     let fitted = fit_increment(&rows, &groups, terms, &Progress::none()).unwrap();
     // The offsets come back up to the gauge, a constant over the images.
@@ -1070,7 +1109,7 @@ fn demo_photographs_through(truth: &ColourModel) -> Vec<TiledPhotograph> {
             let mut data = photograph.data().to_vec();
             for (k, pixel) in data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let position = [(k as u32 % w) as f32 + 0.5, (k as u32 / w) as f32 + 0.5];
-                let stops = record.log2_gains(position);
+                let stops = record.recorded_log2_gains(position);
                 for c in 0..3 {
                     let stored = srgb_encode(srgb_decode(pixel[c]) * stops[c].exp2());
                     pixel[c] = stored.round().clamp(0.0, 255.0) as u8;
@@ -1104,7 +1143,7 @@ fn demo_truth(brightest: f32) -> ColourModel {
         channel_offsets,
         calibrated: true,
     };
-    ColourModel::new(
+    without_response(
         vec![
             record(brightest, [0.0; 3]),
             record(-0.4, [0.1, 0.0, -0.1]),
@@ -1207,7 +1246,7 @@ fn the_calibration_reports_its_phases_and_counts_in_order_and_stops_when_cancell
                 "{unit}: {of_unit:?}"
             );
         }
-        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 7);
+        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 11);
     }
     // Cancelled when the fit begins: the render is done and no fit runs to
     // its end.
@@ -1393,7 +1432,7 @@ fn a_tile_through_the_identity_model_is_the_tile_and_reads_the_same() {
         .unwrap();
     let common = tile_in_common_colour(&tile, &positions, &identity).unwrap();
     assert_eq!(common.valid, tile.valid);
-    let encoded = common.encoded_rgb();
+    let encoded = common.encoded_rgb(&CameraResponse::default());
     let back = ViewTile {
         samples: encoded.mapv(|v| v.round() as u8),
         ..tile.clone()
@@ -1405,7 +1444,7 @@ fn a_tile_through_the_identity_model_is_the_tile_and_reads_the_same() {
 
     // A record that is not the identity changes the common-space values and
     // not the tile: one stop brighter halves every linear value.
-    let brighter = ColourModel::new(
+    let brighter = without_response(
         vec![
             ImageColourRecord {
                 exposure_offset: 1.0,
@@ -1732,7 +1771,7 @@ fn record_error(model: &ColourModel, image: usize, expected: [f32; 3]) -> f32 {
 }
 
 /// Every value of `model`'s records `images` and of its cameras'
-/// vignetting, as bits.
+/// vignetting and responses, as bits.
 fn bits(model: &ColourModel, images: std::ops::Range<usize>) -> Vec<u32> {
     let records = model.images()[images].iter().flat_map(|record| {
         std::iter::once(record.exposure_offset)
@@ -1742,7 +1781,16 @@ fn bits(model: &ColourModel, images: std::ops::Range<usize>) -> Vec<u32> {
     let cameras = model.vignetting().iter().flat_map(|camera| {
         (camera.coefficients_rgb.into_iter().flatten()).chain([camera.covered_radius])
     });
-    records.chain(cameras).map(f32::to_bits).collect()
+    let responses = model.response().iter().flat_map(|response| {
+        [
+            response.coefficient,
+            response.covered_level,
+            f32::from(u8::from(response.calibrated)),
+        ]
+    });
+    (records.chain(cameras).chain(responses))
+        .map(f32::to_bits)
+        .collect()
 }
 
 #[test]
@@ -2090,7 +2138,8 @@ fn brighter_views_of_another_surface_do_not_move_an_added_image_s_record() {
     let mut scratch = GainScratch::default();
     let mut gains: Vec<[Vec<f64>; 3]> = vec![Default::default(); 3];
     for point in &tiles.points {
-        let y = read_gains_against_references(point, &joint.model, 0.8, &mut scratch);
+        let tables = ResponseTables::of(&joint.model);
+        let y = read_gains_against_references(point, &joint.model, &tables, 0.8, &mut scratch);
         for (view, y) in point.views.iter().zip(y) {
             for c in 0..3 {
                 gains[view.view.image as usize][c].push(f64::from(y[c]));
@@ -2183,7 +2232,7 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
             calibrated: false,
         };
         assert_eq!(
-            ColourModel::new(records, model.vignetting().to_vec()),
+            without_response(records, model.vignetting().to_vec()),
             Err(ColourModelError::UncalibratedRecord { image: 1 })
         );
     }

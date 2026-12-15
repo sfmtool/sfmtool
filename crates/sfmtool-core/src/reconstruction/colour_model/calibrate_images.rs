@@ -19,7 +19,8 @@ use crate::{progress_note, SfmrReconstruction};
 use super::calibrate::{render_view, ReadViews, RenderedView};
 use super::fit::{huber_location, robust_sd};
 use super::gains::{
-    read_gains_against_references, GainScratch, PointTiles, ReferencedPoint, UncalibratedView,
+    read_gains_against_references, GainScratch, PointTiles, ReferencedPoint, ResponseTables,
+    UncalibratedView,
 };
 use super::{ColourCalibrationError, ColourCalibrationOptions, ColourModel, ImageColourRecord};
 
@@ -649,6 +650,9 @@ pub(super) fn calibrate_images_from_tiles(
 
     // What every view of an image that is not calibrated measures its
     // record as, in parallel across points and collected in point order.
+    // Every view, added and settled, is read through its camera's response
+    // as the model holds it.
+    let tables = ResponseTables::of(settled.model);
     let gains: Vec<Vec<[f32; 3]>> = rendered
         .points
         .par_iter()
@@ -656,7 +660,13 @@ pub(super) fn calibrate_images_from_tiles(
             if progress.is_cancelled() {
                 return Vec::new();
             }
-            read_gains_against_references(point, settled.model, options.trim_share, scratch)
+            read_gains_against_references(
+                point,
+                settled.model,
+                &tables,
+                options.trim_share,
+                scratch,
+            )
         })
         .collect();
     progress.check_cancel()?;

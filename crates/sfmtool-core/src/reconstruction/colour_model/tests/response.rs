@@ -1,0 +1,776 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Tests of the camera response: the curve and its inverse, the model that
+//! holds it, and the calibration that fits it and decides whether to keep
+//! it.
+
+use super::super::calibrate::{calibrate_at_views, calibrate_from_tiles, ReadViews, ResponseTerm};
+use super::super::gains::{read_point, GainScratch, PointReads, ResponseTables};
+use super::super::*;
+use super::{
+    bits, calibrate_tiles, calibrate_uncalibrated_tiles, converged, demo_observation, demo_recon,
+    random_model, seoul_bull_copy, synthetic_tiles_of_brightness, vignetting, Photographs,
+    Synthetic,
+};
+use crate::camera::sampler::{test_pool, test_regions, SamplerChoice};
+use crate::camera::{PhotographCache, PhotographCacheOptions};
+use crate::patch::reference_view::render_view_tile;
+use crate::patch::reference_view::ViewTile;
+use crate::patch::PatchCloud;
+use crate::progress::Progress;
+use crate::reconstruction::data::default_demo_scene;
+
+/// A camera whose highlights are compressed by `coefficient` stops at 255,
+/// fitted up to `covered_level`.
+fn shoulder(coefficient: f32, covered_level: f32) -> CameraResponse {
+    CameraResponse {
+        coefficient,
+        covered_level,
+        calibrated: true,
+    }
+}
+
+/// `model` with the response of each camera replaced.
+fn with_response(model: &ColourModel, response: Vec<CameraResponse>) -> ColourModel {
+    ColourModel::new(
+        model.images().to_vec(),
+        model.vignetting().to_vec(),
+        response,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_response_is_zero_to_128_a_square_above_it_and_held_past_its_covered_level() {
+    let response = shoulder(-1.6, 230.0);
+    assert_eq!(RESPONSE_START_LEVEL, 128.0);
+    for level in [0.0, 60.0, 128.0] {
+        assert_eq!(response.log2_gain(level), 0.0);
+    }
+    // Half way from 128 to 255 the square is a quarter.
+    assert!((response.log2_gain(191.5) - -0.4).abs() < 1e-6);
+    let at_cover = -1.6 * (102.0_f32 / 127.0).powi(2);
+    assert!((response.log2_gain(230.0) - at_cover).abs() < 1e-6);
+    for level in [231.0, 255.0, 400.0] {
+        assert_eq!(response.log2_gain(level), response.log2_gain(230.0));
+    }
+    // The three channels of a pixel take the gain of its brightest one: the
+    // ratios between them are the sRGB decode's.
+    let decoded = response.decode([40, 200, 90]);
+    let factor = (-response.log2_gain(200.0)).exp2();
+    for (got, stored) in decoded.iter().zip([40, 200, 90]) {
+        assert_eq!(*got, srgb_decode(stored) * factor);
+    }
+    // A shoulder holds more light than the sRGB decode says, and a pixel
+    // with no value above 128 holds exactly what it says.
+    assert!(decoded[1] > srgb_decode(200));
+    assert_eq!(
+        response.decode([128, 7, 100]),
+        [128, 7, 100].map(srgb_decode)
+    );
+
+    // What is zero: a coefficient of zero, or a covered level that leaves
+    // the curve no range.
+    assert!(CameraResponse::default().is_zero());
+    assert!(shoulder(0.0, 240.0).is_zero());
+    assert!(shoulder(-1.0, 128.0).is_zero());
+    assert!(!response.is_zero());
+}
+
+#[test]
+fn encoding_inverts_decoding_through_a_shoulder_and_the_curve_is_increasing() {
+    for response in [
+        shoulder(-1.77, 236.0),
+        shoulder(-4.4, 228.0),
+        shoulder(-0.6, 207.5),
+        shoulder(0.5, 255.0),
+    ] {
+        assert!(response.is_increasing(), "{response:?}");
+        let curve = response.curve();
+        // Every grey comes back, and so does a colour whose channels differ.
+        for stored in 0..=255u8 {
+            for colour in [[stored; 3], [stored, stored / 2, stored / 3]] {
+                let back = curve.encode(response.decode(colour));
+                for c in 0..3 {
+                    assert!(
+                        (back[c] - f32::from(colour[c])).abs() < 0.01,
+                        "{response:?}: {colour:?} came back {back:?}"
+                    );
+                }
+            }
+        }
+        // The brightest stored value rises with the light, through the
+        // start level, the covered level and 255.
+        let mut before = f32::NEG_INFINITY;
+        let top = response.decode([255; 3])[0];
+        for step in 0..=4000 {
+            let level = curve.brightest_stored(1.5 * top * step as f32 / 4000.0);
+            assert!(level >= before, "{response:?} at step {step}");
+            before = level;
+        }
+        // Between two stored values the level read from the table is within
+        // a hundredth of a level of the curve's own inverse: the light of a
+        // level between two whole ones comes back as that level.
+        for tenth in 1281..(10.0 * response.covered_level) as u32 {
+            let level = tenth as f32 / 10.0;
+            let light = sfmtool_sfmr_format::colour_response_light(
+                response.coefficient,
+                response.covered_level,
+                level,
+            );
+            assert!(
+                (curve.brightest_stored(light) - level).abs() < 0.01,
+                "{response:?} at {level}"
+            );
+        }
+        // Past 255 the curve is held and the encode runs on, not clamped.
+        let over = curve.encode([2.0 * top; 3]);
+        assert!(over[0] > 255.0 && over[0].is_finite(), "{over:?}");
+        let held = response.log2_gain(response.covered_level).exp2();
+        assert!((over[0] - srgb_encode(2.0 * top * held)).abs() < 1e-3);
+    }
+    // No input makes the encode fail.
+    let curve = shoulder(-1.0, 200.0).curve();
+    for light in [f32::NAN, f32::INFINITY, -1.0, 0.0] {
+        let _ = curve.encode([light, 0.2, 0.1]);
+        let _ = curve.brightest_stored(light);
+    }
+}
+
+#[test]
+fn a_model_whose_responses_are_the_identity_applies_as_a_model_without_the_term() {
+    let records = vec![
+        ImageColourRecord {
+            exposure_offset: 0.7,
+            channel_offsets: [0.2, -0.05, -0.15],
+            calibrated: true,
+        },
+        ImageColourRecord::IDENTITY,
+    ];
+    let curve = vignetting(-0.6, 0.2);
+    // Three spellings of the identity response: the default, a covered
+    // level with a coefficient of zero, and a calibrated zero.
+    for response in [
+        CameraResponse::default(),
+        CameraResponse {
+            covered_level: 236.0,
+            ..Default::default()
+        },
+        shoulder(0.0, 236.0),
+    ] {
+        let model = ColourModel::new(records.clone(), vec![curve], vec![response]).unwrap();
+        for image in 0..2 {
+            let record = model.photograph_record(image, 0, 640, 480).unwrap();
+            for position in [[320.0, 240.0], [12.5, 400.5], [640.0, 0.0]] {
+                // The expression a model without the term applies.
+                let gains = record.recorded_log2_gains(position);
+                let factors = gains.map(|g| (-g).exp2());
+                for stored in [[0, 0, 0], [7, 100, 250], [255, 254, 129], [200, 200, 200]] {
+                    let brightest = f32::from(stored[0].max(stored[1]).max(stored[2]));
+                    assert_eq!(
+                        record.log2_gains(position, brightest).map(f32::to_bits),
+                        gains.map(f32::to_bits)
+                    );
+                    let common = record.to_common_linear(stored, position);
+                    let expected = [0, 1, 2].map(|c| srgb_decode(stored[c]) * factors[c]);
+                    assert_eq!(common.map(f32::to_bits), expected.map(f32::to_bits));
+                    // And back: the sRGB encode of the value times the gain.
+                    let back = record.from_common_linear(common, position);
+                    let expected = [0, 1, 2].map(|c| srgb_encode(common[c] * gains[c].exp2()));
+                    assert_eq!(back.map(f32::to_bits), expected.map(f32::to_bits));
+                }
+            }
+        }
+        let tile = CommonColourTile {
+            linear_rgb: ndarray::Array3::from_shape_fn((2, 2, 3), |(r, c, k)| {
+                0.05 + 0.3 * (r + 2 * c) as f32 + 0.01 * k as f32
+            }),
+            valid: vec![true; 4],
+        };
+        assert_eq!(
+            tile.encoded_rgb(&response),
+            tile.linear_rgb.mapv(srgb_encode)
+        );
+    }
+    assert!(ColourModel::identity(2, 3)
+        .response()
+        .iter()
+        .all(|r| *r == CameraResponse::default()));
+}
+
+#[test]
+fn a_tile_with_a_zero_record_comes_back_byte_for_byte_through_its_camera_s_response() {
+    // Every stored colour of a small tile, through a strong shoulder with
+    // an identity record: the decode and the encode cancel.
+    let response = shoulder(-2.4, 221.0);
+    let model = ColourModel::new(
+        vec![ImageColourRecord {
+            calibrated: true,
+            ..ImageColourRecord::IDENTITY
+        }],
+        vec![CameraVignetting::default()],
+        vec![response],
+    )
+    .unwrap();
+    let record = model.photograph_record(0, 0, 64, 64).unwrap();
+    let samples = ndarray::Array3::from_shape_fn((16, 16, 3), |(r, c, k)| {
+        let level = (r * 16 + c) as u8;
+        match k {
+            0 => level,
+            1 => level.wrapping_mul(7).wrapping_add(31),
+            _ => 255 - level,
+        }
+    });
+    // A tile of the demo scene for the fields a tile carries, with the
+    // samples replaced.
+    let recon = demo_recon();
+    let scene = default_demo_scene();
+    let photographs = Photographs::new(recon, scene.tiled_photographs());
+    let views = photographs.views();
+    let view = views[2].as_ref().unwrap();
+    let (point, keypoint) = demo_observation(2);
+    let cloud = PatchCloud::from_stored_patch_frames(recon)
+        .unwrap()
+        .unwrap();
+    let rendered = render_view_tile(
+        &cloud.patches[point],
+        view,
+        &mut test_regions(view.source),
+        Some(keypoint),
+        16,
+        SamplerChoice::per_view(),
+        &Progress::none(),
+    )
+    .unwrap();
+    let tile = ViewTile {
+        samples: samples.clone(),
+        valid: vec![true; 256],
+        ..rendered
+    };
+    let positions: Vec<Option<[f32; 2]>> = (0..256)
+        .map(|k| Some([(k % 16) as f32 * 4.0 + 0.5, (k / 16) as f32 * 4.0 + 0.5]))
+        .collect();
+    let common = tile_in_common_colour(&tile, &positions, &record).unwrap();
+    // The values in the common colour space are not the sRGB decode's: the
+    // response was applied.
+    assert!(common.linear_rgb[[15, 15, 0]] > srgb_decode(255));
+    let back = common
+        .encoded_rgb(&response)
+        .mapv(|v| v.round().clamp(0.0, 255.0) as u8);
+    assert_eq!(back, samples);
+    // Sample by sample through the record gives the same bytes.
+    for (k, position) in positions.iter().enumerate() {
+        let (r, c) = (k / 16, k % 16);
+        let stored = [0, 1, 2].map(|ch| samples[[r, c, ch]]);
+        let position = position.unwrap();
+        let again = record.from_common_linear(record.to_common_linear(stored, position), position);
+        assert_eq!(again.map(|v| v.round() as u8), stored);
+    }
+    // Encoded with the sRGB encode instead, the bright samples are not the
+    // tile's.
+    let plain = common
+        .encoded_rgb(&CameraResponse::default())
+        .mapv(|v| v.round().clamp(0.0, 255.0) as u8);
+    assert_ne!(plain, samples);
+}
+
+#[test]
+fn a_response_that_is_not_valid_is_refused() {
+    let model = |response: Vec<CameraResponse>| {
+        ColourModel::new(vec![], vec![CameraVignetting::default(); 2], response)
+    };
+    let fine = CameraResponse::default();
+    assert_eq!(
+        model(vec![fine]),
+        Err(ColourModelError::ResponseCount {
+            responses: 1,
+            cameras: 2
+        })
+    );
+    for (coefficient, covered_level) in
+        [(f32::NAN, 200.0), (f32::INFINITY, 200.0), (-1.0, f32::NAN)]
+    {
+        assert!(matches!(
+            model(vec![fine, shoulder(coefficient, covered_level)]),
+            Err(ColourModelError::NonFinite { .. })
+        ));
+    }
+    for level in [-1.0, 255.5] {
+        assert_eq!(
+            model(vec![fine, shoulder(-1.0, level)]),
+            Err(ColourModelError::CoveredLevel { camera: 1, level })
+        );
+    }
+    assert_eq!(
+        model(vec![
+            CameraResponse {
+                coefficient: -0.5,
+                covered_level: 200.0,
+                calibrated: false
+            },
+            fine
+        ]),
+        Err(ColourModelError::UncalibratedResponse { camera: 0 })
+    );
+    // A positive coefficient past the slope of the decode makes two stored
+    // values one light; so does one so negative that the light overflows.
+    for coefficient in [0.9, 3.0, -1e30] {
+        assert!(!shoulder(coefficient, 255.0).is_increasing());
+        assert_eq!(
+            model(vec![fine, shoulder(coefficient, 255.0)]),
+            Err(ColourModelError::ResponseNotIncreasing { camera: 1 })
+        );
+    }
+    // The same coefficient with a covered level that leaves it no range is
+    // the identity, and passes.
+    assert!(model(vec![fine, shoulder(3.0, 100.0)]).is_ok());
+    assert!(model(vec![fine, shoulder(0.8, 255.0)]).is_ok());
+    assert!(model(vec![fine, shoulder(-6.0, 255.0)]).is_ok());
+}
+
+#[test]
+fn a_model_carries_each_camera_s_response_with_its_vignetting() {
+    let base = random_model(3, 0.5, 0.1, vec![vignetting(-0.4, 0.1); 2], 5);
+    let responses = vec![shoulder(-1.2, 230.0), shoulder(-0.4, 210.0)];
+    let model = with_response(&base, responses.clone());
+    assert!(!model.is_identity());
+    // A new camera first, camera 1 twice and camera 0 dropped.
+    let moved = model
+        .rearranged(&[Some(2), None], &[None, Some(1), Some(1)])
+        .unwrap();
+    assert_eq!(
+        moved.response(),
+        [CameraResponse::default(), responses[1], responses[1]]
+    );
+    assert_eq!(moved.vignetting()[1], model.vignetting()[1]);
+    assert_eq!(
+        model.rearranged(&[], &[Some(2)]),
+        Err(ColourModelError::CameraOutOfRange {
+            camera: 2,
+            cameras: 2
+        })
+    );
+    // A photograph's record applies its camera's response.
+    let record = model.photograph_record(0, 1, 100, 100).unwrap();
+    assert_eq!(record.response(), &responses[1]);
+    let gains = record.log2_gains([50.0, 50.0], 250.0);
+    let recorded = record.recorded_log2_gains([50.0, 50.0]);
+    for c in 0..3 {
+        assert_eq!(gains[c], recorded[c] + responses[1].log2_gain(250.0));
+    }
+    // A model with only a response is not the identity.
+    let only = with_response(&ColourModel::identity(1, 2), responses);
+    assert!(!only.is_identity());
+}
+
+/// Twelve images of one camera at exposures within `exposure` stops, bright
+/// enough that a third of the texels are above the level a response starts
+/// at.
+fn one_camera(points: usize, noise_stops: f64, seed: u64) -> Synthetic {
+    Synthetic {
+        image_sets: vec![(0..12).collect()],
+        image_cameras: vec![0; 12],
+        points,
+        views: 5,
+        noise_stops,
+        wrong_surface_share: 0.0,
+        max_radius: 0.9,
+        seed,
+    }
+}
+
+#[test]
+fn the_calibration_recovers_a_known_response_and_finds_none_where_none_was_applied() {
+    let base = random_model(12, 0.7, 0.1, vec![vignetting(-0.4, -0.1)], 41);
+    let spec = one_camera(500, 0.02, 77);
+
+    // A shoulder of 1.5 stops at 255.
+    let truth = with_response(&base, vec![shoulder(-1.5, 255.0)]);
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let calibration = calibrate_tiles(&rendered, &spec.image_cameras, 1, &converged());
+    let response = calibration.model.response()[0];
+    assert!(
+        response.calibrated,
+        "{:?}",
+        calibration.camera_response_reasons
+    );
+    assert_eq!(calibration.camera_response_reasons, vec![None]);
+    // The covered level is the 0.99 quantile of the texels' brightest
+    // values, and the curve at it is the truth's to a twentieth of a stop.
+    assert!(
+        (190.0..254.0).contains(&response.covered_level),
+        "{response:?}"
+    );
+    let level = response.covered_level;
+    let (got, want) = (
+        response.log2_gain(level),
+        truth.response()[0].log2_gain(level),
+    );
+    assert!(want < -0.3, "the test's curve is {want} stops at {level}");
+    assert!((got - want).abs() < 0.05, "{got} against {want}");
+    assert!(calibration.camera_response_standard_errors_stops[0] < 0.03);
+    // The records are the truth's up to the gauge, in the stops of the
+    // truth's decode.
+    assert!(super::record_difference(&truth, &calibration.model) < 0.05);
+    for level in calibration.held_out_leftover_levels_rgb {
+        assert!(level.is_finite() && level > 0.0 && level < 3.0, "{level}");
+    }
+    // Without the term the same tiles are fitted worse, in stored levels.
+    let without = calibrate_from_tiles(
+        &rendered,
+        &spec.image_cameras,
+        1,
+        &converged(),
+        ResponseTerm::Left,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert!(without.model.response()[0].is_zero());
+    for c in 0..3 {
+        assert!(
+            calibration.held_out_leftover_levels_rgb[c] < without.held_out_leftover_levels_rgb[c],
+            "{:?} against {:?}",
+            calibration.held_out_leftover_levels_rgb,
+            without.held_out_leftover_levels_rgb
+        );
+    }
+
+    // The same photographs through the sRGB curve: whatever the rule
+    // decides, the curve it returns is the sRGB decode to a fiftieth of a
+    // stop.
+    let rendered = synthetic_tiles_of_brightness(&base, &spec, 2.5);
+    let calibration = calibrate_tiles(&rendered, &spec.image_cameras, 1, &converged());
+    let response = calibration.model.response()[0];
+    let at_cover = response.log2_gain(response.covered_level);
+    assert!(at_cover.abs() < 0.02, "{response:?}");
+    assert_eq!(
+        response.calibrated,
+        calibration.camera_response_reasons[0].is_none()
+    );
+}
+
+#[test]
+fn a_camera_with_no_range_of_exposure_or_no_bright_texel_gets_no_response() {
+    // Every photograph at one exposure: a curve changes every view of a
+    // point alike, so nothing tells a shoulder from a darker surface.
+    let flat = random_model(12, 0.0, 0.0, vec![CameraVignetting::default()], 3);
+    let truth = with_response(&flat, vec![shoulder(-1.5, 255.0)]);
+    let spec = one_camera(300, 0.05, 9);
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let options = ColourCalibrationOptions::default();
+    let calibration = calibrate_tiles(&rendered, &spec.image_cameras, 1, &options);
+    let response = calibration.model.response()[0];
+    assert!(
+        !response.calibrated && response.coefficient == 0.0,
+        "{response:?}"
+    );
+    // The covered level is set all the same, as a covered radius is.
+    assert!(response.covered_level > RESPONSE_START_LEVEL);
+    let reason = calibration.camera_response_reasons[0].unwrap();
+    assert!(
+        matches!(
+            reason,
+            UncalibratedResponseReason::NotDetermined { .. }
+                | UncalibratedResponseReason::NotBetter { .. }
+                | UncalibratedResponseReason::NotIncreasing
+        ),
+        "{reason:?}"
+    );
+    if let UncalibratedResponseReason::NotDetermined {
+        standard_error_stops,
+        held_out_leftover_stops,
+    } = reason
+    {
+        assert!(standard_error_stops >= held_out_leftover_stops);
+        assert_eq!(
+            standard_error_stops,
+            calibration.camera_response_standard_errors_stops[0]
+        );
+        let smallest =
+            (calibration.held_out_leftover_stops_rgb.into_iter()).fold(f32::INFINITY, f32::min);
+        // The bar is of the half fits with the responses, which is not the
+        // pair the reported leftover is read on; they are of one size.
+        assert!((held_out_leftover_stops / smallest - 1.0).abs() < 0.5);
+    }
+
+    // A calibration that keeps no response is the calibration without the
+    // term, to the bit: the model and every figure in stops.
+    let without = calibrate_from_tiles(
+        &rendered,
+        &spec.image_cameras,
+        1,
+        &options,
+        ResponseTerm::Left,
+        &Progress::none(),
+    )
+    .unwrap();
+    let covered = |c: &ColourCalibration| -> Vec<u32> {
+        let mut values = bits(&c.model, 0..12);
+        values.extend(
+            (c.held_out_leftover_stops_rgb.into_iter())
+                .chain([
+                    c.held_out_leftover_common_stops,
+                    c.held_out_leftover_chromatic_stops,
+                ])
+                .chain(c.held_out_leftover_levels_rgb)
+                .chain(c.uncorrected_spread_stops_rgb)
+                .chain(
+                    c.image_record_standard_errors_stops_rgb
+                        .iter()
+                        .flatten()
+                        .copied(),
+                )
+                .map(f32::to_bits),
+        );
+        values.push(c.rounds as u32);
+        values
+    };
+    assert_eq!(covered(&calibration), covered(&without));
+    assert_eq!(
+        calibration.image_connected_sets,
+        without.image_connected_sets
+    );
+    assert_eq!(
+        without.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NoData)]
+    );
+
+    // Dim photographs: no texel is above the level a response starts at.
+    let dim = random_model(12, 0.3, 0.05, vec![CameraVignetting::default()], 4);
+    let rendered = synthetic_tiles_of_brightness(&dim, &spec, 0.5);
+    let calibration = calibrate_tiles(&rendered, &spec.image_cameras, 1, &options);
+    assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
+    assert_eq!(
+        calibration.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NoData)]
+    );
+    assert!(calibration.camera_response_standard_errors_stops[0].is_nan());
+    assert!(calibration.model.response()[0].covered_level <= RESPONSE_START_LEVEL);
+    for reason in [
+        UncalibratedResponseReason::NoData,
+        UncalibratedResponseReason::NotIncreasing,
+        UncalibratedResponseReason::NotDetermined {
+            standard_error_stops: 0.5,
+            held_out_leftover_stops: 0.06,
+        },
+        UncalibratedResponseReason::NotBetter {
+            levels_without: 2.9,
+            levels_with: 3.0,
+        },
+    ] {
+        assert!(
+            ["no_data", "not_increasing", "not_determined", "not_better"].contains(&reason.name())
+        );
+    }
+    assert_eq!(
+        UncalibratedResponseReason::NotIncreasing.name(),
+        "not_increasing"
+    );
+}
+
+#[test]
+fn the_response_regressor_does_not_follow_a_view_s_own_deviation() {
+    // One point seen five times by one camera at one exposure, each view
+    // off by a gain no term holds. A regressor taken from each view's own
+    // stored values is larger for the brighter views, so it is correlated
+    // with what the fit explains; the calibration's, taken from the median
+    // of all the views, is the same number for every view.
+    let model = ColourModel::identity(5, 1);
+    let spec = Synthetic {
+        image_sets: vec![(0..5).collect()],
+        image_cameras: vec![0; 5],
+        points: 1,
+        views: 5,
+        noise_stops: 0.15,
+        wrong_surface_share: 0.0,
+        max_radius: 0.0,
+        seed: 123,
+    };
+    let rendered = synthetic_tiles_of_brightness(&model, &spec, 2.5);
+    // The response being fitted starts at a coefficient of zero.
+    let fitted = with_response(
+        &model,
+        vec![CameraResponse {
+            coefficient: 0.0,
+            covered_level: 250.0,
+            calibrated: true,
+        }],
+    );
+    let point = &rendered.points[0];
+    let reading = read_point(
+        point,
+        &fitted,
+        &ResponseTables::of(&fitted),
+        0.8,
+        PointReads {
+            regressors: true,
+            levels: false,
+        },
+        &mut GainScratch::default(),
+    );
+    let covariance = |regressors: &[f32]| -> f32 {
+        let n = regressors.len() as f32;
+        let mean_y = reading.gains.iter().map(|y| y[0]).sum::<f32>() / n;
+        let mean_r = regressors.iter().sum::<f32>() / n;
+        (reading.gains.iter().zip(regressors))
+            .map(|(y, r)| (y[0] - mean_y) * (r - mean_r))
+            .sum::<f32>()
+            / n
+    };
+    let own: Vec<f32> = (point.views.iter())
+        .map(|view| {
+            let (mut weighted, mut weights) = (0.0, 0.0);
+            for texel in view.rgb.as_chunks::<3>().0 {
+                let brightest = f32::from(texel[0].max(texel[1]).max(texel[2]));
+                let q = (brightest.min(250.0) - 128.0).max(0.0) / 127.0;
+                let weight = srgb_decode(texel[0]).powi(2);
+                weighted += weight * q * q;
+                weights += weight;
+            }
+            weighted / weights
+        })
+        .collect();
+    let consensus: Vec<f32> = reading.regressors.iter().map(|r| r[0]).collect();
+    assert!(consensus[0] > 0.05, "{consensus:?}");
+    assert!(
+        consensus.iter().all(|r| *r == consensus[0]),
+        "{consensus:?}"
+    );
+    assert_eq!(covariance(&consensus), 0.0);
+    // The views' gains differ by a tenth of a stop or so, and the
+    // own-values regressor rises with them.
+    assert!(covariance(&own) > 1e-3, "{}", covariance(&own));
+}
+
+#[test]
+fn images_added_later_are_read_through_the_responses_which_stay_as_they_are() {
+    // Twelve images of one camera with a shoulder. The model holds the
+    // truth's records of the first eight, its vignetting and its response;
+    // the other four are then calibrated against them.
+    let base = random_model(12, 0.6, 0.1, vec![vignetting(-0.4, -0.1)], 23);
+    let truth = with_response(&base, vec![shoulder(-1.5, 255.0)]);
+    let spec = one_camera(600, 0.02, 31);
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let records = |response: CameraResponse| {
+        let mut records = truth.images().to_vec();
+        records[8..].fill(ImageColourRecord::IDENTITY);
+        ColourModel::new(records, truth.vignetting().to_vec(), vec![response]).unwrap()
+    };
+    let calibrate = |model: &ColourModel| {
+        calibrate_uncalibrated_tiles(
+            &rendered,
+            &SettledColourCalibration {
+                model,
+                image_connected_sets: &[0; 12],
+                held_out_leftover_stops_rgb: [0.05; 3],
+            },
+        )
+    };
+    let model = records(truth.response()[0]);
+    let added = calibrate(&model);
+    // Nothing settled moves, the response included.
+    assert_eq!(bits(&added.model, 0..8), bits(&model, 0..8));
+    assert_eq!(added.model.response(), model.response());
+    let worst = |fitted: &ColourModel| {
+        (8..12)
+            .map(|image| super::record_error(fitted, image, truth.images()[image].log2_gains()))
+            .fold(0.0_f32, f32::max)
+    };
+    for image in 8..12 {
+        assert_eq!(
+            added.image_outcomes[image],
+            ImageCalibrationOutcome::NewlyCalibrated
+        );
+    }
+    assert!(worst(&added.model) < 0.03, "{}", worst(&added.model));
+    // Read through the sRGB decode instead, the added records are further
+    // from the truth: the settled views and the added ones are then read
+    // through a curve their photographs were not stored with.
+    let without = calibrate(&records(CameraResponse::default()));
+    assert!(
+        worst(&without.model) > 2.0 * worst(&added.model),
+        "{} against {}",
+        worst(&without.model),
+        worst(&added.model)
+    );
+}
+
+#[test]
+fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
+    let (_dir, recon) = seoul_bull_copy();
+    let cache = PhotographCache::new(PhotographCacheOptions {
+        budget_bytes: 1 << 30,
+        ..Default::default()
+    });
+    let read = ReadViews::read(&recon, &cache, None, &Progress::none()).unwrap();
+    let views = read.views();
+    let options = ColourCalibrationOptions::default();
+    let run = |term| {
+        calibrate_at_views(
+            &recon,
+            &views,
+            test_pool(),
+            &options,
+            term,
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let (with, without) = (run(ResponseTerm::Fitted), run(ResponseTerm::Left));
+    // The camera's two half fits put the curve at −0.39 and −0.01 stops at
+    // 255, and the held-out leftover in stored levels is a little higher
+    // with them, so the response is not kept.
+    let response = with.model.response()[0];
+    assert!(!response.calibrated && response.coefficient == 0.0);
+    assert_eq!(response.covered_level, 208.0);
+    let Some(UncalibratedResponseReason::NotBetter {
+        levels_without,
+        levels_with,
+    }) = with.camera_response_reasons[0]
+    else {
+        panic!("{:?}", with.camera_response_reasons);
+    };
+    assert!((2.8..3.1).contains(&levels_without) && levels_with >= levels_without);
+    let error = with.camera_response_standard_errors_stops[0];
+    assert!((0.05..0.10).contains(&error), "{error}");
+    // The model and the figures in stops are those of the calibration with
+    // no response term, to the bit.
+    assert_eq!(bits(&with.model, 0..17), bits(&without.model, 0..17));
+    let stops = |c: &ColourCalibration| {
+        (c.held_out_leftover_stops_rgb.into_iter())
+            .chain([
+                c.held_out_leftover_common_stops,
+                c.held_out_leftover_chromatic_stops,
+            ])
+            .chain(
+                c.image_record_standard_errors_stops_rgb
+                    .iter()
+                    .flatten()
+                    .copied(),
+            )
+            .map(f32::to_bits)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stops(&with), stops(&without));
+    assert_eq!(with.rounds, without.rounds);
+    // 0.086, 0.075 and 0.113 stops, and 3.06, 2.52 and 3.15 stored levels.
+    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.086, 0.075, 0.113]) {
+        assert!(
+            (got - want).abs() < 0.002,
+            "{:?}",
+            with.held_out_leftover_stops_rgb
+        );
+    }
+    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.06, 2.52, 3.15]) {
+        assert!(
+            (got - want).abs() < 0.05,
+            "{:?}",
+            with.held_out_leftover_levels_rgb
+        );
+    }
+    assert_eq!(
+        with.held_out_leftover_levels_rgb,
+        without.held_out_leftover_levels_rgb
+    );
+}

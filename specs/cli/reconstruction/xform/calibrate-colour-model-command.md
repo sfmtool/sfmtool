@@ -6,14 +6,17 @@ reconstruction are taken at different exposures and white balances, and
 through lenses that darken toward the corners, so one piece of surface has
 different pixel values in different photographs. The colour model says by
 how much: per image an exposure offset and three channel offsets, and per
-camera a vignetting curve, all in stops. The step compares the views of each
-point with one another in the workspace's photographs, fits those numbers,
-and prints how many images it calibrated and how much brightness difference
-between views the model leaves unexplained. Nothing else changes: every
-point, observation, camera and pose of the input is in the output as it was,
-and no reading of the reconstruction uses the model. The model, its
-calibration and the words this spec uses (**calibrated**, **joint
-calibration**, **held-out leftover**, **covered radius**) are specified in
+camera a vignetting curve and a response, how the curve the camera stores
+light through differs from the sRGB curve in its highlights, all in stops.
+The step compares the views of each point with one another in the
+workspace's photographs, fits those numbers, and prints how many images it
+calibrated and how much brightness difference between views the model
+leaves unexplained. Nothing else changes: every point, observation, camera
+and pose of the input is in the output as it was, and no reading of the
+reconstruction uses the model. The model, its calibration and the words
+this spec uses (**calibrated**, **joint calibration**, **held-out
+leftover**, **leftover in stored levels**, **covered radius**,
+**response**, **covered level**) are specified in
 [core/reconstruction/colour-model.md](../../../core/reconstruction/colour-model.md).
 
 ## Command syntax
@@ -26,7 +29,7 @@ The value is optional.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `images` | `all` | Which images are fitted. `all` is a joint calibration: every image's record and every camera's vignetting are fitted together, and the result replaces the colour model the input held. `uncalibrated` fits only the images the colour model holds as not calibrated, against the records of the last joint calibration, which stay as they are bit for bit, as do the cameras' curves. |
+| `images` | `all` | Which images are fitted. `all` is a joint calibration: every image's record and every camera's vignetting and response are fitted together, and the result replaces the colour model the input held. `uncalibrated` fits only the images the colour model holds as not calibrated, against the records of the last joint calibration, which stay as they are bit for bit, as do the cameras' curves and responses. |
 
 A joint calibration is the default because it is the one that needs nothing
 from the input: it fits a reconstruction that was never calibrated as well as
@@ -109,14 +112,16 @@ The output holds the input's reconstruction with its colour model replaced
 by the calibration's result, in the `.sfmr` file's `colour_model/` section
 ([formats/sfmr-file-format.md § "Colour model"](../../../formats/sfmr-file-format.md#11-colour-model-version-19)):
 
-- **`images=all`**: the fitted model, the standard error of each calibrated
-  image's record, and a calibration record of this calibration: each
-  image's connected set, the points and observations it used, its held-out
-  leftover and its options. A calibration that calibrates no image writes
-  the identity model.
+- **`images=all`**: the fitted model, each camera's response and covered
+  level among it, the standard error of each calibrated image's record, and
+  a calibration record of this calibration: each image's connected set, the
+  points and observations it used, its held-out leftover in stops and in
+  stored levels, and its options. A calibration that calibrates no image
+  writes the identity model.
 - **`images=uncalibrated`**: the model held, with each newly calibrated
   image's record and standard error added. Every other record, standard
-  error and curve is the input's bit for bit, nothing is recentred, and the
+  error, curve and response is the input's bit for bit, nothing is
+  recentred, and the
   calibration record still describes the last joint calibration: its counts,
   leftover and options are unchanged, and only its connected sets take the
   set each newly calibrated image was fitted in.
@@ -139,8 +144,17 @@ ground truth with no value:
     ...done (0.1s)
   calibrated, 17 of 17 images
   Calibrated 17 of 17 images from 259 points and 1235 observations in 3 rounds
-  Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.048)
+  Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.048); R 3.1, G 2.5, B 3.2 stored levels
   Vignetting kept: camera 0 to radius 0.83
+  Response calibrated: by no camera
+  Response not calibrated: camera 0 (not better: leftover 2.95 stored levels with the response, not below 2.94 without)
+```
+
+On `dino_dog_toy`'s ground truth, whose camera keeps its response, the
+response line reads:
+
+```
+  Response calibrated: camera 0 to stored level 236, -1.28 stops there
 ```
 
 - **The stage lines and their notes** are the calibration's own, reported
@@ -152,11 +166,35 @@ ground truth with no value:
   on every point ran. Where no image is calibrated the line after it says
   that the colour model is the identity model, and no other line follows.
 - **`Held-out leftover`** is what the model leaves unexplained per channel,
-  in stops, with its part common to the three channels and its chromatic
-  part.
+  in stops (three decimals), with its part common to the three channels and
+  its chromatic part, and then per channel in stored levels (one decimal),
+  the report's `held_out_leftover_levels_rgb`. The stops are those of the
+  model's own decode, so they compare with another file's only where both
+  hold the same responses; the stored levels compare with any file's.
 - **`Vignetting kept`** names each camera that keeps a curve and the
   covered radius past which the curve is held, in units of the
   centre-to-corner distance, or says `by no camera`.
+- **`Response calibrated`** names each camera whose response is
+  calibrated, as `camera K to stored level M, W stops there`: its covered
+  level `M`, rounded to a whole stored level, and its response's value
+  there, `W` (`log2 w` at `M`, two decimals), from the report's
+  `camera_response_covered_levels` and
+  `camera_response_log2_gains_at_covered_levels`;
+  several are joined by `, `. With none it says `by no camera`.
+- **`Response not calibrated`**, printed only where some camera with data
+  for a response is left not calibrated (a camera whose reason is
+  `no_data` is not named), names each such camera with why, as the report's
+  `camera_response_reasons` gives it (the core's
+  `UncalibratedResponseReason`,
+  [colour-model.md § "What is kept"](../../../core/reconstruction/colour-model.md#what-is-kept)),
+  joined by `, `:
+  `not increasing: the curve of a half fit is not strictly increasing, so
+  two stored levels would stand for one light` for `not_increasing`; `not
+  determined: standard error S stops, not below the leftover L` for
+  `not_determined`, `S` and `L` each with three decimals; and `not better:
+  leftover W stored levels with the response, not below O without` for
+  `not_better`, each with two decimals.
+  The step formats the reason and works out none of it.
 - **`Left not calibrated`**, printed only where there are such images,
   names the images the data do not determine, the first ten and the rest as
   a count.
@@ -176,6 +214,9 @@ image 2's record reset to not calibrated:
   Calibrated 1 of 1 image that was not calibrated, against the leftover R 0.086, G 0.075, B 0.113 stops; 16 were calibrated already
   Newly calibrated: seoul_bull_sculpture_03.jpg (100 views)
 ```
+
+The summary has no response line: the responses are held as they are, and
+every view is read through them.
 
 - **`Calibrated`** gives the images newly calibrated of those that were not
   calibrated, the held-out leftover of the last joint calibration they were
@@ -216,13 +257,15 @@ no output.
 runs on a copy of the seoul_bull ground truth and its photographs under a
 temporary directory, with one joint calibration shared by the module. It
 checks the option's key and its usage errors; that the calibrated file is
-version 19 with every image calibrated and verifies, and that the summary's
-counts, leftover and covered radius are the file's; that an image whose
+version 20 with every image calibrated and verifies, and that the summary's
+counts, leftover in stops and in stored levels, covered radius and response
+lines are the file's; that an image whose
 record is reset is calibrated again by `images=uncalibrated`, the summary
-naming it with its views, and that every other record, standard error and
-curve and the record's counts and leftover are kept bit for bit; the
-summary's lines for images left not calibrated, for given reasons, and each
-sentence for one and for many; and that
+naming it with its views, and that every other record, standard error,
+curve and response and the record's counts and leftover are kept bit for
+bit; the summary's lines for images left not calibrated and for responses
+calibrated and not calibrated, for given reports, each reason among them,
+and each sentence for one and for many; and that
 `images=uncalibrated` on a model with no calibrated image, with the
 binding's sentence, and a `sift_files` reconstruction are refused with
 nothing written.

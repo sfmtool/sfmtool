@@ -5,9 +5,12 @@
 //! and channel fitted as the sum of the model's terms and one term per point
 //! and channel, by iteratively reweighted least squares with a Huber loss.
 //!
-//! The three channels share no unknown, so each is solved on its own: per
-//! image `u = Δt + c_ch`, and per camera the three vignetting coefficients of
-//! the channel. The point terms are eliminated: under the weights `w`, a
+//! Without a response to fit, the three channels share no unknown, so each
+//! is solved on its own: per image `u = Δt + c_ch`, and per camera the three
+//! vignetting coefficients of the channel. A camera's response coefficient
+//! is one number for the three channels, so a fit that holds one solves the
+//! three channels as one system with that unknown more per camera. The
+//! point terms are eliminated: under the weights `w`, a
 //! point's term is the weighted mean of its rows' `y − x·β`, so the normal
 //! equations left for `β` are those of each row with its point's weighted
 //! mean row taken out. They are solved by conjugate gradients without
@@ -48,6 +51,10 @@ pub(super) struct FitRow {
     pub camera: u32,
     /// The view's mean `r²`, `r⁴` and `r⁶`.
     pub radius_powers: [f64; 3],
+    /// The view's response regressor per channel: what multiplies the
+    /// increment of its camera's response coefficient. Read only where that
+    /// camera's response is fitted.
+    pub response: [f64; 3],
     /// `−log2(gain)` per channel, finite.
     pub y: [f64; 3],
 }
@@ -60,6 +67,9 @@ pub(super) struct FitTerms<'a> {
     pub images: &'a [bool],
     /// Per camera, whether its vignetting is fitted.
     pub vignetting: &'a [bool],
+    /// Per camera, whether its response coefficient is fitted; a camera
+    /// left out keeps the coefficient it has.
+    pub response: &'a [bool],
 }
 
 /// What a fit adds to the model, before recentring.
@@ -69,6 +79,8 @@ pub(super) struct Increment {
     pub image_log2_gains: Vec<[f64; 3]>,
     /// Per camera and channel, the increments of `α_1`, `α_2`, `α_3`.
     pub vignetting: Vec<[[f64; 3]; 3]>,
+    /// Per camera, the increment of its response coefficient.
+    pub response: Vec<f64>,
 }
 
 /// `1.4826` times the median absolute deviation of `values` from their
@@ -84,9 +96,14 @@ pub(super) fn robust_sd(values: &mut [f64]) -> f64 {
 /// Fit `rows`, grouped by point (`groups[g]` is the range of rows of one
 /// point), to the terms of `terms` plus one term per point and channel.
 ///
-/// The nine solves of a fit, three reweighting passes for each of three
-/// channels, are iterative, so `progress` is checked for a cancel at every
-/// iteration of every one.
+/// Where no camera's response is fitted, each channel is a system of its
+/// own, solved as it was before the response term existed, so such a fit
+/// gives the same numbers to the bit. Where one is, the three channels are
+/// one system, with the Huber weights taking their scale per channel.
+///
+/// The solves of a fit, three reweighting passes for each system, are
+/// iterative, so `progress` is checked for a cancel at every iteration of
+/// every one.
 ///
 /// # Errors
 ///
@@ -101,6 +118,7 @@ pub(super) fn fit_increment(
     let mut increment = Increment {
         image_log2_gains: vec![[0.0; 3]; images],
         vignetting: vec![[[0.0; 3]; 3]; cameras],
+        response: vec![0.0; cameras],
     };
     // Each row's vignetting regressors in the fitted basis, zero for a
     // camera whose vignetting is not fitted.
@@ -119,18 +137,9 @@ pub(super) fn fit_increment(
             }
         })
         .collect();
-    let system = System {
-        rows,
-        groups,
-        basis: &basis,
-        image_fitted: terms.images,
-        images,
-        cameras,
-        progress,
-    };
-    for channel in 0..3 {
-        let y: Vec<f64> = rows.iter().map(|row| row.y[channel]).collect();
-        let solution = system.solve_robust(&y)?;
+    let block = images + 3 * cameras;
+    // One block of a solution into the increment of its channel.
+    let mut take = |solution: &[f64], channel: usize| {
         for (image, u) in solution[..images].iter().enumerate() {
             increment.image_log2_gains[image][channel] = *u;
         }
@@ -146,54 +155,156 @@ pub(super) fn fit_increment(
                     .sum();
             }
         }
+    };
+    if !terms.response.iter().any(|&fitted| fitted) {
+        for channel in 0..3 {
+            let system = System {
+                rows,
+                groups: std::borrow::Cow::Borrowed(groups),
+                basis: &basis,
+                image_fitted: terms.images,
+                images,
+                cameras,
+                channels: &[channel],
+                response_fitted: None,
+                progress,
+            };
+            let y: Vec<f64> = rows.iter().map(|row| row.y[channel]).collect();
+            let solution = system.solve_robust(&y)?;
+            take(&solution, channel);
+        }
+        return Ok(increment);
     }
+    // The three channels as one system: its rows are the rows of channel 0,
+    // then those of channel 1, then those of channel 2, each point's rows of
+    // one channel a group.
+    let n = rows.len();
+    let joint_groups: Vec<std::ops::Range<usize>> = (0..3)
+        .flat_map(|k| {
+            groups
+                .iter()
+                .map(move |group| group.start + k * n..group.end + k * n)
+        })
+        .collect();
+    let system = System {
+        rows,
+        groups: std::borrow::Cow::Owned(joint_groups),
+        basis: &basis,
+        image_fitted: terms.images,
+        images,
+        cameras,
+        channels: &[0, 1, 2],
+        response_fitted: Some(terms.response),
+        progress,
+    };
+    let y: Vec<f64> = (0..3)
+        .flat_map(|channel| rows.iter().map(move |row| row.y[channel]))
+        .collect();
+    let solution = system.solve_robust(&y)?;
+    for channel in 0..3 {
+        take(&solution[channel * block..(channel + 1) * block], channel);
+    }
+    increment.response.copy_from_slice(&solution[3 * block..]);
     Ok(increment)
 }
 
-/// One channel's least-squares system: the unknowns are one per image, then
-/// three per camera.
+/// A least-squares system of one channel or of the three together. Its
+/// rows are the fit's rows once for each of its channels, channel after
+/// channel: system row `s` is fit row `s % n` in the channel
+/// `channels[s / n]`, with `n` the number of fit rows. Its unknowns are a
+/// block per channel, one per image then three per camera, and after the
+/// blocks one response coefficient per camera where the system holds the
+/// response.
 struct System<'a, 'p> {
     rows: &'a [FitRow],
-    groups: &'a [std::ops::Range<usize>],
+    /// The ranges of system rows that share a point term: each point's rows
+    /// of one channel.
+    groups: std::borrow::Cow<'a, [std::ops::Range<usize>]>,
     basis: &'a [[f64; 3]],
     image_fitted: &'a [bool],
     images: usize,
     cameras: usize,
+    /// The channels the system holds, in the order of its row blocks.
+    channels: &'a [usize],
+    /// Per camera, whether its response coefficient is an unknown; `None`
+    /// for a system without the response.
+    response_fitted: Option<&'a [bool]>,
     /// Checked for a cancel at every iteration of a solve.
     progress: &'a Progress<'p>,
 }
 
 impl System<'_, '_> {
-    fn unknowns(&self) -> usize {
+    /// The unknowns of one channel's block.
+    fn block(&self) -> usize {
         self.images + 3 * self.cameras
     }
 
-    /// Row `j`'s model value `x·v`.
-    fn row_dot(&self, j: usize, v: &[f64]) -> f64 {
+    fn unknowns(&self) -> usize {
+        self.channels.len() * self.block()
+            + if self.response_fitted.is_some() {
+                self.cameras
+            } else {
+                0
+            }
+    }
+
+    fn system_rows(&self) -> usize {
+        self.channels.len() * self.rows.len()
+    }
+
+    /// System row `s` as its fit row, the start of its channel's block of
+    /// unknowns, and where its camera's response coefficient is with what
+    /// multiplies it, where that coefficient is an unknown.
+    fn row(&self, s: usize) -> (usize, usize, Option<(usize, f64)>) {
+        let n = self.rows.len();
+        let (k, j) = (s / n, s % n);
         let row = &self.rows[j];
-        let camera = self.images + 3 * row.camera as usize;
+        let response = self.response_fitted.and_then(|fitted| {
+            fitted[row.camera as usize].then(|| {
+                (
+                    self.channels.len() * self.block() + row.camera as usize,
+                    row.response[self.channels[k]],
+                )
+            })
+        });
+        (j, k * self.block(), response)
+    }
+
+    /// System row `s`'s model value `x·v`.
+    fn row_dot(&self, s: usize, v: &[f64]) -> f64 {
+        let (j, block, response) = self.row(s);
+        let row = &self.rows[j];
+        let camera = block + self.images + 3 * row.camera as usize;
         let image = if self.image_fitted[row.image as usize] {
-            v[row.image as usize]
+            v[block + row.image as usize]
         } else {
             0.0
         };
-        image
+        let value = image
             + self.basis[j]
                 .iter()
                 .zip(&v[camera..camera + 3])
                 .map(|(b, v)| b * v)
-                .sum::<f64>()
+                .sum::<f64>();
+        match response {
+            Some((at, regressor)) => value + regressor * v[at],
+            None => value,
+        }
     }
 
-    /// Add `scale · x` of row `j` to `out`.
-    fn add_row(&self, j: usize, scale: f64, out: &mut [f64]) {
+    /// Add `scale · x` of system row `s` to `out`.
+    fn add_row(&self, s: usize, scale: f64, out: &mut [f64]) {
+        let (j, block, response) = self.row(s);
         let row = &self.rows[j];
         if self.image_fitted[row.image as usize] {
-            out[row.image as usize] += scale;
+            out[block + row.image as usize] += scale;
         }
-        let camera = self.images + 3 * row.camera as usize;
+        let camera = block + self.images + 3 * row.camera as usize;
         for (o, b) in out[camera..camera + 3].iter_mut().zip(self.basis[j]) {
             *o += scale * b;
+        }
+        if let Some((at, regressor)) = response {
+            out[at] += scale * regressor;
         }
     }
 
@@ -202,7 +313,7 @@ impl System<'_, '_> {
     /// right-hand side when `z = y`.
     fn project(&self, w: &[f64], z: &[f64], out: &mut [f64]) {
         out.fill(0.0);
-        for group in self.groups {
+        for group in self.groups.iter() {
             let (mut sum_w, mut sum_wz) = (0.0, 0.0);
             for j in group.clone() {
                 sum_w += w[j];
@@ -221,10 +332,10 @@ impl System<'_, '_> {
     /// The residuals `y − x·β − s`, `s` each point's weighted mean of
     /// `y − x·β`.
     fn residuals(&self, w: &[f64], y: &[f64], solution: &[f64]) -> Vec<f64> {
-        let mut residuals: Vec<f64> = (0..self.rows.len())
+        let mut residuals: Vec<f64> = (0..self.system_rows())
             .map(|j| y[j] - self.row_dot(j, solution))
             .collect();
-        for group in self.groups {
+        for group in self.groups.iter() {
             let (mut sum_w, mut sum_wr) = (0.0, 0.0);
             for j in group.clone() {
                 sum_w += w[j];
@@ -239,9 +350,11 @@ impl System<'_, '_> {
     }
 
     /// The Huber fit: [`IRLS_PASSES`] weighted solves, the weights of each
-    /// taken from the residuals of the one before.
+    /// taken from the residuals of the one before, with the scale of the
+    /// residuals taken per channel.
     fn solve_robust(&self, y: &[f64]) -> Result<Vec<f64>, Cancelled> {
-        let mut w = vec![1.0; self.rows.len()];
+        let n = self.rows.len();
+        let mut w = vec![1.0; self.system_rows()];
         let mut solution = vec![0.0; self.unknowns()];
         for pass in 0..IRLS_PASSES {
             solution = self.solve(&w, y)?;
@@ -249,14 +362,17 @@ impl System<'_, '_> {
                 break;
             }
             let residuals = self.residuals(&w, y, &solution);
-            let scale = robust_sd(&mut residuals.clone());
-            let corner = HUBER_CORNER * if scale > 1e-6 { scale } else { 1e-6 };
-            for (w, r) in w.iter_mut().zip(&residuals) {
-                *w = if r.abs() <= corner {
-                    1.0
-                } else {
-                    corner / r.abs()
-                };
+            for k in 0..self.channels.len() {
+                let of_channel = k * n..(k + 1) * n;
+                let scale = robust_sd(&mut residuals[of_channel.clone()].to_vec());
+                let corner = HUBER_CORNER * if scale > 1e-6 { scale } else { 1e-6 };
+                for (w, r) in w[of_channel.clone()].iter_mut().zip(&residuals[of_channel]) {
+                    *w = if r.abs() <= corner {
+                        1.0
+                    } else {
+                        corner / r.abs()
+                    };
+                }
             }
         }
         Ok(solution)
@@ -275,13 +391,18 @@ impl System<'_, '_> {
         // A diagonal that bounds the matrix's own from above: each row's
         // squared regressors under its weight.
         let mut diagonal = vec![0.0; n];
-        for ((row, basis), w) in self.rows.iter().zip(self.basis).zip(w) {
+        for (s, w) in w.iter().enumerate() {
+            let (j, block, response) = self.row(s);
+            let (row, basis) = (&self.rows[j], &self.basis[j]);
             if self.image_fitted[row.image as usize] {
-                diagonal[row.image as usize] += w;
+                diagonal[block + row.image as usize] += w;
             }
-            let camera = self.images + 3 * row.camera as usize;
+            let camera = block + self.images + 3 * row.camera as usize;
             for (d, b) in diagonal[camera..camera + 3].iter_mut().zip(basis) {
                 *d += w * b * b;
+            }
+            if let Some((at, regressor)) = response {
+                diagonal[at] += w * regressor * regressor;
             }
         }
         let precondition = |r: &[f64], z: &mut [f64]| {
@@ -297,7 +418,7 @@ impl System<'_, '_> {
         let mut rz: f64 = r.iter().zip(&z).map(|(r, z)| r * z).sum();
         let stop = rz * 1e-24;
         let mut ap = vec![0.0; n];
-        let mut xp = vec![0.0; self.rows.len()];
+        let mut xp = vec![0.0; self.system_rows()];
         // In exact arithmetic the solve ends within `n` iterations; the
         // allowance past that is for rounding.
         for _ in 0..2 * n + 20 {

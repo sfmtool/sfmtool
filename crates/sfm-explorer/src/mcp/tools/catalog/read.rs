@@ -15,8 +15,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reconstruction carries the world_space_unit its file declares, and \
                           the view carries the unit its positions and distances are in; either \
                           is null for scene units, a length of whatever size the solve gave it. \
-                          Each also carries its colour_model: how many images are calibrated \
-                          and the last joint calibration's held-out leftover per channel. \
+                          Each also carries its colour_model: how many images are calibrated, \
+                          how many cameras have a calibrated response, and the last joint \
+                          calibration's held-out leftover per channel. \
                           The view's unit is the selected reconstruction's, as its display \
                           transform draws it: null with no selection, for a selection that \
                           declares none, or for a display scale that lands between the units. \

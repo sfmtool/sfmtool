@@ -725,10 +725,14 @@ fn test_content_hash_populated() {
 
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    // Frozen at format version 19, which stamps the new version into
-    // `metadata.json`, hashed, and folds the hash of the `colour_model/`
-    // section into the content hash; the fixture holds the identity model.
-    // Before that it was frozen at format version 18, which stamps the new
+    // Frozen at format version 20, which stamps the new version into
+    // `metadata.json`, hashed, and adds the three camera response entries,
+    // the `camera_response_status_names` legend and the response stage of
+    // the `model` text to the `colour_model/` section; the fixture holds the
+    // identity model. Before that it was frozen at format version 19, which
+    // stamps the new version into `metadata.json`, hashed, and folds the
+    // hash of the `colour_model/` section into the content hash. Before that
+    // it was frozen at format version 18, which stamps the new
     // version into
     // `metadata.json` and writes `has_patch_surface` and
     // `patch_surface_resolution` into `points3d/metadata.json`, both hashed;
@@ -763,7 +767,7 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "bd7574851e531d854b9def452b5bfe66"
+        "ac0f7442329493ee3cf630f161dad7cb"
     );
 
     // All hashes should be non-empty 32-char hex strings
@@ -1176,7 +1180,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
         let dst = dir.join(format!("v{version}.sfmr"));
         relabel_version(&src, &dst, version.into());
         let expected = format!(
-            "unsupported .sfmr format version {version} (this build reads versions 16 to 19)"
+            "unsupported .sfmr format version {version} (this build reads versions 16 to 20)"
         );
         for (reader, error) in every_reader_error(&dst) {
             match error {
@@ -3820,6 +3824,9 @@ fn archive_entry_names_pin_call_sites() {
 
     let expected = [
         "cameras/metadata.json.zst",
+        "colour_model/camera_response_covered_levels.1.float32.zst",
+        "colour_model/camera_response_q2.1.float32.zst",
+        "colour_model/camera_response_status.1.uint8.zst",
         "colour_model/camera_vignetting_covered_radii.1.float32.zst",
         "colour_model/camera_vignetting_rgb_r2_r4_r6.1.3.3.float32.zst",
         "colour_model/image_channel_offsets_rgb.3.3.float32.zst",

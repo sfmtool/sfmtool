@@ -18,7 +18,7 @@ Each format crate has one constant for the version its writer writes:
 
 | Format | Constant | Current version | Oldest version read |
 |--------|----------|-----------------|---------------------|
-| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 19 | 16 |
+| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 20 | 16 |
 | `.matches` | [`MATCHES_FORMAT_VERSION`](../../crates/sfmtool-matches-format/src/types.rs) | 10 | 10 |
 | `.sift` | [`SIFT_FORMAT_VERSION`](../../crates/sfmtool-sift-format/src/types.rs) | 2 | 2 |
 | `.camrig` | [`CAMRIG_FORMAT_VERSION`](../../crates/sfmtool-camrig-format/src/types.rs) | 2 | 2 |
@@ -62,7 +62,8 @@ reader which rules an older file follows. The cases met so far:
 
 - **A new required entry or key.** `.sfmr` version 15 requires each image's
   sharpness and gradient structure tensor, `.sfmr` version 19 requires the
-  `colour_model/` section, and `.sift` version 2 requires
+  `colour_model/` section, `.sfmr` version 20 requires the section's three
+  response entries and their `camera_response_status_names` legend, and `.sift` version 2 requires
   `image_to_gray` and the same two readings. The version tells a reader
   whether a file must have them.
 - **A new optional entry.** In this project a new optional entry also changes

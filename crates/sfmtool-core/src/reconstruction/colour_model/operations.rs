@@ -31,6 +31,9 @@ pub struct DroppedColourModel {
     /// ([`CameraVignetting::is_zero`](super::CameraVignetting::is_zero) is
     /// false).
     pub cameras_with_vignetting: usize,
+    /// The cameras whose response was calibrated
+    /// ([`CameraResponse::calibrated`](super::CameraResponse::calibrated)).
+    pub cameras_with_response: usize,
 }
 
 impl SfmrReconstruction {
@@ -46,15 +49,17 @@ impl SfmrReconstruction {
     /// [`StoredColourModel::from_calibration`] of its result: the model,
     /// the standard error of each calibrated image's record, and the
     /// calibration record with the connected sets, counts, held-out leftover
-    /// and options of this calibration. Too little data is a result, not an
+    /// in stops and in stored levels, and options of this calibration. Too little data is a result, not an
     /// error: a calibration that calibrated no image is stored as the
     /// identity model. The returned value is no longer the file this one was
     /// read from, so it carries no content hash until it is saved.
     ///
     /// The [`ColourCalibration`] returned beside it is the report of what
     /// was done: the images calibrated, the held-out leftover per channel
-    /// with its common and chromatic parts, the rounds, each camera's curve
-    /// and covered radius in its model, and the counts.
+    /// with its common and chromatic parts and in stored levels, the rounds,
+    /// each camera's curve and covered radius and its response and covered
+    /// level in its model, why each camera's response that is not
+    /// calibrated was left so, and the counts.
     ///
     /// # Errors
     ///
@@ -88,8 +93,8 @@ impl SfmrReconstruction {
     /// [`calibrate_uncalibrated_images_at_views`] with `views`, one per
     /// image, `None` for an image whose photograph is not to hand; see there
     /// for what is fitted and what `progress` receives. Every record that
-    /// was calibrated and every camera's vignetting stay bit for bit, and
-    /// nothing is recentred. The model held is replaced by
+    /// was calibrated and every camera's vignetting and response stay bit
+    /// for bit, and nothing is recentred. The model held is replaced by
     /// [`StoredColourModel::with_newly_calibrated_images`]: each newly
     /// calibrated image with its record and the standard error the
     /// calibration reported, and the calibration record still that of the
@@ -155,8 +160,8 @@ impl SfmrReconstruction {
     }
 
     /// This reconstruction with its colour model dropped: the identity
-    /// model, every image not calibrated, every camera with no curve and no
-    /// calibration record, as a new value with no content hash (the input is
+    /// model, every image not calibrated, every camera with no curve and the
+    /// identity response, and no calibration record, as a new value with no content hash (the input is
     /// unchanged), and what the dropped model held. A reconstruction that
     /// holds the identity model already is returned as it is, content hash
     /// included, since nothing changes.
@@ -168,6 +173,9 @@ impl SfmrReconstruction {
                 .count(),
             cameras_with_vignetting: (held.model().vignetting().iter())
                 .filter(|curve| !curve.is_zero())
+                .count(),
+            cameras_with_response: (held.model().response().iter())
+                .filter(|response| response.calibrated)
                 .count(),
         };
         if held.is_identity() {

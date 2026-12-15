@@ -103,8 +103,8 @@ class CalibrateColourModelTransform:
 class DropColourModelTransform:
     """Reset the colour model to the identity model
     (``SfmrReconstruction.drop_colour_model``): every image not calibrated,
-    every camera with no vignetting curve, and no calibration record. Reads
-    no files.
+    every camera with no vignetting curve and no response, and no
+    calibration record. Reads no files.
     """
 
     def apply(self, recon: SfmrReconstruction) -> SfmrReconstruction:
@@ -115,11 +115,13 @@ class DropColourModelTransform:
         images, cameras = recon.image_count, recon.camera_count
         calibrated = dropped["calibrated_images"]
         curves = dropped["cameras_with_vignetting"]
+        responses = dropped["cameras_with_response"]
         print(
             f"  Dropped the colour model: {calibrated} of {images} "
             f"image{'' if images == 1 else 's'} "
-            f"{'was' if calibrated == 1 else 'were'} calibrated and {curves} of "
-            f"{cameras} camera{'' if cameras == 1 else 's'} had a vignetting curve"
+            f"{'was' if calibrated == 1 else 'were'} calibrated, {curves} of "
+            f"{cameras} camera{'' if cameras == 1 else 's'} had a vignetting curve "
+            f"and {responses} had a calibrated response"
         )
         return out
 
@@ -140,11 +142,19 @@ def _stops(values) -> str:
     return ", ".join(f"{c} {v:.3f}" for c, v in zip("RGB", values))
 
 
+def _levels(values) -> str:
+    """Three per-channel figures in stored levels as ``R 5.5, G 5.4, B 6.2``."""
+    return ", ".join(f"{c} {v:.1f}" for c, v in zip("RGB", values))
+
+
 def _joint_summary(report: dict, names: list[str]) -> list[str]:
     """The ``xform`` summary of a joint calibration's report: the images
-    calibrated, the held-out leftover per channel with its common and
-    chromatic parts, the rounds, which cameras keep a vignetting curve and to
-    what radius, and the images left not calibrated."""
+    calibrated, the held-out leftover per channel in stops, with its common
+    and chromatic parts, and in stored levels, the rounds, which cameras keep
+    a vignetting curve and to what radius, which cameras' responses are
+    calibrated, to what level and with what ``log2_response`` there, the
+    cameras with data whose responses are not, and why, and the images left
+    not calibrated."""
     calibrated = report["calibrated_image_count"]
     images, points = len(names), report["point_count"]
     observations, rounds = report["observation_count"], report["rounds"]
@@ -163,7 +173,8 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     lines.append(
         f"  Held-out leftover: {_stops(report['held_out_leftover_stops_rgb'])} stops "
         f"(common {report['held_out_leftover_common_stops']:.3f}, "
-        f"chromatic {report['held_out_leftover_chromatic_stops']:.3f})"
+        f"chromatic {report['held_out_leftover_chromatic_stops']:.3f}); "
+        f"{_levels(report['held_out_leftover_levels_rgb'])} stored levels"
     )
     keeps = report["camera_keeps_vignetting"]
     radii = report["camera_covered_radii"]
@@ -173,6 +184,26 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     lines.append(
         "  Vignetting kept: " + (", ".join(curves) if curves else "by no camera")
     )
+    calibrated_responses = report["camera_response_calibrated"]
+    levels = report["camera_response_covered_levels"]
+    gains = report["camera_response_log2_gains_at_covered_levels"]
+    responses = [
+        f"camera {k} to stored level {levels[k]:.0f}, {gains[k]:.2f} stops there"
+        for k in range(len(calibrated_responses))
+        if calibrated_responses[k]
+    ]
+    lines.append(
+        "  Response calibrated: "
+        + (", ".join(responses) if responses else "by no camera")
+    )
+    # A camera with no data had nothing to fit, so it is not listed.
+    not_calibrated = [
+        f"camera {k} ({_response_reason(reason)})"
+        for k, reason in enumerate(report["camera_response_reasons"])
+        if reason is not None and reason["reason"] != "no_data"
+    ]
+    if not_calibrated:
+        lines.append("  Response not calibrated: " + ", ".join(not_calibrated))
     left = [n for n, c in zip(names, report["image_calibrated"]) if not c]
     if left:
         lines.append(f"  Left not calibrated: {_images(left)}")
@@ -214,6 +245,26 @@ def _uncalibrated_summary(report: dict, names: list[str]) -> list[str]:
     if left:
         lines.append(f"  Left not calibrated: {_images(left)}")
     return lines
+
+
+def _response_reason(reason: dict) -> str:
+    """One entry of a joint report's ``camera_response_reasons``, for a
+    camera with data, as a phrase."""
+    name = reason["reason"]
+    if name == "not_increasing":
+        return (
+            "not increasing: the curve of a half fit is not strictly increasing, "
+            "so two stored levels would stand for one light"
+        )
+    if name == "not_determined":
+        return (
+            f"not determined: standard error {reason['standard_error_stops']:.3f} "
+            f"stops, not below the leftover {reason['held_out_leftover_stops']:.3f}"
+        )
+    return (
+        f"not better: leftover {reason['levels_with']:.2f} stored levels with "
+        f"the response, not below {reason['levels_without']:.2f} without"
+    )
 
 
 def _reason(reason: dict) -> str:

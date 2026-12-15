@@ -226,6 +226,9 @@ impl TiedEntryContext<'_> {
             entries::colour_model_image_record_standard_errors_rgb(n),
             entries::colour_model_camera_vignetting_rgb_r2_r4_r6(metadata.camera_count),
             entries::colour_model_camera_vignetting_covered_radii(metadata.camera_count),
+            entries::colour_model_camera_response_q2(metadata.camera_count),
+            entries::colour_model_camera_response_covered_levels(metadata.camera_count),
+            entries::colour_model_camera_response_status(metadata.camera_count),
         ];
         expected.extend(ReadingColumn::ALL.iter().map(|column| column.entry(m)));
         if !(flag("has_normals") && flag("has_uv_frames")) {

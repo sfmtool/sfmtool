@@ -1529,7 +1529,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "calibrate_colour_model",
             description: "Calibrate one reconstruction's colour model jointly, as one version \
                           that replaces the model it holds: every image's exposure offset and \
-                          channel offsets and every camera's vignetting are fitted together \
+                          channel offsets and every camera's vignetting and response are \
+                          fitted together \
                           from the colours each point's patch has in the photographs, at the \
                           calibration's default settings, as sfm xform \
                           --calibrate-colour-model does. An image the data do not determine is \
@@ -1539,8 +1540,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           for convert_to_patch_surfaces. On a worker thread, replying as \
                           convert_to_patch_surfaces does, with the Action Log's sentence as \
                           report: the images calibrated, the held-out leftover per channel in \
-                          stops (also in the version's label), and the points, observations \
-                          and rounds it was fitted from. A run that leaves the model as it was \
+                          stops (also in the version's label) and in stored levels, the \
+                          points, observations and rounds it was fitted from, and which \
+                          cameras' responses were calibrated and why the others were not. A \
+                          run that leaves the model as it was \
                           pushes no version and replies changed: false. Refused on a \
                           reconstruction with no inline keypoints, no patch frames or no posed \
                           image. get_scene's colour_model and get_camera_image's \
@@ -1560,7 +1563,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           against the calibrated images that see the same points, and kept \
                           where its standard error is below the held-out leftover of the last \
                           joint calibration in every channel; every calibrated record and \
-                          every camera's vignetting stay as they are. As sfm xform \
+                          every camera's vignetting and response stay as they are. As sfm xform \
                           --calibrate-colour-model images=uncalibrated does, at the default \
                           settings. Reads the photographs and replies as \
                           calibrate_colour_model does; the report counts the images newly \
@@ -1583,10 +1586,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "drop_colour_model",
             description: "Reset one reconstruction's colour model to the identity model, as \
                           one version: every image not calibrated, every camera with no \
-                          vignetting curve and no calibration record, as sfm xform \
-                          --drop-colour-model does. Reads no file. On a worker thread, \
-                          replying as convert_to_patch_surfaces does, with a report naming how \
-                          many images were calibrated and how many cameras had a curve; undo \
+                          vignetting curve and the identity response, and no calibration \
+                          record, as sfm xform --drop-colour-model does. Reads no file. On a \
+                          worker thread, replying as convert_to_patch_surfaces does, with a \
+                          report naming how many images were calibrated, how many cameras had \
+                          a curve and how many had a calibrated response; undo \
                           puts the model back. Refused on a reconstruction that holds the \
                           identity model.",
             kind: Write,

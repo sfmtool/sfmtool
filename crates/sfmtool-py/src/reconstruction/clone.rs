@@ -1060,22 +1060,24 @@ fn finalize(
 /// every keyword argument is applied.
 ///
 /// A calibrated image's correction is its own record with the vignetting
-/// curve of the camera it was fitted with, so the rule keeps each image
-/// with that curve or resets it:
+/// curve and the response of the camera it was fitted with, so the rule
+/// keeps each image with those curves or resets it:
 ///
 /// - An image is **carried by name** where `inner` holds an image of its
 ///   name: the first image of that name, given to one image of `recon`.
-/// - A camera of `recon` takes the curve and covered radius of a camera of
-///   `inner` where at least one image carried by name uses it, every such
-///   image used that one camera of `inner`, and the two cameras have the
-///   same width and height. The indexes of the two cameras play no part, so
-///   a call that renumbers the cameras moves each curve with its images.
-///   Any other camera has no curve: one no carried image uses, one whose
-///   carried images come from two cameras of `inner`, and one of another
-///   size.
+/// - A camera of `recon` takes the vignetting curve, covered radius and
+///   response of a camera of `inner` where at least one image carried by
+///   name uses it, every such image used that one camera of `inner`, and
+///   the two cameras have the same width and height. The indexes of the two
+///   cameras play no part, so a call that renumbers the cameras moves each
+///   curve with its images. Any other camera has no vignetting curve and
+///   the identity response: one no carried image uses, one whose carried
+///   images come from two cameras of `inner`, and one of another size. The
+///   response does not depend on the size, but it goes with the vignetting,
+///   which does, so a camera has all of its curves or none.
 /// - An image carried by name keeps its record, with its standard error and
-///   its connected set, where its camera took a curve, which is then the
-///   curve its record was fitted with. Every other image is not calibrated.
+///   its connected set, where its camera took its curves, which are then the
+///   curves its record was fitted with. Every other image is not calibrated.
 ///
 /// So a subset, a reorder or a merge built on `inner` moves the records
 /// with their images, and the images a merge brings from another

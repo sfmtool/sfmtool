@@ -499,7 +499,7 @@ class TestReferenceObservations:
         out = tmp_path / "no_column.sfmr"
         write_sfmr(out, data, skip_recompute_depth_stats=True)
         assert np.all(read_sfmr(out)["reference_observations"] == -1)
-        assert read_sfmr_metadata(out)["version"] == 19
+        assert read_sfmr_metadata(out)["version"] == 20
 
 
 # ── The patch surface (points3d/patch_height_codes_y_x,
@@ -583,7 +583,7 @@ class TestPatchSurface:
         _assert_columns_identical(data, again)
         np.testing.assert_array_equal(again["patch_surface_status"], status)
         assert verify_sfmr(out) == (True, [])
-        assert read_sfmr_metadata(out)["version"] == 19
+        assert read_sfmr_metadata(out)["version"] == 20
 
         # The file states its legend and codings, verbatim.
         import json
@@ -1089,7 +1089,7 @@ class TestOptionalThumbnails:
         recon.clone_with_changes(thumbnails_y_x_rgb=None).save(out)
         loaded = SfmrReconstruction.load(out)
         assert loaded.thumbnails_y_x_rgb is None
-        assert loaded.metadata()["version"] == 19
+        assert loaded.metadata()["version"] == 20
         ok, errors = verify_sfmr(out)
         assert ok, errors
 
@@ -1188,7 +1188,7 @@ class TestPerImageIntrinsicAdjustments:
         out = tmp_path / "flagged.sfmr"
         write_sfmr(out, data)
         again = read_sfmr(out)
-        assert read_sfmr_metadata(out)["version"] == 19
+        assert read_sfmr_metadata(out)["version"] == 20
         assert again["per_image_adjustments"] == data["per_image_adjustments"]
         assert again["focal_adjustments"].dtype == np.float64
         assert again["focal_adjustments"].shape == (n_img,)
@@ -1309,7 +1309,7 @@ class TestPerImageLensCorrections:
         out = tmp_path / "scanlines.sfmr"
         write_sfmr(out, data)
         again = read_sfmr(out)
-        assert read_sfmr_metadata(out)["version"] == 19
+        assert read_sfmr_metadata(out)["version"] == 20
         assert again["rolling_shutter_scanlines"] == settings
         assert again["radial_bspline_adjustments"] is None
         assert again["rolling_shutter_rates_xyz"] is None
@@ -1505,7 +1505,7 @@ class TestMeasurementsIo:
         assert ok, errors
 
         meta = read_sfmr_metadata(out)
-        assert meta["version"] == 19
+        assert meta["version"] == 20
         assert meta["distance_measurement_count"] == 5
 
         reloaded = read_sfmr(out)

@@ -25,6 +25,7 @@ from sfmtool.fileio import (
     verify_sfmr,
     write_sfmr,
 )
+from sfmtool.geometry import CameraIntrinsics
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH
 
@@ -37,13 +38,20 @@ COLUMNS = [
     "image_record_standard_errors_rgb",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
+    "camera_response_q2",
+    "camera_response_covered_levels",
+    "camera_response_status",
 ]
+
+# The three per-camera response columns, the last of `COLUMNS`.
+RESPONSE_COLUMNS = COLUMNS[6:]
 
 
 def calibrated_model(images: int, cameras: int) -> dict:
     """A colour model with a distinct value in every place: every image
     calibrated but image 1, image 2 with a standard error that is not known,
-    the images in two connected sets, and every camera with a curve."""
+    the images in two connected sets, and every camera with a vignetting
+    curve and a calibrated response of its own."""
     step = np.arange(images, dtype=np.float32) / 64
     exposure = (0.25 - step).astype(np.float32)
     # `+ 0.0` so that image 0 holds `+0`, the spelling a file stores.
@@ -67,11 +75,17 @@ def calibrated_model(images: int, cameras: int) -> dict:
         "camera_vignetting_covered_radii": (
             0.75 + np.arange(cameras, dtype=np.float32) / 16
         ),
+        "camera_response_q2": (-0.5 - np.arange(cameras, dtype=np.float32) / 4),
+        "camera_response_covered_levels": (
+            200.5 + np.arange(cameras, dtype=np.float32)
+        ),
+        "camera_response_status": np.ones(cameras, dtype=np.uint8),
         "calibration": {
             "image_connected_sets": (np.arange(images) % 2).astype(np.uint32),
             "point_count": 259,
             "observation_count": 1235,
             "held_out_leftover_stops_rgb": [0.5, 0.25, 0.125],
+            "held_out_leftover_levels_rgb": [5.5, 4.25, 6.125],
             "held_out_leftover_common_stops": 0.375,
             "held_out_leftover_chromatic_stops": 0.0625,
             "options": {
@@ -133,6 +147,13 @@ def test_a_checked_in_file_reads_with_the_identity_model():
     assert model["camera_vignetting_rgb_r2_r4_r6"].shape == (cameras, 3, 3)
     assert not model["camera_vignetting_rgb_r2_r4_r6"].any()
     assert not model["camera_vignetting_covered_radii"].any()
+    # Every camera with the identity response.
+    for key in RESPONSE_COLUMNS:
+        assert model[key].shape == (cameras,), key
+        assert not model[key].any(), key
+    assert model["camera_response_q2"].dtype == np.float32
+    assert model["camera_response_covered_levels"].dtype == np.float32
+    assert model["camera_response_status"].dtype == np.uint8
 
 
 @pytest.mark.parametrize(
@@ -151,8 +172,13 @@ def test_the_dict_round_trips_a_calibrated_model_bit_for_bit(calibrated):
     path, model = calibrated
     assert verify_sfmr(path) == (True, [])
     data = read_sfmr(path)
-    assert data["metadata"]["version"] == 19
+    assert data["metadata"]["version"] == 20
     assert_same_model(data["colour_model"], model)
+    assert data["colour_model"]["calibration"]["held_out_leftover_levels_rgb"] == [
+        5.5,
+        4.25,
+        6.125,
+    ]
     # Written again from what was read: the same content.
     again = path.with_name("again.sfmr")
     write_sfmr(again, data)
@@ -237,6 +263,91 @@ def test_a_model_the_format_does_not_allow_is_refused(tmp_path):
     with pytest.raises(TypeError, match=r"colour_model\['image_status'\] must be"):
         write_sfmr(path, data)
     assert not path.exists()
+
+
+def test_a_response_the_format_does_not_allow_is_refused(tmp_path):
+    """A dict without a response column, or a calibration without the
+    leftover in stored levels, raises `KeyError` naming it; a response
+    column of another dtype `TypeError`; and a response the format refuses
+    `ValueError`, from a write, from `from_data` and from
+    `clone_with_changes`."""
+    shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
+    data = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    images, cameras = len(data["image_names"]), len(data["cameras"])
+    path = tmp_path / "refused.sfmr"
+    recon = SfmrReconstruction.from_data(tmp_path, data)
+
+    def refused(model, error, message):
+        data["colour_model"] = model
+        with pytest.raises(error, match=message):
+            write_sfmr(path, data)
+        with pytest.raises(error, match=message):
+            SfmrReconstruction.from_data(tmp_path, data)
+        with pytest.raises(error, match=message):
+            recon.clone_with_changes(colour_model=model)
+        assert not path.exists()
+
+    for key in RESPONSE_COLUMNS:
+        model = calibrated_model(images, cameras)
+        del model[key]
+        refused(model, KeyError, key)
+    model = calibrated_model(images, cameras)
+    del model["calibration"]["held_out_leftover_levels_rgb"]
+    refused(model, KeyError, "held_out_leftover_levels_rgb")
+    model = calibrated_model(images, cameras)
+    model["camera_response_status"] = model["camera_response_status"].astype(np.int32)
+    refused(model, TypeError, r"colour_model\['camera_response_status'\] must be")
+    model = calibrated_model(images, cameras)
+    model["camera_response_q2"] = model["camera_response_q2"].astype(np.float64)
+    refused(model, TypeError, r"colour_model\['camera_response_q2'\] must be")
+
+    for edit, message in [
+        (
+            lambda m: m["camera_response_covered_levels"].__setitem__(0, 300.0),
+            "colour_model/camera_response_covered_levels row 0 is 300",
+        ),
+        (
+            lambda m: m["camera_response_q2"].__setitem__(0, np.inf),
+            "colour_model/camera_response_q2 row 0 is not finite",
+        ),
+        (
+            lambda m: m["camera_response_status"].__setitem__(0, 0),
+            "camera 0's response is not calibrated and its coefficient is -0.5",
+        ),
+        (
+            lambda m: m["camera_response_status"].__setitem__(0, 2),
+            "colour_model/camera_response_status row 0 is 2",
+        ),
+        (
+            lambda m: m["camera_response_q2"].__setitem__(0, 2.0),
+            "camera 0's response, coefficient 2 to the covered level 200.5, is not "
+            "strictly increasing",
+        ),
+        (
+            lambda m: m.__setitem__(
+                "camera_response_q2", np.zeros(cameras + 1, np.float32)
+            ),
+            r"colour_model/camera_response_q2 has shape \[2\], not \[1\]",
+        ),
+        (
+            lambda m: m["calibration"].__setitem__(
+                "held_out_leftover_levels_rgb", [5.5, -1.0, 6.0]
+            ),
+            "calibration.held_out_leftover_levels_rgb\\[1\\] is -1",
+        ),
+    ]:
+        model = calibrated_model(images, cameras)
+        edit(model)
+        refused(model, ValueError, message)
+
+    # A calibration whose leftover in stored levels was not measured holds
+    # `None` there, and is written and read back so.
+    model = calibrated_model(images, cameras)
+    model["calibration"]["held_out_leftover_levels_rgb"] = None
+    data["colour_model"] = model
+    write_sfmr(path, data)
+    assert_same_model(read_sfmr(path)["colour_model"], model)
+    assert verify_sfmr(path) == (True, [])
 
 
 def test_a_zero_or_a_nan_spelled_another_way_is_the_same_file_content(calibrated):
@@ -383,6 +494,25 @@ def test_a_clone_leaves_an_image_of_another_name_or_camera_not_calibrated(calibr
             == model["camera_vignetting_rgb_r2_r4_r6"][0].tobytes()
         )
     assert got["camera_vignetting_covered_radii"].tolist() == [0.75, 0.75]
+    # The response goes with the vignetting.
+    assert curves(got) == [curves(model)[0]] * 2
+
+    # Image 5 on a second camera of another size: that camera takes no
+    # curve, neither the vignetting nor the response, and image 5 is not
+    # calibrated.
+    first = cameras[0]
+    smaller = CameraIntrinsics(
+        first.model, first.width - 2, first.height, dict(first.parameters)
+    )
+    got = saved_model(
+        recon.clone_with_changes(cameras=cameras + [smaller], camera_indexes=indexes),
+        "smaller_camera.sfmr",
+    )
+    assert curves(got)[0] == curves(model)[0]
+    assert not got["camera_vignetting_rgb_r2_r4_r6"][1].any()
+    for key in RESPONSE_COLUMNS:
+        assert got[key][1] == 0, key
+    assert got["image_status"][5] == 0
 
 
 def with_cameras(data: dict, camera_indexes) -> dict:
@@ -401,13 +531,12 @@ def with_cameras(data: dict, camera_indexes) -> dict:
 
 
 def curves(model: dict) -> list[bytes]:
-    """Each camera's coefficients and covered radius, as bytes."""
+    """Each camera's vignetting coefficients and covered radius, and its
+    response coefficient, covered level and status, as bytes: every curve a
+    camera has, which go together."""
     return [
-        coefficients.tobytes() + radius.tobytes()
-        for coefficients, radius in zip(
-            model["camera_vignetting_rgb_r2_r4_r6"],
-            model["camera_vignetting_covered_radii"],
-        )
+        b"".join(model[key][camera].tobytes() for key in COLUMNS[4:])
+        for camera in range(len(model["camera_vignetting_covered_radii"]))
     ]
 
 
@@ -492,6 +621,8 @@ def test_a_clone_that_drops_or_joins_cameras_leaves_no_curve_on_another_lens(
     got = read_sfmr(out)["colour_model"]
     assert not got["camera_vignetting_rgb_r2_r4_r6"].any()
     assert got["camera_vignetting_covered_radii"].tolist() == [0.0]
+    for key in RESPONSE_COLUMNS:
+        assert got[key].tolist() == [0], key
     assert got["image_status"].tolist() == [0] * images
     assert got["calibration"] is None
     assert joined.colour_model_is_identity and not recon.colour_model_is_identity
@@ -544,6 +675,8 @@ def test_a_merge_keeps_the_first_inputs_model_and_no_curve_on_another_lens(
     # The fused camera has no curve, and C, now at index 1, has C's.
     assert not got["camera_vignetting_rgb_r2_r4_r6"][0].any()
     assert got["camera_vignetting_covered_radii"][0] == 0.0
+    for key in RESPONSE_COLUMNS:
+        assert got[key][0] == 0, key
     assert curves(got)[1] == curves(model)[2]
     # C's images keep their records; the images of A and B and the four the
     # second input brings are not calibrated.
@@ -593,10 +726,10 @@ def test_a_command_that_removes_images_carries_the_model(calibrated):
         "seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr",
     ],
 )
-def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_version_19(tmp_path, name):
+def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_version_20(tmp_path, name):
     """A version 16 and a version 18 checked-in file, copied with their
-    workspace marker: `sfm ws upgrade` rewrites each at version 19 with the
-    identity model, and a calibrated version 19 file is left as it is."""
+    workspace marker: `sfm ws upgrade` rewrites each at version 20 with the
+    identity model, and a calibrated version 20 file is left as it is."""
     shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
     path = Path(shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name))
     before = read_sfmr(path)
@@ -612,7 +745,7 @@ def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_version_19(tmp_path,
     result = CliRunner().invoke(main, ["ws", "upgrade", str(tmp_path)], input="y\n")
     assert result.exit_code == 0, result.output
     after = read_sfmr(path)
-    assert after["metadata"]["version"] == 19
+    assert after["metadata"]["version"] == 20
     assert verify_sfmr(path) == (True, [])
     assert_same_model(after["colour_model"], before["colour_model"])
     assert after["colour_model"]["calibration"] is None

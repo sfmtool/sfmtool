@@ -3,16 +3,20 @@
 
 //! The `colour_model/` section: its round trip, its hash and its place in
 //! the content hash, every rule [`validate_colour_model`] and the metadata
-//! parser check, and how a file older than version 19 reads.
+//! parser check, how a file older than version 19 reads and how a file of
+//! version 19, which holds no camera response, reads.
 
 use ndarray::{Array1, Array2, Array3};
 
 use super::{decompressed_entries, make_test_data, relabel_version, rewrite_entries};
+use crate::colour_model::COLOUR_MODEL_APPLY_V19;
 use crate::*;
 
 /// A calibrated model for [`make_test_data`]'s three images and one camera,
 /// with a distinct value in every field: images 0 and 2 calibrated, image 2
-/// with a standard error that is not known, image 1 not calibrated.
+/// with a standard error that is not known, image 1 not calibrated, and the
+/// camera's response calibrated to a covered level between two stored
+/// values.
 fn calibrated_model() -> ColourModelColumns {
     ColourModelColumns {
         image_exposure_offsets: Array1::from_vec(vec![0.375, 0.0, -0.21]),
@@ -41,11 +45,15 @@ fn calibrated_model() -> ColourModelColumns {
             -0.1 * (ch as f32 + 1.0) + 0.01 * k as f32
         }),
         camera_vignetting_covered_radii: Array1::from_vec(vec![0.83]),
+        camera_response_q2: Array1::from_vec(vec![-1.25]),
+        camera_response_covered_levels: Array1::from_vec(vec![236.5]),
+        camera_response_status: Array1::from_vec(vec![1]),
         calibration: Some(ColourCalibrationRecord {
             image_connected_sets: vec![0, 4, 0],
             point_count: 259,
             observation_count: 1235,
             held_out_leftover_stops_rgb: [0.086, 0.075, 0.113],
+            held_out_leftover_levels_rgb: Some([5.52, 5.45, 6.16]),
             held_out_leftover_common_stops: 0.084,
             held_out_leftover_chromatic_stops: 0.048,
             options: StoredColourCalibrationOptions {
@@ -111,8 +119,27 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         bits(&read.image_channel_offsets_rgb),
         bits(&model.image_channel_offsets_rgb)
     );
+    let bits1 = |a: &Array1<f32>| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits1(&read.camera_response_q2),
+        bits1(&model.camera_response_q2)
+    );
+    assert_eq!(
+        bits1(&read.camera_response_covered_levels),
+        bits1(&model.camera_response_covered_levels)
+    );
+    assert_eq!(read.camera_response_status, Array1::from_vec(vec![1u8]));
+    let levels = read
+        .calibration
+        .as_ref()
+        .unwrap()
+        .held_out_leftover_levels_rgb;
+    assert_eq!(
+        levels.map(|l| l.map(f32::to_bits)),
+        Some([5.52f32, 5.45, 6.16].map(f32::to_bits))
+    );
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
-    assert_eq!(loaded.metadata.version, 19);
+    assert_eq!(loaded.metadata.version, 20);
 
     // The metadata states the calibration, the legend and the flags.
     let meta = stored_metadata(&path);
@@ -140,6 +167,46 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         meta["model"]["stages"][2]["definition"],
         COLOUR_MODEL_VIGNETTING
     );
+    assert_eq!(meta["model"]["apply"], COLOUR_MODEL_APPLY);
+    assert_eq!(meta["model"]["stages"][3]["name"], "response");
+    assert_eq!(meta["model"]["stages"][3]["scope"], "camera");
+    assert_eq!(
+        meta["model"]["stages"][3]["definition"],
+        COLOUR_MODEL_RESPONSE
+    );
+    assert_eq!(meta["model"]["stages"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        meta["camera_response_status_names"],
+        serde_json::json!(["not_calibrated", "calibrated"])
+    );
+    assert_eq!(meta.as_object().unwrap().len(), 7);
+    let stored_levels: Vec<f32> = meta["calibration"]["held_out_leftover_levels_rgb"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap() as f32)
+        .collect();
+    assert_eq!(stored_levels, vec![5.52, 5.45, 6.16]);
+    assert_eq!(meta["calibration"].as_object().unwrap().len(), 9);
+
+    // A calibration that did not measure the leftover in stored levels is
+    // stored with `null` in its place and reads back as not measured.
+    let mut unmeasured = calibrated_model();
+    unmeasured
+        .calibration
+        .as_mut()
+        .unwrap()
+        .held_out_leftover_levels_rgb = None;
+    let null_path = written(tmp.path(), "null.sfmr", Some(unmeasured.clone()));
+    assert_eq!(
+        stored_metadata(&null_path)["calibration"]["held_out_leftover_levels_rgb"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        read_sfmr(&null_path).unwrap().colour_model,
+        Some(unmeasured)
+    );
+    assert_eq!(verify_sfmr(&null_path).unwrap(), (true, vec![]));
 
     // A second write of what was read stores the same hashes.
     let mut again = read_sfmr(&path).unwrap();
@@ -208,7 +275,7 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
     let base = written(tmp.path(), "base.sfmr", Some(calibrated_model()));
     let base_hash = read_sfmr_content_hash(&base).unwrap();
     type Change = fn(&mut ColourModelColumns);
-    let changes: [(&str, Change); 16] = [
+    let changes: [(&str, Change); 21] = [
         ("exposure", |m| m.image_exposure_offsets[0] = 0.5),
         ("channel offsets", |m| {
             m.image_channel_offsets_rgb[[2, 0]] = -0.25;
@@ -229,6 +296,22 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
         }),
         ("covered radius", |m| {
             m.camera_vignetting_covered_radii[0] = 0.9
+        }),
+        ("response coefficient", |m| m.camera_response_q2[0] = -1.5),
+        ("covered level", |m| {
+            m.camera_response_covered_levels[0] = 230.0
+        }),
+        ("response status", |m| {
+            // A fitted coefficient of 0 against the same coefficient not
+            // calibrated is checked below; here the status goes with it.
+            m.camera_response_status[0] = 0;
+            m.camera_response_q2[0] = 0.0;
+        }),
+        ("leftover in stored levels", |m| {
+            m.calibration.as_mut().unwrap().held_out_leftover_levels_rgb = Some([5.52, 5.5, 6.16])
+        }),
+        ("leftover in stored levels not measured", |m| {
+            m.calibration.as_mut().unwrap().held_out_leftover_levels_rgb = None
         }),
         ("connected sets", |m| {
             m.calibration.as_mut().unwrap().image_connected_sets[2] = 1
@@ -287,6 +370,22 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
         assert_eq!(hash.cameras_xxh128, base_hash.cameras_xxh128, "{what}");
         assert_eq!(hash.metadata_xxh128, base_hash.metadata_xxh128, "{what}");
     }
+
+    // The status alone: a coefficient of 0 that was fitted and one that was
+    // not are different files.
+    let mut fitted_zero = calibrated_model();
+    fitted_zero.camera_response_q2[0] = 0.0;
+    let mut unfitted_zero = fitted_zero.clone();
+    unfitted_zero.camera_response_status[0] = 0;
+    let fitted = written(tmp.path(), "fitted_zero.sfmr", Some(fitted_zero));
+    let fitted_hash = read_sfmr_content_hash(&fitted).unwrap();
+    let unfitted = written(tmp.path(), "unfitted_zero.sfmr", Some(unfitted_zero));
+    let unfitted_hash = read_sfmr_content_hash(&unfitted).unwrap();
+    assert_ne!(
+        fitted_hash.colour_model_xxh128,
+        unfitted_hash.colour_model_xxh128
+    );
+    assert_ne!(fitted_hash.content_xxh128, unfitted_hash.content_xxh128);
 }
 
 #[test]
@@ -321,7 +420,7 @@ fn a_corrupted_colour_model_entry_fails_its_section_hash() {
 #[test]
 fn the_writer_refuses_a_model_the_format_does_not_allow() {
     type Change = fn(&mut ColourModelColumns);
-    let cases: [(&str, Change, &str); 22] = [
+    let cases: [(&str, Change, &str); 35] = [
         (
             "exposure shape",
             |m| m.image_exposure_offsets = Array1::zeros(4),
@@ -351,6 +450,21 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
             "radii shape",
             |m| m.camera_vignetting_covered_radii = Array1::zeros(0),
             "colour_model/camera_vignetting_covered_radii has shape [0], not [1]",
+        ),
+        (
+            "response coefficient shape",
+            |m| m.camera_response_q2 = Array1::zeros(2),
+            "colour_model/camera_response_q2 has shape [2], not [1]",
+        ),
+        (
+            "covered level shape",
+            |m| m.camera_response_covered_levels = Array1::zeros(0),
+            "colour_model/camera_response_covered_levels has shape [0], not [1]",
+        ),
+        (
+            "response status shape",
+            |m| m.camera_response_status = Array1::zeros(3),
+            "colour_model/camera_response_status has shape [3], not [1]",
         ),
         (
             "exposure not finite",
@@ -402,6 +516,69 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
             "a negative covered radius",
             |m| m.camera_vignetting_covered_radii[0] = -0.5,
             "colour_model/camera_vignetting_covered_radii row 0 is -0.5",
+        ),
+        (
+            "a response coefficient that is not finite",
+            |m| m.camera_response_q2[0] = f32::NEG_INFINITY,
+            "colour_model/camera_response_q2 row 0 is not finite: -inf",
+        ),
+        (
+            "a covered level above 255",
+            |m| m.camera_response_covered_levels[0] = 255.5,
+            "colour_model/camera_response_covered_levels row 0 is 255.5; a covered level is \
+             finite and from 0 to 255",
+        ),
+        (
+            "a negative covered level",
+            |m| m.camera_response_covered_levels[0] = -1.0,
+            "colour_model/camera_response_covered_levels row 0 is -1;",
+        ),
+        (
+            "a covered level that is not finite",
+            |m| m.camera_response_covered_levels[0] = f32::NAN,
+            "colour_model/camera_response_covered_levels row 0 is NaN;",
+        ),
+        (
+            "a response status past the legend",
+            |m| m.camera_response_status[0] = 2,
+            "colour_model/camera_response_status row 0 is 2, past the 2 names its legend gives",
+        ),
+        (
+            "a coefficient on a response that is not calibrated",
+            |m| m.camera_response_status[0] = 0,
+            "camera 0's response is not calibrated and its coefficient is -1.25; a response \
+             that is not calibrated has a coefficient of 0",
+        ),
+        (
+            "a response that is not increasing",
+            |m| m.camera_response_q2[0] = 2.0,
+            "camera 0's response, coefficient 2 to the covered level 236.5, is not strictly \
+             increasing",
+        ),
+        (
+            "a negative leftover in stored levels",
+            |m| {
+                m.calibration.as_mut().unwrap().held_out_leftover_levels_rgb =
+                    Some([5.52, -0.5, 6.16])
+            },
+            "calibration.held_out_leftover_levels_rgb[1] is -0.5; a held-out leftover is a \
+             finite number of stored levels",
+        ),
+        (
+            "a leftover in stored levels that is not finite",
+            |m| {
+                m.calibration.as_mut().unwrap().held_out_leftover_levels_rgb =
+                    Some([5.52, 5.45, f32::INFINITY])
+            },
+            "calibration.held_out_leftover_levels_rgb[2] is inf",
+        ),
+        (
+            "a leftover in stored levels that is NaN",
+            |m| {
+                m.calibration.as_mut().unwrap().held_out_leftover_levels_rgb =
+                    Some([f32::NAN, 5.45, 6.16])
+            },
+            "calibration.held_out_leftover_levels_rgb[0] is NaN",
         ),
         (
             "no calibration with calibrated images",
@@ -481,6 +658,22 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
         assert!(message.contains(expected), "{message}");
     }
     assert_eq!(validate_colour_model(&calibrated_model(), 3, 1), Ok(()));
+
+    // The edges of the response rules are allowed: a covered level of 0 and
+    // of 255, a fitted coefficient of 0, and a positive coefficient small
+    // enough to keep the curve increasing.
+    type ResponseEdit = fn(&mut ColourModelColumns);
+    let allowed: [ResponseEdit; 4] = [
+        |m| m.camera_response_covered_levels[0] = 0.0,
+        |m| m.camera_response_covered_levels[0] = 255.0,
+        |m| m.camera_response_q2[0] = 0.0,
+        |m| m.camera_response_q2[0] = 0.5,
+    ];
+    for edit in allowed {
+        let mut model = calibrated_model();
+        edit(&mut model);
+        assert_eq!(validate_colour_model(&model, 3, 1), Ok(()));
+    }
 }
 
 /// Copy `src` to `dst` with `colour_model/metadata.json` edited by `edit`.
@@ -503,7 +696,7 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
     let tmp = tempfile::tempdir().unwrap();
     let good = written(tmp.path(), "good.sfmr", Some(calibrated_model()));
     type Edit = fn(&mut serde_json::Value);
-    let cases: [(Edit, &str); 14] = [
+    let cases: [(Edit, &str); 25] = [
         (
             |m| m["extra"] = 1.into(),
             "colour_model/metadata.json has the key extra, which the format does not define",
@@ -534,6 +727,66 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
         (
             |m| m["model"]["response"] = "gamma".into(),
             "model has the key response, which the format does not define",
+        ),
+        (
+            |m| {
+                m["model"]["stages"].as_array_mut().unwrap().pop();
+            },
+            "colour_model/metadata.json's model is not the model format version 20 defines",
+        ),
+        (
+            |m| m["model"]["stages"][3]["definition"] = "log2_response = b*q^3".into(),
+            "model.stages[3].definition is \"log2_response = b*q^3\"",
+        ),
+        (
+            |m| m["model"]["apply"] = COLOUR_MODEL_APPLY_V19.into(),
+            "model.apply is",
+        ),
+        (
+            |m| {
+                m.as_object_mut()
+                    .unwrap()
+                    .remove("camera_response_status_names");
+            },
+            "colour_model/metadata.json has no camera_response_status_names",
+        ),
+        (
+            |m| m["camera_response_status_names"] = serde_json::json!(["not_calibrated", "fitted"]),
+            "camera_response_status_names[1] is \"fitted\", not one of [\"not_calibrated\", \
+             \"calibrated\"]",
+        ),
+        (
+            |m| {
+                m["camera_response_status_names"] =
+                    serde_json::json!(["not_calibrated", "not_calibrated"])
+            },
+            "camera_response_status_names[1] repeats \"not_calibrated\"",
+        ),
+        (
+            |m| m["camera_response_status_names"] = serde_json::json!([]),
+            "camera_response_status_names is empty, so it names no status at all",
+        ),
+        (
+            |m| m["camera_response_status_names"] = "calibrated".into(),
+            "camera_response_status_names is \"calibrated\", not a list of names",
+        ),
+        (
+            |m| m["calibration"]["held_out_leftover_levels_rgb"] = serde_json::json!([5.5, 5.4]),
+            "calibration.held_out_leftover_levels_rgb is [5.5,5.4], not three numbers, or null \
+             where the leftover was not measured",
+        ),
+        (
+            |m| m["calibration"]["held_out_leftover_levels_rgb"] = "5.5".into(),
+            "calibration.held_out_leftover_levels_rgb is \"5.5\", not three numbers",
+        ),
+        (
+            |m| {
+                m["calibration"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("held_out_leftover_levels_rgb");
+            },
+            "calibration has no held_out_leftover_levels_rgb",
         ),
         (
             |m| m["applied_to"]["visibility_bits"] = true.into(),
@@ -596,6 +849,43 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
         read_sfmr(&swapped).unwrap().colour_model,
         Some(calibrated_model())
     );
+    // So is a response legend in another order, and a legend of one name.
+    let swapped = tmp.path().join("swapped_response.sfmr");
+    rewrite_entries(&good, &swapped, |name, raw| match name {
+        "colour_model/metadata.json.zst" => {
+            let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+            json["camera_response_status_names"] =
+                serde_json::json!(["calibrated", "not_calibrated"]);
+            Some(serde_json::to_vec(&json).unwrap())
+        }
+        "colour_model/camera_response_status.1.uint8.zst" => {
+            Some(raw.iter().map(|&c| 1 - c).collect())
+        }
+        _ => None,
+    });
+    assert_eq!(
+        read_sfmr(&swapped).unwrap().colour_model,
+        Some(calibrated_model())
+    );
+    assert!(verify_sfmr(&swapped)
+        .unwrap()
+        .1
+        .iter()
+        .all(|e| !e.contains("camera_response_status")));
+    let single = tmp.path().join("single_response.sfmr");
+    rewrite_entries(&good, &single, |name, raw| match name {
+        "colour_model/metadata.json.zst" => {
+            let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+            json["camera_response_status_names"] = serde_json::json!(["calibrated"]);
+            Some(serde_json::to_vec(&json).unwrap())
+        }
+        "colour_model/camera_response_status.1.uint8.zst" => Some(vec![0]),
+        _ => None,
+    });
+    assert_eq!(
+        read_sfmr(&single).unwrap().colour_model,
+        Some(calibrated_model())
+    );
     // A stored code past the legend is refused.
     let past = tmp.path().join("past.sfmr");
     rewrite_entries(&good, &past, |name, _| {
@@ -603,10 +893,26 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
     });
     assert!(read_error(&past)
         .contains("colour_model/image_status row 2 is 2, past the 2 names its legend gives"));
+    let past = tmp.path().join("past_response.sfmr");
+    rewrite_entries(&good, &past, |name, _| {
+        (name == "colour_model/camera_response_status.1.uint8.zst").then(|| vec![2])
+    });
+    let expected =
+        "colour_model/camera_response_status row 0 is 2, past the 2 names its legend gives";
+    assert!(
+        read_error(&past).contains(expected),
+        "{}",
+        read_error(&past)
+    );
+    let (ok, errors) = verify_sfmr(&past).unwrap();
+    assert!(
+        !ok && errors.iter().any(|e| e.contains(expected)),
+        "{errors:?}"
+    );
 }
 
 #[test]
-fn a_version_18_file_reads_as_the_identity_model_and_saves_as_version_19() {
+fn a_version_18_file_reads_as_the_identity_model_and_saves_as_version_20() {
     let tmp = tempfile::tempdir().unwrap();
     let current = written(tmp.path(), "current.sfmr", None);
     for version in [16u32, 17, 18] {
@@ -648,7 +954,7 @@ fn a_version_18_file_reads_as_the_identity_model_and_saves_as_version_19() {
         );
         let saved = tmp.path().join(format!("from_v{version}.sfmr"));
         write_sfmr(&saved, &mut loaded).unwrap();
-        assert_eq!(read_sfmr_metadata(&saved).unwrap().version, 19);
+        assert_eq!(read_sfmr_metadata(&saved).unwrap().version, 20);
         assert_eq!(
             stored_metadata(&saved)["calibration"],
             serde_json::json!({ "state": "not_calibrated" })
@@ -658,6 +964,212 @@ fn a_version_18_file_reads_as_the_identity_model_and_saves_as_version_19() {
             .colour_model_xxh128
             .is_some());
         assert_eq!(verify_sfmr(&saved).unwrap(), (true, vec![]));
+    }
+}
+
+/// `entries` of a version 20 file, edited into what a writer of version 19
+/// wrote for the same records: no response entries, `metadata.json` at
+/// version 19, and `colour_model/metadata.json` with the version 19 `model`
+/// text, without the `camera_response_status_names` legend and without the
+/// calibration's `held_out_leftover_levels_rgb`.
+fn as_version_19(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let edit = |raw: &[u8], f: &dyn Fn(&mut serde_json::Value)| {
+        let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        f(&mut json);
+        serde_json::to_vec(&json).unwrap()
+    };
+    entries
+        .into_iter()
+        .filter(|(name, _)| !name.starts_with("colour_model/camera_response_"))
+        .map(|(name, raw)| {
+            let raw = match name.as_str() {
+                "metadata.json.zst" => edit(&raw, &|m| m["version"] = 19.into()),
+                "colour_model/metadata.json.zst" => edit(&raw, &|m| {
+                    let object = m.as_object_mut().unwrap();
+                    assert!(object.remove("camera_response_status_names").is_some());
+                    object.insert(
+                        "model".into(),
+                        crate::colour_model::colour_model_definition(19),
+                    );
+                    if let Some(calibration) = object["calibration"].as_object_mut() {
+                        calibration.remove("held_out_leftover_levels_rgb");
+                    }
+                }),
+                _ => raw,
+            };
+            (name, raw)
+        })
+        .collect()
+}
+
+#[test]
+fn a_version_19_file_reads_with_the_identity_response_and_saves_as_version_20() {
+    let tmp = tempfile::tempdir().unwrap();
+    let current = written(tmp.path(), "current.sfmr", Some(calibrated_model()));
+    let v19 = tmp.path().join("v19.sfmr");
+    let v19_entries = as_version_19(decompressed_entries(&current));
+    super::write_restamped(&v19_entries, &v19);
+    assert_eq!(
+        v19_entries
+            .iter()
+            .filter(|(name, _)| name.starts_with("colour_model/"))
+            .count(),
+        7
+    );
+    assert_eq!(verify_sfmr(&v19).unwrap(), (true, vec![]));
+
+    // The records, curves and calibration as stored, every camera with the
+    // identity response, and the leftover in stored levels not measured.
+    let mut loaded = read_sfmr(&v19).unwrap();
+    assert_eq!(loaded.metadata.version, 19);
+    let mut expected = calibrated_model().with_identity_response();
+    expected
+        .calibration
+        .as_mut()
+        .unwrap()
+        .held_out_leftover_levels_rgb = None;
+    let model = loaded.colour_model.clone().unwrap();
+    assert_eq!(model, expected);
+    assert_eq!(model.camera_response_q2.to_vec(), vec![0.0]);
+    assert_eq!(model.camera_response_covered_levels.to_vec(), vec![0.0]);
+    assert_eq!(
+        model.camera_response_status.to_vec(),
+        vec![ColourResponseStatus::NotCalibrated.code()]
+    );
+    assert_ne!(model, calibrated_model());
+
+    // Saved again, it is a version 20 file with all ten entries.
+    let saved = tmp.path().join("from_v19.sfmr");
+    write_sfmr(&saved, &mut loaded).unwrap();
+    assert_eq!(read_sfmr_metadata(&saved).unwrap().version, 20);
+    assert_eq!(
+        decompressed_entries(&saved)
+            .iter()
+            .filter(|(name, _)| name.starts_with("colour_model/"))
+            .count(),
+        10
+    );
+    let meta = stored_metadata(&saved);
+    assert_eq!(
+        meta["calibration"]["held_out_leftover_levels_rgb"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        meta["model"],
+        crate::colour_model::colour_model_definition(20)
+    );
+    assert_eq!(read_sfmr(&saved).unwrap().colour_model, Some(expected));
+    assert_eq!(verify_sfmr(&saved).unwrap(), (true, vec![]));
+
+    // A version 19 file states the version 19 metadata exactly: the version
+    // 20 model text, the response legend and the leftover in stored levels
+    // are each refused in it.
+    type Edit = fn(&mut serde_json::Value);
+    let cases: [(Edit, &str); 3] = [
+        (
+            |m| m["model"] = crate::colour_model::colour_model_definition(20),
+            "colour_model/metadata.json's model is not the model format version 19 defines",
+        ),
+        (
+            |m| {
+                m["camera_response_status_names"] =
+                    serde_json::json!(["not_calibrated", "calibrated"])
+            },
+            "colour_model/metadata.json has the key camera_response_status_names, which the \
+             format does not define",
+        ),
+        (
+            |m| {
+                m["calibration"]["held_out_leftover_levels_rgb"] =
+                    serde_json::json!([5.52, 5.45, 6.16])
+            },
+            "calibration has the key held_out_leftover_levels_rgb, which the format does not \
+             define",
+        ),
+    ];
+    for (edit, expected) in cases {
+        let bad = tmp.path().join("bad_v19.sfmr");
+        let entries: Vec<(String, Vec<u8>)> = v19_entries
+            .iter()
+            .cloned()
+            .map(|(name, raw)| {
+                if name != "colour_model/metadata.json.zst" {
+                    return (name, raw);
+                }
+                let mut json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+                edit(&mut json);
+                (name, serde_json::to_vec(&json).unwrap())
+            })
+            .collect();
+        super::write_restamped(&entries, &bad);
+        let message = read_error(&bad);
+        assert!(message.contains(expected), "{message}");
+        let (ok, errors) = verify_sfmr(&bad).unwrap();
+        assert!(
+            !ok && errors.iter().any(|e| e.contains(expected)),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn the_response_entries_go_with_version_20() {
+    let tmp = tempfile::tempdir().unwrap();
+    let current = written(tmp.path(), "current.sfmr", Some(calibrated_model()));
+    let entries = decompressed_entries(&current);
+    let v19_entries = as_version_19(entries.clone());
+    let response_entries = [
+        "colour_model/camera_response_covered_levels.1.float32.zst",
+        "colour_model/camera_response_q2.1.float32.zst",
+        "colour_model/camera_response_status.1.uint8.zst",
+    ];
+    for entry in response_entries {
+        // A version 19 file carrying one of the three, with every hash
+        // restamped so that the entry alone is what is wrong.
+        let carrying = tmp.path().join("v19_carrying.sfmr");
+        let mut with_one = v19_entries.clone();
+        with_one.push(
+            entries
+                .iter()
+                .find(|(name, _)| name == entry)
+                .unwrap()
+                .clone(),
+        );
+        super::write_restamped(&with_one, &carrying);
+        let expected = "version 19 .sfmr file must not carry colour_model/camera_response_ \
+                        entries (introduced in version 20)";
+        for (reader, error) in super::every_reader_error(&carrying) {
+            let error = error.unwrap_or_else(|| panic!("{entry}: {reader} read it"));
+            assert!(
+                error.to_string().contains(expected),
+                "{entry}: {reader}: {error}"
+            );
+        }
+        let (ok, errors) = verify_sfmr(&carrying).unwrap();
+        assert!(
+            !ok && errors.iter().any(|e| e.contains(expected)),
+            "{entry}: {errors:?}"
+        );
+
+        // A version 20 file without it.
+        let missing = tmp.path().join("v20_missing.sfmr");
+        let without: Vec<(String, Vec<u8>)> = entries
+            .iter()
+            .filter(|(name, _)| name != entry)
+            .cloned()
+            .collect();
+        super::write_restamped(&without, &missing);
+        // The reader and the verifier each name the entry and the version
+        // that requires it.
+        let expected =
+            format!("the file has no {entry}, which every file of version 20 or later carries");
+        let message = read_error(&missing);
+        assert!(message.contains(&expected), "{entry}: {message}");
+        let (ok, errors) = verify_sfmr(&missing).unwrap();
+        assert!(
+            !ok && errors.iter().any(|e| e.contains(&expected)),
+            "{entry}: {errors:?}"
+        );
     }
 }
 
@@ -860,10 +1372,54 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
         read_sfmr_content_hash(&plus).unwrap().content_xxh128
     );
 
+    // So is a `-0` response coefficient, covered level or leftover in stored
+    // levels, which `validate_colour_model` refuses as given.
+    let mut zero = calibrated_model();
+    zero.camera_response_q2[0] = 0.0;
+    zero.camera_response_covered_levels[0] = 0.0;
+    zero.calibration
+        .as_mut()
+        .unwrap()
+        .held_out_leftover_levels_rgb = Some([0.0, 5.45, 6.16]);
+    let zero_plus = written(tmp.path(), "zero_plus.sfmr", Some(zero.clone()));
+    type Negate = fn(&mut ColourModelColumns);
+    let negations: [(Negate, &str); 3] = [
+        (
+            |m| m.camera_response_q2[0] = -0.0,
+            "colour_model/camera_response_q2 holds -0 or a NaN of another bit pattern than \
+             0x7FC00000 at value 0",
+        ),
+        (
+            |m| m.camera_response_covered_levels[0] = -0.0,
+            "colour_model/camera_response_covered_levels holds -0 or a NaN of another bit \
+             pattern than 0x7FC00000 at value 0",
+        ),
+        (
+            |m| {
+                m.calibration.as_mut().unwrap().held_out_leftover_levels_rgb =
+                    Some([-0.0, 5.45, 6.16])
+            },
+            "calibration.held_out_leftover_levels_rgb[0] is -0; a held-out leftover is a \
+             finite number of stored levels, 0 or more, with 0 stored as +0",
+        ),
+    ];
+    for (negate, expected) in negations {
+        let mut minus = zero.clone();
+        negate(&mut minus);
+        let refusal = validate_colour_model(&minus, 3, 1).unwrap_err();
+        assert!(refusal.contains(expected), "{refusal}");
+        let path = written(tmp.path(), "zero_minus.sfmr", Some(minus));
+        assert_eq!(
+            read_sfmr_content_hash(&path).unwrap().content_xxh128,
+            read_sfmr_content_hash(&zero_plus).unwrap().content_xxh128,
+            "{expected}"
+        );
+    }
+
     // A file that stores another spelling is refused by the reader and
     // reported by the verifier: `-0` in an exposure offset, and another
     // `NaN` in a standard error.
-    let cases: [(&str, usize, u32, &str); 2] = [
+    let cases: [(&str, usize, u32, &str); 4] = [
         (
             "colour_model/image_exposure_offsets.3.float32.zst",
             4,
@@ -877,6 +1433,20 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
             0x7FC0_0001,
             "colour_model/image_record_standard_errors_rgb holds -0 or a NaN of another bit \
              pattern than 0x7FC00000 at value 3",
+        ),
+        (
+            "colour_model/camera_response_q2.1.float32.zst",
+            0,
+            0x7FC0_0001,
+            "colour_model/camera_response_q2 holds -0 or a NaN of another bit pattern than \
+             0x7FC00000 at value 0",
+        ),
+        (
+            "colour_model/camera_response_covered_levels.1.float32.zst",
+            0,
+            (-0.0f32).to_bits(),
+            "colour_model/camera_response_covered_levels holds -0 or a NaN of another bit \
+             pattern than 0x7FC00000 at value 0",
         ),
     ];
     for (entry, at, value, expected) in cases {
@@ -911,6 +1481,30 @@ fn only_columns_of_some_image_and_camera_count_are_an_identity_model() {
     curves.camera_vignetting_rgb_r2_r4_r6 = Array3::zeros((1, 3, 2));
     assert!(!curves.is_identity());
     assert!(ColourModelColumns::identity(8, 2).is_identity());
+    // A camera with any part of a response, or a response column of another
+    // length, is not the identity model either.
+    type Edit = fn(&mut ColourModelColumns);
+    let responses: [Edit; 5] = [
+        |m| m.camera_response_q2[1] = -0.5,
+        |m| m.camera_response_covered_levels[1] = 200.0,
+        |m| m.camera_response_status[1] = ColourResponseStatus::Calibrated.code(),
+        |m| m.camera_response_q2 = Array1::zeros(3),
+        |m| m.camera_response_status = Array1::zeros(1),
+    ];
+    for edit in responses {
+        let mut model = ColourModelColumns::identity(8, 2);
+        edit(&mut model);
+        assert!(!model.is_identity(), "{model:?}");
+    }
+    // `with_identity_response` gives back the identity response for the
+    // cameras of the curves, whatever the response columns held.
+    let mut fitted = ColourModelColumns::identity(8, 2);
+    fitted.camera_response_q2 = Array1::from_vec(vec![-1.0, -2.0, -3.0]);
+    fitted.camera_response_status = Array1::from_vec(vec![1]);
+    assert_eq!(
+        fitted.with_identity_response(),
+        ColourModelColumns::identity(8, 2)
+    );
 
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("refused.sfmr");

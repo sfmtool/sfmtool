@@ -227,7 +227,12 @@ pub fn quantile_of_sorted(sorted: &[f64], q: f64) -> f64 {
     let low = (position.floor() as usize).min(n - 1);
     let high = (low + 1).min(n - 1);
     let t = position - low as f64;
-    let (a, b) = (sorted[low], sorted[high]);
+    interpolate_order_statistics(sorted[low], sorted[high], t)
+}
+
+/// The value the share `t` of the way from the order statistic `a` to the
+/// next one, `b`, by the arithmetic [`quantile_of_sorted`] documents.
+fn interpolate_order_statistics(a: f64, b: f64, t: f64) -> f64 {
     let gap = b - a;
     if gap.is_finite() {
         if t >= 0.5 {
@@ -267,6 +272,37 @@ pub fn quantile_in_place(values: &mut [f64], q: f64) -> f64 {
 pub fn quantile(values: &[f64], q: f64) -> f64 {
     let mut scratch = values.to_vec();
     quantile_in_place(&mut scratch, q)
+}
+
+/// [`quantile_of_sorted`] of a population given as counts: `counts[v]` is
+/// how many times the whole number `v` occurs. `NaN` when every count is
+/// zero.
+///
+/// It is the number [`quantile_in_place`] gives for the values written out,
+/// to the last bit, without writing them out: the colour calibration takes
+/// a quantile of the 8-bit values of every texel it uses, which number in
+/// the tens of millions (`specs/core/reconstruction/colour-model.md`).
+pub fn quantile_of_counts(counts: &[u64], q: f64) -> f64 {
+    let n: u64 = counts.iter().sum();
+    if n == 0 {
+        return f64::NAN;
+    }
+    let position = q * (n - 1) as f64;
+    let low = (position.floor() as u64).min(n - 1);
+    let high = (low + 1).min(n - 1);
+    let t = position - low as f64;
+    // The value at a rank: the first whose counts reach past it.
+    let at = |rank: u64| {
+        let mut passed = 0;
+        for (value, &count) in counts.iter().enumerate() {
+            passed += count;
+            if passed > rank {
+                return value as f64;
+            }
+        }
+        f64::NAN
+    };
+    interpolate_order_statistics(at(low), at(high), t)
 }
 
 /// SplitMix64 step: advance `state` and return the mixed output.

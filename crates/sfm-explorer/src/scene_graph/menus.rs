@@ -624,9 +624,9 @@ fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         .add_enabled(refusal.is_none(), egui::Button::new(CALIBRATE_COLOUR_MODEL))
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
-            "Fit every image's exposure and colour balance and every camera's vignetting from \
-             the colours the points' patches have in each photograph, as one version that \
-             replaces the colour model. An image the data do not determine is left not \
+            "Fit every image's exposure and colour balance and every camera's vignetting and \
+             response from the colours the points' patches have in each photograph, as one \
+             version that replaces the colour model. An image the data do not determine is left not \
              calibrated. Reads every photograph the points observe. Runs on a worker thread \
              and can be cancelled; Undo (Ctrl+Z) puts the colour model back.",
         );
@@ -648,7 +648,7 @@ fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         .on_hover_text(
             "Fit the exposure and colour balance of each image that is not calibrated against \
              the calibrated images that see the same points, as one version. Every calibrated \
-             image and every camera's vignetting stay as they are. Reads every photograph the \
+             image and every camera's vignetting and response stay as they are. Reads every photograph the \
              points observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) puts \
              the colour model back.",
         );
@@ -666,7 +666,8 @@ fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(format!(
             "Reset the colour model to the identity model, as one version: every image not \
-             calibrated and every camera without a vignetting curve. Reads no files. Runs on a \
+             calibrated and every camera without a vignetting curve and with the identity \
+             response. Reads no files. Runs on a \
              worker thread; Undo (Ctrl+Z) puts the colour model back. {}",
             crate::state::edits::colour_model_state(node)
         ));

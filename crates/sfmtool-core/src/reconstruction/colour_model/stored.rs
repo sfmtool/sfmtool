@@ -8,15 +8,15 @@
 use ndarray::{Array1, Array2, Array3};
 use sfmtool_sfmr_format::{
     validate_colour_model, ColourCalibrationRecord, ColourImageStatus, ColourModelColumns,
-    ReadingSampler, StoredColourCalibrationOptions,
+    ColourResponseStatus, ReadingSampler, StoredColourCalibrationOptions,
 };
 
 use crate::camera::sampler::{Sampler, SamplerChoice};
 
 use super::{
-    CameraVignetting, ColourCalibration, ColourCalibrationOptions, ColourCalibrationState,
-    ColourModel, ColourModelError, ImageCalibrationOutcome, ImageColourRecord,
-    UncalibratedImageCalibration,
+    CameraResponse, CameraVignetting, ColourCalibration, ColourCalibrationOptions,
+    ColourCalibrationState, ColourModel, ColourModelError, ImageCalibrationOutcome,
+    ImageColourRecord, UncalibratedImageCalibration,
 };
 
 /// The colour model a reconstruction holds: the [`ColourModel`], per image
@@ -62,9 +62,10 @@ impl PartialEq for StoredColourModel {
 }
 
 impl StoredColourModel {
-    /// The identity model with no image calibrated and no calibration: what
-    /// a reconstruction holds before any calibration, and what a `.sfmr`
-    /// file older than version 19 reads as.
+    /// The identity model with no image calibrated, no camera's response
+    /// calibrated and no calibration: what a reconstruction holds before
+    /// any calibration, and what a `.sfmr` file older than version 19 reads
+    /// as.
     pub fn identity(image_count: usize, camera_count: usize) -> Self {
         Self {
             model: ColourModel::identity(image_count, camera_count),
@@ -106,7 +107,8 @@ impl StoredColourModel {
 
     /// What a reconstruction stores of a joint calibration's result: its
     /// model, the standard error of each calibrated image's record, and its
-    /// connected sets, counts, held-out leftover and options. A calibration
+    /// connected sets, counts, held-out leftover in stops and in stored
+    /// levels, and options. A calibration
     /// that calibrated no image is stored as the identity model with no
     /// calibration record.
     ///
@@ -150,6 +152,7 @@ impl StoredColourModel {
                 held_out_leftover_stops_rgb: calibration.held_out_leftover_stops_rgb,
                 held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
                 held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
+                held_out_leftover_levels_rgb: Some(calibration.held_out_leftover_levels_rgb),
                 options: stored_options(&calibration.options),
             }),
         )
@@ -234,8 +237,9 @@ impl StoredColourModel {
     }
 
     /// Whether this is an identity model: no image calibrated and no camera
-    /// with a curve. Identity models of different image and camera counts
-    /// say the same thing, that nothing was fitted.
+    /// with a curve, a covered radius, a calibrated response or a covered
+    /// level. Identity models of different image and camera counts say the
+    /// same thing, that nothing was fitted.
     pub fn is_identity(&self) -> bool {
         self.model.images.iter().all(|record| !record.calibrated)
             && self
@@ -243,9 +247,15 @@ impl StoredColourModel {
                 .vignetting
                 .iter()
                 .all(|v| *v == CameraVignetting::default())
+            && self
+                .model
+                .response
+                .iter()
+                .all(|r| *r == CameraResponse::default())
     }
 
-    /// The model: one record per image and one vignetting per camera.
+    /// The model: one record per image, and one vignetting and one response
+    /// per camera.
     pub fn model(&self) -> &ColourModel {
         &self.model
     }
@@ -276,7 +286,8 @@ impl StoredColourModel {
     /// `images[j]` is `None`: not calibrated, with no standard error, and
     /// in a connected set of its own, numbered past every set in use, since
     /// its exposure relative to every other image is unknown. Camera `k` of
-    /// the result is camera `cameras[k]`, or a camera with no curve.
+    /// the result is camera `cameras[k]`, with its curve and its response,
+    /// or a camera with no curve and the identity response.
     ///
     /// The calibration record's counts, held-out leftover and options are
     /// kept as they are: they describe the last joint calibration as it
@@ -348,6 +359,7 @@ impl StoredColourModel {
     pub fn to_columns(&self) -> ColourModelColumns {
         let images = self.model.images();
         let vignetting = self.model.vignetting();
+        let response = self.model.response();
         let n = images.len();
         let mut columns = ColourModelColumns {
             image_exposure_offsets: Array1::from_iter(images.iter().map(|r| r.exposure_offset)),
@@ -372,6 +384,17 @@ impl StoredColourModel {
             camera_vignetting_covered_radii: Array1::from_iter(
                 vignetting.iter().map(|v| v.covered_radius),
             ),
+            camera_response_q2: Array1::from_iter(response.iter().map(|r| r.coefficient)),
+            camera_response_covered_levels: Array1::from_iter(
+                response.iter().map(|r| r.covered_level),
+            ),
+            camera_response_status: Array1::from_iter(response.iter().map(|r| {
+                if r.calibrated {
+                    ColourResponseStatus::Calibrated.code()
+                } else {
+                    ColourResponseStatus::NotCalibrated.code()
+                }
+            })),
             calibration: self.calibration.clone(),
         };
         columns.canonicalize();
@@ -409,8 +432,16 @@ impl StoredColourModel {
                 covered_radius: columns.camera_vignetting_covered_radii[c],
             })
             .collect();
+        let response = (0..camera_count)
+            .map(|c| CameraResponse {
+                coefficient: columns.camera_response_q2[c],
+                covered_level: columns.camera_response_covered_levels[c],
+                calibrated: columns.camera_response_status[c]
+                    == ColourResponseStatus::Calibrated.code(),
+            })
+            .collect();
         Ok(Self {
-            model: ColourModel::new(images, vignetting)?,
+            model: ColourModel::new(images, vignetting, response)?,
             image_record_standard_errors_stops_rgb: (0..image_count)
                 .map(|i| [0, 1, 2].map(|k| columns.image_record_standard_errors_rgb[[i, k]]))
                 .collect(),
@@ -442,8 +473,8 @@ impl StoredColourModel {
     /// A stored model of `images` images and `cameras` cameras with a
     /// distinct value in every place, for tests: every image calibrated but
     /// image 1, image 2 with a standard error that is not known, the images
-    /// in two connected sets, every camera with a curve, and a calibration
-    /// record.
+    /// in two connected sets, every camera with a curve and a calibrated
+    /// response, and a calibration record.
     pub(crate) fn for_tests(images: usize, cameras: usize) -> Self {
         let records = (0..images)
             .map(|i| {
@@ -467,6 +498,13 @@ impl StoredColourModel {
                 covered_radius: 0.75 + c as f32 / 16.0,
             })
             .collect();
+        let response = (0..cameras)
+            .map(|c| CameraResponse {
+                coefficient: -0.5 - 0.125 * c as f32,
+                covered_level: 200.0 + c as f32,
+                calibrated: true,
+            })
+            .collect();
         let errors = (0..images)
             .map(|i| match i {
                 1 | 2 => [f32::NAN; 3],
@@ -474,7 +512,7 @@ impl StoredColourModel {
             })
             .collect();
         Self::new(
-            ColourModel::new(records, vignetting).unwrap(),
+            ColourModel::new(records, vignetting, response).unwrap(),
             errors,
             Some(ColourCalibrationRecord {
                 image_connected_sets: (0..images as u32).map(|i| i % 2).collect(),
@@ -483,6 +521,7 @@ impl StoredColourModel {
                 held_out_leftover_stops_rgb: [0.086, 0.075, 0.113],
                 held_out_leftover_common_stops: 0.084,
                 held_out_leftover_chromatic_stops: 0.048,
+                held_out_leftover_levels_rgb: Some([3.05, 2.52, 3.15]),
                 options: stored_options(&ColourCalibrationOptions::default()),
             }),
         )
@@ -525,11 +564,14 @@ pub(crate) fn assert_colour_model_carried(
                 .chain(&c.image_record_standard_errors_rgb)
                 .chain(&c.camera_vignetting_rgb_r2_r4_r6)
                 .chain(&c.camera_vignetting_covered_radii)
+                .chain(&c.camera_response_q2)
+                .chain(&c.camera_response_covered_levels)
                 .copied()
                 .collect(),
         )
     };
     assert_eq!(floats(&is), floats(&was));
     assert_eq!(is.image_status, was.image_status);
+    assert_eq!(is.camera_response_status, was.camera_response_status);
     assert_eq!(is.calibration, was.calibration);
 }
