@@ -842,3 +842,127 @@ fn zoom_to_fit_moves_nothing_while_a_camera_is_held() {
         "no transition was started"
     );
 }
+
+// ── Following the photograph across a renumbering ───────────────────────
+
+/// The `.sfmr` name of image `index` of the node.
+fn image_name(state: &AppState, index: usize) -> String {
+    state.scene[0].recon().image_set.images[index].name.clone()
+}
+
+/// An undo that gives the held photograph another index moves the lock and
+/// camera view to that index, keeps the pending pose, and a commit then moves
+/// the photograph that was taken in hand and no other.
+#[test]
+fn a_held_camera_follows_its_photograph_across_an_undo_that_renumbers_it() {
+    let (mut state, mut viewer, id) = plain();
+    let name = image_name(&state, IMAGE);
+    // Deleting an image before it moves the photograph down one index.
+    state.delete_image(ImageRef::new(id, 1)).expect("an image");
+    follow_camera_view_image(&mut viewer, &state);
+    let moved_down = ImageRef::new(id, IMAGE - 1);
+    assert_eq!(image_name(&state, IMAGE - 1), name);
+    assert_eq!(
+        viewer.camera_view.as_ref().map(|v| v.image),
+        Some(moved_down)
+    );
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    assert_eq!(
+        viewer.camera_lock.as_ref().map(|l| l.image),
+        Some(moved_down)
+    );
+    viewer.camera.nodal_pan(60.0, 20.0);
+    let pending = pending_pose(&viewer, &state.scene[0]);
+
+    // The undo puts the photograph back at its old index, and another one at
+    // the index the lock holds.
+    state.undo(id).expect("the deletion to undo");
+    assert_ne!(image_name(&state, IMAGE - 1), name);
+    resnap_camera_view(&mut viewer, &state);
+
+    let back = ImageRef::new(id, IMAGE);
+    assert_eq!(viewer.camera_lock.as_ref().map(|l| l.image), Some(back));
+    assert_eq!(viewer.camera_view.as_ref().map(|v| v.image), Some(back));
+    let (degrees, distance) = apart(&pending_pose(&viewer, &state.scene[0]), &pending);
+    assert!(
+        degrees < 1e-9 && distance < 1e-9,
+        "the held camera was snapped: {degrees} deg, {distance}"
+    );
+    let neighbour =
+        sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), IMAGE - 1);
+    commit(&mut viewer, &mut state).expect("a movable camera");
+    let (degrees, distance) = apart(&stored_pose(&state), &pending);
+    assert!(
+        degrees < 1e-6 && distance < 1e-6,
+        "the commit did not move the photograph taken in hand"
+    );
+    let after =
+        sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), IMAGE - 1);
+    let (degrees, distance) = apart(&after, &neighbour);
+    assert!(
+        degrees < 1e-9 && distance < 1e-9,
+        "another camera moved: {degrees} deg, {distance}"
+    );
+}
+
+/// A redo that deletes the held photograph drops the lock with nothing
+/// committed and ends camera view.
+#[test]
+fn a_held_camera_whose_photograph_a_redo_deletes_is_dropped() {
+    let (mut state, mut viewer, id) = plain();
+    state
+        .delete_image(ImageRef::new(id, IMAGE))
+        .expect("an image");
+    follow_camera_view_image(&mut viewer, &state);
+    assert!(viewer.camera_view.is_none(), "the photograph is gone");
+    state.undo(id).expect("the deletion to undo");
+    viewer
+        .jump_to_camera_view(ImageRef::new(id, IMAGE), &state.scene[0])
+        .expect("the image is back");
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    viewer.camera.nodal_pan(60.0, 20.0);
+    let versions = state.scene[0].history.versions().len();
+
+    state.redo(id).expect("the deletion to redo");
+    resnap_camera_view(&mut viewer, &state);
+
+    assert!(viewer.camera_lock.is_none(), "the lock was kept");
+    assert!(viewer.camera_view.is_none(), "camera view was kept");
+    assert_eq!(state.scene[0].history.versions().len(), versions);
+}
+
+/// An edit that renumbers the images while a transition eases into camera
+/// view moves the view the transition will take up to its photograph's new
+/// index, and one that deletes that photograph lands the transition with no
+/// camera view.
+#[test]
+fn an_eased_entry_into_camera_view_follows_its_photograph() {
+    let (mut state, mut viewer, id) = plain();
+    viewer.camera_view = None;
+    let name = image_name(&state, IMAGE);
+    let node = &state.scene[0];
+    viewer.enter_camera_view(ImageRef::new(id, IMAGE), node, 0.0, &mut state.action_log);
+    assert!(viewer.camera_view.is_none(), "the entry eases");
+
+    state.delete_image(ImageRef::new(id, 1)).expect("an image");
+    follow_camera_view_image(&mut viewer, &state);
+    let moved_down = ImageRef::new(id, IMAGE - 1);
+    assert_eq!(
+        viewer.transition_end().and_then(|end| end.3),
+        Some(moved_down)
+    );
+    viewer.finish_transition();
+    let view = viewer.camera_view.as_ref().expect("the entry landed");
+    assert_eq!(view.image, moved_down);
+    assert_eq!(view.name, name);
+
+    // The same entry, with the photograph deleted under the ease.
+    viewer.camera_view = None;
+    let node = &state.scene[0];
+    viewer.enter_camera_view(moved_down, node, 0.0, &mut state.action_log);
+    state.delete_image(moved_down).expect("an image");
+    follow_camera_view_image(&mut viewer, &state);
+    assert!(viewer.transition_end().is_some(), "the ease was ended");
+    viewer.finish_transition();
+    assert!(viewer.camera_view.is_none(), "landed on another photograph");
+}

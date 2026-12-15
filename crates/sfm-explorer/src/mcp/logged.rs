@@ -168,8 +168,9 @@ impl Command {
     /// move. Distinct from [`Self::renumbers`], which is read afterwards and is
     /// about the caches a succeeded command invalidated -- the cursor moves are
     /// there and not here, because a cursor move under a held lock is what
-    /// `camera_lock::resnap_camera_view` follows rather than something the lock
-    /// has to be given up for.
+    /// `camera_lock::resnap_camera_view` follows, moving the lock to its
+    /// photograph's new index, rather than something the lock has to be given
+    /// up for.
     pub(super) fn edits(&self) -> Option<&str> {
         match self {
             Command::DeletePoint {

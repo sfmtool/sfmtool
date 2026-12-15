@@ -211,8 +211,15 @@ the name, because the photograph looked through is the one deleted or the
 cursor has moved back past the Add Images that brought it in, camera view ends
 with the viewport where it stands, as the selection clears; an undo that
 puts the image back does not enter it again, camera view not being part of a
-version. An edit of the node ends a camera held in hand on it first
-([edits/move-camera.md](edits/move-camera.md)).
+version. A transition easing into camera view holds the image it will look
+through by index and name too, and is moved the same way, landing with no
+camera view where its photograph is gone. An edit of the node ends a camera
+held in hand on it first ([edits/move-camera.md](edits/move-camera.md)); a
+cursor move does not, and moves the held camera to its photograph's new index
+with camera view, so a commit moves the photograph it was taken on. Where the
+version at the cursor has no image of that name, the lock is dropped with
+nothing committed, since there is no image to commit the pose to, and camera
+view ends.
 
 An undo, a redo or a jump also puts the viewport at the pose the version at
 the cursor gives that photograph, since a step across a Move Camera or a bundle
@@ -220,8 +227,8 @@ adjustment can change it. The Edit menu's Undo and Redo, the Edit History
 panel's jump and the wire's `undo`, `redo` and `jump_to_version` all call
 `camera_lock::resnap_camera_view` once the move has landed, which follows the
 photograph by name and then snaps to its pose, so they cannot come to
-differ. It does nothing while a camera is held in hand, a commit being what
-releases one.
+differ. While a camera is held in hand it follows the photograph by name and
+does not snap, a commit being what releases a lock.
 
 ## The Edit menu and its shortcuts
 

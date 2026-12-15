@@ -491,17 +491,19 @@ pub(crate) fn exit_implicitly_on_look_through_key(
 /// A move of the history cursor -- an undo, a redo, a jump -- can change the
 /// pose of the very camera the viewport is looking through, and camera view
 /// follows the value rather than remembering where a hand left it, exactly as
-/// it follows a `,` / `.` switch. No lock is ever held here: a commit is what
-/// releases one.
+/// it follows a `,` / `.` switch.
 ///
 /// The photograph is found by its name first
 /// ([`follow_camera_view_image`]), since a move across a version that put the
-/// images in another order leaves it at another index.
+/// images in another order leaves it at another index; a camera held in hand
+/// moves with it. The viewport is not snapped while a camera is held: a
+/// commit is what releases a lock, and until then the viewport shows the
+/// pending pose.
 pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
+    follow_camera_view_image(viewer, state);
     if viewer.camera_lock.is_some() {
         return;
     }
-    follow_camera_view_image(viewer, state);
     let Some(image) = viewer.camera_view.as_ref().map(|view| view.image) else {
         return;
     };
@@ -527,27 +529,70 @@ pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
 /// that brought it in), camera view ends with the viewport where it stands, as
 /// the image selection clears: there is no photograph left to look through.
 ///
-/// While a camera is held in hand camera view does not end, since the lock
-/// *is* camera view ([`Viewer3D::leave_camera_view`]); an edit of the node
-/// ends a lock held on it before the edit is made.
+/// Two more things name the photograph by index and are moved the same way.
+/// A transition easing into camera view holds the view it will take up
+/// ([`Viewer3D::pending_camera_view_mut`]); where its photograph is gone it
+/// lands with no camera view. A camera held in hand moves to the new index
+/// with camera view, so a commit moves the photograph it was taken on; where
+/// that photograph is gone the lock is dropped with nothing committed, there
+/// being no image left to commit the pose to, and camera view ends. An edit
+/// of the node ends a lock held on it before the edit is made, so only a
+/// move of the cursor reaches a held lock here.
 pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) {
-    let Some(view) = viewer.camera_view.as_mut() else {
+    if let Some(pending) = viewer.pending_camera_view_mut() {
+        if let Some(view) = pending.as_mut() {
+            match followed_image(view, state) {
+                Some(image) => view.image = image,
+                None => *pending = None,
+            }
+        }
+    }
+    let Some(view) = viewer.camera_view.as_ref() else {
         return;
     };
+    let was = view.image;
+    let followed = followed_image(view, state);
+    let lock_follows = viewer
+        .camera_lock
+        .as_ref()
+        .is_some_and(|lock| lock.image == was);
+    match followed {
+        Some(image) => {
+            if let Some(view) = viewer.camera_view.as_mut() {
+                view.image = image;
+            }
+            if let Some(lock) = viewer.camera_lock.as_mut().filter(|_| lock_follows) {
+                lock.image = image;
+            }
+        }
+        None => {
+            if lock_follows {
+                viewer.camera_lock = None;
+            }
+            viewer.leave_camera_view();
+        }
+    }
+}
+
+/// The image `view`'s photograph is at in the version at its node's cursor:
+/// its own index while the image there still has its name, the index of the
+/// image of that name otherwise, and `None` where the version holds no image
+/// of that name. A node no longer loaded leaves the index as it is.
+fn followed_image(view: &crate::viewer_3d::CameraViewMode, state: &AppState) -> Option<ImageRef> {
     let Some(node) = state.node(view.image.recon) else {
-        return;
+        return Some(view.image);
     };
     let images = &node.recon().image_set.images;
     if images
         .get(view.image.index())
         .is_some_and(|image| image.name == view.name)
     {
-        return;
+        return Some(view.image);
     }
-    match images.iter().position(|image| image.name == view.name) {
-        Some(index) => view.image = ImageRef::new(view.image.recon, index),
-        None => viewer.leave_camera_view(),
-    }
+    images
+        .iter()
+        .position(|image| image.name == view.name)
+        .map(|index| ImageRef::new(view.image.recon, index))
 }
 
 /// The model transform the camera-view background is drawn with while a lock is

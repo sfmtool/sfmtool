@@ -1859,6 +1859,17 @@ impl Viewer3D {
         self.target_transition = None;
     }
 
+    /// The camera view the transition in flight takes up when it lands, held
+    /// while it eases: what `camera_lock::follow_camera_view_image` moves to
+    /// its photograph's new index, or clears where the photograph is gone, so
+    /// the transition lands where the photograph is. `None` when no
+    /// transition is running.
+    pub(crate) fn pending_camera_view_mut(&mut self) -> Option<&mut Option<CameraViewMode>> {
+        self.target_transition
+            .as_mut()
+            .map(|transition| &mut transition.pending_camera_view)
+    }
+
     /// Where the transition in flight ends: its position, orientation and
     /// orbit distance, and the image it enters camera view through, for the
     /// tests outside this module that check what a gesture started.
