@@ -1691,12 +1691,9 @@ struct HeldOut {
     /// difference from what the point's other views predict it stores, less
     /// its per-point, per-channel median.
     levels: Residuals,
-    /// Per half fit, the first half's then the second's, each camera's
-    /// response as the half fitted it.
-    responses: [Vec<CameraResponse>; 2],
-    /// Per half fit and camera, whether the fit's last round reached a
-    /// coefficient whose curve is not strictly increasing, and so ended on
-    /// the last one that is.
+    /// Per half fit, the first half's then the second's, and camera, whether
+    /// the fit's last round reached a coefficient whose curve is not strictly
+    /// increasing, and so ended on the last one that is.
     not_increasing: [Vec<bool>; 2],
     /// Per half fit, whether it met the tolerance.
     converged: [bool; 2],
@@ -1708,7 +1705,6 @@ impl HeldOut {
         Self {
             stops: vec![Vec::new(); points],
             levels: vec![Vec::new(); points],
-            responses: Default::default(),
             not_increasing: Default::default(),
             converged: [false; 2],
         }
@@ -2087,7 +2083,6 @@ impl Fitter<'_, '_> {
         for (at, (train, test)) in [(&one, &other), (&other, &one)].into_iter().enumerate() {
             let fitted = self.fit(terms, train, None)?;
             self.residuals_through(&fitted.model, test, true, &mut held_out)?;
-            held_out.responses[at] = fitted.model.response.clone();
             held_out.not_increasing[at] = fitted.not_increasing;
             held_out.converged[at] = fitted.converged;
         }
