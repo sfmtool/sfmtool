@@ -35,8 +35,8 @@ way and must stay that way.
 **`SfmrCamera`** (`sfmtool-sfmr-format/src/types.rs`) is the **wire type**. It
 is a stringly-typed bag because that is literally the shape of the
 `cameras/metadata.json.zst` payload. Its parameter names are sfmtool's own
-spelled-out names, one for each entry of a COLMAP model's parameter array
-(`focal_length_x` where COLMAP writes `fx`). Its consumers are the I/O crates —
+spelled-out names, not COLMAP's short ones: `focal_length_x` where COLMAP writes
+`fx`. Its consumers are the I/O crates —
 `sfmtool-sfmr-format`, `sfmtool-colmap`, `sfmtool-camrig-format` — which read
 and write cameras without needing to know what a projection is.
 
@@ -132,8 +132,8 @@ The conversions carry the model, the image size and the parameters, and
 nothing else. `From<&CameraIntrinsics>` writes `per_image_adjustments` empty
 and `rolling_shutter_scanlines` absent, and leaves out the intrinsics'
 `rolling_shutter`; `TryFrom<&SfmrCamera>` ignores the two fields and reads
-`rolling_shutter` as `None`. Those describe a camera's images rather than its
-model, so the reconstruction's own conversion
+`rolling_shutter` as `None`. Those go with the per-image corrections of a
+camera's images rather than with its model, so the reconstruction's own conversion
 ([conversion.rs](../../../crates/sfmtool-core/src/reconstruction/data/conversion.rs))
 reads and writes them around the registry's.
 
@@ -198,7 +198,7 @@ must not be flattened into the table.
 
 The COLMAP interop layer (`sfmtool-colmap`) keeps its own model-name mapping:
 the `EQUIDISTANT_FISHEYE` ↔ `SIMPLE_RADIAL_FISHEYE`-with-`k=0` carrier rule, and
-the refusal on write of every model COLMAP has no entry for, `SFMTOOL_FISHEYE`,
-`SFMTOOL_PINHOLE` and `EQUIRECTANGULAR` among them. That is a translation
+the refusal on write of every other model COLMAP has no entry for,
+`SFMTOOL_FISHEYE`, `SFMTOOL_PINHOLE` and `EQUIRECTANGULAR` among them. That is a translation
 between two external conventions, not a restatement of this one, and it is
 specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
