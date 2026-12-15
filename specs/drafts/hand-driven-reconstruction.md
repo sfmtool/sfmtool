@@ -16,7 +16,9 @@ Amends [../gui/scene-graph.md](../gui/scene-graph.md),
 [../gui/sift-index.md](../gui/sift-index.md),
 [../gui/bench.md](../gui/bench.md),
 [../gui/edits/resect-image.md](../gui/edits/resect-image.md),
+[../gui/track-table.md](../gui/track-table.md),
 [../gui/mcp-server.md](../gui/mcp-server.md),
+[../core/bench/editable-track.md](../core/bench/editable-track.md),
 [../core/features/lazy-kdforest-query.md](../core/features/lazy-kdforest-query.md) and
 [../formats/sfmr-file-format.md](../formats/sfmr-file-format.md). Builds on
 [../core/geometry/reconstruction-growth.md](../core/geometry/reconstruction-growth.md),
@@ -122,10 +124,17 @@ place of today's cluster-patches index file
 ([../gui/index-files.md](../gui/index-files.md)), which lives at the fixed path
 `<stem>-cluster-patches.matches` beside the `.sfmr`, opens on sight, and is
 current only when its image table is the node's row for row and it records the
-content hash of the SIFT index open beside the node. The association stays a
-one-to-one tie between a reconstruction and a clusters file; what changes is
-that the person chooses the file, and that its state is judged from the `.sift`
-files.
+content hash of the SIFT index open beside the node. A node still holds at
+most one clusters file; what changes is that the person chooses the file, that
+several nodes can hold the same file, and that its state is judged from the
+`.sift` files.
+
+The viewer reads a clusters file and never writes one, other than by building
+it. It is the pool of clusters the matching found on its own: a person browses
+it in the cluster table and copies from it. A cluster that a person makes,
+edits or decides to keep goes into the reconstruction itself, as an unplaced
+point (§ 5), so the clusters a person has judged and the points they have
+placed are in one file and one history.
 
 - **What loads.** *Load Clusters File...* on a reconstruction node loads a
   `.matches` file as its clusters file, replacing the one it held. The file
@@ -139,9 +148,7 @@ files.
   clusters file.
 - **Reopening.** Opening a `.sfmr` loads `<stem>-cluster-patches.matches`
   beside it when that file exists, and otherwise the workspace's clusters file
-  when that exists, unless another node already holds the file: then the node
-  opens with no clusters file, and the Action Log row of the open names the
-  node that holds it. A file at any other path is loaded by hand each session;
+  when that exists. A file at any other path is loaded by hand each session;
   nothing records the choice.
 - **Image matching.** A `.matches` file lists its images by name, and the
   steps that read its clusters map them onto the reconstruction's images by
@@ -161,14 +168,13 @@ files.
   *Triangulate Clusters*, the cluster table) read the node's own clusters file,
   so none of them asks which file. Each refuses when there is none, naming
   *Build Cluster Patches* and *Load Clusters File...*, or when it is stale,
-  naming the image that differs.
-- **A file is loaded under one reconstruction at a time.** Loading a clusters
-  file that another node already holds is refused, naming that node, so two
-  copies of one file are never edited and saved over each other. *Unload
-  Clusters File* on the node that holds it frees it. Two paths name the same
-  file when they resolve to the same canonical path. A step that reads
-  clusters on a node without a clusters file names the node holding the
-  workspace's file, when one does, in its refusal.
+  naming the image that differs. *Resect Image* greys its `TracksAndClusters`
+  source instead (§ "Resect Image's options"), and *Triangulate Clusters* on
+  the reconstruction's own unplaced points (§ 5) reads no clusters file.
+- **Several nodes can hold one file.** The viewer does not write a clusters
+  file it has loaded, so two nodes holding the same file cannot write over each
+  other's changes, and every reconstruction of a workspace can hold the
+  workspace's file at once.
 - **The workspace's clusters file is the default.** A reconstruction with no
   clusters file of its own loads the workspace's (§ "The workspace's index
   files"), so a reconstruction saved under a new name, such as a new `_v##`
@@ -237,26 +243,13 @@ on screen.
     cluster stage, where the existing bench steps take over.
   - *Add to Reconstruction*: the selected clusters are triangulated into the
     reconstruction in one step (§ 4, *Triangulate Clusters*).
-
-### Saving clusters made by hand
-
-A cluster made or edited on the bench has a home: the reconstruction's
-clusters file.
-
-- **Commit to Clusters** writes the bench's cluster-stage item into the
-  clusters file as a new cluster, or over the cluster it was taken from. The
-  bench item stays on the bench until it is discarded.
-- **The clusters file is part of the node's version.** A version of a node is
-  today the reconstruction value and the bench as it stood
-  ([../gui/bench.md](../gui/bench.md)); it becomes those two and the clusters
-  file's value. One *Undo* walks all three, so a commit to the clusters is
-  undone like any other step, and no step crosses two histories.
-- **Saving.** The clusters file has its own unsaved-changes marker on its row.
-  *Save* on the node writes whichever of the two files changed. *Save Clusters
-  File As...* writes it to a new path and makes that the node's clusters file.
-- **New Clusters File...** on a reconstruction node makes an empty
-  cluster-patches `.matches` file with the reconstruction's images as its image
-  table, and loads it as the node's clusters file.
+  - *Add Unplaced*: the selected clusters are copied into the reconstruction
+    as unplaced points (§ 5), each with its kept members as its observations,
+    in one step and with no gate: no triangulation, no residual rule and no
+    count of posed members. An image in which a cluster has two or more kept
+    members is left out of that point, since a point observes an image at
+    most once, and the Action Log row counts the images left out this way. A
+    cluster left with fewer than two images is not copied, and is counted.
 
 ## 3. A reconstruction with images and no poses or cameras
 
@@ -314,9 +307,10 @@ MCP tool.
 | *Set Camera* | a selection of images | none | Assigns a camera the person enters (model, focal length, principal point), or one of the reconstruction's cameras, to the selected images. For images with no camera, or to try a value by hand. |
 | *Start from Two Images* | two unposed images | `estimate_essential_rays`, `decompose_essential_rays`, then `triangulate_points_from_observations` | Estimates the relative pose from the clusters the two images share, gives the first image the identity pose and the second the decomposed pose with a unit baseline, and triangulates the shared clusters. Shows the essential-matrix inlier count and the four decompositions' scores. |
 | *Start from Images (Affine)* | three or more unposed images | `factorize_affine`, then `triangulate_points_from_observations` | Poses the images from an affine factorization of the clusters they share. |
-| *Resect Image* | one image, posed or not, or a selection of images | `resect_images` | The existing edit. On one image, posed or not, it is built (§ "Resect Image on an unposed image"); a selection of images is to come. |
+| *Resect Image* | one image, posed or not, or a selection of images | `resect_images` | The existing edit. On one image, posed or not, it is built (§ "Resect Image on an unposed image"); a selection of images is to come. Its options are shown (§ "Resect Image's options"). |
+| *Set Starting Pose* | one unposed image | none | Gives the image a pose the person chooses: the pose the 3D view is seen from, or the pose of a posed image they name. Moves nothing else (§ "A starting pose"). |
 | *Resect Next Images* | a reconstruction | `resect_images_most_correspondences_first` | Poses up to a chosen number of unposed images, most correspondences first, and reports each image's outcome. |
-| *Triangulate Clusters* | a reconstruction's clusters file, or a cluster table selection | `triangulate_unplaced_points` | Adds a point for each chosen cluster with at least two posed members whose triangulation passes the function's gates. Reports how many were placed and why the rest were not. |
+| *Triangulate Clusters* | a reconstruction's clusters file, a cluster table selection, or the reconstruction's own unplaced points | `triangulate_unplaced_points` | Adds a point for each chosen cluster with at least two posed members, or places each chosen unplaced point with at least two observations in posed images, at the least-squares point of those rays; the function applies no cheirality, angle or reprojection test ([../core/geometry/growth-steps.md](../core/geometry/growth-steps.md)). Reports how many were placed and why the rest were not. |
 | *Bundle Adjust* | a reconstruction | `bundle_adjust_point_subset` | The existing edit, with the point subset's options added: the budget, the observations per image, and the order. |
 
 Read-only measurements, shown where the person decides the next step:
@@ -324,6 +318,7 @@ Read-only measurements, shown where the person decides the next step:
 | Measurement | Where it shows | Core function |
 |---|---|---|
 | Next-best-view count | a badge on the Image Browser thumbnail and the image row's hover text in the Scene tree, for every unposed image | `count_observations_of_finite_points` |
+| Cluster support | beside the next-best-view count, for every unposed image | a core function beside `resect_images` that applies its cluster rules and stops before the estimate (§ "Cluster support") |
 | Inlier fraction at the current pose | the same two places, for every posed image | `pose_inlier_fraction` |
 | Inlier fraction across focal lengths | a plot in the *Bundle Adjust* dialog, for a chosen set of focal lengths | `bundle_adjust_point_subset_at_focals` |
 
@@ -344,6 +339,282 @@ Composites, such as growing until no image registers, come later. Each will be
 a core composite built from these steps, offered beside them, once the seed
 pipeline's rules settle.
 
+### Why an added image may not register
+
+Two photographs added with *Add Images* to a reconstruction of 34 posed images
+(16320×12240 px photographs, embedded patches) show what the viewer lacks
+today. *Resect Image* refused both.
+
+- `20261122_155004.jpg` was refused with "inlier fraction 0.13 below the 0.30
+  gate". Its estimate from the clusters alone was the same pose, to within
+  0.02 scene units, for every seed and every `max_cluster_residual_px` tried,
+  and the gate alone refused it. Given that pose outside the viewer, *Add
+  Image to Tracks* joined 36 tracks; a resection from those tracks and the
+  clusters gave 0.16 and was refused, and one from the tracks alone gave 0.42
+  and was accepted, 0.12°
+  from the clusters' pose, with a median residual of 1.5 px afterwards. In
+  the viewer none of that was possible: *Resect Image* always uses
+  `TracksAndClusters`, and the gate is over all pairs (`finite_estimate` in
+  [resect_images.rs](../../crates/sfmtool-core/src/geometry/resect_images.rs)),
+  so clusters that disagree with a pose lower its inlier fraction below the
+  gate even where the tracks agree with it; *Move Camera* refuses
+  an image with no pose ([../gui/edits/move-camera.md](../gui/edits/move-camera.md));
+  and *Add Image to Tracks* needs a pose
+  ([../gui/edits/add-image-to-tracks.md](../gui/edits/add-image-to-tracks.md)).
+- `20261122_155155.jpg` was refused with "the best pose hypothesis has 3
+  inliers (8 needed)". It shares its view with the posed image
+  `20261122_155149.jpg` through 721 clusters on a stair balustrade, where the
+  reconstruction has no points, and only 4 of those clusters have a member in
+  a third, posed, image. A cluster gives a pair only through two non-target
+  posed images ([../gui/edits/resect-image.md](../gui/edits/resect-image.md)
+  § "Correspondence sources"), so 4 is all the clusters could give. A cluster the
+  person made on the viewer's bench, on a part of the scene that 155149 and
+  another posed image see, could not be upgraded to a track: the track stage's evaluation and fit need a
+  posed view for every observation (`EvaluateError::NoView` and
+  `FitError::NoView`, "An observation names an image no decoded, posed view
+  was supplied for"). So an image like this cannot be resected by hand today.
+
+PR #1671 records these as findings. The rest of this section, and § 5, are
+what this draft does about them: the options *Resect Image* reads are shown, a
+person can give an image a starting pose, a count says which images the
+clusters support, and the tracks a person builds can hold observations in
+unposed images.
+
+### Resect Image's options
+
+*Resect Image* follows the rule "One step, one core call": choosing it opens
+a dialog with `resect_images`'s options at their core defaults, and *Resect*
+runs it. The options are the source, `Tracks` or `TracksAndClusters`
+(`ResectSource`); `accept_gate` (0.30), `min_obs` (8) and `seed` (0)
+(`ResectOptions`); and `max_cluster_residual_px` (1.5), which is greyed under
+`Tracks`, since only `TracksAndClusters` reads it (`ResectImageOptions`). The
+MCP tool `resect_camera_image` takes the same options as optional arguments,
+with the same defaults.
+
+- **The source defaults to `TracksAndClusters`** when the node's clusters file
+  is current, and to `Tracks` otherwise. `Tracks` means the reconstruction's
+  own tracks, which with § 5 include its unplaced points, and nothing from the
+  clusters file.
+- **A missing or stale clusters file no longer greys the entry.** It greys
+  `TracksAndClusters` in the dialog, with the file's state as the reason. This
+  amends [../gui/edits/resect-image.md](../gui/edits/resect-image.md)
+  § "Invocation", whose rule 2 greys the entry and whose sentence "A missing
+  or stale file is never replaced by the tracks alone" becomes: the step never
+  replaces one source with another on its own; the person chooses `Tracks`.
+- **The Action Log row names the source and the gate** it ran with, so a row
+  accepted at a lowered gate says so.
+
+No "register anyway" choice is added. Once the gate is an option, accepting
+an estimate the default gate refuses is the person setting `accept_gate`, in
+the step's own terms, and the row says which gate it passed.
+
+### A starting pose
+
+*Set Starting Pose* gives an unposed image a pose the person chooses, so that
+the steps that need a pose can run on it. It is on the image menu, greyed on a
+posed image (*Move Camera* moves a posed one), and offers two poses: the 3D
+view's camera as it stands, or the pose of a posed image the person names, for
+example the neighbour the image was taken beside. It changes the image's
+rotation and translation and nothing else: no point moves, and no observation
+is added. It is an edit, so *Undo* takes the pose away again. Over MCP it is
+`set_camera_image_starting_pose`, with the pose given as a rotation and a
+translation or as the name of a posed image.
+
+After it, the image is posed, so *Move Camera* can bring it closer by eye
+with its photograph as the background, *Add Image to Tracks* adds the
+observations the patches find at that pose, and *Resect Image* with `Tracks`
+estimates the pose from those observations; on the finite path the starting
+pose is not an input to the estimate. *Add Image to Tracks* is the
+independent check: the starting pose only says where to look, and each
+observation it adds is placed by the patch's appearance in the photograph, so
+a resection from them that clears the gate is evidence that the pose is
+right. A starting pose that is too far off finds few observations, or ones
+that agree on no pose, and the resection is refused. This is the path
+`20261122_155004.jpg` took outside the viewer, where its starting pose was the
+clusters' estimate taken at a gate of 0.
+
+### Cluster support
+
+The next-best-view count, `count_observations_of_finite_points`, counts the
+image's observations of finite points, so it reads 0 for every image *Add
+Images* added, whatever the clusters say about it. Beside it, every unposed
+image shows its **cluster support**:
+
+- the number of cluster pairs it would have under `TracksAndClusters`: its
+  clusters that pass the four rules of
+  [../gui/edits/resect-image.md](../gui/edits/resect-image.md)
+  § "Correspondence sources", with this image as the only target. This is
+  `resect_images`'s cluster pass with the estimate left out, as a core
+  function of its own beside it, so the count and the step cannot disagree;
+- the posed image it shares the most clusters with, and how many, whether or
+  not those clusters pass the rules.
+
+For `20261122_155155.jpg` the second line reads 721 clusters through
+`20261122_155149.jpg` against a first line of at most 4, which tells the person
+both that the clusters cannot register it and where to build tracks that can
+(§ 5, "Hybrid tracks on the bench"). It is read-only and computed when the
+node's clusters file is current; with no current file it shows nothing, with
+the file's state as hover text.
+
+## 5. Clusters in the reconstruction
+
+A cluster that a person keeps is stored in the `.sfmr`, beside the points:
+a placed point is a patch, a cluster is a point that has no position yet, and
+a track can hold both kinds of observation, some in posed images and some in
+unposed ones. All three live in one format, one edit history and one bench,
+and the clusters file stays the pool they are copied from (§ 2).
+
+### Unplaced points
+
+- **A point whose position has a non-finite component has no position.** It
+  is an **unplaced** point, the word growth already uses for such a row
+  ([../GLOSSARY.md](../GLOSSARY.md), "placed / unplaced"); every
+  other point is **placed**, as a position or as a direction. This is the rule
+  for images in § 3: an image with a non-finite pose has no pose. A writer
+  stores an unplaced point as `NaN` in all four of `positions_xyzw`'s
+  columns, with one bit pattern, so equal content has equal bytes. Today the
+  format refuses any non-finite coordinate
+  ([../formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
+  § "`points3d/positions_xyzw.{N}.4.float64.zst`"), and `verify_sfmr` reports
+  one.
+- **Its observations are its cluster members**: each one an image and a
+  keypoint, the member's refined position. Only kept members are written,
+  each image at most once, and no per-observation status is stored: a
+  rejected or unevaluated member is not a claim about the world, and a member
+  the person wants to keep out is left out. The point's reference observation
+  (`tracks/reference_observations`) names the cluster's reference member.
+- **Its per-point columns hold what a point with no patch holds**: zero patch
+  frame and bitmap rows, no patch surface, a zero normal, a reprojection error
+  of `0.0` (no observation projects), the free constraint, and the colour of
+  the photograph at the reference member's keypoint.
+- **Each of its observations stores its own affine shape**, in a new
+  per-observation column. For a placed point with a patch frame, seen by a
+  posed image, the shape is not stored: it is derived from the patch frame at
+  the observation's anchor
+  ([../formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
+  § "Deriving keypoint shape, scale, and orientation"). That derivation needs
+  a position and a pose as well as the frame, so it gives nothing for an
+  observation of an unplaced point or an observation in an unposed image, and
+  those are the
+  observations whose shapes are stored. The column follows
+  `points3d/underived_normals_xyz`: `tracks/underived_keypoint_shapes`, `K`
+  rows, the `k`-th row the shape of the `k`-th such observation in
+  observation order, absent when there are none. A row is that rule's matrix
+  `A`, the projected half-axes in pixels with the patch frame's chirality,
+  so a reader turns it into a cluster seed exactly as the bench's downgrade
+  turns a derived shape into one
+  ([../core/bench/editable-track.md](../core/bench/editable-track.md)
+  § "Moving between the stages"). When an image gains a pose, its
+  observations of placed points no longer have a stored shape: a writer
+  derives theirs from the frame, and the next bench evaluation measures them
+  against it.
+- **This is a format change**: a new version, the reader's conversion of the
+  older versions (which hold no unplaced point and no stored shape), `sfm ws
+  upgrade` support, the format spec's sections and tests, as
+  [../formats/format-versions.md](../formats/format-versions.md) § "What a
+  version change consists of" says. The top-level metadata gains
+  `unplaced_point_count` beside `infinity_point_count`.
+
+### What reads points
+
+Every reader of a reconstruction's points handles an unplaced point, as
+every reader handles a point at infinity
+([../STANDARDS.md](../STANDARDS.md#points-at-infinity-are-supported)): it
+uses it where it can and skips it visibly, with a count, where it cannot. Core
+gives one accessor, `Point3D::is_placed` beside `Point3D::is_at_infinity`,
+and a placed-point mask over the point set, as `SfmrImage::is_posed` is the
+one rule for a stored pose, so the test is written once. The readers to go
+through, by area:
+
+- the patch frame and bitmap rendering, normal estimation and derived
+  normals, the patch surface, and observation readings;
+- the 3D renderer, which draws nothing for an unplaced point, and Image
+  Detail, which draws its observations as cluster members are drawn, with
+  their affine shapes;
+- the Track Table, whose geometric columns (position, distances, errors,
+  angles, depth) are empty for an unplaced point, with a placed / unplaced
+  column to filter on ([../gui/track-table.md](../gui/track-table.md));
+- reprojection errors and their RMS, depth statistics, and the scene's
+  bounds and centroid;
+- bundle adjustment, which leaves an unplaced point out, as the growth
+  kernel already does for its unplaced rows;
+- the triangulation and retriangulation edits, *Add Image to Tracks* and
+  *Resect Image* (§ "How the steps read them");
+- export to COLMAP, which writes no unplaced point, and conversion to and from
+  `pycolmap`;
+- the `xform` filters and transforms (a transform leaves an unplaced point as
+  it is; a filter on position or error keeps or drops it by a stated rule),
+  alignment and merging, and point IDs.
+
+### Hybrid tracks on the bench
+
+A track-stage track may hold observations in unposed images. Such an
+observation is a **hybrid** observation, and it is measured the way a cluster
+member is: it has a seed pixel and an affine shape, refined in 2D against a
+template cut around the track's reference, with its ZNCC, its shift from the
+seed and a status. The track's fit, triangulation, normal estimation and patch
+surface skip it, and evaluation reads it without a pose, so the evaluation's
+and the fit's `NoView` refusals name only an observation in a posed image with
+no decoded view. The reference is never a hybrid observation. Its verdict
+rests on appearance alone, so the bars judge it by its ZNCC, and a pin by the
+person is what makes one trustworthy; Track View shows the hybrid rows apart
+from the others. When the image gets a pose, the next evaluation measures the
+observation as an ordinary one, against the patch.
+
+- **Seeds** come from a descriptor search, which already gives each image it
+  finds an affine warp and so a seed pixel and shape
+  ([../core/bench/editable-track.md](../core/bench/editable-track.md)
+  § "Searching the descriptor index"), or from a pixel the person names in
+  the unposed image's photograph. A geometry search does not find unposed
+  images, since it projects the patch.
+- **The commit** writes a hybrid observation as one of the point's
+  observations: its keypoint, and with the format change its affine shape.
+  It has no score against the bitmap, so its confidence and readings are
+  written as not measured. The commit's floor of two `in` observations counts
+  those in posed images, since those are what place the point.
+- **A cluster-stage item may be committed**, writing an unplaced point with
+  its `in` observations, their refined positions and shapes, and the
+  cluster's reference as its reference observation. Today the commit refuses
+  the cluster stage ([../core/bench/editable-track.md](../core/bench/editable-track.md)
+  § "The commit"). Putting an unplaced point on the bench gives a cluster-stage
+  item seeded from its keypoints and stored shapes.
+
+For `20261122_155155.jpg`, a person puts a track on the bench where
+`20261122_155149.jpg` and a second posed image see a surface, finds the
+unposed image by descriptor search, pins the hybrid observation once its
+template agrees, and commits. Eight or more such tracks that agree give
+*Resect Image* the eight inliers its estimate needs.
+
+### How the steps read them
+
+- **Resect Image** needs no new source of pairs. A hybrid observation in the
+  target is an observation of a placed point, which step 2 of
+  [../gui/edits/resect-image.md](../gui/edits/resect-image.md) already
+  re-triangulates from the non-target observations. An unplaced point needs
+  two amendments to that spec. In step 2, an unplaced point any target
+  observes with at least two non-target posed observations is re-triangulated
+  from them as a finite point is, and gives a track pair; its held-out
+  position is the estimate's input only, and in step 4 it stays unplaced, as
+  a point at infinity keeps its stored direction, so *Resect Image* still
+  places no point. And in § "Images without tracks", an image has tracks when
+  it holds an observation of a placed point: an observation of an unplaced
+  point ties the image to nothing that was triangulated. An unplaced point is
+  read as a track, not as a cluster, so the member-agreement rule
+  (`max_cluster_residual_px`) does not apply to it: the person who added or
+  committed it has judged it, and a cluster that should face the rule stays
+  in the clusters file. Under `Tracks`, then, the pairs are the
+  reconstruction's own tracks and the clusters a person has put into it.
+- **Triangulate Clusters** (`triangulate_unplaced_points`) acts on the
+  `.sfmr`'s own unplaced points as well as on clusters from the clusters
+  file: it writes only unplaced rows, which is what an unplaced point is.
+- **The next-best-view count** reads observations of finite points, so an
+  unposed image's hybrid observations count toward it, and an unplaced point's
+  do not.
+- **Bundle adjustment** leaves out hybrid observations, as it leaves out every
+  observation in an unposed image
+  ([../core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
+  § "What goes into the solve").
+
 ## Order of work
 
 Each item is one or more pull requests, and each leaves the viewer usable.
@@ -352,26 +623,46 @@ Each item is one or more pull requests, and each leaves the viewer usable.
    current for a reconstruction by name, and the filtered search in core's k-d
    forest. It stands alone and fixes the index lost on every new version of a
    `.sfmr`, so it goes first.
-2. The `.sfmr` format: the statement on unposed images with a round-trip test,
+2. *Resect Image*'s options, *Set Starting Pose* and the cluster support
+   count. None needs a format change, and the count reads the node's
+   cluster-patches file as *Resect Image* does today. With them a person
+   registers an image like `20261122_155004.jpg` in the viewer.
+3. The `.sfmr` format: the statement on unposed images with a round-trip test,
    and the no-camera index with its version change.
-3. *New Reconstruction*, *Estimate Intrinsics*, *Set Camera*, and the drawing
+4. *New Reconstruction*, *Estimate Intrinsics*, *Set Camera*, and the drawing
    of an image with no camera. (*Add Images* and the drawing of an image with no
    pose are built: [../gui/edits/add-images.md](../gui/edits/add-images.md).)
-4. The clusters file, replacing the cluster-patches index file: loading,
+5. The clusters file, replacing the cluster-patches index file: loading,
    current and stale by `.sift` content, and the existing steps (*Resect
    Image*, *Create Track Here*) reading it.
-5. *Resect Next Images*, *Triangulate Clusters*, and the next-best-view count.
+6. *Resect Next Images*, *Triangulate Clusters*, and the next-best-view count.
    With these, *Bundle Adjust* and *Resect Image* on unposed images, which is
    built ([../gui/edits/resect-image.md](../gui/edits/resect-image.md) § "An
    unposed target"), a person can grow a reconstruction that has a start.
-6. *Start from Two Images* and *Start from Images (Affine)*.
-7. The cluster table, with *Put on Bench* and *Add to Reconstruction*.
-8. *Commit to Clusters*, with the clusters file in the node's version.
-9. Workspaces in the scene graph, *Open Workspace* and *New Workspace*.
+7. *Start from Two Images* and *Start from Images (Affine)*.
+8. The cluster table, with *Put on Bench* and *Add to Reconstruction*.
+9. Hybrid tracks on the bench, held in memory, with a commit that writes
+   their observations as plain keypoints. This needs no format change: a file
+   can already hold an observation in an unposed image
+   ([../gui/edits/resect-image.md](../gui/edits/resect-image.md) § "An
+   unposed target"), and its keypoint is only checked to be finite and inside
+   the camera's frame
+   ([../formats/sfmr-file-format.md](../formats/sfmr-file-format.md)
+   § "`tracks/keypoints_xy.{M}.2.float32.zst`"). The shape the bench measured
+   is not kept until the next item. With this a person resects an image like
+   `20261122_155155.jpg` by hand.
+10. Unplaced points and the `tracks/underived_keypoint_shapes` column, as one
+    format change, with `Point3D::is_placed` and every reader of points going
+    through it; then the cluster-stage commit, *Add Unplaced*, *Triangulate
+    Clusters* on the reconstruction's own unplaced points, and *Resect Image*
+    reading them.
+11. Workspaces in the scene graph, *Open Workspace* and *New Workspace*.
 
 After the index files, the order puts the steps first, since they are what people experiment with,
 and the workspace work last, since until it lands the command line sets up
-workspaces.
+workspaces. The format change for unplaced points comes after the steps that
+need none, so that a person can register the images that motivated it before
+the format moves.
 
 ## Non-goals
 
@@ -380,6 +671,8 @@ workspaces.
   viewer steps. Its pieces that are core functions are exposed; its policy is
   not.
 - Editing pairwise `.matches` files, or clusters without cluster patches.
+- Writing to a clusters file from the viewer, other than building one. A
+  cluster a person keeps goes into the `.sfmr` (§ 5).
 - Rigs. Registering a rig frame as one pose needs a multi-camera resection,
   which core does not have.
 
@@ -399,3 +692,16 @@ workspaces.
 - **Scale after a start from two images.** A unit baseline is the simplest
   choice. A workspace with measurements or GPS could set the scale instead, as
   a separate step.
+- **A pose from one correspondence.** With an affine shape stored for each
+  observation of an unplaced point and of an unposed image, a correspondence
+  carries more than a pixel: Köser and Koch's differential spatial resection
+  (ECCV 2008) estimates a camera pose from a single local feature with its
+  affine shape, given the patch's plane. Should *Resect Image*'s minimal
+  sample use that where it has fewer than three finite pairs, as on an image
+  with only a few hybrid observations?
+- **Unplaced points and the member-agreement rule.** § 5 reads an unplaced
+  point as a track, with no `max_cluster_residual_px` rule, because a person
+  put it in the reconstruction. *Add Unplaced* copies many clusters in one
+  step without judging each, so should *Resect Image* apply the rule to
+  unplaced points that *Add Unplaced* wrote and no one has put on the bench
+  since, which would need the point to record where it came from?
