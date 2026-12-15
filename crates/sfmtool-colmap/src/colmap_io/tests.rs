@@ -850,8 +850,9 @@ fn sfmtool_fisheye_has_no_colmap_export() {
 
 #[test]
 fn sfmtool_fisheye_fails_the_binary_write_path() {
-    // The whole-reconstruction writer surfaces the same error, so an export
-    // cannot partially succeed and leave a broken cameras.bin behind.
+    // The whole-reconstruction writer surfaces the same error before it
+    // creates the output directory, so an export cannot partially succeed and
+    // leave a broken cameras.bin behind.
     let cam = sfmtool_fisheye_camera();
     let image_names = vec!["img_000.jpg".to_string()];
     let camera_indexes = vec![0u32];
@@ -875,12 +876,13 @@ fn sfmtool_fisheye_fails_the_binary_write_path() {
         frames: None,
     };
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().to_path_buf();
+    let dir = tmp.path().join("out");
     let err = write_colmap_binary(&dir, &write_data).unwrap_err();
     assert!(
         matches!(err, ColmapIoError::UnknownModelName(ref name) if name == "SFMTOOL_FISHEYE"),
         "unexpected error: {err:?}"
     );
+    assert!(!dir.exists());
 }
 
 // ---------------------------------------------------------------------------
@@ -959,12 +961,51 @@ fn sfmtool_pinhole_fails_the_binary_write_path() {
         frames: None,
     };
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().to_path_buf();
+    let dir = tmp.path().join("out");
     let err = write_colmap_binary(&dir, &write_data).unwrap_err();
     assert!(
         matches!(err, ColmapIoError::UnknownModelName(ref name) if name == "SFMTOOL_PINHOLE"),
         "unexpected error: {err:?}"
     );
+    assert!(!dir.exists());
+}
+
+#[test]
+fn a_camera_missing_a_parameter_is_refused_before_writing() {
+    let mut cam = make_pinhole_camera(640, 480, 500.0, 500.0, 320.0, 240.0);
+    cam.parameters.remove("principal_point_y");
+    let image_names = vec!["img_000.jpg".to_string()];
+    let camera_indexes = vec![0u32];
+    let quaternions_wxyz = vec![[1.0, 0.0, 0.0, 0.0]];
+    let translations_xyz = vec![[0.0, 0.0, 0.0]];
+    let keypoints_per_image: Vec<Vec<[f64; 2]>> = vec![vec![]];
+    let write_data = ColmapWriteData {
+        cameras: std::slice::from_ref(&cam),
+        image_names: &image_names,
+        camera_indexes: &camera_indexes,
+        quaternions_wxyz: &quaternions_wxyz,
+        translations_xyz: &translations_xyz,
+        positions_xyz: &[],
+        colors_rgb: &[],
+        reprojection_errors: &[],
+        track_image_indexes: &[],
+        track_feature_indexes: &[],
+        track_point3d_indexes: &[],
+        keypoints_per_image: &keypoints_per_image,
+        rigs: None,
+        frames: None,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("out");
+    let err = write_colmap_binary(&dir, &write_data).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        ColmapIoError::InvalidData(
+            "Camera model PINHOLE missing parameter 'principal_point_y'".into()
+        )
+        .to_string()
+    );
+    assert!(!dir.exists());
 }
 
 #[test]

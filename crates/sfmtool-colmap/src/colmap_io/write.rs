@@ -34,9 +34,12 @@ const INVALID_POINT3D_ID: u64 = u64::MAX;
 ///
 /// Data whose per-image, per-point or per-observation arrays disagree in
 /// length, or whose camera indexes or track image, point or feature indexes
-/// are out of range, is [`ColmapIoError::InvalidData`], returned before any
-/// file is written. A track feature index is in range when it is less than
-/// its image's count of `keypoints_per_image`.
+/// are out of range, is [`ColmapIoError::InvalidData`]. A track feature index
+/// is in range when it is less than its image's count of
+/// `keypoints_per_image`. A camera whose model cannot be written as a COLMAP
+/// model is [`ColmapIoError::UnknownModelName`], and one that lacks a
+/// parameter it is written with is [`ColmapIoError::InvalidData`]. Each of
+/// these is returned before `dir` is created or any file is written.
 pub fn write_colmap_binary(dir: &Path, data: &ColmapWriteData) -> Result<(), ColmapIoError> {
     validate_write_data(data)?;
     std::fs::create_dir_all(dir)?;
@@ -98,10 +101,19 @@ fn implicit_rigs_frames(data: &ColmapWriteData) -> (Vec<ColmapRig>, Vec<ColmapFr
     (rigs, frames)
 }
 
-/// Validate that all arrays in `ColmapWriteData` have consistent lengths and
+/// Validate that every camera in `ColmapWriteData` can be written as a COLMAP
+/// camera, that all its arrays have consistent lengths, and
 /// that its camera indexes and its track image, point and feature indexes are
 /// in range.
 fn validate_write_data(data: &ColmapWriteData) -> Result<(), ColmapIoError> {
+    // `write_cameras_bin` makes the same two calls; making them here first
+    // refuses a camera before any file exists rather than leaving a
+    // truncated `cameras.bin`.
+    for camera in data.cameras {
+        colmap_model_id(&camera.model)?;
+        camera_params_to_array(camera)?;
+    }
+
     let n = data.image_names.len();
     if data.camera_indexes.len() != n {
         return Err(ColmapIoError::InvalidData(format!(
