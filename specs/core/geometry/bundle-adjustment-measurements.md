@@ -6,8 +6,10 @@ and, in its last four sections, those behind the regularization and the
 step-guard retry of a released spline, those behind its trend regularization
 and reach rule, those behind the per-image release of each image's focal and
 principal point, and those behind each image's radial correction and
-rolling-shutter rates. Its final section times the parallel Schur elimination
-and a cancellation inside the damping ladder.
+rolling-shutter rates. Its final two sections time the parallel Schur
+elimination and a cancellation inside the damping ladder, and the one-triangle
+elimination and Cholesky factorization that replaced that elimination and
+LU.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -1162,11 +1164,12 @@ is in
 
 ## Parallel elimination and cancellation inside the ladder
 
-The Schur elimination, the linearization, the back-substitution and the cost
-run in parallel, bit for bit as their serial loops
-([bundle-adjustment.md](bundle-adjustment.md#the-solve), "Parallel and
-deterministic"), and the solve polls for a cancel inside each damping-ladder
-rung. The timings were taken on a 333-image reconstruction of a hiking video
+This section measures the Schur elimination run in parallel, bit for bit as
+the serial loop over both triangles that came before it, with the reduced
+system factored by LU, and the solve polling for a cancel inside each
+damping-ladder rung. The next section,
+[Cholesky factorization and one-triangle assembly](#cholesky-factorization-and-one-triangle-assembly),
+measures the elimination and factorization that replaced them. The timings were taken on a 333-image reconstruction of a hiking video
 with 18,207 points and 461,985 kept observations in its first round, so a
 reduced system of 2,002 columns (4 lens, 6 per image) at the base width. The
 cameras were held, and the runs were of the first round of the default schedule
@@ -1211,3 +1214,90 @@ after, the waking of the thread pool on a solve that small. The 17-image seoul
 bull solve with every release on took 1.3 to 2.0 s before and 1.4 to 1.8 s
 after. The 85-image dino solve with its focal released took 2.6 to 2.8 s before
 and 1.7 to 2.7 s after.
+
+## Cholesky factorization and one-triangle assembly
+
+The reduced system is assembled one triangle at a time and factored by a
+blocked Cholesky factorization, with LU where that fails, and the normal
+equations' camera side is accumulated in parallel
+([bundle-adjustment.md](bundle-adjustment.md#the-solve), "One triangle of the
+reduced system", "Factorization" and "Parallel and deterministic"). The
+timings were taken on the 333-image reconstruction of the section above, with
+its cameras held, on the same machine. They compare the code of that section,
+the parallel elimination of both triangles with LU, against this one, run one
+after the other so that both meet the same load. The load still moved the
+times by up to 2× between runs, so each figure below is from runs taken
+together.
+
+First round of the default schedule, three iterations, whose ladders ran 1, 8
+and 6 rungs in both. Seconds per rung, median over the 15 rungs, and the
+whole call:
+
+| Stage | Both triangles and LU | One triangle and Cholesky |
+|---|---|---|
+| Schur elimination | 0.70 (0.69 to 0.76) | 0.093 to 0.100 |
+| factorization and solve | 0.98 (0.95 to 1.02) | 0.048 to 0.054 |
+| rung | 1.69 (1.65 to 1.78) | 0.158 to 0.162 |
+| normal equations, per iteration | 0.065 to 0.077 | 0.033 to 0.034 |
+| the call | 26.0 s | 2.8 to 2.9 s |
+
+The elimination's lens task, the one task that visits every point, took
+0.040 s of the elimination's 0.10 s, and the normal equations' lens task
+0.016 s of their 0.034 s. In one run taken under heavier load the rung took
+0.30 s, the elimination 0.20 s and the factorization 0.076 s, and there the
+lens task took 0.18 s of the elimination's 0.20 s. On one
+thread the same call took 48 s; on five, 11 s.
+
+The factorization alone, timed on the 2,002-column reduced system of the first
+rung of that round, assembled by the elimination of both triangles, best of
+five: nalgebra's unblocked LU took 2.4 s
+under the load of that moment, its unblocked Cholesky 0.62 s, and the blocked
+factorization 0.072, 0.053, 0.058, 0.066, 0.088 and 0.11 s at tiles of 32, 64,
+96, 128, 192 and 256 columns, which is why the tile is 64. On one thread the
+blocked factorization took 0.25 s at a tile of 64 or 128.
+
+A full default adjustment, three rounds to convergence, ran 143 iterations
+and 202 rungs in both. With both triangles and LU it took 492 s, of which the
+elimination took 191 s, the factorization 282 s and the normal equations
+12 s. With one triangle and Cholesky it took 43 s and, in a second run under
+more load, 53 s, of which the elimination took 18 and 25 s, the factorization
+9 and 13 s and the normal equations 6 s.
+
+**Closeness.** At the first rung of each of the three iterations above, the
+step of the new solve differed from the step of the old one, both triangles
+assembled serially and factored by LU on the same inputs, by `9.5·10⁻¹²`,
+`2.7·10⁻¹²` and `3.4·10⁻¹⁵` of its norm. The lower triangles of the two
+systems differed by at most `10⁻¹⁵` of the largest entry. Most of the step's
+difference is the factorization's and the old system's own asymmetry: Cholesky
+and LU on the same new system differed by `7.7·10⁻¹²`, and LU on the old
+system with its upper triangle mirrored from its lower differed from LU on the
+old system as assembled by `1.2·10⁻¹¹`. After the full adjustment the two
+results differ by at most `1.9·10⁻¹²` of the camera centres' extent in a
+point, `1.5·10⁻¹⁴` in a camera centre and `3·10⁻¹³` degrees in a rotation,
+the costs reported after each iteration by at most `2.8·10⁻¹¹` relative and
+the final cost by `3·10⁻¹⁵`, and the median residual is 0.4564239935998 px in
+both. No point changed between a position and a direction.
+
+On six test-data adjustments, each with three rounds to convergence (the seoul
+bull ground truth `_v01` with its cameras held; its `_v02` with every release;
+the seoul bull and dino solve files with focal, distortion and principal point
+and with the focal released; the Kerry Park ground truth `_v02` with focal and
+distortion; and the seattle backyard solve file with every release), each run
+took the same number of iterations and the same round ends before and after,
+and the results differ by at most `1.5·10⁻¹¹` of the extent in a point,
+`10⁻¹²` in a camera centre, `4·10⁻¹¹` degrees in a rotation and `10⁻¹²` in
+any reported cost. Best of five runs, the seoul bull ground truth held took
+0.11 s before and 0.075 s after, every release on `_v02` 0.52 s and 0.23 s,
+and the dino solve with its focal released 2.5 s and 0.83 s.
+
+**Determinism.** The three-iteration run gave the same bits on 1, 5 and 32
+threads and from run to run, in every pose, point and reported cost, and so
+did each of the six test-data adjustments on one thread and on 32.
+
+**Cancellation.** A cancel set 0.3, 0.4, 0.7, 1.5, 2.2, 3, 6, 9, 15, 25 and
+35 s into a full adjustment returned 0.090 to 0.125 s after the flag was set,
+against 0.18 to 1.97 s with the elimination of both triangles and LU, whose
+longest waits were an LU factorization already under way. In the runs whose
+phases were read, the damping ladder ended 5 to 31 ms after the flag was set
+and the round 20 ms after that; the remaining 70 ms or so is the call's own
+work after its rounds end.

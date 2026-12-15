@@ -62,7 +62,11 @@ The kernel lives in
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
 `ImagePrior`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
 `FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundEnd`),
-bound as `sfmtool.geometry.bundle_adjust`.
+bound as `sfmtool.geometry.bundle_adjust`. The reduced camera system of its LM
+solve, its normal equations, Schur elimination and factorization, is in
+[bundle_adjust/reduced_system.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/reduced_system.rs),
+and tested in
+[bundle_adjust/tests/parallel.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/tests/parallel.rs).
 
 ```rust
 pub struct BaSchedule {
@@ -257,13 +261,14 @@ the same kept observations. A caller comparing two solves as they run reads
 them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)). It is also how the solve is asked to stop. The
 solve polls it between rounds, at the top of each LM iteration, at the top of
 each rung of the damping ladder, every 1024 points inside the Schur elimination
-(`CANCEL_POLL_POINTS`, in each of its parallel tasks), and before each LU
-factorization of the reduced system, the held-distortion retry's included.
+(`CANCEL_POLL_POINTS`, in each of its parallel tasks), and before each
+64-column panel of the reduced system's Cholesky factorization and before
+an LU fallback, the held-distortion retry's included.
 Each of those is a point where the state is a whole answer rather than a
 half-written candidate, since a candidate is written only once a rung accepts
-it. A rung can take seconds on a few hundred images and a ladder runs up to
-twelve, so polling only between iterations would leave a cancel waiting for a
-whole ladder. A cancel inside an iteration ends it with no step taken and no
+it. A rung's factorization grows with the cube of the image count, and a
+ladder runs up to twelve rungs, so polling only between iterations would
+leave a cancel waiting for a whole ladder. A cancel inside an iteration ends it with no step taken and no
 `COST_VALUE` reported for it, and ends the round as `RoundEnd::Stopped`, never
 as a ladder that found no downhill step. A stopped solve
 returns the state it had reached rather than an error, since it has no `Result`
@@ -842,7 +847,8 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   inverted directly and the reduced camera system (one lens block
   `[f_j?, k1_j?, c_j,0..c_j,N_j−1?, cx_j?, cy_j?]` per camera, then `6·n_im`,
   dense) is
-  solved by LU; point updates back-substitute. Unreleased lens slots (and a
+  solved by a blocked Cholesky factorization, with LU where that fails (see
+  "Factorization" below); point updates back-substitute. Unreleased lens slots (and a
   released spline's coefficient slots that lost their support within the
   round, every coefficient slot of a released spline with fewer than two
   supported coefficients, and every slot of a camera no kept observation
@@ -854,38 +860,72 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   `x_scale="jac"` parameter-scale invariance of the scipy original. Since
   `λ` enters each `V_p⁻¹`, every rung forms the reduced system and factors it
   again.
-- **Parallel and deterministic.** The linearization, the Schur elimination,
-  the back-substitution and the cost run on the rayon pool, and each gives the
-  result its serial loop gives, bit for bit, whatever the thread count, so a
-  solve's output does not depend on the machine it runs on. The linearization
-  and the back-substitution are maps, one observation's blocks or one point's
-  step each, collected in index order. The cost computes each observation's
-  term in parallel and sums the terms in one pass in observation order: a sum
-  of per-thread partial sums would round differently, and the cost decides
-  whether a rung's step is accepted. The elimination
-  (`eliminate_points`) subtracts `W_a V_p⁻¹ W_bᵀ` for every pair of
-  observations `(a, b)` of each point, and the serial loop visits each entry
-  of `S` in the order point, `a`, `b`, row, column. `S` is column-major, so the
-  parallel elimination splits it by columns: each compact image is one task
-  and owns its 6, 9 or 14 columns, and one more task owns the lens columns. An
-  observation's columns lie in its camera's lens block and its own image's
-  block, so an image's task visits only the points that image observes, in
-  increasing order, and of each point's pairs only those whose `b` is in that
-  image. Every entry is then written by one task, in the serial order. Each
-  task forms only the columns of a pair's block `(W_a V_p⁻¹) W_bᵀ` that it
-  writes, each column as the product of `W_a V_p⁻¹` with that column of
-  `W_bᵀ`. A product of fixed-size nalgebra matrices forms each column of its
-  result in that way, so each column is the serial loop's to the bit, and the
-  elimination stores nothing per pair: the lens task forms only the pairs'
-  lens columns, and each image's task only its own pairs' image columns. The
-  gradient's elimination is one serial pass over the
-  observations. A solve with a ranged point runs the serial loop
-  (`eliminate_points_serial`): a point's reference-column terms fall between
-  its own camera terms and the next point's in the serial order, in the
-  columns of images other than the observing one. The normal equations' accumulation into
-  `JᵀJ`, the inversion of the point blocks and the LU factorization stay
-  serial. Measured timings are in
-  [bundle-adjustment-measurements.md](bundle-adjustment-measurements.md#parallel-elimination-and-cancellation-inside-the-ladder).
+- **One triangle of the reduced system.** `S` is symmetric, so the Schur
+  elimination (`eliminate_points`) writes only its lower triangle, the
+  diagonal included, and leaves the strict upper triangle holding the damped
+  `JᵀJ` it started from, which nothing reads. Each point's term is
+  `W_p V_p⁻¹ W_pᵀ`, where `W_p` is all the point's rows: every row of each
+  observation's camera block and each reference row a ranged point's
+  observation carries, each with its reduced-system slot. Entry `(i, j)` of
+  that term is `w_i · V_p⁻¹ w_j`, and the rows `j` that share a column `c`
+  sum first, so a point forms `y_c = V_p⁻¹ Σ_j w_j` once for each column it
+  reaches and subtracts `w_i · y_c` from every entry `(i, c)` with `i ≥ c`.
+  That is one product per row and column the point reaches, rather than a
+  block per pair of the point's observations, and it treats the reference
+  rows as any other row.
+- **Factorization.** After the damping and the pins `S` is symmetric
+  positive definite, and `solve_reduced` factors its lower triangle as
+  `L Lᵀ` by a right-looking Cholesky factorization in 64-wide tiles
+  (`CHOLESKY_TILE`, `cholesky_in_place`), then solves the two triangular
+  systems. For each panel the diagonal tile is factored serially, the rows
+  below it are solved against that factor in parallel, and the trailing
+  matrix takes `A₂₂ −= L₂₁ L₂₁ᵀ` on and below its diagonal in parallel, one
+  tile column per task, each a matrix product of fixed shape (nalgebra's
+  `gemm`, which runs `matrixmultiply`'s kernel). Where the factorization
+  meets a diagonal that is not positive, or a factor or a solution that is
+  not finite, the solve mirrors the lower triangle into the upper and runs
+  LU on the whole of `S`; `None` from LU, a singular `S`, rejects the rung.
+  The fallback is there because the damping bounds the diagonal from below
+  only by `λ·10⁻¹²`, so a system the damping leaves nearly singular can lose
+  definiteness to rounding, where LU with pivoting still gives a step for
+  the ladder to judge. The Cholesky factorization takes half of LU's
+  arithmetic, and its tiles run in parallel where nalgebra's LU is serial.
+- **Parallel and deterministic.** The linearization, the normal equations,
+  the Schur elimination, the factorization, the back-substitution and the
+  cost run on the rayon pool, and each gives the same result whatever the
+  thread count: every entry is computed by one task, in an order the
+  system's layout fixes, so a solve's output is the same on one thread as on
+  thirty-two, and the same from run to run. The linearization and the
+  back-substitution are maps, one observation's blocks or one point's step
+  each, collected in index order. The cost computes each observation's term
+  in parallel and sums the terms in one pass in observation order: a sum of
+  per-thread partial sums would change with the thread count, and the cost
+  decides whether a rung's step is accepted. The normal equations and the
+  elimination split the reduced system by columns, since it is column-major:
+  each compact image is one task and owns its 6, 9 or 14 columns and their
+  gradient entries, and one more task owns the lens head. An observation's
+  columns lie in its camera's lens block, its own image's block and, for a
+  ranged point, its reference images' pose columns, so an image's task
+  visits, in increasing order, only the observations (for the normal
+  equations) or the points (for the elimination) that reach its columns,
+  and the lens task visits all of them. The normal equations add each
+  observation's products in the order a single loop over the observations
+  does, so they are that loop's to the bit; each point's `V_p` and gradient
+  are a map over the points, summed over the point's observations in order.
+  The factorization's tiles are fixed by the system's width alone, and each
+  entry of a tile is written by one task. The inversion of the point blocks,
+  the pins and the triangular solves after the factorization are serial and
+  take a few milliseconds.
+
+  Two things are not fixed by the code: the matrix product kernel picks its
+  instructions (with or without fused multiply-add) from the CPU at run time,
+  so two machines with different instruction sets can round the
+  factorization differently; and the result is not the one a full-matrix
+  assembly factored by LU gives, though the two differ only by rounding: on
+  the test data and a 333-image reconstruction, by at most `1.5·10⁻¹¹` of
+  the camera centres' extent in a point after a whole adjustment. The comparison and the
+  timings are in
+  [bundle-adjustment-measurements.md](bundle-adjustment-measurements.md#cholesky-factorization-and-one-triangle-assembly).
 - **Termination.** `max_iters` accepted-step budget per round. Each accepted
   step is a **full** step or a **held** step (one retried with a distortion
   held), and the round ends in one of four ways:
@@ -1165,8 +1205,8 @@ The prior couples the images of a camera. With `w = σ_n²/σ²` and `n` images 
 adds `w·(I − 𝟏𝟏ᵀ/n)` to the camera's per-image slots of one parameter and
 `w·(x_i − x̄)` to each image's gradient entry, after the data and before the
 damping, and its value to the cost the ladder compares. It is added exactly,
-into the dense reduced system: that system is already dense and factored by
-LU, so the `n²` entries per camera and parameter add no structure the solve
+into the dense reduced system: that system is already dense and factored
+whole, so the `n²` entries per camera and parameter add no structure the solve
 must respect and cost nothing beside the `(9·n_im)²` it holds, and the prior
 reads no point, so the Schur elimination is unchanged. A camera-level mean as a
 slot of its own, with each image's prior centred on it, reaches the same
@@ -1341,7 +1381,7 @@ otherwise. The per-observation camera block carries the five columns after the
 three adjustment columns in two more instantiations, `BASE_CORR_CAM_COLS` and
 `BSPLINE_CORR_CAM_COLS`, so the widths stay one instantiation each and number
 eight; an image's slots its camera does not release are pinned. The reduced
-system is dense and factored by LU, so at 85 images its width goes from 765 to
+system is dense and factored whole, so at 85 images its width goes from 765 to
 1190, about 3.8 times the factorization's cost. In `.sfmr` coordinates, at
 the image's intrinsics, with the pixel step
 `F = f_i·diag(1, −1)`, `û = (x, y)/ρ` the undistorted point's direction and
@@ -1414,7 +1454,7 @@ spread
 ([bundle-adjustment-measurements.md § The kernel's release on the dino
 candidate](bundle-adjustment-measurements.md#the-kernels-release-on-the-dino-candidate)). On each
 image's own slot it adds `w_h/n²`, `8.6·10⁶` at 85 images, of the order of the
-data's own diagonal there, so the dense LU loses at most a digit or two to it. An exact constraint in a bordered system would hold
+data's own diagonal there, so the dense factorization loses at most a digit or two to it. An exact constraint in a bordered system would hold
 the mean exactly, but adds a row per camera and component to a system that
 otherwise needs none, and the stiff prior is already tight to well under any
 width.
@@ -2825,6 +2865,6 @@ validation, and outputs are unchanged.
   retry at the same `λ` with that factor rising until the step is admissible,
   pinning being the limit. The poses and points would keep the step `λ`
   allows them while the distortion takes the largest admissible damped step.
-  It costs more LU solves per rung and a second damping factor to carry
+  It costs more factorizations per rung and a second damping factor to carry
   between iterations. Whether a real case needs it is open, since the
   default schedule's later rounds move the spline anyway.
