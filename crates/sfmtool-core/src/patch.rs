@@ -96,8 +96,9 @@ impl<'a, 'p> PatchCounter<'a, 'p> {
 
 /// Caller input a patch kernel refuses before it reads anything: an image
 /// index past the views it was given, arguments that must be parallel and
-/// are not, or a bitmap or tile of the wrong size. Each variant names the argument, as the caller spelled it, so a
-/// binding can raise the message as it stands.
+/// are not, or a bitmap or tile of the wrong size. Each variant names the
+/// argument, as the caller spelled it, so a binding can raise the message as
+/// it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchInputError {
     /// `argument` names image `view`, where `views` holds `views` images.
