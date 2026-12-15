@@ -211,6 +211,8 @@ Every 2026-11-14 check-6 status line was re-checked against the specs and the fo
 **Checked:** Defaults 7 (0 wrong). Non-goals/deferrals 0. Output lines 14, JSON keys 13 (0 wrong).
 **Recommendation:** update spec — three small additions; correct two code comments.
 > _Status (2026-12-09): **Partially done** — the two `crates/sfmtool-py/src/lib.rs` comments (crate doc and the `_build_git_describe` registration) now name `sfmtool/_version.py`, branch `fix-1208-16-wrong-doc-comments`; the three spec additions and the `build.rs` and `machine.rs` copies are open._
+>
+> _Status (2026-12-15): **Done** — the spec's SIMD tiers list the keypoint localizer's search over a shift grid more than 16 cells wide under AVX2 alone; the `failed` GPU row, the probe's prose and the `GpuProbe::Failed` and `probe_gpu_adapter` doc comments name a probe thread that could not be started; the CPU row names `cores unknown`; the `build.rs` module doc and the `SimdLevel` doc comment are cut to the contract and point at the spec's sections, branch `fix-1214b-14-version-command-spec`._
 **Unclear / incorrect / suspicious:** none.
 
 ### specs/core/camera/mipmaps.md

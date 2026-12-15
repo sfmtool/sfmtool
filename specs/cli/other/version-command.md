@@ -164,7 +164,7 @@ slowest probes overlap.
 | `Install` | `install` | `editable` for an editable install of a checkout, `installed` otherwise, or `no package metadata`; then the directory the `sfmtool` package is run from. | `direct_url.json` of the `sfmtool` distribution ([PEP 610](https://peps.python.org/pep-0610/)): editable when its `dir_info.editable` is true |
 | `Python` | `python` | The interpreter's version and path. | `platform.python_version()`, `sys.executable` |
 | `OS` | `os` | The OS and its version, then the machine architecture. | `platform.platform()`, `platform.machine()` |
-| `CPU` | `cpu` | The CPU's model name (`unknown model` where it cannot be read), then the logical CPUs this process may run on. | `machine::cpu_model`: the `cpuid` brand string on x86-64, the `machdep.cpu.brand_string` sysctl on Apple silicon, none elsewhere. `machine::logical_cores`: `std::thread::available_parallelism`, which counts an affinity mask or a cgroup quota |
+| `CPU` | `cpu` | The CPU's model name (`unknown model` where it cannot be read), then the logical CPUs this process may run on (`cores unknown` where they cannot be counted). | `machine::cpu_model`: the `cpuid` brand string on x86-64, the `machdep.cpu.brand_string` sysctl on Apple silicon, none elsewhere. `machine::logical_cores`: `std::thread::available_parallelism`, which counts an affinity mask or a cgroup quota |
 | `Threads` | `threads` | The number of threads of the rayon pool the parallel kernels run on, followed by `(RAYON_NUM_THREADS=<value>)` when that variable is set. | `machine::rayon_threads`: `rayon::current_num_threads()` in the global pool, which honours `RAYON_NUM_THREADS` |
 | `SIMD` | `simd` | The SIMD level the kernels dispatch to (below). | `machine::simd_level` |
 | `Memory` | `memory_bytes` | Physical memory in GiB (2^30 bytes) to one decimal, or `unknown`. | `machine::physical_memory_bytes`: `GlobalMemoryStatusEx` on Windows, `sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE)` on Linux and macOS |
@@ -187,9 +187,10 @@ The kernels in `sfmtool-core` choose their SIMD path at run time with
 narrower path or to scalar code when a feature is missing. Their
 requirements come in three tiers: SSE2, which every x86-64 CPU has; AVX2
 alone (the focal vote's residuals, homography estimation, the KD-forest
-distances, the anisotropic remap); and AVX2 with FMA (the SIFT scale space,
-orientation and descriptor, and the patch kernels). There is no AVX-512 code
-and no SIMD code for another architecture. `machine::simd_level` makes the
+distances, the anisotropic remap, and the keypoint localizer's search over
+a shift grid more than 16 cells wide); and AVX2 with FMA (the SIFT scale
+space, orientation and descriptor, and the other patch kernels). There is no
+AVX-512 code and no SIMD code for another architecture. `machine::simd_level` makes the
 same two checks and reports:
 
 | Level | When |
@@ -216,7 +217,7 @@ thread of its own and waits at most `timeout`, ten seconds from
 left behind and ends with the process. A `timeout` too long to add to the
 current instant means waiting with no deadline. It never panics: a panic
 inside wgpu or the driver ends that thread and is reported as a failed
-request. The
+request, as is a thread that could not be started. The
 binding passes `Progress::none()`, so only the timeout ends the wait. The
 line is one of:
 
@@ -225,7 +226,7 @@ line is one of:
 | `<name> (<backend>, <type>)` | `{"status": "found", "name", "backend", "device_type"}` | An adapter was returned. `backend` is `dx12`, `vulkan`, `metal` or `gl`; the type is `discrete`, `integrated`, `virtual`, `CPU (software)` (a software rasterizer such as lavapipe or WARP) or `other`. |
 | `no GPU adapter (<reason>)` | `{"status": "no_adapter", "reason"}` | wgpu returned no adapter; the reason is its error text. |
 | `no answer from the GPU driver within 10 s` | `{"status": "timed_out"}` | The request did not return in time. |
-| `the GPU adapter request failed` | `{"status": "failed"}` | The request panicked. |
+| `the GPU adapter request failed` | `{"status": "failed"}` | The request panicked, or the thread to make it could not be started. |
 | `not built with GPU support` | `{"status": "not_built"}` | `sfmtool-core` was built without its `gpu` feature. |
 
 The viewer also asks for the high-performance adapter, but only among those

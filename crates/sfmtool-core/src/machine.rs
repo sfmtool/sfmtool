@@ -17,14 +17,10 @@ use crate::progress::{Cancelled, Progress};
 
 /// The widest SIMD instruction set the Rust kernels dispatch to on this CPU.
 ///
-/// The kernels choose a path at run time with `is_x86_feature_detected!`, one
-/// call at each dispatch site, and fall back to a narrower path or to scalar
-/// code when a feature is missing. Their requirements come in three tiers:
-/// SSE2 (part of every x86-64 CPU), AVX2 alone (the focal vote's residuals,
-/// homography estimation, the KD-forest distances, the anisotropic remap) and
-/// AVX2 with FMA (the SIFT scale space, orientation and descriptor, and the
-/// patch kernels). There is no AVX-512 code, and no SIMD code for any other
-/// architecture, whose kernels are all scalar.
+/// The kernels choose their path at run time with `is_x86_feature_detected!`
+/// and fall back to a narrower path or to scalar code when a feature is
+/// missing. `specs/cli/other/version-command.md` § "SIMD level" lists which
+/// kernels need AVX2 alone and which need AVX2 with FMA.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimdLevel {
     /// No SIMD path: a target other than x86-64.
@@ -277,7 +273,8 @@ pub enum GpuProbe {
     /// The request did not return within the timeout. The thread making it is
     /// left running, since a driver call cannot be interrupted.
     TimedOut(Duration),
-    /// The request panicked inside wgpu or the driver.
+    /// The request panicked inside wgpu or the driver, or the thread to make
+    /// it could not be started.
     Failed,
     /// `sfmtool-core` was built without its `gpu` feature, so no GPU code runs.
     NotBuilt,
@@ -290,9 +287,10 @@ pub enum GpuProbe {
 /// caller. A `timeout` too long to add to the current instant, such as
 /// [`Duration::MAX`], means waiting with no deadline.
 ///
-/// It never panics: a panic inside wgpu or the driver is reported as
-/// [`GpuProbe::Failed`]. The viewer requests its adapter with its window's
-/// surface and its platform's one backend, so it can get a different one.
+/// It never panics: a panic inside wgpu or the driver, or a thread for the
+/// request that could not be started, is reported as [`GpuProbe::Failed`].
+/// The viewer requests its adapter with its window's surface and its
+/// platform's one backend, so it can get a different one.
 ///
 /// # Errors
 ///

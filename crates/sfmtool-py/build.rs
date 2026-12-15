@@ -3,32 +3,15 @@
 
 //! Records which commit of the source tree the extension is built from.
 //!
-//! The build sets the compile-time variable `SFMTOOL_BUILD_GIT_DESCRIBE` to
-//! the output of `git describe --tags --long --always` run in the repository
-//! root, two directories above this crate, with `-dirty` added when
-//! `git status --porcelain --untracked-files=no` lists a change there, and
-//! `_build_git_describe` in `src/lib.rs` returns it. `git describe --dirty`
-//! would say the same, but it rewrites the index when the index's file times
-//! are out of date, and a build should not write to the repository;
-//! `git status` with `GIT_OPTIONAL_LOCKS=0` leaves it. The variable is the
-//! empty string when there is no `.git` there (a build from the sdist), when
-//! git is not installed, and when git fails or takes longer than
-//! `GIT_TIMEOUT`, so none of those stops the build.
-//! `specs/cli/other/version-command.md` says how `sfm version` uses it.
-//!
-//! The script asks Cargo to run it again when the commit or the tag it
-//! describes changes (the `HEAD` file, the branch's ref, `packed-refs`, the tag
-//! refs), and when a file the extension is compiled from changes (each crate's
-//! `Cargo.toml`, `build.rs`, `src/` and `assets/`, and the workspace's
-//! `Cargo.toml` and `Cargo.lock`), so that `-dirty` follows edits to the Rust
-//! sources and the files they embed. The git
-//! index is not watched: `git add`, and a plain `git status` whenever file
-//! times are out of date, rewrite it without changing the describe, and each
-//! run of this script recompiles the crate. An edit elsewhere in the tree,
-//! such as to a Python file, does not run it again, so the recorded `-dirty`
-//! reflects such an edit only once one of those has changed. A missing path is
-//! never listed, since Cargo runs a script again on every build while a path
-//! it watches is missing.
+//! Sets the compile-time variable `SFMTOOL_BUILD_GIT_DESCRIBE`, which
+//! `_build_git_describe` in `src/lib.rs` returns: the `git describe` of the
+//! repository root two directories above this crate, with `-dirty` added when
+//! a tracked file has changed, or the empty string when it cannot be read, so
+//! no git failure stops the build. It asks Cargo to run it again when the
+//! commit, a tag or a source the extension is compiled from changes.
+//! In `specs/cli/other/version-command.md`, § "Where the extension's
+//! describe comes from" says what it runs and what it watches, and § "The
+//! version line" why it runs `git status` rather than `git describe --dirty`.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
