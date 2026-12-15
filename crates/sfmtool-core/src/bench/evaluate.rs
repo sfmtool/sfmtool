@@ -2415,7 +2415,9 @@ fn score_against_bitmap(
             .map(|e| e.grid_px)
             .filter(|e| e.axes.iter().all(|a| a.is_finite()))
             .map(|e| e.matrix);
-        let score = scorer.score_tile(tile, ellipse);
+        let score = scorer
+            .score_tile(tile, ellipse)
+            .expect("every tile is rendered at the resolution of the first, the bitmap's side");
         let plain = finite(score.plain_zncc);
         measurement.plain_zncc = plain;
         measurement.plain_zncc_middle = plain.and(finite(score.plain_zncc_middle));
@@ -2435,7 +2437,9 @@ fn score_against_bitmap(
         let Some(measurement) = next.observations[*i].track.as_mut() else {
             continue;
         };
-        let score = scorer.score_tile(tile, None);
+        let score = scorer.score_tile(tile, None).expect(
+            "a walked tile is rendered at the resolution of the row tiles, the bitmap's side",
+        );
         let plain = finite(score.plain_zncc);
         measurement.walked_plain_zncc = plain;
         measurement.walked_plain_zncc_middle = plain.and(finite(score.plain_zncc_middle));

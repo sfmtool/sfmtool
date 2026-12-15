@@ -1275,6 +1275,7 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
     let walk = tile_through_surface(&rendered, &scene, walked, to);
     let expected_walk = BitmapScorer::new(&planes, window)
         .score(&walk.planes(), None)
+        .unwrap()
         .plain_zncc;
     let walked_score = |track: &EditableTrack| {
         track.observations[walked]
@@ -1311,6 +1312,7 @@ fn render_in_place_score_and_walked_tiles_follow_the_measured_surface() {
             .map(|e| e.grid_px.matrix);
         let expected = BitmapScorer::new(&planes, window)
             .score(&tile.planes(), ellipse)
+            .unwrap()
             .plain_zncc;
         let score = |t: &EditableTrack| t.observations[i].track.as_ref().and_then(|m| m.plain_zncc);
         assert_eq!(score(&scored), Some(expected), "row {i}, score_bitmap");

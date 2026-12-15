@@ -20,6 +20,7 @@ use sfmtool_core::patch::blur_matched::{
 use sfmtool_core::patch::stored_bitmap::{BitmapScore, BitmapScorer};
 
 use super::args::{check_square_tile, parse_patch_window, square_tile};
+use crate::helpers::value_err;
 
 /// One interleaved `(R, R, C)` tile as colour planes, by
 /// [`InterleavedTile`](sfmtool_core::patch::self_similarity::InterleavedTile)'s
@@ -387,13 +388,18 @@ pub fn score_against_bitmap<'py>(
     // ellipse is read once.
     let (scores, bitmap_axes) = py.detach(|| {
         let mut scorer = BitmapScorer::new(&bitmap_planes, window);
-        let scores: Vec<Option<BitmapScore>> = planes
+        let scores: Result<Vec<Option<BitmapScore>>, _> = planes
             .iter()
             .enumerate()
-            .map(|(v, tile)| (Some(v) != reference).then(|| scorer.score(tile, None)))
+            .map(|(v, tile)| {
+                (Some(v) != reference)
+                    .then(|| scorer.score(tile, None))
+                    .transpose()
+            })
             .collect();
         (scores, scorer.bitmap_semi_axes())
     });
+    let scores = scores.map_err(value_err)?;
     let pick = |f: &dyn Fn(&BitmapScore) -> f64, at_reference: f64| -> Array1<f64> {
         scores
             .iter()

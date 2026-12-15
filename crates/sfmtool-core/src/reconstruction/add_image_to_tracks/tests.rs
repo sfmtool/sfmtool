@@ -918,7 +918,7 @@ fn rendered_template_rows_are_scored_against_the_stored_bitmap() {
             .unwrap();
             // The capture's patch is exact where the call's is read from the
             // `f32` half-vectors, so the two agree to a few `f32` ulps.
-            let expected = read_view_tile(&tile, Some(&mut scorer), false);
+            let expected = read_view_tile(&tile, Some(&mut scorer), false).unwrap();
             let close = |a: f32, b: f32| (a - b).abs() <= 1e-5 * b.abs().max(1.0);
             let pairs = [
                 (row.plain_bitmap_zncc, expected.plain_bitmap_zncc),
@@ -1182,7 +1182,7 @@ fn the_new_views_score_is_blur_matched_against_the_template() {
                         .to_vec()
                 }
             };
-            let planes = bitmap_planes(&bitmap, r);
+            let planes = bitmap_planes(&bitmap, r).unwrap();
             let mut scorer = BitmapScorer::new(&planes, options.localize.window);
             let tile = render_view_tile(
                 &patch,
@@ -1194,7 +1194,7 @@ fn the_new_views_score_is_blur_matched_against_the_template() {
                 &Progress::none(),
             )
             .unwrap();
-            let score = scorer.score(&tile.planes(), None);
+            let score = scorer.score(&tile.planes(), None).unwrap();
             assert_eq!(c.zncc, score.blur_matched_zncc, "{template:?} point {p}");
             scored += 1;
             if score.blur_sigma > 0.0 && score.blur_matched_zncc != score.plain_zncc {
@@ -1500,7 +1500,7 @@ fn a_measured_points_added_row_is_read_through_its_surface() {
                 &quiet,
             )
             .unwrap();
-            let flat = read_view_tile(&flat_tile, Some(&mut scorer), false);
+            let flat = read_view_tile(&flat_tile, Some(&mut scorer), false).unwrap();
             let expected = if p == measured {
                 let tile = render_observation_tile(
                     &patch,
@@ -1514,7 +1514,7 @@ fn a_measured_points_added_row_is_read_through_its_surface() {
                 )
                 .unwrap();
                 assert_eq!(tile.valid.iter().filter(|&&v| !v).count(), 16);
-                read_view_tile(&tile, Some(&mut scorer), false)
+                read_view_tile(&tile, Some(&mut scorer), false).unwrap()
             } else {
                 flat
             };

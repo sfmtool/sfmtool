@@ -757,8 +757,8 @@ fn a_bitmap_scorer_for_surface_renders_fails_on_a_flat_tile() {
         .expect("photographs in memory read")
     };
     let measured = flat_measured();
-    let planes = bitmap_planes(&bitmap_from_tile(&render(Some(&measured))), R);
+    let planes = bitmap_planes(&bitmap_from_tile(&render(Some(&measured))), R).unwrap();
     let mut scorer = BitmapScorer::for_render(&planes, DISC, TileRender::ThroughSurface);
-    let _ = scorer.score_tile(&render(Some(&measured)), None);
-    let _ = scorer.score_tile(&render(None), None);
+    let _ = scorer.score_tile(&render(Some(&measured)), None).unwrap();
+    let _ = scorer.score_tile(&render(None), None).unwrap();
 }

@@ -165,12 +165,15 @@ pub fn render_reference<'r, 's>(patch: &OrientedPatch, views: &[ProjectedImage<'
     patch_views: &mut [(u32, impl BorrowMut<ViewRegions<'r>>)], // each image with its regions
     keypoints: &[Option<[f64; 2]>], surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     resolution: u32, sampler: SamplerChoice, options: &ReferenceViewOptions,
-    progress: &Progress<'_>) -> Result<ReferenceRender, PhotographReadError>;
+    progress: &Progress<'_>) -> Result<ReferenceRender, PatchKernelError>;
 pub fn render_patch_bitmap<'s>(patch: &OrientedPatch, views: &[ProjectedImage<'_>],
     pool: &RegionPool, patch_views: &[u32], keypoints: &[[f64; 2]],
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>, params: &KeypointSubpixelParams,
-    progress: &Progress<'_>) -> Result<Option<PatchBitmap>, PhotographReadError>;
-    // Ok(None) where no view is eligible
+    progress: &Progress<'_>) -> Result<Option<PatchBitmap>, PatchKernelError>;
+    // Ok(None) with fewer than two views or where no view is eligible
+// PatchKernelError: Input(PatchInputError) for an image of `patch_views` past
+// `views` or `keypoints` not parallel to `patch_views`, refused before anything
+// is read, or Photograph(PhotographReadError)
 pub struct PatchBitmapColumn { pub bitmaps: Array4<u8>, pub reference_observations: Vec<i32> }
 pub enum UnreferencedPoints { Pick, Skip } // what a point at -1 gets
 pub fn render_patch_cloud_bitmaps(cloud: &PatchCloud, recon: &SfmrReconstruction,

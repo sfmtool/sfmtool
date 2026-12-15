@@ -95,8 +95,8 @@ impl<'a, 'p> PatchCounter<'a, 'p> {
 }
 
 /// Caller input a patch kernel refuses before it reads anything: an image
-/// index past the views it was given, or arguments that must be parallel and
-/// are not. Each variant names the argument, as the caller spelled it, so a
+/// index past the views it was given, arguments that must be parallel and
+/// are not, or a bitmap or tile of the wrong size. Each variant names the argument, as the caller spelled it, so a
 /// binding can raise the message as it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchInputError {
@@ -127,6 +127,20 @@ pub enum PatchInputError {
         position: usize,
         of: String,
         len: usize,
+    },
+    /// `argument` holds `len` values where a `resolution × resolution` RGBA
+    /// bitmap holds `resolution² · 4`.
+    BitmapSize {
+        argument: String,
+        len: usize,
+        resolution: usize,
+    },
+    /// `argument` is a `side × side` tile where the bitmap it is scored
+    /// against is `bitmap_side × bitmap_side`.
+    TileSide {
+        argument: String,
+        side: usize,
+        bitmap_side: usize,
     },
 }
 
@@ -169,6 +183,25 @@ impl std::fmt::Display for PatchInputError {
             } => write!(
                 f,
                 "{argument} is {position}, out of range for the {len} entries of {of}"
+            ),
+            Self::BitmapSize {
+                argument,
+                len,
+                resolution,
+            } => write!(
+                f,
+                "{argument} holds {len} values, where a {resolution} x {resolution} RGBA \
+                 bitmap holds {}",
+                resolution.saturating_mul(*resolution).saturating_mul(4)
+            ),
+            Self::TileSide {
+                argument,
+                side,
+                bitmap_side,
+            } => write!(
+                f,
+                "{argument} is a {side} x {side} tile, where the bitmap is \
+                 {bitmap_side} x {bitmap_side}"
             ),
         }
     }

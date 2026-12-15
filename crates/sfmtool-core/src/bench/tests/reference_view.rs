@@ -394,12 +394,14 @@ fn every_row_is_scored_against_the_stored_bitmap() {
     let bitmap = payload.bitmap.as_ref().expect("a rendered bitmap");
     let resolution = EvaluateOptions::default().patch_resolution(&edited.base) as usize;
     let samples: Vec<u8> = bitmap.iter().copied().collect();
-    let planes = bitmap_planes(&samples, resolution);
+    let planes = bitmap_planes(&samples, resolution).unwrap();
     let mut scorer = BitmapScorer::new(&planes, PatchWindow::GaussianDisk { sigma: 0.6 });
     for i in 0..read.observations.len() {
         let m = read.observations[i].track.as_ref().unwrap();
         let ellipse = m.zncc_self_similarity_ellipse.map(|e| e.grid_px.matrix);
-        let direct = scorer.score(&tile_of_row(&read, &views, i, resolution).planes(), ellipse);
+        let direct = scorer
+            .score(&tile_of_row(&read, &views, i, resolution).planes(), ellipse)
+            .unwrap();
         assert_eq!(m.plain_zncc, Some(direct.plain_zncc), "row {i}");
         assert_eq!(
             m.blur_matched_zncc,

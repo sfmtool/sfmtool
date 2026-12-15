@@ -135,7 +135,8 @@ pub const MIN_WINDOWED_SAMPLES: usize; // 8
 pub fn windowed_zncc(a: &TilePlanes, b: &TilePlanes, window: &[f64]) -> f64;
 
 // patch::stored_bitmap: each observation against the stored bitmap.
-pub fn bitmap_planes(rgba: &[u8], resolution: usize) -> TilePlanes; // alpha > 0 is data
+pub fn bitmap_planes(rgba: &[u8], resolution: usize) -> Result<TilePlanes, PatchInputError>;
+    // alpha > 0 is data; BitmapSize where `rgba` is not R·R·4
 pub fn stored_bitmap_planes(bitmap: ArrayView3<u8>) -> Option<TilePlanes>; // a track's bitmap, 1 to 4 channels
 pub struct BitmapScore {
     pub plain_zncc: f64,
@@ -152,11 +153,14 @@ impl<'a> BitmapScorer<'a> {
     pub fn new(bitmap: &'a TilePlanes, window: PatchWindow) -> Self;
     pub fn bitmap_semi_axes(&self) -> Option<[f64; 2]>;
     pub fn assessment(&self) -> Option<&BlurAssessment>;
-    pub fn score(&mut self, observation: &TilePlanes, ellipse: Option<[[f64; 2]; 2]>) -> BitmapScore;
+    pub fn score(&mut self, observation: &TilePlanes, ellipse: Option<[[f64; 2]; 2]>)
+        -> Result<BitmapScore, PatchInputError>; // TileSide where not the bitmap's side
 }
 pub fn score_against_bitmap(bitmap: &TilePlanes, observations: &[&TilePlanes],
     ellipses: &[Option<[[f64; 2]; 2]>], reference: Option<usize>, window: PatchWindow)
-    -> Vec<Option<BitmapScore>>; // None for the reference, whose score is 1
+    -> Result<Vec<Option<BitmapScore>>, PatchInputError>; // None for the reference, whose score is 1
+    // Length where `ellipses` is not parallel to `observations`, TileSide for a
+    // tile not the bitmap's side, both before anything is scored
 ```
 
 **Why it is shaped this way.** A tile's **blur assessment** depends on that
