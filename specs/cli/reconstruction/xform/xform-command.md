@@ -766,6 +766,12 @@ patch frames carried through unchanged — note that the patch `(u, v)` frames a
 *not* re-fit to the adjusted geometry, so re-run `sfm embed-patches` (or
 `--refine-normals`) afterward if the poses/points moved materially.
 
+COLMAP's adjustment refuses a point with fewer than two observations, which an
+image filter such as `--include-range` routinely leaves behind, so the pycolmap
+path first deletes every such point and prints how many: `Deleted 12 point(s)
+with fewer than two observations`. sfmtool's path needs no such step, since its
+solve deletes a point with too few observations as one it leaves unsupported.
+
 #### `--refine-normals [method=masked_plane|grown_plane|pairwise_flow]`
 
 Turns each finite point's patch to its masked-plane normal, the grown-plane

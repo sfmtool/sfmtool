@@ -419,6 +419,15 @@ class BundleAdjustTransform:
 
         print("  Running bundle adjustment...")
 
+        # COLMAP's adjustment refuses a point with fewer than two observations,
+        # which an image filter such as --include-range routinely leaves. Drop
+        # them here, as sfmtool's adjustment drops a point under its min_track.
+        supported = np.asarray(recon.observation_counts) >= 2
+        n_short = int(np.count_nonzero(~supported))
+        if n_short:
+            print(f"    Deleted {n_short} point(s) with fewer than two observations")
+            recon = recon.filter_points_by_mask(supported)
+
         # Bundle adjustment is finite-only. Materialise any points at infinity
         # to finite landmarks for the solve, then reclassify afterwards so
         # points whose depth is still unconstrained return to w = 0.
