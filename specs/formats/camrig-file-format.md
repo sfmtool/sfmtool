@@ -49,7 +49,8 @@ reads. A reader refuses a file of any other version:
 
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
-  version.
+  version: `unsupported .camrig format version V (this build reads versions
+  2 to 2)`.
 
 A reader refuses such a file before it parses anything else, and a verifier
 reports the refusal as the file's one error. A writer always writes the

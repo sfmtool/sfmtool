@@ -196,7 +196,7 @@ reading them. It gives the current version, the oldest version read, and the
 rule a reader applies to a version outside that range, and has a
 "Version N → Version N+1" subsection for each older version still read,
 saying what differs and how the reader converts it. It links this spec.
-It quotes the message a reader refuses a file outside that range with, and
+It quotes each message a reader refuses a file outside that range with, and
 calls the actors a reader, a writer and a verifier. The names of this
 library's code (the reader and writer functions, the error variant that
 carries the refusal, the exception a binding raises for it, the version

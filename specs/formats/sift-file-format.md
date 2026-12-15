@@ -55,7 +55,8 @@ reads. A reader refuses a file of any other version:
 
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
-  version.
+  version: `unsupported .sift format version V (this build reads versions
+  2 to 2)`.
 
 How the version changes, which older versions a reader keeps reading, and how
 one stops being read are in [format-versions.md](format-versions.md).
