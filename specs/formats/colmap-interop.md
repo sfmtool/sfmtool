@@ -141,11 +141,14 @@ and cross unchanged. Keypoint coordinates are also copied unchanged.
 
 ## What each direction stores and drops
 
-- **Binary write** checks that the per-image, per-point and per-observation
+- **Binary write** checks that every camera's model can be written as a COLMAP
+  model (see [Camera models](#camera-models)) and that the camera holds the
+  parameters it is written with, that the per-image, per-point and per-observation
   slices have matching lengths, that every camera index and track image index
   is in range, that every track point index is less than the number of points,
   and that every track feature index is less than its image's keypoint count,
-  and refuses the call otherwise, before writing any file. Each observation is
+  and refuses the call otherwise, before creating the directory or writing
+  any file. Each observation is
   written twice, in its point's track in `points3D.bin` and as its keypoint's
   point ID in `images.bin`, so these checks keep the two files in agreement.
   When the caller passes neither rigs nor frames, it writes the implicit rigs
