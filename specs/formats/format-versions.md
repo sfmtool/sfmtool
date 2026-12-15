@@ -196,6 +196,16 @@ reading them. It gives the current version, the oldest version read, and the
 rule a reader applies to a version outside that range, and has a
 "Version N → Version N+1" subsection for each older version still read,
 saying what differs and how the reader converts it. It links this spec.
+It quotes the message a reader refuses a file outside that range with, and
+calls the actors a reader, a writer and a verifier. The names of this
+library's code (the reader and writer functions, the error variant that
+carries the refusal, the exception a binding raises for it, the version
+constants and the file that holds them) go under the spec's
+**Implementations** section, as
+[`sift-file-format.md` § Implementations](sift-file-format.md#implementations)
+names `SiftError::VersionNoLongerRead`, since a format spec names this
+library's implementation only there
+([TEMPLATE.md](../TEMPLATE.md), under "Implementation-independent").
 
 An entry or key that some version still read lacks is tagged with the version
 that introduced it, such as "(Optional, version 13+)". The tag goes when no
