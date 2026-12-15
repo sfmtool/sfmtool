@@ -19,88 +19,20 @@
 //! `numpy`'s. `specs/core/numeric.md` gives the exact numbers each function
 //! computes, which one to call, the `splitmix64` sequence and the tests that
 //! keep the workspace to this one median and quantile.
-//!
-//! ## Why the median is centralized
-//!
-//! There were six `median` implementations here with **three incompatible NaN
-//! policies**, and they agreed only on clean data:
-//!
-//! - three sorted with [`f64::total_cmp`] (a total order, NaN last),
-//! - two with `partial_cmp().unwrap_or(Ordering::Equal)`, which is not a valid
-//!   total order when a NaN is present — the sort is then free to produce any
-//!   permutation, so the result was unspecified rather than merely surprising,
-//! - one with `partial_cmp().unwrap()`, which **panicked** on a NaN input.
-//!
-//! Their empty-slice behaviour disagreed too: `0.0`, `None`, `NaN`, and one
-//! that only `debug_assert!`ed and so indexed out of bounds in release.
-//!
-//! Three of the six were reachable from the same photometric pipeline, which
-//! is what made the divergence worth removing: the same residual population
-//! could be summarized three different ways depending on which module got to
-//! it, and none of the differences would fail to compile.
-//!
-//! ## The rule
-//!
-//! One rule, applied everywhere, chosen to match what the callers already do
-//! with the answer:
-//!
-//! - **Ordering is [`f64::total_cmp`]** — a genuine total order, so the sort is
-//!   deterministic whatever the input contains and no comparison can panic.
-//!   NaN sorts above every finite value (and `−NaN` below every finite value),
-//!   so a NaN median means either that NaN reached the *middle* of the
-//!   population, not merely that one was present, or that `−∞` and `+∞` are
-//!   the two middle values it averages. A minority of NaNs therefore leaves
-//!   the median finite, which is the robustness a median is chosen for.
-//! - **Empty input yields NaN.** Every caller in the crate already tests the
-//!   result with `is_finite()` / `is_nan()` and has a defined path for "no
-//!   answer" — the surfel-normals IRLS substitutes its sigma floor
-//!   (`specs/core/analysis/adjacency-surfel-normals.md` documents this: "the floor also
-//!   replaces a non-finite median"), the keypoint localizer drops its
-//!   relative-ZNCC bar to `−∞`, and the pair vetter rejects the pair. NaN
-//!   routes an empty population into those same paths instead of inventing a
-//!   number for it.
-//! - **Even counts average the two middle values** (numpy convention), which
-//!   all six already did. This is `numpy.median`'s rule, so a binding that
-//!   used to compute its own "numpy median" gets the same answers from
-//!   [`median_in_place`] — with the NaN and empty cases defined instead of
-//!   panicking.
-//!
-//! There is one median in this workspace and it is here. `numeric/tests.rs`
-//! enforces that mechanically: it scans the crates for `fn …median…`
-//! definitions and fails on any that is not in its allowlist of the few that
-//! are genuinely a different operation, and it scans their lines for the
-//! inline shapes of one (a `select_nth_unstable` call, an index at `n / 2`).
-//! Add a caller, not a copy.
-//!
-//! ## The quantile
-//!
-//! The same holds for quantiles. [`quantile_of_sorted`], [`quantile_in_place`]
-//! and [`quantile`] follow the median's rules — [`f64::total_cmp`] ordering
-//! and `NaN` for empty input — and interpolate linearly between order
-//! statistics with numpy's own arithmetic, so a trim threshold computed here
-//! matches the numpy prototype it was ported from bit for bit. They replaced
-//! five private copies, which with the earlier shared one used three
-//! different arithmetic forms; one of them sorted with
-//! `partial_cmp().unwrap_or(Ordering::Equal)` and returned `0.0` for an empty
-//! slice. The same scan in `numeric/tests.rs`
-//! covers `fn …quantile…` and `fn …percentile…`.
+//! `specs/STANDARDS.md` § "Medians and quantiles come from one module" says
+//! why there is only one; the scans in `numeric/tests.rs` fail on a second
+//! copy, so add a caller, not a copy.
 
-/// Length at or above which quickselect beats a full sort.
-///
-/// Both are correct at every length; this is purely where the constant factors
-/// cross. Measured on this workload (random `f64`, warm cache), full sort wins
-/// below ~16 and quickselect wins from ~32 — 2.1× at 32, 2.6× at 128, 4.3× at
-/// 512, 10× at 65536 — so the threshold sits at the top of the ambiguous band.
-/// It matters because the callers straddle it: the photometric IRLS loops take
-/// a median per patch per iteration over a handful of views (the hot, small
-/// case), while the census, adjacency and growth medians scale with the
-/// reconstruction (the large, asymptotic case).
+/// Length at or above which [`median_in_place`] uses quickselect rather than
+/// a full sort. Both give the same result at every length; this is where
+/// quickselect becomes the faster one. `specs/core/numeric.md` §
+/// "Implementation notes" gives the measurements.
 const SELECT_MIN_LEN: usize = 32;
 
 /// Median of `values`, reordering it in place; `NaN` when empty.
 ///
-/// Even counts average the two middle values. See the [module docs](self) for
-/// the NaN rule — briefly: ordering is [`f64::total_cmp`], so NaN sorts above
+/// Even counts average the two middle values. Ordering is
+/// [`f64::total_cmp`] (`specs/core/numeric.md` § "Ordering and NaN"), so NaN sorts above
 /// every finite value and a NaN result means either that NaN reached the
 /// middle of the population or that `−∞` and `+∞` are the two middle values.
 ///
@@ -194,30 +126,13 @@ pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [
 /// Linearly interpolated `q`-quantile of an ascending slice; `NaN` when empty.
 ///
 /// `q` is in `[0, 1]`. This is `numpy.quantile`'s default (`linear`) method,
-/// computed with numpy's own interpolation arithmetic (`_lerp`): from the lower
-/// order statistic `a` when the fraction `t` is under one half, `a + (b − a)·t`,
-/// and from the upper one `b` otherwise, `b − (b − a)·(1 − t)`. Both forms give
-/// the same real number, but they round differently, and the second is the
-/// one that returns `b` exactly at `t = 1`. Matching numpy to the last bit
-/// means a threshold computed here equals the one a reference prototype in
-/// numpy computed, and a number printed beside a median is what a reader
-/// checking it in a notebook gets.
-///
-/// The empty-input rule is the median's: `NaN`, never an invented number. A
-/// slice sorted with [`f64::total_cmp`] carries its NaNs at the top, so a NaN
-/// quantile means either that NaN reached that rank of the population or
-/// that the rank falls between `−∞` and `+∞`, as below.
-///
-/// When `a` or `b` is infinite, numpy's arithmetic can give NaN from `∞ − ∞`
-/// where the answer is a number, so that case is decided directly: at `t = 0`
-/// the result is `a`; between two equal infinities it is that infinity;
-/// between a finite value and an infinity it is the infinity for any `t > 0`.
-/// Only `−∞` against `+∞`, or a NaN input, gives NaN. A residual of `∞` marks
-/// a point outside the camera's domain, so a trim bound that falls between a
-/// finite residual and an infinite one is `∞` and keeps every residual.
-/// Whenever `b − a` is finite the result is numpy's, bit for bit. Two finite
-/// values whose difference overflows are interpolated as `a·(1 − t) + b·t`,
-/// which stays finite, where numpy's arithmetic would give an infinity.
+/// computed with numpy's own interpolation arithmetic (`_lerp`), so whenever
+/// the two order statistics `a` and `b` differ by a finite amount the result
+/// is numpy's bit for bit. Where `b − a` is not finite the result is decided
+/// directly rather than taken from `∞ − ∞`: between a finite value and an
+/// infinity it is the infinity, and only `−∞` against `+∞`, or a NaN at
+/// either rank, gives NaN. `specs/core/numeric.md` § "The quantile" gives
+/// the arithmetic and every infinite case.
 pub fn quantile_of_sorted(sorted: &[f64], q: f64) -> f64 {
     let n = sorted.len();
     if n == 0 {
