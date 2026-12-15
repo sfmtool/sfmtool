@@ -3782,7 +3782,7 @@ reads its `rect_px` from the listing. `mouse_button` and `modifiers` are
 `click`'s, and the modifiers are held from the press through the release. A
 path of one point is refused, because a press and release at one point is
 `click`; so is a path longer than 120 points, because each point is a frame and
-the call has to be answered within the transport's ten seconds
+the call has to be answered within the apply timeout
 (`input::MAX_DRAG_POINTS`).
 
 **What happens**, one step per frame:
@@ -6990,10 +6990,14 @@ Layout… reads the same snapshot and the normal rectangle it remembers has to b
 current at the moment the window is maximized. The cost is a handful of platform
 calls a frame; an idle viewer renders none at all.
 
-**Every reply is timeout-bounded** — 10 s on the HTTP side. The GUI thread can
+**Every reply is timeout-bounded** — 30 s on the HTTP side. The GUI thread can
 legitimately stop pumping (a modal `rfd` file dialog is open, the user is
 dragging the window on Windows), and an agent must get "the viewer is busy"
-rather than a hung connection.
+rather than a hung connection. Thirty seconds leaves a margin over the slowest
+frames seen: on the hosted Windows CI runners, which draw through a software
+device, the frame that first draws a scene just loaded has taken more than ten
+seconds on some hosts, and every call waits for the next frame, whether it
+reads or presses.
 
 **The message says what is running when something is.** A timeout's second
 sentence is a guess at the cause, and a guess that names something measurable
@@ -7418,7 +7422,7 @@ Two levels, and the distinction matters to a client:
   a screenshot of a minimized window, of a panel that is not drawn, or of a
   viewport that has not rendered yet, a crop outside its target, a listing or
   an input tool aimed at what is not drawn, a covered or vanished widget, text
-  with nowhere to go, every edit the state declines, and the 10 s apply
+  with nowhere to go, every edit the state declines, and the apply
   timeout.
 
 The line is whose problem it is: a request that does not fit the advertised
@@ -8255,7 +8259,7 @@ Other candidates, in rough order of value:
 | `get_action_log` `limit` | `200` (`read::ACTION_LOG_DEFAULT_LIMIT`) | Entries per call. `0` is refused, as the schema's `"minimum": 1` says. |
 | `get_action_log` `limit` cap | `1000` (`read::ACTION_LOG_MAX_LIMIT`) | The most one call will return, whatever it asked for. |
 | Breakdown rows per operation | `128` (`ActionLog::DETAIL_EVENTS`) | Rows `detail` and `get_background_tasks`'s `phases` carry, plus a line saying how many were dropped: the first of them for `detail`, which is folded, and the last for `phases`, which is a transcript. |
-| Apply timeout | `10 s` (`server::APPLY_TIMEOUT`) | How long a tool call waits for the GUI thread. |
+| Apply timeout | `30 s` (`server::APPLY_TIMEOUT`) | How long a tool call waits for the GUI thread. |
 | `set_view` `fov_short_axis_deg` | `5`–`160` degrees (`view::MIN_FOV_DEG`, `view::MAX_FOV_DEG`) | Accepted range, matching what interactive FOV zoom clamps to. |
 | `set_view` `turn` / `orbit` pitch limit | `0.01` rad from `world_up` and its opposite (`camera::POLE_MARGIN`) | Where a pitch stops, as a drag's does, so the roll stays defined. |
 | `set_view` `move` `unit` | none: the view's own unit | One of `mm`, `cm`, `m`, `in`, `ft` (`sfmtool_core::WORLD_SPACE_UNITS`). |

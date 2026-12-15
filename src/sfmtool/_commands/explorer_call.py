@@ -15,10 +15,10 @@ import click
 
 from .._sfmtool.explorer import DEFAULT_MCP_PORT, tool_catalog, validate_tool_call
 
-# How long one request to the endpoint may take. The viewer waits at most ten
-# seconds for its GUI thread to answer a call, and answers with an error when
-# it has not, so this is reached only by an endpoint that takes a request and
-# never answers it.
+# How long one request to the endpoint may take. The viewer waits at most its
+# apply timeout, far shorter than this, for its GUI thread to answer a call,
+# and answers with an error when it has not, so this is reached only by an
+# endpoint that takes a request and never answers it.
 _REQUEST_TIMEOUT_S = 600.0
 
 # How long the check behind a local refusal waits for an endpoint, when it

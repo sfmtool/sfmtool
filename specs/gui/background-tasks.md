@@ -90,8 +90,8 @@ and does not answer an agent's call. The person at the window cannot tell a
 solve that is working from one that has hung.
 
 An agent fares worse than "no answer". A call made during a solve that long
-exceeds the 10 second apply timeout
-([mcp-server.md](mcp-server.md)) by a factor of nine, and the timeout is not a
+exceeds the 30 second apply timeout
+([mcp-server.md](mcp-server.md)) by a factor of three, and the timeout is not a
 result: it says the call failed, about a solve that is going fine.
 
 What the Action Log's breakdown says about those 95 seconds, read back over MCP:

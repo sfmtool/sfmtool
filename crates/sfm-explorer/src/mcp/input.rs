@@ -38,9 +38,9 @@ use crate::state::AppState;
 /// The most points a `drag` path takes.
 ///
 /// Each point after the first is a frame, and a call is answered within the
-/// transport's ten seconds or not at all; 120 frames is two seconds at 60
-/// frames a second and six at 20, so a path this long is answered on a viewer
-/// drawing a heavy scene too.
+/// transport's apply timeout (`server::APPLY_TIMEOUT`) or not at all; 120
+/// frames is two seconds at 60 frames a second and six at 20, so a path this
+/// long is answered on a viewer drawing a heavy scene too.
 pub(crate) const MAX_DRAG_POINTS: usize = 120;
 
 /// The most frames a `scroll` waits for egui's scroll smoothing to finish

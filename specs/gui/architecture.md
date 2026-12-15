@@ -903,20 +903,19 @@ shortcut carries it in its name (`Save Ctrl+S`, `Save ⌘S` on macOS), and a
 shortcut has no space in it, so `menu_item` matches the label alone or the
 label followed by one word, and no test spells a platform's shortcut.
 
-**The viewer's ten-second apply timeout is not the suite's.** The viewer
-answers a call its GUI thread has not answered within ten seconds with an
-error ([mcp-server.md](mcp-server.md) § "Parameters"), and on a hosted Windows
-runner, which draws through the WARP software device, one frame can take
-longer than that: the call that waits on the first frame to draw a scene just
-loaded has run past ten seconds on some hosts, where it takes a few seconds on
-most. `McpViewer::call` therefore sends a call that timed out again, as long as
-the viewer's `tools/list` annotates the tool `readOnlyHint` and
-`VIEWER_TIMEOUT` (60 s, the launch's budget) has not passed since the first
-send. Only a read is sent again, because the GUI thread still applies a call
-whose caller has stopped waiting, and a second `click` would press twice. A
-viewer that never answers still fails the test, within that budget plus the
-viewer's ten seconds. The exit File > Quit causes is waited on for the same
-budget.
+**A call waits on the viewer's apply timeout, not the suite's.** The viewer
+answers a call its GUI thread has not answered within its apply timeout with
+an error ([mcp-server.md](mcp-server.md) § "Parameters"), and on a hosted
+Windows runner, which draws through the WARP software device, one frame can be
+slow: the call that waits on the first frame to draw a scene just loaded has
+taken more than ten seconds on some hosts, where it takes a few seconds on
+most, and the apply timeout leaves a margin over that. `McpViewer::call`
+sends each call once and leaves the waiting to that limit, since the GUI
+thread still applies a call whose caller has stopped waiting, and a second
+`click` would press twice. Its socket waits `READ_TIMEOUT` (60 s), more than
+the apply timeout, so a slow frame meets the viewer's limit, and a viewer that
+never answers still fails the test. The exit File > Quit causes is waited on
+for `EXIT_TIMEOUT` (60 s, the launch's budget).
 
 **One smoke test reads the tree through the platform, on Windows only,**
 because what it checks is outside the viewer's process. `window_appears` checks
@@ -1031,12 +1030,12 @@ at a time. The `ui-test` pixi task, and its Linux form, pass `--nocapture`,
 since libtest discards a passing test's stdout and these lines are wanted on
 green runs above all.
 
-A call that was sent again prints a line of its own once it is answered or
-given up on, naming the tool, how many of the viewer's timeouts it met, whether
-it was answered, and its whole wait, which `call_ms` also counts:
+A call that takes `SLOW_CALL` (5 s) or more prints a line of its own once it
+returns, naming the tool, whether the viewer answered it rather than failing
+it, and its wait, which `call_ms` also counts:
 
 ```text
-UIPROBE RESENT test=toggle_hud_layer_checkbox tool=get_widgets timeouts=1 answered=true call_ms=12408
+UIPROBE SLOW test=toggle_hud_layer_checkbox tool=get_widgets answered=true call_ms=12408
 ```
 
 `window_appears` prints the denominator the walk averages need, once per run:

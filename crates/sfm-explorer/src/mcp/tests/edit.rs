@@ -2615,7 +2615,7 @@ fn a_waiting_task_is_reported_waiting_and_removed_by_a_cancel() {
 #[test]
 fn the_timeout_message_names_an_operation_only_while_one_is_running() {
     let idle = super::super::server::timeout_message(&[]);
-    assert!(idle.contains("did not answer within 10 seconds"), "{idle}");
+    assert!(idle.contains("did not answer within 30 seconds"), "{idle}");
     assert!(idle.contains("modal dialog"), "{idle}");
     assert!(!idle.contains("get_background_tasks"), "{idle}");
 
@@ -2624,7 +2624,7 @@ fn the_timeout_message_names_an_operation_only_while_one_is_running() {
         label: "dino_dog_toy-embedded".to_string(),
     };
     let busy = super::super::server::timeout_message(std::slice::from_ref(&adjusting));
-    assert!(busy.contains("did not answer within 10 seconds"), "{busy}");
+    assert!(busy.contains("did not answer within 30 seconds"), "{busy}");
     assert!(
         busy.contains(
             "Bundle adjust on dino_dog_toy-embedded is running in the background; \

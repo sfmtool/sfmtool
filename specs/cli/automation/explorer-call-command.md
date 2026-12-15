@@ -137,7 +137,7 @@ It is stateless, so the command sends no `initialize` and keeps no session:
 each `tools/list` and `tools/call` is a POST of its own, with
 `Accept: application/json, text/event-stream`. A reply that arrives as a
 server-sent event is read from its `data:` lines. The viewer waits at most
-ten seconds, its apply timeout, for its GUI thread to answer a call, and
+30 seconds, its apply timeout, for its GUI thread to answer a call, and
 answers with a JSON-RPC error when the GUI thread has not ([mcp-server.md](../../gui/mcp-server.md)
 § "Parameters"). The command gives up on a request after 600 seconds, a limit
 reached only by an endpoint that takes a request and never answers it.
