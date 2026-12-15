@@ -54,8 +54,8 @@ pub struct CellAgreement {
 /// as `Σx² − (Σx)²/n`, which cancels on a cell of low contrast: the two terms
 /// agree in all but their last few digits. The sums are `f64` because the
 /// samples are `u8`: every product is an integer below `2^16` and every sum an
-/// integer far below `2^53`, which `f64` holds exactly, so the variances and
-/// the cross term are exact until the final division. `f32` holds integers
+/// integer far below `2^53`, which `f64` holds exactly, so rounding enters
+/// only at the divisions by `n` and the final ratio. `f32` holds integers
 /// exactly only up to `2^24`, which `Σx²` passes at about 260 samples of a
 /// bright cell, and the cancellation then magnifies its rounding.
 ///
