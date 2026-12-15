@@ -504,6 +504,41 @@ fn a_right_click_that_moves_a_little_opens_the_menu_and_leaves_the_camera() {
     );
 }
 
+/// A drag waits for egui to rule a click out before it moves the camera, and
+/// then catches up: a drag of 44 points that crosses the threshold on its way
+/// orbits as far as one 44-point step would, not 44 less the motion made
+/// under the threshold.
+#[test]
+fn a_drag_orbits_by_the_whole_motion_including_what_the_click_threshold_held_back() {
+    let (mut viewer, ctx, mut state) = settled();
+    let primary = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let release = OVER_A_POINT + egui::vec2(44.0, 0.0);
+    let mut frames = vec![(vec![primary(OVER_A_POINT, true)], OVER_A_POINT)];
+    for x in [2.0, 4.0, 24.0, 44.0] {
+        let at = OVER_A_POINT + egui::vec2(x, 0.0);
+        frames.push((vec![egui::Event::PointerMoved(at)], at));
+    }
+    frames.push((vec![primary(release, false)], release));
+    for (events, at) in frames {
+        run_frame(&mut viewer, &ctx, &mut state, events, at, None, None);
+    }
+
+    let (mut expected, _, _) = settled();
+    expected.camera.orbit(44.0, 0.0);
+    let off = (viewer.camera.position() - expected.camera.position()).norm();
+    assert!(
+        off < 1e-9,
+        "the drag orbited to {:?}, a 44-point orbit to {:?}",
+        viewer.camera.position(),
+        expected.camera.position(),
+    );
+}
+
 /// Move to `at` and right-click there in one frame, as a quick hand or an
 /// agent's `click` can, then draw `settle` more frames with the pointer still.
 ///

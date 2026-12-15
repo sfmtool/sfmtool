@@ -876,6 +876,64 @@ fn a_right_click_that_moves_a_little_opens_the_menu_and_leaves_the_view() {
     );
 }
 
+/// A drag waits for egui to rule a click out before it pans, and then catches
+/// up: a drag of 44 points that crosses the threshold on its way pans the
+/// photograph 44 points, so the content stays under the cursor.
+#[test]
+fn a_drag_pans_by_the_whole_motion_including_what_the_click_threshold_held_back() {
+    let node = demo_node("/runs/grab-drag.sfmr");
+    let image = pixels(1920, 1080);
+    let display = FeatureDisplaySettings::default();
+    let ctx = egui::Context::default();
+    let mut detail = ImageDetail::new();
+    let mut intrinsics_display = IntrinsicsDisplaySettings::default();
+    frame(&mut detail, &ctx, &node, 0, &image, PANEL);
+    detail.zoom = 4.0;
+    let pan = detail.pan;
+
+    let at = egui::pos2(PANEL.x / 2.0, PANEL.y / 2.0);
+    let release = at + egui::vec2(44.0, 0.0);
+    let left = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    let mut frames = vec![vec![egui::Event::PointerMoved(at)], vec![left(at, true)]];
+    for x in [2.0, 4.0, 24.0, 44.0] {
+        frames.push(vec![egui::Event::PointerMoved(at + egui::vec2(x, 0.0))]);
+    }
+    frames.push(vec![left(release, false)]);
+    for events in frames {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
+            events,
+            ..Default::default()
+        };
+        crate::test_support::run_frame_headless(&ctx, input, |ui| {
+            detail.show(
+                ui,
+                node.edited(),
+                node.id,
+                node.history.current_version().serial,
+                Some(0),
+                None,
+                None,
+                None,
+                BenchMenu::default(),
+                &[],
+                &crate::platform::ScrollInput::default(),
+                None,
+                Some(crate::test_support::HeldPhotograph::new(&image).source()),
+                &display,
+                &mut intrinsics_display,
+                None,
+            );
+        });
+    }
+    assert_eq!(detail.pan - pan, egui::vec2(44.0, 0.0));
+}
+
 // ── Edit on Bench, and what a double-click means ────────────────────────
 
 use super::overlay::{

@@ -239,6 +239,13 @@ pub(crate) struct ImageDetail {
     /// decided when the button went down, and the pointer wanders off the
     /// handle the moment it starts moving.
     bench_drag: Option<bench_track::Drag>,
+    /// Whether the view is following a drag, set on the first frame a drag
+    /// pans or zooms it and cleared once no button is down.
+    ///
+    /// The view waits for egui to rule a click out before it moves, so the
+    /// frame that starts the drag applies all the motion since the press, not
+    /// that frame's alone, and what was grabbed is back under the pointer.
+    view_dragging: bool,
     /// What a gesture on a feature asked of the app, drained by `app.rs` after
     /// the frame.
     ///
@@ -444,6 +451,7 @@ impl ImageDetail {
             last_display_size: None,
             held_look: None,
             bench_drag: None,
+            view_dragging: false,
             point_gesture: None,
             target_point: None,
             cluster_start: None,

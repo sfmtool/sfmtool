@@ -88,7 +88,9 @@ platform button state, which says nothing about press and release, so the menu
 hangs off egui's own `clicked_by(Secondary)` instead. The zoom, like every drag
 of the viewport, starts only once egui has ruled the click out
 (`Viewer3D::handle_drag`), so a right click that moves a little opens the menu
-and leaves the camera where it was. The Image Detail overlay's
+and leaves the camera where it was. The drag's first move takes in the motion
+made under the threshold, so the drag moves the camera as far as the pointer
+moved. The Image Detail overlay's
 menu is opened the same way and for the same reason
 ([multi-panel-image-browser.md](multi-panel-image-browser.md)).
 

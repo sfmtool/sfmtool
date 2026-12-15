@@ -1403,7 +1403,8 @@ A right **click** inside the image, press and release within egui's drag
 threshold, opens a context menu at the pointer. A right **drag** is the zoom
 above, and the threshold is what tells the two apart, so a zoom gesture never
 puts a menu up. The zoom and the pan start only past the threshold, so a right
-click that moves a little leaves the view as it was. The menu is opened on
+click that moves a little leaves the view as it was, and their first step takes
+in the motion made under it, so the content stays under the cursor. The menu is opened on
 egui's own `clicked_by(Secondary)` rather than on the raw platform button state
 the pan/zoom handler reads, which is what makes that distinction available at
 all. A **left** press opens nothing however
