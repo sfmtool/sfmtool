@@ -242,9 +242,10 @@ one watching passes `Progress::none()`, which reports nothing and never
 cancels. `select_patch_cloud_views` takes a `Progress` of its own: it counts
 `patches` about every hundredth of the way, in order whichever worker
 finishes first, polls for cancellation before each patch (a cancelled batch
-returns `PhotographReadError::Cancelled`), and
-hands each patch's body that `Progress` only for the detail phases that time
-its renders under each sampler. Each patch's own phases and view counts go to
+returns `PhotographReadError::Cancelled` inside
+`PatchKernelError::Photograph`), and hands each patch's body that
+`Progress` only for the detail phases that time its renders under each
+sampler. Each patch's own phases and view counts go to
 nothing, since dozens of rayon threads writing them into one bar would
 overwrite each other.
 
