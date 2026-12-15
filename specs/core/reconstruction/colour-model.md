@@ -30,9 +30,10 @@ in its `colour_model/` section
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
 No score or mask is computed through the model: every one is computed on
 tiles as rendered. Outside its calibrations the model is applied in one
-place, a picture: Track View's *Common colour* box draws each row's tile
-through `tile_in_common_colour`
-([gui/track-view.md § "Common colour"](../../gui/track-view.md#common-colour)).
+place, a picture: Track View's *Colour Correction* box draws each row's
+tile in the reference photograph's colours, through `tile_in_common_colour`
+and then the reference photograph's record
+([gui/track-view.md § "Colour Correction"](../../gui/track-view.md#colour-correction)).
 A Python reconstruction runs the operations through its binding
 ([python-bindings.md](../../python-bindings.md#the-colour-model)), and
 `sfm xform --calibrate-colour-model` and `--drop-colour-model` run them
@@ -370,7 +371,8 @@ impl ImageSet {
 pub fn view_tile_sample_positions(
     patch: &OrientedPatch,
     surface: Option<&PatchSurfaceHeights>,
-    view: &ProjectedImage<'_>,
+    camera: &CameraIntrinsics,
+    cam_from_world: &RigidTransform,
     keypoint: Option<[f64; 2]>,
     resolution: usize,
 ) -> Vec<Option<[f32; 2]>>;
@@ -431,7 +433,10 @@ Why it is shaped this way:
   `tile_in_common_colour` maps a rendered tile afterwards. It needs each
   sample's position on the photograph for the vignetting, which the render
   does not keep, so `view_tile_sample_positions` builds the same warp again
-  and returns them.
+  and returns them. It is geometry alone and takes the view's camera and
+  pose rather than its photograph, so the positions of a view whose
+  photograph is not decoded can be asked for too, as Track View asks for the
+  reference view's.
 - **`PhotographColourRecord` is made once per photograph** and then applied
   per sample with no index check and no size argument, which is what a loop
   over a tile's samples wants.

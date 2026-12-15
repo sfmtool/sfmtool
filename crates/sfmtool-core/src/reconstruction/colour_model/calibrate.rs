@@ -754,7 +754,8 @@ pub(super) fn render_view(
     let positions = view_tile_sample_positions(
         patch,
         surface.as_ref().map(|surface| &surface.heights),
-        view,
+        view.camera,
+        view.cam_from_world,
         keypoint,
         resolution,
     );

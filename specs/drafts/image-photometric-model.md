@@ -20,9 +20,10 @@ and
 the `sfm xform` steps. The viewer's edits that calibrate and drop the model are
 [gui/edits/calibrate-colour-model.md](../gui/edits/calibrate-colour-model.md)
 and [gui/edits/drop-colour-model.md](../gui/edits/drop-colour-model.md), and
-Track View's *Common colour* box, which draws each row's tile through its
-photograph's record, is
-[gui/track-view.md § "Common colour"](../gui/track-view.md#common-colour).
+Track View's *Colour Correction* box, which draws each row's tile through
+its photograph's record and the reference photograph's, in the reference
+photograph's colours, is
+[gui/track-view.md § "Colour Correction"](../gui/track-view.md#colour-correction).
 This draft stays the proposal for everything else: stages 2 to 4.
 
 Decided by the maintainer (2026-10-10, 2026-12-12 and 2026-12-13):
@@ -214,8 +215,8 @@ the [file layout](#what-the-sfmr-file-stores) and the
   the calibration's spec, done; [python-bindings.md](../python-bindings.md)
   and the `xform` command's spec, with a spec of each of its two steps,
   done; the viewer's edit specs under `gui/edits/`, done;
-  [gui/track-view.md](../gui/track-view.md) for the *Common colour* box,
-  done.
+  [gui/track-view.md](../gui/track-view.md) for the *Colour Correction*
+  box, done.
 - **Measured before stage 2 begins:**
   - the held-out leftover per channel on the four checked-in datasets and on
     a reconstruction whose poses are not converged, since tolerances set on
@@ -233,7 +234,7 @@ the [file layout](#what-the-sfmr-file-stores) and the
     dependence most of a photograph's tiles share;
   - a human review of tiles before and after the record, since no number
     here has been checked by a person looking at the pictures. Track View's
-    *Common colour* box draws a point's tiles both ways.
+    *Colour Correction* box draws a point's tiles both ways.
 
 ### Stage 2: masking and judging through the colour model
 
@@ -952,9 +953,11 @@ Not Calibrated* and *Drop Colour Model* on the reconstruction row's context
 menu, with MCP tools of the same names in identifier form
 ([gui/edits/calibrate-colour-model.md](../gui/edits/calibrate-colour-model.md),
 [gui/edits/drop-colour-model.md](../gui/edits/drop-colour-model.md)).
-Track View's *Common colour* box draws each row's tile through its
-photograph's record, so a person can judge the calibration by eye
-([gui/track-view.md § "Common colour"](../gui/track-view.md#common-colour)).
+Track View's *Colour Correction* box draws each row's tile through its
+photograph's record and the reference photograph's, in the reference
+photograph's colours, so a person can judge the calibration by eye against
+the track's patch
+([gui/track-view.md § "Colour Correction"](../gui/track-view.md#colour-correction)).
 
 ## Measured
 

@@ -432,31 +432,34 @@ pub(crate) struct TrackBody {
     /// visibility overlay. A tool setting for the reason [`TrackBody::lock`] is,
     /// on when the viewer starts.
     show_visibility: bool,
-    /// Whether the *Common colour* box is ticked: each track-stage row of a
-    /// calibrated image draws its tile and the tile's hover view in the
-    /// common colour space, through its photograph's colour record
-    /// ([`tile::common_image`]). A tool setting for the reason
+    /// Whether the *Colour Correction* box is ticked: each track-stage row of
+    /// a calibrated image other than the reference's draws its tile and the
+    /// tile's hover view in the reference photograph's colours, through its
+    /// own photograph's colour record and the reference's
+    /// ([`tile::corrected_image`]). A tool setting for the reason
     /// [`TrackBody::lock`] is, off when the viewer starts, and kept while the
     /// box is greyed.
-    common_colour: bool,
-    /// Each row's tile in the common colour space, by observation index, for
-    /// the rows of calibrated images, rendered the first time the row draws
-    /// with *Common colour* in effect. Kept and dropped with
-    /// [`TrackBody::tiles`], and also whenever the colour model they were
-    /// mapped through is not the one the node holds
-    /// ([`TrackBody::common_for`]). `None` is cached as the tile's is.
-    common_tiles: HashMap<usize, Option<egui::TextureHandle>>,
-    /// The hover view of each row's tile in the common colour space, by
-    /// observation index, rendered the first time the pointer rests on the
-    /// tile and dropped with [`TrackBody::common_tiles`].
-    common_contexts: HashMap<usize, Option<tile::DrawnContext>>,
-    /// The colour model [`TrackBody::common_tiles`] and
-    /// [`TrackBody::common_contexts`] were mapped through, held rather than
-    /// named by the version it came from, so a recalibration, a drop, an undo
-    /// or a redo that changes the node's model drops them and an edit that
-    /// leaves the model as it was keeps them. `None` while neither holds a
-    /// picture.
-    common_for: Option<ColourModel>,
+    colour_correction: bool,
+    /// Each row's tile in the reference photograph's colours, by observation
+    /// index, for the rows of calibrated images other than the reference's,
+    /// rendered the first time the row draws with *Colour Correction* in
+    /// effect. Kept and dropped with [`TrackBody::tiles`], and also whenever
+    /// the colour model or the reference they were mapped through is not the
+    /// one the node and the track hold ([`TrackBody::corrected_for`]). `None`
+    /// is cached as the tile's is.
+    corrected_tiles: HashMap<usize, Option<egui::TextureHandle>>,
+    /// The hover view of each row's tile in the reference photograph's
+    /// colours, by observation index, rendered the first time the pointer
+    /// rests on the tile and dropped with [`TrackBody::corrected_tiles`].
+    corrected_contexts: HashMap<usize, Option<tile::DrawnContext>>,
+    /// The colour model and the reference observation
+    /// [`TrackBody::corrected_tiles`] and [`TrackBody::corrected_contexts`]
+    /// were mapped through. The model is held rather than named by the
+    /// version it came from, so a recalibration, a drop, an undo or a redo
+    /// that changes the node's model drops them and an edit that leaves the
+    /// model as it was keeps them; a change of the track's reference drops
+    /// them too. `None` while neither holds a picture.
+    corrected_for: Option<(ColourModel, Option<usize>)>,
     /// The self-similarity surface plot of each observation, by observation
     /// index, with the surface and tolerance it was drawn from. Checked
     /// against the row's own reading every frame and redrawn when that
@@ -529,8 +532,8 @@ enum Picture {
     Context,
     Crop,
     CropContext,
-    CommonTile,
-    CommonContext,
+    CorrectedTile,
+    CorrectedContext,
 }
 
 /// `render` of the photograph at `path`, run once every photograph tile it
@@ -614,10 +617,10 @@ impl TrackBody {
             render_surface: None,
             overlays: HashMap::new(),
             show_visibility: true,
-            common_colour: false,
-            common_tiles: HashMap::new(),
-            common_contexts: HashMap::new(),
-            common_for: None,
+            colour_correction: false,
+            corrected_tiles: HashMap::new(),
+            corrected_contexts: HashMap::new(),
+            corrected_for: None,
             plots: HashMap::new(),
             rows: Vec::new(),
             build_refusal: None,
@@ -702,9 +705,9 @@ impl TrackBody {
         self.surface = None;
         self.render_surface = None;
         self.overlays.clear();
-        self.common_tiles.clear();
-        self.common_contexts.clear();
-        self.common_for = None;
+        self.corrected_tiles.clear();
+        self.corrected_contexts.clear();
+        self.corrected_for = None;
         if self
             .showing
             .as_ref()
@@ -800,7 +803,7 @@ impl TrackBody {
                 .bench_evaluation(id, label)
                 .unwrap_or(Evaluation::Evaluating),
         );
-        self.recolour_if_stale(node.recon());
+        self.recolour_if_stale(node.recon(), track);
         self.recheck_commit_if_stale(label, track, node);
 
         // Why an index cannot be built beside this node, cached against the
@@ -881,7 +884,7 @@ impl TrackBody {
             track,
             viewed.evaluation.clone(),
         );
-        self.recolour_if_stale(node.recon());
+        self.recolour_if_stale(node.recon(), track);
 
         let key: SummaryKey = (
             BodyMode::Viewed,
@@ -1410,12 +1413,12 @@ impl TrackBody {
     }
 
     /// The picture the *Patch* cell draws for one row, and how it is
-    /// coloured: with *Common colour* in effect
-    /// ([`TrackBody::common_colour_in_effect`]), the row's tile in the common
-    /// colour space where its image is calibrated
-    /// ([`TrackBody::ensure_common_tile`]), and its tile as rendered, marked,
-    /// where it is not; otherwise its tile as rendered
-    /// ([`TrackBody::ensure_tile`]).
+    /// coloured: with *Colour Correction* in effect
+    /// ([`TrackBody::correction_reference`]), the reference's own row as
+    /// rendered, another row's tile in the reference photograph's colours
+    /// where its image is calibrated ([`TrackBody::ensure_corrected_tile`]),
+    /// and its tile as rendered, marked, where it is not; otherwise its tile
+    /// as rendered ([`TrackBody::ensure_tile`]).
     fn ensure_shown_tile(
         &mut self,
         ctx: &egui::Context,
@@ -1424,14 +1427,18 @@ impl TrackBody {
         observation: usize,
         state: &AppState,
     ) -> (Option<egui::TextureId>, TileColour) {
-        if !self.common_colour_in_effect(recon, track) {
+        let Some(reference) = self.correction_reference(recon, track) else {
             let tile = self.ensure_tile(ctx, recon, track, observation, state);
             return (tile, TileColour::AsRendered);
+        };
+        if observation == reference.observation {
+            let tile = self.ensure_tile(ctx, recon, track, observation, state);
+            return (tile, TileColour::Reference);
         }
-        match self.row_colour_record(recon, track, observation) {
-            Some(record) => (
-                self.ensure_common_tile(ctx, recon, track, observation, state, &record),
-                TileColour::Common,
+        match row_correction(recon, track, observation, reference) {
+            Some(correction) => (
+                self.ensure_corrected_tile(ctx, recon, track, observation, state, &correction),
+                TileColour::Corrected,
             ),
             None => (
                 self.ensure_tile(ctx, recon, track, observation, state),
@@ -1440,31 +1447,21 @@ impl TrackBody {
         }
     }
 
-    /// The colour record of one row's photograph, or `None` where the row's
-    /// image is not calibrated ([`tile::colour_record`]).
-    fn row_colour_record(
-        &self,
-        recon: &SfmrReconstruction,
-        track: &EditableTrack,
-        observation: usize,
-    ) -> Option<sfmtool_core::reconstruction::colour_model::PhotographColourRecord> {
-        tile::colour_record(recon, track.observations.get(observation)?.image)
-    }
-
-    /// One row's tile in the common colour space through `record`
-    /// ([`tile::common_image`]), rendering it if this is the first frame that
-    /// has asked for it since the track or the colour model moved. Cached as
-    /// [`Self::ensure_tile`] caches the tile as rendered.
-    fn ensure_common_tile(
+    /// One row's tile in the reference photograph's colours through
+    /// `correction` ([`tile::corrected_image`]), rendering it if this is the
+    /// first frame that has asked for it since the track, the colour model or
+    /// the reference moved. Cached as [`Self::ensure_tile`] caches the tile as
+    /// rendered.
+    fn ensure_corrected_tile(
         &mut self,
         ctx: &egui::Context,
         recon: &SfmrReconstruction,
         track: &EditableTrack,
         observation: usize,
         state: &AppState,
-        record: &sfmtool_core::reconstruction::colour_model::PhotographColourRecord,
+        correction: &tile::Correction<'_>,
     ) -> Option<egui::TextureId> {
-        if let Some(cached) = self.common_tiles.get(&observation) {
+        if let Some(cached) = self.corrected_tiles.get(&observation) {
             return cached.as_ref().map(|texture| texture.id());
         }
         let (image, path) = self.photograph(recon, track, observation)?;
@@ -1479,14 +1476,21 @@ impl TrackBody {
             &mut self.building,
             state,
             &path,
-            (observation, Picture::CommonTile),
+            (observation, Picture::CorrectedTile),
             ctx,
             |src| {
-                let picture =
-                    tile::common_image(recon, track, observation, surface, src, pool, record)?;
+                let picture = tile::corrected_image(
+                    recon,
+                    track,
+                    observation,
+                    surface,
+                    src,
+                    pool,
+                    correction,
+                )?;
                 Ok(picture.map(|picture| {
                     ctx.load_texture(
-                        format!("bench_common_tile_{}_{observation}", image.index()),
+                        format!("bench_corrected_tile_{}_{observation}", image.index()),
                         picture,
                         egui::TextureOptions::NEAREST,
                     )
@@ -1495,25 +1499,26 @@ impl TrackBody {
         )?;
         let tile = self.unless_failed(observation, tile);
         let texture_id = tile.as_ref().map(|texture| texture.id());
-        self.note_mapped_through(recon);
-        self.common_tiles.insert(observation, tile);
+        self.note_mapped_through(recon, track);
+        self.corrected_tiles.insert(observation, tile);
         texture_id
     }
 
-    /// The hover view of one row's tile in the common colour space through
-    /// `record` ([`tile::common_context`]), rendering it if this is the first
-    /// frame that has asked for it since the track or the colour model moved,
-    /// as [`Self::ensure_context`] renders the hover view as rendered.
-    fn ensure_common_context(
+    /// The hover view of one row's tile in the reference photograph's colours
+    /// through `correction` ([`tile::corrected_context`]), rendering it if
+    /// this is the first frame that has asked for it since the track, the
+    /// colour model or the reference moved, as [`Self::ensure_context`]
+    /// renders the hover view as rendered.
+    fn ensure_corrected_context(
         &mut self,
         ctx: &egui::Context,
         recon: &SfmrReconstruction,
         track: &EditableTrack,
         observation: usize,
         state: &AppState,
-        record: &sfmtool_core::reconstruction::colour_model::PhotographColourRecord,
+        correction: &tile::Correction<'_>,
     ) -> Option<&tile::DrawnContext> {
-        if !self.common_contexts.contains_key(&observation) {
+        if !self.corrected_contexts.contains_key(&observation) {
             let (image, path) = self.photograph(recon, track, observation)?;
             let surface = self
                 .render_surface
@@ -1526,86 +1531,118 @@ impl TrackBody {
                 &mut self.building,
                 state,
                 &path,
-                (observation, Picture::CommonContext),
+                (observation, Picture::CorrectedContext),
                 ctx,
-                |src| tile::common_context(recon, track, observation, surface, src, pool, record),
+                |src| {
+                    tile::corrected_context(
+                        recon,
+                        track,
+                        observation,
+                        surface,
+                        src,
+                        pool,
+                        correction,
+                    )
+                },
             )?;
             let drawn = self.unless_failed(observation, context).map(|context| {
                 tile::DrawnContext::new(
                     ctx,
                     context,
-                    format!("bench_common_tile_context_{}_{observation}", image.index()),
+                    format!(
+                        "bench_corrected_tile_context_{}_{observation}",
+                        image.index()
+                    ),
                 )
             });
-            self.note_mapped_through(recon);
-            self.common_contexts.insert(observation, drawn);
+            self.note_mapped_through(recon, track);
+            self.corrected_contexts.insert(observation, drawn);
         }
-        self.common_contexts
+        self.corrected_contexts
             .get(&observation)
             .and_then(Option::as_ref)
     }
 
     /// Whether the hover view of a row's tile drawn as `colour` has been
-    /// asked for since the track or the colour model moved, whatever it held.
+    /// asked for since the track, the colour model or the reference moved,
+    /// whatever it held.
     fn context_asked(&self, observation: usize, colour: TileColour) -> bool {
         match colour {
-            TileColour::Common => self.common_contexts.contains_key(&observation),
-            TileColour::AsRendered | TileColour::NotCalibrated => {
+            TileColour::Corrected => self.corrected_contexts.contains_key(&observation),
+            TileColour::AsRendered | TileColour::Reference | TileColour::NotCalibrated => {
                 self.contexts.contains_key(&observation)
             }
         }
     }
 
-    /// Whether *Common colour* changes what the rows draw: the box is
-    /// ticked and not greyed ([`common_colour_refusal`]).
-    fn common_colour_in_effect(&self, recon: &SfmrReconstruction, track: &EditableTrack) -> bool {
-        self.common_colour && common_colour_refusal(recon, track).is_none()
+    /// The reference photograph the rows are drawn in the colours of, where
+    /// *Colour Correction* changes what the rows draw: the box is ticked and
+    /// not greyed ([`colour_correction_refusal`]). `None` otherwise.
+    fn correction_reference<'a>(
+        &self,
+        recon: &'a SfmrReconstruction,
+        track: &'a EditableTrack,
+    ) -> Option<tile::ReferenceColour<'a>> {
+        if !self.colour_correction {
+            return None;
+        }
+        colour_correction_reference(recon, track).ok()
     }
 
-    /// Drop the tiles and hover views mapped into the common colour space
-    /// when the colour model they were mapped through is not the one `recon`
-    /// holds, so a recalibration, a drop, an undo or a redo shows the model
-    /// the node holds now on the frame it lands.
+    /// Drop the tiles and hover views mapped into the reference photograph's
+    /// colours when the colour model they were mapped through is not the one
+    /// `recon` holds, or the reference they were mapped to is not `track`'s
+    /// reference observation ([`crate::bench::reference_in_use`]), so a
+    /// recalibration, a drop, an undo, a redo or a change of reference shows
+    /// the model and the reference the node holds now on the frame it lands.
     ///
     /// Run on every frame before anything is drawn, whatever the box holds:
     /// a click ticks the box partway through a frame, after this has run, and
     /// the rows below it then read the mapped pictures on that same frame,
-    /// so they must already be the current model's. Kept pictures are what
-    /// can be stale, so with none kept there is nothing to compare and
-    /// [`TrackBody::common_for`] is cleared; the first picture mapped after
-    /// that records the model it was mapped through
-    /// ([`TrackBody::note_mapped_through`]). With pictures kept the
-    /// comparison is of one record per image and one curve per camera.
-    fn recolour_if_stale(&mut self, recon: &SfmrReconstruction) {
-        if self.common_tiles.is_empty() && self.common_contexts.is_empty() {
-            self.common_for = None;
+    /// so they must already be the current model's and reference's. Kept
+    /// pictures are what can be stale, so with none kept there is nothing to
+    /// compare and [`TrackBody::corrected_for`] is cleared; the first picture
+    /// mapped after that records the model and the reference it was mapped
+    /// through ([`TrackBody::note_mapped_through`]). With pictures kept the
+    /// comparison is of one record per image and one curve per camera, and
+    /// of one observation index.
+    fn recolour_if_stale(&mut self, recon: &SfmrReconstruction, track: &EditableTrack) {
+        if self.corrected_tiles.is_empty() && self.corrected_contexts.is_empty() {
+            self.corrected_for = None;
             return;
         }
-        if self.common_for.as_ref() == Some(recon.colour_model().model()) {
-            return;
+        let reference = crate::bench::reference_in_use(track);
+        if let Some((model, mapped_to)) = &self.corrected_for {
+            if model == recon.colour_model().model() && *mapped_to == reference {
+                return;
+            }
         }
-        self.common_tiles.clear();
-        self.common_contexts.clear();
+        self.corrected_tiles.clear();
+        self.corrected_contexts.clear();
         self.needs.retain(|(_, picture), _| {
-            !matches!(picture, Picture::CommonTile | Picture::CommonContext)
+            !matches!(picture, Picture::CorrectedTile | Picture::CorrectedContext)
         });
-        self.common_for = None;
+        self.corrected_for = None;
     }
 
-    /// Record the colour model a picture about to be kept was mapped through,
-    /// `recon`'s, where no kept picture has recorded one yet. Every kept
-    /// picture was mapped on a frame whose [`Self::recolour_if_stale`] left
-    /// the kept ones current, through the model `recon` holds on that frame,
-    /// so they all share the one model recorded.
-    fn note_mapped_through(&mut self, recon: &SfmrReconstruction) {
-        if self.common_for.is_none() {
-            self.common_for = Some(recon.colour_model().model().clone());
+    /// Record the colour model and the reference a picture about to be kept
+    /// was mapped through, `recon`'s and `track`'s, where no kept picture has
+    /// recorded them yet. Every kept picture was mapped on a frame whose
+    /// [`Self::recolour_if_stale`] left the kept ones current, through the
+    /// model `recon` holds and the reference `track` holds on that frame, so
+    /// they all share the one pair recorded.
+    fn note_mapped_through(&mut self, recon: &SfmrReconstruction, track: &EditableTrack) {
+        if self.corrected_for.is_none() {
+            self.corrected_for = Some((
+                recon.colour_model().model().clone(),
+                crate::bench::reference_in_use(track),
+            ));
         }
     }
 
     /// The header's left column: the track's own patch ([`show_track_patch`])
-    /// and the *Common colour* box under it, as the *Visibility* box stands
-    /// under the patch surface beside it.
+    /// and the *Colour Correction* box under it, as the *Visibility* box
+    /// stands under the patch surface beside it.
     fn show_patch_column(
         &mut self,
         ui: &mut egui::Ui,
@@ -1618,32 +1655,32 @@ impl TrackBody {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             show_track_patch(ui, patch, track.stage_kind(), mode, kind);
-            self.show_common_colour(ui, recon, track);
+            self.show_colour_correction(ui, recon, track);
         });
     }
 
-    /// The *Common colour* box, under the track's own patch: ticked, each
-    /// track-stage row of a calibrated image draws its tile in the common
-    /// colour space. Greyed, with why, where it has nothing to draw
-    /// ([`common_colour_refusal`]), keeping what it holds, as *Lock* does at
-    /// the cluster stage.
-    fn show_common_colour(
+    /// The *Colour Correction* box, under the track's own patch: ticked, each
+    /// track-stage row of a calibrated image draws its tile in the reference
+    /// photograph's colours. Greyed, with why, where it has nothing to draw
+    /// ([`colour_correction_refusal`]), keeping what it holds, as *Lock* does
+    /// at the cluster stage.
+    fn show_colour_correction(
         &mut self,
         ui: &mut egui::Ui,
         recon: &SfmrReconstruction,
         track: &EditableTrack,
     ) {
-        let refusal = common_colour_refusal(recon, track);
+        let refusal = colour_correction_refusal(recon, track);
         let checkbox = ui.add_enabled(
             refusal.is_none(),
-            egui::Checkbox::new(&mut self.common_colour, COMMON_COLOUR_LABEL),
+            egui::Checkbox::new(&mut self.colour_correction, COLOUR_CORRECTION_LABEL),
         );
         match refusal {
             Some(why) => {
                 checkbox.on_disabled_hover_text(why);
             }
             None => {
-                checkbox.on_hover_text(COMMON_COLOUR_HOVER);
+                checkbox.on_hover_text(COLOUR_CORRECTION_HOVER);
             }
         }
     }
@@ -2105,11 +2142,11 @@ impl TrackBody {
             if matches!(self.contexts.get(&observation), Some(None)) {
                 self.contexts.remove(&observation);
             }
-            if matches!(self.common_tiles.get(&observation), Some(None)) {
-                self.common_tiles.remove(&observation);
+            if matches!(self.corrected_tiles.get(&observation), Some(None)) {
+                self.corrected_tiles.remove(&observation);
             }
-            if matches!(self.common_contexts.get(&observation), Some(None)) {
-                self.common_contexts.remove(&observation);
+            if matches!(self.corrected_contexts.get(&observation), Some(None)) {
+                self.corrected_contexts.remove(&observation);
             }
             self.read_failures.remove(&observation);
         }
@@ -2131,8 +2168,8 @@ impl TrackBody {
         self.surface = None;
         self.render_surface = None;
         self.overlays.clear();
-        self.common_tiles.clear();
-        self.common_contexts.clear();
+        self.corrected_tiles.clear();
+        self.corrected_contexts.clear();
         self.tiles_for = Some(key);
     }
 }
@@ -2916,70 +2953,122 @@ const MASKED_PLANE_NORMAL_LABEL: &str = sfmtool_core::bench::MASKED_PLANE_NORMAL
 /// patch or one sighting, in one constant so the tests aim at the label drawn.
 const LOCK_LABEL: &str = "Lock";
 
-/// The label of the box that draws the rows' tiles in the common colour space.
-pub(super) const COMMON_COLOUR_LABEL: &str = "Common colour";
+/// The label of the box that draws the rows' tiles in the reference
+/// photograph's colours.
+pub(super) const COLOUR_CORRECTION_LABEL: &str = "Colour Correction";
 
-/// The *Common colour* box's hover text.
-const COMMON_COLOUR_HOVER: &str = "Draw each row's tile, and its hover view, in the \
-    reconstruction's common colour space: the colour model's record of the row's photograph \
-    applied, so that where the model is right the tiles of one surface look alike in \
-    brightness and colour however their photographs were exposed. A value brighter than \
-    white is drawn white. A row whose image is not calibrated keeps its tile as rendered and \
-    is marked not calibrated. Only the drawing changes: every reading, bar and verdict is \
-    taken on the tiles as rendered, and the track's own patch is drawn as stored";
+/// The *Colour Correction* box's hover text.
+const COLOUR_CORRECTION_HOVER: &str = "Draw each row's tile, and its hover view, in the \
+    colours of the reference photograph, the one the track's patch above is rendered from: \
+    the colour model's record of the row's photograph applied and the reference \
+    photograph's taken out again, so that where the model is right each tile matches the \
+    track's patch in brightness and colour however its photograph was exposed. The \
+    reference's own row is drawn as rendered. A value brighter than white is drawn white. A \
+    row whose image is not calibrated keeps its tile as rendered and is marked not \
+    calibrated. Only the drawing changes: every reading, bar and verdict is taken on the \
+    tiles as rendered, and the track's own patch is drawn as stored";
 
-/// Why *Common colour* is greyed at the cluster stage.
-const COMMON_COLOUR_AT_CLUSTER: &str = "At the cluster stage a row's tile is the grid the \
-    refinement kernel samples, not the patch rendered from its photograph, so it is drawn as \
-    read. Move the track to the track stage to see its tiles in the common colour space.";
+/// Why *Colour Correction* is greyed at the cluster stage.
+const COLOUR_CORRECTION_AT_CLUSTER: &str = "At the cluster stage a row's tile is the grid \
+    the refinement kernel samples, not the patch rendered from its photograph, so it is drawn \
+    as read. Move the track to the track stage to see its tiles in the reference \
+    photograph's colours.";
 
-/// Why *Common colour* is greyed where no image is calibrated.
-const COMMON_COLOUR_NONE_CALIBRATED: &str = "No image of this reconstruction is calibrated \
-    in its colour model, so every tile would be drawn as rendered. Calibrate Colour Model, on \
-    the reconstruction's context menu in the Scene tree, calibrates it.";
+/// Why *Colour Correction* is greyed where no image is calibrated.
+const COLOUR_CORRECTION_NONE_CALIBRATED: &str = "No image of this reconstruction is \
+    calibrated in its colour model, so every tile would be drawn as rendered. Calibrate \
+    Colour Model, on the reconstruction's context menu in the Scene tree, calibrates it.";
+
+/// Why *Colour Correction* is greyed where the track has no reference
+/// observation.
+const COLOUR_CORRECTION_NO_REFERENCE: &str = "The track's patch is not the render of one \
+    row: it has none yet, or it is a mean of the views an older file stores, or a bitmap for \
+    judging. So there is no reference photograph to draw the rows in the colours of.";
+
+/// Why *Colour Correction* is greyed where the reference observation's image
+/// is not calibrated.
+const COLOUR_CORRECTION_REFERENCE_NOT_CALIBRATED: &str = "The image of the reference row, \
+    the row the track's patch is rendered from, is not calibrated in the colour model, so it \
+    has no colour record and there are no reference colours to draw the rows in.";
 
 /// The word over the tile of a row whose image is not calibrated, with
-/// *Common colour* in effect.
+/// *Colour Correction* in effect.
 pub(super) const NOT_CALIBRATED_MARK: &str = "not calibrated";
 
-/// Why the *Common colour* box has nothing to draw for `track` in `recon`, or
-/// `None` where it has: at the cluster stage, whose tiles are not renders of
-/// the patch, and where no image of `recon` is calibrated.
-fn common_colour_refusal(
+/// The reference photograph *Colour Correction* draws `track`'s rows in the
+/// colours of in `recon` ([`tile::reference_colour`]), or why the box has
+/// nothing to draw: at the cluster stage, whose tiles are not renders of the
+/// patch; where no image of `recon` is calibrated; where the track has no
+/// reference observation; and where the reference's image is not calibrated.
+fn colour_correction_reference<'a>(
+    recon: &'a SfmrReconstruction,
+    track: &'a EditableTrack,
+) -> Result<tile::ReferenceColour<'a>, &'static str> {
+    if track.stage_kind() == StageKind::Cluster {
+        return Err(COLOUR_CORRECTION_AT_CLUSTER);
+    }
+    if !tile::any_image_calibrated(recon) {
+        return Err(COLOUR_CORRECTION_NONE_CALIBRATED);
+    }
+    tile::reference_colour(recon, track).map_err(|why| match why {
+        tile::NoReferenceColour::NoReference => COLOUR_CORRECTION_NO_REFERENCE,
+        tile::NoReferenceColour::NotCalibrated => COLOUR_CORRECTION_REFERENCE_NOT_CALIBRATED,
+    })
+}
+
+/// Why the *Colour Correction* box has nothing to draw for `track` in
+/// `recon`, or `None` where it has ([`colour_correction_reference`]).
+fn colour_correction_refusal(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
 ) -> Option<&'static str> {
-    if track.stage_kind() == StageKind::Cluster {
-        Some(COMMON_COLOUR_AT_CLUSTER)
-    } else if !tile::any_image_calibrated(recon) {
-        Some(COMMON_COLOUR_NONE_CALIBRATED)
-    } else {
-        None
-    }
+    colour_correction_reference(recon, track).err()
+}
+
+/// What one row is drawn through with *Colour Correction* in effect: the
+/// colour record of its photograph and `reference`, or `None` where the row's
+/// image is not calibrated ([`tile::colour_record`]).
+fn row_correction<'a>(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+    observation: usize,
+    reference: tile::ReferenceColour<'a>,
+) -> Option<tile::Correction<'a>> {
+    let record = tile::colour_record(recon, track.observations.get(observation)?.image)?;
+    Some(tile::Correction { record, reference })
 }
 
 /// How a row's tile is coloured as the *Patch* cell draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TileColour {
-    /// As rendered: *Common colour* is clear or greyed.
+    /// As rendered: *Colour Correction* is clear or greyed.
     AsRendered,
-    /// In the common colour space, through the row's photograph's colour
-    /// record.
-    Common,
-    /// As rendered, with [`NOT_CALIBRATED_MARK`] over it: *Common colour* is
-    /// in effect and the row's image is not calibrated.
+    /// In the reference photograph's colours, through the row's photograph's
+    /// colour record and the reference's.
+    Corrected,
+    /// As rendered, being the reference's own row: *Colour Correction* is in
+    /// effect, and the row's photograph is the reference photograph.
+    Reference,
+    /// As rendered, with [`NOT_CALIBRATED_MARK`] over it: *Colour Correction*
+    /// is in effect and the row's image is not calibrated.
     NotCalibrated,
 }
 
 impl TileColour {
     /// The line the tile's hover view adds under its own, or `None` with
-    /// *Common colour* not in effect.
+    /// *Colour Correction* not in effect.
     pub(super) fn caption(self) -> Option<&'static str> {
         match self {
             Self::AsRendered => None,
-            Self::Common => Some(
-                "\u{2022} Colour: in the common colour space, through this photograph's \
-                 colour record",
+            Self::Corrected => Some(
+                "\u{2022} Colour: in the reference photograph's colours, through this \
+                 photograph's colour record and the reference's, so that where the colour \
+                 model is right it matches the track's patch",
+            ),
+            Self::Reference => Some(
+                "\u{2022} Colour: as rendered, since this is the reference photograph, the \
+                 one the track's patch is rendered from and the other rows are drawn in the \
+                 colours of",
             ),
             Self::NotCalibrated => Some(
                 "\u{2022} Colour: as rendered, since this image is not calibrated in the \

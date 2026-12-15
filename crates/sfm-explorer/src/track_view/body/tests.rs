@@ -6302,7 +6302,7 @@ fn the_hover_bitmap_is_none_at_the_cluster_stage() {
 
 // ── Viewed mode ─────────────────────────────────────────────────────────────
 
-mod common_colour;
+mod colour_correction;
 mod patch_surface;
 mod region_reads;
 mod surface_tiles;
