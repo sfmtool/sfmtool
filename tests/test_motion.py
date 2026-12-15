@@ -311,6 +311,35 @@ def test_recon_rotation_discontinuity(seoul_bull_workspace):
     _assert_break_detected_at_10_11(results, ".r")
 
 
+def test_recon_skips_unposed_images(seoul_bull_ground_truth_sfmr, capsys):
+    """Images stored without a pose (non-finite rotation and translation) are
+    left out of the analysis and counted in a message, rather than passed into
+    the pose fits."""
+    from sfmtool.motion.recon_discontinuity import analyze_reconstruction
+    from sfmtool.reconstruction import SfmrReconstruction
+    from sfmtool.workspace import number_from_filename
+
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    quats = recon.quaternions_wxyz.copy()
+    trans = recon.translations.copy()
+    unposed = [
+        i
+        for i, name in enumerate(recon.image_names)
+        if number_from_filename(name) in (5, 12)
+    ]
+    assert len(unposed) == 2
+    quats[unposed] = np.nan
+    trans[unposed] = np.nan
+    recon = recon.clone_with_changes(quaternions_wxyz=quats, translations=trans)
+
+    results = analyze_reconstruction(recon)
+
+    assert "Skipping 2 unposed images" in capsys.readouterr().out
+    assert len(results) == 1
+    expected = [n for n in range(1, 18) if n not in (5, 12)]
+    assert results[0]["seq_frame_numbers"] == expected
+
+
 def test_recon_cli_with_sfmr(runner, seoul_bull_workspace):
     """The CLI accepts a .sfmr file and produces reconstruction analysis output."""
     result = runner.invoke(

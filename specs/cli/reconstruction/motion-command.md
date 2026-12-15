@@ -283,9 +283,13 @@ need not be present. Loading the file does need the workspace it belongs to:
 `SfmrReconstruction.load` looks for it at the workspace path recorded in the file,
 relative and then absolute, and then searches upward from the file for a
 `.sfm-workspace.json` marker, and fails with "Could not resolve workspace directory"
-when none of these finds one. As with image sequence analysis,
-`summarize_paths_by_sequence` is used to detect numbered sequences among the
-reconstruction's image names. Each detected sequence is analyzed independently.
+when none of these finds one. An image stored without a pose, one whose
+rotation or translation has a non-finite entry, takes no part in the analysis:
+the command prints how many it skipped, `Skipping 2 unposed images, since the
+analysis reads camera poses.`, and its frame number is a gap in its sequence.
+As with image sequence analysis, `summarize_paths_by_sequence` is used to detect
+numbered sequences among the reconstruction's posed image names. Each detected
+sequence is analyzed independently.
 The pattern is written with forward slashes, as image names are, whatever the
 platform's path separator: the kerry rig's sequences are `fisheye_left/frame_%02d.jpg`
 and `fisheye_right/frame_%02d.jpg`, named `fisheye_left/frame` and
