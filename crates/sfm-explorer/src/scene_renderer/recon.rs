@@ -59,10 +59,10 @@ pub(super) struct PatchResources {
     /// the same slots; this is what that comparison reads. `slot_of_point` is
     /// this inverted, and is what the mask writer reads instead.
     pub(crate) packed_points: Vec<u32>,
-    /// The atlas itself. Nothing reads it after the bind group is built — it is
-    /// held so the node *owns* its atlas: dropping the bundle is what returns
-    /// that GPU memory, which is the whole point of per-node resources.
-    #[allow(dead_code)]
+    /// The atlas itself. Held so the node *owns* its atlas: dropping the
+    /// bundle is what returns that GPU memory, which is the whole point of
+    /// per-node resources. Its tiles are written again in place when the
+    /// colour they are drawn in changes (`coloured_through`).
     pub(crate) atlas_texture: wgpu::Texture,
     /// The height atlas, on the colour atlas's grid: each measured patch's
     /// height codes, which the patch surface pipeline marches through. Held
@@ -77,6 +77,12 @@ pub(super) struct PatchResources {
     pub(crate) atlas_cols: u32,
     pub(crate) atlas_rows: u32,
     pub(crate) patches_per_page: u32,
+    /// What the colour atlas's tiles were written through: the colour model
+    /// and each slot's reference photograph and keypoint, or `None` where
+    /// every tile was written as stored. What the frame compares with the
+    /// model the HUD's *Colour Correction* box asks for before it draws
+    /// (`SceneRenderer::follow_patch_colour`).
+    pub(crate) coloured_through: Option<super::upload::ColouredThrough>,
     /// The liveness vector `alive_buffer` was created from, in slot order.
     ///
     /// What reached the GPU before any mask write, which is the half a headless
@@ -85,6 +91,11 @@ pub(super) struct PatchResources {
     /// nothing it does not draw from.
     #[cfg(test)]
     pub(crate) built_liveness: Vec<u32>,
+    /// The bytes the last write of the colour atlas placed in each slot, in
+    /// slot order: the other half a headless test cannot read back, since
+    /// the atlas is never a copy source. Kept only under `cfg(test)`.
+    #[cfg(test)]
+    pub(crate) written_tiles: Vec<Vec<u8>>,
 }
 
 /// The overlay's **additions** as GPU state: a second set of instance buffers

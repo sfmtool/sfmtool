@@ -624,6 +624,9 @@ impl App {
         // at the end of each iteration. See `specs/gui/document-model.md`.
         let mut uploaded_any = false;
         let mut arrived_any = false;
+        // The HUD's Colour Correction box, before any atlas is written, so a
+        // node uploaded this frame is written in the colours it is drawn in.
+        self.scene_renderer.patch_colour_correction = self.state.patch_colour_correction;
         for i in 0..self.state.scene.len() {
             let node = &self.state.scene[i];
             let id = node.id;
@@ -687,6 +690,23 @@ impl App {
                 self.scene_renderer
                     .upload_additions(device, queue, id, edited);
                 uploaded_any = true;
+            }
+            // The atlases' colours: a tick of the Colour Correction box, or a
+            // colour model the node's version holds that the atlases were not
+            // written through, rewrites them before anything is drawn. After
+            // the uploads above, which write a new base or addition set
+            // through the current model already.
+            {
+                let mut phase = uploads.phase("patch colour");
+                match self
+                    .scene_renderer
+                    .follow_patch_colour(queue, id, edited, &phase)
+                {
+                    // On almost every frame nothing changed, and a row of
+                    // that would be noise, as the deleted mask's is.
+                    Uploaded::Reused => phase.cancel(),
+                    did => note_upload(&mut phase, did, "tile", "tiles"),
+                }
             }
             // The points a camera being moved observes are drawn in the hover
             // tint for the lock's duration: they are the ones the commit will

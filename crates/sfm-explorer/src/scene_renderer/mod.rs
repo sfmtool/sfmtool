@@ -212,6 +212,13 @@ pub(crate) struct SceneRenderer {
     /// or its pose rebuilds the mesh and keeps the texture.
     bg_image_mesh_key: Option<BgMeshKey>,
 
+    /// Whether the patch atlases are written in the common colour space: the
+    /// HUD's *Colour Correction* box, mirrored here by the frame before its
+    /// uploads (`AppState::patch_colour_correction`). Each atlas keeps what it
+    /// was written through and is rewritten when that is not what this asks
+    /// for ([`SceneRenderer::follow_patch_colour`]).
+    pub(crate) patch_colour_correction: bool,
+
     // ── Per-reconstruction resources ──
     /// One bundle per loaded node. Uploads write into a bundle; a node leaving
     /// the scene drops one.
@@ -319,6 +326,7 @@ impl SceneRenderer {
             bg_image_texture: None,
             bg_image_loaded: None,
             bg_image_mesh_key: None,
+            patch_colour_correction: false,
             recons: HashMap::new(),
             recon_order: Vec::new(),
             pick_tables: PickTables::default(),

@@ -4617,3 +4617,7 @@ fn the_patches_style_alone_marches_the_measured_surfaces() {
         assert_eq!(display.patch_surfaces, surfaces, "{style:?}");
     }
 }
+
+// ── the patch atlas in the common colour space ─────────────────────────
+
+mod patch_colour;

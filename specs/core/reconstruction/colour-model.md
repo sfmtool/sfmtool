@@ -31,11 +31,17 @@ all in `sfmtool-core`. A `.sfmr` file stores the model
 in its `colour_model/` section
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
 No score or mask is computed through the model: every one is computed on
-tiles as rendered. Outside its calibrations the model is applied in one
-place, a picture: Track View's *Colour Correction* box draws each row's
+tiles as rendered. Outside its calibrations the model is applied in two
+places, both pictures. Track View's *Colour Correction* box draws each row's
 tile in the reference photograph's colours, through `tile_in_common_colour`
 and then the reference photograph's record
 ([gui/track-view.md § "Colour Correction"](../../gui/track-view.md#colour-correction)).
+The 3D view's *Colour Correction* box, in its HUD, draws each patch that is
+the render of one calibrated photograph in the common colour space as its own
+camera would store it, through `to_common_linear` at the reference
+observation's keypoint and `ResponseCurve::encode` of the same camera's
+response
+([gui/patch-rendering.md § "Colour Correction"](../../gui/patch-rendering.md#colour-correction)).
 A Python reconstruction runs the operations through its binding
 ([python-bindings.md](../../python-bindings.md#the-colour-model)), and
 `sfm xform --calibrate-colour-model` and `--drop-colour-model` run them

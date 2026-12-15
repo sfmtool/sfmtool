@@ -2314,6 +2314,7 @@ patches are a way of drawing points, so `show_points` governs them, and
     "patch_opacity": 1.0,             // Patches: 0 to 1, 2 decimals
     "patch_size_log2": 0.0,           //          -3 to 3, 1 decimal
     "patch_alpha_cutoff": 0.0,        //          0 to 1, 2 decimals
+    "patch_colour_correction": false, //          patches in the common colour space
     "maintain_z_up": true,            // Camera
     "edl_line_thickness": 2.4,        // Advanced: 0.5 to 8, 1 decimal
     "frustum_size_multiplier": 0.5,   //           0.05 to 5, 2 decimals
@@ -2389,6 +2390,16 @@ setting a screenshot of the window as a person would see it needs, with
 hover label away. `get_scene`'s `status_message` reports the line as drawn, so
 it reads `null` too while the line is empty.
 
+**`patch_colour_correction` is the Patches section's Colour Correction box**,
+off by default. Set true, each patch whose bitmap is the render of one
+calibrated photograph is drawn in the reconstruction's common colour space, as
+its own camera would have stored it, and every other patch as stored
+([patch-rendering.md](patch-rendering.md#colour-correction)). The atlases are
+written again on the next frame, before it is drawn, so a `screenshot` of
+`viewer_3d` taken after the call shows the patches in the colours the field
+says. It is accepted whether or not any image is calibrated: with none, it
+draws every patch as stored.
+
 **Refusals are atomic, and all but one happen at the parse.** Every field's range is
 the range of the HUD's slider for it, read from one list
 (`viewer_3d::display::Field`), which the HUD builds its sliders from as well, so
@@ -2434,6 +2445,7 @@ the HUD's widgets record through too, so the texts are one definition:
 | `show_all_measurements` | `Show all measurements {on|off}` |
 | `point_size_log2` / `infinity_point_px` / `length_scale` | `Point size {v:.1}` / `∞ point size {v:.1} px` / `Scene scale {v:.3}` |
 | `patch_opacity` / `patch_size_log2` / `patch_alpha_cutoff` | `Patch opacity {v:.2}` / `Patch size {v:.1}` / `Patch edge cutoff {v:.2}` |
+| `patch_colour_correction` | `Colour Correction {on|off}` |
 | `maintain_z_up` | `Maintain Z-up {on|off}` |
 | `edl_line_thickness` / `frustum_size_multiplier` / `target_size_multiplier` / `target_fog_multiplier` | `EDL width {v:.1}` / `Frustum size {v:.2}` / `Target size {v:.2}` / `Target fog {v:.1}` |
 | `show_controls_help` / `show_fps` | `Controls help {on|off}` / `Frame rate {on|off}` |
