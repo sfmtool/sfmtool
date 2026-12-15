@@ -872,11 +872,13 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   block, so an image's task visits only the points that image observes, in
   increasing order, and of each point's pairs only those whose `b` is in that
   image. Every entry is then written by one task, in the serial order. Each
-  pair's block `(W_a V_p⁻¹) W_bᵀ` is formed by the task that writes it,
-  exactly as the serial loop forms it, so the elimination stores nothing per
-  pair. The lens task forms every pair's block, and each image's task forms
-  its own pairs' blocks, so the products are formed twice in all, across
-  threads. The gradient's elimination is one serial pass over the
+  task forms only the columns of a pair's block `(W_a V_p⁻¹) W_bᵀ` that it
+  writes, each column as the product of `W_a V_p⁻¹` with that column of
+  `W_bᵀ`. A product of fixed-size nalgebra matrices forms each column of its
+  result in that way, so each column is the serial loop's to the bit, and the
+  elimination stores nothing per pair: the lens task forms only the pairs'
+  lens columns, and each image's task only its own pairs' image columns. The
+  gradient's elimination is one serial pass over the
   observations. A solve with a ranged point runs the serial loop
   (`eliminate_points_serial`): a point's reference-column terms fall between
   its own camera terms and the next point's in the serial order, in the
