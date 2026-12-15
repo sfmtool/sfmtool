@@ -777,9 +777,14 @@ S_ch  = 255 · encode(E_ch · w_k(m))                           not clamped
 - between the two, `m` is read from a table of `Λ_k` at the whole stored
   values from 128 to the covered level, with the covered level itself as the
   last entry where it is not a whole number, by linear interpolation between
-  the two entries around `E_max`. Between two whole stored values the level
-  read this way is within `0.01` of the curve's own inverse, and a stored
-  colour decoded and encoded again comes back within `0.01` of each value.
+  the two entries around `E_max`. A whole stored value is an entry of the
+  table, so a stored colour decoded and encoded again comes back within
+  `0.01` of each value whatever the coefficient. Between two whole stored
+  values the level read this way differs from the curve's own inverse by an
+  amount that grows with the size of the coefficient: at most `0.004` of a
+  level for `dino_dog_toy`'s response and `0.007` for `kerry_park`'s two,
+  under `0.01` for a coefficient down to about `−6`, `0.03` at `−20` and
+  `0.05` for a positive coefficient of `0.8` at a covered level of 255.
 
 A response that is zero encodes each channel with `srgb_encode`, exactly.
 The table is built from `colour_response_light` of the format crate, the
@@ -1286,9 +1291,13 @@ A fit that ends on the cap returns its last round's model, which the rule
 that keeps a response then reads like any other. `seattle_backyard`'s half
 fit that ends on the cap would end on its tolerance in its eleventh round,
 and its fit on every point with a response fitted ends on its tolerance in
-its eighth. The response slows the rounds through the trimmed gain: with a
-`trim_share` of 1 the same three fits of `seattle_backyard` take 7, 4 and 7
-rounds. `seattle_backyard`'s response is not kept, its two half fits putting
+its eighth. `kerry_park`'s half fit that ends on the cap does not settle:
+given 200 rounds it runs all of them, each changing some value by about
+0.0035 stops, just over the tolerance of 0.003, while its two coefficients
+stay where they are to the fourth decimal. The rounds are slowed, and that
+fit kept from settling, through the trimmed gain: with a `trim_share` of 1
+the same three fits of `seattle_backyard` take 7, 4 and 7 rounds, and that
+half fit of `kerry_park` ends on its tolerance in 7. `seattle_backyard`'s response is not kept, its two half fits putting
 its coefficient at −2.84, the one that ended on the cap, and −0.81
 ([What is kept](#what-is-kept)); `kerry_park`'s two responses are kept from
 a pair of half fits of which one ended on the cap.
@@ -1963,10 +1972,11 @@ encoding it again gives the value back to within `0.01`, which a test
 checks, so a tile mapped through the identity model and rounded is the tile.
 The same holds through a calibrated response: the inverse reads a table of
 `f32` lights at the whole stored values and interpolates linearly between
-two of them, which is within `0.01` of a level of the curve's own inverse,
-and every stored colour decoded and encoded comes back within `0.01`, which
-the tests check on four responses, among them one of `−4.4` stops at 255
-and one positive. A response's coefficient and covered level are `f32`; the
+two of them, which on the four responses the tests check, among them one
+of `−4.4` stops at 255 and one positive, is within `0.01` of a level of the
+curve's own inverse ([The response](#the-response) gives the size for
+larger coefficients), and every stored colour decoded and encoded comes back
+within `0.01`. A response's coefficient and covered level are `f32`; the
 coefficient is judged against the same leftover as the records, and the
 covered level is a quantile of whole stored values, which is whole or
 between two whole values.

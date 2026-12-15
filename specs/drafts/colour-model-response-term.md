@@ -88,6 +88,37 @@ curves describe the cameras, or absorb something else the photographs
 share, is to be judged by looking at the rows of bright tracks in Track
 View's *Colour Correction* box against the track's patch.
 
+Two readings made on the calibration's tiles by a throwaway program, not in
+the repository, support the curves; neither replaces the look.
+
+- **Without the model.** For each pair of photographs of one camera, the
+  median of `log2(decode(S_a) / decode(S_b))` over the texels both store at
+  or below 128 gives the pair's exposure difference, and the same median
+  over the texels whose mean stored value is in a bright range gives what
+  the sRGB decode makes of that difference there; the points are split in
+  two halves so that the two medians share no point. The slope of the
+  second against the first, over the pairs, is 1 for a camera whose curve is
+  sRGB. On `kerry_park` it is 0.45, 0.24 and 0.25 for camera 0 and 0.42,
+  0.19 and 0.20 for camera 1 at stored 140 to 170, 170 to 195 and 195 to
+  215, where the fitted curves give 0.58, 0.37 and 0.27, and 0.52, 0.32 and
+  0.23, at the middle of each range: the photographs' exposures differ by a median of 0.4 stops
+  and up to 2.7 in the dark half, and their bright texels show a quarter of
+  it. On `dino_dog_toy` the slopes are 0.73, 0.56, 0.45 and 0.37 (the last
+  at 215 to 250), where its curve gives 0.78, 0.60, 0.48 and 0.38.
+  `seattle_backyard` shows no such relation (slopes of 0.13 and −0.13 in
+  the first two ranges).
+- **With the coefficient held.** With each camera's coefficient held at a
+  multiple of the fitted one and the records fitted, the camera's held-out
+  leftover in stored levels, pooled as rule 3 reads it, is lowest near the
+  fitted coefficient and rises on both sides, so rule 3 is not passed by
+  any curve that compresses the highlights:
+
+  | Multiple of the fitted coefficient | 0 | 0.25 | 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 3 | 5 | −0.2 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | `kerry_park` camera 0 | 4.86 | 4.24 | 3.84 | 3.62 | 3.59 | 3.55 | 3.70 | 4.03 | 4.93 | 7.31 | 5.57 |
+  | `kerry_park` camera 1 | 5.25 | 4.92 | 4.74 | 4.53 | 4.50 | 4.57 | 4.60 | 4.75 | 4.95 | 6.50 | 6.05 |
+  | `dino_dog_toy` | 5.70 | 5.42 | 5.25 | 5.16 | 5.18 | 5.24 | 5.35 | 5.57 | 5.99 | 6.93 | 6.05 |
+
 ## Slow rounds under the trimmed gain
 
 A fit that holds a response takes more rounds, and two pairs of half fits on
@@ -95,8 +126,17 @@ the checked-in datasets end on the cap of 10: one of `seattle_backyard`'s
 (its response is not kept) and one of `kerry_park`'s (its responses are
 kept). `seattle_backyard`'s fit on every point with a response fitted ends
 on its tolerance in 8 rounds, and its half fit that ends on the cap would
-end on it in 11. With `trim_share` 1 the same three fits take 7, 4 and 7
-rounds, so the slow rounds come from the trimmed gain. Taking the
+end on it in 11. `kerry_park`'s half fit that ends on the cap does not
+settle at all: given 200 rounds it runs all of them, each changing some
+value by about 0.0035 stops against the tolerance of 0.003, with its two
+coefficients fixed to the fourth decimal; the fit on every point, which the
+kept responses are taken from, ends on its tolerance in 7. With
+`trim_share` 1 the three fits of `seattle_backyard` take 7, 4 and 7 rounds
+and that half fit of `kerry_park` ends in 7, so the slow rounds and the fit
+that does not settle come from the trimmed gain. Nothing checks that a fit
+whose response is kept ended on its tolerance: a fit that ends on the cap
+returns its last round's model, and `rounds` equal to `max_rounds` is the
+only sign of it. Taking the
 regressor over the texels the trim kept made it worse (a first step of the
 wrong sign and rounds that do not settle). Proposals, none measured:
 

@@ -3017,7 +3017,12 @@ texels, so their geometry is checked without reading pixels off the screen.
   used before the model had a response gives, the sRGB encode of each
   texel times the reference's gain, and `tile::in_reference_colour` gives
   that arithmetic's levels exactly on a picture read across two photographs
-  with vignetting. With the shouldered response on the camera and the
+  with vignetting. Given a row of one camera and a reference photograph of
+  another camera whose response differs, with records of zero and no
+  vignetting, `tile::in_reference_colour` gives each texel decoded through
+  the row's camera's response and encoded through the reference camera's,
+  which is not the picture as rendered, where either camera's response on
+  both sides gives the picture as rendered. With the shouldered response on the camera and the
   calibrated records, each other row uploads the tile computed apart from
   the panel through the row's record and the reference's
   `from_common_linear`, which differs from the sRGB-only mapping and from

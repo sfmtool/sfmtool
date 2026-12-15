@@ -308,8 +308,11 @@ impl ResponseCurve {
     /// the sRGB encode up to [`RESPONSE_START_LEVEL`], and above the covered
     /// level the sRGB encode of the light times the held gain, which runs on
     /// past `255` and is not clamped. Between the two it is read from the
-    /// light of the whole stored values by linear interpolation, which is
-    /// within a hundredth of a level of the curve.
+    /// light of the whole stored values by linear interpolation. That is
+    /// exact at a whole stored value, and between two it is off the curve by
+    /// an amount that grows with the size of the coefficient: under a
+    /// hundredth of a level for a coefficient down to about `-6`, and three
+    /// hundredths at `-20`.
     pub fn brightest_stored(&self, light: f32) -> f32 {
         let start = RESPONSE_START_LEVEL as usize;
         if self.response.is_zero() || light.partial_cmp(&self.light[start]) != Some(Greater) {

@@ -1125,6 +1125,81 @@ fn in_reference_colour_with_identity_responses_is_the_srgb_mapping() {
     assert!(largest_difference(&drawn, &picture) > 8);
 }
 
+/// A row of one camera drawn against a reference photograph of another
+/// camera, where the two cameras' responses differ: `in_reference_colour`
+/// decodes each texel through the row's camera's response and encodes it
+/// through the reference photograph's camera's. With records of zero and no
+/// vignetting on both photographs the picture is then not the picture as
+/// rendered, which is what an encode through the row's own camera's response
+/// would give, nor what the reference camera's response on both sides gives.
+#[test]
+fn in_reference_colour_encodes_through_the_reference_cameras_response() {
+    let calibrated = ImageColourRecord {
+        calibrated: true,
+        ..ImageColourRecord::IDENTITY
+    };
+    let other = CameraResponse {
+        coefficient: -0.5,
+        covered_level: 250.0,
+        calibrated: true,
+    };
+    // Image 0, the reference, is of camera 0, and image 1, the row, of
+    // camera 1.
+    let model = ColourModel::new(
+        vec![calibrated; 2],
+        ColourModel::identity(2, 2).vignetting().to_vec(),
+        vec![other, SHOULDER],
+    )
+    .unwrap();
+    let (width, height) = (400, 300);
+    let reference = model.photograph_record(0, 0, width, height).unwrap();
+    let row = model.photograph_record(1, 1, width, height).unwrap();
+    let side = 16;
+    let picture = egui::ColorImage::new(
+        [side, side],
+        (0..side * side)
+            .map(|k| {
+                egui::Color32::from_rgb((k % 251) as u8, (k * 7 % 256) as u8, 255 - (k % 256) as u8)
+            })
+            .collect(),
+    );
+    let at = |k: usize| [20.0 + (k % side) as f32, 30.0 + (k / side) as f32];
+    let positions: Vec<Option<[f32; 2]>> = (0..side * side).map(|k| Some(at(k))).collect();
+    let reference_positions: Vec<[f32; 2]> = (0..side * side).map(at).collect();
+    let (state, id, label) = on_the_bench(calibrated_demo().clone());
+    let track = track(&state, id, &label);
+    let Stage::Track(payload) = &track.stage else {
+        panic!("a track-stage track");
+    };
+    let patch_frame = payload.patch_frame.as_ref().expect("a patch frame");
+    let through = |row: &PhotographColourRecord, reference: &PhotographColourRecord| {
+        tile::in_reference_colour(
+            &picture,
+            &positions,
+            row,
+            reference,
+            &reference_positions,
+            patch_frame,
+        )
+    };
+    let drawn = through(&row, &reference);
+    // Apart from the panel: the light the row's camera recorded, stored as
+    // the reference photograph's camera stores it.
+    let curve = other.curve();
+    let pixels = picture.pixels().iter().map(|pixel| {
+        let [r, g, b, _] = pixel.to_array();
+        let stored = curve.encode(SHOULDER.decode([r, g, b]));
+        let [r, g, b] = stored.map(|v| v.round().clamp(0.0, 255.0) as u8);
+        egui::Color32::from_rgb(r, g, b)
+    });
+    assert!(drawn == egui::ColorImage::new([side, side], pixels.collect()));
+    // One camera's response on both sides cancels and gives the picture as
+    // rendered; the two cameras' do not.
+    assert!(through(&row, &row) == picture);
+    assert!(through(&reference, &reference) == picture);
+    assert!(largest_difference(&drawn, &picture) > 8);
+}
+
 /// Whether the response on `recon`'s cameras moves some texel of `track`'s
 /// row `observation` in the common colour space: the tile has texels bright
 /// enough for the response to apply.
