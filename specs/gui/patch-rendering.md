@@ -692,7 +692,14 @@ vignetting curve's slope times the difference in normalised radius. For a
 patch that spans 2% of the centre-to-corner distance on a curve that falls one
 stop from centre to corner as `r²`, that is at most 0.02 stops, 1.4% of the
 light, under one stored level at mid-grey; a larger patch near the corner of a
-strongly vignetted camera differs by proportionally more.
+strongly vignetted camera differs by proportionally more. On the curves a
+calibration fits to `kerry_park`'s two 480-pixel fisheye cameras, which rise
+and fall within the covered radius, a texel 0.03 of the centre-to-corner
+distance (about 10 pixels) from the keypoint differs by up to 0.09 stops, and
+one 0.06 away by up to 0.14 stops, about 10% of the light. That difference is
+the vignetting across the patch, which the stored bitmap holds as well: the
+correction takes out its value at the keypoint and leaves its variation
+across the patch as stored.
 
 **Which patches are drawn as stored**, each for its reason:
 
