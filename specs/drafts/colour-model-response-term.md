@@ -192,6 +192,16 @@ with the figures; this change addresses none of them.
   fits with them; which difference between the points causes it is not
   established, and the pairs of photographs the reading uses span as much
   exposure in the ground truths as in the solve files.
+- **Condition 2 moves with the split of the points on the four smaller
+  files.** Over seven splits of the points, two or more channels are lower
+  with the response in four of seven on each of `seoul_bull_sculpture`'s
+  files and in six of seven on each of `seattle_backyard`'s, and
+  `seattle_backyard`'s solve file's verdict changes with it, kept in six
+  and `NotBetter` in one: only its green channel is lower by more than the
+  split-to-split variation. The other three files are refused in every
+  split, by `z` where condition 2 passes. The camera's leftover pooled
+  over its channels, which choice 3 set aside, is lower on that solve file
+  in all seven splits, by 0.1% to 3.1%.
 - **Grouping photographs by image index splits a rig's simultaneous
   frames** between groups, which makes `z` optimistic where the two frames
   of one moment share an error.

@@ -3990,7 +3990,7 @@ version 20 file it has exactly these seven keys:
       "min_observations": 3,
       "min_texels": 20,
       "trim_share": 0.8,
-      "max_rounds": 10,
+      "max_rounds": 20,
       "tolerance_stops": 0.003,
       "sampler": "per_view",
       "anisotropic_threshold": 1.5

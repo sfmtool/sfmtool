@@ -687,11 +687,12 @@ brighter the photograph is than the common space.
   to observations says nothing beyond them. Left to run on, the curve
   `seattle_backyard` keeps would rise by 0.6 stops in green between
   `r = 0.8` and the corner while falling by as much in red, and the ones
-  the two cameras of `kerry_park`'s second ground truth keep would reach
-  two to four and a half stops of gain, in five of their six channels, at a
-  corner that no observation is near. Held, they stay at their values at
-  the covered radii: about −0.9 stops at 0.73 on `seattle_backyard`, and
-  between −0.12 and +0.17 stops at 0.69 and 0.68 on `kerry_park`.
+  the two cameras of `kerry_park`'s second ground truth keep, beside their
+  responses, would reach 1.6 to 10.5 stops of gain, in all six of their
+  channels, at a corner that no observation is near. Held, they stay at
+  their values at the covered radii: about −0.9 stops at 0.73 on
+  `seattle_backyard`, and between +0.06 and +0.25 stops at 0.69 and 0.68 on
+  `kerry_park` (measured on 2026-12-15).
   `ColourModel::new` accepts a covered radius that is finite and not
   negative; a corner is at `1`, and a larger value holds nothing inside the
   photograph. A covered radius of `0` holds the curve at its centre value,
@@ -1300,6 +1301,19 @@ a round, such as the held-out read of a half fit's residuals
   ([What is kept](#what-is-kept)), and `dino_dog_toy`'s, `seoul_bull_sculpture`'s
   and `seattle_backyard`'s ground truths give the same model, records and
   figures in stops as before the hold.
+- **What a held fit ends on.** From round 7 the round is a continuous
+  function of the model (the medians, the Huber weights and the regressors
+  still follow it; the choice of texels, the one step that jumps, does
+  not), and the fit ends where a round over the texels of round 6 adds
+  nothing. Those texels were chosen through the model of round 6, so a fit
+  still moving then ends a little short of where trimming afresh would
+  take it. Measured on 2026-12-15 on the fits that run past six rounds and
+  converge both ways: `seattle_backyard`'s solve file's fit on every point
+  ends at a coefficient of −4.133 with the hold and −4.186 without, 0.03
+  stops at its covered level and a fourteenth of its standard error;
+  the slow half fit of its ground truth at −2.795 against −2.845; and
+  `kerry_park`'s first ground truth's half fits within 0.002 of each
+  other.
 - **Why the cap is 20.** The slowest fit on the eight checked-in
   reconstructions with the hold is a half fit with the response of
   `seattle_backyard`'s ground truth, which ends on its tolerance in 13
@@ -1312,7 +1326,14 @@ a round, such as the held-out read of a half fit's residuals
   response fitted in a fit of the response that did not converge keeps no
   response (`NotConverged`, [What is kept](#what-is-kept)), and the report's
   `converged` says whether the fit on every point converged; `sfm xform` and
-  the viewer say so where it did not.
+  the viewer say so where it did not. The fits that decide a response are
+  the half fits with the responses, the fit of their terms on every point
+  and the refits. Where the model returned is a fit run after them, because
+  the terms kept are not those of the pair with the responses (an image is
+  not calibrated, or one camera's response is kept and another's is not),
+  that fit is not among them: a response kept stays calibrated whether or
+  not it converges, with the coefficient it ended on, and `converged` alone
+  says that it did not.
 
 **A camera's response in the fit.** It starts at a coefficient of `0`, with
 the camera's covered level, and takes an increment each round like every
@@ -1868,6 +1889,32 @@ the model takes it as exact.
   `d` of 0.37 and 0.35 stops on `seattle_backyard`'s and
   `seoul_bull_sculpture`'s ground truths, 0.31 and 0.32 on their solve
   files).
+- **Condition 2 moves with the split of the points on the four smaller
+  files.** With the points split in halves by six other hashes of the
+  point index, as well as the default (a measurement, not what the
+  calibration runs), every camera of `dino_dog_toy`'s and `kerry_park`'s
+  files is lower with the response in all three channels in all seven
+  splits. On the other four files the count of channels changes: two or
+  more are lower in four of the seven splits on each of
+  `seoul_bull_sculpture`'s files and in six of the seven on each of
+  `seattle_backyard`'s. One verdict changes with it: `seattle_backyard`'s
+  solve file keeps its response in six splits and is `NotBetter` in the
+  seventh. The other three are refused in every split, by `z`, which does
+  not depend on the split, where condition 2 passes. On
+  `seattle_backyard`'s solve file a channel's leftover with the response
+  less the one without is, as mean and standard deviation over the seven
+  splits, −0.08 ± 0.02 stored levels in green, +0.02 ± 0.04 in red and
+  −0.004 ± 0.02 in blue: green is lower in every split, and red and blue
+  are not told from zero, so which of them counts as lower is chance, and
+  the blue margin of 0.0009 in the table above is a twenty-fifth of that
+  standard deviation. The camera's leftover pooled over its three channels
+  is lower with the response in all seven splits there, by 0.1% to 3.1%;
+  it is lower by 9% to 10% on `dino_dog_toy`'s ground truth, by 2% to 3%
+  on its solve file and by 11% to 29% on `kerry_park`'s cameras, and
+  within −1.6% to +2.9%, of both signs, on the three files that keep no
+  response. The hold of the trimmed texels moves the count too: without
+  it `seattle_backyard`'s ground truth is lower in two channels and is
+  refused by `z` instead.
 - **Grouping by image index splits a rig's simultaneous frames.** On
   `kerry_park` the left and right photographs taken at one moment are two
   images whose indexes hash to their own groups, so a refit leaves one out

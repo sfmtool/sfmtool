@@ -21,19 +21,12 @@ what that change covers.
   replace the figures.
 - **Effort:** an hour of runs. **Risk:** none.
 
-> _Status (2026-12-15): **Partially done** — since the response's standard
-> error is read by a jackknife over groups of photographs, `kerry_park`'s
-> second ground truth keeps no response, so its nested-split figures are
-> again those of the calibration it runs; the figures on `dino_dog_toy` and
-> Track View's mapping time remain to be measured, branch
+> _Status (2026-12-15): **Not done** — under the keep rule as built (better
+> held out in two channels, then `z` of at least 3), `dino_dog_toy` and both
+> of `kerry_park`'s ground truths keep their responses, so all the figures
+> named here are still those of calibrations that fit none; they and Track
+> View's mapping time remain to be measured, branch
 > `colour-model-response-term`._
->
-> _Status (2026-12-15): **Not done** — with the response kept only where it
-> is better held out in two channels and its `z` is at least 3,
-> `kerry_park`'s second ground truth keeps both responses again, so its
-> nested-split figures are again those of a calibration that fits none, as
-> `dino_dog_toy`'s are; they and Track View's mapping time remain to be
-> measured, branch `colour-model-response-term`._
 
 ## Code
 
