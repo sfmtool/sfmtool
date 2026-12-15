@@ -58,7 +58,14 @@ use super::{Reply, Request, ToolError, ToolOutput};
 /// The GUI thread can legitimately stop pumping — a modal `rfd` file dialog is
 /// open, or the user is dragging the window on Windows — and an agent must get
 /// "the viewer is busy" rather than a hung connection.
-const APPLY_TIMEOUT: Duration = Duration::from_secs(10);
+///
+/// Thirty seconds, because a call waits for the next frame whether it reads or
+/// presses, and on the hosted Windows CI runners, which draw through a
+/// software device, the frame that first draws a scene just loaded has taken
+/// more than ten seconds on some hosts and 5 to 9 s on others. Thirty leaves a
+/// margin over those, while a viewer that has stopped answering still tells an
+/// agent so within half a minute.
+const APPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What to tell a caller whose call the GUI thread did not answer.
 ///
