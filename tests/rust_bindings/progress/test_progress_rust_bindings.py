@@ -453,10 +453,16 @@ def test_cancel_stops_a_call_and_the_progress_stays_cancelled():
         if isinstance(event, Event.Count) and event.done == 3:
             progress.cancel()
 
+    # The handler runs when the calling thread wakes for the queued count,
+    # however late that is, so the script waits after the count `3` until the
+    # cancel arrives. With no cancel after 10 s it goes on, and the test fails
+    # when the call returns.
     progress = Progress(on_event=stop_at_three)
+    script = _counting(4)
+    script.insert(6, ("wait_cancelled", 10.0))  # after the count 3 and its pause
     with pytest.raises(InterruptedError):
-        _replay([_counting(100)], progress)
-    assert 3 <= progress.collected().count().done < 100
+        _replay([script], progress)
+    assert progress.collected().count().done == 3
     assert progress.is_cancelled
     with pytest.raises(InterruptedError):
         progress.check_cancel()

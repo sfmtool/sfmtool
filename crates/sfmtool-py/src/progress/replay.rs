@@ -10,7 +10,7 @@
 //! `tests/rust_bindings/progress/` calls. No caller outside the tests uses it.
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -36,6 +36,9 @@ enum Step {
     Fraction(f32),
     Value(String, f64),
     Sleep(Duration),
+    /// Wait until the run is cancelled, which ends it, or until the duration
+    /// has passed, when the run goes on.
+    WaitCancelled(Duration),
     /// `count(i, n, unit)` and `value(unit, i)` for each `i` in `1..=n`,
     /// with no check of the cancel flag between them.
     Counts(u64, String),
@@ -81,6 +84,12 @@ fn parse_step(item: &Bound<'_, PyAny>, open: &mut usize) -> PyResult<Step> {
             Duration::try_from_secs_f64(seconds)
                 .map(Step::Sleep)
                 .map_err(|_| PyValueError::new_err(format!("cannot sleep {seconds:?} s")))
+        }
+        ("wait_cancelled", 2) => {
+            let seconds: f64 = tuple.get_item(1)?.extract()?;
+            Duration::try_from_secs_f64(seconds)
+                .map(Step::WaitCancelled)
+                .map_err(|_| PyValueError::new_err(format!("cannot wait {seconds:?} s")))
         }
         ("counts", 3) => Ok(Step::Counts(
             tuple.get_item(1)?.extract()?,
@@ -142,6 +151,13 @@ fn play_steps<'p>(
             Step::Fraction(f) => top.set_fraction(*f),
             Step::Value(name, value) => top.value(name, *value),
             Step::Sleep(duration) => std::thread::sleep(*duration),
+            Step::WaitCancelled(limit) => {
+                let start = Instant::now();
+                while !progress.is_cancelled() && start.elapsed() < *limit {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                progress.check_cancel()?;
+            }
             Step::Counts(n, unit) => {
                 for i in 1..=*n {
                     top.count(i, Some(*n), unit);
@@ -168,6 +184,8 @@ fn play_steps<'p>(
 ///   report the same at the innermost open phase, and
 ///   ``Event.Fraction(f)`` reports ``f`` as that phase's own fraction;
 /// - ``("sleep", seconds)`` sleeps;
+/// - ``("wait_cancelled", seconds)`` waits until the run is cancelled, which
+///   ends it there, or until ``seconds`` have passed, when the run goes on;
 /// - ``("counts", n, unit)`` reports ``count(i, n, unit)`` and
 ///   ``value(unit, i)`` for each ``i`` from 1 to ``n``, as fast as it can.
 ///

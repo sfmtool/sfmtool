@@ -519,8 +519,10 @@ reference to it, except the closed phases: the collector keeps them in an
 watch="events", noop_sink=False)` runs a Rust function that reports each
 script, a list of `Event`s and tuples such as `("sleep", 0.01)`, through `run`,
 on the call's thread or as tasks on the rayon pool, checking the cancel flag
-before each step; `noop_sink=True` runs it under a sink that does nothing,
-without `run`, to measure against ([replay.rs](../crates/sfmtool-py/src/progress/replay.rs)).
+before each step; a `("wait_cancelled", seconds)` step waits until the call is
+cancelled, which ends it, so a test that cancels from `on_event` stops the
+call at a known step however late the handler runs; `noop_sink=True` runs it
+under a sink that does nothing, without `run`, to measure against ([replay.rs](../crates/sfmtool-py/src/progress/replay.rs)).
 It is internal and exists for the tests below: it is what lets them drive `run`
 without a real binding, and it lives in this module rather than a module of its
 own because it is part of nothing else.
