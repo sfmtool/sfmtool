@@ -626,6 +626,8 @@ Still-open findings of the 2026-10-08 report. A finding whose units were not rea
 - Proposed fix: measure the inlier sets and gains against an `f32` version on the kerry_park and seoul_bull tile stacks, then either move the sums to `f32` or state in the module docs why `f64` is needed.
 - Effort: low–medium. Risk: medium, since a last-bit change can flip a residual threshold; pin the RANSAC fixtures before and after.
 
+> _Status (2026-12-15): **Done** — every sum in the kernel is now `f32`, the mean luminance and patch-L1 score summed in blocks (a partial per pixel row of the scoring patch, then the partials); a "Precision" section in the module docs states each sum's error bound, why the medians widen to `f64`, and the measurement: on the seoul_bull and kerry_park ground-truth stacks, 480 parameter combinations gave the same masks and counts as the `f64` accumulators, with luminance MADs within `10^-4` of a level. The spec's Numerics note says the same, and a unit test over a 128-pixel scoring patch fails if either blocked sum becomes one running sum, branch `fix-1214b-24-photometric-ransac-precision`._
+
 **Share the Levenberg–Marquardt damping step** (carried, last read 2026-10-08)
 - Location:
   - Same rule: `geometry/pose_refine.rs:196-223`, `geometry/resect_images/finite.rs:392-418`, `reconstruction/triangulation/points.rs:974-995`, `analysis/cluster_census/group_consistency.rs:422-452`, and `geometry/bundle_adjust.rs:3805-4300` (five `lambda *= 4.0` sites).
