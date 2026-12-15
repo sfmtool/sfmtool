@@ -217,8 +217,10 @@ writes the window's placement as well as the panel arrangement, and opens on
 "keep it like this" is Save Layout…, Enter. See
 [panel-layout.md](panel-layout.md).
 
-**Edit** holds Undo and Redo and the edits that act on the selected
-reconstruction ([edit-history.md](edit-history.md#the-edit-menu-and-its-shortcuts)).
+**Edit** holds Undo and Redo of the selected reconstruction and the edits
+that act on one point, image or camera: Delete Point, Delete Image, Move
+Camera and Switch Camera Model…
+([edit-history.md](edit-history.md#the-edit-menu-and-its-shortcuts)).
 
 **Go** (Go to Point…, Ctrl/Cmd+G) holds the one navigation that is
 app-global: it takes a typed or pasted point index — or a
