@@ -155,8 +155,8 @@ _NATIVE_CAMERA_PARAM_NAMES = {
 # a monotone radial spline. Unlike EQUIDISTANT_FISHEYE neither has a COLMAP
 # carrier — no COLMAP model parameterizes the spline — and both are
 # deliberately absent from CAMERA_MODEL_NAMES: they are produced by
-# refinement, never user-specified. Beta: the parameterization may change, so
-# .sfmr files carrying them may need to be regenerated across releases.
+# refinement, never user-specified. Beta: the parameterization may change,
+# and a change comes with a new .sfmr version that `sfm ws upgrade` converts to.
 SFMTOOL_FISHEYE = "SFMTOOL_FISHEYE"
 SFMTOOL_PINHOLE = "SFMTOOL_PINHOLE"
 

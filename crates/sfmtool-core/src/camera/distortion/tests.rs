@@ -2987,7 +2987,8 @@ fn simple_pinhole_at(f: f64) -> CameraIntrinsics {
 /// `project`/`unproject` pair — over the pinhole's whole domain, out to 78°
 /// off axis (past the 480² frame's 68° corner at `f = 137.5`).
 ///
-/// This is the promotion contract of the format spec: it is the exact
+/// This is the promotion contract (`specs/formats/sfmtool-camera-models.md`
+/// § Implementations): it is the exact
 /// `SIMPLE_PINHOLE` arithmetic that runs, not an equivalent evaluation of a
 /// spline that happens to sum to zero.
 fn assert_bitwise_simple_pinhole(cam: &CameraIntrinsics, native: &CameraIntrinsics) {

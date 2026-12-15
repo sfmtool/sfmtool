@@ -12,10 +12,6 @@ projection can be inverted exactly. This spec defines the projection, the
 parameters and how a camera stores them. COLMAP has no equivalent model, so a
 camera of either model cannot be exported to COLMAP.
 
-**Beta:** the parameterization may still change: the basis, the knot
-layout, and the parameter names. A `.sfmr` file carrying these models may
-therefore need to be regenerated across releases.
-
 ## Radially symmetric distortion
 
 The distortion is a monotonic spline correction: a **cubic B-spline** `δ` on
@@ -147,14 +143,10 @@ other value (see [Serialization](#serialization)). A camera built in memory
 with a `d_max` that is not positive and finite evaluates as the identity
 correction, whatever the coefficients.
 
-With the identity spline each model is exactly its base model, and the
-implementation reproduces the base model's projection, unprojection and
-derivative **bit for bit**. That is the promotion contract: a base-model
+With the identity spline each model is exactly its base model: a base-model
 camera rewritten into its sfmtool model with a zero spline of any admissible
-length and any positive `d_max` projects, unprojects and differentiates to the
-same bits, so a reconstruction promoted before a spline is fitted moves
-nothing. The contract covers exactly those three maps; pixel-radius sizing
-helpers agree to rounding, not bitwise.
+length and any positive `d_max` has the same projection, so a reconstruction
+promoted before a spline is fitted describes the same cameras.
 
 ## Parameters
 
@@ -406,6 +398,17 @@ kernels and the per-image computation are in
 treats a coefficient whose magnitude is at most `1e-12` as zero, as it does for
 every model. Projection does not use it: the identity test that projection
 applies is the exact one in [The zero-spline identity](#the-zero-spline-identity).
+
+With the identity spline the kernels run the base model's arithmetic, so they
+reproduce its projection, unprojection and derivative **bit for bit**. That is
+the promotion contract: a promoted camera projects, unprojects and
+differentiates to the same bits as the base-model camera it replaced, so a
+reconstruction promoted before a spline is fitted moves nothing. The contract
+covers exactly those three maps; pixel-radius sizing helpers agree to
+rounding, not bitwise. Each kernel spec's § "The zero-spline short-circuit"
+says how its model's kernels keep it
+([fisheye](../core/camera/sfmtool-fisheye-kernels.md#the-zero-spline-short-circuit),
+[pinhole](../core/camera/sfmtool-pinhole-kernels.md#the-zero-spline-short-circuit)).
 
 The serialization rules are tested in
 [intrinsics/tests.rs](../../crates/sfmtool-core/src/camera/intrinsics/tests.rs),
