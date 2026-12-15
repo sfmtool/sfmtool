@@ -21,7 +21,8 @@ has no field names to generate from, so its conversion is written by hand
 
 ```
 sfmtool-sfmr-format   SfmrCamera { model: String, width, height,
-  (bottom)                         parameters: BTreeMap<String, f64> }
+  (bottom)                         parameters: BTreeMap<String, f64>,
+                                   per_image_adjustments, rolling_shutter_scanlines }
      ▲
      │ depends on
      │
@@ -33,10 +34,11 @@ way and must stay that way.
 
 **`SfmrCamera`** (`sfmtool-sfmr-format/src/types.rs`) is the **wire type**. It
 is a stringly-typed bag because that is literally the shape of the
-`cameras/metadata.json.zst` payload, and because the parameter names are
-COLMAP's. Its consumers are the I/O crates — `sfmtool-sfmr-format`,
-`sfmtool-colmap`, `sfmtool-camrig-format` — which read and write cameras without
-needing to know what a projection is.
+`cameras/metadata.json.zst` payload. Its parameter names are sfmtool's own
+spelled-out names, one for each entry of a COLMAP model's parameter array
+(`focal_length_x` where COLMAP writes `fx`). Its consumers are the I/O crates —
+`sfmtool-sfmr-format`, `sfmtool-colmap`, `sfmtool-camrig-format` — which read
+and write cameras without needing to know what a projection is.
 
 **`CameraModel`** (`sfmtool-core/src/camera/intrinsics.rs`) is the
 **computation type**. It is a closed enum so that every projection, Jacobian,
@@ -69,8 +71,8 @@ The invariant is what makes the registry possible: the parameter-name strings
 need not be written at all, because they are recoverable from the field
 identifiers. The authoritative human-readable list of models and parameter
 names remains the table in
-[../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md) §3; this spec
-governs how the code realizes it.
+[sfmr-file-format.md § "4. Cameras"](../../formats/sfmr-file-format.md#4-cameras-camerasmetadatajsonzst);
+this spec governs how the code realizes it.
 
 ## The registry
 
@@ -110,6 +112,12 @@ From that one table the macro generates:
 - `fixed_arity_from_sfmr(&str, &BTreeMap<…>) -> Result<CameraModel, …>` — the
   read half, with the same `stringify!` supplying each lookup, and an
   `UnknownModel` error for any name not in the table.
+- `fixed_arity_model_by_name(&str) -> Option<(&'static str, &'static [&'static str])>`
+  — a fixed-arity model's name and its parameter names in declaration order,
+  looked up by model name before there is a camera of that model, and `None`
+  for any other name, a custom model's included. Refitting a camera to a named
+  model uses it to learn which parameters the target carries
+  ([refit_intrinsics.rs](../../../crates/sfmtool-core/src/camera/refit_intrinsics.rs)).
 - `MODEL_COUNT`, the number of registered models — test-only, since its whole
   job is letting the test corpus assert its own completeness.
 - One `&'static str` constant per custom model, so its name is not respelled at
@@ -118,13 +126,20 @@ From that one table the macro generates:
 For a fixed-arity model the serialized key is therefore **never written as a
 string at all**. The name appears twice as an *identifier* — the enum's field
 declaration and the registry entry — and those two are checked against each
-other by the compiler (see the table below), so they cannot drift apart. The
-old arrangement wrote each key as a string literal in two independent matches
-that nothing compared.
+other by the compiler (see the table below), so they cannot drift apart.
+
+The conversions carry the model, the image size and the parameters, and
+nothing else. `From<&CameraIntrinsics>` writes `per_image_adjustments` empty
+and `rolling_shutter_scanlines` absent, and leaves out the intrinsics'
+`rolling_shutter`; `TryFrom<&SfmrCamera>` ignores the two fields and reads
+`rolling_shutter` as `None`. Those describe a camera's images rather than its
+model, so the reconstruction's own conversion
+([conversion.rs](../../../crates/sfmtool-core/src/reconstruction/data/conversion.rs))
+reads and writes them around the registry's.
 
 ### What the compiler enforces
 
-The registry is not a convention; each of these is a build failure:
+Each of these mistakes fails the build:
 
 | Mistake | Caught by |
 |---|---|
@@ -133,9 +148,9 @@ The registry is not a convention; each of these is a build failure:
 | Registry omits a field the variant does have | `pattern does not mention field` / `missing field in initializer` |
 | Read and write disagree about a name | not representable — both derive from the same identifier |
 
-The last row is the point of the exercise. Before the registry, the two
-directions were independent 100+ line matches and a one-sided edit produced a
-camera that wrote but would not read back, with nothing watching.
+The last row is the reason the registry exists: two hand-written matches can
+disagree about a key, and a camera would then write but not read back, which no
+build would catch.
 
 ### The `custom` block
 
@@ -161,7 +176,8 @@ must not be flattened into the table.
 ## Testing requirements
 
 - **Round-trip, every model.** Each registered model round-trips
-  `CameraIntrinsics → SfmrCamera → CameraIntrinsics` to an equal value.
+  `CameraIntrinsics → SfmrCamera → CameraIntrinsics` to an equal value, for
+  intrinsics with no `rolling_shutter`, which the conversion leaves out.
 - **The fixture list is complete.** The test corpus that drives the round-trip
   asserts its own length against `MODEL_COUNT`, and that the models in it are
   distinct. A new variant cannot be registered (which the compiler already
@@ -180,8 +196,9 @@ must not be flattened into the table.
 
 ## Out of scope
 
-The COLMAP interop layer (`sfmtool-colmap`) keeps its own model-name mapping,
-including the `EQUIDISTANT_FISHEYE` ↔ `SIMPLE_RADIAL_FISHEYE`-with-`k=0`
-carrier rule and the `SFMTOOL_FISHEYE` export rejection. That is a translation
+The COLMAP interop layer (`sfmtool-colmap`) keeps its own model-name mapping:
+the `EQUIDISTANT_FISHEYE` ↔ `SIMPLE_RADIAL_FISHEYE`-with-`k=0` carrier rule, and
+the refusal on write of every model COLMAP has no entry for, `SFMTOOL_FISHEYE`,
+`SFMTOOL_PINHOLE` and `EQUIRECTANGULAR` among them. That is a translation
 between two external conventions, not a restatement of this one, and it is
-specified in [../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md).
+specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
