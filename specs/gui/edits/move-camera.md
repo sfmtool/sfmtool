@@ -253,8 +253,9 @@ image re-snaps the viewport onto the restored pose, the way camera view follows
 a `,`/`.` switch — so the photograph jumps back with the pose rather than
 staying where the hand left it.
 
-The rule is the cursor's and not the menu's: `undo`, `redo` and `jump_to_version`
-on the wire re-snap it too, where the GUI thread applies them
+The rule is the cursor's and not the menu's: a jump in the Edit History panel
+re-snaps it too ([`../edit-history.md`](../edit-history.md)), and so do `undo`,
+`redo` and `jump_to_version` on the wire, where the GUI thread applies them
 ([`../mcp-server.md`](../mcp-server.md)), so an agent stepping the history moves
 the photograph in front of the reviewer exactly as their own Undo would. A
 camera held in hand suppresses the re-snap either way: a commit is what releases

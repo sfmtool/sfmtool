@@ -214,6 +214,15 @@ puts the image back does not enter it again, camera view not being part of a
 version. An edit of the node ends a camera held in hand on it first
 ([edits/move-camera.md](edits/move-camera.md)).
 
+An undo, a redo or a jump also puts the viewport at the pose the version at
+the cursor gives that photograph, since a step across a Move Camera or a bundle
+adjustment can change it. The Edit menu's Undo and Redo, the Edit History
+panel's jump and the wire's `undo`, `redo` and `jump_to_version` all call
+`camera_lock::resnap_camera_view` once the move has landed, which follows the
+photograph by name and then snaps to its pose, so they cannot come to
+differ. It does nothing while a camera is held in hand, a commit being what
+releases one.
+
 ## The Edit menu and its shortcuts
 
 The menu bar's **Edit** menu, in
@@ -417,11 +426,13 @@ following its photograph across a `delete_camera_image` and its undo and redo,
 and ending where that photograph is deleted, is covered over the wire in
 `crates/sfm-explorer/src/mcp/tests/render.rs`, and through the image menu's
 `Delete Image`, with a held camera ended first, in
-`crates/sfm-explorer/src/dock/tests.rs`. The jump is there
-too: a jump back landing where a run of undos would have, a jump forward
-returning to the version it came from, the selection arriving at the same index
-a run of undos leaves it at across a point edit and a renumbering, one log entry
-naming the two serials, and the refusals -- a released version, a version behind
+`crates/sfm-explorer/src/dock/tests.rs`, which also covers the Edit History
+panel's jump putting the viewport at the pose of the version it lands on.
+`crates/sfm-explorer/src/state/edits/tests.rs` covers the jump itself: a jump
+back landing where a run of undos would have, a jump forward returning to the
+version it came from, the selection arriving at the same index a run of undos
+leaves it at across a point edit and a renumbering, one log entry naming the
+two serials, and the refusals -- a released version, a version behind
 a released one, the cursor's own version, and a serial belonging to another
 node -- each leaving the cursor and the log untouched. The three moves share one
 walk, so the same file pins what they share: each one's exact log sentence, the

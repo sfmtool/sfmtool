@@ -48,3 +48,11 @@ Image, on branch `fix-1214-04-delete-image-camera-view`, outside that change.
   the lock's image with camera view and end both where the photograph is gone.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-14): **Partially done** — the Edit History panel's jump now
+> goes through `camera_lock::resnap_camera_view`, as Undo, Redo and the wire's
+> cursor moves do, which does nothing while a camera is held, so the panel no
+> longer moves camera view away from the lock and the two no longer disagree.
+> Still open: across a renumbering, all four cursor moves leave the held lock
+> and camera view on the old index, branch
+> `fix-1214-11-edit-history-jump-resnap`._

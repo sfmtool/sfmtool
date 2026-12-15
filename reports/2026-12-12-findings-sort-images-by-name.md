@@ -58,6 +58,13 @@ entry and the MCP tool `sort_camera_images_by_name`).
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-14): **Done** — the panel's jump, now
+> `TabContext::apply_edit_history_jump`, calls
+> `camera_lock::resnap_camera_view` as Undo, Redo and the wire's cursor moves
+> do, so the viewport goes to the pose the version gives the photograph; spec
+> `edit-history.md` and `edits/move-camera.md` updated, a dock test added,
+> branch `fix-1214-11-edit-history-jump-resnap`._
+
 ## Spec
 
 **The edits index says every edit family is bound through `sfmtool-py`, and two are not**
