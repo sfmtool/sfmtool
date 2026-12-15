@@ -519,10 +519,14 @@ pub fn background_floor_clusters_from_neighbors(
     })
 }
 
-/// Derived view: expand clusters into one-to-one-per-image-pair cross-image
-/// matches (each cluster's C(m,2) pairs, bucketed by image pair). `descriptors`
-/// and `image_starts` must be the same arrays the clusters were built from;
-/// they supply the L2 match distances.
+/// Derived view: expand clusters into cross-image matches, bucketed by image
+/// pair. Every pair of members of one cluster that lie on different images is
+/// one match, with the lower image first; members on one image give none. A
+/// cluster may list its members in any order. For the matcher's own clusters,
+/// sorted by image with at most one member per image, a cluster of `m`
+/// members gives all its `m(m-1)/2` member pairs and each image pair is
+/// one-to-one. `descriptors` and `image_starts` must be the same arrays the
+/// clusters were built from; they supply the L2 match distances.
 ///
 /// The inputs are checked before any work: `image_starts` must be a CSR
 /// offset array over the rows of `descriptors`
@@ -577,20 +581,26 @@ pub fn clusters_to_pair_matches(
     }
     let n_clusters = starts.len() - 1;
 
-    // Each cluster's members are sorted by image, so (a, b) with a < b already
-    // has img_lo < img_hi.
+    // A cluster may list its members in any order and hold several members of
+    // one image, so each member pair on two images is put lower image first,
+    // and a pair on one image gives no match.
     let mut edges: Vec<(u32, u32, u32, u32, f32)> = (0..n_clusters)
         .into_par_iter()
         .flat_map_iter(|c| {
             let lo = starts[c] as usize;
             let hi = starts[c + 1] as usize;
             (lo..hi).flat_map(move |a| {
-                ((a + 1)..hi).map(move |b| {
+                ((a + 1)..hi).filter_map(move |b| {
+                    let (a, b) = match images[a].cmp(&images[b]) {
+                        std::cmp::Ordering::Less => (a, b),
+                        std::cmp::Ordering::Greater => (b, a),
+                        std::cmp::Ordering::Equal => return None,
+                    };
                     // In range: every member was checked above.
                     let row_a = image_starts[images[a] as usize] as usize + features[a] as usize;
                     let row_b = image_starts[images[b] as usize] as usize + features[b] as usize;
                     let dist = l2_distance(descriptors.row(row_a), descriptors.row(row_b));
-                    (images[a], images[b], features[a], features[b], dist)
+                    Some((images[a], images[b], features[a], features[b], dist))
                 })
             })
         })
