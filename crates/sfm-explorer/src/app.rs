@@ -454,7 +454,7 @@ impl App {
         // skipped `set` makes a later partial update panic with "texture has not
         // been allocated yet".
         for (id, image_deltas) in &textures_delta.set {
-            // egui 0.36 batches a frame's deltas per texture; they are ordered
+            // egui batches a frame's deltas per texture; they are ordered
             // and must be applied in sequence (a full `set` followed by partial
             // patches on top of it).
             for image_delta in image_deltas {

@@ -125,7 +125,7 @@ impl TabViewer for TabContext<'_> {
     type Tab = Tab;
 
     fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
-        egui::Id::new(*tab)
+        egui::Id::unique(*tab)
     }
 
     fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
@@ -2018,7 +2018,7 @@ fn toolbar_group<R>(
     name: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let id = ui.id().with(("toolbar_group", name));
+    let id = ui.scope_id().with(("toolbar_group", name));
     let known = ui.data(|data| data.get_temp::<f32>(id));
     let desired = egui::vec2(known.unwrap_or(0.0), ui.spacing().interact_size.y);
     let group = ui.allocate_ui_with_layout(

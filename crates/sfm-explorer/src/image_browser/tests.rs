@@ -380,7 +380,7 @@ fn rows_filled_in_after_the_open_are_loaded_again() {
         .and_then(|entry| entry.1.first())
         .expect("the filled row's texture is uploaded");
     let egui::ImageData::Color(image) = &delta.image;
-    assert_eq!(image.pixels[0].to_array(), [1, 2, 3, 255]);
+    assert_eq!(image.pixels()[0].to_array(), [1, 2, 3, 255]);
     // The barcode keeps its texture, and only image 2's column is written,
     // to what a build of the whole barcode over the filled column gives.
     let kept = browser
@@ -396,7 +396,7 @@ fn rows_filled_in_after_the_open_are_loaded_again() {
         .collect();
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].pos, Some([2, 0]));
-    assert_eq!(writes[0].image.size(), [1, 8]);
+    assert_eq!(writes[0].image.resolution(), [1, 8]);
     let mut whole = ImageBrowser::new();
     run(&mut whole, &filled);
     run(&mut whole, &filled);
@@ -407,7 +407,7 @@ fn rows_filled_in_after_the_open_are_loaded_again() {
     let expected: Vec<egui::Color32> = (0..8)
         .map(|band| whole.minibar.barcode_pixels[band * n + 2])
         .collect();
-    assert_eq!(column.pixels, expected);
+    assert_eq!(column.pixels(), expected);
     assert_eq!(expected[0].to_array(), [1, 2, 3, 255]);
 
     let output = run(&mut browser, &filled);
@@ -481,7 +481,7 @@ fn a_column_that_gains_rows_is_loaded_again_with_a_fill_landed_on_it() {
                     let egui::ImageData::Color(image) = &delta.image;
                     uploads
                         .borrow_mut()
-                        .insert(texture, image.pixels[0].to_array());
+                        .insert(texture, image.pixels()[0].to_array());
                 }
             }
             output.textures_delta.clear();

@@ -158,7 +158,7 @@ fn scroll_offset_over_frames(axis: usize, frames: Vec<Vec<egui::Event>>) -> f32 
                 })
                 .inner
                 .state
-                .offset[axis];
+                .unclamped_offset()[axis];
         });
     };
     for (step, events) in frames.into_iter().enumerate() {

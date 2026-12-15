@@ -5,9 +5,9 @@
 //!
 //! These are egui's bundled fonts, in egui's order, with one addition: Hack,
 //! the first face of the monospace family, is also the last face of the
-//! proportional family. None of the proportional family's own three faces,
-//! Ubuntu-Light and the two emoji faces behind it, has a glyph for `→`, `▸`
-//! or `●`, so without Hack a tooltip or a label that says `0.101 → 0.105 px`
+//! proportional family. None of the proportional family's own four faces,
+//! Ubuntu-Light and the icon and two emoji faces behind it, has a glyph for
+//! `→`, `▸` or `●`, so without Hack a tooltip or a label that says `0.101 → 0.105 px`
 //! draws the arrow as an empty box, while the same string in the monospace
 //! font draws it. As the last face, Hack draws only what the
 //! proportional family's own faces lack, so no text that drew before changes
@@ -65,8 +65,7 @@ pub(crate) fn lacking_glyphs(family: &egui::FontFamily, text: &str) -> String {
     // A frame makes the context build its fonts from the definitions.
     crate::test_support::run_frame_headless(&ctx, egui::RawInput::default(), |_| {});
     ctx.fonts_mut(|fonts| {
-        let mut font = fonts.fonts.font(family);
-        let characters = font.characters();
+        let characters = fonts.characters(family);
         let mut lacking = String::new();
         for c in text.chars() {
             let drawn_as_space = c.is_ascii_whitespace() || c == '\u{2009}' || c == '\u{202f}';

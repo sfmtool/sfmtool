@@ -46,7 +46,7 @@ impl TabViewer for Tabs<'_> {
 
     // The viewer's own tab id, so the body ids are the ones the viewer has.
     fn id(&mut self, tab: &mut Tab) -> egui::Id {
-        egui::Id::new(*tab)
+        egui::Id::unique(*tab)
     }
 
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
@@ -232,13 +232,11 @@ fn labelled_controls(ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let label = ui.label("Shown text");
         let mut text = String::new();
-        let edit = ui.text_edit_singleline(&mut text);
-        edit.widget_info(|| {
-            let mut info = egui::WidgetInfo::text_edit(true, "", "", "");
-            info.label = Some("Own name".to_string());
-            info
-        });
-        edit.labelled_by(label.id);
+        // egui's `labelled_by` clears the label the widget gave itself, so
+        // the own label is given after the relation.
+        ui.text_edit_singleline(&mut text)
+            .labelled_by(label.id)
+            .accessible_name("Own name");
     });
     // egui's slider with text: the slider carries the text as its own label,
     // and links its number box to the text's label.
@@ -444,6 +442,46 @@ fn dock_tabs_are_listed_with_the_panel_they_raise() {
 
 // ── Menus ───────────────────────────────────────────────────────────────
 
+/// In the frame a context menu opens in, egui lays its items out without
+/// drawing them, so they have no AccessKit node. The listing leaves them out,
+/// and the menu with them, rather than list items with no name.
+#[test]
+fn a_menu_is_not_listed_with_the_items_of_its_first_unseen_frame() {
+    let mut harness = Harness::new();
+    let frame = harness.settle();
+    let window = listing(&frame, None);
+    let row = window["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["widget"] == json!(hex(harness.demo_row())))
+        .unwrap()
+        .clone();
+    let pos = harness.to_points(centre(&row));
+    let event = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    harness.frame(vec![egui::Event::PointerMoved(pos)]);
+    harness.frame(vec![event(true)]);
+    // Each frame from the release on: whichever lists the menu names every
+    // item in it, and a later frame lists it.
+    let mut listed = false;
+    for events in [vec![event(false)], Vec::new(), Vec::new()] {
+        let frame = harness.frame(events);
+        let scene = listing(&frame, Some(Tab::SceneGraph));
+        for menu in scene["menus"].as_array().unwrap() {
+            listed = true;
+            for item in menu["widgets"].as_array().unwrap() {
+                assert!(!item["name"].is_null(), "an unnamed item in {menu:#}");
+            }
+        }
+    }
+    assert!(listed, "the menu was never listed");
+}
+
 /// A right click on a Scene row opens one context menu, owned by that row and
 /// placed by where the click landed, since the row's click target has no name
 /// of its own; its items are in the menu and not in the main list.
@@ -612,6 +650,15 @@ fn a_combo_box_in_a_panel_opens_a_dropdown() {
     assert_eq!(menus[0]["owner"]["widget"], combo["widget"]);
     assert_eq!(menus[0]["owner"]["panel_name"], json!("background_tasks"));
     assert_eq!(named(&menus[0]["widgets"], "Two").len(), 1, "{window:#}");
+    // The list egui puts the choices in is layout, not a widget of its own.
+    assert!(
+        menus[0]["widgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["role"] != json!("list_box")),
+        "{window:#}"
+    );
 }
 
 // ── Dialogs ─────────────────────────────────────────────────────────────

@@ -202,14 +202,14 @@ fn the_blurred_bitmap_is_the_bitmap_through_the_kernel() {
     }
     rgba[[0, 0, 3]] = 0;
     let spread = |image: &egui::ColorImage| {
-        let levels: Vec<u8> = image.pixels[side + 1..].iter().map(|p| p.r()).collect();
+        let levels: Vec<u8> = image.pixels()[side + 1..].iter().map(|p| p.r()).collect();
         levels.iter().max().unwrap() - levels.iter().min().unwrap()
     };
     let sharp = blurred_bitmap_image(rgba.view(), 0.0).expect("an image");
-    assert_eq!(sharp.pixels[side + 1].r(), 20);
-    assert_eq!(sharp.pixels[side + 2].r(), 220);
+    assert_eq!(sharp.pixels()[side + 1].r(), 20);
+    assert_eq!(sharp.pixels()[side + 2].r(), 220);
     let soft = blurred_bitmap_image(rgba.view(), 1.5).expect("an image");
     assert!(spread(&soft) < spread(&sharp) / 4, "{}", spread(&soft));
-    assert_eq!(soft.pixels[0], egui::Color32::TRANSPARENT);
-    assert_eq!(sharp.pixels[0], egui::Color32::TRANSPARENT);
+    assert_eq!(soft.pixels()[0], egui::Color32::TRANSPARENT);
+    assert_eq!(sharp.pixels()[0], egui::Color32::TRANSPARENT);
 }

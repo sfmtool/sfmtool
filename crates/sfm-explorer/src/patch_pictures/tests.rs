@@ -25,15 +25,15 @@ fn a_stored_patch_image_reads_any_channel_count() {
         stored_patch_image(bitmap.view())
     };
     let grey = image(1, &[40]).expect("a grey patch");
-    assert_eq!(grey.size, [3, 2]);
-    assert_eq!(grey.pixels[0], egui::Color32::from_rgb(40, 40, 40));
+    assert_eq!(grey.resolution(), [3, 2]);
+    assert_eq!(grey.pixels()[0], egui::Color32::from_rgb(40, 40, 40));
     let grey_alpha = image(2, &[40, 9]).expect("a grey patch with alpha");
-    assert_eq!(grey_alpha.pixels[0], egui::Color32::from_rgb(40, 40, 40));
+    assert_eq!(grey_alpha.pixels()[0], egui::Color32::from_rgb(40, 40, 40));
     let rgb = image(3, &[10, 20, 30]).expect("an RGB patch");
-    assert_eq!(rgb.pixels[5], egui::Color32::from_rgb(10, 20, 30));
+    assert_eq!(rgb.pixels()[5], egui::Color32::from_rgb(10, 20, 30));
     let rgba = image(4, &[10, 20, 30, 7]).expect("an RGBA patch");
     assert_eq!(
-        rgba.pixels[0],
+        rgba.pixels()[0],
         egui::Color32::from_rgb(10, 20, 30),
         "a texel with colour is drawn opaque, whatever its alpha above 0"
     );
@@ -53,7 +53,7 @@ fn a_stored_patch_images_texels_without_colour_are_transparent() {
         }
     }
     let image = stored_patch_image(bitmap.view()).expect("a patch");
-    let at = |row: usize, col: usize| image.pixels[row * 3 + col];
+    let at = |row: usize, col: usize| image.pixels()[row * 3 + col];
     assert_eq!(at(1, 1), egui::Color32::TRANSPARENT);
     assert_eq!(at(0, 2), egui::Color32::TRANSPARENT);
     for (row, col) in [(0, 0), (0, 1), (1, 0), (1, 2), (2, 1), (2, 2)] {
@@ -61,11 +61,11 @@ fn a_stored_patch_images_texels_without_colour_are_transparent() {
     }
     let grey = Array3::from_shape_fn((2, 2, 2), |(r, _, c)| if c == 0 { 70 } else { r as u8 });
     let grey = stored_patch_image(grey.view()).expect("a grey patch");
-    assert_eq!(grey.pixels[0], egui::Color32::TRANSPARENT);
-    assert_eq!(grey.pixels[2], egui::Color32::from_rgb(70, 70, 70));
+    assert_eq!(grey.pixels()[0], egui::Color32::TRANSPARENT);
+    assert_eq!(grey.pixels()[2], egui::Color32::from_rgb(70, 70, 70));
     let rgb = Array3::from_shape_fn((2, 2, 3), |(r, _, _)| if r == 0 { 0 } else { 60 });
     let rgb = stored_patch_image(rgb.view()).expect("an RGB patch");
-    assert_eq!(rgb.pixels[0], egui::Color32::from_rgb(0, 0, 0));
+    assert_eq!(rgb.pixels()[0], egui::Color32::from_rgb(0, 0, 0));
 }
 
 /// The pixels of the crop `crop`, or with `in_context` of its hover view, as
@@ -181,7 +181,7 @@ fn crops_read_through_regions_equal_the_whole_pyramid_crops() {
                         .expect("a hover view");
                     if shape == identity {
                         let side = crop.crop.size[0] as f64;
-                        let texel = side / crop.image.size[0] as f64;
+                        let texel = side / crop.image.resolution()[0] as f64;
                         assert!(
                             (texel - step).abs() < 0.05 * step,
                             "radius {radius}: a crop of {side} px at {texel} px a texel"
@@ -191,7 +191,12 @@ fn crops_read_through_regions_equal_the_whole_pyramid_crops() {
                     assert_eq!(context.crop, crop.crop);
                     assert!(
                         crop.image
-                            == whole_pyramid_pixels(&pyramid, crop.crop, crop.image.size, false),
+                            == whole_pyramid_pixels(
+                                &pyramid,
+                                crop.crop,
+                                crop.image.resolution(),
+                                false
+                            ),
                         "the crop at {keypoint:?}, radius {radius}, shape {shape:?}, \
                          panel pool {panel_pool}"
                     );
@@ -200,7 +205,7 @@ fn crops_read_through_regions_equal_the_whole_pyramid_crops() {
                             == whole_pyramid_pixels(
                                 &pyramid,
                                 context.crop,
-                                context.image.size,
+                                context.image.resolution(),
                                 true
                             ),
                         "the hover view at {keypoint:?}, radius {radius}, shape {shape:?}, \

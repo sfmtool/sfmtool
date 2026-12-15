@@ -72,7 +72,7 @@ const HUD_COLLAPSE_NAME: &str = "🗙 Collapse display controls";
 /// keep the open/closed state addressable from outside the HUD — which is also
 /// how the tests tell a section that was drawn from one that was omitted.
 pub(crate) fn section_id(key: &str) -> egui::Id {
-    egui::Id::new(("viewport_hud_section", key))
+    egui::Id::unique(("viewport_hud_section", key))
 }
 
 /// Whether *any* loaded reconstruction draws patches: its point style is
@@ -179,7 +179,7 @@ impl Viewer3D {
         // share a right edge without either having to know its own width.
         let anchor = egui::pos2(viewport.right() - HUD_INSET, viewport.top() + HUD_INSET);
         let ctx = ui.ctx().clone();
-        let area = egui::Area::new(egui::Id::new("viewport_hud"))
+        let area = egui::Area::new(egui::Id::unique("viewport_hud"))
             .order(egui::Order::Middle)
             .pivot(egui::Align2::RIGHT_TOP)
             .fixed_pos(anchor)

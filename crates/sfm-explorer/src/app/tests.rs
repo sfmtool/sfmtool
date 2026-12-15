@@ -341,7 +341,7 @@ impl Parts {
         crate::test_support::run_frame_headless(&ctx, input, |ui| {
             if typing {
                 ui.ctx()
-                    .memory_mut(|m| m.request_focus(egui::Id::new("a_text_field")));
+                    .memory_mut(|m| m.request_focus(egui::Id::unique("a_text_field")));
             }
             let mut parts = super::UiParts {
                 app_state: state,

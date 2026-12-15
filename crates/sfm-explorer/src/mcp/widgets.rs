@@ -29,7 +29,7 @@
 
 use std::collections::HashMap;
 
-use egui::accesskit::{self, NodeId, Role, Toggled};
+use egui::accesskit::{self, HasPopup, NodeId, Role, Toggled};
 use serde_json::{json, Map, Value};
 
 use super::panel_rect::panel_crop;
@@ -73,8 +73,8 @@ pub(crate) struct Widget {
     toggled: Option<Toggled>,
     value: Option<String>,
     /// Named AccessKit ancestors, outermost first, ending with the widget's own
-    /// name where it has one. For a widget in a menu, the owner's path comes
-    /// first, since egui gives a popup no AccessKit link to what opened it.
+    /// name where it has one. For a widget in a menu, the walk stops at the
+    /// widget that opened the menu, and that widget's own path comes first.
     path: Vec<String>,
     /// Whether this item opens a submenu.
     submenu: bool,
@@ -155,11 +155,6 @@ impl MenuKind {
     }
 }
 
-/// The arrow `egui::containers::menu::SubMenuButton` puts to the right of a
-/// submenu item's text. AccessKit reads the button's text atoms joined by a
-/// space, so the arrow arrives at the end of the label.
-const SUBMENU_ARROW: &str = egui::containers::menu::SubMenuButton::RIGHT_ARROW;
-
 impl WidgetFrame {
     /// Read the frame egui has just finished.
     ///
@@ -217,7 +212,7 @@ impl WidgetFrame {
         let dock_windows: Vec<egui::Id> = dock
             .iter_surfaces_indexed()
             .filter(|(_, surface)| matches!(surface, egui_dock::Surface::Window(..)))
-            .map(|(index, _)| egui::Id::new(format!("window {index:?}")))
+            .map(|(index, _)| egui::Id::unique(format!("window {index:?}")))
             .collect();
 
         let panels: Vec<(Tab, [u32; 4])> = Tab::ALL
@@ -300,6 +295,13 @@ impl WidgetFrame {
                 if rect.id == area_widget && layer.order != egui::Order::Background {
                     continue;
                 }
+                // A widget egui laid out but did not draw, as in the sizing
+                // pass of a menu's first frame, has no node in the tree, so
+                // nothing in it says what the widget is, and it cannot be
+                // pressed.
+                if !rect.visible {
+                    continue;
+                }
                 let node = tree.node(rect.id);
                 // Every `Ui` registers a rectangle too. One with no node and
                 // nothing to click is layout, not a widget.
@@ -311,29 +313,35 @@ impl WidgetFrame {
                     continue;
                 }
                 let role = node.map(|node| node.role()).filter(|r| *r != Role::Unknown);
-                let raw_name = node.and_then(|node| tree.name(node));
+                let name = node.and_then(|node| tree.name(node));
                 // egui gives most `Ui`s a node of their own, as a generic
-                // container, so that its children have a parent in the tree.
-                // One with no name and nothing to click is still layout.
-                if role == Some(Role::GenericContainer)
-                    && raw_name.is_none()
+                // container, so that its children have a parent in the tree,
+                // a panel's body as a pane, a menu's body as a menu and a combo
+                // box's list as a list box. One with no name and nothing to
+                // click is still layout.
+                if matches!(
+                    role,
+                    Some(Role::GenericContainer | Role::Pane | Role::Menu | Role::ListBox)
+                ) && name.is_none()
                     && !rect.sense.interactive()
                 {
                     continue;
                 }
-                let (name, arrow) = match raw_name {
-                    Some(name) => match name.strip_suffix(SUBMENU_ARROW) {
-                        Some(stripped) => (Some(stripped.trim_end().to_string()), true),
-                        None => (Some(name), false),
-                    },
-                    None => (None, false),
-                };
-                // Read from how egui built the item: a `SubMenuButton` ends its
-                // text with the arrow, and an open submenu is an area named
-                // after the item.
+                // A closed submenu's item is marked as opening a menu
+                // (`context_menu::submenu`), since egui paints its arrow as a
+                // shape that the tree does not carry, and an open submenu is
+                // an area named after the item.
+                let marked = node.and_then(|node| node.has_popup()) == Some(HasPopup::Menu);
                 let submenu_layer = egui::containers::menu::SubMenu::id_from_widget_id(rect.id);
-                let submenu = arrow || layers.iter().any(|(other, _)| other.id == submenu_layer);
-                let path = tree.path(rect.id, name.as_deref());
+                let submenu = marked || layers.iter().any(|(other, _)| other.id == submenu_layer);
+                // A menu's path is cut at the widget that opened it, which
+                // egui makes the menu's parent in the tree:
+                // `prefix_menu_paths` puts that widget's own path in front.
+                let owner = match surface_index.map(|index| &surfaces[index].kind) {
+                    Some(SurfaceKind::Menu { owner, .. }) => *owner,
+                    _ => None,
+                };
+                let path = tree.path(rect.id, name.as_deref(), owner);
                 widgets.push(Widget {
                     id: rect.id,
                     surface: surface_index,
@@ -363,7 +371,7 @@ impl WidgetFrame {
         // Dock tabs: `egui_dock` interacts with each tab under an id built
         // from its surface, node and position in the node, so the dock's own
         // arrangement names each tab's widget.
-        let dock_area = egui::Id::new("egui_dock::DockArea");
+        let dock_area = egui::Id::unique("egui_dock::DockArea");
         for (path, tab) in dock.iter_all_tabs() {
             let id = dock_area
                 .with((path.surface, "surface"))
@@ -391,9 +399,10 @@ impl WidgetFrame {
 
     /// Put each menu item's owner chain in front of its own path.
     ///
-    /// egui parents a popup's widgets to the popup area, and the area to the
-    /// AccessKit root: nothing in the tree says that `Save As...` is in the
-    /// File menu. The owner found by id does, so the listing adds it.
+    /// egui makes the widget that opened a menu the menu's parent in the
+    /// tree, and `Tree::path` stops there, so that a menu item's path is its
+    /// opener's path, found by id and built the same way however deep the
+    /// menu is, followed by the item's own: `Save As...` is in the File menu.
     fn prefix_menu_paths(&mut self) {
         let prefixes: Vec<Vec<String>> = (0..self.surfaces.len())
             .map(|surface| self.owner_path(surface, 0))
@@ -996,9 +1005,20 @@ fn sense_name(sense: egui::Sense) -> &'static str {
 /// The name a node carries itself: its label, or for a label widget its text,
 /// which egui puts in the value. `Tree::name` falls back from it to the names
 /// of the nodes the node is labelled by.
+///
+/// egui names a widget that has no name by its tooltip, and keeps the tooltip
+/// as its description too. On a node with no role, such as a row's click
+/// target made with `ui.interact`, or on a container, such as an Action Log
+/// row, a label equal to its description is that, and is not taken as a
+/// name: such a target is named by the label drawn over it, and a tooltip
+/// can be a paragraph or a path. A widget with any other role keeps it, since
+/// the viewer names some buttons by their tooltip itself.
 fn own_name(node: &accesskit::Node) -> Option<String> {
     let name = match node.role() {
         Role::Label => node.value().or_else(|| node.label()),
+        Role::Unknown | Role::GenericContainer => node
+            .label()
+            .filter(|label| node.description() != Some(*label)),
         _ => node.label(),
     }?;
     let name = name.trim();
@@ -1069,21 +1089,22 @@ impl<'a> Tree<'a> {
         (!parts.is_empty()).then(|| parts.join(" "))
     }
 
-    /// The names of a widget's named ancestors, outermost first, and its own.
-    fn path(&self, id: egui::Id, own: Option<&str>) -> Vec<String> {
+    /// The names of a widget's named ancestors, outermost first, and its own,
+    /// stopping below `stop` when the walk reaches it.
+    fn path(&self, id: egui::Id, own: Option<&str>, stop: Option<egui::Id>) -> Vec<String> {
         let mut path: Vec<String> = Vec::new();
         let mut current = id.accesskit_id();
+        let stop = stop.map(|stop| stop.accesskit_id());
         // The tree is acyclic by construction; the bound is for a malformed
         // update, which should give a short path rather than a hang.
         for _ in 0..64 {
             let Some(parent) = self.parents.get(&current) else {
                 break;
             };
+            if Some(*parent) == stop {
+                break;
+            }
             if let Some(name) = self.nodes.get(parent).and_then(|node| self.name(node)) {
-                let name = name
-                    .strip_suffix(SUBMENU_ARROW)
-                    .map(|stripped| stripped.trim_end().to_string())
-                    .unwrap_or(name);
                 path.push(name);
             }
             current = *parent;

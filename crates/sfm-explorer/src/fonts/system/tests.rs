@@ -212,7 +212,7 @@ fn bundled_files() -> Vec<(String, Vec<u8>)> {
     egui::FontDefinitions::default()
         .font_data
         .iter()
-        .map(|(name, data)| (name.clone(), data.font.to_vec()))
+        .map(|(name, data)| (name.clone(), data.bytes().to_vec()))
         .collect()
 }
 
@@ -224,8 +224,11 @@ fn the_bundled_codes_are_what_egui_maps_in_the_bundled_faces() {
     super::super::install(&ctx);
     crate::test_support::run_frame_headless(&ctx, egui::RawInput::default(), |_| {});
     let egui_has: BTreeSet<u32> = ctx.fonts_mut(|fonts| {
-        let mut font = fonts.fonts.font(&egui::FontFamily::Monospace);
-        font.characters().keys().map(|&c| u32::from(c)).collect()
+        fonts
+            .characters(&egui::FontFamily::Monospace)
+            .keys()
+            .map(|&c| u32::from(c))
+            .collect()
     });
     let ours: BTreeSet<u32> = bundled_codes().iter().copied().collect();
     // egui leaves out of the bundled faces a few code points it never draws.
@@ -312,9 +315,9 @@ fn the_check_opens_a_font_and_a_collection_and_refuses_damaged_files() {
     }
 }
 
-/// Build egui's fonts from `bytes`' face `index` alone, which is where egui
-/// opens the face and panics when it cannot, and lay out `text` in it, which
-/// draws each glyph of it.
+/// Build egui's fonts from `bytes`' face `index` alone and use both families,
+/// which is where egui opens the face and panics when it cannot, and lay out
+/// `text` in it, which draws each glyph of it.
 fn load_with(bytes: &[u8], index: u32, text: &str) {
     let mut definitions = egui::FontDefinitions::empty();
     let mut data = egui::FontData::from_owned(bytes.to_vec());
@@ -327,7 +330,11 @@ fn load_with(bytes: &[u8], index: u32, text: &str) {
     }
     let mut fonts =
         egui::epaint::text::Fonts::new(egui::epaint::text::TextOptions::default(), definitions);
-    fonts.with_pixels_per_point(1.0).layout_no_wrap(
+    let mut view = fonts.with_pixels_per_point(1.0);
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        view.characters(&family);
+    }
+    view.layout_no_wrap(
         text.to_owned(),
         egui::FontId::proportional(14.0),
         egui::Color32::WHITE,
@@ -353,7 +360,10 @@ fn damaged_copies_of_the_bundled_fonts_never_panic_the_check() {
             .filter(|c| !c.is_control())
             .collect();
         let text: String = mapped.iter().step_by(mapped.len() / 40 + 1).collect();
-        assert!(text.chars().count() > 20, "{name}: {text:?}");
+        // Some forty characters, or all of them for a face with fewer, such
+        // as egui-icons.
+        let count = text.chars().count();
+        assert!(count > 20 || count == mapped.len(), "{name}: {text:?}");
         assert!(faces(&bytes).is_some(), "{name} did not open");
         load_with(&bytes, 0, &text);
 
@@ -785,7 +795,7 @@ fn found_faces_go_after_hack_in_both_families() {
     // A bundled face's bytes stand in for a system file, so that egui can
     // build fonts from the definitions in a frame.
     let hack = egui::FontDefinitions::default().font_data["Hack"]
-        .font
+        .bytes()
         .to_vec();
     let face = ChosenFace {
         path: PathBuf::from("/hack.ttf"),
@@ -830,8 +840,7 @@ fn a_system_face_on_this_machine_draws_hangul() {
     });
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
         let lacking = ctx.fonts_mut(|fonts| {
-            let mut font = fonts.fonts.font(&family);
-            let characters = font.characters();
+            let characters = fonts.characters(&family);
             "서울황소"
                 .chars()
                 .filter(|c| !characters.contains_key(c))
@@ -839,4 +848,23 @@ fn a_system_face_on_this_machine_draws_hangul() {
         });
         assert!(lacking.is_empty(), "{family:?} lacks {lacking}");
     }
+}
+
+/// The trial build refuses a face egui cannot parse, which egui panics on
+/// once a family that holds the face is first used, and takes one it can. A
+/// trial that only made the fonts, without using a family, would take both.
+#[test]
+fn the_trial_build_refuses_a_face_egui_cannot_parse() {
+    let hack = egui::FontDefinitions::default().font_data["Hack"]
+        .bytes()
+        .to_vec();
+    assert!(egui_loads(&hack, 0), "egui's own Hack was refused");
+    assert!(
+        !egui_loads(b"not a font at all, just some bytes", 0),
+        "bytes that are no font were taken"
+    );
+    assert!(
+        !egui_loads(&hack, 3),
+        "a face past the file's one was taken"
+    );
 }

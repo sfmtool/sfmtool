@@ -401,10 +401,10 @@ pub(super) fn in_common_colour(
     record: &PhotographColourRecord,
     patch_frame: &OrientedPatch,
 ) -> egui::ColorImage {
-    let [w, h] = picture.size;
+    let [w, h] = picture.resolution();
     let mut samples = ndarray::Array3::<u8>::zeros((h, w, 3));
     let mut valid = Vec::with_capacity(w * h);
-    for (k, pixel) in picture.pixels.iter().enumerate() {
+    for (k, pixel) in picture.pixels().iter().enumerate() {
         let [r, g, b, a] = pixel.to_array();
         samples[[k / w, k % w, 0]] = r;
         samples[[k / w, k % w, 1]] = g;
@@ -426,7 +426,7 @@ pub(super) fn in_common_colour(
     let common = tile_in_common_colour(&tile, positions, record)
         .expect("a square three-channel tile with one position per texel");
     let encoded = common.encoded_rgb();
-    let pixels = (picture.pixels.iter().enumerate())
+    let pixels = (picture.pixels().iter().enumerate())
         .map(|(k, &pixel)| {
             if !common.valid[k] {
                 return pixel;
@@ -722,15 +722,15 @@ pub(super) fn surface_place(
 /// [`CONTEXT_FACTOR`] times the tile's: the texels the tile covers in its
 /// hover view.
 fn paste_middle(picture: &mut egui::ColorImage, tile: &egui::ColorImage) {
-    let [w, h] = tile.size;
+    let [w, h] = tile.resolution();
     // The tile's side is the picture's over CONTEXT_FACTOR, which is odd, so
     // the tile starts one tile's width in from each side for every whole
     // tile on either side of it.
     let x0 = w * (CONTEXT_FACTOR as usize / 2);
     let y0 = h * (CONTEXT_FACTOR as usize / 2);
     for y in 0..h {
-        let row = (y0 + y) * picture.size[0] + x0;
-        picture.pixels[row..row + w].copy_from_slice(&tile.pixels[y * w..(y + 1) * w]);
+        let row = (y0 + y) * picture.resolution()[0] + x0;
+        picture.pixels_mut()[row..row + w].copy_from_slice(&tile.pixels()[y * w..(y + 1) * w]);
     }
 }
 
@@ -783,7 +783,7 @@ impl DrawnContext {
     /// where nearest filtering would draw some texels wider than others.
     pub(super) fn new(ctx: &egui::Context, context: TileContext, name: String) -> Self {
         let caption = context_caption(&context);
-        let side = context.image.size[0] as f32;
+        let side = context.image.resolution()[0] as f32;
         Self {
             texture: ctx.load_texture(name, context.image, egui::TextureOptions::LINEAR),
             side,
@@ -843,7 +843,7 @@ impl DrawnContext {
 /// The bullets under a tile's hover view: what the picture is, and what each
 /// mark on it is.
 pub(super) fn context_caption(context: &TileContext) -> String {
-    let side = context.image.size[0] as f32;
+    let side = context.image.resolution()[0] as f32;
     let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(side, side));
     let surface = if context.on_surface {
         "\u{2022} In the box: the patch surface as this view sees it, without colour where \

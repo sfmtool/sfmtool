@@ -1165,7 +1165,7 @@ impl ImageDetail {
         // Allocate the full panel rect for interaction (not just the image rect),
         // so we can handle scroll/drag even when the image is smaller than the panel.
         let interact_rect = panel_rect;
-        let interact_id = ui.id().with("image_detail_interact");
+        let interact_id = ui.scope_id().with("image_detail_interact");
         // While the previous image is held, what is drawn is not the selected
         // image, so no click, drag or menu acts on it (G13 in
         // specs/gui/interaction-rules.md); hover and the view's own wheel and

@@ -271,7 +271,7 @@ fn z_fits_the_view_only_while_no_text_input_has_the_keyboard() {
         crate::test_support::run_frame_headless(&ctx, input, |ui| {
             if keyboard_taken {
                 ui.ctx()
-                    .memory_mut(|m| m.request_focus(egui::Id::new("a_field_being_typed_into")));
+                    .memory_mut(|m| m.request_focus(egui::Id::unique("a_field_being_typed_into")));
             }
             detail.show(
                 ui,
@@ -299,7 +299,7 @@ fn z_fits_the_view_only_while_no_text_input_has_the_keyboard() {
     press_z(&mut detail, true);
     let kept = detail.zoom;
     // The field lets go of the keyboard, as it does on a click elsewhere.
-    ctx.memory_mut(|m| m.surrender_focus(egui::Id::new("a_field_being_typed_into")));
+    ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique("a_field_being_typed_into")));
     press_z(&mut detail, false);
     let fitted = detail.zoom;
     crate::platform::set_test_pointer_pos(None);
@@ -4281,6 +4281,7 @@ fn wheel(unit: egui::MouseWheelUnit, delta: egui::Vec2, modifiers: egui::Modifie
         unit,
         delta,
         phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
         modifiers,
     }
 }

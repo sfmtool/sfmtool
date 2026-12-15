@@ -120,12 +120,12 @@ fn a_view_asks_for_the_tiles_whose_cores_it_meets() {
 #[test]
 fn a_tile_is_uploaded_as_its_pixels() {
     let rgb = super::texture_image(&ImageU8::new(3, 2, 3, (0..18).collect()).unwrap());
-    assert_eq!(rgb.size, [3, 2]);
-    assert_eq!(rgb.pixels[0], egui::Color32::from_rgb(0, 1, 2));
-    assert_eq!(rgb.pixels[4], egui::Color32::from_rgb(12, 13, 14));
+    assert_eq!(rgb.resolution(), [3, 2]);
+    assert_eq!(rgb.pixels()[0], egui::Color32::from_rgb(0, 1, 2));
+    assert_eq!(rgb.pixels()[4], egui::Color32::from_rgb(12, 13, 14));
     let grey = super::texture_image(&ImageU8::new(2, 1, 1, vec![5, 6]).unwrap());
     assert_eq!(
-        grey.pixels,
+        grey.pixels(),
         vec![egui::Color32::from_gray(5), egui::Color32::from_gray(6)]
     );
 }
@@ -231,7 +231,7 @@ fn frame_of(
             let egui::ImageData::Color(image) = &delta.image;
             {
                 if delta.pos.is_none() && id != &egui::TextureId::default() {
-                    gpu.made.push(image.size);
+                    gpu.made.push(image.resolution());
                     gpu.textures.insert(*id, Arc::clone(image));
                 }
             }
@@ -491,7 +491,7 @@ fn a_missing_tile_is_drawn_from_the_coarser_level_until_it_is_uploaded() {
     // texels for that place.
     let view = first.view.expect("a drawn frame publishes its view");
     let scale = view.scale();
-    let size = gpu.textures[&overview].size;
+    let size = gpu.textures[&overview].resolution();
     let fallback: Vec<_> = first
         .meshes
         .iter()
@@ -617,14 +617,14 @@ fn a_missing_tile_is_drawn_from_the_coarser_level_until_it_is_uploaded() {
 /// What a GPU's linear filter with clamp-to-edge addressing reads from
 /// `image` at texture coordinate `uv`, per channel.
 fn sample(image: &egui::ColorImage, uv: egui::Pos2) -> [f32; 3] {
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     let (tx, ty) = (uv.x * w as f32 - 0.5, uv.y * h as f32 - 0.5);
     let (x0, y0) = (tx.floor(), ty.floor());
     let (fx, fy) = (tx - x0, ty - y0);
     let at = |x: f32, y: f32| {
         let x = (x as i64).clamp(0, w as i64 - 1) as usize;
         let y = (y as i64).clamp(0, h as i64 - 1) as usize;
-        image.pixels[y * w + x]
+        image.pixels()[y * w + x]
     };
     let mut out = [0.0; 3];
     for (c, value) in out.iter_mut().enumerate() {

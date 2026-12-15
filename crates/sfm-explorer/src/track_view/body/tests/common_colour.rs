@@ -108,7 +108,7 @@ fn rendered_and_common(
         view_tile_sample_positions(patch_frame, None, &view, Some(keypoint), PATCH_RES as usize);
     let side = PATCH_RES as usize;
     let mut samples = ndarray::Array3::<u8>::zeros((side, side, 3));
-    for (k, pixel) in rendered.pixels.iter().enumerate() {
+    for (k, pixel) in rendered.pixels().iter().enumerate() {
         for c in 0..3 {
             samples[[k / side, k % side, c]] = pixel.to_array()[c];
         }
@@ -129,7 +129,7 @@ fn rendered_and_common(
     let pixels = (0..side * side)
         .map(|k| {
             if !common.valid[k] {
-                return rendered.pixels[k];
+                return rendered.pixels()[k];
             }
             let level = |c: usize| encoded[[k / side, k % side, c]].round().clamp(0.0, 255.0) as u8;
             egui::Color32::from_rgb(level(0), level(1), level(2))

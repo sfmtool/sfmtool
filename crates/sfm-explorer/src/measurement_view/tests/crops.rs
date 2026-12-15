@@ -171,13 +171,13 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
             let whole = ImageU8Pyramid::from_image(decoded, levels).unwrap();
             let drawn = &uploaded[&cell.texture_id()];
             assert!(
-                *drawn == whole_pyramid_pixels(&whole, region, drawn.size, false),
+                *drawn == whole_pyramid_pixels(&whole, region, drawn.resolution(), false),
                 "the crop of {side:?}, budget {budget}"
             );
             let context = context.as_ref().expect("a hover view");
             let drawn = &uploaded[&context.texture_id()];
             assert!(
-                *drawn == whole_pyramid_pixels(&whole, region, drawn.size, true),
+                *drawn == whole_pyramid_pixels(&whole, region, drawn.resolution(), true),
                 "the hover view of {side:?}, budget {budget}"
             );
         }

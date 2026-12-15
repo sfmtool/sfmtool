@@ -76,6 +76,12 @@ pub(crate) fn gesture_scroll_events(
                 // `Start`/`End` here would reset egui's scroll smoothing
                 // partway through one.
                 phase: egui::TouchPhase::Move,
+                // DM delivers the fingers' pan and its own inertia after they
+                // lift as the same `Pan`, so neither `Trackpad` nor `Momentum`
+                // can be told apart here. `Unknown` is also what `egui_winit`
+                // gives a Windows touchpad's wheel messages, and it keeps
+                // egui's trackpad-only rubber-banding off.
+                source: egui::MouseWheelSource::Unknown,
                 modifiers,
             }),
             // Pinch stays with the panels that zoom their own content; no

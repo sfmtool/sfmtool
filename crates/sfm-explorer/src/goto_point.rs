@@ -282,7 +282,7 @@ impl GotoPointDialog {
                 // An explicit id rather than the auto-generated one, so
                 // `select_all` can address the widget's stored cursor state
                 // without depending on the response id matching it.
-                let field_id = egui::Id::new("goto_point_input");
+                let field_id = egui::Id::unique("goto_point_input");
                 let edit = ui
                     .add(
                         egui::TextEdit::singleline(&mut self.input)

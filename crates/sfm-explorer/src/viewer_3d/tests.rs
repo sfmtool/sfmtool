@@ -2907,6 +2907,7 @@ fn a_control_wheel_notch_zooms_as_far_as_a_plain_one() {
                 unit: egui::MouseWheelUnit::Line,
                 delta: egui::vec2(0.0, 1.0),
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 modifiers,
             },
         ];
