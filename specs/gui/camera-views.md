@@ -132,7 +132,8 @@ a row-major `[f64; 9]` that `compute_frustum_corners()` expects.
 ### World-space rotation
 
 `SfmrImage` provides a helper to produce the camera-to-world rotation in the
-format that `compute_frustum_corners()` expects. Defined in `reconstruction.rs`:
+format that `compute_frustum_corners()` expects. Defined in
+[reconstruction/data.rs](../../crates/sfmtool-core/src/reconstruction/data.rs):
 
 ```rust
 impl SfmrImage {
@@ -148,25 +149,14 @@ impl SfmrImage {
 
 ### Intrinsic access
 
-`SfmrCamera` provides a helper (in `sfmtool-sfmr-format/types.rs`) that handles
-both shared-focal-length models (e.g. SIMPLE_RADIAL uses `focal_length`) and
-split-focal-length models (e.g. PINHOLE uses `focal_length_x` /
-`focal_length_y`):
-
-```rust
-impl SfmrCamera {
-    pub fn pinhole_params(&self) -> (f64, f64, f64, f64) {
-        let (fx, fy) = if let Some(&f) = self.parameters.get("focal_length") {
-            (f, f)
-        } else {
-            (self.parameters["focal_length_x"], self.parameters["focal_length_y"])
-        };
-        let cx = self.parameters["principal_point_x"];
-        let cy = self.parameters["principal_point_y"];
-        (fx, fy, cx, cy)
-    }
-}
-```
+The frustum upload reads each image's intrinsics through
+`ImageSet::image_intrinsics`, which gives a `CameraIntrinsics` with that
+image's per-image adjustments applied.
+`CameraIntrinsics::focal_lengths()` returns `(fx, fy)` for every camera model,
+`(f, f)` for a model with one focal length (e.g. `SIMPLE_RADIAL`), and
+`CameraIntrinsics::principal_point()` returns `(cx, cy)`. A
+`CameraIntrinsics` holds each parameter of its model as a field, so neither
+call can find a parameter missing.
 
 ### GPU data layout for frustum wireframes
 

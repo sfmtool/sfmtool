@@ -151,27 +151,6 @@ impl RollingShutterScanlines {
     }
 }
 
-impl SfmrCamera {
-    /// Returns `(fx, fy, cx, cy)` for any COLMAP camera model.
-    ///
-    /// Models with a shared focal length (`focal_length`) return it as both
-    /// `fx` and `fy`. Models with separate focal lengths use `focal_length_x`
-    /// and `focal_length_y`. Panics if neither convention is present.
-    pub fn pinhole_params(&self) -> (f64, f64, f64, f64) {
-        let (fx, fy) = if let Some(&f) = self.parameters.get("focal_length") {
-            (f, f)
-        } else {
-            (
-                self.parameters["focal_length_x"],
-                self.parameters["focal_length_y"],
-            )
-        };
-        let cx = self.parameters["principal_point_x"];
-        let cy = self.parameters["principal_point_y"];
-        (fx, fy, cx, cy)
-    }
-}
-
 /// Workspace contents configuration (mirrors `.sfm-workspace.json`).
 pub use sfmtool_archive_io::WorkspaceContents;
 
