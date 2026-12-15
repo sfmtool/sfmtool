@@ -119,6 +119,30 @@ the repository, support the curves; neither replaces the look.
   | `kerry_park` camera 1 | 5.25 | 4.92 | 4.74 | 4.53 | 4.50 | 4.57 | 4.60 | 4.75 | 4.95 | 6.50 | 6.05 |
   | `dino_dog_toy` | 5.70 | 5.42 | 5.25 | 5.16 | 5.18 | 5.24 | 5.35 | 5.57 | 5.99 | 6.93 | 6.05 |
 
+**The verdict moves with the points.** The other checked-in files of the
+same photographs, calibrated by `sfm xform --calibrate-colour-model` on
+copies:
+
+| File | Response | Half fits' `b`, or `log2 w` at the covered level | `e_k` against the smallest leftover |
+|---|---|---|---|
+| `kerry_park`, first ground truth (380 points) | not calibrated: `not_determined`, both cameras | −4.03 and −4.87; −5.01 and −6.10 | 0.255 and 0.233 against 0.184 |
+| `seattle_backyard`, solve file (928 points) | calibrated: −4.186 to 221, −2.24 stops there | −4.148, −4.041 | 0.029 against 0.057 |
+| `seoul_bull_sculpture`, second ground truth (253 points) | not calibrated: `not_determined` | −0.749, −0.171 | 0.112 against 0.067 |
+| `seoul_bull_sculpture`, solve file (404 points) | calibrated: −0.724 to 217, −0.36 stops there | −0.674, −0.676 | 0.0005 against 0.058 |
+| `dino_dog_toy`, solve file (5950 points) | calibrated: −1.699 to 238, −1.27 stops there | −1.712, −1.674 | 0.015 against 0.092 |
+
+`kerry_park`'s two ground truths hold the same 48 photographs and nearly the
+same points, and rule 2 reads a standard error of 0.026 stops on one and
+0.255 on the other: the rule's figure is half of one difference of two half
+fits, which for a curve whose standard error is `σ` is below a bar `L` with
+the probability that a standard normal value is within `L / σ` of zero,
+about a half where `σ` is one and a half times `L`. So a response whose
+standard error is somewhat above the leftover is kept on about every second
+split. `seattle_backyard`'s solve file keeps a curve of −2.24 stops where
+its ground truth, with fewer points, reads the same photographs as not
+determined. What would settle it: the half-fit difference over several
+splits, or a standard error from leaving out groups of points.
+
 ## Slow rounds under the trimmed gain
 
 A fit that holds a response takes more rounds, and two pairs of half fits on
