@@ -71,6 +71,8 @@ The line-identity scan misses paraphrase. The deep readers found paraphrased thi
   | `gui/user-experience.md:158` | "counters that used to be burned in there … now live in" | "are in the HUD's Debug section" |
   | `core/patch/sift-to-patch-reconstruction.md:135`, `core/geometry/estimate-intrinsics.md:160`, `core/patch/patch-view-selection.md:317`, `gui/saving.md:607`, `formats/sfmr-file-format.md:644` | "no longer …", "previously …" | the present-tense statement of the same fact |
 
+  > _Status (2026-12-15): **Partially done** — the `gui/user-experience.md:158` row: the touchpad counters "are developer instrumentation and are in the HUD's Debug section"; the same spec's File menu sentence now lists the menu's eight entries in place of "(Open / Load Demo Data / Quit) is unchanged", and the Go paragraph no longer calls Go "the one other menu", with the Edit menu given a sentence and a link to `edit-history.md`. The other rows are open, branch `fix-1214b-08-ux-file-menu-spec`._
+
 ### 4. Opening paragraphs
 
 All 261 openings were extracted and read as a list. 62 are flagged mechanically, most for a backticked command or a draft's "Amends" link, which are fine. Every opening rewritten by the fix round passes. The standing specs whose opening fails on reading, ranked by how lost a cold reader would be:

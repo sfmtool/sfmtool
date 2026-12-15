@@ -155,8 +155,8 @@ edges and corners (`viewer_3d/overlay.rs::draw_info_overlay`):
 The axis gizmo (`draw_axis_indicator`) also sits in the bottom-left corner,
 sharing that space with the hover overlay. The **top-right** corner is left
 free for the [viewport HUD](viewport-hud.md); the DirectManipulation
-touchpad counters that used to be burned in there are developer
-instrumentation and now live in the HUD's Debug section.
+touchpad counters are developer instrumentation and are in the HUD's Debug
+section.
 
 ### UI Controls
 
@@ -202,8 +202,12 @@ node with patch frames and bitmaps carries and starts at Patches
 [patch-rendering.md](patch-rendering.md#ui-controls).
 
 There is no **View** menu — with the display controls in the HUD, nothing
-app-global about the *viewport* is left for it to hold. **File**
-(Open / Load Demo Data / Quit) is unchanged.
+app-global about the *viewport* is left for it to hold. **File** holds
+*Open...*; *Save*, *Save As...*, *Save As Minimal...* and *Save Patch...*
+([saving.md](saving.md)); *Close All*, which puts up the unsaved-changes
+prompt when a node is dirty ([saving.md](saving.md#the-close-prompt));
+*Load Demo Data...*
+([background-tasks.md](background-tasks.md#loading-demo-data)); and *Quit*.
 
 **Panels** lists every docked panel with a tick beside each open one, and
 holds Reset Layout and Save / Load Layout. It is the way back from a closed
@@ -213,8 +217,11 @@ writes the window's placement as well as the panel arrangement, and opens on
 "keep it like this" is Save Layout…, Enter. See
 [panel-layout.md](panel-layout.md).
 
-**Go** (Go to Point…, Ctrl/Cmd+G) is the one other menu, and the one thing that
-did turn out to be app-global: it takes a typed or pasted point index — or a
+**Edit** holds Undo and Redo and the edits that act on the selected
+reconstruction ([edit-history.md](edit-history.md#the-edit-menu-and-its-shortcuts)).
+
+**Go** (Go to Point…, Ctrl/Cmd+G) holds the one navigation that is
+app-global: it takes a typed or pasted point index — or a
 whole `pt3d_<hash>_<index>` ID — and selects that point, switching the selected
 reconstruction when the ID names a different loaded file. It is the way *back
 in* from an ID copied out into a constraints file or a CLI run, and it is
