@@ -283,6 +283,17 @@ pub(crate) struct WorkingPatch {
 /// the template side of the ZNCC is mean-removed, so the cross term
 /// `Σ (u − ū)·t = Σ u·t` needs no window mean, and the window's own
 /// `Σ (u − ū)² = Σ u² − (Σ u)² / n` needs only the two sums.
+///
+/// The tables are `f64` because a window's sums are differences of table
+/// entries, each a sum over everything above and left of it, up to the
+/// patch's `side²` terms: a window's `Σ u²` is a small difference of large
+/// entries, and `Σ u² − (Σ u)² / n` cancels again. Subtracting the channel's
+/// mean first keeps the entries small, but an entry's rounding in `f32` can
+/// reach about `side² · 2^-24` of the entry, as large as the whole
+/// `Σ (u − ū)²` of a window of low contrast in a patch of high contrast;
+/// `f64`'s `2^-53` leaves it about `5 · 10^8` times smaller. The template
+/// side ([`CellTemplate`]) is `f64` to match, so the cross term is one
+/// product type.
 struct PatchSums {
     /// `u − offset` for every sample, interleaved as the patch's samples are,
     /// a missing sample `0`: what the cross term with a template multiplies.

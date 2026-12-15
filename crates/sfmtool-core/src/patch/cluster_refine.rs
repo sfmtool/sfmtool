@@ -347,10 +347,10 @@ impl Default for MemberOutcome {
 }
 
 impl MemberOutcome {
-    /// The part readings in the outcome's own `f32`.
+    /// The part readings.
     fn set_parts(&mut self, parts: PartZncc) {
-        self.zncc_middle = parts.middle as f32;
-        self.zncc_grid = parts.grid.map(|row| row.map(|z| z as f32));
+        self.zncc_middle = parts.middle;
+        self.zncc_grid = parts.grid;
     }
 
     /// The member's refined shape and position, from the stored affine.

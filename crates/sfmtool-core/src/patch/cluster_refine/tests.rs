@@ -1557,13 +1557,16 @@ fn one_start_fingerprints() -> Vec<u64> {
 
 /// What the refinement returned for [`one_start_fingerprints`]' cases before
 /// it had rotation starts, recorded from that build on x86-64 with AVX2.
+/// Recorded again when the middle and grid readings (`PartZncc`) moved from
+/// `f64` to `f32` arithmetic: those readings moved in their last digit, and a
+/// hash of every other field of the result was the same before and after.
 const SEED_ONLY_FINGERPRINTS: [u64; 6] = [
-    0x3186_920f_f147_665d,
-    0x7c60_f171_5290_12a8,
-    0xdb16_139b_1df1_53f1,
-    0xac03_bfe7_9358_f855,
-    0xbc76_570f_0e9b_2fcb,
-    0xe29d_d590_f945_8600,
+    0x6737_0b56_7625_f079,
+    0x6f22_6904_0889_3156,
+    0xb2d8_fec0_aecf_6fbd,
+    0xaa78_344e_e5c1_ff76,
+    0x24bb_835e_bb3f_7626,
+    0x3a9e_f203_c419_bf58,
 ];
 
 /// One rotation start reproduces, bit for bit, what the refinement returned
