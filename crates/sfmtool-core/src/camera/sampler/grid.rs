@@ -44,26 +44,25 @@ pub enum GridPoints<'a> {
 }
 
 impl GridPoints<'_> {
-    /// The number of points.
-    pub fn len(&self) -> usize {
+    /// The number of points, or `None` for points no sampler reads: a window
+    /// whose `size²` overflows `usize`, or pixels of a grid of 0 columns.
+    fn count(&self) -> Option<usize> {
         match *self {
-            Self::Window { size, .. } => size * size,
-            Self::Pixels { pixels, .. } => pixels.len(),
+            Self::Window { size, .. } => size.checked_mul(size),
+            Self::Pixels { resolution: 0, .. } => None,
+            Self::Pixels { pixels, .. } => Some(pixels.len()),
         }
     }
 
-    /// Whether there are none.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Point `k`'s grid column and row.
+    /// Point `k`'s grid column and row, for `k` below [`Self::count`]. A
+    /// window's indices are added in `f64`, so a `first` near `i64::MAX`
+    /// cannot overflow; they are exact while `|first|` is under 2⁵³.
     #[inline]
     fn at(&self, k: usize) -> (f64, f64) {
         match *self {
             Self::Window { first, size } => (
-                (first + (k % size) as i64) as f64,
-                (first + (k / size) as i64) as f64,
+                first as f64 + (k % size) as f64,
+                first as f64 + (k / size) as f64,
             ),
             Self::Pixels { pixels, resolution } => {
                 let p = pixels[k];
@@ -83,8 +82,9 @@ pub(crate) enum GridCell {
 
 /// The cells a cluster grid sampler reads for `points` through the level map
 /// `a` on a level of `size` pixels, by `edge`'s rule; `None` where the grid
-/// is refused: a level too small to bilinear-sample, or a non-finite
-/// coordinate under [`GridEdge::Clamp`], or any sample out of frame under
+/// is refused: a level too small to bilinear-sample, a window whose `size²`
+/// overflows or pixels of a grid of 0 columns, a non-finite coordinate under
+/// [`GridEdge::Clamp`], or any sample out of frame under
 /// [`GridEdge::InFrame`].
 pub(crate) fn grid_cells(
     a: &[f64; 6],
@@ -97,8 +97,9 @@ pub(crate) fn grid_cells(
         return None;
     }
     let (max_gx, max_gy) = ((w_img - 1) as f64, (h_img - 1) as f64);
-    let mut cells = Vec::with_capacity(points.len());
-    for k in 0..points.len() {
+    let n = points.count()?;
+    let mut cells = Vec::with_capacity(n);
+    for k in 0..n {
         let (col, row) = points.at(k);
         let x = a[0] * col + a[1] * row + a[2];
         let y = a[3] * col + a[4] * row + a[5];
@@ -130,8 +131,8 @@ pub(crate) fn grid_cells(
                     && gy.is_finite()
                     && gx >= 0.0
                     && gy >= 0.0
-                    && (gx.floor() as i64) + 1 < w_img
-                    && (gy.floor() as i64) + 1 < h_img;
+                    && gx.floor() + 1.0 < w_img as f64
+                    && gy.floor() + 1.0 < h_img as f64;
                 if !in_frame {
                     if edge == GridEdge::InFrame {
                         return None;

@@ -157,8 +157,8 @@ impl SourceSamples {
     pub fn side(&self) -> usize;
     pub fn channels(&self) -> usize;
     pub fn len(&self) -> usize;
-    pub fn window(&self, k: usize) -> &[u8];
-    pub fn fractions(&self, k: usize) -> [f32; 2];
+    pub fn window(&self, k: usize) -> Option<&[u8]>;   // None for k not below len
+    pub fn fractions(&self, k: usize) -> Option<[f32; 2]>;
 }
 /// A rectangle `read_source_rect` read, holding its reservation until dropped.
 pub struct SourceRect<'p> { /* … */ }
@@ -565,12 +565,15 @@ edge, NaN texels, a view shrunk past the top level and a footprint stretched
 100 times on a diagonal, with every sampler, value and gradient, through a
 pool every read fits in and through one none does, and compares the bits with
 the whole pyramid's; it does the same for the grid and affine samplers, the
-sample windows and the rectangles, and checks that nested parallel renders on
-eight threads never hold more than a small pool, that each copied read
-reserves its grown regions, and that the tile path pins no more than its
-window; and that every entry point given a cancelled `Progress` reads a
-photograph that holds its tiles, through copied regions and through the tile
-path, as it reads it given `Progress::none()`.
+sample windows and the rectangles, and checks that a sample window past the
+read is `None`, that a grid window whose `size²` overflows and a grid of 0
+columns are refused, and that a window from `i64::MAX` and a map that
+moves the grid 10³⁰ px read as off the photograph; that nested parallel
+renders on eight threads never hold more than a small pool, that each
+copied read reserves its grown regions, and that the tile path pins no
+more than its window; and that every entry point given a cancelled
+`Progress` reads a photograph that holds its tiles, through copied regions
+and through the tile path, as it reads it given `Progress::none()`.
 [source/kept_tests.rs](../../../crates/sfmtool-core/src/camera/sampler/source/kept_tests.rs)
 checks that regions assembled from tiles equal the whole pyramid's pixels at
 every level, across tile edges and at the image's edges; that each kept region

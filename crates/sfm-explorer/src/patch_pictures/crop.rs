@@ -334,8 +334,8 @@ fn picture(
             rgba.extend_from_slice(&[0, 0, 0, 0]);
             continue;
         };
-        let window = samples.window(k);
-        let [fx, fy] = samples.fractions(k);
+        let window = samples.window(k).expect("a window per position read");
+        let [fx, fy] = samples.fractions(k).expect("fractions per position read");
         k += 1;
         let value = |c: usize| {
             // The cell's four pixels, `(x0, y0)`, `(x0 + 1, y0)`, `(x0, y0 + 1)`

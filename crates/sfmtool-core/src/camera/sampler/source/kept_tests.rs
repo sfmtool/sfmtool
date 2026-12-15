@@ -260,7 +260,7 @@ fn the_other_reads_reuse_the_regions_a_render_kept() {
                     .unwrap()
             })
             .collect();
-        assert_eq!(samples.window(k), &expected[..], "({x}, {y})");
+        assert_eq!(samples.window(k).unwrap(), &expected[..], "({x}, {y})");
     }
 
     // A level the render did not read, and positions past the kept region,
