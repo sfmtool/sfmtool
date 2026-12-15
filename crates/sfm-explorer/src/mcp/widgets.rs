@@ -295,6 +295,13 @@ impl WidgetFrame {
                 if rect.id == area_widget && layer.order != egui::Order::Background {
                     continue;
                 }
+                // A widget egui laid out but did not draw, as in the sizing
+                // pass of a menu's first frame, has no node in the tree, so
+                // nothing in it says what the widget is, and it cannot be
+                // pressed.
+                if !rect.visible {
+                    continue;
+                }
                 let node = tree.node(rect.id);
                 // Every `Ui` registers a rectangle too. One with no node and
                 // nothing to click is layout, not a widget.

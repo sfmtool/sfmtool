@@ -442,6 +442,46 @@ fn dock_tabs_are_listed_with_the_panel_they_raise() {
 
 // ── Menus ───────────────────────────────────────────────────────────────
 
+/// In the frame a context menu opens in, egui lays its items out without
+/// drawing them, so they have no AccessKit node. The listing leaves them out,
+/// and the menu with them, rather than list items with no name.
+#[test]
+fn a_menu_is_not_listed_with_the_items_of_its_first_unseen_frame() {
+    let mut harness = Harness::new();
+    let frame = harness.settle();
+    let window = listing(&frame, None);
+    let row = window["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["widget"] == json!(hex(harness.demo_row())))
+        .unwrap()
+        .clone();
+    let pos = harness.to_points(centre(&row));
+    let event = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    harness.frame(vec![egui::Event::PointerMoved(pos)]);
+    harness.frame(vec![event(true)]);
+    // Each frame from the release on: whichever lists the menu names every
+    // item in it, and a later frame lists it.
+    let mut listed = false;
+    for events in [vec![event(false)], Vec::new(), Vec::new()] {
+        let frame = harness.frame(events);
+        let scene = listing(&frame, Some(Tab::SceneGraph));
+        for menu in scene["menus"].as_array().unwrap() {
+            listed = true;
+            for item in menu["widgets"].as_array().unwrap() {
+                assert!(!item["name"].is_null(), "an unnamed item in {menu:#}");
+            }
+        }
+    }
+    assert!(listed, "the menu was never listed");
+}
+
 /// A right click on a Scene row opens one context menu, owned by that row and
 /// placed by where the click landed, since the row's click target has no name
 /// of its own; its items are in the menu and not in the main list.

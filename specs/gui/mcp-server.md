@@ -3361,7 +3361,10 @@ One entry per widget egui recorded in the frame that is **in the target and
 visible**, in drawing order: back layer first, and within a layer in the order
 egui registered them. A `Ui` with no accessibility node and nothing to click is
 layout and is left out, as is an unnamed generic container, pane, menu body or
-combo box list that cannot be clicked.
+combo box list that cannot be clicked. A widget egui laid out without
+drawing it is left out too: a menu's items in the frame the menu opens, which
+egui only measures, have no accessibility node, and a menu with none of its
+items left is not listed until the next frame.
 
 - **`widget`**: the widget's id, 16 lowercase hex digits of egui's `Id`, which
   is also the node's AccessKit id. It stays the same across frames for as long
