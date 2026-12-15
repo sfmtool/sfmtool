@@ -5,8 +5,12 @@
 //! holds it, and the calibration that fits it and decides whether to keep
 //! it.
 
-use super::super::calibrate::{calibrate_at_views, calibrate_from_tiles, ReadViews, ResponseTerm};
-use super::super::gains::{read_point, GainScratch, PointReads, ResponseTables};
+use super::super::calibrate::{
+    calibrate_at_views, calibrate_from_tiles, calibrate_from_tiles_holding,
+    response_jackknife_group, response_reason, ReadViews, Rendered, ResponseEvidence, ResponseTerm,
+    TrimHold,
+};
+use super::super::gains::{read_point, GainScratch, GainTexels, PointReads, ResponseTables};
 use super::super::*;
 use super::{
     bits, calibrate_tiles, calibrate_uncalibrated_tiles, converged, demo_observation, demo_recon,
@@ -189,7 +193,7 @@ fn a_model_whose_responses_are_the_identity_applies_as_a_model_without_the_term(
             valid: vec![true; 4],
         };
         assert_eq!(
-            tile.encoded_rgb(&response),
+            tile.encoded_rgb(&response).unwrap(),
             tile.linear_rgb.mapv(srgb_encode)
         );
     }
@@ -257,6 +261,7 @@ fn a_tile_with_a_zero_record_comes_back_byte_for_byte_through_its_camera_s_respo
     assert!(common.linear_rgb[[15, 15, 0]] > srgb_decode(255));
     let back = common
         .encoded_rgb(&response)
+        .unwrap()
         .mapv(|v| v.round().clamp(0.0, 255.0) as u8);
     assert_eq!(back, samples);
     // Sample by sample through the record gives the same bytes.
@@ -271,8 +276,23 @@ fn a_tile_with_a_zero_record_comes_back_byte_for_byte_through_its_camera_s_respo
     // tile's.
     let plain = common
         .encoded_rgb(&CameraResponse::default())
+        .unwrap()
         .mapv(|v| v.round().clamp(0.0, 255.0) as u8);
     assert_ne!(plain, samples);
+    // A tile a caller built with other than three channels is refused, not
+    // read past its end.
+    for channels in [1, 2, 4] {
+        let tile = CommonColourTile {
+            linear_rgb: ndarray::Array3::from_elem((4, 4, channels), 0.5),
+            valid: vec![true; 16],
+        };
+        assert_eq!(
+            tile.encoded_rgb(&response),
+            Err(ColourModelError::CommonTileShape {
+                shape: [4, 4, channels]
+            })
+        );
+    }
 }
 
 #[test]
@@ -382,7 +402,9 @@ fn one_camera(points: usize, noise_stops: f64, seed: u64) -> Synthetic {
 
 #[test]
 fn the_calibration_recovers_a_known_response_and_finds_none_where_none_was_applied() {
-    let base = random_model(12, 0.7, 0.1, vec![vignetting(-0.4, -0.1)], 41);
+    // Exposures within 1.5 stops of each other: what puts each texel at
+    // several places on the curve.
+    let base = random_model(12, 1.5, 0.1, vec![vignetting(-0.4, -0.1)], 41);
     let spec = one_camera(500, 0.02, 77);
 
     // A shoulder of 1.5 stops at 255.
@@ -467,11 +489,14 @@ fn a_camera_with_no_range_of_exposure_or_no_bright_texel_gets_no_response() {
     );
     // The covered level is set all the same, as a covered radius is.
     assert!(response.covered_level > RESPONSE_START_LEVEL);
+    // With no data for the coefficient, its fits may drift without
+    // settling as well as disagree.
     let reason = calibration.camera_response_reasons[0].unwrap();
     assert!(
         matches!(
             reason,
-            UncalibratedResponseReason::NotDetermined { .. }
+            UncalibratedResponseReason::NotConverged
+                | UncalibratedResponseReason::NotDetermined { .. }
                 | UncalibratedResponseReason::NotBetter { .. }
                 | UncalibratedResponseReason::NotIncreasing
         ),
@@ -602,10 +627,11 @@ fn the_response_regressor_does_not_follow_a_view_s_own_deviation() {
         point,
         &fitted,
         &ResponseTables::of(&fitted),
-        0.8,
+        GainTexels::Trimmed(0.8),
         PointReads {
             regressors: true,
             levels: false,
+            kept: false,
         },
         &mut GainScratch::default(),
     );
@@ -718,22 +744,15 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
         .unwrap()
     };
     let (with, without) = (run(ResponseTerm::Fitted), run(ResponseTerm::Left));
-    // The camera's two half fits put the curve at −0.39 and −0.01 stops at
-    // 255, and the held-out leftover in stored levels is a little higher
-    // with them, so the response is not kept.
+    // The camera keeps no response. Which condition it fails is not pinned
+    // here: on these photographs the figures each condition compares are
+    // close to their bars, and each reason is tested on a constructed case
+    // with a wide margin.
     let response = with.model.response()[0];
     assert!(!response.calibrated && response.coefficient == 0.0);
+    assert!(with.camera_response_reasons[0].is_some());
     assert_eq!(response.covered_level, 208.0);
-    let Some(UncalibratedResponseReason::NotBetter {
-        levels_without,
-        levels_with,
-    }) = with.camera_response_reasons[0]
-    else {
-        panic!("{:?}", with.camera_response_reasons);
-    };
-    assert!((2.8..3.1).contains(&levels_without) && levels_with >= levels_without);
-    let error = with.camera_response_standard_errors_stops[0];
-    assert!((0.05..0.10).contains(&error), "{error}");
+    assert!(with.converged);
     // The model and the figures in stops are those of the calibration with
     // no response term, to the bit.
     assert_eq!(bits(&with.model, 0..17), bits(&without.model, 0..17));
@@ -773,4 +792,291 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
         with.held_out_leftover_levels_rgb,
         without.held_out_leftover_levels_rgb
     );
+}
+
+#[test]
+fn the_keep_rule_takes_its_reasons_in_order_each_on_a_wide_margin() {
+    // A response that passes every condition widely: a standard error a
+    // tenth of its bar, and a leftover in stored levels 30% lower with it.
+    let kept = ResponseEvidence {
+        converged: true,
+        increasing: true,
+        standard_error_stops: 0.01,
+        held_out_leftover_stops: 0.1,
+        levels_without: 5.0,
+        levels_with: 3.5,
+    };
+    assert_eq!(response_reason(&kept), None);
+    // Each condition failed on its own: a standard error ten times its bar,
+    // and a leftover in stored levels 30% higher with the response.
+    let not_converged = ResponseEvidence {
+        converged: false,
+        ..kept
+    };
+    let not_increasing = ResponseEvidence {
+        increasing: false,
+        ..kept
+    };
+    let not_determined = ResponseEvidence {
+        standard_error_stops: 1.0,
+        ..kept
+    };
+    let not_better = ResponseEvidence {
+        levels_with: 6.5,
+        ..kept
+    };
+    assert_eq!(
+        response_reason(&not_converged),
+        Some(UncalibratedResponseReason::NotConverged)
+    );
+    assert_eq!(
+        response_reason(&not_increasing),
+        Some(UncalibratedResponseReason::NotIncreasing)
+    );
+    assert_eq!(
+        response_reason(&not_determined),
+        Some(UncalibratedResponseReason::NotDetermined {
+            standard_error_stops: 1.0,
+            held_out_leftover_stops: 0.1
+        })
+    );
+    assert_eq!(
+        response_reason(&not_better),
+        Some(UncalibratedResponseReason::NotBetter {
+            levels_without: 5.0,
+            levels_with: 6.5
+        })
+    );
+    // The first that fails is the reason: not converged, not increasing,
+    // not determined, not better.
+    let all = ResponseEvidence {
+        converged: false,
+        increasing: false,
+        standard_error_stops: 1.0,
+        levels_with: 6.5,
+        ..kept
+    };
+    assert_eq!(
+        response_reason(&all),
+        Some(UncalibratedResponseReason::NotConverged)
+    );
+    assert_eq!(
+        response_reason(&ResponseEvidence {
+            converged: true,
+            ..all
+        }),
+        Some(UncalibratedResponseReason::NotIncreasing)
+    );
+    assert!(matches!(
+        response_reason(&ResponseEvidence {
+            converged: true,
+            increasing: true,
+            ..all
+        }),
+        Some(UncalibratedResponseReason::NotDetermined { .. })
+    ));
+    // A figure that cannot be compared is not below its bar: an infinite
+    // or `NaN` standard error is not determined, a `NaN` leftover is not
+    // better.
+    for error in [f32::INFINITY, f32::NAN] {
+        assert!(matches!(
+            response_reason(&ResponseEvidence {
+                standard_error_stops: error,
+                ..kept
+            }),
+            Some(UncalibratedResponseReason::NotDetermined { .. })
+        ));
+    }
+    assert!(matches!(
+        response_reason(&ResponseEvidence {
+            levels_with: f32::NAN,
+            ..kept
+        }),
+        Some(UncalibratedResponseReason::NotBetter { .. })
+    ));
+    assert_eq!(
+        UncalibratedResponseReason::NotConverged.name(),
+        "not_converged"
+    );
+}
+
+/// [`synthetic_tiles_of_brightness`] of [`one_camera`]'s twelve images with
+/// each point cut to its first `texels` texels and every stored value moved
+/// by a uniform error of up to `noise` levels: few texels, each noisy, so
+/// the texels a trimmed gain keeps change from one round to the next.
+fn few_noisy_texels(
+    truth: &ColourModel,
+    spec: &Synthetic,
+    texels: usize,
+    noise: f64,
+    seed: u64,
+) -> Rendered {
+    let mut rendered = synthetic_tiles_of_brightness(truth, spec, 2.5);
+    let mut state = seed;
+    for point in &mut rendered.points {
+        point.texels = texels;
+        for view in &mut point.views {
+            view.rgb.truncate(3 * texels);
+            for value in &mut view.rgb {
+                let error = noise * (2.0 * super::uniform(&mut state) - 1.0);
+                *value = (f64::from(*value) + error).round().clamp(1.0, 254.0) as u8;
+            }
+        }
+    }
+    rendered
+}
+
+#[test]
+fn holding_each_gain_s_trimmed_texels_ends_a_fit_that_otherwise_does_not_settle() {
+    // Six texels a point, each up to six levels off: with every gain trimmed
+    // afresh each round, a fit of the response changes some value by the
+    // tolerance or more in every one of 60 rounds.
+    let base = random_model(12, 0.7, 0.1, vec![vignetting(-0.4, -0.1)], 41);
+    let truth = with_response(&base, vec![shoulder(-2.5, 255.0)]);
+    let spec = one_camera(300, 0.1, 5);
+    let rendered = few_noisy_texels(&truth, &spec, 6, 6.0, 104);
+    let options = ColourCalibrationOptions {
+        max_rounds: 60,
+        ..Default::default()
+    };
+    let run = |hold| {
+        calibrate_from_tiles_holding(
+            &rendered,
+            &spec.image_cameras,
+            1,
+            &options,
+            ResponseTerm::Fitted,
+            hold,
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let free = run(TrimHold::Never);
+    assert_eq!(
+        free.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NotConverged)]
+    );
+    // Held after six rounds, every fit ends on its tolerance.
+    let held = run(TrimHold::AfterFreeRounds);
+    assert!(
+        !matches!(
+            held.camera_response_reasons[0],
+            Some(UncalibratedResponseReason::NotConverged)
+        ),
+        "{:?}",
+        held.camera_response_reasons
+    );
+    assert!(held.converged);
+}
+
+#[test]
+fn a_fit_that_ends_on_its_cap_is_not_converged_and_keeps_no_response() {
+    // A shoulder whose fits converge in a few rounds, fitted in two: the
+    // response moves from 0 toward about −1.5 and is still moving by tenths
+    // of a stop a round.
+    let base = random_model(12, 0.7, 0.1, vec![vignetting(-0.4, -0.1)], 41);
+    let truth = with_response(&base, vec![shoulder(-1.5, 255.0)]);
+    let spec = one_camera(200, 0.02, 77);
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let calibration = calibrate_tiles(&rendered, &spec.image_cameras, 1, &converged());
+    assert!(
+        !matches!(
+            calibration.camera_response_reasons[0],
+            Some(UncalibratedResponseReason::NotConverged)
+        ),
+        "{:?}",
+        calibration.camera_response_reasons
+    );
+    assert!(calibration.converged);
+    let options = ColourCalibrationOptions {
+        max_rounds: 2,
+        ..Default::default()
+    };
+    let capped = calibrate_tiles(&rendered, &spec.image_cameras, 1, &options);
+    assert_eq!(
+        capped.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NotConverged)]
+    );
+    assert!(!capped.model.response()[0].calibrated);
+    // The fit on every point, with no response, ends on the cap too.
+    assert_eq!(capped.state, ColourCalibrationState::Calibrated);
+    assert_eq!(capped.rounds, 2);
+    assert!(!capped.converged);
+}
+
+#[test]
+fn a_camera_whose_photographs_are_in_two_groups_has_no_standard_error() {
+    // Twenty-four images of one scene; camera 1 took those in the first two
+    // groups of photographs the standard error is read over, so no refit
+    // that leaves a group out reads a third group of its views. Its standard
+    // error is infinite, far past any bar, and it is not determined.
+    let groups: Vec<usize> = (0..24).map(response_jackknife_group).collect();
+    let first = groups[0];
+    let second = *groups.iter().find(|&&g| g != first).unwrap();
+    let image_cameras: Vec<u32> = (groups.iter())
+        .map(|&g| u32::from(g == first || g == second))
+        .collect();
+    let images_of_1 = image_cameras.iter().filter(|&&c| c == 1).count();
+    assert!((3..=12).contains(&images_of_1), "{image_cameras:?}");
+    let base = random_model(24, 0.7, 0.1, vec![vignetting(-0.4, -0.1); 2], 13);
+    let truth = with_response(&base, vec![shoulder(-1.5, 255.0); 2]);
+    let spec = Synthetic {
+        image_sets: vec![(0..24).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 400,
+        views: 6,
+        noise_stops: 0.02,
+        wrong_surface_share: 0.0,
+        max_radius: 0.9,
+        seed: 17,
+    };
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let calibration = calibrate_tiles(&rendered, &image_cameras, 2, &converged());
+    let error = calibration.camera_response_standard_errors_stops[1];
+    assert_eq!(error, f32::INFINITY);
+    assert!(matches!(
+        calibration.camera_response_reasons[1],
+        Some(UncalibratedResponseReason::NotDetermined {
+            standard_error_stops,
+            ..
+        }) if standard_error_stops == f32::INFINITY
+    ));
+    // Camera 0's photographs are in the other six groups, and its standard
+    // error is read.
+    assert!(
+        calibration.camera_response_standard_errors_stops[0].is_finite(),
+        "{:?}",
+        calibration.camera_response_standard_errors_stops
+    );
+}
+
+#[test]
+fn highlights_stored_brighter_than_an_increasing_curve_allows_are_not_increasing() {
+    // Photographs stored through the sRGB curve, dim enough that few values
+    // pass 159, then every value above 128 stretched to 128 + 4 (m − 128):
+    // the highlights store more than any strictly increasing response of
+    // the form allows. A value of 150 is stored as 216, 1.17 stops more
+    // light under the sRGB decode, which is a coefficient of about 2.4,
+    // where the largest increasing one is 1.38 at a covered level of 216 and
+    // less above it. Each fit of the response ends on the last increasing
+    // coefficient.
+    let base = random_model(12, 0.7, 0.1, vec![vignetting(-0.4, -0.1)], 41);
+    let spec = one_camera(300, 0.02, 21);
+    let mut rendered = synthetic_tiles_of_brightness(&base, &spec, 0.75);
+    for value in rendered
+        .points
+        .iter_mut()
+        .flat_map(|p| &mut p.views)
+        .flat_map(|v| &mut v.rgb)
+    {
+        if *value > 128 {
+            *value = (128.0 + 4.0 * (f64::from(*value) - 128.0)).min(254.0) as u8;
+        }
+    }
+    let calibration = calibrate_tiles(&rendered, &spec.image_cameras, 1, &converged());
+    assert_eq!(
+        calibration.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NotIncreasing)]
+    );
+    assert!(calibration.model.response()[0].is_zero());
 }

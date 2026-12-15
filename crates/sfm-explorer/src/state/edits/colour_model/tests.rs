@@ -449,6 +449,7 @@ fn joint_report_of(images: usize, calibrated: usize, points: usize) -> ColourCal
         camera_response_standard_errors_stops: Vec::new(),
         camera_response_reasons: Vec::new(),
         rounds: points,
+        converged: true,
         options: ColourCalibrationOptions::default(),
     }
 }
@@ -563,9 +564,47 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
             "{opening}response calibrated: camera 1 to stored level 236, -1.28 stops there, \
              camera 3 to stored level 211, -2.38 stops there; response not calibrated: camera \
              2 (not determined: standard error 0.477 stops, not below the leftover 0.063), \
-             camera 4 (not increasing: the curve of a half fit is not strictly increasing, so \
-             two stored levels would stand for one light)"
+             camera 4 (not increasing: the curve of a fit of its response is not strictly \
+             increasing, so two stored levels would stand for one light)"
         )
+    );
+    // A camera one of whose fits did not converge, and one whose views are
+    // in too few groups of photographs for a standard error, which is then
+    // infinite.
+    let too_few_groups = UncalibratedResponseReason::NotDetermined {
+        standard_error_stops: f32::INFINITY,
+        held_out_leftover_stops: 0.063,
+    };
+    assert_eq!(
+        text(&[
+            (not(220.0), Some(UncalibratedResponseReason::NotConverged)),
+            (not(230.0), Some(too_few_groups)),
+        ]),
+        format!(
+            "{opening}response calibrated: by no camera; response not calibrated: camera 0 \
+             (not converged: a fit of its response did not meet the tolerance in the rounds \
+             allowed), camera 1 (not determined: its views are in fewer than three groups of \
+             photographs, too few for a standard error)"
+        )
+    );
+}
+
+/// Where the fit on every point ended on the most rounds allowed without
+/// meeting its tolerance, the joint calibration's entry says so after the
+/// rounds, in the words of `sfm xform --calibrate-colour-model`.
+#[test]
+fn the_joint_calibration_s_entry_says_when_the_fit_did_not_converge() {
+    let report = ColourCalibration {
+        rounds: 20,
+        converged: false,
+        ..joint_report(17, 17, 259)
+    };
+    assert_eq!(
+        joint_text("bull", &report),
+        "Calibrated the colour model of bull: 17 of 17 images, held-out leftover R 0.086, \
+         G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 259 points and 259 \
+         observations in 20 rounds, the most allowed, without meeting the tolerance; response \
+         calibrated: by no camera"
     );
 }
 

@@ -190,9 +190,14 @@ ground truth, whose camera's response is not calibrated:
 Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover
 R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from
 259 points and 1235 observations in 3 rounds; response calibrated: by no
-camera; response not calibrated: camera 0 (not better: leftover 2.95 stored
-levels with the response, not below 2.94 without) (v3 → v4)
+camera; response not calibrated: camera 0 (not determined: standard error
+0.217 stops, not below the leftover 0.076) (v3 → v4)
 ```
+
+Where the fit on every point ended on the most rounds allowed without
+meeting its tolerance (the report's `converged` is false), the rounds read
+as the summary's line reads them: `… in 20 rounds, the most allowed,
+without meeting the tolerance; response calibrated: …`.
 
 With images left not calibrated the entry ends `…; 2 images left not
 calibrated (v3 → v4)`, and on a camera that keeps its response the clause
@@ -201,12 +206,15 @@ there`, with the cameras that keep theirs joined by commas, as the
 summary's line joins them. `response not calibrated: …` is written only
 where some camera with data for a response is left not calibrated, as the
 summary's line is, and gives each such camera with its reason in the
-summary's words: `not determined: standard error 0.477 stops, not below the
-leftover 0.063`, `not better: …` as above, or `not increasing: the curve of
-a half fit is not strictly increasing, so two stored levels would stand for
-one light`. The reasons are the report's `camera_response_reasons`
-(`UncalibratedResponseReason`), read by one match over every reason, as the
-image reasons below are. The figures are formatted from the
+summary's words: `not converged: a fit of its response did not meet the
+tolerance in the rounds allowed`, `not increasing: the curve of a fit of
+its response is not strictly increasing, so two stored levels would stand
+for one light`, `not determined: …` as above (or, where the standard error
+is infinite, `not determined: its views are in fewer than three groups of
+photographs, too few for a standard error`), or `not better: leftover 2.95
+stored levels with the response, not below 2.94 without`. The reasons are
+the report's `camera_response_reasons` (`UncalibratedResponseReason`), read
+by one match over every reason, as the image reasons below are. The figures are formatted from the
 `ColourCalibration` report, the `log2 w` at the covered level by
 `CameraResponse::log2_gain`. Where
 no image was calibrated the entry reads *"…: no image calibrated, from 0
@@ -302,11 +310,12 @@ a calibration has something to find.
 - **The words**, over reports made without a run: the joint calibration's
   label and entry for one image, for many, with one and with several left not
   calibrated and with none calibrated, with a response calibrated, with none,
-  and with a response left not calibrated for each reason that names one,
-  for one camera and for several, a camera with no data left out; the
-  model's state sentence with and without a calibrated response; the other
-  calibration's entry for one, for many, with each reason and with none
-  calibrated.
+  and with a response left not calibrated for each reason that names one
+  and for an infinite standard error, for one camera and for several, a
+  camera with no data left out; the rounds of a fit that did not converge;
+  the model's state sentence with and without a calibrated response; the
+  other calibration's entry for one, for many, with each reason and with
+  none calibrated.
 - **The Scene tree entries**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   are drawn directly under `Drop Patch Surfaces` in order and follow the model:

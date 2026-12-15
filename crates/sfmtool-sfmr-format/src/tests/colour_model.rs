@@ -676,6 +676,69 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
     }
 }
 
+#[test]
+fn a_response_is_increasing_exactly_below_the_bound_of_its_slope_at_the_covered_level() {
+    use std::f64::consts::LN_2;
+    // The light of a stored value as a real number, in `f64`, apart from
+    // the code under test.
+    let light = |b: f64, cover: f64, m: f64| {
+        let decode = ((m / 255.0 + 0.055) / 1.055).powf(2.4);
+        let q = (m.min(cover) - 128.0).max(0.0) / 127.0;
+        decode * (-b * q * q).exp2()
+    };
+    // The coefficient at which the curve's slope at the covered level is 0.
+    let bound = |cover: f64| {
+        127.0_f64.powi(2) * 2.4 / (2.0 * (cover - 128.0) * (cover + 0.055 * 255.0) * LN_2)
+    };
+    assert!((bound(255.0) - 0.8173).abs() < 1e-4, "{}", bound(255.0));
+    for cover in [255.0, 236.5, 180.0] {
+        let (under, over) = (
+            (bound(cover) * 0.9999) as f32,
+            (bound(cover) * 1.001) as f32,
+        );
+        assert!(
+            colour_response_is_increasing(under, cover as f32),
+            "{cover}"
+        );
+        assert!(
+            !colour_response_is_increasing(over, cover as f32),
+            "{cover}"
+        );
+        // Just over the bound the curve falls just below the covered level.
+        let (over, under64) = (f64::from(over), f64::from(under));
+        assert!(light(over, cover, cover - 0.05) > light(over, cover, cover));
+        assert!(light(under64, cover, cover - 0.05) < light(under64, cover, cover));
+        // Just under it the `f32` light of every whole stored value, and of
+        // the covered level, rises from each to the next: the table an
+        // inverse is read from is increasing too.
+        let mut levels: Vec<f32> = (0..=255).map(|m| m as f32).collect();
+        levels.push(cover as f32);
+        levels.sort_by(f32::total_cmp);
+        levels.dedup();
+        let lights: Vec<f32> = (levels.iter())
+            .map(|&m| colour_response_light(under, cover as f32, m))
+            .collect();
+        assert!(lights.windows(2).all(|w| w[1] > w[0]), "{cover}");
+    }
+    // At a covered level of 255, a coefficient just over the bound rises
+    // from 254 to 255, so a check of the whole stored values alone passes
+    // it, though the curve dips between them.
+    let over = (bound(255.0) * 1.001) as f32;
+    assert!(colour_response_light(over, 255.0, 254.0) < colour_response_light(over, 255.0, 255.0));
+    // Below the bound at 180, a coefficient past the one at 255.
+    assert!(colour_response_is_increasing(2.5, 180.0));
+    assert!(!colour_response_is_increasing(2.5, 255.0));
+    // A coefficient of 0 or below passes while the light stays finite, and
+    // any finite one passes where the covered level leaves the curve no
+    // range.
+    assert!(colour_response_is_increasing(-20.0, 255.0));
+    assert!(!colour_response_is_increasing(-200.0, 255.0));
+    assert!(colour_response_is_increasing(50.0, 128.0));
+    for (coefficient, cover) in [(f32::NAN, 200.0), (f32::INFINITY, 200.0), (0.1, f32::NAN)] {
+        assert!(!colour_response_is_increasing(coefficient, cover));
+    }
+}
+
 /// Copy `src` to `dst` with `colour_model/metadata.json` edited by `edit`.
 fn with_metadata_edit(
     src: &std::path::Path,

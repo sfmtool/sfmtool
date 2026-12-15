@@ -502,7 +502,10 @@ operation of the same name on `SfmrReconstruction`
   min_texels=None, trim_share=None, max_rounds=None, tolerance_stops=None,
   sampler=None, progress=None)` calibrates jointly and returns
   `(reconstruction, report)`. Beside the records, the vignetting and the
-  held-out leftover in stops, its report holds the core's response
+  held-out leftover in stops, its report holds `rounds` and `converged`,
+  the rounds of the fit on every point and whether it met its tolerance
+  rather than ending on `max_rounds` (`True` where nothing was calibrated),
+  and the core's response
   figures: `held_out_leftover_levels_rgb`, the held-out leftover in stored
   levels per channel (`NaN` where nothing was calibrated);
   `camera_response_coefficients`, `camera_response_covered_levels` and
@@ -511,12 +514,15 @@ operation of the same name on `SfmrReconstruction`
   response's `log2 w` at its covered level, in stops
   (`CameraResponse::log2_gain` there, `0` for a response that is not
   calibrated);
-  `camera_response_standard_errors_stops`, per camera, `NaN` for a camera
-  with no data; and `camera_response_reasons`, per camera `None` where its
+  `camera_response_standard_errors_stops`, per camera, the jackknife's
+  standard error over groups of photographs, infinite for a camera whose
+  views are in fewer than three groups and `NaN` for a camera with no data;
+  and `camera_response_reasons`, per camera `None` where its
   response is calibrated and otherwise a dict shaped as an entry of
   `not_calibrated_reasons` is: its `reason` is `"no_data"`,
-  `"not_increasing"`, `"not_determined"` with the `standard_error_stops`
-  and `held_out_leftover_stops` it was compared with, or `"not_better"`
+  `"not_converged"`, `"not_increasing"`, `"not_determined"` with the
+  `standard_error_stops` and `held_out_leftover_stops` it was compared
+  with, or `"not_better"`
   with the `levels_without` and `levels_with` of the camera in stored
   levels (the core's `UncalibratedResponseReason`);
 - `calibrate_uncalibrated_images(images, *, min_observations=None,

@@ -7,6 +7,7 @@
 //! in rounds, with a held-out half of the points deciding what is kept and
 //! measuring what the model leaves.
 
+use std::cmp::Ordering::Less;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,7 +26,8 @@ use crate::{progress_note, SfmrReconstruction};
 
 use super::fit::{fit_increment, robust_sd, FitRow, FitTerms};
 use super::gains::{
-    read_point, GainScratch, PointReading, PointReads, PointTiles, ResponseTables, TileView,
+    read_point, GainScratch, GainTexels, PointReading, PointReads, PointTiles, ResponseTables,
+    TileView,
 };
 use super::{
     CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, RESPONSE_START_LEVEL,
@@ -33,10 +35,35 @@ use super::{
 
 /// The fits a calibration runs: the two folds without vignetting, the two
 /// with it, the two with the vignetting kept where neither of those pairs
-/// holds it, the two that add the responses, the two with the terms that
-/// were kept, and the fit on every point. The fits whose result is already
-/// known are counted without being run.
-const FIT_COUNT: u64 = 11;
+/// holds it, the two that add the responses, the fit of those terms on
+/// every point, the [`RESPONSE_JACKKNIFE_GROUPS`] refits that each leave out
+/// a group of photographs, the two folds with the terms that were kept, and
+/// the fit on every point. The fits whose result is already known, or that
+/// have nothing to fit, are counted without being run.
+const FIT_COUNT: u64 = 12 + RESPONSE_JACKKNIFE_GROUPS as u64;
+
+/// The rounds of a fit in which each view's gain is trimmed afresh. The
+/// read of the last of them records which texels each trimmed gain was
+/// fitted on, and every later round of the fit reads each gain as the one
+/// least-squares gain over those texels, so that from then on the rounds
+/// iterate over a fixed set of texels: a trimmed set chosen afresh each
+/// round can flip between two sets, and the fit then changes some value by
+/// about the tolerance in every round and never stops.
+///
+/// Six, because every fit without a response on the four checked-in
+/// ground truths ends within six rounds, so the hold changes no such fit.
+const TRIM_FREE_ROUNDS: usize = 6;
+
+/// The groups of photographs the standard error of a camera's response is
+/// read over: each group's photographs are left out of one refit in turn
+/// ([`response_jackknife_group`]).
+const RESPONSE_JACKKNIFE_GROUPS: usize = 8;
+
+/// The fewest groups of photographs holding a camera's views that a
+/// standard error of its response is read from. With fewer, the response
+/// is [`UncalibratedResponseReason::NotDetermined`] with an infinite
+/// standard error.
+const RESPONSE_JACKKNIFE_MIN_GROUPS: usize = 3;
 
 /// The quantile of the radii of a camera's used views that a calibration
 /// takes as the camera's covered radius
@@ -71,13 +98,24 @@ pub enum UncalibratedResponseReason {
     /// check one against. Also every camera of a calibration that
     /// calibrated no image.
     NoData,
-    /// The curve of at least one of the two half fits is not strictly
-    /// increasing ([`CameraResponse::is_increasing`]).
+    /// A fit of the camera's response did not meet
+    /// [`tolerance_stops`](ColourCalibrationOptions::tolerance_stops) in
+    /// [`max_rounds`](ColourCalibrationOptions::max_rounds): one of the two
+    /// half fits with the responses, the fit of those terms on every point,
+    /// or one of the refits that leave out a group of photographs holding a
+    /// view of the camera.
+    NotConverged,
+    /// The curve of at least one fit of the camera's response is not
+    /// strictly increasing ([`CameraResponse::is_increasing`]): the last
+    /// round of the fit reached a coefficient past the last one that is,
+    /// and ended on that one. The fits are those
+    /// [`Self::NotConverged`] names.
     NotIncreasing,
-    /// The curves of the two half fits differ by too much: half their
-    /// largest difference, `standard_error_stops`, is not below
-    /// `held_out_leftover_stops`, the smallest of the three channels'
-    /// held-out leftovers of the half fits with the responses.
+    /// The curve's standard error at the covered level,
+    /// `standard_error_stops`
+    /// ([`ColourCalibration::camera_response_standard_errors_stops`]), is
+    /// not below `held_out_leftover_stops`, the smallest of the three
+    /// channels' held-out leftovers of the half fits with the responses.
     NotDetermined {
         standard_error_stops: f32,
         held_out_leftover_stops: f32,
@@ -91,11 +129,12 @@ pub enum UncalibratedResponseReason {
 }
 
 impl UncalibratedResponseReason {
-    /// The reason's name: `no_data`, `not_increasing`, `not_determined` or
-    /// `not_better`.
+    /// The reason's name: `no_data`, `not_converged`, `not_increasing`,
+    /// `not_determined` or `not_better`.
     pub fn name(self) -> &'static str {
         match self {
             Self::NoData => "no_data",
+            Self::NotConverged => "not_converged",
             Self::NotIncreasing => "not_increasing",
             Self::NotDetermined { .. } => "not_determined",
             Self::NotBetter { .. } => "not_better",
@@ -116,7 +155,9 @@ pub struct ColourCalibrationOptions {
     /// The share of a tile's texels, those with the smallest residuals, that
     /// a view's gain is fitted on: 0.8. In `(0, 1]`.
     pub trim_share: f32,
-    /// The most rounds a fit runs: 10. At least 1.
+    /// The most rounds a fit runs: 20. At least 1. The slowest fit on the
+    /// eight checked-in reconstructions, a half fit of `seattle_backyard`'s
+    /// ground truth with a response, ends on its tolerance in 13.
     pub max_rounds: usize,
     /// A fit stops after the round that changes no exposure offset, channel
     /// offset, vignetting value (at the corner and at half the corner
@@ -134,7 +175,7 @@ impl Default for ColourCalibrationOptions {
             min_observations: 3,
             min_texels: 20,
             trim_share: 0.8,
-            max_rounds: 10,
+            max_rounds: 20,
             tolerance_stops: 0.003,
             sampler: SamplerChoice::per_view(),
         }
@@ -282,11 +323,23 @@ pub struct ColourCalibration {
     /// calibrated or the cameras differ in keeping their vignetting.
     pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
     /// Per camera, the standard error of its response at its covered level,
-    /// in stops: half the largest difference between the curves of the two
-    /// half fits that fitted a response for every camera with data. A
-    /// camera's response is calibrated only where this is below the
-    /// held-out leftover of those half fits in every channel. `NaN` for a
-    /// camera whose reason is
+    /// in stops, by a delete-a-group jackknife over groups of photographs.
+    /// The images are put in eight groups by a hash of the image index, and
+    /// for each group a refit leaves out every view of the group's images,
+    /// with the terms of the half fits that fitted a response for every
+    /// camera with data, started from the fit of those terms on every
+    /// point. With `b_g` the camera's coefficient in refit `g`, over the `G`
+    /// groups that hold a view of the camera, the standard error of the
+    /// coefficient is `sqrt((G − 1) / G · Σ (b_g − b̄)²)`, and that of the
+    /// curve at the covered level is that times `q²` there. Whole
+    /// photographs are left out, not points, because the views of one
+    /// photograph share their errors (its own exposure error, glare,
+    /// focus), and leaving the photograph out lets that show in the spread.
+    ///
+    /// A camera's response is calibrated only where this is below the
+    /// held-out leftover of the half fits with the responses in every
+    /// channel. `INFINITY` for a camera whose views are in fewer than three
+    /// groups, and `NaN` for a camera whose reason is
     /// [`UncalibratedResponseReason::NoData`].
     pub camera_response_standard_errors_stops: Vec<f32>,
     /// Per camera, why its response is not calibrated, and `None` for a
@@ -294,6 +347,13 @@ pub struct ColourCalibration {
     pub camera_response_reasons: Vec<Option<UncalibratedResponseReason>>,
     /// The rounds the fit on every point ran.
     pub rounds: usize,
+    /// Whether the fit on every point met
+    /// [`tolerance_stops`](ColourCalibrationOptions::tolerance_stops) in
+    /// its last round, and did not end on
+    /// [`max_rounds`](ColourCalibrationOptions::max_rounds) short of it.
+    /// `true` for a calibration that calibrated no image, whose model no fit
+    /// made and whose `rounds` is `0`.
+    pub converged: bool,
     /// The options the calibration ran with.
     pub options: ColourCalibrationOptions,
 }
@@ -580,9 +640,10 @@ impl<'r> ReadViews<'r> {
 /// is below the held-out leftover in every channel, whether or not the
 /// record differs from the identity. An image with too few or too scattered
 /// observations for that holds the identity record and is not calibrated.
-/// A camera's response is calibrated where the two half fits' curves are
-/// strictly increasing, agree to within the held-out leftover, and lower
-/// the camera's held-out leftover in stored levels
+/// A camera's response is calibrated where every fit of it met the
+/// tolerance, its curves are strictly increasing, its standard error over
+/// groups of photographs is below the held-out leftover, and it lowers the
+/// camera's held-out leftover in stored levels
 /// ([`camera_response_reasons`](ColourCalibration::camera_response_reasons)
 /// says which of these failed for a camera left not calibrated). The
 /// vignetting is decided first, from half fits without a response. The
@@ -597,7 +658,7 @@ impl<'r> ReadViews<'r> {
 ///
 /// `progress` receives a phase `render tiles` that counts the points
 /// rendered and a phase `fit colour model` that counts the fits finished, of
-/// eleven, each count never decreasing. The photographs are read through
+/// twenty, each count never decreasing. The photographs are read through
 /// `pool`, the region pool the caller made for this call.
 ///
 /// # Errors
@@ -943,6 +1004,96 @@ pub(super) enum ResponseTerm {
     Left,
 }
 
+/// Whether a fit holds each gain's trimmed texels after
+/// [`TRIM_FREE_ROUNDS`] rounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TrimHold {
+    /// The calibration as it is run: rounds after [`TRIM_FREE_ROUNDS`] read
+    /// every gain over the texels the last of those rounds trimmed it to.
+    AfterFreeRounds,
+    /// Every round trims every gain afresh: what a test compares the hold
+    /// against.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Never,
+}
+
+/// What the keep rule reads of one camera's response.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct ResponseEvidence {
+    /// Whether every fit of the response met the tolerance.
+    pub converged: bool,
+    /// Whether every fit of the response ended on a curve its own last
+    /// increment reached, rather than on the last strictly increasing one
+    /// short of a curve that is not.
+    pub increasing: bool,
+    /// The curve's standard error at the covered level, in stops.
+    pub standard_error_stops: f32,
+    /// The smallest of the three channels' held-out leftovers of the half
+    /// fits with the responses, in stops.
+    pub held_out_leftover_stops: f32,
+    /// The camera's held-out leftover in stored levels without the
+    /// responses.
+    pub levels_without: f32,
+    /// The same with the responses.
+    pub levels_with: f32,
+}
+
+/// Why the keep rule leaves a camera's response not calibrated, or `None`
+/// where it keeps it: the first of not converged, not increasing, not
+/// determined and not better that holds. A `NaN` figure is not below its
+/// bar, so it keeps no response.
+pub(super) fn response_reason(e: &ResponseEvidence) -> Option<UncalibratedResponseReason> {
+    if !e.converged {
+        Some(UncalibratedResponseReason::NotConverged)
+    } else if !e.increasing {
+        Some(UncalibratedResponseReason::NotIncreasing)
+    } else if e
+        .standard_error_stops
+        .partial_cmp(&e.held_out_leftover_stops)
+        != Some(Less)
+    {
+        Some(UncalibratedResponseReason::NotDetermined {
+            standard_error_stops: e.standard_error_stops,
+            held_out_leftover_stops: e.held_out_leftover_stops,
+        })
+    } else if e.levels_with.partial_cmp(&e.levels_without) != Some(Less) {
+        Some(UncalibratedResponseReason::NotBetter {
+            levels_without: e.levels_without,
+            levels_with: e.levels_with,
+        })
+    } else {
+        None
+    }
+}
+
+/// The group of photographs image `image` is in, of
+/// [`RESPONSE_JACKKNIFE_GROUPS`]: a hash of its index ([`splitmix64`]), so
+/// the grouping is the same on every run and follows no pattern in the
+/// order of the images.
+pub(super) fn response_jackknife_group(image: u32) -> usize {
+    let mut state = u64::from(image);
+    (splitmix64(&mut state) % RESPONSE_JACKKNIFE_GROUPS as u64) as usize
+}
+
+/// The points `points` with every view of an image in group `group` left
+/// out, less those left with fewer than two views.
+fn without_group(points: &[PointTiles], group: usize) -> Vec<PointTiles> {
+    points
+        .iter()
+        .filter_map(|point| {
+            let views: Vec<TileView> = (point.views.iter())
+                .filter(|view| response_jackknife_group(view.image) != group)
+                .cloned()
+                .collect();
+            (views.len() >= 2).then_some(PointTiles {
+                point: point.point,
+                texels: point.texels,
+                views,
+            })
+        })
+        .collect()
+}
+
 /// The calibration from rendered tiles on: the folds, what is kept, the fit
 /// on every point and the report.
 pub(super) fn calibrate_from_tiles(
@@ -951,6 +1102,28 @@ pub(super) fn calibrate_from_tiles(
     camera_count: usize,
     options: &ColourCalibrationOptions,
     response_term: ResponseTerm,
+    progress: &Progress<'_>,
+) -> Result<ColourCalibration, ColourCalibrationError> {
+    calibrate_from_tiles_holding(
+        rendered,
+        image_cameras,
+        camera_count,
+        options,
+        response_term,
+        TrimHold::AfterFreeRounds,
+        progress,
+    )
+}
+
+/// [`calibrate_from_tiles`], with or without the hold of each gain's
+/// trimmed texels.
+pub(super) fn calibrate_from_tiles_holding(
+    rendered: &Rendered,
+    image_cameras: &[u32],
+    camera_count: usize,
+    options: &ColourCalibrationOptions,
+    response_term: ResponseTerm,
+    hold: TrimHold,
     progress: &Progress<'_>,
 ) -> Result<ColourCalibration, ColourCalibrationError> {
     let points = &rendered.points;
@@ -978,6 +1151,7 @@ pub(super) fn calibrate_from_tiles(
         camera_response_standard_errors_stops: vec![f32::NAN; camera_count],
         camera_response_reasons: vec![Some(UncalibratedResponseReason::NoData); camera_count],
         rounds: 0,
+        converged: true,
         options: *options,
     };
     let finished = |fits: u64| progress.count(fits, Some(FIT_COUNT), "fits");
@@ -1040,6 +1214,7 @@ pub(super) fn calibrate_from_tiles(
         covered_levels: &covered_levels,
         options,
         progress,
+        hold,
     };
     let with_data: Vec<bool> = calibration
         .image_observation_counts
@@ -1057,7 +1232,7 @@ pub(super) fn calibrate_from_tiles(
     let all: Vec<usize> = (0..points.len()).collect();
     let identity = ColourModel::identity(image_count, camera_count);
     let mut uncorrected = HeldOut::new(points.len());
-    fitter.residuals_through(&identity, &all, &mut uncorrected)?;
+    fitter.residuals_through(&identity, &all, false, &mut uncorrected)?;
     calibration.uncorrected_spread_stops_rgb = leftover(&uncorrected.stops).per_channel;
 
     // The two folds without vignetting, then with it.
@@ -1157,8 +1332,43 @@ pub(super) fn calibrate_from_tiles(
         None
     };
     finished(8);
+    // The fit of the terms of the pair with the responses on every point,
+    // and the refits that each leave out the views of one group of
+    // photographs, started from it: what the standard error of each
+    // response is read from.
+    let response_terms = FitTerms {
+        images: &with_data,
+        vignetting: &keep_vignetting,
+        response: &response_fitted,
+    };
+    let mut response_base = None;
+    let mut refits: Vec<Option<Fitted>> = Vec::new();
+    if response_pair.is_some() {
+        let base = fitter.fit(response_terms, &all, None)?;
+        finished(9);
+        for group in 0..RESPONSE_JACKKNIFE_GROUPS {
+            let kept = without_group(points, group);
+            let left_out =
+                kept.iter().map(|p| p.views.len()).sum::<usize>() < calibration.observation_count;
+            // A group that holds no used view leaves the fit as it is.
+            refits.push(if left_out {
+                let refitter = Fitter {
+                    points: &kept,
+                    ..fitter
+                };
+                let on: Vec<usize> = (0..kept.len()).collect();
+                Some(refitter.fit(response_terms, &on, Some(&base.model))?)
+            } else {
+                None
+            });
+            finished(10 + group as u64);
+        }
+        response_base = Some(base);
+    } else {
+        finished(9 + RESPONSE_JACKKNIFE_GROUPS as u64);
+    }
     let mut keep_response = vec![false; camera_count];
-    if let Some(with) = &response_pair {
+    if let (Some(with), Some(base)) = (&response_pair, &response_base) {
         let without_levels = match &kept_vignetting_pair {
             Some(pair) => &pair.levels,
             None if keep_vignetting == camera_with_data => vignetted_levels,
@@ -1180,38 +1390,52 @@ pub(super) fn calibrate_from_tiles(
                 .collect();
             robust_sd(&mut values) as f32
         };
+        // Per camera, which groups hold a used view of it.
+        let mut camera_groups = vec![[false; RESPONSE_JACKKNIFE_GROUPS]; camera_count];
+        for view in points.iter().flat_map(|p| &p.views) {
+            camera_groups[view.camera as usize][response_jackknife_group(view.image)] = true;
+        }
         for camera in 0..camera_count {
             if !response_fitted[camera] {
                 continue;
             }
-            let [a, b] = [0, 1].map(|half| with.responses[half][camera]);
-            // The two curves differ most at the covered level, where the
-            // one-coefficient form is largest.
-            let level = covered_levels[camera];
-            let standard_error = 0.5 * (a.log2_gain(level) - b.log2_gain(level)).abs();
-            calibration.camera_response_standard_errors_stops[camera] = standard_error;
-            let (levels_without, levels_with) = (
-                camera_levels(without_levels, &chosen, camera),
-                camera_levels(&with.levels, &with.stops, camera),
-            );
-            // A `NaN` figure is not below its bar, so it keeps no response.
-            let reason = if with.not_increasing[0][camera] || with.not_increasing[1][camera] {
-                Some(UncalibratedResponseReason::NotIncreasing)
-            } else if standard_error < bar {
-                if levels_with < levels_without {
-                    None
-                } else {
-                    Some(UncalibratedResponseReason::NotBetter {
-                        levels_without,
-                        levels_with,
-                    })
-                }
+            // The camera's fits: the two half fits, the fit on every point
+            // and the refits that leave out a group holding a view of it.
+            let its_refits: Vec<&Fitted> = (refits.iter().zip(camera_groups[camera]))
+                .filter(|(_, holds)| *holds)
+                .filter_map(|(refit, _)| refit.as_ref())
+                .collect();
+            let converged = with.converged == [true; 2]
+                && base.converged
+                && its_refits.iter().all(|refit| refit.converged);
+            let increasing = !(with.not_increasing[0][camera]
+                || with.not_increasing[1][camera]
+                || base.not_increasing[camera]
+                || its_refits.iter().any(|refit| refit.not_increasing[camera]));
+            let standard_error_stops = if its_refits.len() < RESPONSE_JACKKNIFE_MIN_GROUPS {
+                f32::INFINITY
             } else {
-                Some(UncalibratedResponseReason::NotDetermined {
-                    standard_error_stops: standard_error,
-                    held_out_leftover_stops: bar,
-                })
+                let coefficients: Vec<f64> = (its_refits.iter())
+                    .map(|refit| f64::from(refit.model.response[camera].coefficient))
+                    .collect();
+                let g = coefficients.len() as f64;
+                let mean = coefficients.iter().sum::<f64>() / g;
+                let squares: f64 = coefficients.iter().map(|b| (b - mean).powi(2)).sum();
+                // The curve at the covered level is the coefficient times
+                // `q²` there.
+                let level = covered_levels[camera];
+                let q2 = sfmtool_sfmr_format::colour_response_log2_gain(1.0, level, level);
+                ((g - 1.0) / g * squares).sqrt() as f32 * q2
             };
+            calibration.camera_response_standard_errors_stops[camera] = standard_error_stops;
+            let reason = response_reason(&ResponseEvidence {
+                converged,
+                increasing,
+                standard_error_stops,
+                held_out_leftover_stops: bar,
+                levels_without: camera_levels(without_levels, &chosen, camera),
+                levels_with: camera_levels(&with.levels, &with.stops, camera),
+            });
             calibration.camera_response_reasons[camera] = reason;
             keep_response[camera] = reason.is_none();
         }
@@ -1308,8 +1532,13 @@ pub(super) fn calibrate_from_tiles(
         run = fitter.held_out(terms)?;
         &run
     };
-    finished(10);
-    let fitted = fitter.fit(terms, &all)?;
+    finished(FIT_COUNT - 1);
+    // The fit on every point; where its terms are those of the fit the
+    // standard errors started from, it is that fit.
+    let fitted = match response_base {
+        Some(base) if keep_image == with_data && keep_response == response_fitted => base,
+        _ => fitter.fit(terms, &all, None)?,
+    };
     finished(FIT_COUNT);
 
     if keep_image.iter().any(|&kept| kept) {
@@ -1321,6 +1550,7 @@ pub(super) fn calibrate_from_tiles(
         calibration.held_out_leftover_chromatic_stops = spread.chromatic;
         calibration.held_out_leftover_levels_rgb = leftover_levels(held_out);
         calibration.rounds = fitted.rounds;
+        calibration.converged = fitted.converged;
     }
     Ok(calibration)
 }
@@ -1361,6 +1591,8 @@ struct HeldOut {
     /// coefficient whose curve is not strictly increasing, and so ended on
     /// the last one that is.
     not_increasing: [Vec<bool>; 2],
+    /// Per half fit, whether it met the tolerance.
+    converged: [bool; 2],
 }
 
 impl HeldOut {
@@ -1371,15 +1603,18 @@ impl HeldOut {
             levels: vec![Vec::new(); points],
             responses: Default::default(),
             not_increasing: Default::default(),
+            converged: [false; 2],
         }
     }
 }
 
-/// One fit: the recentred model, the rounds it ran and, per camera, whether
-/// its last round reached a response that is not strictly increasing.
+/// One fit: the recentred model, the rounds it ran, whether its last round
+/// met the tolerance and, per camera, whether its last round reached a
+/// response that is not strictly increasing.
 struct Fitted {
     model: ColourModel,
     rounds: usize,
+    converged: bool,
     not_increasing: Vec<bool>,
 }
 
@@ -1449,6 +1684,7 @@ fn leftover(residuals: &Residuals) -> Leftover {
 }
 
 /// What every fit of one calibration shares.
+#[derive(Clone, Copy)]
 struct Fitter<'a, 'p> {
     points: &'a [PointTiles],
     sets: &'a [u32],
@@ -1459,33 +1695,35 @@ struct Fitter<'a, 'p> {
     covered_levels: &'a [f32],
     options: &'a ColourCalibrationOptions,
     progress: &'a Progress<'p>,
+    hold: TrimHold,
 }
 
 impl Fitter<'_, '_> {
     /// `y` of every view of the points `of`, read through `model`, with what
-    /// `reads` asks for beside it, in parallel across points. The result is
-    /// in the order of `of`.
+    /// `reads` asks for beside it, in parallel across points. Each gain is
+    /// trimmed afresh, or, with `held`, fitted on the texels `held` holds for
+    /// its point, one entry per entry of `of`. The result is in the order of
+    /// `of`.
     fn read(
         &self,
         model: &ColourModel,
         of: &[usize],
         reads: PointReads,
+        held: Option<&[Vec<bool>]>,
     ) -> Result<Vec<PointReading>, Cancelled> {
         let tables = ResponseTables::of(model);
         let readings: Vec<PointReading> = of
             .par_iter()
-            .map_init(GainScratch::default, |scratch, &p| {
+            .enumerate()
+            .map_init(GainScratch::default, |scratch, (i, &p)| {
                 if self.progress.is_cancelled() {
                     return PointReading::default();
                 }
-                read_point(
-                    &self.points[p],
-                    model,
-                    &tables,
-                    self.options.trim_share,
-                    reads,
-                    scratch,
-                )
+                let texels = match held {
+                    Some(held) => GainTexels::Held(&held[i]),
+                    None => GainTexels::Trimmed(self.options.trim_share),
+                };
+                read_point(&self.points[p], model, &tables, texels, reads, scratch)
             })
             .collect();
         self.progress.check_cancel()?;
@@ -1504,7 +1742,23 @@ impl Fitter<'_, '_> {
     /// increment would leave the curve not strictly increasing ends on the
     /// largest coefficient toward it that keeps it increasing, so every
     /// model a fit reads through, and the one it returns, has an inverse.
-    fn fit(&self, terms: FitTerms<'_>, on: &[usize]) -> Result<Fitted, Cancelled> {
+    ///
+    /// With `start`, a model fitted with the same terms, the fit starts from
+    /// it instead of the identity: each fitted image's record, each fitted
+    /// camera's vignetting and response coefficient, recentred over the
+    /// images the fit fits.
+    ///
+    /// Under [`TrimHold::AfterFreeRounds`], the rounds after
+    /// [`TRIM_FREE_ROUNDS`] read each gain over the texels the last of those
+    /// rounds trimmed it to. The fit ends on the first round that changes
+    /// nothing by the tolerance, and is then converged, or after
+    /// `max_rounds`.
+    fn fit(
+        &self,
+        terms: FitTerms<'_>,
+        on: &[usize],
+        start: Option<&ColourModel>,
+    ) -> Result<Fitted, Cancelled> {
         let mut observed = vec![false; self.image_count];
         for view in on.iter().flat_map(|&p| &self.points[p].views) {
             observed[view.image as usize] = true;
@@ -1538,15 +1792,59 @@ impl Fitter<'_, '_> {
                 })
                 .collect(),
         };
+        if let Some(start) = start {
+            for ((record, from), &fitted) in (model.images.iter_mut())
+                .zip(&start.images)
+                .zip(terms.images)
+            {
+                if fitted {
+                    *record = ImageColourRecord {
+                        calibrated: true,
+                        ..*from
+                    };
+                }
+            }
+            for ((vignetting, from), &fitted) in (model.vignetting.iter_mut())
+                .zip(&start.vignetting)
+                .zip(terms.vignetting)
+            {
+                if fitted {
+                    vignetting.coefficients_rgb = from.coefficients_rgb;
+                }
+            }
+            for ((response, from), &fitted) in (model.response.iter_mut())
+                .zip(&start.response)
+                .zip(terms.response)
+            {
+                if fitted {
+                    response.coefficient = from.coefficient;
+                }
+            }
+            model
+                .recentre(self.sets)
+                .expect("the sets hold one entry per image");
+        }
         let mut not_increasing = vec![false; model.response.len()];
         let mut rounds = 0;
+        let mut converged = false;
+        // Per point of `on`, the texels each gain is held to, once recorded.
+        let mut held: Option<Vec<Vec<bool>>> = None;
         while rounds < self.options.max_rounds {
             rounds += 1;
+            let record = self.hold == TrimHold::AfterFreeRounds && rounds == TRIM_FREE_ROUNDS;
             let reads = PointReads {
                 regressors: fits_response,
                 levels: false,
+                kept: record,
             };
-            let readings = self.read(&model, on, reads)?;
+            let mut readings = self.read(&model, on, reads, held.as_deref())?;
+            if record {
+                held = Some(
+                    (readings.iter_mut())
+                        .map(|reading| std::mem::take(&mut reading.kept))
+                        .collect(),
+                );
+            }
             let mut rows = Vec::new();
             let mut groups = Vec::with_capacity(on.len());
             for (&p, reading) in on.iter().zip(&readings) {
@@ -1610,30 +1908,34 @@ impl Fitter<'_, '_> {
                 .recentre(self.sets)
                 .expect("the sets hold one entry per image");
             if largest_change(&before, &model) < self.options.tolerance_stops {
+                converged = true;
                 break;
             }
         }
         Ok(Fitted {
             model,
             rounds,
+            converged,
             not_increasing,
         })
     }
 
-    /// The residuals of the points `of` read through `model`, in stops and
-    /// in stored levels, written into their places of `into`, which holds
-    /// one entry per point.
+    /// The residuals of the points `of` read through `model`, in stops and,
+    /// with `levels`, in stored levels, written into their places of
+    /// `into`, which holds one entry per point.
     fn residuals_through(
         &self,
         model: &ColourModel,
         of: &[usize],
+        levels: bool,
         into: &mut HeldOut,
     ) -> Result<(), Cancelled> {
         let reads = PointReads {
             regressors: false,
-            levels: true,
+            levels,
+            kept: false,
         };
-        let readings = self.read(model, of, reads)?;
+        let readings = self.read(model, of, reads, None)?;
         let mut column = Vec::new();
         // Each view's value less the median of the point's views, per
         // channel, over the views that have a value there.
@@ -1672,10 +1974,11 @@ impl Fitter<'_, '_> {
         let (one, other) = (half(true), half(false));
         let mut held_out = HeldOut::new(self.points.len());
         for (at, (train, test)) in [(&one, &other), (&other, &one)].into_iter().enumerate() {
-            let fitted = self.fit(terms, train)?;
-            self.residuals_through(&fitted.model, test, &mut held_out)?;
+            let fitted = self.fit(terms, train, None)?;
+            self.residuals_through(&fitted.model, test, true, &mut held_out)?;
             held_out.responses[at] = fitted.model.response.clone();
             held_out.not_increasing[at] = fitted.not_increasing;
+            held_out.converged[at] = fitted.converged;
         }
         Ok(held_out)
     }

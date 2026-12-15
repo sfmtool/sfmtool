@@ -3845,13 +3845,23 @@ a file whose every camera has the identity response below.
   coefficient of `0` whatever the covered level.
 - **The curve is strictly increasing.** `Λ_k(m) = decode(m / 255) /
   2^(log2 w_k(m))` is the light camera `k` stores as `m` in a pixel's
-  brightest channel. It is finite and strictly increasing over the stored
-  values `0, 1, …, 255`, and from the stored value below `M_k` to `M_k`
-  itself where `M_k` is not a whole number, so that two stored values never
-  stand for one light and the curve can be inverted. Any coefficient of `0`
-  or below that keeps `Λ_k` finite passes; a positive one passes while it
-  is below the slope of `log2 decode`, about `0.82` for a covered level of
-  `255`.
+  brightest channel. As a function of a real stored value `m` it is
+  strictly increasing over the whole scale `0 ..= 255`, between whole
+  values as well as at them, so that two stored values never stand for one
+  light and the curve can be inverted. A response meets this rule exactly
+  when its coefficient `b_k` and covered level are finite, a positive `b_k`
+  is under the bound below, and the 32-bit float value of `Λ_k` at each
+  whole stored value `0, 1, …, 255`, and at `M_k` where `M_k` is not a
+  whole number, is finite and greater than the one before it. The bound:
+  `Λ_k` is the decode up to `128` and the decode times a constant past
+  `M_k`, both increasing, and on `[128, M_k]` its slope in stops is
+  `2.4 / ((m + 14.025) ln 2) − 2 b_k (m − 128) / 127²`. For `b_k ≤ 0` that
+  is positive, so any coefficient of `0` or below that keeps `Λ_k` finite
+  passes. For `b_k > 0` the first term falls and the second rises with
+  `m`, so the slope is least at `M_k`, and the curve is strictly increasing
+  exactly when `b_k < 127² · 2.4 / (2 (M_k − 128)(M_k + 14.025) ln 2)`, with
+  `M_k` taken as at most `255`: about `0.817` for a covered level of `255`,
+  and larger the nearer the covered level is to `128`.
 - **The inverse**, what photograph `i` stores for a colour of the common
   colour space, takes each channel `E_ch = L_common,ch · 2^(Δt_i + c_i,ch +
   log2 v_k,ch(r(x)))`, finds the stored value `m` at which `Λ_k(m)` is the

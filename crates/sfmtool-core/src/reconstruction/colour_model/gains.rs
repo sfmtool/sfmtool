@@ -138,6 +138,18 @@ impl ResponseTables {
     }
 }
 
+/// Which texels of a view [`read_point`] fits the view's gain on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum GainTexels<'a> {
+    /// The trimmed gain: the share of the texels given, those with the
+    /// smallest residuals, chosen afresh in [`TRIM_PASSES`] passes.
+    Trimmed(f32),
+    /// One least-squares gain over the texels a trimmed read of the same
+    /// point recorded ([`PointReading::kept`]): one flag per view, channel
+    /// and texel, in that order, and no trimming.
+    Held(&'a [bool]),
+}
+
 /// What [`read_point`] reads of a point beside its gains.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct PointReads {
@@ -145,6 +157,8 @@ pub(super) struct PointReads {
     pub regressors: bool,
     /// The mean difference in stored levels of each view and channel.
     pub levels: bool,
+    /// Which texels each view's gain was fitted on, per channel.
+    pub kept: bool,
 }
 
 /// What [`read_point`] read of one point: one entry per view, or none where
@@ -162,6 +176,9 @@ pub(super) struct PointReading {
     /// stored value less the value its photograph stores for the per-texel
     /// median of the point's other views, in stored levels.
     pub levels: Vec<[f32; 3]>,
+    /// Per view, channel and texel, in that order: whether the view's gain
+    /// in the channel was fitted on the texel. Empty where not asked for.
+    pub kept: Vec<bool>,
 }
 
 /// Scratch buffers of [`read_point`], reused from point to point.
@@ -203,14 +220,15 @@ pub(super) fn read_point_gains(
         point,
         model,
         tables,
-        trim_share,
+        GainTexels::Trimmed(trim_share),
         PointReads::default(),
         scratch,
     )
     .gains
 }
 
-/// The gains of [`read_point_gains`] with what `reads` asks for beside them.
+/// The gains of [`read_point_gains`], each fitted on the texels `texels`
+/// says, with what `reads` asks for beside them.
 ///
 /// **The response regressor** of a view and channel is what the view's `y`
 /// changes by, to first order, per stop added to its camera's response
@@ -238,7 +256,7 @@ pub(super) fn read_point(
     point: &PointTiles,
     model: &ColourModel,
     tables: &ResponseTables,
-    trim_share: f32,
+    texels: GainTexels<'_>,
     reads: PointReads,
     scratch: &mut GainScratch,
 ) -> PointReading {
@@ -254,6 +272,11 @@ pub(super) fn read_point(
         gains: vec![[f32::NAN; 3]; n],
         regressors: empty(reads.regressors),
         levels: empty(reads.levels),
+        kept: if reads.kept {
+            vec![true; 3 * n * m]
+        } else {
+            Vec::new()
+        },
     };
     if n < 2 || m == 0 {
         return reading;
@@ -302,13 +325,22 @@ pub(super) fn read_point(
             scratch.all_targets[c * n * m..(c + 1) * n * m].copy_from_slice(&scratch.targets);
         }
         for (v, gain) in gains.iter_mut().enumerate() {
-            let g = trimmed_gain(
+            let (x, t) = (
                 &scratch.values[v * m..(v + 1) * m],
                 &scratch.targets[v * m..(v + 1) * m],
-                trim_share,
-                &mut scratch.residuals,
-                &mut scratch.sorted,
             );
+            let flags = (3 * v + c) * m..(3 * v + c + 1) * m;
+            let g = match texels {
+                GainTexels::Trimmed(trim_share) => trimmed_gain(
+                    x,
+                    t,
+                    trim_share,
+                    reading.kept.get_mut(flags),
+                    &mut scratch.residuals,
+                    &mut scratch.sorted,
+                ),
+                GainTexels::Held(kept) => held_gain(x, t, &kept[flags]),
+            };
             gain[c] = if g.is_finite() && g > 0.0 {
                 -g.log2()
             } else {
@@ -360,11 +392,13 @@ pub(super) fn read_point(
 
 /// The gain `g` minimising `Σ (t − g·x)²` over the texels kept, refitted
 /// over the `trim_share` of texels with the smallest `|t − g·x|` of the pass
-/// before. `NaN` where the kept `x` are all zero.
+/// before. `NaN` where the kept `x` are all zero. Where `kept` is given, it
+/// is set to which texels the last pass was fitted on.
 fn trimmed_gain(
     x: &[f32],
     t: &[f32],
     trim_share: f32,
+    kept: Option<&mut [bool]>,
     residuals: &mut Vec<f32>,
     sorted: &mut Vec<f64>,
 ) -> f32 {
@@ -391,7 +425,27 @@ fn trimmed_gain(
         }
         bound = quantile_in_place(sorted, f64::from(trim_share)) as f32;
     }
+    // The last pass, the one that ended the loop, summed the texels whose
+    // residual of the pass before is within that pass's bound.
+    if let Some(kept) = kept {
+        for (kept, &r) in kept.iter_mut().zip(residuals.iter()) {
+            *kept = r <= bound;
+        }
+    }
     gain
+}
+
+/// The gain `g` minimising `Σ (t − g·x)²` over the texels `kept` marks, with
+/// no trimming. `NaN` where those `x` are all zero.
+fn held_gain(x: &[f32], t: &[f32], kept: &[bool]) -> f32 {
+    let (mut xt, mut xx) = (0.0_f32, 0.0_f32);
+    for ((&x, &t), &kept) in x.iter().zip(t).zip(kept) {
+        if kept {
+            xt += x * t;
+            xx += x * x;
+        }
+    }
+    xt / xx
 }
 
 /// One view of a point by an image that is not calibrated, to be compared
@@ -498,6 +552,7 @@ pub(super) fn read_gains_against_references(
                 &x,
                 &t,
                 trim_share,
+                None,
                 &mut scratch.residuals,
                 &mut scratch.sorted,
             );

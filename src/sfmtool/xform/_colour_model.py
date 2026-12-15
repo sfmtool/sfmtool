@@ -24,6 +24,10 @@ CALIBRATE_COLOUR_MODEL_IMAGES = ("all", "uncalibrated")
 # The most image names a summary line lists before it gives the rest as a count.
 _LISTED_IMAGES = 10
 
+# What the line of a joint calibration's rounds adds where the fit on every
+# point ended on the most rounds allowed without meeting its tolerance.
+_NOT_CONVERGED_ROUNDS = ", the most allowed, without meeting the tolerance"
+
 
 class CalibrateColourModelTransform:
     """Calibrate the colour model from the reconstruction's own tracks.
@@ -154,7 +158,8 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     a vignetting curve and to what radius, which cameras' responses are
     calibrated, to what level and with what ``log2_response`` there, the
     cameras with data whose responses are not, and why, and the images left
-    not calibrated."""
+    not calibrated. Where the fit on every point ended on the most rounds
+    allowed without meeting its tolerance, the line of the rounds says so."""
     calibrated = report["calibrated_image_count"]
     images, points = len(names), report["point_count"]
     observations, rounds = report["observation_count"], report["rounds"]
@@ -163,6 +168,7 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
         f"from {points} point{'' if points == 1 else 's'} and {observations} "
         f"observation{'' if observations == 1 else 's'} in {rounds} "
         f"round{'' if rounds == 1 else 's'}"
+        + ("" if report["converged"] else _NOT_CONVERGED_ROUNDS)
     ]
     if calibrated == 0:
         lines.append(
@@ -251,12 +257,24 @@ def _response_reason(reason: dict) -> str:
     """One entry of a joint report's ``camera_response_reasons``, for a
     camera with data, as a phrase."""
     name = reason["reason"]
+    if name == "not_converged":
+        return (
+            "not converged: a fit of its response did not meet the tolerance in "
+            "the rounds allowed"
+        )
     if name == "not_increasing":
         return (
-            "not increasing: the curve of a half fit is not strictly increasing, "
-            "so two stored levels would stand for one light"
+            "not increasing: the curve of a fit of its response is not strictly "
+            "increasing, so two stored levels would stand for one light"
         )
     if name == "not_determined":
+        # An infinite standard error is that of a camera whose photographs
+        # fall in too few of the jackknife's groups to read one from.
+        if reason["standard_error_stops"] == float("inf"):
+            return (
+                "not determined: its views are in fewer than three groups of "
+                "photographs, too few for a standard error"
+            )
         return (
             f"not determined: standard error {reason['standard_error_stops']:.3f} "
             f"stops, not below the leftover {reason['held_out_leftover_stops']:.3f}"

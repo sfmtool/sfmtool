@@ -1246,7 +1246,7 @@ fn the_calibration_reports_its_phases_and_counts_in_order_and_stops_when_cancell
                 "{unit}: {of_unit:?}"
             );
         }
-        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 11);
+        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 20);
     }
     // Cancelled when the fit begins: the render is done and no fit runs to
     // its end.
@@ -1432,7 +1432,7 @@ fn a_tile_through_the_identity_model_is_the_tile_and_reads_the_same() {
         .unwrap();
     let common = tile_in_common_colour(&tile, &positions, &identity).unwrap();
     assert_eq!(common.valid, tile.valid);
-    let encoded = common.encoded_rgb(&CameraResponse::default());
+    let encoded = common.encoded_rgb(&CameraResponse::default()).unwrap();
     let back = ViewTile {
         samples: encoded.mapv(|v| v.round() as u8),
         ..tile.clone()

@@ -78,5 +78,7 @@ is then the input's reconstruction as it was.
 drops the model of a calibrated copy of the seoul_bull ground truth, checks
 the summary's counts and that the file read back holds the identity model
 with no calibration record, and checks that a second drop prints `No colour
-model to drop`. It also checks that `sfm xform --help` lists both colour
+model to drop`. A copy of that calibrated file given a calibrated response
+by hand is dropped too, with the camera counted as having had a calibrated
+response and the response not calibrated after it. It also checks that `sfm xform --help` lists both colour
 model options with their first sentences.

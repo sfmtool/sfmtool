@@ -221,11 +221,12 @@ impl CameraResponse {
 
     /// Whether the light the camera stores as `m` in a pixel's brightest
     /// channel, `decode(m / 255) / w(m)`, is finite and strictly increasing
-    /// over the stored values `0 ..= 255`, so that the curve can be inverted
-    /// ([`ResponseCurve::encode`]). It is for any coefficient of `0` or
-    /// below that keeps the light finite, and for a positive one under the
-    /// slope of the decode, about `0.82` at a covered level of `255`. The
-    /// `.sfmr` format's rule
+    /// over the stored scale `0 ..= 255`, between whole values as well as at
+    /// them, so that the curve can be inverted ([`ResponseCurve::encode`]).
+    /// It is for any coefficient of `0` or below that keeps the light
+    /// finite, and for a positive one under the bound where the curve's
+    /// slope at the covered level is zero, about `0.82` at a covered level
+    /// of `255`. The `.sfmr` format's rule
     /// ([`sfmtool_sfmr_format::colour_response_is_increasing`]).
     pub fn is_increasing(&self) -> bool {
         sfmtool_sfmr_format::colour_response_is_increasing(self.coefficient, self.covered_level)
@@ -446,6 +447,9 @@ pub enum ColourModelError {
     /// with `C` at least 1, or its `valid` holds `valid` flags where the
     /// tile has `R × R` samples.
     TileShape { shape: [usize; 3], valid: usize },
+    /// A tile in the common colour space has samples of the shape `shape`,
+    /// whose third axis does not hold the three channels R, G and B.
+    CommonTileShape { shape: [usize; 3] },
 }
 
 impl std::fmt::Display for ColourModelError {
@@ -529,6 +533,11 @@ impl std::fmt::Display for ColourModelError {
                 f,
                 "the tile's samples have the shape {shape:?} and it has {valid} valid flags; \
                  a tile is (R, R, C) samples with C at least 1 and R x R flags"
+            ),
+            Self::CommonTileShape { shape } => write!(
+                f,
+                "the tile in the common colour space has samples of the shape {shape:?}; \
+                 its third axis must hold the three channels R, G and B"
             ),
         }
     }
@@ -1130,7 +1139,18 @@ impl CommonColourTile {
     /// tile this is, a tile of a photograph whose record is the identity
     /// comes back as its stored values, to within `0.01`. With an identity
     /// response it is [`srgb_encode`] of each sample.
-    pub fn encoded_rgb(&self, response: &CameraResponse) -> Array3<f32> {
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::CommonTileShape`] for a tile a caller built whose
+    /// samples do not hold three channels.
+    pub fn encoded_rgb(&self, response: &CameraResponse) -> Result<Array3<f32>, ColourModelError> {
+        let shape = self.linear_rgb.shape();
+        if shape[2] != 3 {
+            return Err(ColourModelError::CommonTileShape {
+                shape: [shape[0], shape[1], shape[2]],
+            });
+        }
         let curve = response.curve();
         let mut encoded = self.linear_rgb.clone();
         for mut sample in encoded.lanes_mut(ndarray::Axis(2)) {
@@ -1139,7 +1159,7 @@ impl CommonColourTile {
                 sample[c] = stored[c];
             }
         }
-        encoded
+        Ok(encoded)
     }
 }
 

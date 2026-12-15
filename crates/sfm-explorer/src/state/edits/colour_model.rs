@@ -223,19 +223,26 @@ fn calibrated_count(calibration: &ColourCalibration) -> usize {
 
 /// What a joint calibration did, as the Action Log says it: the version
 /// label, then the held-out leftover in stored levels, the points,
-/// observations and rounds it was fitted from, the response of each camera
-/// in the words of `sfm xform --calibrate-colour-model`'s `Response
-/// calibrated` and `Response not calibrated` lines, and the images it left
-/// not calibrated. Where it calibrated no image it says the model is the
+/// observations and rounds it was fitted from, with the words of
+/// `sfm xform --calibrate-colour-model` where the fit on every point ended
+/// on the most rounds allowed without meeting its tolerance, the response of
+/// each camera in the words of `sfm xform --calibrate-colour-model`'s
+/// `Response calibrated` and `Response not calibrated` lines, and the images
+/// it left not calibrated. Where it calibrated no image it says the model is the
 /// identity model, with no leftover and no response.
 pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String {
     let images = calibration.model.images().len();
     let left = images - calibrated_count(calibration);
     let fitted_from = format!(
-        "from {} and {} in {}",
+        "from {} and {} in {}{}",
         counted(calibration.point_count, "point", "points"),
         counted(calibration.observation_count, "observation", "observations"),
         counted(calibration.rounds, "round", "rounds"),
+        if calibration.converged {
+            ""
+        } else {
+            ", the most allowed, without meeting the tolerance"
+        },
     );
     if left == images {
         return format!(
@@ -303,9 +310,24 @@ fn response_reason(reason: &UncalibratedResponseReason) -> Option<String> {
     // compile until the entry has words for it.
     match *reason {
         UncalibratedResponseReason::NoData => None,
+        UncalibratedResponseReason::NotConverged => Some(
+            "not converged: a fit of its response did not meet the tolerance in the rounds \
+             allowed"
+                .to_string(),
+        ),
         UncalibratedResponseReason::NotIncreasing => Some(
-            "not increasing: the curve of a half fit is not strictly increasing, so two \
-             stored levels would stand for one light"
+            "not increasing: the curve of a fit of its response is not strictly increasing, \
+             so two stored levels would stand for one light"
+                .to_string(),
+        ),
+        // An infinite standard error is that of a camera whose photographs
+        // fall in too few of the jackknife's groups to read one from.
+        UncalibratedResponseReason::NotDetermined {
+            standard_error_stops,
+            ..
+        } if standard_error_stops == f32::INFINITY => Some(
+            "not determined: its views are in fewer than three groups of photographs, too few \
+             for a standard error"
                 .to_string(),
         ),
         UncalibratedResponseReason::NotDetermined {

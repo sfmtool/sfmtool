@@ -235,15 +235,47 @@ pub fn colour_response_light(coefficient: f32, covered_level: f32, level: f32) -
         * (-colour_response_log2_gain(coefficient, covered_level, level)).exp2()
 }
 
-/// Whether a response's curve can be inverted: whether
+/// Whether a response's curve can be inverted: whether the light
 /// [`colour_response_light`] is finite and strictly increasing over the
-/// stored values `0 ..= 255`, and from the stored value below the covered
-/// level to the covered level itself where that is not a whole number.
-/// Otherwise two stored values would stand for one light. A coefficient of
-/// `0` or below passes at any size that keeps the light finite; a positive
-/// one passes while it stays under the slope of the decode, which is about
-/// `0.82` for a covered level of `255`.
+/// stored scale `0 ..= 255`, as a function of a real stored value, and the
+/// `f32` light of the whole stored values and of the covered level, the
+/// table an inverse is read from, rises from each of them to the next.
+/// Otherwise two stored values would stand for one light.
+///
+/// The light is the sRGB decode up to [`COLOUR_RESPONSE_START_LEVEL`] and
+/// past the covered level `M` the decode times a constant, both increasing.
+/// On `[128, M]` its slope in stops is
+/// `d/dm log2 decode(m) − 2 b (m − 128) / 127²`, `b` the coefficient. For
+/// `b <= 0` that is positive. For `b > 0` the decode's slope in stops falls
+/// as `m` rises (`128 / 255` is past its linear part) and the subtracted
+/// term rises, so the slope is least at `m = M`, and the curve is strictly
+/// increasing exactly when the slope there is positive:
+/// `b < 127² · decode'(M) / (2 (M − 128) · decode(M) · ln 2)`, with
+/// `decode'(M) / decode(M) = 2.4 / (M + 0.055 · 255)`. That bound is about
+/// `0.82` at a covered level of `255` and grows without limit as the
+/// covered level falls toward `128`. A coefficient of `0` or below passes
+/// at any size that keeps the light at 255 finite. Below the bound the
+/// `f32` table rises too wherever the covered level is whole or at least
+/// half a level above the whole value under it, as a calibration's covered
+/// levels are; the table is checked all the same, so that no rounding
+/// passes one that does not rise.
 pub fn colour_response_is_increasing(coefficient: f32, covered_level: f32) -> bool {
+    if !(coefficient.is_finite() && covered_level.is_finite()) {
+        return false;
+    }
+    let held = covered_level.min(255.0);
+    if coefficient > 0.0 && held > COLOUR_RESPONSE_START_LEVEL {
+        let held = f64::from(held);
+        let start = f64::from(COLOUR_RESPONSE_START_LEVEL);
+        let span = 255.0 - start;
+        let decode_slope = 2.4 / (held + 0.055 * 255.0);
+        let bound = span * span * decode_slope / (2.0 * (held - start) * std::f64::consts::LN_2);
+        if f64::from(coefficient) >= bound {
+            return false;
+        }
+    }
+    // The table: the light of each whole stored value, and of the covered
+    // level where it lies between two, finite and rising.
     let light = |level: f32| colour_response_light(coefficient, covered_level, level);
     let mut before = light(0.0);
     if !before.is_finite() {
@@ -251,8 +283,6 @@ pub fn colour_response_is_increasing(coefficient: f32, covered_level: f32) -> bo
     }
     for level in 1..=255u16 {
         let level = f32::from(level);
-        // The covered level, where it lies between two stored values, is
-        // where the curve's slope against the decode's is largest.
         if covered_level > level - 1.0 && covered_level < level {
             let at = light(covered_level);
             if !(at.is_finite() && at > before) {

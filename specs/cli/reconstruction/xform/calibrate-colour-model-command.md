@@ -147,7 +147,7 @@ ground truth with no value:
   Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.048); R 3.1, G 2.5, B 3.2 stored levels
   Vignetting kept: camera 0 to radius 0.83
   Response calibrated: by no camera
-  Response not calibrated: camera 0 (not better: leftover 2.95 stored levels with the response, not below 2.94 without)
+  Response not calibrated: camera 0 (not determined: standard error 0.217 stops, not below the leftover 0.076)
 ```
 
 On `dino_dog_toy`'s ground truth, whose camera keeps its response, the
@@ -163,8 +163,12 @@ response line reads:
   [_progress.py](../../../../src/sfmtool/_progress.py)).
 - **`Calibrated`** gives the images calibrated of the reconstruction's
   images, the points and observations the fit used, and the rounds the fit
-  on every point ran. Where no image is calibrated the line after it says
-  that the colour model is the identity model, and no other line follows.
+  on every point ran. Where that fit ended on the most rounds allowed
+  without meeting its tolerance (the report's `converged` is false), the
+  line goes on `, the most allowed, without meeting the tolerance`, as in
+  `in 20 rounds, the most allowed, without meeting the tolerance`. Where no
+  image is calibrated the line after it says that the colour model is the
+  identity model, and no other line follows.
 - **`Held-out leftover`** is what the model leaves unexplained per channel,
   in stops (three decimals), with its part common to the three channels and
   its chromatic part, and then per channel in stored levels (one decimal),
@@ -188,12 +192,16 @@ response line reads:
   `UncalibratedResponseReason`,
   [colour-model.md § "What is kept"](../../../core/reconstruction/colour-model.md#what-is-kept)),
   joined by `, `:
-  `not increasing: the curve of a half fit is not strictly increasing, so
-  two stored levels would stand for one light` for `not_increasing`; `not
-  determined: standard error S stops, not below the leftover L` for
-  `not_determined`, `S` and `L` each with three decimals; and `not better:
-  leftover W stored levels with the response, not below O without` for
-  `not_better`, each with two decimals.
+  `not converged: a fit of its response did not meet the tolerance in the
+  rounds allowed` for `not_converged`; `not increasing: the curve of a fit
+  of its response is not strictly increasing, so two stored levels would
+  stand for one light` for `not_increasing`; `not determined: standard
+  error S stops, not below the leftover L` for `not_determined`, `S` and
+  `L` each with three decimals, or, where the standard error is infinite,
+  `not determined: its views are in fewer than three groups of
+  photographs, too few for a standard error`; and `not better: leftover W
+  stored levels with the response, not below O without` for `not_better`,
+  each with two decimals.
   The step formats the reason and works out none of it.
 - **`Left not calibrated`**, printed only where there are such images,
   names the images the data do not determine, the first ten and the rest as
@@ -264,8 +272,10 @@ record is reset is calibrated again by `images=uncalibrated`, the summary
 naming it with its views, and that every other record, standard error,
 curve and response and the record's counts and leftover are kept bit for
 bit; the summary's lines for images left not calibrated and for responses
-calibrated and not calibrated, for given reports, each reason among them,
-and each sentence for one and for many; and that
+calibrated and not calibrated, for given reports, each reason among them
+and an infinite standard error, the line of the rounds for a fit that did
+not converge, and each sentence for one and for many; that a model given a
+calibrated response by hand is dropped with the response counted; and that
 `images=uncalibrated` on a model with no calibrated image, with the
 binding's sentence, and a `sift_files` reconstruction are refused with
 nothing written.

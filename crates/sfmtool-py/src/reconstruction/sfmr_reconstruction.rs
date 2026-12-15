@@ -1758,12 +1758,12 @@ impl PySfmrReconstruction {
     /// an :class:`ImagePyramidSet`, as :meth:`drop_patch_surfaces` takes
     /// them. A keyword left ``None`` takes the Rust default:
     /// ``min_observations`` 3 (at least 2), ``min_texels`` 20 (at least 1),
-    /// ``trim_share`` 0.8 (in ``(0, 1]``), ``max_rounds`` 10 (at least 1),
+    /// ``trim_share`` 0.8 (in ``(0, 1]``), ``max_rounds`` 20 (at least 1),
     /// ``tolerance_stops`` 0.003 (finite, 0 or more) and ``sampler``
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
     /// ``"anisotropic"``). ``progress``, a :class:`sfmtool.progress.Progress`,
     /// receives the phases ``render tiles``, with a count of ``points``, and
-    /// ``fit colour model``, with a count of ``fits`` up to 11; cancelling it
+    /// ``fit colour model``, with a count of ``fits`` up to 20; cancelling it
     /// stops the call. The points are rendered in parallel with the GIL
     /// released, while the calling thread takes the GIL every 50 ms to run
     /// Python's signal handlers and deliver the events, so Ctrl+C, or an
@@ -1783,7 +1783,10 @@ impl PySfmrReconstruction {
     /// ``held_out_leftover_chromatic_stops``,
     /// ``held_out_leftover_levels_rgb`` (three floats, the held-out leftover
     /// in stored levels, ``nan`` when nothing was calibrated),
-    /// ``uncorrected_spread_stops_rgb``, ``rounds``,
+    /// ``uncorrected_spread_stops_rgb``, ``rounds`` (the rounds the fit on
+    /// every point ran), ``converged`` (whether that fit met
+    /// ``tolerance_stops`` rather than ending on ``max_rounds`` short of
+    /// it; ``True`` when nothing was calibrated),
     /// ``camera_keeps_vignetting`` (``(C,)`` bool),
     /// ``camera_covered_radii`` (``(C,)`` float32),
     /// ``camera_response_coefficients`` (``(C,)`` float32, each camera's
@@ -1793,13 +1796,16 @@ impl PySfmrReconstruction {
     /// float32, each camera's ``log2_response`` at its covered level, in
     /// stops), ``camera_response_calibrated`` (``(C,)`` bool),
     /// ``camera_response_standard_errors_stops`` (``(C,)`` float32, the
-    /// standard error of each camera's response at its covered level,
-    /// ``nan`` for a camera with no data) and ``camera_response_reasons``, a
-    /// list with one entry per camera: ``None`` for a camera whose response
-    /// is calibrated, and otherwise a dict whose ``reason`` is
-    /// ``"no_data"`` (nothing to fit a curve to), ``"not_increasing"`` (a
-    /// half fit's curve is not strictly increasing), ``"not_determined"``
-    /// (with ``standard_error_stops`` and ``held_out_leftover_stops``: the
+    /// standard error of each camera's response at its covered level, by a
+    /// jackknife over groups of photographs, ``inf`` for a camera whose
+    /// views are in fewer than three groups and ``nan`` for a camera with no
+    /// data) and ``camera_response_reasons``, a list with one entry per
+    /// camera: ``None`` for a camera whose response is calibrated, and
+    /// otherwise a dict whose ``reason`` is ``"no_data"`` (nothing to fit a
+    /// curve to), ``"not_converged"`` (a fit of its response did not meet
+    /// ``tolerance_stops`` in ``max_rounds``), ``"not_increasing"`` (a fit's
+    /// curve is not strictly increasing), ``"not_determined"`` (with
+    /// ``standard_error_stops`` and ``held_out_leftover_stops``: the
     /// standard error is not below the leftover) or ``"not_better"`` (with
     /// ``levels_without`` and ``levels_with``: the camera's held-out leftover
     /// in stored levels is not lower with the responses). Its arrays are

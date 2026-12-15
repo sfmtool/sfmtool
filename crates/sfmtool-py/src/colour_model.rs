@@ -421,6 +421,7 @@ pub(crate) fn calibration_report_to_py<'py>(
         calibration.uncorrected_spread_stops_rgb,
     )?;
     d.set_item("rounds", calibration.rounds)?;
+    d.set_item("converged", calibration.converged)?;
     d.set_item(
         "camera_keeps_vignetting",
         read_only(
@@ -475,6 +476,7 @@ pub(crate) fn calibration_report_to_py<'py>(
                 r.set_item("reason", reason.name())?;
                 match reason {
                     UncalibratedResponseReason::NoData
+                    | UncalibratedResponseReason::NotConverged
                     | UncalibratedResponseReason::NotIncreasing => {}
                     UncalibratedResponseReason::NotDetermined {
                         standard_error_stops,

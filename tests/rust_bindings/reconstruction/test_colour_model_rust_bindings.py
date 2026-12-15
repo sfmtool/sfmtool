@@ -37,6 +37,7 @@ STATUS_COLUMNS = ("image_status", "camera_response_status")
 # the figures each carries.
 RESPONSE_REASONS = {
     "no_data": set(),
+    "not_converged": set(),
     "not_increasing": set(),
     "not_determined": {"standard_error_stops", "held_out_leftover_stops"},
     "not_better": {"levels_without", "levels_with"},
@@ -98,7 +99,9 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     assert report["state"] == "calibrated"
     assert report["calibrated_image_count"] == recon.image_count == 5
     assert report["image_calibrated"].tolist() == [True] * 5
-    assert 1 <= report["rounds"] <= 10
+    # The fit on every point met its tolerance short of the 20 rounds allowed.
+    assert 1 <= report["rounds"] < 20
+    assert report["converged"] is True
     assert report["point_count"] > 100
     for name in (
         "held_out_leftover_stops_rgb",
@@ -207,6 +210,10 @@ def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
 def test_the_options_reach_the_calibration_and_are_checked(recon, images):
     out, report = recon.calibrate_colour_model(images, max_rounds=1, sampler="bilinear")
     assert report["rounds"] == 1
+    # One round from the identity model does not meet the tolerance, so the
+    # report says so, and the camera's response is not kept for that reason.
+    assert report["converged"] is False
+    assert report["camera_response_reasons"] == [{"reason": "not_converged"}]
     options = out.colour_model["calibration"]["options"]
     assert options["max_rounds"] == 1
     assert options["sampler"] == "bilinear"

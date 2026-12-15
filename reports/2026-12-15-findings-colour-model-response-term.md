@@ -21,6 +21,13 @@ what that change covers.
   replace the figures.
 - **Effort:** an hour of runs. **Risk:** none.
 
+> _Status (2026-12-15): **Partially done** — since the response's standard
+> error is read by a jackknife over groups of photographs, `kerry_park`'s
+> second ground truth keeps no response, so its nested-split figures are
+> again those of the calibration it runs; the figures on `dino_dog_toy` and
+> Track View's mapping time remain to be measured, branch
+> `colour-model-response-term`._
+
 ## Code
 
 **The reader names no missing entry of the version 19 colour model**

@@ -117,6 +117,7 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         camera_response_standard_errors_stops: vec![f32::NAN],
         camera_response_reasons: vec![Some(UncalibratedResponseReason::NoData)],
         rounds: 4,
+        converged: true,
         options: ColourCalibrationOptions::default(),
     };
     let stored = StoredColourModel::from_calibration(&calibration).unwrap();
@@ -133,7 +134,7 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
     // The options as a file records them: the default sampler is the
     // sampler rule, with its threshold.
     let options = ColourCalibrationOptions::default();
-    assert_eq!(record.options.max_rounds, 10);
+    assert_eq!(record.options.max_rounds, 20);
     assert_eq!(
         record.options.min_observations as usize,
         options.min_observations
