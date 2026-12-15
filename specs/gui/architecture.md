@@ -565,7 +565,8 @@ Log line. When no face is found for a group, the line says so, the fonts are
 left as they were, and the characters draw as boxes as before.
 
 **Checking a file.** egui panics when a face in its font definitions does
-not open, so each file is checked before egui is given it, with
+not open, the first time a family that holds the face is used, so each file
+is checked before egui is given it, with
 [skrifa](https://crates.io/crates/skrifa), the font parser egui itself
 loads fonts with. `sfm-explorer` depends on it at the version and features
 epaint asks for, so it adds no crate to the build. A face passes when:
@@ -582,11 +583,13 @@ epaint asks for, so it adds no crate to the build. A face passes when:
 The character map the sample is checked against, and the `OS/2` weight, are
 read from the face skrifa opened, so they are the ones egui uses. Then the
 face taken for a group is built, alone, into egui's fonts once on the search
-thread, inside `catch_unwind`: when egui builds its fonts it also gives the
-face to skrifa's autohinter and to the harfrust shaper, which read further
-tables, and skrifa 0.44's autohinter panics inside itself on some
-byte-changed copies of egui's own Hack that pass the checks above. A panic
-there refuses the face, with a line in the Action Log, rather
+thread, inside `catch_unwind`, and both families are used there, since
+egui builds a family's faces only when the family is first used: when egui
+builds a face it also gives it to skrifa's autohinter and to the harfrust
+shaper, which read further tables and refuse some files skrifa opens, and
+skrifa 0.44's autohinter panicked inside itself on some byte-changed copies
+of egui's own Hack that pass the checks above. A panic there refuses the
+face, with a line in the Action Log, rather
 than reaching the frame that installs it. What no check made when a face is
 loaded can catch is a glyph outline damaged so that drawing that glyph
 panics inside skrifa (read-fonts 0.41's simple-glyph reader does on one with
@@ -616,8 +619,9 @@ files and the one-time search are checked on any machine. It also checks
 that the code points read from egui's bundled faces are the ones egui maps,
 that each bundled face passes the check and egui draws with it, that every
 cut-short copy of a bundled face is refused, that the check never panics on
-byte-changed copies or random bytes, and that egui builds its fonts from
-each byte-changed face the check passes. One test reads the real candidates
+byte-changed copies or random bytes, that egui builds its fonts from each
+byte-changed face the check passes, and that the trial build refuses a face
+egui cannot parse. One test reads the real candidates
 and passes over itself when this machine has no Hangul face.
 
 ---

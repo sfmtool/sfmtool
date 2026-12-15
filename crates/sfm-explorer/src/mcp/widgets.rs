@@ -309,10 +309,13 @@ impl WidgetFrame {
                 let name = node.and_then(|node| tree.name(node));
                 // egui gives most `Ui`s a node of their own, as a generic
                 // container, so that its children have a parent in the tree,
-                // a panel's body as a pane and a menu's body as a menu. One
-                // with no name and nothing to click is still layout.
-                if matches!(role, Some(Role::GenericContainer | Role::Pane | Role::Menu))
-                    && name.is_none()
+                // a panel's body as a pane, a menu's body as a menu and a combo
+                // box's list as a list box. One with no name and nothing to
+                // click is still layout.
+                if matches!(
+                    role,
+                    Some(Role::GenericContainer | Role::Pane | Role::Menu | Role::ListBox)
+                ) && name.is_none()
                     && !rect.sense.interactive()
                 {
                     continue;

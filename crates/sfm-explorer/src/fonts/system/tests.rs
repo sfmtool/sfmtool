@@ -849,3 +849,22 @@ fn a_system_face_on_this_machine_draws_hangul() {
         assert!(lacking.is_empty(), "{family:?} lacks {lacking}");
     }
 }
+
+/// The trial build refuses a face egui cannot parse, which egui panics on
+/// once a family that holds the face is first used, and takes one it can. A
+/// trial that only made the fonts, without using a family, would take both.
+#[test]
+fn the_trial_build_refuses_a_face_egui_cannot_parse() {
+    let hack = egui::FontDefinitions::default().font_data["Hack"]
+        .bytes()
+        .to_vec();
+    assert!(egui_loads(&hack, 0), "egui's own Hack was refused");
+    assert!(
+        !egui_loads(b"not a font at all, just some bytes", 0),
+        "bytes that are no font were taken"
+    );
+    assert!(
+        !egui_loads(&hack, 3),
+        "a face past the file's one was taken"
+    );
+}

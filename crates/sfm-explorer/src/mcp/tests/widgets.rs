@@ -610,6 +610,15 @@ fn a_combo_box_in_a_panel_opens_a_dropdown() {
     assert_eq!(menus[0]["owner"]["widget"], combo["widget"]);
     assert_eq!(menus[0]["owner"]["panel_name"], json!("background_tasks"));
     assert_eq!(named(&menus[0]["widgets"], "Two").len(), 1, "{window:#}");
+    // The list egui puts the choices in is layout, not a widget of its own.
+    assert!(
+        menus[0]["widgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["role"] != json!("list_box")),
+        "{window:#}"
+    );
 }
 
 // ── Dialogs ─────────────────────────────────────────────────────────────
