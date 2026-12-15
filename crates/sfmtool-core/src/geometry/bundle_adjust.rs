@@ -16,7 +16,7 @@
 //! per-camera lens parameters (the two scalars or the radial spline
 //! coefficients, and the principal point), with analytic Jacobians; points are eliminated by a Schur
 //! complement and the dense reduced camera system is solved by a blocked
-//! Cholesky factorization ([`reduced_system`]).
+//! Cholesky factorization (`reduced_system`).
 
 use std::borrow::Cow;
 
