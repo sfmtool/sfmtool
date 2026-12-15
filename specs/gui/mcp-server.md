@@ -3360,8 +3360,8 @@ nothing else (§ "`screenshot`").
 One entry per widget egui recorded in the frame that is **in the target and
 visible**, in drawing order: back layer first, and within a layer in the order
 egui registered them. A `Ui` with no accessibility node and nothing to click is
-layout and is left out, as is an unnamed generic container that cannot be
-clicked.
+layout and is left out, as is an unnamed generic container, pane or menu body
+that cannot be clicked.
 
 - **`widget`**: the widget's id, 16 lowercase hex digits of egui's `Id`, which
   is also the node's AccessKit id. It stays the same across frames for as long
@@ -3376,7 +3376,9 @@ clicked.
   accessibility node, or one whose role is `Unknown`, has role `null`: it can
   still be clicked, but nothing in the tree says what it is. The Scene tree's
   row rectangles are an example. A scroll bar is a `scroll_bar`, a panel's or
-  the dock's resize handle a `splitter`, and the dock's tab buttons are
+  the dock's resize handle a `splitter`, an egui collapsing header (the
+  Measurement View's "Chosen from N squares") a `disclosure_triangle`, and the
+  dock's tab buttons are
   `button`s named `Close tab`, `Close all tabs` and `Collapse leaf`.
 - **`name`**: the name a screen reader is given for the widget, or `null`,
   computed in the order AccessKit computes it (`Node::write_label` in
@@ -3745,7 +3747,7 @@ each named widget under its id (`input::WidgetNames`), which is what lets a
 refusal of an id that has gone name what now carries its name. The record is
 forgotten whole past twenty thousand ids.
 
-**Modifiers.** egui 0.36's `RawInput` carries no modifier state of its own,
+**Modifiers.** egui's `RawInput` carries no modifier state of its own,
 only `ModifiersChanged` events, so a command with modifiers sends a
 `ModifiersChanged` to them with its first press or key and, in the frame after
 its last event, one back to the state egui held before. Each `Key` and
