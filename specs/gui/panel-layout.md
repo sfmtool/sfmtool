@@ -992,7 +992,7 @@ primitive call in order, so the tests assert the sequence rather than a fake's
 re-implementation of it.
 
 **Closing is `egui_dock`'s, and `on_close` records the entry.** `TabViewer`
-has two hooks here and only one of them is live in 0.21.1: `closeable` is
+has two hooks here and only one of them is live in 0.23.0: `closeable` is
 deprecated and never called by `DockArea`, while `is_closeable` decides, and
 defaults to `true`. So the viewer overrides neither — the close button and the
 removal are the crate's — and implements `on_close`, which logs `Closed …` and

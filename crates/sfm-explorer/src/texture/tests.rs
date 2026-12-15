@@ -19,10 +19,10 @@ fn rgb_to_color_image_fills_opaque_alpha() {
     let rgb = [1_u8, 2, 3, 4, 5, 6];
     let image = rgb_to_color_image(&rgb, [2, 1]);
 
-    assert_eq!(image.size, [2, 1]);
-    assert_eq!(image.pixels.len(), 2);
-    assert_eq!(image.pixels[0].to_array(), [1, 2, 3, 255]);
-    assert_eq!(image.pixels[1].to_array(), [4, 5, 6, 255]);
+    assert_eq!(image.resolution(), [2, 1]);
+    assert_eq!(image.pixels().len(), 2);
+    assert_eq!(image.pixels()[0].to_array(), [1, 2, 3, 255]);
+    assert_eq!(image.pixels()[1].to_array(), [4, 5, 6, 255]);
 }
 
 #[test]
@@ -30,8 +30,8 @@ fn thumbnail_color_image_reads_the_formats_current_128() {
     let thumb = Array3::<u8>::zeros((128, 128, 3));
     let image = thumbnail_color_image(thumb.view());
 
-    assert_eq!(image.size, [128, 128]);
-    assert_eq!(image.pixels.len(), 128 * 128);
+    assert_eq!(image.resolution(), [128, 128]);
+    assert_eq!(image.pixels().len(), 128 * 128);
 }
 
 /// The regression: a thumbnail edge other than 128 must not panic. This is the
@@ -42,8 +42,8 @@ fn thumbnail_color_image_reads_a_non_128_square_extent() {
         let thumb = Array3::<u8>::zeros((edge, edge, 3));
         let image = thumbnail_color_image(thumb.view());
 
-        assert_eq!(image.size, [edge, edge]);
-        assert_eq!(image.pixels.len(), edge * edge);
+        assert_eq!(image.resolution(), [edge, edge]);
+        assert_eq!(image.pixels().len(), edge * edge);
     }
 }
 
@@ -54,8 +54,8 @@ fn thumbnail_color_image_keeps_a_non_square_extent() {
     let thumb = Array3::<u8>::zeros((32, 96, 3));
     let image = thumbnail_color_image(thumb.view());
 
-    assert_eq!(image.size, [96, 32]);
-    assert_eq!(image.pixels.len(), 96 * 32);
+    assert_eq!(image.resolution(), [96, 32]);
+    assert_eq!(image.pixels().len(), 96 * 32);
 }
 
 /// The call sites reach a single image through `index_axis` on the stacked
@@ -72,8 +72,8 @@ fn thumbnail_color_image_handles_an_index_axis_view() {
     assert!(view.as_slice().is_some(), "index_axis view is contiguous");
     let image = thumbnail_color_image(view);
 
-    assert_eq!(image.size, [5, 4]);
-    assert_eq!(image.pixels[2 * 5 + 3].to_array(), [200, 201, 202, 255]);
+    assert_eq!(image.resolution(), [5, 4]);
+    assert_eq!(image.pixels()[2 * 5 + 3].to_array(), [200, 201, 202, 255]);
 }
 
 /// A non-contiguous view takes the element-wise copy branch and must agree with
@@ -92,6 +92,6 @@ fn thumbnail_color_image_copies_a_non_contiguous_view() {
     );
     let image = thumbnail_color_image(cropped);
 
-    assert_eq!(image.size, [2, 2]);
-    assert_eq!(image.pixels[0].to_array(), [42, 43, 44, 255]);
+    assert_eq!(image.resolution(), [2, 2]);
+    assert_eq!(image.pixels()[0].to_array(), [42, 43, 44, 255]);
 }

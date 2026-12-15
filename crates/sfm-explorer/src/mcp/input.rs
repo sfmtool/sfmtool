@@ -638,7 +638,11 @@ impl PendingInput {
                 // `LineDelta` crosses as lines, and a `PixelDelta` in physical
                 // pixels crosses in points. Its phase is `Move`, which is
                 // what Windows reports for a wheel and what egui asks for when
-                // the phase is unknown.
+                // the phase is unknown, and its source is `Unknown`, which is
+                // what `egui_winit` gives every wheel on Windows and Linux:
+                // only macOS tells a wheel from a trackpad, and a trackpad
+                // source would turn on egui's rubber-banding past a scroll
+                // area's edge, which no real scroll does on Windows.
                 let (unit, xy) = match delta {
                     ScrollDelta::Lines([x, y]) => {
                         (egui::MouseWheelUnit::Line, egui::vec2(x as f32, y as f32))
@@ -653,6 +657,7 @@ impl PendingInput {
                     unit,
                     delta: xy,
                     phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     modifiers,
                 });
                 Ok(events)

@@ -144,7 +144,7 @@ impl TabViewer for Tabs<'_> {
     type Tab = Tab;
 
     fn id(&mut self, tab: &mut Tab) -> egui::Id {
-        egui::Id::new(*tab)
+        egui::Id::unique(*tab)
     }
 
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
@@ -209,7 +209,7 @@ impl TabViewer for Tabs<'_> {
                 self.clicks.triple_clicked += u32::from(response.triple_clicked());
                 let (_, pad) =
                     ui.allocate_exact_size(egui::vec2(200.0, 120.0), egui::Sense::drag());
-                pad.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Pad"));
+                pad.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, "Pad"));
                 let drags = &mut *self.drags;
                 drags.started += u32::from(pad.drag_started());
                 drags.stopped += u32::from(pad.drag_stopped());
@@ -229,7 +229,7 @@ impl TabViewer for Tabs<'_> {
                         ui.allocate_exact_size(egui::vec2(800.0, 900.0), egui::Sense::hover());
                     });
                 self.list.rect = output.inner_rect;
-                self.list.offset = output.state.offset;
+                self.list.offset = output.state.unclamped_offset();
                 // Unlike the viewer's Background Tasks panel, this one owns the
                 // hover while it has the pointer and leaves what a test wrote,
                 // as the 3D view does with what its read-back wrote.

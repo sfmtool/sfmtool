@@ -272,7 +272,7 @@ fn whole_crop(
     drawn: &egui::ColorImage,
     in_context: bool,
 ) -> egui::ColorImage {
-    whole_pyramid_pixels(src, crop, drawn.size, in_context)
+    whole_pyramid_pixels(src, crop, drawn.resolution(), in_context)
 }
 
 /// At the track stage the tiles, crops and hover views drawn through regions

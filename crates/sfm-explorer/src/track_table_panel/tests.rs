@@ -1737,6 +1737,7 @@ fn the_point_column_stays_put_when_the_table_scrolls_sideways() {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(-40.0, 0.0),
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 modifiers: egui::Modifiers::NONE,
             },
         ];

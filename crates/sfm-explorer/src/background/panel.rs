@@ -110,6 +110,13 @@ pub(super) const QUIET: &str = "quiet";
 /// output, `999.9 s`, and a gap before the panel's edge.
 const COST_WIDTH: f32 = 56.0;
 
+/// The height of a queue's line and of a button on it.
+const LINE_HEIGHT: f32 = 18.0;
+
+/// The padding of a button on a queue's line, half of egui's default: with
+/// the text it keeps the button [`LINE_HEIGHT`] high.
+const LINE_BUTTON_PADDING: egui::Vec2 = egui::vec2(4.0, 1.0);
+
 /// How often a frame is asked for while an operation runs.
 ///
 /// The elapsed counts up, and a worker deep in a silent stage sends no report
@@ -126,6 +133,11 @@ const TICK: Duration = Duration::from_millis(100);
 /// table under the lines is what a reader watches: two blocks of four rows each
 /// would leave it one row, and not the row that is running.
 pub(crate) fn show(ui: &mut egui::Ui, state: &mut AppState) {
+    // Buttons as short as a line of text and narrower than egui's own, which
+    // leave the phase table under the lines a row short at the panel's
+    // height, and a line too little room for a stopping task's word.
+    ui.spacing_mut().button_padding = LINE_BUTTON_PADDING;
+    ui.spacing_mut().interact_size.y = LINE_HEIGHT;
     let mut asked = Asked::default();
     for queue in Queue::ALL {
         let running = state.running_in(queue).map(|task| task.id);
@@ -1006,7 +1018,7 @@ fn show_phases(ui: &mut egui::Ui, id: u64, rows: &[Detail], open: &[usize], runn
     let row_height = ui.text_style_height(&egui::TextStyle::Monospace);
     // Whether this task's table was drawn while it ran, which is what decides
     // whether its finished table follows the tail or opens at the top.
-    let watched = egui::Id::new(("background_tasks_watched", id));
+    let watched = egui::Id::unique(("background_tasks_watched", id));
     let follow = running || ui.data(|data| data.get_temp::<bool>(watched).unwrap_or(false));
     if running {
         ui.data_mut(|data| data.insert_temp(watched, true));

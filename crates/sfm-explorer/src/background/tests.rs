@@ -3249,6 +3249,7 @@ fn wheel(unit: egui::MouseWheelUnit, amount: f32) -> egui::Event {
         unit,
         delta: egui::vec2(0.0, amount),
         phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
         modifiers: egui::Modifiers::NONE,
     }
 }

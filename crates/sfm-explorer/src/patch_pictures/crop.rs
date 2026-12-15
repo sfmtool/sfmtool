@@ -419,7 +419,10 @@ impl DrawnCrop {
         options: egui::TextureOptions,
     ) -> Self {
         let caption = context_caption(&picture);
-        let size = egui::vec2(picture.image.size[0] as f32, picture.image.size[1] as f32);
+        let size = egui::vec2(
+            picture.image.resolution()[0] as f32,
+            picture.image.resolution()[1] as f32,
+        );
         Self {
             texture: ctx.load_texture(name, picture.image, options),
             size,
@@ -559,7 +562,10 @@ pub(crate) fn context_caption(picture: &CropPicture) -> String {
     };
     let view = Rect::from_min_size(
         Pos2::ZERO,
-        egui::vec2(picture.image.size[0] as f32, picture.image.size[1] as f32),
+        egui::vec2(
+            picture.image.resolution()[0] as f32,
+            picture.image.resolution()[1] as f32,
+        ),
     );
     format!(
         "\u{2022} Outline: the patch as it lands in the photograph\n\
@@ -588,7 +594,10 @@ pub(crate) fn point_context_caption(picture: &CropPicture) -> String {
     };
     let view = Rect::from_min_size(
         Pos2::ZERO,
-        egui::vec2(picture.image.size[0] as f32, picture.image.size[1] as f32),
+        egui::vec2(
+            picture.image.resolution()[0] as f32,
+            picture.image.resolution()[1] as f32,
+        ),
     );
     let ring = match (picture.projection, picture.projection_px) {
         (Some(at), Some(px)) => format!(

@@ -56,9 +56,8 @@ pub(crate) fn goto_button(ui: &mut egui::Ui) -> bool {
     }
 
     // Named for the dialog it opens, since no text is drawn on it.
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), GOTO_NAME)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), GOTO_NAME));
     let clicked = response.clicked();
     response.on_hover_text("Go to a point by index or ID");
     clicked
@@ -100,9 +99,8 @@ pub(crate) fn copy_button(ui: &mut egui::Ui, tooltip: &str) -> bool {
     }
 
     // Named by its hover text, since no text is drawn on it.
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip));
     let clicked = response.clicked();
     response.on_hover_text(tooltip);
     clicked

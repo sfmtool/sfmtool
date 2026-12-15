@@ -248,7 +248,7 @@ impl Viewer3D {
         let refusal = self.brush_refusal();
         let anchor = egui::pos2(viewport.left() + TOOL_STRIP_INSET, viewport.center().y);
         let ctx = ui.ctx().clone();
-        let area = egui::Area::new(egui::Id::new("viewport_tool_strip"))
+        let area = egui::Area::new(egui::Id::unique("viewport_tool_strip"))
             .order(egui::Order::Middle)
             .pivot(egui::Align2::LEFT_CENTER)
             .fixed_pos(anchor)
@@ -541,12 +541,7 @@ fn tool_button(ui: &mut egui::Ui, tool: Tool, selected: bool) -> egui::Response 
     );
     let enabled = ui.is_enabled();
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::RadioButton,
-            enabled,
-            selected,
-            tool.label(),
-        )
+        egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, tool.label())
     });
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact_selectable(&response, selected);

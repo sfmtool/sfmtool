@@ -564,7 +564,7 @@ fn panel_frame_with_keyboard(
     let mut output = ctx.run_ui(input, |ui| {
         if keyboard_taken {
             ui.ctx()
-                .memory_mut(|m| m.request_focus(egui::Id::new("a_field_being_typed_into")));
+                .memory_mut(|m| m.request_focus(egui::Id::unique("a_field_being_typed_into")));
         }
         detail.show(
             ui,

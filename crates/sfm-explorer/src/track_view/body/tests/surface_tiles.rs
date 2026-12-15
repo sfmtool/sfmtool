@@ -151,7 +151,7 @@ fn flat_tile(
 
 /// The alpha of every pixel of `image`.
 fn alphas(image: &egui::ColorImage) -> Vec<u8> {
-    image.pixels.iter().map(|p| p.a()).collect()
+    image.pixels().iter().map(|p| p.a()).collect()
 }
 
 /// Each row's tile of a measured track is the row's render through the
@@ -196,9 +196,9 @@ fn a_measured_tracks_tile_is_its_render_through_the_surface() {
         )
         .unwrap();
         let side = PATCH_RES as usize;
-        assert_eq!(drawn.size, [side, side]);
+        assert_eq!(drawn.resolution(), [side, side]);
         for k in 0..side * side {
-            let [r, g, b, a] = drawn.pixels[k].to_array();
+            let [r, g, b, a] = drawn.pixels()[k].to_array();
             if want.valid[k] {
                 let (y, x) = (k / side, k % side);
                 assert_eq!(
@@ -218,7 +218,7 @@ fn a_measured_tracks_tile_is_its_render_through_the_surface() {
         let flat = flat_tile(recon, &track, observation, &src);
         assert!(
             (0..side * side)
-                .any(|k| drawn.pixels[k].a() == 255 && drawn.pixels[k] != flat.pixels[k]),
+                .any(|k| drawn.pixels()[k].a() == 255 && drawn.pixels()[k] != flat.pixels()[k]),
             "observation {observation}'s tile is the flat square's"
         );
         unseen.push(alphas(&drawn).iter().filter(|&&a| a == 0).count());
@@ -252,17 +252,17 @@ fn the_visibility_overlay_lines_up_with_the_texels_the_tile_leaves_without_colou
             .unwrap()
             .expect("a tile");
         let overlay = visibility_image(&rows, image);
-        let n = overlay.size[0];
+        let n = overlay.resolution()[0];
         let k = n / r;
         let side = PATCH_RES as usize;
         let mut tinted = 0;
-        for (i, pixel) in drawn.pixels.iter().enumerate() {
+        for (i, pixel) in drawn.pixels().iter().enumerate() {
             // The overlay's pixel under the sample's centre, both drawn over
             // the same square.
             let at = |c: usize| (((c as f64 + 0.5) / side as f64) * n as f64) as usize;
             let (x, y) = (at(i % side), at(i / side));
             let texel = (y / k) * r + x / k;
-            let under = overlay.pixels[y * n + x];
+            let under = overlay.pixels()[y * n + x];
             let excluded = heights.texel_height(texel).is_none();
             tinted += usize::from(under == UNSEEN_TINT);
             assert_eq!(
@@ -341,25 +341,25 @@ fn the_hover_view_holds_the_surface_tile_in_its_box_and_the_plane_around_it() {
     let flat = tile::context(recon, &track, observation, None, &src, &pool())
         .unwrap()
         .expect("a context");
-    let side = context.image.size[0];
+    let side = context.image.resolution()[0];
     let (x0, y0) = (
         context.patch_box.min.x as usize,
         context.patch_box.min.y as usize,
     );
-    let w = drawn.size[0];
+    let w = drawn.resolution()[0];
     assert_eq!(context.patch_box.width() as usize, w);
     let mut differs_outside = 0;
     for y in 0..side {
         for x in 0..side {
-            let at = context.image.pixels[y * side + x];
+            let at = context.image.pixels()[y * side + x];
             if (x0..x0 + w).contains(&x) && (y0..y0 + w).contains(&y) {
                 assert_eq!(
                     at,
-                    drawn.pixels[(y - y0) * w + (x - x0)],
+                    drawn.pixels()[(y - y0) * w + (x - x0)],
                     "({x}, {y}) in the box"
                 );
             } else {
-                differs_outside += usize::from(at != flat.image.pixels[y * side + x]);
+                differs_outside += usize::from(at != flat.image.pixels()[y * side + x]);
             }
         }
     }
@@ -530,7 +530,7 @@ fn the_panel_uploads_the_surface_tile_of_a_measured_track() {
                 .expect("a tile");
             assert!(**shown == want, "observation {observation}'s uploaded tile");
             assert_eq!(
-                shown.pixels.iter().any(|p| p.a() == 0),
+                shown.pixels().iter().any(|p| p.a() == 0),
                 surface == Surface::Measured,
                 "observation {observation}"
             );

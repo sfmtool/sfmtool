@@ -61,12 +61,12 @@ fn texel_pixels(
     r: usize,
     texel: usize,
 ) -> Vec<(usize, usize, egui::Color32)> {
-    let k = image.size[0] / r;
+    let k = image.resolution()[0] / r;
     let (tx, ty) = (texel % r, texel / r);
     let mut out = Vec::new();
     for y in ty * k..(ty + 1) * k {
         for x in tx * k..(tx + 1) * k {
-            out.push((x, y, image.pixels[y * image.size[0] + x]));
+            out.push((x, y, image.pixels()[y * image.resolution()[0] + x]));
         }
     }
     out
@@ -93,7 +93,7 @@ fn the_height_field_colours_heights_symmetrically_and_hatches_excluded_texels() 
     let (image, scale) = height_image(&rows);
     assert_eq!(scale, 1.0);
     let k = picture_scale(4);
-    assert_eq!(image.size, [4 * k, 4 * k]);
+    assert_eq!(image.resolution(), [4 * k, 4 * k]);
     assert!(4 * k >= 64, "the picture is {} pixels across", 4 * k);
     assert_eq!(texel_colour(&image, 4, 1), RED);
     assert_eq!(texel_colour(&image, 4, 2), BLUE);

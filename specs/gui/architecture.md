@@ -495,15 +495,19 @@ render passes.
 ### Fonts
 
 The viewer draws its text in egui's bundled fonts (`fonts.rs`). The
-proportional family is Ubuntu-Light, then the NotoEmoji-Regular and
-emoji-icon-font faces, then Hack; the monospace family is egui's own, Hack
-first and then the same three. egui's own proportional family stops before
-Hack, and none of its three faces has `→` (U+2192), `▸` (U+25B8) or `●`
-(U+25CF): without Hack, a tooltip, a label or a button in the proportional
-font draws each of them as an empty box, where the same text in the
-monospace font draws the character. With Hack as the last face, a character
-the other three lack is drawn from Hack and every other character is drawn as
-before. No font file is added: Hack ships inside egui with the other three.
+proportional family is Ubuntu-Light, then the egui-icons, NotoEmoji-Regular
+and emoji-icon-font faces, then Hack; the monospace family is egui's own, Hack
+first and then the same four. The two emoji faces are bundled only with
+egui's `monochrome_emoji_fonts` feature, which the viewer turns on: it draws
+characters only they have, such as the Background Tasks panel's `🗙`, and it
+gives egui no way to find colour emoji among the system's fonts. egui's own
+proportional family stops before Hack, and none of its four faces has `→`
+(U+2192), `▸` (U+25B8) or `●` (U+25CF): without Hack, a tooltip, a label or
+a button in the proportional font draws each of them as an empty box, where
+the same text in the monospace font draws the character. With Hack as the
+last face, a character the other four lack is drawn from Hack and every other
+character is drawn as before. No font file is added: Hack ships inside egui
+with the other four.
 
 None of the bundled faces has Han, Kana or Hangul, so an image name, a
 reconstruction label or a path in Chinese, Japanese or Korean would draw as

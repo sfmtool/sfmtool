@@ -69,13 +69,13 @@ pub(crate) struct ImageBrowserResponse {
 /// is recorded when the menu is open on thumbnail `index`.
 #[cfg(test)]
 pub(crate) fn menu_entry_id(key: &str, index: usize) -> egui::Id {
-    egui::Id::new(("image_browser_menu", key, index))
+    egui::Id::unique(("image_browser_menu", key, index))
 }
 
 /// Where thumbnail `index` is recorded.
 #[cfg(test)]
 pub(crate) fn thumbnail_id(index: usize) -> egui::Id {
-    egui::Id::new(("image_browser_thumbnail", index))
+    egui::Id::unique(("image_browser_thumbnail", index))
 }
 
 /// The `.sfmr` name of one image, for an Action Log entry, or `no image` where

@@ -589,7 +589,7 @@ impl PhotographTiles {
             return;
         };
         resident.last_drawn = self.frame;
-        let [tw, th] = resident.texture.size();
+        let [tw, th] = resident.texture.resolution();
         let factor = (1u64 << key.level) as f32;
         let (tile_x0, tile_y0) = (resident.origin[0] as f32, resident.origin[1] as f32);
         // Level-0 pixels to texture coordinates: into the level's pixels, then

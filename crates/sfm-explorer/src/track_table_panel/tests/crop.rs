@@ -557,6 +557,7 @@ fn wheel(
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -delta),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             modifiers: egui::Modifiers::NONE,
         },
     ];
@@ -1034,16 +1035,16 @@ fn crop_cells_drawn_through_regions_equal_the_whole_pyramid_crops() {
             .cached_pyramid(id, image)
             .expect("a cached photograph");
         let drawn = &uploaded[&texture];
-        let step = crop.size[0] as f64 / drawn.size[0] as f64;
+        let step = crop.size[0] as f64 / drawn.resolution()[0] as f64;
         assert_eq!(
             step.fract() == 0.0,
             grown == 1.0,
             "a crop of {} px at {} texels",
             crop.size[0],
-            drawn.size[0]
+            drawn.resolution()[0]
         );
         assert!(
-            *drawn == whole_pyramid_pixels(&src, crop, drawn.size, false),
+            *drawn == whole_pyramid_pixels(&src, crop, drawn.resolution(), false),
             "the crop, panel pool {panel_pool}"
         );
 
@@ -1067,7 +1068,7 @@ fn crop_cells_drawn_through_regions_equal_the_whole_pyramid_crops() {
         let hover = panel.pictures.hover_crop().expect("a crop hover view");
         let drawn = &uploaded[&hover.texture_id()];
         assert!(
-            *drawn == whole_pyramid_pixels(&src, crop, drawn.size, true),
+            *drawn == whole_pyramid_pixels(&src, crop, drawn.resolution(), true),
             "the crop's hover view, panel pool {panel_pool}"
         );
 

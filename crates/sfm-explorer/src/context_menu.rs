@@ -119,6 +119,26 @@ pub(crate) fn position_of_id(ctx: &egui::Context, popup_id: egui::Id) -> Option<
     })
 }
 
+/// An item of a menu that opens a submenu: `egui::Ui::menu_button` called
+/// inside a menu, with the item marked in the AccessKit tree as one that opens
+/// a menu (`HasPopup::Menu`).
+///
+/// egui paints the item's arrow as a shape and gives its AccessKit node only
+/// the item's text, so without the mark nothing in the tree tells a closed
+/// submenu's item from a plain one. The MCP widget listing reads the mark as
+/// `submenu`.
+pub(crate) fn submenu<'a, R>(
+    ui: &mut egui::Ui,
+    atoms: impl egui::IntoAtoms<'a>,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    let menu = ui.menu_button(atoms, add_contents);
+    ui.ctx().accesskit_node_builder(menu.response.id, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+    });
+    menu
+}
+
 /// Where [`once_decided`] keeps the place of its menu.
 fn placed_id(popup_id: egui::Id) -> egui::Id {
     popup_id.with("placed at")

@@ -207,7 +207,7 @@ fn show_statistics_row(
     selected_image: Option<usize>,
     name: &dyn Fn(usize) -> String,
 ) -> HistogramResponse {
-    let id = ui.id().with(("per_image_histogram", &row.label));
+    let id = ui.scope_id().with(("per_image_histogram", &row.label));
     let label = egui::Label::new(egui::RichText::new(&row.label).monospace().weak()).extend();
     if !beside && row.histogram.is_some() {
         // As tall as the histogram under the statistics beside it, so the

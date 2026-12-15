@@ -110,7 +110,7 @@ impl SaveMinimalPrompt {
                 let edit = ui
                     .add(
                         egui::TextEdit::singleline(&mut pending.workspace_path)
-                            .id(egui::Id::new("save_minimal_workspace_path"))
+                            .id(egui::Id::unique("save_minimal_workspace_path"))
                             .hint_text("(none recorded)")
                             .desired_width(320.0),
                     )

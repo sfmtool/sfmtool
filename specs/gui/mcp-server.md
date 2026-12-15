@@ -3375,16 +3375,18 @@ clicked.
   gives its text field the box's role. A widget with no
   accessibility node, or one whose role is `Unknown`, has role `null`: it can
   still be clicked, but nothing in the tree says what it is. The Scene tree's
-  row rectangles and the dock's tab close buttons are examples.
+  row rectangles are an example. A scroll bar is a `scroll_bar`, a panel's or
+  the dock's resize handle a `splitter`, and the dock's tab buttons are
+  `button`s named `Close tab`, `Close all tabs` and `Collapse leaf`.
 - **`name`**: the name a screen reader is given for the widget, or `null`,
   computed in the order AccessKit computes it (`Node::write_label` in
   `accesskit_consumer`). It is the node's own AccessKit label where it has one;
   for a label widget, the label's text, which egui puts in the node's value.
   A node with neither takes the names of the nodes its AccessKit `labelled_by`
   relation points at, in the relation's order, joined with a space. egui
-  records that relation with `Response::labelled_by` and leaves the control's
-  own label empty, so a control named by a separate label is listed under the
-  label's text: Image Detail's overlay dropdown is the `combo_box` named
+  records that relation with `Response::labelled_by`, which clears the label
+  the control gave itself, so a control named by a separate label is listed
+  under the label's text: Image Detail's overlay dropdown is the `combo_box` named
   `Overlay:`, with the mode it shows as its `value`. egui's slider with text
   links its number box to its text the same way, so a slider and its
   `spin_button` share a name, and `role` tells them apart. The viewer links
@@ -3405,11 +3407,18 @@ clicked.
   (the panels' specs list them: [track-view.md](track-view.md) § "The
   thresholds", [multi-panel-image-browser.md](multi-panel-image-browser.md) §
   "Feature Filtering", [camera-intrinsics.md](camera-intrinsics.md)). Where a node has
-  its own label and the relation as well, its own label wins, because that is
+  its own label and the relation as well, which in egui takes a label given
+  after `labelled_by` (`Response::accessible_name`), its own label wins, because that is
   AccessKit's rule and so the name the platform's accessibility tree carries
   for the same build (ARIA's name computation would put the relation first).
   A labelling node lends only its own name, not one it takes from a relation
-  of its own. The name is computed once, in `Tree::name` in
+  of its own. egui gives a widget with no name its tooltip as its label and
+  as its description; on a node with role `null` or a `generic_container`,
+  such as a Scene row's click target or an Action Log row, a label equal to
+  the description is that tooltip and is not taken as the name, so the row
+  is still named by the label drawn over it. A widget with any other role
+  keeps a name equal to its tooltip, since the viewer names some icon
+  buttons by their tooltip itself. The name is computed once, in `Tree::name` in
   [widgets.rs](../../crates/sfm-explorer/src/mcp/widgets.rs), and everything
   that names a widget reads it there: the
   listing's `name` and `path`, a pointer tool's `hit`, the `on "…"` of an
@@ -3434,8 +3443,9 @@ clicked.
   its contents), so inside a panel `path` is usually the name alone. It earns
   its place in dialogs and menus: a dialog's widgets carry its title
   (`["Go to Point", "Cancel"]`), and a menu's items carry the path of the widget
-  that opened the menu, which the listing puts in front because egui gives a
-  popup no AccessKit link to its opener: `["File", "Quit"]`, and
+  that opened the menu: egui makes that widget the menu's parent in the tree,
+  and the listing stops there and puts the opener's own path, found the same
+  way, in front: `["File", "Quit"]`, and
   `["Tint", "Orange"]` for a submenu's items. That is how a test tells a menu
   item from a button elsewhere with the same name. An item drawn with a
   shortcut beside it carries the shortcut in its name, because AccessKit reads
@@ -3556,12 +3566,12 @@ Scene panel learns that a menu is over part of it.
 - **`panel_name` is left out of an owner that is in no panel**: a menu bar
   button, and a submenu's owner, which is an item of another menu and can lie
   over a panel without being in it.
-- A menu item that opens a submenu has **`submenu: true`**, and the arrow
-  egui draws after its text (`⏵`, which AccessKit reads into the label) is
-  taken off its `name` and off every `path` it appears in. That is read from
-  how egui built the item (the arrow a `SubMenuButton` ends its text with, or
-  an open submenu named after it), not from its role, since the platforms
-  disagree on the role.
+- A menu item that opens a submenu has **`submenu: true`**. egui paints the
+  arrow after its text as a shape, which is not in the AccessKit tree, so its
+  `name` and every `path` it appears in are its text alone. That is read from
+  how the item was built (the AccessKit mark `HasPopup::Menu` that
+  `context_menu::submenu` gives each submenu item, or an open submenu named
+  after it), not from its role, since the platforms disagree on the role.
 - **Their widgets are not repeated in the main list.** A dialog's and a menu's
   widgets are in its own `widgets`, with `rect_px` in the same target's pixels.
 

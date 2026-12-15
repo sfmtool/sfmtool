@@ -264,7 +264,7 @@ pub(crate) fn track_patch_image(track: &EditableTrack) -> Option<egui::ColorImag
             let mut image =
                 crate::patch_pictures::stored_patch_image(payload.bitmap.as_ref()?.view())?;
             if payload.bitmap_for_judging {
-                for pixel in &mut image.pixels {
+                for pixel in image.pixels_mut() {
                     let [r, g, b, a] = pixel.to_array();
                     *pixel = egui::Color32::from_rgba_unmultiplied(r / 3, g / 3, b / 3, a);
                 }

@@ -360,9 +360,9 @@ pub(crate) fn show_histogram(
         // a label rather than a button, so nothing offers a click that does
         // nothing.
         let (sense, role) = if labels.selects {
-            (Sense::click(), egui::WidgetType::Button)
+            (Sense::click(), egui::Role::Button)
         } else {
-            (Sense::hover(), egui::WidgetType::Label)
+            (Sense::hover(), egui::Role::Label)
         };
         let response = ui.interact(column, id.with(k), sense);
         let per = if labels.per.is_empty() {

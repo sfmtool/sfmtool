@@ -121,12 +121,16 @@ fn open_face(data: &[u8], index: u32) -> Option<FontRef<'_>> {
 ///
 /// [`open_face`] makes the checks egui's own code makes before it opens a
 /// face, but egui then also hands the face to skrifa's autohinter and to the
-/// harfrust shaper, which read further tables, and skrifa 0.44's autohinter
-/// panics inside itself on some byte-changed copies of egui's own Hack that
+/// harfrust shaper, which read further tables, and skrifa's autohinter has
+/// panicked inside itself on some byte-changed copies of egui's own Hack that
 /// pass those checks. So the face is built into egui's fonts here
 /// once, on the search thread, the same way [`definitions_with`] gives it to
 /// egui, and a panic there refuses the face rather than reaching the frame
 /// that installs it. The panic's message is still printed, by the panic hook.
+///
+/// egui builds a family's faces the first time the family is used, not when
+/// its fonts are made, so both families are used here: reading a family's
+/// characters builds each face in it.
 fn egui_loads(data: &[u8], index: u32) -> bool {
     let mut definitions = egui::FontDefinitions::empty();
     let mut face = egui::FontData::from_owned(data.to_vec());
@@ -137,9 +141,16 @@ fn egui_loads(data: &[u8], index: u32) -> bool {
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
         definitions.families.insert(family, vec!["face".to_owned()]);
     }
-    std::panic::catch_unwind(move || {
-        egui::epaint::text::Fonts::new(egui::epaint::text::TextOptions::default(), definitions);
-    })
+    // Nothing the closure touches is read after a panic: the fonts and the
+    // definitions it owns are dropped with it.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let mut fonts =
+            egui::epaint::text::Fonts::new(egui::epaint::text::TextOptions::default(), definitions);
+        let mut view = fonts.with_pixels_per_point(1.0);
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            view.characters(&family);
+        }
+    }))
     .is_ok()
 }
 
@@ -200,7 +211,7 @@ fn bundled_codes() -> &'static [u32] {
         let definitions = egui::FontDefinitions::default();
         let mut codes: Vec<u32> = Vec::new();
         for data in definitions.font_data.values() {
-            if let Ok(font) = FontRef::from_index(&data.font, data.index) {
+            if let Ok(font) = FontRef::from_index(data.bytes(), data.index) {
                 codes.extend(font.charmap().mappings().map(|(code, _)| code));
             }
         }

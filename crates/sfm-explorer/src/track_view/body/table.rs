@@ -773,7 +773,7 @@ fn keep_switch(
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
     response.widget_info(|| {
         egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
+            egui::Role::CheckBox,
             enabled && ui.is_enabled(),
             kept,
             "Keep",
@@ -849,7 +849,7 @@ fn draw_verdict(
     let hover = proposal_reason(judged, image, waits);
     ui.interact(
         cell,
-        ui.id().with(("track_view_verdict", observation)),
+        ui.scope_id().with(("track_view_verdict", observation)),
         egui::Sense::hover(),
     )
     .on_hover_text(&hover);
@@ -874,7 +874,7 @@ fn pin_toggle(
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
     response.widget_info(|| {
         egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
+            egui::Role::CheckBox,
             enabled && ui.is_enabled(),
             pinned,
             "Pin",
@@ -1122,9 +1122,9 @@ fn heading_pin(
     } else {
         egui::Sense::hover()
     };
-    let response = ui.interact(rect, ui.id().with("track_view_heading_pin"), sense);
+    let response = ui.interact(rect, ui.scope_id().with("track_view_heading_pin"), sense);
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, heading_pin_name(pinned))
+        egui::WidgetInfo::labeled(egui::Role::Button, enabled, heading_pin_name(pinned))
     });
     if ui.is_rect_visible(rect) {
         let visuals = ui.visuals();
@@ -1235,7 +1235,7 @@ impl TrackBody {
                     );
                 }
             });
-        self.scroll_offset = output.state.offset;
+        self.scroll_offset = output.state.unclamped_offset();
         let table = |band: egui::Rect| {
             egui::Rect::from_min_size(
                 egui::pos2(left, band.top()),
@@ -1610,14 +1610,14 @@ impl TrackBody {
         let keep = keep_switch(
             ui,
             keep_rect,
-            ui.id().with(("track_view_keep", observation)),
+            ui.scope_id().with(("track_view_keep", observation)),
             kept,
             enabled,
         );
         let pin = pin_toggle(
             ui,
             pin_rect,
-            ui.id().with(("track_view_pin", observation)),
+            ui.scope_id().with(("track_view_pin", observation)),
             row.pinned,
             enabled,
         );
@@ -1858,7 +1858,7 @@ impl TrackBody {
         if tile.is_some() {
             ui.interact(
                 tile_rect,
-                ui.id().with(("track_view_tile", observation)),
+                ui.scope_id().with(("track_view_tile", observation)),
                 egui::Sense::hover(),
             )
             .on_hover_ui(|ui| {
@@ -1941,7 +1941,7 @@ impl TrackBody {
         if cropped {
             ui.interact(
                 crop_rect,
-                ui.id().with(("track_view_crop", observation)),
+                ui.scope_id().with(("track_view_crop", observation)),
                 egui::Sense::hover(),
             )
             .on_hover_ui(|ui| {
@@ -2009,7 +2009,7 @@ impl TrackBody {
             );
             ui.interact(
                 cell,
-                ui.id().with((which, observation)),
+                ui.scope_id().with((which, observation)),
                 egui::Sense::hover(),
             )
             .on_hover_text(&name);
@@ -2069,7 +2069,8 @@ impl TrackBody {
             let world_unit = recon.metadata.world_space_unit.as_deref();
             ui.interact(
                 cell,
-                ui.id().with(("track_view_self_similarity", observation)),
+                ui.scope_id()
+                    .with(("track_view_self_similarity", observation)),
                 egui::Sense::hover(),
             )
             .on_hover_ui(|ui| {
@@ -2108,7 +2109,7 @@ impl TrackBody {
             );
             ui.interact(
                 cell,
-                ui.id().with(("track_view_zoom", observation)),
+                ui.scope_id().with(("track_view_zoom", observation)),
                 egui::Sense::hover(),
             )
             .on_hover_text(zoom_sampler_text(&jacobian));
@@ -2135,7 +2136,7 @@ impl TrackBody {
         if let Some(hover) = &reference.hover {
             ui.interact(
                 reference_rect,
-                ui.id().with(("track_view_reference", observation)),
+                ui.scope_id().with(("track_view_reference", observation)),
                 egui::Sense::hover(),
             )
             .on_hover_text(egui::RichText::new(hover).monospace());
@@ -2156,7 +2157,7 @@ impl TrackBody {
             );
             ui.interact(
                 cell,
-                ui.id().with(("track_view_zncc", observation)),
+                ui.scope_id().with(("track_view_zncc", observation)),
                 egui::Sense::hover(),
             )
             .on_hover_ui(|ui| {
@@ -2204,7 +2205,7 @@ impl TrackBody {
             draw_grid(ui, grid_rect, &grid, marks.as_ref(), color, fade);
             ui.interact(
                 grid_rect,
-                ui.id().with(("track_view_grid", observation, which)),
+                ui.scope_id().with(("track_view_grid", observation, which)),
                 egui::Sense::hover(),
             )
             .on_hover_ui(|ui| {
@@ -2226,7 +2227,7 @@ impl TrackBody {
                 drawn.paint(ui.painter(), plot_rect, fade);
                 ui.interact(
                     plot_rect,
-                    ui.id().with(("track_view_plot", observation)),
+                    ui.scope_id().with(("track_view_plot", observation)),
                     egui::Sense::hover(),
                 )
                 .on_hover_ui(|ui| {
@@ -2322,7 +2323,7 @@ impl TrackBody {
             return;
         }
         crate::patch_pictures::paint_building_mipmap(ui, rect);
-        let id = ui.id().with((id, "building", observation));
+        let id = ui.scope_id().with((id, "building", observation));
         ui.interact(rect, id, egui::Sense::hover())
             .on_hover_text(BUILDING_MIPMAP_LABEL);
     }
@@ -2342,8 +2343,12 @@ impl TrackBody {
             egui::TextStyle::Small.resolve(ui.style()),
             ui.visuals().weak_text_color(),
         );
-        ui.interact(rect, ui.id().with((id, observation)), egui::Sense::hover())
-            .on_hover_text(read_failure_text(why));
+        ui.interact(
+            rect,
+            ui.scope_id().with((id, observation)),
+            egui::Sense::hover(),
+        )
+        .on_hover_text(read_failure_text(why));
     }
 }
 
@@ -2586,7 +2591,7 @@ fn draw_header(
         } else {
             egui::Sense::hover()
         };
-        let response = ui.interact(cell, ui.id().with(("track_view_heading", k)), sense);
+        let response = ui.interact(cell, ui.scope_id().with(("track_view_heading", k)), sense);
         let color = if column.is_some() && response.hovered() {
             ui.visuals().text_color()
         } else {
@@ -2615,11 +2620,7 @@ fn draw_header(
             // Named after the heading's own text, so an agent clicks the
             // heading by the word a person reads on it.
             response.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
-                    true,
-                    format!("Sort by {label}"),
-                )
+                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Sort by {label}"))
             });
             if response.clicked() {
                 clicks.sort = Some(column);

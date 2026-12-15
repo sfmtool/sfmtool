@@ -361,7 +361,7 @@ impl MeasurementScalePrompt {
         let mut refusal = None;
 
         egui::Window::new(format!("Scale {} to Median Measurement", node.label))
-            .id(egui::Id::new("measurement_scale_prompt"))
+            .id(egui::Id::unique("measurement_scale_prompt"))
             // Wide enough for the table's five columns; the sentences around it wrap.
             .min_width(DIALOG_MIN_WIDTH)
             .open(&mut still_open)
@@ -466,7 +466,7 @@ fn body(ui: &mut egui::Ui, recon: ReconId, view: &ScaleView) {
     let width = HISTOGRAM_WIDTH.min(ui.available_width());
     histogram::show_histogram(
         ui,
-        egui::Id::new("measurement_scale_histogram"),
+        egui::Id::unique("measurement_scale_histogram"),
         &shown,
         &labels,
         None,

@@ -1501,7 +1501,7 @@ fn a_non_interactive_node_can_still_be_selected_from_the_tree() {
 fn an_empty_scene_draws_no_rows() {
     let mut state = AppState::new();
     let (panel, _ctx) = settled(&mut state);
-    assert!(panel.hit_rect(egui::Id::new("anything")).is_none());
+    assert!(panel.hit_rect(egui::Id::unique("anything")).is_none());
 }
 
 // ── The reconstruction row's context menu ───────────────────────────────

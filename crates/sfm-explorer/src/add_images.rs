@@ -464,7 +464,7 @@ impl AddImagesPrompt {
         let mut refusal = None;
 
         egui::Window::new(format!("Add Images to {}", pending.label))
-            .id(egui::Id::new("add_images_prompt"))
+            .id(egui::Id::unique("add_images_prompt"))
             .open(&mut still_open)
             .collapsible(false)
             .resizable(false)

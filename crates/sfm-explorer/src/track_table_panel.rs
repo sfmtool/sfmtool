@@ -1446,18 +1446,18 @@ impl TrackTablePanel {
                 );
                 let response = ui.interact(
                     cell,
-                    ui.id().with(("track_table_heading", slot)),
+                    ui.scope_id().with(("track_table_heading", slot)),
                     egui::Sense::hover(),
                 );
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, picture.title())
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, picture.title())
                 });
                 response.on_hover_text(picture.description());
                 continue;
             }
             let response = ui.interact(
                 cell,
-                ui.id().with(("track_table_heading", slot)),
+                ui.scope_id().with(("track_table_heading", slot)),
                 egui::Sense::click(),
             );
             let color = if response.hovered() {
@@ -1480,7 +1480,7 @@ impl TrackTablePanel {
             match column {
                 None => {
                     response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, sort_name(title))
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, sort_name(title))
                     });
                     let clicked = response.clicked();
                     response.on_hover_text(match sort {
@@ -1507,7 +1507,7 @@ impl TrackTablePanel {
                         );
                     }
                     response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, sort_name(title))
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, sort_name(title))
                     });
                     let clicked = response.clicked();
                     response.on_hover_text(format!(
@@ -1883,6 +1883,10 @@ impl RowsView<'_> {
         // Rows touch: the selection and hover fills meet, and row `k` starts at
         // exactly `k` row heights, which is what the scroll below aims at.
         ui.spacing_mut().item_spacing.y = 0.0;
+        // No rubber band: egui springs an offset back when it lies past the
+        // last frame's end of the rows, and the offset scaled to a taller row
+        // below does, for the frame before the taller rows are laid out.
+        ui.spacing_mut().scroll.kinetic.rubber_band = false;
         // Both ways: the columns can be wider than the panel.
         let mut area = egui::ScrollArea::both()
             .id_salt("track_table_rows")
@@ -1931,7 +1935,7 @@ impl RowsView<'_> {
                         egui::Sense::click()
                     };
                     let response =
-                        ui.interact(rect, ui.id().with(("track_table_row", point)), sense);
+                        ui.interact(rect, ui.scope_id().with(("track_table_row", point)), sense);
                     (position, point, rect, response)
                 })
                 .collect();
@@ -1961,7 +1965,7 @@ impl RowsView<'_> {
                 );
                 response.widget_info(|| {
                     egui::WidgetInfo::selected(
-                        egui::WidgetType::SelectableLabel,
+                        egui::Role::Button,
                         true,
                         selected,
                         format!("Point #{point}"),
@@ -2032,7 +2036,7 @@ impl RowsView<'_> {
         }
         RowsShown {
             left: drawn_left,
-            scroll: (row_height, output.state.offset.y),
+            scroll: (row_height, output.state.unclamped_offset().y),
             settled,
         }
     }

@@ -46,7 +46,7 @@ impl TabViewer for Tabs<'_> {
 
     // The viewer's own tab id, so the body ids are the ones the viewer has.
     fn id(&mut self, tab: &mut Tab) -> egui::Id {
-        egui::Id::new(*tab)
+        egui::Id::unique(*tab)
     }
 
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
@@ -232,13 +232,11 @@ fn labelled_controls(ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let label = ui.label("Shown text");
         let mut text = String::new();
-        let edit = ui.text_edit_singleline(&mut text);
-        edit.widget_info(|| {
-            let mut info = egui::WidgetInfo::text_edit(true, "", "", "");
-            info.label = Some("Own name".to_string());
-            info
-        });
-        edit.labelled_by(label.id);
+        // egui's `labelled_by` clears the label the widget gave itself, so
+        // the own label is given after the relation.
+        ui.text_edit_singleline(&mut text)
+            .labelled_by(label.id)
+            .accessible_name("Own name");
     });
     // egui's slider with text: the slider carries the text as its own label,
     // and links its number box to the text's label.

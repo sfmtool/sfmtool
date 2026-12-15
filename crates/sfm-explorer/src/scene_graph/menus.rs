@@ -389,7 +389,7 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         out.hit(row_id(id, "refine_all_normals"), entry);
         return;
     }
-    let menu = ui.menu_button(REFINE_ALL_NORMALS, |ui| {
+    let menu = crate::context_menu::submenu(ui, REFINE_ALL_NORMALS, |ui| {
         let entries = [
             (
                 RefineAllNormalsStep::GrownPlane,
@@ -842,7 +842,7 @@ pub(super) fn cluster_patches_menu(
 /// the viewport — which is why the entries close nothing.
 fn show_tint_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &mut TreeOutput) {
     let id = node.id;
-    let menu = ui.menu_button("Tint", |ui| {
+    let menu = crate::context_menu::submenu(ui, "Tint", |ui| {
         let original = ui.radio_value(&mut node.tint, NodeTint::Original, "Original");
         let original = out.hit(row_id(id, "tint_original"), original);
         // `changed()`, not `clicked()`: these are radios, so re-choosing the
@@ -886,7 +886,7 @@ fn show_align_menu(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
 
     let id = node.id;
 
-    let menu = ui.menu_button("Align to", |ui| {
+    let menu = crate::context_menu::submenu(ui, "Align to", |ui| {
         ui.label(egui::RichText::new("Correspondences").weak().small());
         // "Camera Poses", not "Cameras": this fits the two clouds' *poses*
         // onto one another, and under the tree's vocabulary a bare "Cameras"

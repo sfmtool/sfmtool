@@ -2795,7 +2795,7 @@ fn a_bitmap_for_judging_is_not_shown_as_the_track_s_patch() {
     payload.bitmap = Some(ndarray::Array3::from_elem((2, 2, 3), 90));
     assert_eq!(BitmapKind::of(&track), BitmapKind::Patch);
     let patch = track_patch_image(&track).expect("a patch");
-    assert_eq!(patch.pixels[0], egui::Color32::from_rgb(90, 90, 90));
+    assert_eq!(patch.pixels()[0], egui::Color32::from_rgb(90, 90, 90));
     let hover =
         super::track_patch_hover(StageKind::Track, super::BodyMode::Edited, BitmapKind::Patch);
     assert!(hover.contains("a commit writes it"), "{hover}");
@@ -2806,7 +2806,7 @@ fn a_bitmap_for_judging_is_not_shown_as_the_track_s_patch() {
     payload.bitmap_for_judging = true;
     assert_eq!(BitmapKind::of(&track), BitmapKind::Judging);
     let dimmed = track_patch_image(&track).expect("drawn");
-    assert_eq!(dimmed.pixels[0], egui::Color32::from_rgb(30, 30, 30));
+    assert_eq!(dimmed.pixels()[0], egui::Color32::from_rgb(30, 30, 30));
     let hover = super::track_patch_hover(
         StageKind::Track,
         super::BodyMode::Edited,
@@ -3236,7 +3236,7 @@ const NARROW: egui::Vec2 = egui::vec2(600.0, 900.0);
 
 /// Where, over the rows, the pointer is put to scroll or drag them: in the
 /// *ZNCC* column of the second row, clear of every control.
-const OVER_THE_ROWS: egui::Pos2 = egui::pos2(260.0, 300.0);
+const OVER_THE_ROWS: egui::Pos2 = egui::pos2(260.0, 472.0);
 
 /// What the tests watch move: the self-similarity heading, the
 /// self-similarity box's unit, the first row's self-similarity cell and the
@@ -3339,6 +3339,7 @@ fn a_sideways_wheel_scrolls_the_table_and_its_headings_together() {
                     unit,
                     delta: egui::vec2(amount, 0.0),
                     phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     modifiers: egui::Modifiers::NONE,
                 },
             ],
@@ -3780,20 +3781,20 @@ fn tile_and_context(
 /// The largest difference in any channel between `tile` and the texels of
 /// `context`'s picture inside its patch box, which must be the tile's size.
 fn largest_difference_in_box(tile: &egui::ColorImage, context: &super::tile::TileContext) -> u8 {
-    let [w, h] = tile.size;
+    let [w, h] = tile.resolution();
     let min = context.patch_box.min;
     assert_eq!(
         (context.patch_box.width(), context.patch_box.height()),
         (w as f32, h as f32),
         "the patch box is not the tile's size in texels"
     );
-    let side = context.image.size[0];
+    let side = context.image.resolution()[0];
     let mut worst = 0u8;
     for y in 0..h {
         for x in 0..w {
-            let a = tile.pixels[y * w + x].to_array();
+            let a = tile.pixels()[y * w + x].to_array();
             let (cx, cy) = (min.x as usize + x, min.y as usize + y);
-            let b = context.image.pixels[cy * side + cx].to_array();
+            let b = context.image.pixels()[cy * side + cx].to_array();
             for c in 0..3 {
                 worst = worst.max(a[c].abs_diff(b[c]));
             }
@@ -3818,10 +3819,10 @@ fn a_tile_s_hover_view_holds_the_tile_in_its_middle_at_either_stage() {
             .len();
         for observation in 0..observations {
             let (tile, context) = tile_and_context(state, id, &label, observation);
-            let side = context.image.size[0] as f32;
+            let side = context.image.resolution()[0] as f32;
             assert_eq!(
-                context.image.size,
-                [tile.size[0] * 3, tile.size[1] * 3],
+                context.image.resolution(),
+                [tile.resolution()[0] * 3, tile.resolution()[1] * 3],
                 "{stage}: the picture is not three tiles across"
             );
             assert_eq!(
@@ -3930,7 +3931,7 @@ fn a_hover_view_marks_the_projection_as_far_off_as_the_row_s_error() {
     wide.half_extent = wide
         .half_extent
         .map(|h| h * f64::from(crate::patch_pictures::marks::CONTEXT_FACTOR));
-    let side = f64::from(context.image.size[0] as u32);
+    let side = f64::from(context.image.resolution()[0] as u32);
     let to_photograph = |at: egui::Pos2| {
         let s = 2.0 * f64::from(at.x) / side - 1.0;
         let t = 1.0 - 2.0 * f64::from(at.y) / side;
@@ -4681,11 +4682,13 @@ fn a_crop_cut_from_a_point_s_values_is_track_view_s_crop() {
             .expect("a crop");
         assert_eq!(from_point.crop, from_track.crop, "observation {k}");
         assert_eq!(
-            from_point.image.size, from_track.image.size,
+            from_point.image.resolution(),
+            from_track.image.resolution(),
             "observation {k}"
         );
         assert_eq!(
-            from_point.image.pixels, from_track.image.pixels,
+            from_point.image.pixels(),
+            from_track.image.pixels(),
             "observation {k}"
         );
         assert_eq!(from_point.outline, from_track.outline, "observation {k}");
@@ -4750,7 +4753,7 @@ fn a_crop_holds_the_whole_outline_with_a_pixel_to_spare() {
             // The demo's patches are a few dozen pixels across, so the crop is
             // read one texel per photograph pixel.
             assert_eq!(
-                crop.image.size,
+                crop.image.resolution(),
                 [region.size[0] as usize, region.size[1] as usize],
                 "{stage}: the crop is not one texel per pixel"
             );
@@ -4758,7 +4761,7 @@ fn a_crop_holds_the_whole_outline_with_a_pixel_to_spare() {
                 .cached_pyramid(id, track.observations[observation].image as usize)
                 .expect("a cached photograph");
             let (x, y) = (region.min[0] + 1, region.min[1] + 1);
-            let texel = crop.image.pixels[crop.image.size[0] + 1].to_array();
+            let texel = crop.image.pixels()[crop.image.resolution()[0] + 1].to_array();
             for (c, &value) in texel.iter().take(3).enumerate() {
                 assert_eq!(
                     value,
@@ -4794,8 +4797,8 @@ fn a_crop_s_hover_view_holds_the_crop_in_its_middle_third() {
         .len();
     for observation in 0..observations {
         let (_, crop, context) = crop_and_context(&state, id, &label, observation);
-        let [w, h] = crop.image.size;
-        assert_eq!(context.image.size, [w * k, h * k]);
+        let [w, h] = crop.image.resolution();
+        assert_eq!(context.image.resolution(), [w * k, h * k]);
         assert_eq!(context.crop, crop.crop, "the hover view names another crop");
         assert!(
             (context.keypoint - crop.keypoint - egui::vec2(w as f32, h as f32)).length() < 1e-3,
@@ -4803,8 +4806,8 @@ fn a_crop_s_hover_view_holds_the_crop_in_its_middle_third() {
         );
         for y in 0..h {
             for x in 0..w {
-                let a = crop.image.pixels[y * w + x];
-                let b = context.image.pixels[(y + h) * w * k + x + w];
+                let a = crop.image.pixels()[y * w + x];
+                let b = context.image.pixels()[(y + h) * w * k + x + w];
                 assert_eq!(a, b, "observation {observation}: texel ({x}, {y}) differs");
             }
         }

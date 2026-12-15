@@ -104,6 +104,7 @@ impl Frame {
             unit: egui::MouseWheelUnit::Line,
             delta,
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             modifiers: egui::Modifiers::default(),
         });
         self
@@ -194,7 +195,7 @@ fn quiet_input() -> egui::RawInput {
 fn draw(ui: &mut egui::Ui, viewer: &mut Viewer3D, state: &mut AppState, grab_keyboard: bool) {
     if grab_keyboard {
         ui.ctx()
-            .memory_mut(|m| m.request_focus(egui::Id::new("a_widget_being_typed_into")));
+            .memory_mut(|m| m.request_focus(egui::Id::unique("a_widget_being_typed_into")));
     }
     let scroll_input = ScrollInput::from_ctx(ui.ctx(), false);
     if !ui.ctx().egui_wants_keyboard_input() {
@@ -319,7 +320,7 @@ fn an_area_on_a_higher_layer_swallows_drag_and_click_from_the_painter_beneath() 
         crate::test_support::run_frame_headless(ctx, input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 if with_area {
-                    let area = egui::Area::new(egui::Id::new("probe"))
+                    let area = egui::Area::new(egui::Id::unique("probe"))
                         .order(egui::Order::Middle)
                         .fixed_pos(egui::pos2(900.0, 20.0))
                         .show(ui.ctx(), |ui| {
