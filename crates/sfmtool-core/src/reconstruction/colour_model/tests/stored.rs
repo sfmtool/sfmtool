@@ -114,7 +114,8 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         // The image left not calibrated has a standard error the test on
         // it failed; the stored model keeps none for it.
         image_record_standard_errors_stops_rgb: vec![[0.014; 3], [0.2; 3], [0.016; 3]],
-        camera_response_standard_errors_stops: vec![f32::NAN],
+        camera_response_coefficient_standard_errors: vec![f32::NAN],
+        camera_response_z_values: vec![f32::NAN],
         camera_response_reasons: vec![Some(UncalibratedResponseReason::NoData)],
         rounds: 4,
         converged: true,

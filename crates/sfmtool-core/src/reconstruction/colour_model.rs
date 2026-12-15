@@ -65,7 +65,7 @@ mod tests;
 pub use calibrate::{
     calibrate_colour_model, calibrate_colour_model_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState,
-    UncalibratedResponseReason, COVERED_LEVEL_QUANTILE, COVERED_RADIUS_QUANTILE,
+    UncalibratedResponseReason, COVERED_LEVEL_QUANTILE, COVERED_RADIUS_QUANTILE, RESPONSE_MIN_Z,
 };
 pub use calibrate_images::{
     calibrate_uncalibrated_images, calibrate_uncalibrated_images_at_views, ImageCalibrationOutcome,

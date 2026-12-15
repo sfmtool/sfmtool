@@ -461,9 +461,20 @@ pub(crate) fn calibration_report_to_py<'py>(
         ),
     )?;
     d.set_item(
-        "camera_response_standard_errors_stops",
+        "camera_response_coefficient_standard_errors",
         read_only(
-            ndarray::Array1::from_vec(calibration.camera_response_standard_errors_stops.clone())
+            ndarray::Array1::from_vec(
+                calibration
+                    .camera_response_coefficient_standard_errors
+                    .clone(),
+            )
+            .into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_response_z_values",
+        read_only(
+            ndarray::Array1::from_vec(calibration.camera_response_z_values.clone())
                 .into_pyarray(py),
         ),
     )?;
@@ -478,19 +489,21 @@ pub(crate) fn calibration_report_to_py<'py>(
                     UncalibratedResponseReason::NoData
                     | UncalibratedResponseReason::NotConverged
                     | UncalibratedResponseReason::NotIncreasing => {}
-                    UncalibratedResponseReason::NotDetermined {
-                        standard_error_stops,
-                        held_out_leftover_stops,
-                    } => {
-                        r.set_item("standard_error_stops", standard_error_stops)?;
-                        r.set_item("held_out_leftover_stops", held_out_leftover_stops)?;
-                    }
                     UncalibratedResponseReason::NotBetter {
-                        levels_without,
-                        levels_with,
+                        levels_without_rgb,
+                        levels_with_rgb,
                     } => {
-                        r.set_item("levels_without", levels_without)?;
-                        r.set_item("levels_with", levels_with)?;
+                        r.set_item("levels_without_rgb", levels_without_rgb)?;
+                        r.set_item("levels_with_rgb", levels_with_rgb)?;
+                    }
+                    UncalibratedResponseReason::NotDetermined {
+                        z,
+                        min_z,
+                        coefficient_standard_error,
+                    } => {
+                        r.set_item("z", z)?;
+                        r.set_item("min_z", min_z)?;
+                        r.set_item("coefficient_standard_error", coefficient_standard_error)?;
                     }
                 }
                 reasons.append(r)?;

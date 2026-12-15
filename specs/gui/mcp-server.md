@@ -5514,7 +5514,7 @@ where the fit on every point did not converge in the words of
 ```jsonc
 { "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
   "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops",
-  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 259 points and 1235 observations in 3 rounds; response calibrated: by no camera; response not calibrated: camera 0 (not determined: standard error 0.217 stops, not below the leftover 0.076) (v3 → v4)",
+  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 259 points and 1235 observations in 3 rounds; response calibrated: by no camera; response not calibrated: camera 0 (not better: held-out leftover R 3.10, G 2.53, B 3.19 stored levels with the response against R 3.06, G 2.52, B 3.15 without, lower in fewer than two channels) (v3 → v4)",
   "dirty": true, "changed": true }
 ```
 

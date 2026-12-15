@@ -190,8 +190,9 @@ ground truth, whose camera's response is not calibrated:
 Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover
 R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from
 259 points and 1235 observations in 3 rounds; response calibrated: by no
-camera; response not calibrated: camera 0 (not determined: standard error
-0.217 stops, not below the leftover 0.076) (v3 → v4)
+camera; response not calibrated: camera 0 (not better: held-out leftover R
+3.10, G 2.53, B 3.19 stored levels with the response against R 3.06, G 2.52,
+B 3.15 without, lower in fewer than two channels) (v3 → v4)
 ```
 
 Where the fit on every point ended on the most rounds allowed without
@@ -209,10 +210,10 @@ summary's line is, and gives each such camera with its reason in the
 summary's words: `not converged: a fit of its response did not meet the
 tolerance in the rounds allowed`, `not increasing: the curve of a fit of
 its response is not strictly increasing, so two stored levels would stand
-for one light`, `not determined: …` as above (or, where the standard error
-is infinite, `not determined: its views are in fewer than three groups of
-photographs, too few for a standard error`), or `not better: leftover 2.95
-stored levels with the response, not below 2.94 without`. The reasons are
+for one light`, `not better: …` as above, or `not determined: its
+coefficient is 2.54 standard errors from zero, under the 3 needed` (or,
+where the standard error is infinite, `not determined: its views are in
+fewer than three groups of photographs, too few for a standard error`). The reasons are
 the report's `camera_response_reasons` (`UncalibratedResponseReason`), read
 by one match over every reason, as the image reasons below are. The figures are formatted from the
 `ColourCalibration` report, the `log2 w` at the covered level by

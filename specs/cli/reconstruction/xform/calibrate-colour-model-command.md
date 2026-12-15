@@ -147,7 +147,7 @@ ground truth with no value:
   Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.048); R 3.1, G 2.5, B 3.2 stored levels
   Vignetting kept: camera 0 to radius 0.83
   Response calibrated: by no camera
-  Response not calibrated: camera 0 (not determined: standard error 0.217 stops, not below the leftover 0.076)
+  Response not calibrated: camera 0 (not better: held-out leftover R 3.10, G 2.53, B 3.19 stored levels with the response against R 3.06, G 2.52, B 3.15 without, lower in fewer than two channels)
 ```
 
 On `dino_dog_toy`'s ground truth, whose camera keeps its response, the
@@ -195,13 +195,15 @@ response line reads:
   `not converged: a fit of its response did not meet the tolerance in the
   rounds allowed` for `not_converged`; `not increasing: the curve of a fit
   of its response is not strictly increasing, so two stored levels would
-  stand for one light` for `not_increasing`; `not determined: standard
-  error S stops, not below the leftover L` for `not_determined`, `S` and
-  `L` each with three decimals, or, where the standard error is infinite,
-  `not determined: its views are in fewer than three groups of
-  photographs, too few for a standard error`; and `not better: leftover W
-  stored levels with the response, not below O without` for `not_better`,
-  each with two decimals.
+  stand for one light` for `not_increasing`; `not better: held-out
+  leftover R r, G g, B b stored levels with the response against R r', G
+  g', B b' without, lower in fewer than two channels` for `not_better`,
+  each figure with two decimals, from its `levels_with_rgb` and
+  `levels_without_rgb`; and `not determined: its coefficient is Z standard
+  errors from zero, under the N needed` for `not_determined`, `Z` its `z`
+  with two decimals and `N` its `min_z`, 3, or, where its standard error is
+  infinite, `not determined: its views are in fewer than three groups of
+  photographs, too few for a standard error`.
   The step formats the reason and works out none of it.
 - **`Left not calibrated`**, printed only where there are such images,
   names the images the data do not determine, the first ten and the rest as

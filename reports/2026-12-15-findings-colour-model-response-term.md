@@ -27,6 +27,13 @@ what that change covers.
 > again those of the calibration it runs; the figures on `dino_dog_toy` and
 > Track View's mapping time remain to be measured, branch
 > `colour-model-response-term`._
+>
+> _Status (2026-12-15): **Not done** — with the response kept only where it
+> is better held out in two channels and its `z` is at least 3,
+> `kerry_park`'s second ground truth keeps both responses again, so its
+> nested-split figures are again those of a calibration that fits none, as
+> `dino_dog_toy`'s are; they and Track View's mapping time remain to be
+> measured, branch `colour-model-response-term`._
 
 ## Code
 

@@ -514,17 +514,22 @@ operation of the same name on `SfmrReconstruction`
   response's `log2 w` at its covered level, in stops
   (`CameraResponse::log2_gain` there, `0` for a response that is not
   calibrated);
-  `camera_response_standard_errors_stops`, per camera, the jackknife's
-  standard error over groups of photographs, infinite for a camera whose
-  views are in fewer than three groups and `NaN` for a camera with no data;
-  and `camera_response_reasons`, per camera `None` where its
+  `camera_response_coefficient_standard_errors`, per camera, the standard
+  error of the response's coefficient from the jackknife over groups of
+  photographs, and `camera_response_z_values`, per camera, the
+  coefficient in absolute value over it, both `NaN` for a camera the
+  jackknife was not read for (one with no data, one refused before it, and
+  every camera where nothing was calibrated), and the standard error
+  infinite and `z` `0` for a camera whose views are in fewer than three
+  groups; and `camera_response_reasons`, per camera `None` where its
   response is calibrated and otherwise a dict shaped as an entry of
   `not_calibrated_reasons` is: its `reason` is `"no_data"`,
-  `"not_converged"`, `"not_increasing"`, `"not_determined"` with the
-  `standard_error_stops` and `held_out_leftover_stops` it was compared
-  with, or `"not_better"`
-  with the `levels_without` and `levels_with` of the camera in stored
-  levels (the core's `UncalibratedResponseReason`);
+  `"not_converged"`, `"not_increasing"`, `"not_better"` with the
+  camera's held-out leftover in stored levels per channel without and with
+  the responses, `levels_without_rgb` and `levels_with_rgb` (three floats
+  each), or `"not_determined"` with `z`, the `min_z` it was under (3)
+  and the `coefficient_standard_error` (the core's
+  `UncalibratedResponseReason`);
 - `calibrate_uncalibrated_images(images, *, min_observations=None,
   min_texels=None, trim_share=None, sampler=None, progress=None)`
   calibrates the images the model holds as not calibrated against its

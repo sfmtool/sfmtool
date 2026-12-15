@@ -320,31 +320,38 @@ fn response_reason(reason: &UncalibratedResponseReason) -> Option<String> {
              so two stored levels would stand for one light"
                 .to_string(),
         ),
+        UncalibratedResponseReason::NotBetter {
+            levels_without_rgb,
+            levels_with_rgb,
+        } => Some(format!(
+            "not better: held-out leftover {} stored levels with the response against {} \
+             without, lower in fewer than two channels",
+            levels_2(levels_with_rgb),
+            levels_2(levels_without_rgb)
+        )),
         // An infinite standard error is that of a camera whose photographs
         // fall in too few of the jackknife's groups to read one from.
         UncalibratedResponseReason::NotDetermined {
-            standard_error_stops,
+            coefficient_standard_error,
             ..
-        } if standard_error_stops == f32::INFINITY => Some(
+        } if coefficient_standard_error == f32::INFINITY => Some(
             "not determined: its views are in fewer than three groups of photographs, too few \
              for a standard error"
                 .to_string(),
         ),
-        UncalibratedResponseReason::NotDetermined {
-            standard_error_stops,
-            held_out_leftover_stops,
-        } => Some(format!(
-            "not determined: standard error {standard_error_stops:.3} stops, not below the \
-             leftover {held_out_leftover_stops:.3}"
-        )),
-        UncalibratedResponseReason::NotBetter {
-            levels_without,
-            levels_with,
-        } => Some(format!(
-            "not better: leftover {levels_with:.2} stored levels with the response, not below \
-             {levels_without:.2} without"
+        UncalibratedResponseReason::NotDetermined { z, min_z, .. } => Some(format!(
+            "not determined: its coefficient is {z:.2} standard errors from zero, under the \
+             {min_z} needed"
         )),
     }
+}
+
+/// Three per-channel figures in stored levels to two places, as
+/// `R 3.10, G 2.53, B 3.19`: a camera's held-out leftover with and without
+/// its response, which can differ in the second place.
+fn levels_2(values: [f32; 3]) -> String {
+    let [r, g, b] = values;
+    format!("R {r:.2}, G {g:.2}, B {b:.2}")
 }
 
 /// The version label of a calibration of the images that were not

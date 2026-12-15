@@ -39,8 +39,8 @@ RESPONSE_REASONS = {
     "no_data": set(),
     "not_converged": set(),
     "not_increasing": set(),
-    "not_determined": {"standard_error_stops", "held_out_leftover_stops"},
-    "not_better": {"levels_without", "levels_with"},
+    "not_better": {"levels_without_rgb", "levels_with_rgb"},
+    "not_determined": {"z", "min_z", "coefficient_standard_error"},
 }
 
 
@@ -144,7 +144,8 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
         ("camera_response_coefficients", np.float32),
         ("camera_response_covered_levels", np.float32),
         ("camera_response_log2_gains_at_covered_levels", np.float32),
-        ("camera_response_standard_errors_stops", np.float32),
+        ("camera_response_coefficient_standard_errors", np.float32),
+        ("camera_response_z_values", np.float32),
     ]:
         assert report[name].shape == (1,), name
         assert report[name].dtype == dtype, name
@@ -159,6 +160,8 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     assert 128 < report["camera_response_covered_levels"][0] <= 255
     reasons = report["camera_response_reasons"]
     assert len(reasons) == 1
+    error = report["camera_response_coefficient_standard_errors"][0]
+    z = report["camera_response_z_values"][0]
     if calibrated_response[0]:
         assert reasons == [None]
         # `b·q²` at the covered level, with the gain negative where `b` is.
@@ -166,11 +169,23 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
         assert report["camera_response_log2_gains_at_covered_levels"][0] == (
             pytest.approx(report["camera_response_coefficients"][0] * q * q, rel=1e-5)
         )
+        # Kept at three standard errors or more from zero.
+        assert z >= 3
+        assert z == pytest.approx(
+            abs(report["camera_response_coefficients"][0]) / error, rel=1e-6
+        )
     else:
         assert report["camera_response_coefficients"].tolist() == [0.0]
         assert report["camera_response_log2_gains_at_covered_levels"].tolist() == [0.0]
         reason = reasons[0]
         assert set(reason) == {"reason"} | RESPONSE_REASONS[reason["reason"]]
+        if reason["reason"] == "not_determined":
+            assert reason["z"] < reason["min_z"] == 3
+            assert reason["z"] == pytest.approx(float(z))
+            assert reason["coefficient_standard_error"] == pytest.approx(float(error))
+        if reason["reason"] in ("no_data", "not_better"):
+            # Refused before the jackknife: no standard error was read.
+            assert np.isnan(error) and np.isnan(z)
     assert record["options"]["sampler"] == "per_view"
     assert not out.colour_model_is_identity
     assert recon.colour_model_is_identity
@@ -199,7 +214,8 @@ def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
         "camera_response_covered_levels",
         "camera_response_log2_gains_at_covered_levels",
         "camera_response_calibrated",
-        "camera_response_standard_errors_stops",
+        "camera_response_coefficient_standard_errors",
+        "camera_response_z_values",
     ):
         with pytest.raises(ValueError, match="read-only"):
             report[name][0] = 0

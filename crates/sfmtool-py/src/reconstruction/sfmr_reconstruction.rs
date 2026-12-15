@@ -1795,21 +1795,27 @@ impl PySfmrReconstruction {
     /// scale), ``camera_response_log2_gains_at_covered_levels`` (``(C,)``
     /// float32, each camera's ``log2_response`` at its covered level, in
     /// stops), ``camera_response_calibrated`` (``(C,)`` bool),
-    /// ``camera_response_standard_errors_stops`` (``(C,)`` float32, the
-    /// standard error of each camera's response at its covered level, by a
-    /// jackknife over groups of photographs, ``inf`` for a camera whose
-    /// views are in fewer than three groups and ``nan`` for a camera with no
-    /// data) and ``camera_response_reasons``, a list with one entry per
-    /// camera: ``None`` for a camera whose response is calibrated, and
-    /// otherwise a dict whose ``reason`` is ``"no_data"`` (nothing to fit a
-    /// curve to), ``"not_converged"`` (a fit of its response did not meet
-    /// ``tolerance_stops`` in ``max_rounds``), ``"not_increasing"`` (a fit's
-    /// curve is not strictly increasing), ``"not_determined"`` (with
-    /// ``standard_error_stops`` and ``held_out_leftover_stops``: the
-    /// standard error is not below the leftover) or ``"not_better"`` (with
-    /// ``levels_without`` and ``levels_with``: the camera's held-out leftover
-    /// in stored levels is not lower with the responses). Its arrays are
-    /// read-only.
+    /// ``camera_response_coefficient_standard_errors`` (``(C,)`` float32,
+    /// the standard error of each camera's response coefficient, by a
+    /// jackknife over groups of photographs; ``inf`` for a camera whose
+    /// views are in fewer than three groups, and ``nan`` for a camera the
+    /// jackknife was not read for: one with no data, one refused before it,
+    /// and every camera when nothing was calibrated),
+    /// ``camera_response_z_values`` (``(C,)`` float32, the coefficient of
+    /// the fit on every point in absolute value over that standard error,
+    /// ``0`` for a zero coefficient or an infinite standard error, ``nan``
+    /// where the standard error is) and ``camera_response_reasons``, a list
+    /// with one entry per camera: ``None`` for a camera whose response is
+    /// calibrated, and otherwise a dict whose ``reason`` is ``"no_data"``
+    /// (nothing to fit a curve to), ``"not_converged"`` (a fit of its
+    /// response did not meet ``tolerance_stops`` in ``max_rounds``),
+    /// ``"not_increasing"`` (a fit's curve is not strictly increasing),
+    /// ``"not_better"`` (with ``levels_without_rgb`` and ``levels_with_rgb``,
+    /// three floats each: the camera's held-out leftover in stored levels per
+    /// channel, lower with the responses in fewer than two channels) or
+    /// ``"not_determined"`` (with ``z``, ``min_z`` and
+    /// ``coefficient_standard_error``: ``z`` is under ``min_z``, 3). Its
+    /// arrays are read-only.
     ///
     /// Raises:
     ///     ValueError: An option is out of its range or ``sampler`` is not a

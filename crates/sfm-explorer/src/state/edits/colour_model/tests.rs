@@ -413,7 +413,8 @@ fn with_responses(
     .unwrap();
     ColourCalibration {
         model,
-        camera_response_standard_errors_stops: vec![0.05; responses.len()],
+        camera_response_coefficient_standard_errors: vec![0.5; responses.len()],
+        camera_response_z_values: vec![3.5; responses.len()],
         camera_response_reasons: responses.iter().map(|(_, reason)| *reason).collect(),
         ..report
     }
@@ -446,7 +447,8 @@ fn joint_report_of(images: usize, calibrated: usize, points: usize) -> ColourCal
         held_out_leftover_levels_rgb: [3.06, 2.52, 3.15],
         uncorrected_spread_stops_rgb: [0.5; 3],
         image_record_standard_errors_stops_rgb: vec![[0.01; 3]; images],
-        camera_response_standard_errors_stops: Vec::new(),
+        camera_response_coefficient_standard_errors: Vec::new(),
+        camera_response_z_values: Vec::new(),
         camera_response_reasons: Vec::new(),
         rounds: points,
         converged: true,
@@ -524,12 +526,13 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
         ..CameraResponse::default()
     };
     let not_better = UncalibratedResponseReason::NotBetter {
-        levels_without: 2.943,
-        levels_with: 2.952,
+        levels_without_rgb: [3.0603, 2.5192, 3.153],
+        levels_with_rgb: [3.0992, 2.5293, 3.1897],
     };
     let not_determined = UncalibratedResponseReason::NotDetermined {
-        standard_error_stops: 0.477,
-        held_out_leftover_stops: 0.063,
+        z: 1.366,
+        min_z: 3.0,
+        coefficient_standard_error: 1.039,
     };
     let text = |responses: &[(CameraResponse, Option<UncalibratedResponseReason>)]| {
         joint_text(
@@ -548,8 +551,9 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
         text(&[(not(208.0), Some(not_better))]),
         format!(
             "{opening}response calibrated: by no camera; response not calibrated: camera 0 \
-             (not better: leftover 2.95 stored levels with the response, not below 2.94 \
-             without)"
+             (not better: held-out leftover R 3.10, G 2.53, B 3.19 stored levels with the \
+             response against R 3.06, G 2.52, B 3.15 without, lower in fewer than two \
+             channels)"
         )
     );
     assert_eq!(
@@ -563,7 +567,8 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
         format!(
             "{opening}response calibrated: camera 1 to stored level 236, -1.28 stops there, \
              camera 3 to stored level 211, -2.38 stops there; response not calibrated: camera \
-             2 (not determined: standard error 0.477 stops, not below the leftover 0.063), \
+             2 (not determined: its coefficient is 1.37 standard errors from zero, under the \
+             3 needed), \
              camera 4 (not increasing: the curve of a fit of its response is not strictly \
              increasing, so two stored levels would stand for one light)"
         )
@@ -572,8 +577,9 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
     // in too few groups of photographs for a standard error, which is then
     // infinite.
     let too_few_groups = UncalibratedResponseReason::NotDetermined {
-        standard_error_stops: f32::INFINITY,
-        held_out_leftover_stops: 0.063,
+        z: 0.0,
+        min_z: 3.0,
+        coefficient_standard_error: f32::INFINITY,
     };
     assert_eq!(
         text(&[
