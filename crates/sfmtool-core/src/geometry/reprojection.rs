@@ -135,8 +135,9 @@ impl std::error::Error for ReprojectionInputError {}
 ///   camera (fisheye, equirectangular), or any point observed at a pixel the
 ///   lens maps no ray to, the rule of `geometry::pose_residual`. The
 ///   observation is kept as a large-residual outlier rather than dropped, so
-///   trims/inlier counts see it. Pass `f64::INFINITY` to exclude by norm, or a large finite
-///   value (e.g. `1e6`) to keep it finite for a least-squares residual.
+///   trims/inlier counts see it. Pass `f64::INFINITY` to exclude by norm, or
+///   a large finite value (e.g. `1e6`) to keep it finite for a least-squares
+///   residual.
 ///
 /// Returns a flat `Vec` of length `n_obs * 2` (`dx, dy` per observation).
 ///

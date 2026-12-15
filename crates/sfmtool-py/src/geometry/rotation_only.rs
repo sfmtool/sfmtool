@@ -678,8 +678,8 @@ pub fn average_rotations<'py>(
 ///     directions, NaN for a cluster with no observation in a posed image or
 ///     whose rays sum to zero; "residuals_px" (n_obs,) float64, NaN for an
 ///     observation in an image that is not posed and inf where the camera
-///     does not see the bearing; "refused" (n_obs,) bool}``, with ``n_clusters`` the
-///     largest cluster index plus one.
+///     does not see the bearing; "refused" (n_obs,) bool}``, with
+///     ``n_clusters`` the largest cluster index plus one.
 ///
 /// Raises:
 ///     ValueError: When an array has the wrong shape or length, an image

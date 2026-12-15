@@ -22,8 +22,8 @@ use crate::helpers::value_err;
 /// along −Z). An observation whose camera does not see its point (behind a
 /// perspective camera, with no positive range along the observation's ray
 /// for a ray-path camera such as a fisheye, or observed at a pixel the lens
-/// maps no ray to), or whose point has no valid projection, gets `(invalid_residual, 0)`; see
-/// `specs/core/geometry/reprojection-residuals.md`.
+/// maps no ray to), or whose point has no valid projection, gets
+/// `(invalid_residual, 0)`; see `specs/core/geometry/reprojection-residuals.md`.
 ///
 /// Args:
 ///     camera: ``CameraIntrinsics`` shared by all images.

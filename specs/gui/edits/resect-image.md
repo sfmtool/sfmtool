@@ -175,8 +175,9 @@ of the others.
     camera model. A finite pair's residual is its reprojection distance,
     infinite where the camera does not see the point by the rule of
     [absolute-pose.md](../../core/geometry/absolute-pose.md) § Definitions
-    ("Seen"), the one pose refinement uses. A bearing's residual is the angle between its held-out direction, rotated
-    into the camera, and the ray the target observed it along, times the
+    ("Seen"), the one pose refinement uses. A bearing's residual is the
+    angle between its held-out direction, rotated into the camera, and the
+    ray the target observed it along, times the
     camera's focal length (the larger of the two): the currency the
     rotation-only path uses. A bearing therefore constrains the rotation and
     not the translation.
