@@ -889,6 +889,12 @@ appears, so a test asserts on a menu straight from the click that opened it.
 Anything that can take more frames — a background load, a layout change —
 is polled for with `McpViewer::wait_for`, a `get_widgets` loop with a deadline.
 
+Names repeat across roles (the HUD has a `Points` check box, slider and
+label), so lookups take a role and a name. A menu item drawn with a keyboard
+shortcut carries it in its name (`Save Ctrl+S`, `Save ⌘S` on macOS), and a
+shortcut has no space in it, so `menu_item` matches the label alone or the
+label followed by one word, and no test spells a platform's shortcut.
+
 **The viewer's ten-second apply timeout is not the suite's.** The viewer
 answers a call its GUI thread has not answered within ten seconds with an
 error ([mcp-server.md](mcp-server.md) § "Parameters"), and on a hosted Windows
@@ -903,11 +909,6 @@ whose caller has stopped waiting, and a second `click` would press twice. A
 viewer that never answers still fails the test, within that budget plus the
 viewer's ten seconds. The exit File > Quit causes is waited on for the same
 budget.
-Names repeat across roles (the HUD has a `Points` check box, slider and
-label), so lookups take a role and a name. A menu item drawn with a keyboard
-shortcut carries it in its name (`Save Ctrl+S`, `Save ⌘S` on macOS), and a
-shortcut has no space in it, so `menu_item` matches the label alone or the
-label followed by one word, and no test spells a platform's shortcut.
 
 **One smoke test reads the tree through the platform, on Windows only,**
 because what it checks is outside the viewer's process. `window_appears` checks
