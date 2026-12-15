@@ -412,9 +412,15 @@ impl Viewer3D {
         if owns_pointer {
             return;
         }
+        // A press that has moved less than egui's click threshold may still be
+        // a click, and a right-click is the menu (G3), so motion counts as a
+        // drag only once egui has ruled the click out, as `dragged()` does.
         let any_button_dragging = ui.input(|i| {
             let pointer = &i.pointer;
-            pointer.is_moving() && pointer.any_down() && response.hovered()
+            pointer.is_moving()
+                && pointer.any_down()
+                && !pointer.could_any_button_be_click()
+                && response.hovered()
         });
 
         // Read button state from the platform layer (Windows subclass proc) since

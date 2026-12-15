@@ -473,6 +473,37 @@ fn a_right_drag_is_the_zoom_and_puts_no_menu_up() {
     assert_eq!(viewer.point_menu, None);
 }
 
+/// A right press that moves less than egui's click threshold before it is
+/// released is a right-click: it opens the point's menu and leaves the camera
+/// where it was, since only a drag past the threshold is the zoom (G3).
+#[test]
+fn a_right_click_that_moves_a_little_opens_the_menu_and_leaves_the_camera() {
+    let (mut viewer, ctx, mut state) = settled();
+    let point = picked(&state);
+    let pick = Some(PickTarget::Point(point));
+    let (position, target) = (viewer.camera.position(), viewer.camera.target());
+    // Two pixels down and then two more: under egui's 6-point threshold at
+    // every frame, as a hand that shakes while it clicks moves.
+    let steps = [
+        OVER_A_POINT + egui::vec2(0.0, 2.0),
+        OVER_A_POINT + egui::vec2(0.0, 4.0),
+    ];
+    let release = steps[1];
+    let mut frames = vec![(vec![secondary(OVER_A_POINT, true)], OVER_A_POINT)];
+    frames.extend(steps.map(|at| (vec![egui::Event::PointerMoved(at)], at)));
+    frames.push((vec![secondary(release, false)], release));
+    frames.extend([(Vec::new(), release), (Vec::new(), release)]);
+    for (events, at) in frames {
+        run_frame(&mut viewer, &ctx, &mut state, events, at, pick, None);
+    }
+    assert_eq!(viewer.camera.position(), position);
+    assert_eq!(viewer.camera.target(), target);
+    assert_eq!(
+        viewer.menu_target,
+        Some(MenuTarget::Point(PointSpot::centre(point)))
+    );
+}
+
 /// Move to `at` and right-click there in one frame, as a quick hand or an
 /// agent's `click` can, then draw `settle` more frames with the pointer still.
 ///
@@ -1591,7 +1622,7 @@ fn a_press_on_an_edge_resizes_and_orbits_nothing_while_the_same_motion_off_it_or
     let mut staged = staged();
     let track = staged.track();
     // Two panel pixels, then thirty: the first is under egui's drag threshold
-    // and is exactly what would otherwise be spent orbiting the scene.
+    // and the second past it, where the orbit would start.
     let steps = [egui::vec2(2.0, 0.0), egui::vec2(30.0, 0.0)];
     let edge = edge_mid(&staged, 1);
 

@@ -758,12 +758,11 @@ impl ImageDetail {
         });
 
         // **The press decides the handle, not the drag.** egui calls a gesture
-        // a drag only once the pointer has left the press by a few pixels, but
-        // the view pans on whatever motion it is given, with no threshold of
-        // its own. Waiting for `drag_started` therefore lost the gesture twice
-        // over: the photograph had already moved, so the handle was no longer
-        // under the press position the hit test was given, and the pan had
-        // already begun. So the handle is taken at the press, against the
+        // a drag only once the pointer has left the press by a few pixels, the
+        // frame the view's pan starts on too. Waiting for `drag_started` would
+        // hit-test a pointer that far from the press, which a small handle is
+        // often no longer under, and the gesture would be a pan. So the handle
+        // is taken at the press, against the
         // geometry this frame starts from -- which is the geometry the person
         // pressed on, since nothing has panned yet -- and from that moment the
         // pan is suppressed.

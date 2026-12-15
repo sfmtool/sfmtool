@@ -741,7 +741,8 @@ impl Viewer3D {
     /// [`Self::handle_drag`], and that state says nothing about press and
     /// release. So the menu hangs off egui's own `clicked_by(Secondary)`, whose
     /// drag threshold is what tells a click from a drag, exactly as the Image
-    /// Detail overlay's menu does.
+    /// Detail overlay's menu does, and `handle_drag` zooms only past that same
+    /// threshold, so a right-click that moves a little leaves the camera.
     ///
     /// **One menu with two sets of entries**, never two popups: both would hang
     /// off the one response this panel produces, and a popup takes its identity

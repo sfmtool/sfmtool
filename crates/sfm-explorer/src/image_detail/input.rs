@@ -79,9 +79,15 @@ impl ImageDetail {
         #[cfg(not(target_os = "windows"))]
         let (_middle_down, secondary_down) = (false, false);
 
+        // Motion counts as a drag only once egui has ruled a click out, as
+        // `dragged()` does, so a right-click that moves a little opens the
+        // menu (G3) and leaves the zoom alone.
         let any_button_dragging = ui.input(|i| {
             let pointer = &i.pointer;
-            pointer.is_moving() && pointer.any_down() && interact_response.hovered()
+            pointer.is_moving()
+                && pointer.any_down()
+                && !pointer.could_any_button_be_click()
+                && interact_response.hovered()
         });
         // A drag that has hold of a bench handle is an edit of the track, and
         // the pointer means one thing at a time: the photograph stays put for

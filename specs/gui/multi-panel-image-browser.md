@@ -1014,13 +1014,13 @@ than move.
 panel is hit-tested against the geometry that frame starts from -- which is what
 the person pressed on, since nothing has panned yet -- and if it lands on a
 handle the gesture is that handle's from that moment, before egui would call it
-a drag at all. The alternative loses the gesture twice over: egui reports a drag
-only once the pointer has left the press by several pixels, while the view pans
-on whatever motion it is given with no threshold of its own, so the photograph
-moves first, the handle is no longer under the press position a later hit test
-would be given, and what the person gets is a pan. So the pan is suppressed from
-the **press**, for as long as the button is down over a handle, and a press that
-hits no handle leaves the view's own drag exactly as it was. A press on a handle
+a drag at all. The alternative loses the gesture: egui reports a drag only once
+the pointer has left the press by several pixels, which is also the frame the
+view's pan starts on, so a hit test made then would be given a pointer several
+pixels from the press, which a small handle is often no longer under, and what
+the person gets is a pan. So the pan is suppressed from the **press**, for as
+long as the button is down over a handle, and a press that hits no handle
+leaves the view's own drag exactly as it was. A press on a handle
 that never moves is a click: it selects that observation's row and edits
 nothing.
 
@@ -1402,9 +1402,11 @@ image, similar to how the 3D viewer navigates the point cloud but in 2D.
 A right **click** inside the image, press and release within egui's drag
 threshold, opens a context menu at the pointer. A right **drag** is the zoom
 above, and the threshold is what tells the two apart, so a zoom gesture never
-puts a menu up. The menu is opened on egui's own `clicked_by(Secondary)` rather
-than on the raw platform button state the pan/zoom handler reads, which is what
-makes that distinction available at all. A **left** press opens nothing however
+puts a menu up. The zoom and the pan start only past the threshold, so a right
+click that moves a little leaves the view as it was. The menu is opened on
+egui's own `clicked_by(Secondary)` rather than on the raw platform button state
+the pan/zoom handler reads, which is what makes that distinction available at
+all. A **left** press opens nothing however
 long it is held (G3; the module documentation of
 [`context_menu.rs`](../../crates/sfm-explorer/src/context_menu.rs) says why).
 
