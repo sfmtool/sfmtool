@@ -61,7 +61,10 @@ pub(crate) struct ThumbnailFills {
     /// The rows the reads brought back that no frame has given a node yet.
     landed: Landed,
     /// The image names a read of a row runs for, by node: names a version
-    /// gained that the node's display column was not built for.
+    /// gained that the node's display column was not built for. An entry is
+    /// removed when its row lands, or by the next drive once its node has
+    /// closed, since a row that lands for a closed node is dropped and
+    /// removes nothing.
     names_in_flight: HashSet<(ReconId, String)>,
     /// The rows those reads brought back that no frame has given a node yet.
     added: AddedRows,
@@ -112,9 +115,13 @@ impl AppState {
     /// [`DisplayThumbnails::with_names`]: crate::display_thumbnails::DisplayThumbnails::with_names
     fn drive_added_rows(&mut self) -> bool {
         let scene = &self.scene;
+        let in_scene = |id: &ReconId| scene.iter().any(|node| node.id == *id);
         self.thumbnail_fills
             .names_checked
-            .retain(|id, _| scene.iter().any(|node| node.id == *id));
+            .retain(|id, _| in_scene(id));
+        self.thumbnail_fills
+            .names_in_flight
+            .retain(|(id, _)| in_scene(id));
         for node in &self.scene {
             let base = &node.edited().base;
             if self
