@@ -3234,9 +3234,9 @@ fn the_self_similarity_heading_says_what_it_shows() {
 /// sideways.
 const NARROW: egui::Vec2 = egui::vec2(600.0, 900.0);
 
-/// Where, over the rows, the pointer is put to scroll or drag them: in the
-/// *ZNCC* column of the second row, clear of every control.
-const OVER_THE_ROWS: egui::Pos2 = egui::pos2(260.0, 472.0);
+/// How far from the panel's left edge the pointer is put over the rows to
+/// scroll or drag them: in the *ZNCC* column, clear of every control.
+const OVER_THE_ROWS_X: f32 = 260.0;
 
 /// What the tests watch move: the self-similarity heading, the
 /// self-similarity box's unit, the first row's self-similarity cell and the
@@ -3334,7 +3334,7 @@ fn a_sideways_wheel_scrolls_the_table_and_its_headings_together() {
             &ctx,
             &state,
             vec![
-                egui::Event::PointerMoved(OVER_THE_ROWS),
+                egui::Event::PointerMoved(over_the_rows()),
                 egui::Event::MouseWheel {
                     unit,
                     delta: egui::vec2(amount, 0.0),
@@ -3394,13 +3394,13 @@ fn drag_the_table(button: egui::PointerButton, from: egui::Pos2) -> (Watched, Wa
 /// over the headings alike.
 #[test]
 fn a_middle_drag_moves_the_table_with_the_pointer() {
-    let (before, after) = drag_the_table(egui::PointerButton::Middle, OVER_THE_ROWS);
+    let (before, after) = drag_the_table(egui::PointerButton::Middle, over_the_rows());
     let by = moved_together(&before, &after, "a middle drag over the rows");
     // At least as far as the pointer: a drag on the rows coasts on after
     // the button is let go.
     assert!(by >= 199.0, "the table moved {by}, less than the pointer");
 
-    let on_the_headings = egui::pos2(OVER_THE_ROWS.x, heading_y());
+    let on_the_headings = egui::pos2(OVER_THE_ROWS_X, heading_y());
     let (before, after) = drag_the_table(egui::PointerButton::Middle, on_the_headings);
     moved_together(&before, &after, "a middle drag over the headings");
 }
@@ -3409,10 +3409,10 @@ fn a_middle_drag_moves_the_table_with_the_pointer() {
 /// control, moves the table as the middle button's does.
 #[test]
 fn a_left_drag_off_the_controls_moves_the_table() {
-    let (before, after) = drag_the_table(egui::PointerButton::Primary, OVER_THE_ROWS);
+    let (before, after) = drag_the_table(egui::PointerButton::Primary, over_the_rows());
     moved_together(&before, &after, "a left drag over the rows");
 
-    let on_the_headings = egui::pos2(OVER_THE_ROWS.x, heading_y());
+    let on_the_headings = egui::pos2(OVER_THE_ROWS_X, heading_y());
     let (before, after) = drag_the_table(egui::PointerButton::Primary, on_the_headings);
     moved_together(&before, &after, "a left drag over the headings");
 }
@@ -3422,29 +3422,46 @@ fn a_left_drag_off_the_controls_moves_the_table() {
 #[test]
 fn a_left_drag_begun_on_a_switch_does_not_move_the_table() {
     let keep = super::table::ColumnLayout::new().keep_x();
-    let on_a_switch = egui::pos2(keep + 16.0, OVER_THE_ROWS.y);
+    let on_a_switch = egui::pos2(keep + 16.0, over_the_rows().y);
     let (before, after) = drag_the_table(egui::PointerButton::Primary, on_a_switch);
     assert_eq!(before.heading, after.heading, "the switch's drag scrolled");
     assert_eq!(before.cell, after.cell, "the switch's drag scrolled");
 }
 
-/// The height the headings are drawn at in the narrow panel.
-fn heading_y() -> f32 {
+/// What the narrow panel paints on its first frame, with where.
+fn narrow_texts() -> Vec<crate::test_support::PaintedText> {
     let (state, _, _, mut panel, ctx) = measured_on_the_bench();
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), NARROW)),
         ..Default::default()
     };
-    let texts = crate::test_support::painted_text_rects(&ctx, input, |ui| {
+    crate::test_support::painted_text_rects(&ctx, input, |ui| {
         panel.show(ui, &state);
-    });
-    texts
+    })
+}
+
+/// The height the headings are drawn at in the narrow panel.
+fn heading_y() -> f32 {
+    narrow_texts()
         .iter()
         .find(|t| t.text == "Name")
         .expect("the Name heading is drawn")
         .rect
         .center()
         .y
+}
+
+/// Where, over the rows, the pointer is put to scroll or drag them: at
+/// [`OVER_THE_ROWS_X`], at the height of the second row, read from where its
+/// self-similarity cell is drawn, so the place follows the header's height.
+fn over_the_rows() -> egui::Pos2 {
+    let mut rows: Vec<f32> = narrow_texts()
+        .iter()
+        .filter(|t| t.text.contains("px whole") && t.text.ends_with("px mid"))
+        .map(|t| t.rect.center().y)
+        .collect();
+    rows.sort_by(f32::total_cmp);
+    egui::pos2(OVER_THE_ROWS_X, *rows.get(1).expect("two rows drawn"))
 }
 
 // ---- The self-similarity surface plot ----------------------------------------
