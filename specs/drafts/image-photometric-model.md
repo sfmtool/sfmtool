@@ -581,6 +581,8 @@ in the first version:
   datasets and makes the third worse held out. The first version fixes the
   decode to sRGB's. A response stage is the first candidate for a second
   version, and [open question 11](#open-questions) holds it.
+  [colour-model-response-term.md](colour-model-response-term.md) proposes
+  that stage, from a later measurement.
 - **The chromaticity homography** (eight parameters per image in place of
   the two free channel offsets). The gains of a patch cannot constrain it.
   In the 2026-10-10 measurement a per-pair homography left a larger
@@ -1223,6 +1225,8 @@ after the colour model.
     highlight-compression term per camera; PPISP's four-parameter curve per
     camera and channel. Recommended: the one-parameter term measured on the
     datasets of stage 1's validation before a second version.
+    [colour-model-response-term.md](colour-model-response-term.md) proposes
+    the term: one curve per camera, read at the pixel's brightest channel.
 12. **The vignetting centre and channels.** *Decided (2026-12-12) for the
     first version:* the image centre and one curve per channel, as
     measured. Open for a later version. Choices for the centre: the image

@@ -1559,7 +1559,8 @@ and `leave_one_out_medians` in
 - A response curve other than the sRGB decode, a chromaticity transform
   beyond three channel gains, desaturation, a vignetting centre other than
   the image centre, and a smooth gain field within a photograph. The model
-  has none of them.
+  has none of them. A response term per camera is proposed in
+  [drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md).
 - Starting values from EXIF. Every fit starts at the identity.
 - A rule on a vignetting curve's shape. A curve is kept where it lowers the
   held-out leftover and held past its covered radius; nothing requires it

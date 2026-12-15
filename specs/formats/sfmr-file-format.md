@@ -3877,6 +3877,8 @@ and a reader takes the nearest `float32` of the number it reads.)
   holds exactly the object above, and a reader refuses a `model` that
   differs from it in any key or value. A model with another term or another
   formula is therefore a change of format version.
+  [drafts/colour-model-response-term.md](../drafts/colour-model-response-term.md)
+  proposes such a term, the camera's response, as version 20.
 - **`image_status_names`**: the legend
   [the status of an image](#the-status-of-an-image) is read through.
 - **`calibration`** records the last joint calibration of the model. Its
