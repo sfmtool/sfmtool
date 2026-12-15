@@ -765,8 +765,12 @@ worth more than a paragraph.
     take a Progress".
 11. **Progress variants** — grep for `_with_progress`, `_without_progress`,
     `_no_progress`, `_silent`, `_quiet`, `Option<&Progress`, and
-    `verbose: bool` / `show_progress` parameters in library code. Each hit is a
-    candidate for STANDARDS.md § "One interface, no progress variants";
+    `verbose: bool` / `show_progress` parameters in library code. Also grep
+    for function names ending in `_progress` or `_reporting`
+    (`fn \w+_(progress|reporting)\b`, `def \w+_(progress|reporting)\b`), and
+    keep a hit when a function of the same name without that suffix exists
+    beside it, as `foo` / `foo_progress` or `foo` / `foo_reporting`. Each hit
+    is a candidate for STANDARDS.md § "One interface, no progress variants";
     report the count even when it is zero.
 12. **Caller-input panics** — apply the scope in STANDARDS.md § "Caller
     input never panics". Count `assert!`, `.expect(`, `.unwrap()`, `panic!`
