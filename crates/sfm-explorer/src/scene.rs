@@ -363,6 +363,11 @@ pub(crate) struct SceneNode {
     /// which is opened from the temporary workspace it was written to
     /// ([`crate::demo_data`]); `None` only for a test's node of a value built
     /// in memory.
+    ///
+    /// Spelled with this platform's separator throughout, however the caller
+    /// that opened or saved it spelled it ([`crate::sift_index::normalized`]),
+    /// so one file has one spelling on the wire, in the Action Log and in the
+    /// index-file paths formed from it.
     pub(crate) path: Option<PathBuf>,
     /// This node's reconstruction as a sequence of values with a cursor: the
     /// versions it has been through, and which one it is showing. See
@@ -537,9 +542,14 @@ impl SceneNode {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// A node for a reconstruction read from `path`, labeled with its file stem.
+    /// A node for a reconstruction read from `path`, labeled with its file stem
+    /// and keeping `path` spelled with this platform's separator.
     pub(crate) fn from_path(path: &Path, recon: SfmrReconstruction) -> Self {
-        Self::new(label_for_path(path), Some(path.to_path_buf()), recon)
+        Self::new(
+            label_for_path(path),
+            Some(crate::sift_index::normalized(path)),
+            recon,
+        )
     }
 
     /// A node labelled `demo` that came from no file, for the tests that want
@@ -553,10 +563,10 @@ impl SceneNode {
     /// The directory holding the node's file, made absolute against the
     /// current directory, or `None` for a node with no path.
     ///
-    /// A path given on the command line is kept as typed, so it can be a bare
-    /// file name, whose directory part is empty, or relative, which the
-    /// Windows native dialog does not open in; the absolute directory is the
-    /// one either names.
+    /// A path given on the command line keeps its components as typed, so it
+    /// can be a bare file name, whose directory part is empty, or relative,
+    /// which the Windows native dialog does not open in; the absolute
+    /// directory is the one either names.
     pub(crate) fn file_directory(&self) -> Option<PathBuf> {
         let path = std::path::absolute(self.path.as_deref()?).ok()?;
         path.parent().map(Path::to_path_buf)

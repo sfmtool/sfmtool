@@ -815,6 +815,32 @@ fn several_files_open_in_order_as_one_task() {
     );
 }
 
+/// A node keeps its path spelled the platform's way, whatever spelling opened
+/// it: a wire caller's `/` and a `.` component come out as the plain path a
+/// native dialog gives, in the node and in the Action Log row.
+#[test]
+fn an_opened_node_keeps_its_path_spelled_the_platform_s_way() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let recon = workspace_with_photographs(&dir, &[]);
+    let plain = save_into(&dir, &recon, "first.sfmr");
+    let spelled = PathBuf::from(format!("{}/./first.sfmr", dir.display()));
+    assert_ne!(spelled.as_os_str(), plain.as_os_str());
+
+    let mut state = AppState::new();
+    let id = state.open_now(&spelled).expect("the file opens");
+
+    let node = state.node(id).expect("the open made a node");
+    assert_eq!(
+        node.path.as_deref().map(Path::as_os_str),
+        Some(plain.as_os_str())
+    );
+    assert_eq!(
+        newest(&state).text,
+        format!("Opened first from {}", plain.display())
+    );
+}
+
 /// A drop on the window opens as File ▸ Open does: its `.sfmr` files in one
 /// task, in the order dropped, and a photograph or a directory refused on a
 /// row of its own. The drop is emptied, and an empty one opens nothing.
