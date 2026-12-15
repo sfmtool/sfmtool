@@ -209,11 +209,12 @@ a function named for a median, a quantile or a percentile that is not on
 `MEDIAN_ALLOWLIST` or `QUANTILE_ALLOWLIST`, and one fails on a line that
 selects an order statistic by hand and is not on `ORDER_STATISTIC_ALLOWLIST`.
 The fix for a failure is to call `numeric`. An entry is added, with the reason
-it is not a second copy, only for a helper named for the statistic it reports
-that calls the shared function (such as `residual_quantiles_px` in
-`move_camera.rs`), a line inside such a helper or inside another function on
-`MEDIAN_ALLOWLIST`, a top-k cut, a genuinely different operation, or code in a
-crate that `sfmtool-core` depends on.
+it is not a second copy, only for a function named for a statistic that calls
+the shared function for it (such as `residual_quantiles_px` in
+`move_camera.rs`) or computes none (such as the viewer's menu entry for its
+scale-to-median edit), a line inside such a helper or inside another function
+on `MEDIAN_ALLOWLIST`, a top-k cut, a genuinely different operation, or code
+in a crate that `sfmtool-core` depends on.
 
 The tests read names and a few line shapes only, so look for what they cannot
 see:

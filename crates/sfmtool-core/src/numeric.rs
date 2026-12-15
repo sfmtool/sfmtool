@@ -32,9 +32,10 @@ const SELECT_MIN_LEN: usize = 32;
 /// Median of `values`, reordering it in place; `NaN` when empty.
 ///
 /// Even counts average the two middle values. Ordering is
-/// [`f64::total_cmp`] (`specs/core/numeric.md` § "Ordering and NaN"), so NaN sorts above
-/// every finite value and a NaN result means either that NaN reached the
-/// middle of the population or that `−∞` and `+∞` are the two middle values.
+/// [`f64::total_cmp`] (`specs/core/numeric.md` § "Ordering and NaN"), so NaN
+/// sorts above every finite value and a NaN result means either that NaN
+/// reached the middle of the population or that `−∞` and `+∞` are the two
+/// middle values.
 ///
 /// Prefer this over [`median`] wherever the caller already owns a scratch
 /// buffer; the IRLS loops reuse one across iterations.
@@ -129,10 +130,11 @@ pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [
 /// computed with numpy's own interpolation arithmetic (`_lerp`), so whenever
 /// the two order statistics `a` and `b` differ by a finite amount the result
 /// is numpy's bit for bit. Where `b − a` is not finite the result is decided
-/// directly rather than taken from `∞ − ∞`: between a finite value and an
-/// infinity it is the infinity, and only `−∞` against `+∞`, or a NaN at
-/// either rank, gives NaN. `specs/core/numeric.md` § "The quantile" gives
-/// the arithmetic and every infinite case.
+/// directly rather than taken from `∞ − ∞`: at `t = 0` it is `a`; otherwise,
+/// between a finite value and an infinity it is the infinity, and `−∞`
+/// against `+∞`, or a NaN at either rank, gives NaN. Two finite values whose
+/// difference overflows give a finite result. `specs/core/numeric.md` §
+/// "The quantile" gives the arithmetic and every infinite case.
 pub fn quantile_of_sorted(sorted: &[f64], q: f64) -> f64 {
     let n = sorted.len();
     if n == 0 {
