@@ -470,7 +470,10 @@ fn a_read_of_pixels_a_photograph_lacks_fails_the_call() {
         )
         .expect_err("the image cannot be read");
         assert!(
-            matches!(refused, PhotographReadError::NeedsTiles { .. }),
+            matches!(
+                refused,
+                PatchKernelError::Photograph(PhotographReadError::NeedsTiles { .. })
+            ),
             "pool of {capacity}: {refused}"
         );
         assert_eq!(pool.held_bytes(), 0);

@@ -318,7 +318,12 @@ pub fn search_geometry(
         |image| surface.as_ref().map(|s| s.of_image(image)),
         &params,
         &select_progress,
-    )?;
+    )
+    .map_err(|e| {
+        e.expect_photograph(
+            "every reference view is checked against the views above, with a pixel for each",
+        )
+    })?;
 
     // All images already present are protected, regardless of verdict. The
     // selector may admit one that was not part of the reference basis; it is

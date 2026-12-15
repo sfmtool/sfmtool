@@ -28,7 +28,7 @@ use crate::patch::stored_bitmap::{
     render_patch_cloud_bitmaps, CloudRenderError, UnreferencedPoints,
 };
 use crate::patch::view_selection::{select_patch_cloud_views, ViewSelectParams};
-use crate::patch::PatchCloud;
+use crate::patch::{PatchCloud, PatchKernelError};
 use crate::progress::{Event, Progress};
 use crate::SfmrReconstruction;
 
@@ -154,7 +154,7 @@ fn a_batch_cancelled_before_it_starts_does_no_work() {
                 &params,
                 progress,
             ),
-            Err(PhotographReadError::Cancelled)
+            Err(PatchKernelError::Photograph(PhotographReadError::Cancelled))
         )
     });
     check("the localizer", &|progress| {

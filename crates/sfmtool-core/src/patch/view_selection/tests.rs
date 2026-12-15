@@ -511,6 +511,109 @@ fn batch_matches_per_patch() {
     assert!(batch[0].admitted.len() >= track_views[0].len());
 }
 
+/// A track view past the views, and track keypoints or track views that are
+/// not parallel to what they must be, are refused with an error naming the
+/// argument, before the selection enters a phase or reads a photograph.
+#[test]
+fn the_selectors_refuse_input_that_does_not_fit_the_views_before_reading() {
+    use std::sync::Mutex;
+
+    use crate::progress::Event;
+
+    let centers = [[0.6, 0.0, 0.0], [-0.6, 0.0, 0.0]];
+    let texs: Vec<fn(f64, f64) -> f64> = vec![texture, texture];
+    let scene = Scene::new(&centers, &texs);
+    let views = scene.views();
+    let patch = plane_patch();
+    let events = Mutex::new(0usize);
+    let sink = |_: Event<'_>| *events.lock().unwrap() += 1;
+    let single = |track: &[u32], keypoints: Option<&[Option<[f64; 2]>]>| {
+        select_patch_views(
+            &patch,
+            &views,
+            &RegionPool::for_kernel_call(),
+            track,
+            keypoints,
+            |_| None,
+            &params(),
+            &Progress::to(&sink),
+        )
+        .expect_err("the input is refused")
+    };
+
+    assert_eq!(
+        single(&[0, 2], None),
+        PatchKernelError::Input(PatchInputError::ViewOutOfRange {
+            argument: "track_views".into(),
+            view: 2,
+            views: 2,
+        })
+    );
+    assert_eq!(
+        single(&[0, 1], Some(&[None])),
+        PatchKernelError::Input(PatchInputError::Length {
+            argument: "track_keypoints".into(),
+            len: 1,
+            parallel_to: "track_views".into(),
+            expected: 2,
+        })
+    );
+
+    let cloud = PatchCloud {
+        patches: vec![plane_patch(), plane_patch()],
+        point_indexes: vec![0, 1],
+    };
+    let batch = |track_views: &[Vec<u32>], keypoints: Option<&[Vec<Option<[f64; 2]>>]>| {
+        select_patch_cloud_views(
+            &cloud,
+            &views,
+            &RegionPool::for_kernel_call(),
+            track_views,
+            keypoints,
+            &params(),
+            &Progress::to(&sink),
+        )
+        .expect_err("the input is refused")
+    };
+    let tracks = vec![vec![0u32, 1], vec![1u32, 0]];
+    assert_eq!(
+        batch(&tracks[..1], None),
+        PatchKernelError::Input(PatchInputError::Length {
+            argument: "track_views".into(),
+            len: 1,
+            parallel_to: "the cloud's patches".into(),
+            expected: 2,
+        })
+    );
+    assert_eq!(
+        batch(&tracks, Some(&[vec![None, None]])),
+        PatchKernelError::Input(PatchInputError::Length {
+            argument: "track_keypoints".into(),
+            len: 1,
+            parallel_to: "the cloud's patches".into(),
+            expected: 2,
+        })
+    );
+    assert_eq!(
+        batch(&tracks, Some(&[vec![None, None], vec![None]])),
+        PatchKernelError::Input(PatchInputError::Length {
+            argument: "track_keypoints[1]".into(),
+            len: 1,
+            parallel_to: "track_views[1]".into(),
+            expected: 2,
+        })
+    );
+    assert_eq!(
+        batch(&[vec![0, 1], vec![3]], None),
+        PatchKernelError::Input(PatchInputError::ViewOutOfRange {
+            argument: "track_views[1]".into(),
+            view: 3,
+            views: 2,
+        })
+    );
+    assert_eq!(*events.lock().unwrap(), 0, "a refused call reports nothing");
+}
+
 /// A2 regression: a duplicated track image index must not be admitted twice nor
 /// double-weight the reference. Before the dedup fix the repeated index appeared
 /// twice in `admitted` (and was counted twice in the consensus).
@@ -1672,7 +1775,10 @@ fn the_selector_reports_its_phases_and_cancels_instead_of_returning_a_partial_se
         &cancelled,
     )
     .expect_err("the set flag stops it before any selection is returned");
-    assert_eq!(error, PhotographReadError::Cancelled);
+    assert_eq!(
+        error,
+        PatchKernelError::Photograph(PhotographReadError::Cancelled)
+    );
     assert!(cancel.load(Ordering::Relaxed));
 }
 
