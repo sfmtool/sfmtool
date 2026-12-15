@@ -898,9 +898,13 @@ draws takes the clicks and hovers the tile as rendered takes.
 column marks it (§ "The observation table"): the row the track's patch
 bitmap is rendered from (`crate::bench::reference_in_use`), in both modes.
 For the viewed point that is the row the point's bitmap is the render of,
-and for a bench track the reference in use, which *Set as reference*, an unpin that
-hands the reference on, or an evaluation that renders from the rule's pick
-can change. While an unpin leaves the patch pending its render, the
+and for a bench track the reference in use, which *Set as reference*, an
+unpin that hands the reference on, or an evaluation that renders from the
+rule's pick can change. *Set as reference* drops the track's patch until the
+evaluation after it renders the patch from the new row, so from that step
+until the render lands the track has no reference and the box is greyed,
+with the header saying there is no patch yet. While an unpin leaves the
+patch pending its render, the
 reference is still the row the pending patch was rendered from, which is the
 picture in the header. A track whose bitmap is the render of no row, or that
 has no bitmap, has no reference, and the box is greyed for it (below).
@@ -990,7 +994,8 @@ colour model and has no colour record to draw it through`.
 saying why, and keeps its tick while greyed, as *Lock* is at the cluster
 stage. A box that drew every row as rendered while ticked would do nothing,
 and the toolbar's entries are greyed with their reason in the same way,
-rather than drawn enabled and doing nothing:
+rather than drawn enabled and doing nothing. Where several reasons hold, the
+hover text gives the first of these:
 
 - **At the cluster stage**, whose tiles are the grid the refinement kernel
   samples rather than renders of the patch, so they have no warp to read the
