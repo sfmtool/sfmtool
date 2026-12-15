@@ -27,8 +27,18 @@ fn running_server() -> RunningServer {
     // The stand-in for `App::drain_mcp`: one owner of the state, applying one
     // command at a time. Exactly the discipline the real frame keeps, which is
     // the point — the transport must not need anything more than this.
+    //
+    // The thread builds its state, then says it is ready, and this function
+    // returns only after that. A request the test sends is then answered as
+    // soon as the transport and `apply` allow, so the server's apply timeout
+    // measures the round trip alone and not the fixture's build, which on a
+    // loaded machine can take long enough to time out.
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
     let gui = std::thread::spawn(move || {
         let (mut state, mut viewer) = two_reconstructions();
+        ready_tx
+            .send(())
+            .expect("running_server waits for the ready signal");
         while let Some(super::super::Request { command, reply }) = rx.blocking_recv() {
             let answer = match apply(&mut state, &mut viewer, command) {
                 Outcome::Done(answer) => answer,
@@ -40,6 +50,9 @@ fn running_server() -> RunningServer {
             let _ = reply.send(answer);
         }
     });
+    ready_rx
+        .recv()
+        .expect("the stand-in GUI thread builds its state and says it is ready");
 
     RunningServer { address, _gui: gui }
 }
@@ -229,8 +242,16 @@ fn a_call_in_flight_is_answered_before_the_endpoint_stops() {
     // Binding the port again is the check that the listener is gone: a
     // refused connect takes Windows about two seconds to report, a bind does
     // not wait.
+    //
+    // As in `running_server`, the stand-in says it is ready once it has built
+    // its state, and the client starts only then, so the timeouts below
+    // measure the call and the stop and not the fixture's build.
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
     let gui = std::thread::spawn(move || {
         let (mut state, mut viewer) = two_reconstructions();
+        ready_tx
+            .send(())
+            .expect("the test waits for the ready signal");
         let super::super::Request { command, reply } = rx.blocking_recv().expect("the call");
         received_tx.send(()).expect("the test is waiting");
         let asked = std::time::Instant::now();
@@ -247,6 +268,9 @@ fn a_call_in_flight_is_answered_before_the_endpoint_stops() {
         };
         let _ = reply.send(answer);
     });
+    ready_rx
+        .recv()
+        .expect("the stand-in GUI thread builds its state and says it is ready");
     let client = std::thread::spawn(move || {
         let server = RunningServer { address, _gui: gui };
         post(
