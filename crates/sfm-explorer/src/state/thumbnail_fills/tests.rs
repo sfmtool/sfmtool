@@ -9,7 +9,7 @@
 //! runs by hand.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::progress::Progress;
@@ -225,4 +225,35 @@ fn the_open_fills_the_rows_whose_mipmaps_its_patch_bitmaps_made() {
         assert!(row(&state, id, i) == expected, "image {i}");
     }
     assert_eq!(tasks.len(), 0);
+}
+
+/// The drive remembers the base whose image names it looked for by a `Weak`
+/// to it, not by its address: the `Weak` keeps the base's allocation, so no
+/// new base can be placed at that address and read as already looked for,
+/// and keeps none of the base's arrays alive, holding no strong count.
+#[test]
+fn the_names_are_remembered_by_a_weak_to_the_base_looked_for() {
+    let (_dir, saved, _) = saved_out_of_core_recon();
+    let (mut state, id, _tasks, _paths) = opened(&saved, 1 << 30);
+    assert!(!state.drive_thumbnail_fills());
+    let base = Arc::clone(&state.node(id).expect("the node").edited().base);
+    let checked = &state.thumbnail_fills.names_checked[&id];
+    assert!(Weak::ptr_eq(checked, &Arc::downgrade(&base)));
+    let (strong, weak) = (Arc::strong_count(&base), Arc::weak_count(&base));
+    state.thumbnail_fills.names_checked.remove(&id);
+    assert_eq!(Arc::strong_count(&base), strong, "the entry held no Arc");
+    assert_eq!(Arc::weak_count(&base), weak - 1, "the entry held a Weak");
+}
+
+/// A closed node's entry is dropped once the node has left the scene, so it
+/// keeps no base's allocation for the rest of the session.
+#[test]
+fn a_closed_nodes_names_entry_is_dropped() {
+    let (_dir, saved, _) = saved_out_of_core_recon();
+    let (mut state, id, _tasks, _paths) = opened(&saved, 1 << 30);
+    assert!(!state.drive_thumbnail_fills());
+    assert!(state.thumbnail_fills.names_checked.contains_key(&id));
+    state.close_node(id).expect("the node closes");
+    assert!(!state.drive_thumbnail_fills());
+    assert!(!state.thumbnail_fills.names_checked.contains_key(&id));
 }
