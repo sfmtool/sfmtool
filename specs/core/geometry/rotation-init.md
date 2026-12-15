@@ -177,7 +177,7 @@ each a phase at the depth of the `Progress` it was given:
 | `Rotation averaging` | 0.01 | a count of sweeps, unit `sweep`, of at most 20 | before each sweep |
 | `Seed baseline` | 0.01 | nothing | no |
 | `Translation growth` | 0.01 | a count of posed images, unit `image`, from 2 to `min(max_images, component size)`, and a note of the images posed | before each resection |
-| `Finishing adjustment` | 0.82 | the adjustment's phase per schedule round and its iterations | between rounds and iterations |
+| `Finishing adjustment` | 0.82 | the adjustment's phase per schedule round and its iterations | between rounds and iterations, and inside each damping-ladder rung |
 
 The shares are the stages' parts of a run on a synthetic far-field capture
 of 24 images, as § "Cost" gives them; within the rotation edges the pair

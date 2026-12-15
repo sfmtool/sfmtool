@@ -355,7 +355,8 @@ impl Operation {
     /// the first one moved off the thread.
     ///
     /// Cancellable because `sfmtool_core::bundle_adjust` polls the flag between
-    /// rounds and between iterations and hands back
+    /// rounds, between iterations and inside each damping-ladder rung, and
+    /// hands back
     /// `BundleAdjustError::Cancelled` rather than a half-solved state.
     pub(crate) const BUNDLE_ADJUST: Operation = Operation {
         name: "Bundle adjust",

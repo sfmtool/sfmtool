@@ -5003,7 +5003,8 @@ how the run is going and, once it is over, what it cost
 reaches the Action Log, with the whole operation's cost and the stages it
 reported ([operation-progress.md](operation-progress.md)), whichever way the
 call answered. `cancel_background_tasks` stops it;
-the adjustment polls between rounds and between iterations, and the bench's
+the adjustment polls between rounds, between iterations and inside each
+damping-ladder rung, and the bench's
 photometric steps poll on either side of their decode and inside their kernels,
 and a cancelled one
 writes a failed entry, pushes no version, and keeps the breakdown of how far it

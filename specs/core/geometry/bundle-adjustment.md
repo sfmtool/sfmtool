@@ -254,9 +254,18 @@ round and stays where it was after an iteration whose ladder found no downhill
 step. Divided by the round's `σ_n²` it is in the units the scanlines race
 compares; two solves' costs compare directly only within one round and over
 the same kept observations. A caller comparing two solves as they run reads
-them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)). It is also how the solve is asked to stop, which
-it is between rounds and between iterations, those being the points where the
-state is a whole answer rather than a half-written candidate. A stopped solve
+them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)). It is also how the solve is asked to stop. The
+solve polls it between rounds, at the top of each LM iteration, at the top of
+each rung of the damping ladder, every 1024 points inside the Schur elimination
+(`CANCEL_POLL_POINTS`, in each of its parallel tasks), and before each LU
+factorization of the reduced system, the held-distortion retry's included.
+Each of those is a point where the state is a whole answer rather than a
+half-written candidate, since a candidate is written only once a rung accepts
+it. A rung can take seconds on a few hundred images and a ladder runs up to
+twelve, so polling only between iterations would leave a cancel waiting for a
+whole ladder. A cancel inside an iteration ends it with no step taken and no
+`COST_VALUE` reported for it, and ends the round as `RoundEnd::Stopped`, never
+as a ladder that found no downhill step. A stopped solve
 returns the state it had reached rather than an error, since it has no `Result`
 to put one in, and the caller asks `Progress::is_cancelled` again to find out.
 `&Progress::none()` reports nothing and never stops: every method on it is a
@@ -842,7 +851,39 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   keeps that system regular.
   Rejected steps re-damp and re-solve from the same linearization (no
   re-evaluation), with Marquardt scaling `λ·diag(JᵀJ)` for the
-  `x_scale="jac"` parameter-scale invariance of the scipy original.
+  `x_scale="jac"` parameter-scale invariance of the scipy original. Since
+  `λ` enters each `V_p⁻¹`, every rung forms the reduced system and factors it
+  again.
+- **Parallel and deterministic.** The linearization, the Schur elimination,
+  the back-substitution and the cost run on the rayon pool, and each gives the
+  result its serial loop gives, bit for bit, whatever the thread count, so a
+  solve's output does not depend on the machine it runs on. The linearization
+  and the back-substitution are maps, one observation's blocks or one point's
+  step each, collected in index order. The cost computes each observation's
+  term in parallel and sums the terms in one pass in observation order: a sum
+  of per-thread partial sums would round differently, and the cost decides
+  whether a rung's step is accepted. The elimination
+  (`eliminate_points`) subtracts `W_a V_p⁻¹ W_bᵀ` for every pair of
+  observations `(a, b)` of each point, and the serial loop visits each entry
+  of `S` in the order point, `a`, `b`, row, column. `S` is column-major, so the
+  parallel elimination splits it by columns: each compact image is one task
+  and owns its 6, 9 or 14 columns, and one more task owns the lens columns. An
+  observation's columns lie in its camera's lens block and its own image's
+  block, so an image's task visits only the points that image observes, in
+  increasing order, and of each point's pairs only those whose `b` is in that
+  image. Every entry is then written by one task, in the serial order. Each
+  pair's block `(W_a V_p⁻¹) W_bᵀ` is formed by the task that writes it,
+  exactly as the serial loop forms it, so the elimination stores nothing per
+  pair. The lens task forms every pair's block, and each image's task forms
+  its own pairs' blocks, so the products are formed twice in all, across
+  threads. The gradient's elimination is one serial pass over the
+  observations. A solve with a ranged point runs the serial loop
+  (`eliminate_points_serial`): a point's reference-column terms fall between
+  its own camera terms and the next point's in the serial order, in the
+  columns of images other than the observing one. The normal equations' accumulation into
+  `JᵀJ`, the inversion of the point blocks and the LU factorization stay
+  serial. Measured timings are in
+  [bundle-adjustment-measurements.md](bundle-adjustment-measurements.md#parallel-elimination-and-cancellation-inside-the-ladder).
 - **Termination.** `max_iters` accepted-step budget per round. Each accepted
   step is a **full** step or a **held** step (one retried with a distortion
   held), and the round ends in one of four ways:
