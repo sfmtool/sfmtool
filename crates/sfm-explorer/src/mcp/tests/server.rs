@@ -62,13 +62,19 @@ fn running_server() -> RunningServer {
 /// Hand-written HTTP/1.1 rather than an HTTP client dev-dependency: a POST with
 /// a JSON body and a connection-close response is a dozen lines, and the point
 /// of the test is the bytes on the wire.
+///
+/// The read timeout is ten seconds longer than the server's apply timeout, so
+/// a call the stand-in GUI thread is slow to answer fails with the server's
+/// own "did not answer" message rather than with an I/O timeout here.
 fn post(server: &RunningServer, body: &str, extra_headers: &[(&str, &str)]) -> (u16, String) {
     use std::io::{Read as _, Write as _};
 
     let mut stream =
         std::net::TcpStream::connect(server.address).expect("the endpoint is listening");
     stream
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+        .set_read_timeout(Some(
+            super::super::server::APPLY_TIMEOUT + std::time::Duration::from_secs(10),
+        ))
         .expect("a read timeout is settable");
     let mut request = format!(
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\n\
