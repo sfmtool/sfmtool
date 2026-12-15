@@ -753,7 +753,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           correspondences are the reconstruction's tracks and the clusters of \
                           its cluster patches file, so that file must be current; a missing or \
                           stale one is refused with the reason, and build_index_files makes \
-                          it. A bulk edit: the points the image observes are re-triangulated \
+                          it, after build_sift_files when no image of the node has a .sift \
+                          file. A bulk edit: the points the image observes are re-triangulated \
                           and the surviving ones are renumbered, while the image set stays \
                           put. A refused estimate pushes no version.",
             kind: Write,

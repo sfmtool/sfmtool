@@ -143,7 +143,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           (the node's SIFT index), and keeps the first track that passes its \
                           gates. Only index files that get_bench reports as current are read; a \
                           member whose file is missing or stale refuses and names it, and \
-                          build_index_files makes both. A track that is built is put on the \
+                          build_index_files makes both, after build_sift_files when no image \
+                          of the node has a .sift file. A track that is built is put on the \
                           bench and focused (one version) and committed (a second), so \
                           one undo takes the point back and leaves the track on the bench. The \
                           reply is commit_bench_track's (the version, the item and the point \
@@ -1629,7 +1630,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the patch is — the evaluation that follows is what scores it. An image the \
                           track already has an observation in is left alone whatever its verdict, \
                           and so is the searched image itself. Needs a CURRENT SIFT index: \
-                          build_index_files or open_index_files first, and get_bench reports \
+                          build_index_files (after build_sift_files when no image of the node \
+                          has a .sift file) or open_index_files first, and get_bench reports \
                           its state under index_files.sift_index. Runs on a worker thread and \
                           answers as fit_bench_track does.",
             kind: Write,
@@ -1807,8 +1809,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           current SIFT index is kept when the cluster patches are the file that \
                           is missing or out of date; otherwise both are rebuilt, replacing what \
                           is there. Refused when the reconstruction has never been saved, and \
-                          when no .sift file of the node can be found. It reads every \
-                          descriptor and photograph of the capture, so it runs on a worker \
+                          when no .sift file of the node can be found, when build_sift_files \
+                          has to run first. It reads every descriptor and photograph of the \
+                          capture, so it runs on a worker \
                           thread and answers as fit_bench_track does.",
             kind: Write,
             category: ToolCategory::FilesAndVersions,
