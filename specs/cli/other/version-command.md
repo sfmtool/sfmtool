@@ -190,8 +190,8 @@ alone (the focal vote's residuals, homography estimation, the KD-forest
 distances, the anisotropic remap, and the keypoint localizer's search over
 a shift grid more than 16 cells wide); and AVX2 with FMA (the SIFT scale
 space, orientation and descriptor, and the other patch kernels). There is no
-AVX-512 code and no SIMD code for another architecture. `machine::simd_level` makes the
-same two checks and reports:
+AVX-512 code and no SIMD code for another architecture. `machine::simd_level`
+makes the same two checks and reports:
 
 | Level | When |
 |-------|------|
