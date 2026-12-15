@@ -5,7 +5,7 @@ one triangle at a time, factoring it by a blocked Cholesky factorization and
 accumulating its normal equations in parallel, on the branch
 `bundle-adjust-cholesky`. The findings below are outside that change.
 
-## Performance
+## Hygiene
 
 **The Schur elimination's lens task is one serial task that visits every point**
 
@@ -25,3 +25,10 @@ accumulating its normal equations in parallel, on the branch
   thread count. The copies hold `n_shared × d` entries each, so the chunk
   count needs a cap for a solve with many released splines. Measure it under
   load before and after, since the gain shows only there.
+- **Effort:** small; the chunked sum is local to `eliminate_points` and
+  `camera_normal_equations`. The normal equations' test, which holds them to
+  the serial loop bit for bit, would then compare to within rounding, as the
+  elimination's test does.
+- **Risk:** low; the lens columns change only by rounding, and the
+  thread-count tests in `bundle_adjust/tests/parallel.rs` keep the result
+  deterministic.
