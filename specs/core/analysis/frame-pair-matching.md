@@ -305,11 +305,16 @@ spent only when a camera is given.
 ## Determinism and precision
 
 Positions stay `f32`, as a `.sift` file stores them, and descriptors `u8`.
-Each match's two positions are widened to `f64` once, for the displacement,
-as the step it gives is `f64`; widening an `f32` is exact, and the
-arithmetic on a few thousand matches is negligible beside the queries. The
-forest's squared descriptor distances are `f32` and exact, since the largest,
-`128 · 255²`, is below `2²⁴`.
+Each match's displacement length, and the median of those lengths, are
+computed in `f32`. The subtraction, `hypot` and the median's average of two
+middle lengths each round by about `10⁻⁷` of the value, a few thousandths of
+a pixel together for a length of 10,000 pixels, far below the bands
+`pick-images` compares a step with, such as its default step band of 30 % of
+the target. Only the median is widened to `f64`, for the step in percent of
+the long side. The essential split widens the matched positions to `f64`,
+which is exact, as its rays are `f64`. The forest's squared descriptor
+distances are `f32` and exact, since the largest, `128 · 255²`, is below
+`2²⁴`.
 
 The statistics are bit-identical for every thread count: the forest's trees
 are each built from `KdForestParams::seed`, and each query is independent of
