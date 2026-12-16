@@ -891,7 +891,12 @@ context menu, and which items open a submenu.
 An MCP test never reads the accessibility API. `McpViewer` waits on
 the endpoint instead: it polls `get_widgets` until the menu bar's `File` button
 is listed, which says the window exists and has drawn a frame, and that point
-ends the test's launch time. Every reply comes after a frame the viewer drew,
+ends the test's launch time. Until the first frame each poll waits out the
+viewer's apply timeout and is asked again, so the launch's budget,
+`LAUNCH_TIMEOUT`, is four apply timeouts (120 s) from the spawn, covering the
+endpoint line and the polls: the first viewer of a CI job is the slow one, and
+on one hosted Windows runner it had not drawn a frame 69 s after its spawn.
+Every reply comes after a frame the viewer drew,
 and a `click` reply after the frame in which a menu or dialog it opened
 appears, so a test asserts on a menu straight from the click that opened it.
 Anything that can take more frames — a background load, a layout change —
@@ -912,10 +917,12 @@ taken more than ten seconds on some hosts, where it takes a few seconds on
 most, and the apply timeout leaves a margin over that. `McpViewer::call`
 sends each call once and leaves the waiting to that limit, since the GUI
 thread still applies a call whose caller has stopped waiting, and a second
-`click` would press twice. Its socket waits `READ_TIMEOUT` (60 s), more than
-the apply timeout, so a slow frame meets the viewer's limit, and a viewer that
-never answers still fails the test. The exit File > Quit causes is waited on
-for `EXIT_TIMEOUT` (60 s, the launch's budget).
+`click` would press twice. Its socket waits `READ_TIMEOUT` (60 s), twice the
+apply timeout, so a slow frame meets the viewer's limit, and a viewer that
+never answers still fails the test. The suite repeats the viewer's apply
+timeout once, as `VIEWER_APPLY_TIMEOUT`, since the crate does not export it,
+and sizes `READ_TIMEOUT` and `LAUNCH_TIMEOUT` from it. The exit File > Quit
+causes is waited on for `EXIT_TIMEOUT` (60 s).
 
 **One smoke test reads the tree through the platform, on Windows only,**
 because what it checks is outside the viewer's process. `window_appears` checks
@@ -1037,6 +1044,11 @@ it, and its wait, which `call_ms` also counts:
 ```text
 UIPROBE SLOW test=toggle_hud_layer_checkbox tool=get_widgets answered=true call_ms=12408
 ```
+
+A readiness poll of a launch prints the same line with `at=launch` after the
+tool. Those polls are not among a test's `calls`, and a launch that fails
+reports `launch_ms=0`, so these lines are what say how long the viewer kept
+the polls waiting, and whether it answered any of them.
 
 `window_appears` prints the denominator the walk averages need, once per run:
 
