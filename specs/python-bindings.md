@@ -505,7 +505,26 @@ operation of the same name on `SfmrReconstruction`
   held-out leftover in stops, its report holds `rounds` and `converged`,
   the rounds of the fit on every point that gave the model and whether it
   met its tolerance rather than ending on `max_rounds`, that fit holding no
-  response where it did not (`True` where nothing was calibrated),
+  response where it did not (`True` where nothing was calibrated);
+  `keep_passes`, how many passes judged the vignetting and the responses
+  (1, or 2 where the first dropped a term and kept another, and 0 where
+  nothing was fitted), and `judged_fit_returned`, whether the terms kept
+  were judged in the fit that gave the model; the core's vignetting
+  figures, per camera, of the curve the keep rule judged:
+  `camera_vignetting_log2_gains_at_covered_radii_rgb` (`(C, 3)` float32,
+  the curve's value at the covered radius per channel, in stops),
+  `camera_vignetting_standard_errors_stops_rgb` (`(C, 3)` float32, its
+  standard errors from the jackknife over groups of photographs),
+  `camera_vignetting_f_values` and `camera_vignetting_p_values` (`(C,)`
+  float32, `F` of the three values taken together and its `p`, under which
+  a curve is kept where it is below 0.05), all `NaN` for a camera with no
+  data and where nothing was calibrated, and the standard errors infinite,
+  `F` `0` and `p` `1` for a camera whose views are in fewer than four
+  groups; `camera_vignetting_reasons`, per camera `None` where it keeps its
+  vignetting and otherwise a dict whose `reason` is `"no_data"`,
+  `"not_converged"`, or `"not_determined"` with `f`, `p`, the `max_p` it
+  was not under (0.05) and `standard_errors_stops_rgb` (three floats)
+  (the core's `VignettingNotKeptReason`);
   and the core's response
   figures: `held_out_leftover_levels_rgb`, the held-out leftover in stored
   levels per channel (`NaN` where nothing was calibrated);

@@ -91,6 +91,7 @@ pub const COVERED_RADIUS_QUANTILE: f64 = 0.99;
 pub const RESPONSE_START_LEVEL: f32 = 128.0; // the format's
 pub const COVERED_LEVEL_QUANTILE: f64 = 0.99;
 pub const RESPONSE_MIN_Z: f32 = 3.0;
+pub const VIGNETTING_MAX_P: f32 = 0.05;
 
 pub struct ImageColourRecord {
     pub exposure_offset: f32,      // Δt, stops
@@ -245,6 +246,15 @@ impl UncalibratedResponseReason {
     pub fn name(self) -> &'static str; // "no_data", "not_converged", "not_increasing", "not_better", "not_determined"
 }
 
+pub enum VignettingNotKeptReason {
+    NoData,
+    NotConverged,
+    NotDetermined { f: f32, p: f32, max_p: f32, standard_errors_stops_rgb: [f32; 3] },
+}
+impl VignettingNotKeptReason {
+    pub fn name(self) -> &'static str; // "no_data", "not_converged", "not_determined"
+}
+
 pub struct ColourCalibration {
     pub model: ColourModel,
     pub state: ColourCalibrationState,
@@ -260,9 +270,16 @@ pub struct ColourCalibration {
     pub held_out_leftover_levels_rgb: [f32; 3],
     pub uncorrected_spread_stops_rgb: [f32; 3],
     pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    pub camera_vignetting_log2_gains_at_covered_radii_rgb: Vec<[f32; 3]>,
+    pub camera_vignetting_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    pub camera_vignetting_f_values: Vec<f32>,
+    pub camera_vignetting_p_values: Vec<f32>,
+    pub camera_vignetting_reasons: Vec<Option<VignettingNotKeptReason>>,
     pub camera_response_coefficient_standard_errors: Vec<f32>,
     pub camera_response_z_values: Vec<f32>,
     pub camera_response_reasons: Vec<Option<UncalibratedResponseReason>>,
+    pub keep_passes: usize,
+    pub judged_fit_returned: bool,
     pub rounds: usize,
     pub converged: bool,
     pub options: ColourCalibrationOptions,
@@ -1044,9 +1061,12 @@ println!("{} images were calibrated", dropped.calibrated_images);
   common and chromatic parts and in stored levels, the rounds of the fit on
   every point and whether that fit met its tolerance (`converged`), each
   camera's curve and covered radius and its response and covered level in
-  its model, why each camera's response that is not calibrated was left so
-  (`camera_response_reasons`, [What is kept](#what-is-kept)) with the
-  standard error of each fitted response, and the counts.
+  its model, why each camera that keeps no vignetting keeps none
+  (`camera_vignetting_reasons`, [What is kept](#what-is-kept)) with the
+  figures its curve was judged by, why each camera's response that is not
+  calibrated was left so (`camera_response_reasons`) with the standard
+  error of each fitted response, how many passes judged them
+  (`keep_passes`), and the counts.
 - **`calibrate_uncalibrated_images`** takes its settled calibration from
   the model the reconstruction holds: the model, the calibration record's
   connected sets and its held-out leftover. It runs
@@ -1273,7 +1293,13 @@ value (at half the corner radius and at the corner) or response value (at
 the camera's covered level, `log2 w_k(M_k)`) by `tolerance_stops` or more,
 and after `max_rounds` at the latest. A fit that stops on its tolerance is
 **converged**; one that reaches the cap without meeting it returns its last
-round's model and is flagged as not converged. Rounds are needed because
+round's model and is flagged as not converged. A fit that holds a response
+and starts from the identity does not stop on its first round, whatever
+that round changes: through the identity model every view of a point by
+one camera has the same response regressor
+([below](#the-response-regressor)), so the first round cannot move that
+camera's coefficient, and a first round that changes nothing by the
+tolerance says nothing of the response. Rounds are needed because
 `y` compares a view with the median of the others, not with the surface, and
 because the median, the trim, the Huber weights and the response regressor
 each depend on the model so far.
@@ -1302,8 +1328,8 @@ a round, such as the held-out read of a half fit's residuals
 - **Why six.** Every fit without a response on the four checked-in ground
   truths ends within six rounds, so the hold changes none of them, and
   every fit that ends within six rounds is the same to the bit with the hold
-  as without it. A calibration that keeps no response therefore still equals
-  the calibration that fits no response to the bit
+  as without it. A calibration in which no response is a candidate
+  therefore still equals the calibration that fits no response to the bit
   ([What is kept](#what-is-kept)), and `dino_dog_toy`'s, `seoul_bull_sculpture`'s
   and `seattle_backyard`'s ground truths give the same model, records and
   figures in stops as before the hold.
@@ -1334,10 +1360,12 @@ a round, such as the held-out read of a half fit's residuals
   `converged` says whether the fit on every point that gave the model
   converged; `sfm xform` and the viewer say so where it did not. The fits
   that decide a response are the half fits with the responses, the fit of
-  their terms on every point and the refits. Where the model returned is a
-  fit run after them, because the terms kept are not those of the pair with
-  the responses (an image is not calibrated, or one camera's response is
-  kept and another's is not), and that fit holds a response and does not
+  the candidate terms on every point and the refits; the last two decide a
+  camera's vignetting as well, which is not kept where one of them did not
+  converge. Where the model returned is a
+  fit run after them, because the terms kept are not those of the last
+  pass's fit (an image is not calibrated, or the second pass dropped a
+  term), and that fit holds a response and does not
   converge, every response kept is refused with `NotConverged` and the
   model is fitted again with no response
   ([What is kept](#what-is-kept)), so a response is never kept on a fit
@@ -1384,15 +1412,15 @@ that was measured; the held-out leftover differs by under 0.002 stops.
 | `dino_dog_toy` | 6, with the response it keeps (3 with none) | 6 and 6 |
 | `seoul_bull_sculpture` (first) | 3 | 6 and 3 |
 | `seattle_backyard` | 6 | 13 and 6 |
-| `kerry_park` (first) | 6, with the responses it keeps | 7 and 7 |
+| `kerry_park` (first) | 7, with the responses it keeps | 7 and 7 |
 | `kerry_park` (second) | 7, with the responses it keeps | 7 and 7 |
 
-Every fit of these calibrations converges, the fits that the standard error
-of a response is read from included where they run
-([What is kept](#what-is-kept)): on `dino_dog_toy`, `kerry_park` and
-`seattle_backyard`, whose fit of the response terms on every point takes 10
-rounds, and not on `seoul_bull_sculpture`, whose response is refused before
-them. The
+Every fit of these calibrations converges, the fit of the candidate terms
+on every point and its refits included
+([What is kept](#what-is-kept)). On `seattle_backyard` that fit takes 10
+rounds with the response, which the first pass drops, and the model is the
+second pass's, of 6 rounds; on `seoul_bull_sculpture` the response is
+refused before the passes, which hold none. The
 half fit of `seattle_backyard` that takes 13 rounds puts its coefficient at
 −2.795; that response is not kept. The rounds are slowed through the
 trimmed gain: before the hold, with a `trim_share` of 1, the same three fits
@@ -1467,16 +1495,158 @@ the **held-out residuals** of a point are its views' `y` through that model,
 less their median per channel. What is kept is decided from them, and a
 floor on the data comes from each decision rather than from a fixed count;
 a camera's covered radius and covered level are the two things below taken
-from the views alone. The decisions are made in this order: the vignetting,
-from the pairs of half fits without a response; then the responses, from a
-pair that adds them and, for a camera that passes the conditions read on
-that pair, from fits that each leave out a group of photographs; then the
-images.
+from the views alone. The decisions are made in this order: each camera's
+response is proposed, from two pairs of half fits that both hold every
+camera's vignetting; then every camera's vignetting and the responses
+proposed are judged together, from a fit on every point and fits that each
+leave out a group of photographs, in one pass or two; then the images.
 
-- **A camera's vignetting** is kept where the robust standard deviation of
-  that camera's held-out residuals is lower with vignetting fitted for
-  every camera than with none. A camera that does not keep it holds zero
-  coefficients.
+- **A camera's vignetting** is kept where the data tell its curve from no
+  vignetting, judged in a model that holds the responses beside it. Every
+  camera with a used view is a candidate, and a camera that does not keep
+  its vignetting holds zero coefficients. The **candidate terms** are the
+  vignetting of every candidate camera and the response of every camera
+  that passed the response's conditions 1 and 2 (below). They are fitted on
+  every point, and then `JACKKNIFE_GROUPS` (8) times more, each time with
+  the views of one group of photographs left out: the delete-a-group
+  jackknife that the response's condition 3 describes, read for both terms
+  from the same fits. Camera `k`'s curve is read from them at its covered
+  radius `R_k`, as one value per channel:
+
+  ```
+  v_k = (log2 v_k,R(R_k), log2 v_k,G(R_k), log2 v_k,B(R_k))    in the fit on every point
+  v_g = the same in refit g, over the G groups that hold a used view of camera k, and v̄ their mean
+  S   = (G − 1) / G · Σ_g (v_g − v̄)(v_g − v̄)ᵀ                  the jackknife covariance of v_k
+  T²  = v_kᵀ S⁻¹ v_k
+  F_k = (G − 3) / (3 (G − 1)) · T²
+  p_k = P(F(3, G − 3) ≥ F_k)
+  ```
+
+  The vignetting is kept where the fit on every point and each of the
+  camera's refits met its tolerance and `p_k < VIGNETTING_MAX_P` (0.05).
+  Failing, the reason (`camera_vignetting_reasons`,
+  `VignettingNotKeptReason`) is `NotConverged` or `NotDetermined`, in that
+  order, the second with `F_k`, `p_k`, the bar and the standard errors; a
+  camera with no used view has `NoData`. The reason is `None` exactly where
+  the camera keeps its vignetting. The report gives, for every camera with
+  a used view, `v_k` (`camera_vignetting_log2_gains_at_covered_radii_rgb`),
+  the square roots of the diagonal of `S`
+  (`camera_vignetting_standard_errors_stops_rgb`), `F_k`
+  (`camera_vignetting_f_values`) and `p_k` (`camera_vignetting_p_values`),
+  each from the last pass that judged the camera (below), and `NaN` for a
+  camera with no used view and for every camera of a calibration that
+  calibrates no image. None of these figures is stored in a `.sfmr` file,
+  which states only each camera's coefficients and covered radius.
+
+  - **Why a test on the curve, and not on the held-out leftover.** A curve
+    that explains a variance `s²` of residuals whose spread is `σ` lowers
+    the spread by about `s² / (2σ)`, which is second order in the curve, so
+    how much the held-out leftover falls is a weak reading of a curve.
+    Measured on 2026-12-15: the green value of camera 0 of `kerry_park`'s
+    second ground truth is six standard errors from zero, and the fall of
+    that camera's held-out leftover, with the half fits run again for each
+    group left out, was 1.3 to 1.6 of its own jackknife standard error. A
+    rule that keeps a curve wherever the leftover is
+    lower with it, by any amount, decides by chance on photographs with no
+    vignetting: on the demo scene the curve raises the held-out leftover in
+    each of the three channels and lowers the figure pooled over them by
+    0.02%, and the bytes of another JPEG decoder change which way that
+    goes. The leftover's comparison is also between fits with no response,
+    so it judges a curve that is not the one the model returns where a
+    camera keeps a response: on camera 1 of `kerry_park` the curve fitted
+    without the response is −0.12, +0.03 and +0.05 stops at the covered
+    radius, and the curve fitted with it +0.07, +0.21 and +0.26.
+  - **Why the value at the covered radius, one per channel.** The covered
+    radius is the largest radius the fit reads the curve at and the radius
+    it is held from, so the value there is the size of the falloff over the
+    camera's views. Three numbers, because the refits number eight at most:
+    the covariance of the curve's nine coefficients would have rank seven
+    at most and no inverse.
+  - **Why the three channels together.** A curve can differ between the
+    channels in sign: `dino_dog_toy`'s ground truth fits +0.19, +0.08 and
+    −0.08 stops, whose mean over the channels is a fifth of its red value.
+    A test of the mean would not see such a curve. Three tests of one
+    channel each would need a bar that allows for three tries, and would
+    ignore that the channels' errors move together.
+  - **Why `F(3, G − 3)`.** If `v_k` is normal about the true values with
+    covariance `Σ`, and `S` estimates `Σ` with `n` degrees of freedom
+    independently of `v_k`, then with no vignetting
+    `T² · (n − 2) / (3n)` has the `F` distribution with 3 and `n − 2`
+    degrees of freedom (Hotelling's `T²` for three values). The covariance
+    of `G` independent draws has `n = G − 1`, which gives the scaling and
+    the degrees of freedom above. With eight groups a curve is kept where
+    `F_k` is at least 5.41, which is `T²` of 22.7.
+  - **`p` is a nominal figure.** The refits are not independent draws,
+    eight groups leave five degrees of freedom, and the jackknife varies
+    the photographs but not the points: `dino_dog_toy`'s ground truth and
+    solve file, of the same photographs, give values 3 to 5 standard errors
+    apart in each channel (the table below). `p` orders the cameras by how
+    well their views determine a curve; it is not the probability that the
+    lens has no falloff. A determined curve is also not shown to be the
+    lens's: `dino_dog_toy`'s solve file keeps a curve of −0.62 stops in
+    blue and 0.00 in red.
+  - **A camera in few groups.** A camera whose used views are in fewer than
+    `VIGNETTING_JACKKNIFE_MIN_GROUPS` (4) groups has infinite standard
+    errors, `F_k = 0` and `p_k = 1`, and is `NotDetermined`: three refits
+    or fewer give a covariance of rank two at most. Four groups leave one
+    degree of freedom, and a curve is then kept only at `F_k` of 216 or
+    more; five leave two, and the bar is 19.2. So a camera of four or five
+    photographs keeps only a very large curve, and one of three or fewer
+    keeps none. With two degrees of freedom `F_k` also moves by a factor
+    of two or more with small changes of the photographs (the demo scene,
+    below).
+  - **A covariance with no inverse.** `S` is inverted through its
+    eigenvalues, each held to at least `1e-12` of the largest, so a
+    direction the refits do not vary along counts as varying a millionth
+    as much as the direction they vary along most. Where the refits do not
+    vary at all, `F_k` is `0` for a curve whose three values are zero and
+    infinite otherwise, as `z` is for a standard error of zero.
+  - **The bar is a chosen value.** 0.05 is the conventional level of a
+    test. It is not read from the checked-in files, which show no gap to
+    put a bar in (the table below): five of their eleven cameras are
+    within a factor of two under it, and the demo scene, whose photographs
+    have no vignetting, is a factor of 1.6 over it.
+
+  **The vignetting on the nine checked-in reconstructions and the demo
+  scene**, each calibrated with the default options, measured on
+  2026-12-15. Every camera's views are in all eight groups, and the demo
+  scene's five photographs in five. The values are `v_k` with its standard
+  errors, in stops, in R, G and B:
+
+  | File, camera | `v_k` ± standard error | `F_k` | `p_k` | Vignetting |
+  |---|---|---|---|---|
+  | `seoul_bull_sculpture`, first ground truth | −0.146 ± 0.073, −0.103 ± 0.055, −0.229 ± 0.059 | 7.27 | 0.029 | kept |
+  | `seoul_bull_sculpture`, second ground truth | −0.204 ± 0.077, −0.137 ± 0.047, −0.274 ± 0.079 | 11.18 | 0.012 | kept |
+  | `seoul_bull_sculpture`, solve file | −0.331 ± 0.059, −0.250 ± 0.061, −0.380 ± 0.093 | 12.92 | 0.0086 | kept, in the second pass |
+  | `seattle_backyard`, ground truth | −0.878 ± 0.062, −0.775 ± 0.057, −0.937 ± 0.058 | 70.7 | 0.0002 | kept, in the second pass |
+  | `seattle_backyard`, solve file | −0.740 ± 0.044, −0.581 ± 0.064, −0.813 ± 0.083 | 141.8 | 0.00003 | kept |
+  | `kerry_park`, first ground truth, camera 0 | +0.050 ± 0.046, +0.148 ± 0.037, +0.169 ± 0.046 | 5.84 | 0.044 | kept |
+  | the same, camera 1 | +0.074 ± 0.044, +0.208 ± 0.058, +0.262 ± 0.054 | 7.49 | 0.027 | kept |
+  | `kerry_park`, second ground truth, camera 0 | +0.060 ± 0.034, +0.168 ± 0.027, +0.169 ± 0.043 | 21.56 | 0.0027 | kept |
+  | the same, camera 1 | +0.060 ± 0.042, +0.208 ± 0.046, +0.252 ± 0.054 | 7.25 | 0.029 | kept |
+  | `dino_dog_toy`, ground truth | +0.194 ± 0.060, +0.077 ± 0.051, −0.075 ± 0.098 | 6.21 | 0.039 | kept |
+  | `dino_dog_toy`, solve file | −0.000 ± 0.023, −0.216 ± 0.022, −0.623 ± 0.066 | 42.6 | 0.0006 | kept |
+  | the demo scene | +0.013 ± 0.008, +0.012 ± 0.005, −0.026 ± 0.009 | 11.94 | 0.078 | `NotDetermined` |
+
+  - Every real camera keeps its vignetting. Five are within a factor of
+    two of the bar: `seoul_bull_sculpture`'s first ground truth,
+    `dino_dog_toy`'s ground truth, both cameras of `kerry_park`'s first
+    ground truth and camera 1 of its second.
+  - `kerry_park`'s two cameras get the same verdict on its two ground
+    truths, which are of the same 48 photographs, and their curves there
+    agree within a standard error. Its cameras' curves are also alike, as
+    two lenses of one rig may be expected to be; fitted with no response
+    they are not (camera 1's red value is then −0.12).
+  - The demo scene's photographs need no correction, and its curve is not
+    kept. With five groups its `F` is read with two degrees of freedom and
+    is not stable. With −1, 0 or +1 added to a random fiftieth of the
+    stored values of its photographs, five times over, `F` ran from 10.0
+    to 14.8 and `p` from 0.064 to 0.093; with the same added to a random
+    half of them, `F` ran from 6.0 to 29.1 and the curve was kept in two of
+    the five. So on such a scene
+    the verdict can differ between two decoders of the same JPEG files,
+    though not on a margin of a hundredth of a percent as the comparison
+    of leftovers did.
 - **A camera's covered radius** is the `COVERED_RADIUS_QUANTILE` (0.99)
   quantile of the radii of its used views, a view's radius being the root
   mean square of its used texels' radii. It is taken from the views before
@@ -1503,17 +1673,18 @@ images.
   coefficient of `0`. Like an image's record, a response is calibrated where
   the data determine it, whether or not it differs from the identity; like
   a camera's vignetting, it is kept where it describes held-out points
-  better. The decision is read on two pairs of half fits, both with the
-  vignetting as kept: one with no response, and the same with a response
-  fitted for every camera that has data for one. Each half fits its own
+  better. A response is proposed on two pairs of half fits, both with the
+  vignetting of every camera that has a used view: one with no response,
+  and the same with a response fitted for every camera that has data for
+  one. Each half fits its own
   records, vignetting and responses, and the other half is read through all
   of them. A camera has **no data** for a response, and is not fitted in
   that pair, where it has no used view, where its covered level is not above
   128, or where one of the two halves of the points holds no texel of it
   above 128. Of the cameras fitted, a camera's response is calibrated
-  where all three of these hold, tested in this order, so that the third,
-  which needs nine fits more, is read only for a camera that passed the
-  first two:
+  where all three of these hold, tested in this order. A camera that
+  passes the first two is a candidate, and its response is among the
+  candidate terms the third is read on:
 
   1. **Converged and increasing.** Both half fits with the responses met
      their tolerance ([The fit](#the-fit)), and neither one's last round had
@@ -1528,14 +1699,14 @@ images.
      camera's held-out views, the three channels' residuals taken together
      as one population, over the views whose residual is finite in every
      channel in stored levels and in stops. Without the responses it is read
-     on the pair of half fits with the vignetting as kept and no response,
-     with them on the pair with the responses. Two equal figures are not
+     on the pair of half fits with every camera's vignetting and no
+     response, with them on the pair with the responses. Two equal figures are not
      lower, so a tie is refused, and so is a `NaN` on either side. Failing,
      the reason is `NotBetter`, with the figure without and the figure
      with.
-  3. **Distinguishable from the sRGB curve.** The terms of the pair with the
-     responses are fitted on every point, and then
-     `RESPONSE_JACKKNIFE_GROUPS` (8) times more, each time with the views of
+  3. **Distinguishable from the sRGB curve.** The candidate terms (the
+     vignetting bullet above) are fitted on every point, and then
+     `JACKKNIFE_GROUPS` (8) times more, each time with the views of
      one group of photographs left out: a **delete-a-group jackknife over
      groups of photographs**. These fits must meet their tolerance and stay
      increasing as the half fits must (`NotConverged`, `NotIncreasing`),
@@ -1568,9 +1739,9 @@ images.
        error, and so `z_k = 0`: one or two refits give at most one
        difference, too few to read a spread from.
 
-     The fit on every point and the refits are run only where some camera
-     passed conditions 1 and 2; where none did they are counted for
-     progress and not run.
+     These are the fits the vignetting is judged on, so they run whether or
+     not a camera passed conditions 1 and 2; where none did they hold no
+     response.
 
   Condition 2 is the check that the response does not make held-out
   prediction worse; whether the data determine a curve is condition 3's to
@@ -1630,16 +1801,70 @@ images.
   `camera_response_z_values` gives `z_k` for every camera that reached
   condition 3, the standard error infinite and `z` zero for one in fewer
   than three groups; both are `NaN` for every other camera (one with
-  `NoData`, one refused by conditions 1 or 2), whose refits were not run or
-  not read. A calibration that calibrates no image returns the identity
+  `NoData`, one refused by conditions 1 or 2), whose response was in no
+  fit on every point or refit. A calibration that calibrates no image returns the identity
   model, so it keeps no response, and gives every camera `NoData` and `NaN`
   for both. None of these figures is stored in a `.sfmr` file: the file
   states only each camera's coefficient, covered level and whether its
   response is calibrated.
 
-  The vignetting is not decided again under the responses: it is decided
-  first, from the pairs without them, and the pair with the responses holds
-  the vignetting as kept.
+- **Each term is judged with the other in the model, in one pass or
+  two.** A **pass** is the fit of the candidate terms on every point with
+  its refits, and what is read from them: `p_k` for each candidate
+  vignetting and `z_k` for each candidate response. A term that fails is
+  dropped. `keep_passes` says how many passes ran:
+
+  1. **The first pass** holds every candidate term. Where it drops no
+     term, or drops every one, it is the only pass.
+  2. **The second pass** runs where the first dropped a term and kept
+     another: the terms kept are fitted on every point and with each group
+     left out again, without the term dropped, and judged again. So a
+     vignetting that was judged beside a response that is then refused is
+     judged again without that response, and a response beside a
+     vignetting that is refused is judged again without that vignetting.
+     The response's conditions 1 and 2 are not read again: they proposed
+     the response, with every camera's vignetting in the model, and the
+     second pass confirms or drops it.
+  3. **There is no third pass.** A term that fails the second pass is
+     dropped as well, with that pass's figures as its reason, and the
+     terms that passed it are kept as they were judged there, with the
+     term then dropped still in the model they were judged in. The model
+     returned is then fitted without it, and `judged_fit_returned` is
+     `false`.
+
+  A vignetting whose fits did not converge in the first pass, where that
+  pass also drops a response, is not dropped for it: a fit that held a
+  response and did not converge says nothing of the vignetting without
+  that response, so the vignetting stays a candidate and the second pass
+  judges it.
+
+  - **Why the response is proposed with the vignetting in the model.** A
+    response fitted without a camera's vignetting takes up part of it
+    where bright views lie at large radii. On `seattle_backyard`'s solve
+    file the response lowers the camera's held-out leftover in stored
+    levels in every one of six splits of the points with the vignetting in
+    the model, and in one or two of six without it; on its ground truth
+    the coefficient fitted without the vignetting is twice the one fitted
+    with it (−2.13 against −1.07, measured on fixed texels).
+  - **Why the vignetting is judged with the response in the model.** A
+    vignetting fitted without a camera's response takes up part of that:
+    on camera 1 of `kerry_park`, whose bright texels lie toward the edge,
+    the curve moves by 4 to 5 standard errors when the response is added.
+    The curve the model returns is the one fitted with the response, so
+    that is the curve to judge.
+  - **What the passes cost.** The first pass is nine fits. The second is
+    nine more, and runs on the files whose response reaches condition 3
+    and fails it: `seoul_bull_sculpture`'s solve file and
+    `seattle_backyard`'s ground truth, of the nine.
+  - **`judged_fit_returned`** says whether the vignetting and the
+    responses kept were judged in the fit that gave the model: `true` where
+    the model returned is the fit on every point of the last pass, or
+    holds no vignetting and no response. It is `false` where the model is
+    fitted after the last pass with other terms: the second pass dropped a
+    term, an image is not calibrated (the passes fit every observed image),
+    or the model's fit with the responses kept did not converge (below).
+    It is `true` on the nine checked-in reconstructions and the demo
+    scene.
 - **An image is calibrated** where the data determine its record, whether
   or not the record differs from the identity: a photograph that already
   matches the others is measured as well as one that does not, and its
@@ -1666,11 +1891,10 @@ images.
   not calibrated. `image_record_standard_errors_stops_rgb` reports `e_i,ch`
   for every image.
 
-  The residuals and `L_ch` are those of half fits in which every observed
-  image is fitted: a view's residual comes from the pair with the responses
-  where its camera's response is calibrated, and otherwise from the pair
-  with vignetting where its camera keeps vignetting and from the pair
-  without otherwise.
+  The residuals and `L_ch` are those of the pair of half fits that holds
+  the vignetting and the responses kept and fits every observed image: one
+  of the two pairs the responses were proposed on, where the terms kept are
+  its terms, and otherwise a pair run for them.
 
   The standard error is optimistic. It takes an image's views as
   independent measurements, and nearby patches of one photograph share part
@@ -1681,49 +1905,51 @@ images.
   is.
 
 The model returned is fitted on every used point with the terms kept;
-where those are the terms of the fit the standard errors started from (a
-calibration that ran it and kept every camera's response it fitted), it is
-that fit, not run again. The
+where those are the terms of the last pass's fit on every point (that pass
+dropped no term, and every observed image is calibrated), it is that fit,
+not run again. The
 views of an image that is not calibrated stay in that fit as they are: they
 are part of the medians the other views are compared with, and their own
 rows carry an offset no term holds, which the Huber loss bounds.
 
 **A kept response also needs the model's own fit to converge.** Where the
-model's fit is run after the fits that decide the responses (an image is
-not calibrated, or one camera's response is kept and another's is not),
-holds a response and does not meet its tolerance, every response kept is
-refused with `NotConverged`, and the images, the held-out leftover and the
-model are settled again with no response: the images decided on the
-residuals the vignetting decision chose, the pair of half fits with the
-images kept, the vignetting as kept and no response (one already run where
-it holds those terms), and the fit on every point with those terms. That is
-what a calibration that fits no response does, and the calibration then
-returns its model and figures, bit for bit (below). It is at most three
-fits more, and they are counted for progress whether or not they run. The
-standard errors and `z` already read are reported as they are. Where the
-model's fit is the fit the standard errors started from, it has converged:
-a camera keeps its response only where that fit did. The guard runs once:
+model's fit is run after the passes (an image is not calibrated, or the
+second pass dropped a term), holds a response and does not meet its
+tolerance, every response kept is refused with `NotConverged`, and the
+images, the held-out leftover and the model are settled again with no
+response: the pair of half fits with the vignetting kept, no response and
+every observed image, on whose residuals the images are decided; the pair
+with the images kept, where an image is not calibrated; and the fit on
+every point with those terms. It is at most five fits more, and they are
+counted for progress whether or not they run. The vignetting kept is not
+judged again without those responses, so `judged_fit_returned` is `false`
+where a camera keeps one. The standard errors and `z` already read are
+reported as they are. Where the model's fit is the last pass's fit on
+every point, it has converged: a camera keeps a term only where that fit
+did. The guard runs once:
 the fit with no response that replaces a fit that did not converge is
 returned whether or not it converges, as every calibration that keeps no
 response is, with `converged` saying which.
 
-**A calibration that keeps no response is the calibration without the
-term, bit for bit.** A fit that holds no response is solved as three
-systems, exactly as a model without the term is fitted, and the pairs of
-half fits without a response, the decisions they give and the pair with the
-terms kept are those of a calibration that fits no response. So where no
-camera's response is calibrated, whether the rule refused every response
-or the model's fit with the responses kept did not converge, the
-calibration returns the same model, the same figures in stops and in
-stored levels, the same standard errors, the same rounds and the same
-`converged` as a calibration that fits no response, which reads the
-covered levels and the leftover in stored levels the same way. Where some
-camera has data for one, it costs the pair of half fits with the
-responses, with the time of the regressor in their rounds, and, where some
-camera passes conditions 1 and 2, the fit of those terms on every point
-and the eight refits. Tests check this on synthetic tiles, one of them a
-calibration whose model's fit with a kept response is held to one round,
-and on `seoul_bull_sculpture`.
+**A calibration in which no response is a candidate is the calibration
+without the term, bit for bit.** A fit that holds no response is solved as
+three systems, exactly as a model without the term is fitted. Where no
+camera passes the response's conditions 1 and 2, every fit after the pair
+with the responses holds none, so the passes, what they keep, the pairs of
+half fits and the fit on every point are those of a calibration that fits
+no response, and the calibration returns the same model, the same figures
+in stops and in stored levels, the same standard errors, the same rounds
+and the same `converged`. It costs the pair of half fits with the
+responses more, with the time of the regressor in their rounds. Where a
+response is a candidate and is then dropped, the vignetting was first
+judged beside it, and the two calibrations are the same wherever they keep
+the same cameras' vignetting, since the fits that then settle the model
+hold the same terms; they can differ where a camera's `p` is on one side
+of the bar with the response in the model and on the other without it,
+which no checked-in file shows. Tests check the equality on synthetic
+tiles, among them a calibration whose jackknife fits are held to one round
+and one whose model's fit with a kept response is, and on
+`seoul_bull_sculpture`.
 
 ### The held-out leftover
 
@@ -1774,19 +2000,12 @@ channel both in stops and in stored levels.
   levels 5.52, 5.45 and 6.16: blue's stops are twice red's because the
   scene's blue values are low, where a level is more stops.
 
-The figure in stops is read on the two half fits whose residuals also
-decided which cameras keep their vignetting, so for each camera it is the
-lower of two readings and reads a little low. Scored instead on a split
-nested inside that decision (each half's own points split again to decide,
-and the other half read through the model that decision gives), the
-per-channel leftover of a calibration that fits no response is higher by
-0.004 to 0.005 stops on `seoul_bull_sculpture`, where the nested halves
-keep no vignetting, by 0.002 to 0.009 on `kerry_park`'s second ground
-truth, and by nothing on `dino_dog_toy` and `seattle_backyard`. The
-response is decided on the same pair it is then scored on, and is subject
-to the same effect. The per-image decision
-does not select on the residuals' size in this way: it keeps the record of
-every image the data determine.
+A response is proposed on the same pair of half fits its leftover is then
+scored on (condition 2 keeps the lower of two readings), so the figure
+reads a little low for a camera that keeps one. The vignetting is not
+chosen on the held-out residuals, and the per-image decision does not
+select on their size either: it keeps the record of every image the data
+determine.
 
 Measured on `seoul_bull_sculpture`'s first ground truth (17 photographs, 259
 points and 1,235 observations used) with the default options: the held-out
@@ -1795,8 +2014,8 @@ leftover is 0.086, 0.075 and 0.113 stops in R, G and B, 0.084 common and
 with no model. The exposure offsets run from −0.42 to +0.66 stops and no
 channel offset is past 0.12. All seventeen images are calibrated, the
 largest standard error being 0.023 stops, under a quarter of its channel's
-leftover; the camera keeps its vignetting, with a covered radius of 0.83,
-and 5,969 of the 148,985 texels every view of a point sees are left out as
+leftover; the camera keeps its vignetting, at a `p` of 0.029, with a
+covered radius of 0.83, and 5,969 of the 148,985 texels every view of a point sees are left out as
 clipped. The leftover in stored levels is 3.06, 2.52 and 3.15. The camera's
 response is not calibrated, for the reason `NotBetter` (below), so the
 model and every figure in stops are those of a calibration that fits no
@@ -1822,13 +2041,17 @@ over its three channels:
 | `seoul_bull_sculpture`, solve file (404, 1386) | `NotDetermined` | −0.724, 217, −0.355 | 2.54 (1.53–3.33; 1.81) | 2.352 → 2.316 |
 | `seattle_backyard`, ground truth (263, 2265) | `NotDetermined` | −1.420, 215, −0.666 | 1.37 (1.09–1.48; 1.32) | 1.834 → 1.828 |
 | `seattle_backyard`, solve file (928, 3888) | calibrated | −4.133, 221, −2.216 | 5.68 (3.85–7.88; 5.48) | 1.600 → 1.558 |
-| `kerry_park`, first ground truth (380, 3745), camera 0 | calibrated | −4.528, 227, −2.751 | 15.02 (8.85–15.02; 18.67) | 4.934 → 3.737 |
-| the same, camera 1 | calibrated | −5.646, 211, −2.412 | 15.49 (9.30–15.49; 14.94) | 5.384 → 4.696 |
+| `kerry_park`, first ground truth (380, 3745), camera 0 | calibrated | −4.549, 227, −2.764 | 15.48 (8.85–15.02; 18.67) † | 4.874 → 3.729 |
+| the same, camera 1 | calibrated | −5.749, 211, −2.455 | 15.69 (9.30–15.49; 14.94) † | 5.352 → 4.778 |
 | `kerry_park`, second ground truth (376, 3580), camera 0 | calibrated | −4.427, 228, −2.745 | 11.81 (9.80–13.30; 20.05) | 4.859 → 3.589 |
 | the same, camera 1 | calibrated | −5.583, 211, −2.385 | 12.06 (9.03–12.28; 14.80) | 5.250 → 4.471 |
 
-\* Refused by condition 2, so the calibration runs no fit on every point
-and no refit for it: these figures are from the measurement, which ran them.
+\* Refused by condition 2, so the calibration fits its response on every
+point in no pass: these figures are from the measurement, which did.
+
+† The seven groupings and the refit per photograph were measured with
+camera 1's vignetting out of the model, where the default grouping gave 15.02
+and 15.49.
 
 The model returned holds `b = 0` for every camera not calibrated. Every fit
 of these calibrations meets its tolerance. The held-out leftover of the
@@ -1836,7 +2059,7 @@ model returned is, in stops R / G / B and in stored levels R / G / B,
 0.138 / 0.165 / 0.255 and 4.65 / 4.98 / 6.01 on `dino_dog_toy`'s ground
 truth (0.106 / 0.136 / 0.223 and 5.52 / 5.45 / 6.16 without the response),
 0.180 / 0.175 / 0.200 and 3.65 / 3.91 / 4.44 on `kerry_park`'s second
-ground truth, and 0.187 / 0.184 / 0.205 and 4.02 / 4.10 / 4.52 on its
+ground truth, and 0.183 / 0.182 / 0.210 and 3.88 / 4.11 / 4.66 on its
 first.
 
 - On `dino_dog_toy`, where the photographs' exposures differ by more than
@@ -1847,9 +2070,9 @@ first.
   same curve, −1.274 stops at its covered level against −1.277, and both
   are kept, at `z` of 5.9 and 9.6.
 - On `kerry_park` the two ground truths are of the same 48 photographs and
-  give the same curves, coefficients within 0.11 of each other and values
-  at the covered levels within 0.03 stops, and both keep both, at `z` of 12
-  to 15. A kept curve's value at its covered level is −2.7 and −2.4 stops:
+  give the same curves, coefficients within 0.17 of each other and values
+  at the covered levels within 0.07 stops, and both keep both, at `z` of 12
+  to 16. A kept curve's value at its covered level is −2.7 and −2.4 stops:
   the sRGB decode of a pixel at that level is that many stops darker than
   the light the curve says the camera recorded. These are larger curves
   than `dino_dog_toy`'s, and whether they describe the cameras is to be
@@ -2299,27 +2522,31 @@ about four times that.
   per point while the gains are read, and at every iteration of every
   conjugate-gradient solve, of which one fit runs nine a round, or three
   where it holds a response.
-- **The fits are counted, twenty-three in all**, in this order: two half
-  fits without vignetting; two with it; two with the vignetting kept, where
-  neither pair before holds it; two with a response fitted for every camera
-  that has data for one; the fit of those terms on every point; the eight
-  refits that each leave out a group of photographs; two with the terms
-  kept; the fit on every point; and two with no response and the fit on
-  every point with none, which replace those three where that fit holds a
-  response and does not converge. The pair with the vignetting kept is
-  run only where some camera has data for a response and the cameras differ
-  in keeping vignetting; the pair with the responses only where some camera
-  has data for one; the fit of its terms on every point and the refits only
-  where some camera passed the keep rule's first two conditions on that
-  pair, and a refit only where its group holds a used view; the pair with
-  the terms kept only where the terms kept are not those of a pair already
-  run; the fit on every point is the fit of the responses' terms on
-  every point, not run again, where the terms kept are those; and the last
-  three only where the fit on every point holds a response and does not
-  converge, the pair among them only where it is not one already run.
-  Every fit's count is reported whether or not it runs, so the counts a
-  collector sees are the same for every input: the phase `fit colour
-  model` counts fits of twenty-three.
+- **The fits are counted, thirty-two in all** (`FIT_COUNT`), in this
+  order: two half fits with every camera's vignetting; two that add a
+  response for every camera that has data for one; for each of the two
+  passes, the fit of the candidate terms on every point and the eight
+  refits that each leave out a group of photographs; two half fits with
+  the terms kept and every observed image; two with the terms kept and the
+  images kept; the fit on every point; and those last five again with no
+  response, which replace them where that fit holds a response and does
+  not converge. The pair with the responses is run only where some camera
+  has data for one; the second pass only where the first dropped a term
+  and kept another, and a refit only where its group holds a used view;
+  the pair with every observed image only where the terms kept are not
+  those of one of the first two pairs; the pair with the images kept only
+  where an image is not calibrated; the fit on every point is the last
+  pass's, not run again, where that pass dropped no term and every
+  observed image is calibrated; and the last five only where the fit on
+  every point holds a response and does not converge. Every fit's count is
+  reported whether or not it runs, so the last count a collector sees is
+  the same for every input: the phase `fit colour model` counts fits of
+  thirty-two. A count is reported once, so the counts rise strictly. On
+  the checked-in reconstructions 13 fits run where a response is kept
+  (`dino_dog_toy`, `kerry_park`, `seattle_backyard`'s solve file) and
+  where none is proposed (`seoul_bull_sculpture`'s ground truths), and 22
+  where a response is proposed and then dropped (`seoul_bull_sculpture`'s
+  solve file, `seattle_backyard`'s ground truth).
 
 ## Determinism and precision
 
@@ -2551,25 +2778,27 @@ holds the response, from the curve to the calibration that decides it:
   `response_z`: the coefficient over its standard error in absolute value,
   `0` for a zero coefficient whatever the standard error, `0` for an
   infinite standard error and infinite for a zero one.
-- **The jackknife only after the half fits**: one camera's photographs with
-  half of the points stored through a shoulder of 3 stops at 255 and the
-  other half through the sRGB curve, so that each half fit's curve is
-  wrong for the other half and the camera's pooled leftover in stored
-  levels is about a tenth higher with the response: `NotBetter`, no
-  standard error or `z` read, and seven fits run in all (three pairs of
-  half fits and the fit on every point), counted by the calibration's own
-  count of the fits it runs; and the same photographs all through the
-  shoulder, kept, running the fit on every point and one refit per group
-  holding an image as well, and returning that fit on every point without
-  running it again. The same calibration with the jackknife's fits held to
-  one round (`CalibrationTestOptions::jackknife_max_rounds`, a test
-  option) passes the half fits and is refused at the jackknife's call
-  site as `NotConverged`, its standard error and `z` read, running one fit
-  more, the fit on every point with no response, and returning the model
-  and figures of the calibration that fits no response, to the bit. No
-  constructed case makes a refit at the call site end on a curve that is
-  not increasing; the order of the jackknife's reasons is tested on
-  `response_reason_on_jackknife` above.
+- **A response refused on its half fits is in no pass**: one camera's
+  photographs with half of the points stored through a shoulder of 3 stops
+  at 255 and the other half through the sRGB curve, so that each half
+  fit's curve is wrong for the other half and the camera's pooled leftover
+  in stored levels is about a tenth higher with the response: `NotBetter`,
+  no standard error or `z` read, the vignetting kept in one pass, and the
+  two pairs of half fits, the fit on every point and one refit per group
+  holding an image run in all, counted by the calibration's own count of
+  the fits it runs; and the same photographs all through the shoulder,
+  both terms kept in one pass of the same number of fits, the model being
+  that pass's fit on every point, not run again. The same calibration with
+  the passes' fits held to one round
+  (`CalibrationTestOptions::jackknife_max_rounds`, a test option) passes
+  the half fits and is refused by the first pass as `NotConverged`, its
+  standard error and `z` read; the vignetting is not dropped with it but
+  judged in a second pass with no response, whose fits are held to one
+  round too, so it is `NotConverged` as well; and the model and figures are
+  those of the calibration that fits no response under the same cap, which
+  takes one pass, to the bit. No constructed case makes a refit end on a
+  curve that is not increasing; the order of the jackknife's reasons is
+  tested on `response_reason_on_jackknife` above.
 - **The hold of the trimmed texels**: synthetic tiles of six texels a point,
   each moved by up to six levels, whose fit with the trimmed texels chosen
   afresh every round does not meet its tolerance in 60 rounds, so the
@@ -2579,28 +2808,80 @@ holds the response, from the curve to the calibration that decides it:
   with the default cap, calibrated with `max_rounds` 2: the response
   `NotConverged` and not calibrated, and the fit on every point ending on
   its two rounds with `converged` false.
-- **Too few groups of photographs**: twenty-four images stored through a
+- **Too few groups of photographs**: twenty-five images stored through a
   shoulder of 3 stops at 255, those of camera 1 being the ones in two of
   the eight groups, so that camera, which passes the half fits, has an
   infinite standard error, a `z` of 0 and its response `NotDetermined`,
   while camera 0, in the other six groups, has a finite standard error and
-  keeps its response. Since one camera keeps its response and the other
-  does not, the model is fitted after the deciding fits with camera 0's
-  response alone; **a model's fit with a kept response that does not
-  converge** is that fit held to one round
+  keeps its response. One image has a single view and is not calibrated,
+  so the model is fitted after the two passes, with the images kept, and
+  `judged_fit_returned` is false: 27 fits in all. **A model's fit with a
+  kept response that does not converge** is that fit held to one round
   (`CalibrationTestOptions::final_max_rounds`, a test option): camera 0's
   response `NotConverged`, camera 1 keeping its reason, the `z` already read
-  reported as without the cap, one fit more than without it (every image is
-  calibrated, so the pair with no response is one already run), and the
-  model and every figure in stops and in stored levels, the standard
-  errors, the rounds and `converged` those of the calibration that fits no
-  response, to the bit.
+  reported as without the cap, five fits more than without it, which is
+  every one of the thirty-two a calibration counts, camera 0's vignetting
+  still kept, and the model and every figure in stops and in stored
+  levels, the standard errors, the rounds and `converged` those of the
+  calibration that fits no response, to the bit.
 - **A curve that cannot be increasing**: dim photographs stored through the
   sRGB curve, with every value above 128 stretched to `128 + 4 (m − 128)`,
   storing more light in the highlights than any strictly increasing curve
   of the form allows: every fit ends on the last increasing coefficient,
   the response is `NotIncreasing` and the model holds the identity
   response.
+
+[colour_model/tests/keep_rule.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/keep_rule.rs)
+holds the rule that keeps a camera's vignetting, and the passes:
+
+- **The `F` distribution's upper tail** (`f_upper_tail`): the tabulated 5%
+  points with 3 and 1 to 5 degrees of freedom and the 1% point with 3 and
+  5, to `2e-5`; the closed form with 1 and 1; `1` at zero, at a negative
+  value and at `NaN`, `0` at infinity, and falling between.
+- **The statistic** (`curve_significance`): six refits at plus and minus
+  one along each channel, whose jackknife covariance is `5/3` on the
+  diagonal, giving standard errors of `√(5/3)` and, for the values
+  `(1, 2, 2)`, `F` of 1.08, a hundred times that for values ten times as
+  large, and a large `F` for values of opposite signs whose mean over the
+  channels is zero; `F` of `0` and `p` of `1` for values of zero; an
+  infinite `F` and `p` of `0` where the refits do not vary; and refits
+  that vary along one channel only, a value along it read against that
+  spread and a value along another giving a finite `F` above `1e9`.
+- **The reasons in order** (`vignetting_reason`): `p` at the bar, at `1`
+  and `NaN` not determined, with its figures to the bit, and just under
+  the bar and at `0` kept; a fit that did not converge the reason before
+  any `p`; and each reason's name.
+- **Noise and a real curve**: twelve dim photographs of one camera with no
+  vignetting, whose fitted curve is within four standard errors and 0.03
+  stops of zero and is `NotDetermined` with `p` more than four times the
+  bar, the model holding no curve, in one pass; and the same photographs
+  through a falloff of 0.4 stops at the corner, kept with `p` under a
+  tenth of the bar and `F` above 50, the value judged within 0.03 stops of
+  the truth's and equal, to the bit, to the returned model's curve at the
+  covered radius, with `judged_fit_returned` true, the fit on every point
+  not run again.
+- **The second pass**: the two cameras of the response's test of too few
+  groups, with every image seen often. Camera 1's vignetting is
+  `NotDetermined` with infinite standard errors, `F` of `0` and `p` of `1`,
+  the curve judged for it reported all the same; camera 0 keeps both terms,
+  `keep_passes` is 2, the model returned is the second pass's fit on every
+  point, whose curve at the covered radius is the value reported, to the
+  bit, which a value read in the first pass, with camera 1's terms in the
+  model, is not; and 24 fits run.
+- **No data**: a camera that took no image given `NoData`, `NaN` figures
+  and a covered radius of `0`; and a calibration that calibrates no image
+  giving every camera `NoData` and `NaN`.
+- **A fit of a response does not end on its first round**: with a
+  tolerance no round fails to meet and a cap of one round, the response is
+  `NotConverged` while the fits with no response converge in their one
+  round; with a cap of two it is not `NotConverged`.
+- **The demo scene** as it is, with five photographs in five groups: the
+  vignetting kept exactly where the reported `p` is under the bar, `p` the
+  upper tail of the reported `F` with 3 and 2 degrees of freedom, the
+  reason carrying the reported figures, and the model's curve the value
+  judged, to the bit, where it is kept and zero where it is not. The
+  verdict itself is not asserted: it is not stable under small changes of
+  the photographs ([What is kept](#what-is-kept)).
 
 [colour_model/tests/stored.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/stored.rs)
 holds the stored model and the reconstruction's handling of it:
@@ -2696,9 +2977,9 @@ and `NaN` for no count.
 - EXIF, as a starting value, a prior or a check in the fit. Every fit
   starts at the identity; a dataset's EXIF exposures are a check made
   outside it.
-- A rule on a vignetting curve's shape. A curve is kept where it lowers the
-  held-out leftover and held past its covered radius; nothing requires it
-  to fall with the radius.
+- A rule on a vignetting curve's shape. A curve is kept where the data tell
+  it from no vignetting and held past its covered radius; nothing requires
+  it to fall with the radius.
 - A leftover per photograph or per viewing angle. The calibration reports
   one set of figures per reconstruction.
 - Changing any reading. No score, mask or search reads the model.

@@ -179,8 +179,9 @@ no image was calibrated it reads `Calibrated the colour model of seoul_bull:
 no image calibrated`. The label stays in stops, the figure the records are
 judged by. The entry adds the held-out leftover in stored levels, the figure
 that compares across files, then what it was fitted from, then each
-camera's response as the `Response calibrated` and `Response not
-calibrated` lines of `sfm xform --calibrate-colour-model`'s summary give it
+camera's vignetting and response as the `Vignetting kept`, `Vignetting not
+kept`, `Response calibrated` and `Response not calibrated` lines of
+`sfm xform --calibrate-colour-model`'s summary give them
 ([calibrate-colour-model-command.md § "Console output"](../../cli/reconstruction/xform/calibrate-colour-model-command.md#console-output)),
 each starting with a lower-case letter after a semicolon, and, where some
 image was left not calibrated, how many. On `seoul_bull_sculpture`'s first
@@ -189,15 +190,28 @@ ground truth, whose camera's response is not calibrated:
 ```text
 Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover
 R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from
-259 points and 1235 observations in 3 rounds; response calibrated: by no
-camera; response not calibrated: camera 0 (not better: held-out leftover
-2.95 stored levels with the response, not below 2.94 without) (v3 → v4)
+259 points and 1235 observations in 3 rounds; vignetting kept: camera 0 to
+radius 0.83; response calibrated: by no camera; response not calibrated:
+camera 0 (not better: held-out leftover 2.95 stored levels with the
+response, not below 2.94 without) (v3 → v4)
 ```
 
 Where the fit on every point ended on the most rounds allowed without
 meeting its tolerance (the report's `converged` is false), the rounds read
 as the summary's line reads them: `… in 20 rounds, the most allowed,
-without meeting the tolerance; response calibrated: …`.
+without meeting the tolerance; vignetting kept: …`.
+
+The clause `vignetting kept: camera 0 to radius 0.83` names each camera that
+keeps a curve with its covered radius, joined by commas, or reads
+`vignetting kept: by no camera`. `vignetting not kept: …` is written only
+where some camera with data keeps no curve, and gives each such camera with
+its reason in the summary's words: `not converged: a fit of its curve did
+not meet the tolerance in the rounds allowed`, or `not determined: its
+curve is not told from none, p 0.078, not under the 0.05 needed` (or, where
+the standard errors are infinite, `not determined: its views are in fewer
+than four groups of photographs, too few to tell a curve from none`). The
+reasons are the report's `camera_vignetting_reasons`
+(`VignettingNotKeptReason`), read by one match over every reason.
 
 With images left not calibrated the entry ends `…; 2 images left not
 calibrated (v3 → v4)`, and on a camera that keeps its response the clause
@@ -312,7 +326,10 @@ a calibration has something to find.
   calibrated and with none calibrated, with a response calibrated, with none,
   and with a response left not calibrated for each reason that names one
   and for an infinite standard error, for one camera and for several, a
-  camera with no data left out; the rounds of a fit that did not converge;
+  camera with no data left out; with a vignetting curve kept, with none,
+  and with a curve not kept for each reason that names one and for
+  infinite standard errors, for one camera and for several, a camera with
+  no data left out; the rounds of a fit that did not converge;
   the model's state sentence with and without a calibrated response; the
   other calibration's entry for one, for many, with each reason and with
   none calibrated.

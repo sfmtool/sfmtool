@@ -1878,6 +1878,7 @@ fn the_colour_model_tools_calibrate_and_drop() {
     );
     let report = reply["report"].as_str().expect("a report");
     assert!(report.starts_with(version), "{report}");
+    assert!(report.contains("; vignetting kept: "), "{report}");
     assert!(report.contains("; response calibrated: "), "{report}");
     let scene = colour_model(&mut state, &mut viewer);
     assert_eq!(scene["calibrated_images"], json!(5));

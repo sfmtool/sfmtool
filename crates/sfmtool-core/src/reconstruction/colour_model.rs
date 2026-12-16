@@ -58,6 +58,7 @@ mod calibrate_images;
 mod fit;
 mod gains;
 mod operations;
+mod significance;
 mod stored;
 #[cfg(test)]
 mod tests;
@@ -65,7 +66,8 @@ mod tests;
 pub use calibrate::{
     calibrate_colour_model, calibrate_colour_model_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState,
-    UncalibratedResponseReason, COVERED_LEVEL_QUANTILE, COVERED_RADIUS_QUANTILE, RESPONSE_MIN_Z,
+    UncalibratedResponseReason, VignettingNotKeptReason, COVERED_LEVEL_QUANTILE,
+    COVERED_RADIUS_QUANTILE, RESPONSE_MIN_Z, VIGNETTING_MAX_P,
 };
 pub use calibrate_images::{
     calibrate_uncalibrated_images, calibrate_uncalibrated_images_at_views, ImageCalibrationOutcome,

@@ -155,8 +155,8 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     """The ``xform`` summary of a joint calibration's report: the images
     calibrated, the held-out leftover per channel in stops, with its common
     and chromatic parts, and in stored levels, the rounds, which cameras keep
-    a vignetting curve and to what radius, which cameras' responses are
-    calibrated, to what level and with what ``log2_response`` there, the
+    a vignetting curve and to what radius, the cameras with data that keep
+    none, and why, which cameras' responses are calibrated, to what level and with what ``log2_response`` there, the
     cameras with data whose responses are not, and why, and the images left
     not calibrated. Where the fit on every point ended on the most rounds
     allowed without meeting its tolerance, the line of the rounds says so."""
@@ -190,6 +190,14 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     lines.append(
         "  Vignetting kept: " + (", ".join(curves) if curves else "by no camera")
     )
+    # A camera with no data had nothing to fit, so it is not listed.
+    not_kept = [
+        f"camera {k} ({_vignetting_reason(reason)})"
+        for k, reason in enumerate(report["camera_vignetting_reasons"])
+        if reason is not None and reason["reason"] != "no_data"
+    ]
+    if not_kept:
+        lines.append("  Vignetting not kept: " + ", ".join(not_kept))
     calibrated_responses = report["camera_response_calibrated"]
     levels = report["camera_response_covered_levels"]
     gains = report["camera_response_log2_gains_at_covered_levels"]
@@ -251,6 +259,27 @@ def _uncalibrated_summary(report: dict, names: list[str]) -> list[str]:
     if left:
         lines.append(f"  Left not calibrated: {_images(left)}")
     return lines
+
+
+def _vignetting_reason(reason: dict) -> str:
+    """One entry of a joint report's ``camera_vignetting_reasons``, for a
+    camera with data, as a phrase."""
+    if reason["reason"] == "not_converged":
+        return (
+            "not converged: a fit of its curve did not meet the tolerance in "
+            "the rounds allowed"
+        )
+    # Infinite standard errors are those of a camera whose photographs fall
+    # in too few of the jackknife's groups to read them from.
+    if reason["standard_errors_stops_rgb"][0] == float("inf"):
+        return (
+            "not determined: its views are in fewer than four groups of "
+            "photographs, too few to tell a curve from none"
+        )
+    return (
+        f"not determined: its curve is not told from none, p {reason['p']:.3f}, "
+        f"not under the {reason['max_p']:g} needed"
+    )
 
 
 def _response_reason(reason: dict) -> str:

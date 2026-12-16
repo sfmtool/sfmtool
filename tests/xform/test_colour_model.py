@@ -265,6 +265,7 @@ def test_each_summary_sentence_reads_for_one_and_for_many():
         "held_out_leftover_common_stops": 0.09,
         "held_out_leftover_chromatic_stops": 0.03,
         "camera_keeps_vignetting": np.array([False]),
+        "camera_vignetting_reasons": [{"reason": "no_data"}],
         "camera_covered_radii": np.array([0.5], dtype=np.float32),
         "held_out_leftover_levels_rgb": [5.0, 4.0, 6.0],
         "camera_response_calibrated": np.array([False]),
@@ -307,6 +308,7 @@ def _joint_report(responses: list[tuple]) -> dict:
         "held_out_leftover_chromatic_stops": 0.059,
         "held_out_leftover_levels_rgb": [5.52, 5.449, 6.16],
         "camera_keeps_vignetting": np.array([True] + [False] * (count - 1)),
+        "camera_vignetting_reasons": [None] + [{"reason": "no_data"}] * (count - 1),
         "camera_covered_radii": np.full(count, 0.81, dtype=np.float32),
         "camera_response_calibrated": np.array([r[0] for r in responses]),
         "camera_response_covered_levels": np.array(
@@ -389,6 +391,58 @@ def test_the_summary_states_each_cameras_response():
     none = _joint_report([(False, 0.0, 0.0, {"reason": "no_data"})])
     assert _joint_summary(none, ["a.jpg"])[3:] == [
         "  Response calibrated: by no camera"
+    ]
+
+
+def test_the_summary_states_each_cameras_vignetting():
+    """The step formats the report's vignetting and the reasons a camera
+    keeps none; the reasons themselves are tested in Rust."""
+    report = _joint_report([(False, 0.0, 0.0, {"reason": "no_data"})] * 5)
+    report["camera_keeps_vignetting"] = np.array([True, False, False, True, False])
+    report["camera_covered_radii"] = np.array(
+        [0.69, 0.0, 0.7, 0.684, 0.5], dtype=np.float32
+    )
+    report["camera_vignetting_reasons"] = [
+        None,
+        {"reason": "no_data"},
+        {
+            "reason": "not_determined",
+            "f": 4.21,
+            "p": 0.3312,
+            "max_p": 0.05,
+            "standard_errors_stops_rgb": [0.01, 0.012, 0.02],
+        },
+        None,
+        {"reason": "not_converged"},
+    ]
+    assert _joint_summary(report, ["a.jpg"])[2:4] == [
+        "  Vignetting kept: camera 0 to radius 0.69, camera 3 to radius 0.68",
+        "  Vignetting not kept: camera 2 (not determined: its curve is not told "
+        "from none, p 0.331, not under the 0.05 needed), camera 4 (not converged: "
+        "a fit of its curve did not meet the tolerance in the rounds allowed)",
+    ]
+    # A camera whose views are in too few groups of photographs has infinite
+    # standard errors; a camera with no data is not listed, so with only
+    # such cameras there is no line of reasons.
+    report["camera_keeps_vignetting"] = np.array([False] * 5)
+    report["camera_vignetting_reasons"] = [{"reason": "no_data"}] * 4 + [
+        {
+            "reason": "not_determined",
+            "f": 0.0,
+            "p": 1.0,
+            "max_p": 0.05,
+            "standard_errors_stops_rgb": [float("inf")] * 3,
+        }
+    ]
+    assert _joint_summary(report, ["a.jpg"])[2:4] == [
+        "  Vignetting kept: by no camera",
+        "  Vignetting not kept: camera 4 (not determined: its views are in fewer "
+        "than four groups of photographs, too few to tell a curve from none)",
+    ]
+    report["camera_vignetting_reasons"] = [{"reason": "no_data"}] * 5
+    assert _joint_summary(report, ["a.jpg"])[2:4] == [
+        "  Vignetting kept: by no camera",
+        "  Response calibrated: by no camera",
     ]
 
 

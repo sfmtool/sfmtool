@@ -7,9 +7,9 @@
 
 use super::super::calibrate::{
     calibrate_at_views, calibrate_from_tiles, calibrate_from_tiles_with, in_first_half,
-    response_jackknife_group, response_reason_on_half_fits, response_reason_on_jackknife,
-    response_z, CalibrationTestOptions, HalfFitEvidence, JackknifeEvidence, ReadViews, Rendered,
-    ResponseTerm, TrimHold,
+    jackknife_group, response_reason_on_half_fits, response_reason_on_jackknife, response_z,
+    CalibrationTestOptions, HalfFitEvidence, JackknifeEvidence, ReadViews, Rendered, ResponseTerm,
+    TrimHold,
 };
 use super::super::gains::{read_point, GainScratch, GainTexels, PointReads, ResponseTables};
 use super::super::*;
@@ -28,7 +28,7 @@ use crate::reconstruction::data::default_demo_scene;
 
 /// A camera whose highlights are compressed by `coefficient` stops at 255,
 /// fitted up to `covered_level`.
-fn shoulder(coefficient: f32, covered_level: f32) -> CameraResponse {
+pub(super) fn shoulder(coefficient: f32, covered_level: f32) -> CameraResponse {
     CameraResponse {
         coefficient,
         covered_level,
@@ -37,7 +37,7 @@ fn shoulder(coefficient: f32, covered_level: f32) -> CameraResponse {
 }
 
 /// `model` with the response of each camera replaced.
-fn with_response(model: &ColourModel, response: Vec<CameraResponse>) -> ColourModel {
+pub(super) fn with_response(model: &ColourModel, response: Vec<CameraResponse>) -> ColourModel {
     ColourModel::new(
         model.images().to_vec(),
         model.vignetting().to_vec(),
@@ -388,7 +388,7 @@ fn a_model_carries_each_camera_s_response_with_its_vignetting() {
 /// Twelve images of one camera at exposures within `exposure` stops, bright
 /// enough that a third of the texels are above the level a response starts
 /// at.
-fn one_camera(points: usize, noise_stops: f64, seed: u64) -> Synthetic {
+pub(super) fn one_camera(points: usize, noise_stops: f64, seed: u64) -> Synthetic {
     Synthetic {
         image_sets: vec![(0..12).collect()],
         image_cameras: vec![0; 12],
@@ -1004,57 +1004,77 @@ fn a_response_refused_on_its_half_fits_runs_no_fit_of_the_jackknife() {
         levels_with > 1.05 * levels_without,
         "{levels_with} against {levels_without}"
     );
-    // No standard error was read, and the fit on every point and the
-    // refits were not run: the pairs without vignetting, with it and with
-    // the responses, and the fit on every point with the terms kept.
+    // No standard error of the response was read. The fits run are the
+    // pairs with the vignetting and with the responses, and the fit on
+    // every point with a refit for each group of photographs holding an
+    // image, which judge the vignetting with no response in the model; the
+    // vignetting is kept, so that fit on every point is the model.
     assert!(refused.camera_response_coefficient_standard_errors[0].is_nan());
     assert!(refused.camera_response_z_values[0].is_nan());
-    assert_eq!(fits, 2 + 2 + 2 + 1);
+    let mut groups: Vec<usize> = (0..12).map(jackknife_group).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    assert!(groups.len() >= 4, "{groups:?}");
+    assert_eq!(fits, 2 + 2 + 1 + groups.len());
+    assert_eq!(refused.camera_vignetting_reasons, vec![None]);
+    assert_eq!(refused.keep_passes, 1);
 
     // The same twelve images with every point stored through the shoulder:
-    // the response passes its half fits and is kept, which runs the fit on
-    // every point and a refit for each group of photographs holding an
-    // image; the model returned is that fit on every point, not run again.
+    // the response passes its half fits and is judged in the same fit on
+    // every point and refits as the vignetting. Both are kept, and the model
+    // returned is that fit on every point, not run again.
     let rendered = synthetic_tiles_of_brightness(&shouldered, &spec, 2.5);
     let (kept, fits) = run(&rendered, CalibrationTestOptions::default());
     assert_eq!(kept.camera_response_reasons, vec![None]);
-    let mut groups: Vec<usize> = (0..12).map(response_jackknife_group).collect();
-    groups.sort_unstable();
-    groups.dedup();
-    assert!(groups.len() >= 3, "{groups:?}");
-    assert_eq!(fits, 2 + 2 + 2 + 1 + groups.len());
+    assert_eq!(kept.camera_vignetting_reasons, vec![None]);
+    assert_eq!(fits, 2 + 2 + 1 + groups.len());
     assert!(kept.camera_response_z_values[0] > 5.0 * RESPONSE_MIN_Z);
+    assert_eq!(kept.keep_passes, 1);
 
     // The same calibration with the fit on every point and the refits
     // capped at one round, which none of them meets its tolerance in: the
     // response passes its half fits as before and is refused by the
     // jackknife as not converged, its standard error and `z` read all the
-    // same. The model returned is then fitted on every point with no
-    // response, a fit more, and is the calibration without the term, to
-    // the bit.
-    let (capped, fits) = run(
-        &rendered,
-        CalibrationTestOptions {
-            jackknife_max_rounds: Some(1),
-            ..Default::default()
-        },
-    );
+    // same. A fit that held a response and did not converge says nothing of
+    // the vignetting without it, so the vignetting is judged in a second
+    // pass, with no response, whose fits are capped too: it is refused as
+    // not converged as well. That second pass is the one pass of the
+    // calibration without the term under the same cap, and the two
+    // calibrations are the same to the bit: the pair of half fits and the
+    // fit on every point with neither term.
+    let capped_test = CalibrationTestOptions {
+        jackknife_max_rounds: Some(1),
+        ..Default::default()
+    };
+    let (capped, fits) = run(&rendered, capped_test);
     assert_eq!(
         capped.camera_response_reasons,
         vec![Some(UncalibratedResponseReason::NotConverged)]
     );
+    assert_eq!(
+        capped.camera_vignetting_reasons,
+        vec![Some(VignettingNotKeptReason::NotConverged)]
+    );
     assert!(capped.camera_response_coefficient_standard_errors[0].is_finite());
     assert!(capped.camera_response_z_values[0].is_finite());
-    assert_eq!(fits, 2 + 2 + 2 + 1 + groups.len() + 1);
-    let without = calibrate_from_tiles(
+    assert_eq!(capped.keep_passes, 2);
+    assert_eq!(fits, 2 + 2 + 2 * (1 + groups.len()) + 2 + 1);
+    let without = calibrate_from_tiles_with(
         &rendered,
         &spec.image_cameras,
         1,
         &converged(),
         ResponseTerm::Left,
+        capped_test,
+        &std::sync::atomic::AtomicUsize::new(0),
         &Progress::none(),
     )
     .unwrap();
+    assert_eq!(without.keep_passes, 1);
+    assert_eq!(
+        without.camera_vignetting_reasons,
+        capped.camera_vignetting_reasons
+    );
     assert_eq!(model_and_figures(&capped), model_and_figures(&without));
 }
 
@@ -1168,33 +1188,42 @@ fn a_fit_that_ends_on_its_cap_is_not_converged_and_keeps_no_response() {
 
 #[test]
 fn a_camera_in_two_groups_has_no_standard_error_and_a_model_fit_not_converging_keeps_none() {
-    // Twenty-four images of one scene; camera 1 took those in the first two
-    // groups of photographs the standard error is read over, so no refit
-    // that leaves a group out reads a third group of its views. Its standard
-    // error is infinite, its `z` 0, and it is not determined. A shoulder of
-    // 3 stops at 255 puts camera 1 past the half fits' conditions, its pooled
-    // leftover in stored levels lower with the response.
-    let groups: Vec<usize> = (0..24).map(response_jackknife_group).collect();
+    // Twenty-five images of one scene; camera 1 took those in the first two
+    // groups of photographs the standard errors are read over, so no refit
+    // that leaves a group out reads a third group of its views. The standard
+    // error of its response is infinite, its `z` 0, and it is not determined.
+    // A shoulder of 3 stops at 255 puts camera 1 past the half fits'
+    // conditions, its pooled leftover in stored levels lower with the
+    // response. The last image is seen once, so it is not calibrated, and
+    // the model is fitted after the fits that judge the terms.
+    let groups: Vec<usize> = (0..24).map(jackknife_group).collect();
     let first = groups[0];
     let second = *groups.iter().find(|&&g| g != first).unwrap();
-    let image_cameras: Vec<u32> = (groups.iter())
+    let mut image_cameras: Vec<u32> = (groups.iter())
         .map(|&g| u32::from(g == first || g == second))
         .collect();
     let images_of_1 = image_cameras.iter().filter(|&&c| c == 1).count();
     assert!((3..=12).contains(&images_of_1), "{image_cameras:?}");
-    let base = random_model(24, 0.7, 0.1, vec![vignetting(-0.4, -0.1); 2], 13);
+    image_cameras.push(0);
+    let base = random_model(25, 0.7, 0.1, vec![vignetting(-0.4, -0.1); 2], 13);
     let truth = with_response(&base, vec![shoulder(-3.0, 255.0); 2]);
     let spec = Synthetic {
         image_sets: vec![(0..24).collect()],
         image_cameras: image_cameras.clone(),
-        points: 400,
+        points: 200,
         views: 6,
         noise_stops: 0.02,
         wrong_surface_share: 0.0,
         max_radius: 0.9,
         seed: 17,
     };
-    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let mut rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    // One view by camera 0 becomes the one view of image 24.
+    let view = (rendered.points.iter_mut())
+        .flat_map(|point| &mut point.views)
+        .find(|view| view.camera == 0)
+        .unwrap();
+    view.image = 24;
     let run = |term, test| {
         let fits = std::sync::atomic::AtomicUsize::new(0);
         let calibration = calibrate_from_tiles_with(
@@ -1231,14 +1260,28 @@ fn a_camera_in_two_groups_has_no_standard_error_and_a_model_fit_not_converging_k
     );
     assert_eq!(calibration.camera_response_reasons[0], None);
     assert!(calibration.model.response()[0].calibrated);
+    // Image 24 is not calibrated, so the model is not the fit the terms
+    // were judged in, which fits every observed image: it is fitted after
+    // it, with the images kept.
+    let calibrated: Vec<bool> = (calibration.model.images().iter())
+        .map(|record| record.calibrated)
+        .collect();
+    assert!(!calibrated[24]);
+    assert!(calibrated[..24].iter().all(|&c| c), "{calibrated:?}");
+    assert!(!calibration.judged_fit_returned);
+    // The two pairs of half fits, two passes of a fit on every point and
+    // eight refits, the pairs with the terms kept, with every observed
+    // image and with the images kept, and the fit on every point.
+    assert_eq!(calibration.keep_passes, 2);
+    assert_eq!(kept_fits, 2 + 2 + 2 * (1 + 8) + 2 + 2 + 1);
 
-    // Camera 0's response is kept and camera 1's is not, so the model is
-    // fitted on every point after the fits that decide the responses, with
-    // camera 0's response alone. Capped at one round, that fit does not meet
-    // its tolerance: camera 0's response is refused as not converged, camera
-    // 1 keeps its reason, and the model is fitted on every point again with
-    // no response. That calibration is the calibration without the term, to
-    // the bit, its fit converged.
+    // Capped at one round, the fit on every point with camera 0's response
+    // does not meet its tolerance: camera 0's response is refused as not
+    // converged, camera 1 keeps its reason, and the images, the leftover
+    // and the model are settled again with no response, five fits more.
+    // That is every fit a calibration counts. The vignetting kept is camera
+    // 0's, as in the calibration without the term, so the two calibrations
+    // are the same to the bit, the fit converged.
     let (capped, capped_fits) = run(
         ResponseTerm::Fitted,
         CalibrationTestOptions {
@@ -1260,12 +1303,17 @@ fn a_camera_in_two_groups_has_no_standard_error_and_a_model_fit_not_converging_k
             .map(|z| z.to_bits())
             .collect::<Vec<_>>()
     );
-    // Every image is calibrated here, so the pair of half fits with no
-    // response is one already run: one fit more, the fit on every point.
-    assert!(capped.model.images().iter().all(|r| r.calibrated));
-    assert_eq!(capped_fits, kept_fits + 1);
+    assert_eq!(capped_fits, kept_fits + 5);
+    assert_eq!(capped_fits, 32);
+    // The vignetting it keeps was judged with the response in the model.
+    assert!(!capped.model.vignetting()[0].is_zero());
+    assert!(!capped.judged_fit_returned);
     let (without, _) = run(ResponseTerm::Left, CalibrationTestOptions::default());
     assert!(capped.converged);
+    assert_eq!(
+        without.camera_vignetting_reasons,
+        capped.camera_vignetting_reasons
+    );
     assert_eq!(model_and_figures(&capped), model_and_figures(&without));
 }
 
