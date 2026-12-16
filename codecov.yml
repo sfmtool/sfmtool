@@ -10,10 +10,10 @@
 # carried forward: Codecov takes the `viewer` coverage of the files under
 # its paths from the most recent ancestor commit that uploaded it, which is
 # main's. The flag's paths are crates/sfm-explorer/ alone, so the lines of
-# other crates in the viewer's upload are not part of the flag; test-linux-rust
-# covers those crates. No other flag is carried forward: every other upload
-# arrives on every commit. Schema: https://docs.codecov.com/docs/flags
-# ("flag_management", "individual_flags") and
+# other crates in the viewer's upload are not part of the flag; the two
+# test-linux-rust jobs cover those crates. No other flag is carried forward:
+# every other upload arrives on every commit. Schema:
+# https://docs.codecov.com/docs/flags ("flag_management", "individual_flags") and
 # https://docs.codecov.com/docs/carryforward-flags.
 #
 # The Python extension links sfm-explorer: sfmtool-py depends on it for
@@ -31,15 +31,15 @@ flag_management:
         - crates/sfm-explorer/
       carryforward: true
 
-# Coverage arrives as four uploads per commit: one from the test-linux-rust CI
-# job and one from each of test-linux-python's three shards. Each job's
-# codecov-action call is one upload, whatever number of files it sends. Wait
-# for all four before posting a status or a PR comment, so none reports a
-# partial total. On a push to main viewer-coverage sends a fifth, `viewer`
-# upload, later than the others; Codecov updates the commit's status when it
-# arrives. A change to the number of shards changes both counts here.
+# Coverage arrives as five uploads per commit: one from each of the two
+# test-linux-rust CI jobs and one from each of test-linux-python's three
+# shards. Each job's codecov-action call is one upload, whatever number of
+# files it sends. Wait for all five before posting a status or a PR comment, so none reports a partial total. On a push to main
+# viewer-coverage sends a sixth, `viewer` upload, later than the others;
+# Codecov updates the commit's status when it arrives. A change to the number
+# of shards or test-linux-rust jobs changes both counts here.
 codecov:
   notify:
-    after_n_builds: 4
+    after_n_builds: 5
 comment:
-  after_n_builds: 4
+  after_n_builds: 5
