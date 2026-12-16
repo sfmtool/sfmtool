@@ -1334,6 +1334,37 @@ fn the_section_and_its_hash_key_go_with_version_19() {
         "{errors:?}"
     );
 
+    // A file without one of the section's seven version 19 entries: the
+    // reader and the verifier each name the entry and the version that
+    // requires it.
+    let all_entries = decompressed_entries(&current);
+    let model_entries: Vec<&String> = all_entries
+        .iter()
+        .map(|(name, _)| name)
+        .filter(|name| {
+            name.starts_with("colour_model/") && !name.starts_with("colour_model/camera_response_")
+        })
+        .collect();
+    assert_eq!(model_entries.len(), 7, "{model_entries:?}");
+    for entry in model_entries {
+        let missing = tmp.path().join("v20_missing_v19_entry.sfmr");
+        let without: Vec<(String, Vec<u8>)> = all_entries
+            .iter()
+            .filter(|(name, _)| name != entry)
+            .cloned()
+            .collect();
+        super::write_restamped(&without, &missing);
+        let expected =
+            format!("the file has no {entry}, which every file of version 19 or later carries");
+        let message = read_error(&missing);
+        assert!(message.contains(&expected), "{entry}: {message}");
+        let (ok, errors) = verify_sfmr(&missing).unwrap();
+        assert!(
+            !ok && errors.iter().any(|e| e.contains(&expected)),
+            "{entry}: {errors:?}"
+        );
+    }
+
     // A second entry of one of the section's stems is refused by name.
     let second = tmp.path().join("second.sfmr");
     {

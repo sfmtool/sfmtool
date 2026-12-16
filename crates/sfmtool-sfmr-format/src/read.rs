@@ -318,15 +318,30 @@ fn read_colour_model_section(
     if metadata.version < COLOUR_MODEL_FORMAT_VERSION {
         return Ok(ColourModelColumns::identity(n, c));
     }
-    if archive
-        .index_for_name(entries::colour_model_metadata())
-        .is_none()
-    {
-        return Err(SfmrError::InvalidFormat(format!(
-            "the file has no {}, which every file of version {COLOUR_MODEL_FORMAT_VERSION} or \
-             later carries",
-            entries::colour_model_metadata()
-        )));
+    // Every entry is named here when missing, in the order the verifier
+    // checks them, rather than left to the ZIP reader's message, which does
+    // not say which entry is missing.
+    let with_response = metadata.version >= COLOUR_RESPONSE_FORMAT_VERSION;
+    let response_entries = if with_response {
+        entries::colour_model_camera_response_entries(c).to_vec()
+    } else {
+        Vec::new()
+    };
+    for (names, since) in [
+        (response_entries, COLOUR_RESPONSE_FORMAT_VERSION),
+        (
+            entries::colour_model_entries(n, c).to_vec(),
+            COLOUR_MODEL_FORMAT_VERSION,
+        ),
+    ] {
+        if let Some(missing) = names
+            .into_iter()
+            .find(|name| archive.index_for_name(name).is_none())
+        {
+            return Err(SfmrError::InvalidFormat(format!(
+                "the file has no {missing}, which every file of version {since} or later carries"
+            )));
+        }
     }
     let meta: serde_json::Value = read_json_entry(archive, entries::colour_model_metadata())?;
     let parsed = crate::colour_model::parse_colour_model_metadata(&meta, n, c, metadata.version)
@@ -375,20 +390,9 @@ fn read_colour_model_section(
         camera_response_status: Array1::zeros(0),
         calibration: parsed.calibration,
     };
-    let columns = if metadata.version < COLOUR_RESPONSE_FORMAT_VERSION {
+    let columns = if !with_response {
         columns.with_identity_response()
     } else {
-        // Named here, as the verifier names it, rather than left to the ZIP
-        // reader's message, which does not say which entry is missing.
-        if let Some(missing) = entries::colour_model_camera_response_entries(c)
-            .into_iter()
-            .find(|name| archive.index_for_name(name).is_none())
-        {
-            return Err(SfmrError::InvalidFormat(format!(
-                "the file has no {missing}, which every file of version \
-                 {COLOUR_RESPONSE_FORMAT_VERSION} or later carries"
-            )));
-        }
         let response_status_raw: Vec<u8> =
             read_binary_array(archive, &entries::colour_model_camera_response_status(c), c)?;
         ColourModelColumns {
