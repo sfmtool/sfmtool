@@ -257,3 +257,45 @@ fn a_closed_nodes_names_entry_is_dropped() {
     assert!(!state.drive_thumbnail_fills());
     assert!(!state.thumbnail_fills.names_checked.contains_key(&id));
 }
+
+/// A node closed while the read of an added image's row runs has its name
+/// dropped from the names in flight by the next drive, so it keeps no entry
+/// for the rest of the session; the read then lands and changes nothing.
+#[test]
+fn a_closed_nodes_names_in_flight_are_dropped() {
+    use sfmtool_core::reconstruction::add_images::ImageToAdd;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = crate::add_images::tests::workspace_state(dir.path());
+    let (requests, tasks) = PhotographRequests::queued();
+    state.photograph_requests = requests;
+    let (display, _) = crate::display_thumbnails::DisplayThumbnails::build(
+        state.scene[0].recon(),
+        &state.photographs,
+        &Progress::none(),
+    )
+    .expect("not cancelled");
+    state.scene[0].display_thumbnails = display;
+    let name = "frames/f_9.jpg".to_string();
+    state
+        .start_add_images(
+            id,
+            vec![ImageToAdd {
+                name: name.clone(),
+                camera: None,
+            }],
+        )
+        .expect("starts");
+    state.finish_background_tasks();
+    assert!(!state.drive_thumbnail_fills());
+    assert_eq!(tasks.len(), 1, "one read, for the added image");
+    assert!(state.thumbnail_fills.names_in_flight.contains(&(id, name)));
+
+    state.close_node(id).expect("the node closes");
+    assert!(!state.drive_thumbnail_fills());
+    assert!(state.thumbnail_fills.names_in_flight.is_empty());
+    assert_eq!(tasks.run_off_this_thread(), 1);
+    assert!(!state.drive_thumbnail_fills(), "no node takes the row");
+    assert!(state.thumbnail_fills.names_in_flight.is_empty());
+    assert_eq!(tasks.len(), 0);
+}
