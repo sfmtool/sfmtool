@@ -2,11 +2,11 @@
 
 A photograph of 200 megapixels takes a second or more to decode and 571.5 MiB
 to hold as RGB, and a viewer or kernel that needs only a corner of it, or a
-small copy of it, should not pay that each time. A photograph's **mipmap** is
-its stored chain of reduced levels, each a JPEG file under the workspace's
-**mipmap directory**, `.sfm-mipmaps/`, made once from one decode of the
-original; when the original cannot be read a rectangle at a time, the mipmap
-also holds a full-resolution copy that can. One stored level is a **mip
+small copy of it, should not incur that cost on every read. A photograph's
+**mipmap** is its stored chain of reduced levels, each a JPEG file under the
+workspace's **mipmap directory**, `.sfm-mipmaps/`, made once from one decode
+of the original; when the original cannot be read a rectangle at a time, the
+mipmap also holds a full-resolution copy that can. One stored level is a **mip
 level**, numbered as the pyramid's levels are (level 0 full resolution, level
 `l` reduced by `2^l`), and the file holding it is a **mip level file**. Every
 photograph in a workspace with a side over 1536 px and no side of 1 px is
@@ -595,10 +595,11 @@ in both decodes. A grey original needs none of this, and takes the same path.
 
 **Strips no wider than 128 px.** `jpeg-decoder` 0.3.2 decodes a frame more
 than 128 px wide on one new OS thread per colour component, which the calling
-thread waits for (`select_worker` in its `decoder.rs`). A kernel keeps every
-core busy with its own threads, so those threads wait their turn to run: a
-514 px tile of a 16320 x 12240 original that decodes in about 3 ms on an idle
-machine took about 200 ms on average inside `sfm xform --refine-normals`. A
+thread waits for (`select_worker` in its `decoder.rs`, which compares the
+frame's width squared with `128 * 128`). A kernel keeps every core busy with
+its own threads, so those threads wait for a free core: a 514 px tile of a
+16320 x 12240 original that decodes in about 3 ms on an idle machine took
+about 200 ms on average inside `sfm xform --refine-normals`. A
 region is therefore decoded as several frames, strips side by side, each at
 most 128 px wide (`DECODED_ON_THE_CALLING_THREAD`), which the decoder decodes
 on the calling thread. Each strip is a frame as above: it starts on an

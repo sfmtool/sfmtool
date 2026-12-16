@@ -173,38 +173,23 @@ impl BuiltMipmap {
 }
 
 /// Make a photograph's mipmap from one decode, writing what can be written:
-/// levels 1 to `K`, encoded coarsest first, and `-mip0` last when the
-/// original is not region-readable; the coarsest level's file is written
-/// after every other, so a build that stops early leaves no current coarsest
-/// file beside missing finer ones.
+/// levels 1 to `K`, and `-mip0` when the original is not region-readable.
 ///
-/// The photograph's header is read first, so a photograph in core under
-/// `options` or too large is refused without being read whole or decoded.
 /// `decoded` is `ImageU8::read_rgb(photograph)` when the caller already holds
-/// it, and is decoded here from the bytes otherwise. Each reduced level is
-/// box-filtered from the exact level above it in memory, never from a decoded
-/// file, and encoded on its own. A level whose file is current already (an
-/// earlier build that stopped, or another writer, made it) is read from that
-/// file rather than encoded and written again; a file at its name made from
-/// an original whose path differs only in letter case and that is not the
-/// same file is made over, with a warning through `progress` naming both.
-/// Each file is written to a temporary file in its directory and renamed into
-/// place; when that rename fails, a target that is now current (another
-/// writer made it) counts as written, and otherwise the build keeps the
-/// encoded bytes as the in-memory equivalent and writes nothing further,
-/// saying why in [`BuiltMipmap::not_written`]. A mipmap directory made by the
-/// build gets a `CACHEDIR.TAG`.
+/// it, and is decoded here from the bytes otherwise. A level whose file is
+/// current already is read from that file rather than made again. When the
+/// files cannot be written, [`BuiltMipmap::files`] holds the in-memory
+/// equivalent and [`BuiltMipmap::not_written`] says why.
 ///
 /// Reports the phases `decode`, `reduce` and `encode` through `progress`,
 /// counting levels, and polls it for cancellation between levels and before
-/// the coarsest file is written.
+/// the coarsest file is written. Tells `on_level` each level's file as soon as
+/// it is encoded, or found current and read, the coarsest first and `-mip0`
+/// last; a caller that wants none of them passes `&mut |_| {}`.
 ///
-/// Tells `on_level` each level's file as soon as it is encoded, or found
-/// current and read, before it is written: the coarsest level first, about
-/// one decode's time after the build starts, then each finer level, and
-/// `-mip0` last. The photograph cache cuts the coarsest into the tiles a
-/// panel draws while it waits for the rest. A caller that wants none of them
-/// passes `&mut |_| {}`.
+/// The order of the levels, the order of the writes and why, the case-only
+/// `source` rule and what a failed rename does are in
+/// `specs/core/camera/mipmaps.md` § "How a mipmap is made".
 ///
 /// # Errors
 ///
@@ -328,10 +313,8 @@ pub fn build_mipmaps(
         sfmtool_version: env!("CARGO_PKG_VERSION").to_string(),
     };
 
-    // Coarsest first, then `-mip0`, the largest, last. The coarsest file is
-    // written after every other, so a build that stops early never leaves a
-    // current coarsest file beside missing finer ones: a reader that checks
-    // only the coarsest file then finds the mipmap not current.
+    // Coarsest first, then `-mip0`, the largest, last; the coarsest file is
+    // written after every other (spec § "How a mipmap is made").
     let mut order: Vec<usize> = (1..=k).rev().collect();
     if !region_readable {
         order.push(0);
