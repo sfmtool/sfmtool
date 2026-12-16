@@ -102,8 +102,8 @@ pub struct BuiltMipmap { pub layout: PyramidLayout, pub region_readable: bool,
                          pub files: Vec<MipLevelFile>, pub not_written: Option<String> }
 
 /// Whether the files on disk are current; the region answer they record.
-pub fn check_mipmap(source: &MipmapSource, location: &MipmapLocation, layout: &PyramidLayout)
-    -> Result<bool, MipmapError>;
+pub fn check_mipmap(source: &MipmapSource, location: &MipmapLocation, layout: &PyramidLayout,
+                    progress: &Progress<'_>) -> Result<bool, MipmapError>;
 /// The original's facts a record is checked against, hashed at most once.
 impl MipmapSource { pub fn read(photograph: &Path, location: &MipmapLocation) -> Result<Self, MipmapError>;
                     pub fn hashes(&self) -> usize; /* … */ }
@@ -157,6 +157,12 @@ Why it is shaped this way:
 - **The original's facts are a value of their own.** `MipmapSource` hashes the
   original at most once however many files are checked against it, so a
   caller that keeps one per original and spelling of its path hashes once.
+- **A check takes a `Progress`.** The hash reads the whole original, which
+  for a large one can take longer than a second, so it runs as the phase
+  `hash original` of the caller's `Progress` and checks it for cancellation
+  between the 64 KiB chunks it reads. A cancelled hash answers
+  `MipmapError::Cancelled` and keeps nothing in the `MipmapSource`, so the
+  next check that needs the hash reads the original from the start.
 - **No builder object.** `build_mipmaps` is a function: the photograph cache
   calls it in a path's slot, so only one build per path and cache runs.
 - **A file is read and indexed once, then decoded a rectangle at a time.**
@@ -170,7 +176,7 @@ Example: is a photograph's mipmap current, and if not, make it.
 let (layout, location) = photograph_layout(&path, PHOTOGRAPH_TILE_SIZE)?;
 if let (Some(location), Some(options)) = (location, layout.options()) {
     let source = MipmapSource::read(&path, &location)?;
-    if check_mipmap(&source, &location, &layout).is_err() {
+    if check_mipmap(&source, &location, &layout, &Progress::none()).is_err() {
         build_mipmaps(&path, None, options, PHOTOGRAPH_TILE_SIZE, &Progress::none(), &mut |_| {})?;
     }
 }
@@ -781,7 +787,9 @@ and no `.gitignore`; `-mip0` for a PNG, a progressive JPEG, one without `DRI`
 and one with an interval wider than 1024 px, and none for a region-readable
 JPEG; two builds giving the same bytes; each staleness case, made by writing
 the record directly so it runs on any file system, including the three
-case-only `source` cases, and the remake; a quality change and back; a record
+case-only `source` cases, and the remake; a check cancelled in its phase
+`hash original` answering `Cancelled` and keeping no hash, the next check
+hashing the original to the end; a quality change and back; a record
 of another threshold, rewritten to 64, still current; the tier decided by
 the threshold and the workspace, a 1536 x 8 photograph in core and an 8 x
 1537 one out of core at qualities 95 in a workspace without the object, and

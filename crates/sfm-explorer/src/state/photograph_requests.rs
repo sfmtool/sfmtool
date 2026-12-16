@@ -239,7 +239,8 @@ fn confirmed_refusal(
         return None;
     };
     let stamp = file_stamp(workspace_file(&e));
-    cache.request_layout(path);
+    // Never cancelled, so it always reads the layout.
+    let _ = cache.request_layout(path, &Progress::none());
     match cache.layout(path) {
         PeekedLayout::Unreadable(GetError::Workspace(e)) => Some((e, stamp)),
         _ => None,
@@ -265,7 +266,8 @@ fn decode_refusal<T>(
     ) {
         return None;
     }
-    cache.request_layout(path);
+    // Never cancelled, so it always reads the layout.
+    let _ = cache.request_layout(path, &Progress::none());
     confirmed_refusal(cache, path)
 }
 
@@ -580,7 +582,8 @@ impl PhotographRequests {
     /// one ([`confirmed_refusal`]): a workspace file error, watching that
     /// file. Runs on the task's thread.
     pub(super) fn failed_to_build(&self, cache: &PhotographCache, path: &Path) {
-        cache.request_layout(path);
+        // Never cancelled, so it always reads the layout.
+        let _ = cache.request_layout(path, &Progress::none());
         let refusal = confirmed_refusal(cache, path);
         let mut tiles = lock(&self.tiles);
         match refusal {
@@ -631,7 +634,8 @@ impl PhotographRequests {
         let path = path.to_path_buf();
         let ctx = ctx.clone();
         (self.spawn)(Box::new(move || {
-            cache.request_layout(&path);
+            // Never cancelled, so it always reads the layout.
+            let _ = cache.request_layout(&path, &Progress::none());
             if let Some((e, stamp)) = confirmed_refusal(&cache, &path) {
                 lock(&tiles).remember_refusal(&path, e, stamp);
             }

@@ -175,7 +175,7 @@ fn the_mip0_of_a_photograph_one_pixel_high_is_an_orphan() {
     let location = mipmap_location(&photograph).unwrap();
     let source = MipmapSource::read(&photograph, &location).unwrap();
     let (relative, source_size, source_modified_ns, source_xxh128) =
-        source.record_fields().unwrap();
+        source.record_fields(&Progress::none()).unwrap().unwrap();
     let record = MipLevelRecord {
         version: MIP_LEVEL_RECORD_VERSION,
         source: relative,

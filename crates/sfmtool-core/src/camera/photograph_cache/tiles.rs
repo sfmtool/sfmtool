@@ -356,7 +356,16 @@ impl PhotographCache {
     /// whose last build could not write its files, under the original as it
     /// is now, is answered with its in-core layout, since a panel then reads
     /// it from a decode in core ([`Self::try_decode_tiles`]).
-    pub fn request_layout(&self, path: &Path) {
+    ///
+    /// The check of the coarsest file can hash the whole original, which
+    /// runs as the phase `hash original` of `progress`, checked for
+    /// cancellation between the chunks it reads.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] when `progress` is cancelled during that hash; nothing
+    /// is kept for `path` then, and the photograph's tier stays undecided.
+    pub fn request_layout(&self, path: &Path, progress: &Progress<'_>) -> Result<(), Cancelled> {
         let setting = self.setting_for(path);
         let layout = match self.header(path, &setting) {
             Err(e) => PeekedLayout::Unreadable(e),
@@ -365,7 +374,7 @@ impl PhotographCache {
                 if !is_out_of_core(&setting, width, height) {
                     in_core()
                 } else if self.shared.options.budget_bytes == 0 {
-                    match self.unmapped_files_slot(path, &setting) {
+                    match self.unmapped_files_slot(path, &setting, progress)? {
                         Unmapped::Files(_, files) => PeekedLayout::Known(Arc::clone(&files.layout)),
                         Unmapped::InCore => in_core(),
                         Unmapped::NotCurrent if self.held_in_memory(path) => in_core(),
@@ -373,7 +382,7 @@ impl PhotographCache {
                     }
                 } else {
                     let slot = self.slot_for(path);
-                    match self.tier_of(path, &slot) {
+                    match self.tier_of(path, &slot, progress)? {
                         Tier::Files(files) => PeekedLayout::Known(Arc::clone(&files.layout)),
                         Tier::NotCurrent => match &slot.lock().made {
                             Some(Err(e)) => PeekedLayout::Unreadable(e.clone()),
@@ -399,6 +408,7 @@ impl PhotographCache {
         ) {
             *kept = layout;
         }
+        Ok(())
     }
 
     /// The tile `key` of `path` if the cache keeps it, without reading a
@@ -602,8 +612,10 @@ impl PhotographCache {
     /// Polls `progress` for cancellation after its decode, as `get` does, and
     /// answers [`TileError::Cancelled`] when it is cancelled: the slot is left
     /// as it was, nothing is remembered and the reservation is given back. It
-    /// reports nothing through `progress`; a panel's task passes its own, or
-    /// `&Progress::none()`.
+    /// reports nothing through `progress` but the phase `hash original` of a
+    /// mipmap check that hashes the original, which is also checked for
+    /// cancellation between the chunks the hash reads; a panel's task passes
+    /// its own `Progress`, or `&Progress::none()`.
     ///
     /// A cache with a budget of 0 keeps nothing, so there the tiles it
     /// answers are the only ones the caller gets.
@@ -641,7 +653,10 @@ impl PhotographCache {
         // mipmap is not current, found so now or before, is `Changed` and
         // `Building` from then on, decoding nothing.
         let read_from_files = match slot {
-            Some(slot) => match self.tier_of(path, slot) {
+            Some(slot) => match self
+                .tier_of(path, slot, progress)
+                .map_err(|Cancelled| TileError::Cancelled)?
+            {
                 Tier::Files(files) => Some((Arc::clone(slot), files)),
                 Tier::NotCurrent => {
                     let remembered = match &slot.lock().made {
@@ -657,7 +672,10 @@ impl PhotographCache {
                 }
                 Tier::Unchecked | Tier::InCore => None,
             },
-            None => match self.unmapped_files_slot(path, setting) {
+            None => match self
+                .unmapped_files_slot(path, setting, progress)
+                .map_err(|Cancelled| TileError::Cancelled)?
+            {
                 Unmapped::Files(slot, files) => Some((slot, files)),
                 Unmapped::InCore => None,
                 // A build that could not write its files is not kept under

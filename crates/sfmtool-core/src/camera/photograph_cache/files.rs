@@ -138,11 +138,16 @@ impl MipmapFiles {
 
     /// Whether `record`, of a file of this mipmap, is current for the
     /// original and agrees with the coarsest file's: the same number of
-    /// stored levels and the same region answer.
-    fn is_current(&self, record: &MipLevelRecord) -> bool {
-        self.source.check(record).is_ok()
+    /// stored levels and the same region answer. [`Cancelled`] when
+    /// `progress` is cancelled while the check hashes the original.
+    fn is_current(
+        &self,
+        record: &MipLevelRecord,
+        progress: &Progress<'_>,
+    ) -> Result<bool, Cancelled> {
+        Ok(self.source.check(record, progress)?.is_ok()
             && record.stored_levels as usize == self.coarsest()
-            && record.region_readable_original == self.region_readable
+            && record.region_readable_original == self.region_readable)
     }
 }
 
@@ -506,66 +511,79 @@ impl PhotographCache {
     /// hashing the original only when its length is the record's and its
     /// time is not the record's or the record's is `None`, or the record's
     /// `source` is the photograph's relative path only up to letter case.
-    pub(super) fn check_files(&self, path: &Path, setting: &WorkspaceSetting) -> Checked {
+    /// That hash is phase `hash original` of `progress`, which is checked for
+    /// cancellation between the chunks it reads: [`Cancelled`] when it is
+    /// cancelled, keeping no hash, so the next check hashes the original
+    /// again.
+    pub(super) fn check_files(
+        &self,
+        path: &Path,
+        setting: &WorkspaceSetting,
+        progress: &Progress<'_>,
+    ) -> Result<Checked, Cancelled> {
         let Ok(Some(options)) = &setting.options else {
-            return Checked::InCore;
+            return Ok(Checked::InCore);
         };
         let Ok((width, height)) = image_dimensions(path) else {
-            return Checked::InCore;
+            return Ok(Checked::InCore);
         };
         if !is_out_of_core(setting, width, height) {
-            return Checked::InCore;
+            return Ok(Checked::InCore);
         }
         let tile_size = self.shared.options.tile_size;
         let Some(layout) = PyramidLayout::for_size(width, height, Some(options), tile_size) else {
-            return Checked::InCore;
+            return Ok(Checked::InCore);
         };
         let k = layout.stored_levels();
         let Some(location) = mipmap_location(path) else {
-            return Checked::InCore;
+            return Ok(Checked::InCore);
         };
         if self.found_stale(path) {
-            return Checked::NotCurrent;
+            return Ok(Checked::NotCurrent);
         }
-        let current = || {
+        let opened = || {
             let source = self.source_for(path, &location)?;
             let expected = ExpectedMipLevel::new(&layout, source.relative(), k)?;
             let file = location.level_path(k, options.jpeg_quality);
             let coarsest = MipLevelFile::open(&file, &expected).ok()?;
-            let record = coarsest.record();
-            if source.check(record).is_err() || record.stored_levels as usize != k {
-                return None;
-            }
-            let region_readable = record.region_readable_original;
-            Some((source, region_readable, coarsest))
+            Some((source, coarsest))
         };
-        match current() {
-            Some((source, region_readable, coarsest)) => {
-                let files = MipmapFiles {
-                    layout: Arc::new(layout),
-                    location,
-                    source,
-                    region_readable,
-                    in_memory: false,
-                };
-                Checked::Current(Arc::new(files), Box::new(coarsest))
-            }
-            None => Checked::NotCurrent,
+        let Some((source, coarsest)) = opened() else {
+            return Ok(Checked::NotCurrent);
+        };
+        let record = coarsest.record();
+        if source.check(record, progress)?.is_err() || record.stored_levels as usize != k {
+            return Ok(Checked::NotCurrent);
         }
+        let files = MipmapFiles {
+            layout: Arc::new(layout),
+            location,
+            source,
+            region_readable: record.region_readable_original,
+            in_memory: false,
+        };
+        Ok(Checked::Current(Arc::new(files), Box::new(coarsest)))
     }
 
     /// How `slot` reads its photograph, deciding its tier the first time it
     /// is needed, so never [`Tier::Unchecked`]: from its files when the
     /// photograph is out of core and its coarsest file was current then, that
-    /// file then being the slot's first file entry.
-    pub(super) fn tier_of(&self, path: &Path, slot: &Arc<Slot>) -> Tier {
+    /// file then being the slot's first file entry. The check reports through
+    /// `progress` as [`Self::check_files`] says: [`Cancelled`] when it is
+    /// cancelled, leaving the tier undecided.
+    pub(super) fn tier_of(
+        &self,
+        path: &Path,
+        slot: &Arc<Slot>,
+        progress: &Progress<'_>,
+    ) -> Result<Tier, Cancelled> {
         let tier = slot.lock().tier.clone();
         if !matches!(tier, Tier::Unchecked) {
-            return tier;
+            return Ok(tier);
         }
         // Checked with no lock held; another caller may decide first, and
         // its answer is then the slot's.
-        let checked = self.check_files(path, &slot.setting);
+        let checked = self.check_files(path, &slot.setting, progress)?;
         let mut inner = self.lock();
         let mapped = inner
             .map
@@ -573,7 +591,7 @@ impl PhotographCache {
             .is_some_and(|mapped| Arc::ptr_eq(mapped, slot));
         let mut data = slot.lock();
         if !matches!(data.tier, Tier::Unchecked) {
-            return data.tier.clone();
+            return Ok(data.tier.clone());
         }
         match checked {
             Checked::InCore => data.tier = Tier::InCore,
@@ -581,10 +599,10 @@ impl PhotographCache {
             Checked::Current(files, coarsest) => {
                 let tier = Tier::Files(Arc::clone(&files));
                 self.read_from(path, &mut inner, mapped, slot, data, files, vec![*coarsest]);
-                return tier;
+                return Ok(tier);
             }
         }
-        data.tier.clone()
+        Ok(data.tier.clone())
     }
 
     /// Make `slot`, whose data `data` is, read its photograph from `files`:
@@ -668,15 +686,21 @@ impl PhotographCache {
     /// `path`, read under `setting`, is read now, with a slot outside the map
     /// that reads its files when they are current. Each request decides so
     /// from the files as they are. Files found current make the layout
-    /// [`Self::request_layout`] kept for `path`, if any, theirs.
-    pub(super) fn unmapped_files_slot(&self, path: &Path, setting: &WorkspaceSetting) -> Unmapped {
+    /// [`Self::request_layout`] kept for `path`, if any, theirs. The check
+    /// reports through `progress` as [`Self::check_files`] says.
+    pub(super) fn unmapped_files_slot(
+        &self,
+        path: &Path,
+        setting: &WorkspaceSetting,
+        progress: &Progress<'_>,
+    ) -> Result<Unmapped, Cancelled> {
         // A photograph outside every workspace is in core: nothing is read
         // for it, not even the stamp.
         if !matches!(setting.options, Ok(Some(_))) {
-            return Unmapped::InCore;
+            return Ok(Unmapped::InCore);
         }
         let stamp = file_stamp(path);
-        match self.check_files(path, setting) {
+        Ok(match self.check_files(path, setting, progress)? {
             Checked::InCore => Unmapped::InCore,
             Checked::NotCurrent => Unmapped::NotCurrent,
             Checked::Current(files, coarsest) => {
@@ -693,7 +717,7 @@ impl PhotographCache {
                 }
                 Unmapped::Files(slot, files)
             }
-        }
+        })
     }
 
     /// The tiles `asked` names of the photograph at `path`, read from the
@@ -1054,7 +1078,12 @@ impl PhotographCache {
             let first = !slot.lock().records.contains_key(&level);
             // The first read's check, which can hash the original, runs with
             // no lock held.
-            if first && !files.is_current(opened.record()) {
+            let cancelled = |_| Failure::Get(GetError::Cancelled);
+            if first
+                && !files
+                    .is_current(opened.record(), progress)
+                    .map_err(cancelled)?
+            {
                 return Err(changed());
             }
             let mut data = slot.lock();

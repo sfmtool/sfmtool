@@ -94,7 +94,8 @@ pub struct MipmapPruneReport {
 /// regular file whose directory is inside the mipmap directory on disk. A
 /// link is never entered nor deleted. A workspace whose `mipmap_options` is
 /// invalid is not searched. `progress` counts the files judged as `files`
-/// and is asked before each whether to stop.
+/// and is asked before each, and between the chunks a hash of an original
+/// reads, whether to stop.
 ///
 /// # Errors
 ///
@@ -168,7 +169,7 @@ pub fn prune_mipmaps(
     for (done, (root, workspace_options, file)) in candidates.into_iter().enumerate() {
         progress.check_cancel()?;
         let mipmap_dir = root.join(MIPMAP_DIR_NAME);
-        match judge.file(&root, &mipmap_dir, &workspace_options, &file) {
+        match judge.file(&root, &mipmap_dir, &workspace_options, &file, progress) {
             Verdict::Orphan(why) => {
                 if options.dry_run {
                     report.orphans.push((file, why));
@@ -184,6 +185,7 @@ pub fn prune_mipmaps(
             Verdict::Keep => report.kept.push(file),
             Verdict::NotAMipmap => report.other_files.push(file),
             Verdict::Failed(why) => report.failed.push((file, why)),
+            Verdict::Cancelled => return Err(Cancelled),
         }
         progress.count(done as u64 + 1, Some(total), "files");
     }
@@ -481,6 +483,8 @@ enum Verdict {
     Keep,
     NotAMipmap,
     Failed(String),
+    /// The progress was cancelled while the file was judged.
+    Cancelled,
 }
 
 /// What one photograph's layout says, read once for all its files.
@@ -517,12 +521,15 @@ impl Judge {
         }
     }
 
+    /// The verdict on `file`, [`Verdict::Cancelled`] when `progress` is
+    /// cancelled while its original is hashed.
     fn file(
         &mut self,
         root: &Path,
         mipmap_dir: &Path,
         options: &MipmapOptions,
         file: &Path,
+        progress: &Progress<'_>,
     ) -> Verdict {
         let Some(name) = file.file_name().and_then(OsStr::to_str) else {
             return Verdict::NotAMipmap;
@@ -596,7 +603,7 @@ impl Judge {
                         ))
                     }
                 };
-                current(file, layout, location, source, level)
+                current(file, layout, location, source, level, progress)
             }
         }
     }
@@ -645,13 +652,15 @@ fn read_photograph(photograph: &Path, tile_size: u32) -> Photograph {
 /// Whether the mip level file of `level` is current for its photograph: its
 /// own record and frame (tests 1 to 4 of when a mip level file is current),
 /// the number of levels the mipmap stores, and, for `-mip0`, a record saying
-/// the original is not region-readable.
+/// the original is not region-readable. [`Verdict::Cancelled`] when
+/// `progress` is cancelled while the original is hashed.
 fn current(
     file: &Path,
     layout: &PyramidLayout,
     location: &MipmapLocation,
     source: &MipmapSource,
     level: usize,
+    progress: &Progress<'_>,
 ) -> Verdict {
     let Some(expected) = ExpectedMipLevel::new(layout, location.relative(), level) else {
         return Verdict::Orphan("its photograph is in core".to_string());
@@ -664,8 +673,10 @@ fn current(
         Err(e) => return Verdict::Failed(format!("it could not be read, so it is kept: {e}")),
     };
     let record = opened.record();
-    if let Err(why) = source.check(record) {
-        return Verdict::Orphan(format!("it is not current: {why}"));
+    match source.check(record, progress) {
+        Ok(Ok(())) => {}
+        Ok(Err(why)) => return Verdict::Orphan(format!("it is not current: {why}")),
+        Err(Cancelled) => return Verdict::Cancelled,
     }
     let k = layout.stored_levels();
     if record.stored_levels as usize != k {

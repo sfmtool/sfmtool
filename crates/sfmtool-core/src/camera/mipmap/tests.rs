@@ -6,7 +6,7 @@
 //! threshold, so it is out of core, with levels 1 to 4 stored.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use jpeg_encoder::SamplingFactor;
@@ -16,7 +16,7 @@ use super::test_support::{encode_jpeg, encode_png, synthetic_rgb, JpegOptions};
 use super::*;
 use crate::camera::image::ImageU8;
 use crate::camera::photograph_cache::{GetError, PhotographCache, PhotographCacheOptions};
-use crate::progress::Progress;
+use crate::progress::{Event, Progress};
 use crate::workspace::WORKSPACE_FILE_NAME;
 
 const TILE: u32 = 128;
@@ -105,7 +105,10 @@ fn check_with(photograph: &Path) -> (Result<bool, MipmapError>, MipmapSource) {
     let (layout, location) = photograph_layout(photograph, TILE).unwrap();
     let location = location.expect("out of core");
     let source = MipmapSource::read(photograph, &location).unwrap();
-    (check_mipmap(&source, &location, &layout), source)
+    (
+        check_mipmap(&source, &location, &layout, &Progress::none()),
+        source,
+    )
 }
 
 fn check(photograph: &Path) -> Result<bool, MipmapError> {
@@ -395,6 +398,47 @@ fn each_staleness_case_is_found_and_made_again() {
     fresh(&ws);
 }
 
+/// A check that hashes the original does so in the phase `hash original`,
+/// and a cancel during that hash answers `Cancelled` and keeps no hash, so
+/// the next check hashes the original from the start.
+#[test]
+fn a_hash_cancelled_in_its_phase_keeps_nothing() {
+    let ws = Workspace::new(Some(options(95)));
+    let photograph = ws.photograph("images/IMG_0001.JPG", &readable_jpeg());
+    build(&photograph, &options(95));
+    // Another time with an equal hash: the check must hash the original.
+    set_modified(
+        &photograph,
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+    );
+    let (layout, location) = photograph_layout(&photograph, TILE).unwrap();
+    let location = location.expect("out of core");
+    let source = MipmapSource::read(&photograph, &location).unwrap();
+
+    let cancel = AtomicBool::new(false);
+    let cancel_on_hash = |event: Event<'_>| {
+        if let Event::Enter {
+            phase: "hash original",
+            ..
+        } = event
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    };
+    let progress = Progress::to(&cancel_on_hash).cancelled_by(&cancel);
+    let cancelled = check_mipmap(&source, &location, &layout, &progress);
+    assert!(cancel.load(Ordering::Relaxed), "the hash opened its phase");
+    assert!(
+        matches!(cancelled, Err(MipmapError::Cancelled)),
+        "{cancelled:?}"
+    );
+    assert_eq!(source.hashes(), 0, "a cancelled hash keeps nothing");
+
+    let current = check_mipmap(&source, &location, &layout, &Progress::none());
+    assert!(current.is_ok(), "{current:?}");
+    assert_eq!(source.hashes(), 1, "hashed again, to the end");
+}
+
 #[test]
 fn a_source_differing_only_in_case_is_decided_by_the_hash() {
     let ws = Workspace::new(Some(options(95)));
@@ -416,7 +460,13 @@ fn a_source_differing_only_in_case_is_decided_by_the_hash() {
     assert!(result.unwrap());
     assert_eq!(source.hashes(), 1, "hashed once for the whole mipmap");
     let (layout, location) = photograph_layout(&photograph, TILE).unwrap();
-    check_mipmap(&source, location.as_ref().unwrap(), &layout).unwrap();
+    check_mipmap(
+        &source,
+        location.as_ref().unwrap(),
+        &layout,
+        &Progress::none(),
+    )
+    .unwrap();
     assert_eq!(source.hashes(), 1, "and not again for the same spelling");
 
     // Two originals sharing a cache file, of other lengths: the build makes

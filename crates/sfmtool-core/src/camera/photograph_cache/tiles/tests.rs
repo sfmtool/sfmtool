@@ -86,7 +86,7 @@ fn tiles_regions_and_levels_are_the_pixels_of_the_photographs_pyramid() {
         PeekedTile::NotReady
     ));
 
-    cache.request_layout(&path);
+    cache.request_layout(&path, &Progress::none()).unwrap();
     let PeekedLayout::Known(layout) = cache.layout(&path) else {
         panic!("the header was read");
     };
@@ -256,7 +256,7 @@ fn an_unreadable_photograph_is_answered_and_remembered() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("missing.png");
     let cache = cache_of(GIB, 16);
-    cache.request_layout(&missing);
+    cache.request_layout(&missing, &Progress::none()).unwrap();
     match cache.layout(&missing) {
         PeekedLayout::Unreadable(why) => {
             assert!(why.to_string().contains("missing.png"), "{why}")
@@ -311,11 +311,11 @@ fn an_unreadable_photograph_is_answered_and_remembered() {
     ));
 
     let path = write_png(dir.path(), "p.png", 20, 10);
-    cache.request_layout(&path);
+    cache.request_layout(&path, &Progress::none()).unwrap();
     assert!(matches!(cache.layout(&path), PeekedLayout::Known(_)));
     cache.forget(&path);
     assert_eq!(cache.layout(&path), PeekedLayout::NotKnown);
-    cache.request_layout(&path);
+    cache.request_layout(&path, &Progress::none()).unwrap();
     cache.clear();
     assert_eq!(cache.layout(&path), PeekedLayout::NotKnown);
 }
@@ -329,7 +329,7 @@ fn the_layout_follows_the_photograph_held() {
     let dir = tempfile::tempdir().unwrap();
     let path = write_png(dir.path(), "p.png", 20, 10);
     let cache = cache_of(GIB, 16);
-    cache.request_layout(&path);
+    cache.request_layout(&path, &Progress::none()).unwrap();
     let width = |cache: &PhotographCache| match cache.layout(&path) {
         PeekedLayout::Known(layout) => layout.level_size(0).0,
         other => panic!("{other:?}"),
@@ -342,7 +342,7 @@ fn the_layout_follows_the_photograph_held() {
     assert_eq!(width(&cache), 40);
 
     let none = cache_of(0, 16);
-    none.request_layout(&path);
+    none.request_layout(&path, &Progress::none()).unwrap();
     assert_eq!(width(&none), 40);
 }
 

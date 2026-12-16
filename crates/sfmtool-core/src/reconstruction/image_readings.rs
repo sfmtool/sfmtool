@@ -345,7 +345,7 @@ impl SfmrReconstruction {
                 if progress.is_cancelled() {
                     return skipped();
                 }
-                let found = photograph.readings(&image_to_gray);
+                let found = photograph.readings(&image_to_gray, &progress.silenced());
                 counted();
                 found
             });
@@ -495,10 +495,13 @@ impl SfmrReconstruction {
 
 /// The readings of the photograph at `path` under `image_to_gray`, after
 /// checking that its bytes hash to `image_hash`, or why they cannot be taken.
+/// The hash checks `progress` for cancellation between the chunks it reads,
+/// and a cancelled hash is answered as a reason like any other.
 fn photograph_readings(
     path: &Path,
     image_hash: Option<[u8; 16]>,
     image_to_gray: &ImageToGray,
+    progress: &Progress<'_>,
 ) -> Result<ImageReadings, String> {
     if !path.is_file() {
         return Err("no such file".into());
@@ -510,7 +513,9 @@ fn photograph_readings(
                 .into(),
         );
     };
-    let (hash, _) = crate::features::sift::xxh128_of_file(path).map_err(|e| e.to_string())?;
+    let (hash, _) = crate::features::sift::xxh128_of_file(path, progress)
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     if parse_hash_bytes(&hash).ok() != Some(expected) {
         return Err(
             "its bytes do not hash to the reconstruction's record, so it is not the \
@@ -558,12 +563,14 @@ struct PhotographToRead {
 }
 
 impl PhotographToRead {
-    /// Its readings under `image_to_gray`, or what was tried for its image.
+    /// Its readings under `image_to_gray`, or what was tried for its image,
+    /// checking `progress` for cancellation while it hashes the photograph.
     fn readings(
         &self,
         image_to_gray: &ImageToGray,
+        progress: &Progress<'_>,
     ) -> Result<(ImageReadings, ImageReadingSource), UnavailableImageReadings> {
-        photograph_readings(&self.path, self.image_hash, image_to_gray)
+        photograph_readings(&self.path, self.image_hash, image_to_gray, progress)
             .map(|row| (row, ImageReadingSource::Photograph))
             .map_err(|reason| UnavailableImageReadings {
                 photograph: format!("{}: {reason}", self.path.display()),

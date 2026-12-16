@@ -6,7 +6,7 @@
 //! workspace, read with tiles of 128, so each is out of core with levels 1 to
 //! 4 stored, and its mipmap made with `build_mipmaps`.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use jpeg_encoder::SamplingFactor;
@@ -18,7 +18,7 @@ use crate::camera::mipmap::{
 };
 use crate::camera::sampler::{read_source_rect, test_pool, LevelRect};
 use crate::camera::tiled_photograph::cut_level;
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Event, Progress};
 
 use super::tests::every_key;
 use super::*;
@@ -252,7 +252,7 @@ fn a_current_mipmap_is_read_from_its_files() {
         assert_ne!(in_core.data(), levels[1].data(), "{name}");
         for budget in [GIB, 0] {
             let cache = cache_of(budget);
-            cache.request_layout(&path);
+            cache.request_layout(&path, &Progress::none()).unwrap();
             match cache.layout(&path) {
                 PeekedLayout::Known(known) => assert_eq!(*known, layout, "{name}"),
                 other => panic!("{name}: {other:?}"),
@@ -455,7 +455,7 @@ fn an_in_core_photograph_in_the_same_workspace_reads_as_before() {
     let path = ws.photograph("small.jpg", &encode_jpeg(&small, JpegOptions::default()));
     let cut = cut_image(ImageU8::read_rgb(&path).unwrap(), TILE);
     let cache = cache_of(GIB);
-    cache.request_layout(&path);
+    cache.request_layout(&path, &Progress::none()).unwrap();
     match cache.layout(&path) {
         PeekedLayout::Known(layout) => {
             assert!(!layout.is_out_of_core());
@@ -489,7 +489,7 @@ fn request_layout_answers_building_until_the_mipmap_is_made() {
         let ws = Workspace::new();
         let path = ws.photograph("a.jpg", &readable_jpeg());
         let cache = cache_of(budget);
-        cache.request_layout(&path);
+        cache.request_layout(&path, &Progress::none()).unwrap();
         assert_eq!(
             cache.layout(&path),
             PeekedLayout::Building { coarsest: None },
@@ -517,6 +517,50 @@ fn request_layout_answers_building_until_the_mipmap_is_made() {
     }
 }
 
+/// `request_layout` of an out-of-core photograph whose current mipmap's
+/// records name another modification time hashes the original in the phase
+/// `hash original`; cancelled there, it answers `Cancelled` and keeps
+/// nothing, neither a layout nor the slot's tier, so the next request
+/// checks the files again and finds them current. With a budget and with
+/// one of 0.
+#[test]
+fn request_layout_cancelled_while_it_hashes_the_original_keeps_nothing() {
+    for budget in [GIB, 0] {
+        let ws = Workspace::new();
+        let path = ws.photograph("a.jpg", &readable_jpeg());
+        build(&path);
+        let moved = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(moved)
+            .unwrap();
+        let cache = cache_of(budget);
+
+        let cancel = AtomicBool::new(false);
+        let cancel_on_hash = |event: Event<'_>| {
+            if let Event::Enter {
+                phase: "hash original",
+                ..
+            } = event
+            {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        };
+        let progress = Progress::to(&cancel_on_hash).cancelled_by(&cancel);
+        assert_eq!(cache.request_layout(&path, &progress), Err(Cancelled));
+        assert!(cancel.load(Ordering::Relaxed), "{budget}: the hash ran");
+        assert_eq!(cache.layout(&path), PeekedLayout::NotKnown, "{budget}");
+
+        cache.request_layout(&path, &Progress::none()).unwrap();
+        match cache.layout(&path) {
+            PeekedLayout::Known(layout) => assert!(layout.is_out_of_core(), "{budget}"),
+            other => panic!("{budget}: {other:?}"),
+        }
+    }
+}
+
 /// A panel's decode of an out-of-core photograph whose mipmap is missing,
 /// or whose files are replaced with another record after its first tiles
 /// were answered, or whose level-1 file is removed then, reads nothing in
@@ -533,7 +577,7 @@ fn a_panel_s_decode_reads_nothing_in_core_and_leaves_the_photograph_building() {
         let ws = Workspace::new();
         let path = ws.photograph("a.jpg", &readable_jpeg());
         let cache = cache_of(budget);
-        cache.request_layout(&path);
+        cache.request_layout(&path, &Progress::none()).unwrap();
         let answer = cache.try_decode_tiles(&path, &[key(1, 0)], &Progress::none());
         assert_eq!(
             answer.err(),
@@ -553,7 +597,7 @@ fn a_panel_s_decode_reads_nothing_in_core_and_leaves_the_photograph_building() {
             let path = ws.photograph("a.jpg", &readable_jpeg());
             build(&path);
             let cache = cache_of(budget);
-            cache.request_layout(&path);
+            cache.request_layout(&path, &Progress::none()).unwrap();
             let files = files_levels(&path);
             let from_files = tiles_of(&out_of_core_layout(), &files);
             let Ok(TryDecode::Decoded(tiles)) =

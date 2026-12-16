@@ -17,7 +17,7 @@ use super::{
     OUT_OF_CORE_LONG_SIDE,
 };
 use crate::camera::image::{image_dimensions, temporary_path, ImageU8};
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Progress};
 use crate::progress_warn;
 
 /// A photograph's layout under its workspace's `mipmap_options`, and where
@@ -69,11 +69,14 @@ pub fn photograph_layout(
 ///
 /// [`MipmapError::Stale`] naming the first file that is missing or fails a
 /// test of when a mip level file is current, and why;
-/// [`MipmapError::NotOutOfCore`] for an in-core layout.
+/// [`MipmapError::NotOutOfCore`] for an in-core layout;
+/// [`MipmapError::Cancelled`] when `progress`, which a hash of the original
+/// reports through and checks between the chunks it reads, is cancelled.
 pub fn check_mipmap(
     source: &MipmapSource,
     location: &MipmapLocation,
     layout: &PyramidLayout,
+    progress: &Progress<'_>,
 ) -> Result<bool, MipmapError> {
     let not_out_of_core = || MipmapError::NotOutOfCore {
         path: location.root().join(location.relative()),
@@ -94,7 +97,7 @@ pub fn check_mipmap(
             e => e,
         })?;
         source
-            .check(file.record())
+            .check(file.record(), progress)?
             .map_err(|why| MipmapError::Stale { path, why })?;
         Ok(file)
     };
@@ -298,8 +301,9 @@ pub fn build_mipmaps(
         .0
         .iter()
         .all(|&[r, g, b]| r == g && g == b);
-    let (relative, source_size, source_modified_ns, source_xxh128) =
-        source.record_fields().map_err(|why| MipmapError::Stale {
+    let (relative, source_size, source_modified_ns, source_xxh128) = source
+        .record_fields(progress)?
+        .map_err(|why| MipmapError::Stale {
             path: photograph.to_path_buf(),
             why,
         })?;
@@ -346,7 +350,7 @@ pub fn build_mipmaps(
         // A level whose file is current already, written by an earlier build
         // that stopped or by another writer, is not made again.
         match MipLevelFile::open(&target, &expected) {
-            Ok(existing) if is_current_for(&existing, &source, k, region_readable) => {
+            Ok(existing) if is_current_for(&existing, &source, k, region_readable, progress)? => {
                 on_level(&existing);
                 files.push(existing);
                 phase.count(done as u64 + 1, Some(total), "levels");
@@ -359,7 +363,7 @@ pub fn build_mipmaps(
                 if !warned
                     && *other != relative
                     && other.to_lowercase() == relative.to_lowercase()
-                    && source.check(existing.record()).is_err()
+                    && source.check(existing.record(), progress)?.is_err()
                 {
                     warned = true;
                     progress_warn!(
@@ -386,7 +390,9 @@ pub fn build_mipmaps(
         if level == k {
             coarsest = Some((target, expected));
         } else if not_written.is_none() {
-            if let Err(why) = write_mip_level_file(&location, &target, &file, &expected, &source) {
+            if let Err(why) =
+                write_mip_level_file(&location, &target, &file, &expected, &source, progress)?
+            {
                 not_written = Some(why);
             }
         }
@@ -400,7 +406,9 @@ pub fn build_mipmaps(
                 .iter()
                 .find(|f| f.record().level as usize == k)
                 .ok_or_else(not_out_of_core)?;
-            if let Err(why) = write_mip_level_file(&location, &target, file, &expected, &source) {
+            if let Err(why) =
+                write_mip_level_file(&location, &target, file, &expected, &source, progress)?
+            {
                 not_written = Some(why);
             }
         }
@@ -417,51 +425,62 @@ pub fn build_mipmaps(
 
 /// Whether `file`, found at a level's name, is current for `source` and
 /// agrees with the build: the same number of stored levels and the same
-/// region answer.
+/// region answer. [`Cancelled`] when `progress` is cancelled while the check
+/// hashes the original.
 fn is_current_for(
     file: &MipLevelFile,
     source: &MipmapSource,
     k: usize,
     region_readable: bool,
-) -> bool {
+    progress: &Progress<'_>,
+) -> Result<bool, Cancelled> {
     let record = file.record();
-    record.stored_levels as usize == k
+    Ok(record.stored_levels as usize == k
         && record.region_readable_original == region_readable
-        && source.check(record).is_ok()
+        && source.check(record, progress)?.is_ok())
 }
 
 /// Write `file` to `target` through a temporary file in its directory,
 /// renamed into place, making the directory, and the mipmap directory's
 /// `CACHEDIR.TAG`, when missing. A failed rename over a target that is now
-/// current for `source` counts as written. `Err` says why the file could not
-/// be written.
+/// current for `source` counts as written, `progress` reporting the hash of
+/// the original that check makes when `source` holds none yet. The inner
+/// `Err` says why the file could not be written; [`Cancelled`] when
+/// `progress` is cancelled during that hash.
 fn write_mip_level_file(
     location: &MipmapLocation,
     target: &Path,
     file: &MipLevelFile,
     expected: &ExpectedMipLevel,
     source: &MipmapSource,
-) -> Result<(), String> {
+    progress: &Progress<'_>,
+) -> Result<Result<(), String>, Cancelled> {
     let mipmaps = location.root().join(MIPMAP_DIR_NAME);
-    std::fs::create_dir_all(location.dir())
-        .map_err(|e| format!("{} could not be made: {e}", location.dir().display()))?;
-    write_cachedir_tag(&mipmaps)?;
+    if let Err(e) = std::fs::create_dir_all(location.dir()) {
+        return Ok(Err(format!(
+            "{} could not be made: {e}",
+            location.dir().display()
+        )));
+    }
+    if let Err(why) = write_cachedir_tag(&mipmaps) {
+        return Ok(Err(why));
+    }
     let temporary = temporary_path(target);
     let written = std::fs::write(&temporary, file.bytes().as_ref())
         .and_then(|()| std::fs::rename(&temporary, target));
     let _ = std::fs::remove_file(&temporary);
-    match written {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            let current = MipLevelFile::open(target, expected)
-                .is_ok_and(|other| source.check(other.record()).is_ok());
-            if current {
-                Ok(())
-            } else {
-                Err(format!("{} could not be written: {e}", target.display()))
-            }
-        }
-    }
+    let Err(e) = written else {
+        return Ok(Ok(()));
+    };
+    let current = match MipLevelFile::open(target, expected) {
+        Ok(other) => source.check(other.record(), progress)?.is_ok(),
+        Err(_) => false,
+    };
+    Ok(if current {
+        Ok(())
+    } else {
+        Err(format!("{} could not be written: {e}", target.display()))
+    })
 }
 
 /// Write `CACHEDIR.TAG` in the mipmap directory unless it is there.

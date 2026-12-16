@@ -580,7 +580,7 @@ fn a_build_in_a_workspace_makes_the_out_of_core_mipmaps() {
     let source = MipmapSource::read(&images[0], &location).unwrap();
     // Not region-readable, so `-mip0` is written beside the reduced levels;
     // level 2, 400 x 16, is the first at most one tile on a side.
-    assert!(!check_mipmap(&source, &location, &layout).unwrap());
+    assert!(!check_mipmap(&source, &location, &layout, &Progress::none()).unwrap());
     let mut names: Vec<String> = std::fs::read_dir(dir.path().join(MIPMAP_DIR_NAME).join("images"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

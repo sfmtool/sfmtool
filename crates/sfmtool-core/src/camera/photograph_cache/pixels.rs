@@ -59,7 +59,9 @@ impl PhotographCache {
     /// large photograph can take longer than a second, so it runs as the
     /// phase `read original` of `progress`, which is checked for
     /// cancellation before the header is read, after the mipmap check and
-    /// after the original is read.
+    /// after the original is read. The mipmap check can read the whole
+    /// original too, to hash it, which runs as the phase `hash original`,
+    /// checked for cancellation between the chunks it reads.
     ///
     /// # Errors
     ///
@@ -77,7 +79,9 @@ impl PhotographCache {
         progress.check_cancel().map_err(cancelled)?;
         let setting = self.setting_for(path);
         let (width, height) = self.header(path, &setting)?;
-        let checked = self.check_files(path, &setting);
+        let checked = self
+            .check_files(path, &setting, progress)
+            .map_err(cancelled)?;
         progress.check_cancel().map_err(cancelled)?;
         let layout = match checked {
             Checked::InCore => PhotographLayout {

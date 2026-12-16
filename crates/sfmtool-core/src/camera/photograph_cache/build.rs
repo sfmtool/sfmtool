@@ -203,12 +203,13 @@ impl PhotographCache {
         };
         // Another process, or a build of this one that finished before the
         // slot found its files stale, may have made them current since.
-        let made = match self.check_files(path, &slot.setting) {
-            Checked::Current(files, coarsest) => {
+        let made = match self.check_files(path, &slot.setting, progress) {
+            Err(Cancelled) => Err(GetError::Cancelled),
+            Ok(Checked::Current(files, coarsest)) => {
                 self.shared.hits.fetch_add(1, Ordering::Relaxed);
                 Ok((files, vec![*coarsest], Found::FromFiles))
             }
-            Checked::InCore | Checked::NotCurrent => {
+            Ok(Checked::InCore | Checked::NotCurrent) => {
                 self.shared.misses.fetch_add(1, Ordering::Relaxed);
                 let publish = Publish::Slot(slot);
                 self.build(

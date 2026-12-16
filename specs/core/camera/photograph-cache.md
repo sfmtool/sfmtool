@@ -192,9 +192,10 @@ impl PhotographCache {
     /// answer `Changed` for it, decoding nothing, until a `get` or
     /// `get_many` makes its mipmap. The four
     /// that can decode a whole photograph take the caller's `Progress` and
-    /// poll it for cancellation as `get` does.
+    /// poll it for cancellation as `get` does; `request_layout` takes one for
+    /// the hash its check can make of the original.
     pub fn layout(&self, path: &Path) -> PeekedLayout;
-    pub fn request_layout(&self, path: &Path);
+    pub fn request_layout(&self, path: &Path, progress: &Progress<'_>) -> Result<(), Cancelled>;
     pub fn peek_tile(&self, path: &Path, key: TileKey) -> PeekedTile;
     pub fn try_decode_tiles(&self, path: &Path, keys: &[TileKey], progress: &Progress<'_>)
         -> Result<TryDecode, TileError>;
@@ -795,7 +796,10 @@ level's edge, so tiles drawn side by side with linear filtering show no seam.
   of an evicted level held in memory is answered in core, § "Out-of-core
   photographs"). Layouts are kept whatever the budget, a budget of 0
   included, and are not counted against it, since each is a few dozen
-  bytes; `forget` and `clear` drop them.
+  bytes; `forget` and `clear` drop them. The check can hash the original,
+  which runs in the caller's `Progress` as § "Out-of-core photographs"
+  says; cancelled then, it answers `Cancelled` and keeps nothing for the
+  path, neither a layout nor its slot's answer.
 - **`peek_tile`** answers a tile the cache keeps, without reading a file
   or waiting, and counts as a use for the eviction order, marking the tile
   as used, but not as a hit. It answers `NotReady` while the photograph is
@@ -881,7 +885,8 @@ script compares its pixels with what the viewer and the kernels sample.
   `read original` of the caller's `Progress`, since for a large original
   they can take longer than a second, and the call answers
   `GetError::Cancelled` when the `Progress` is cancelled before it reads the
-  header, once the mipmap is checked, or once the original is read. It makes
+  header, while the mipmap check hashes the original, once the mipmap is
+  checked, or once the original is read. It makes
   no mipmap, decodes no pixel and is kept by no slot: the blocking form of
   `layout` and `request_layout`. Its other errors are the `GetError`s a `get`
   answers from the header.
@@ -956,7 +961,11 @@ level `K`, and checks it as
 says, against the original's facts in a `MipmapSource` the cache keeps for
 each spelling of the original's path for its life, read again when the
 original's length or modification time change, so the original is hashed at
-most once while it stays the same. A current coarsest file makes the
+most once while it stays the same. That hash reads the whole original, so it
+runs as the phase `hash original` of the request's `Progress`, checked for
+cancellation between the chunks it reads; a request cancelled there answers
+`Cancelled`, and the `MipmapSource` keeps no hash and the slot no answer, so
+the next request checks the file again. A current coarsest file makes the
 photograph's layout the out-of-core one and its region answer the one that
 file records; the slot keeps the answer, so a session's start costs one small
 file per out-of-core photograph. A photograph whose coarsest file is missing
@@ -1545,7 +1554,10 @@ reopening the same file reuses the pixels, and the budget bounds the memory
   workspace read as before; `request_layout` answering `Building` without a
   current mipmap, `peek_tile` answering `Building` for its tiles with a
   budget, and the out-of-core layout, of the in-core one's levels, sizes and
-  grid, once a `get_many` has made the mipmap; and a panel's decode of an
+  grid, once a `get_many` has made the mipmap; `request_layout` cancelled
+  while its check hashes the original answering `Cancelled` and keeping no
+  layout, the next request finding the mipmap current, with a budget and
+  with a budget of 0; and a panel's decode of an
   out-of-core photograph whose mipmap is missing, replaced with another
   record or missing its level-1 file after its first tiles were answered
   decoding nothing in core: answering `Changed` and leaving the photograph
