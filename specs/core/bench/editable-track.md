@@ -2847,14 +2847,17 @@ number it would have been judged on and a box can propose taking it back.
 
 **Before it reads a photograph it checks the track's images.** An observation
 naming an image `images` holds no view for is refused as
-`EvaluateError::NoView`, and observations whose photographs differ in channel
-count, a grey one and a colour one, as `EvaluateError::ChannelCountsDiffer`,
-naming the track's first image and the first that differs from it: a view's
-tile has its photograph's channel count, and the kernels compare the tiles with
-each other and with one bitmap. Photographs read from files are decoded to RGB,
-so only photographs built in memory can differ. The fit (as
-`FitError::ChannelCountsDiffer`), `render_bitmap_in_place`, `score_bitmap` and
-the normal steps make the same check.
+`EvaluateError::NoView`. At the track stage, observations whose photographs
+differ in channel count, a grey one and a colour one, are refused as
+`EvaluateError::ChannelCountsDiffer`, naming the track's first image and the
+first that differs from it: a view's tile has its photograph's channel count,
+and the track-stage kernels compare the tiles with each other and with one
+bitmap. The cluster stage's kernel scores each member only on the channels its
+photograph shares with the template, so it takes such photographs. Photographs
+read from files are decoded to RGB, so only photographs built in memory can
+differ. The track-stage fit (as `FitError::ChannelCountsDiffer`),
+`render_bitmap_in_place`, `score_bitmap` and the normal steps make the same
+check.
 
 **Then the bars decide every unpinned verdict.** The readings are painted onto
 the unpinned rows exactly as `apply_thresholds` paints them, in both directions,
