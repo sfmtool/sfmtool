@@ -1279,9 +1279,12 @@ pub(super) fn response_reason_on_jackknife(
 /// coefficient of `0`, whatever its standard error, so that a coefficient
 /// and standard error that are both zero are not `NaN`. Infinite for a
 /// coefficient other than zero with a standard error of zero, and `0` with
-/// an infinite one.
+/// an infinite one. `NaN`, which passes no bar, for a coefficient that is
+/// not finite or a standard error that is `NaN`.
 pub(super) fn response_z(coefficient: f32, standard_error: f32) -> f32 {
-    if coefficient == 0.0 {
+    if !coefficient.is_finite() || standard_error.is_nan() {
+        f32::NAN
+    } else if coefficient == 0.0 {
         0.0
     } else {
         coefficient.abs() / standard_error

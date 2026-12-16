@@ -1601,6 +1601,10 @@ leave out a group of photographs, in one pass or two; then the images.
     as much as the direction they vary along most. Where the refits do not
     vary at all, `F_k` is `0` for a curve whose three values are zero and
     infinite otherwise, as `z` is for a standard error of zero.
+  - **A value that is not finite.** Where a value of `v_k`, of a refit's
+    `v_g` or of `S` is `NaN` or infinite, `F_k` is `NaN` and `p_k` is `1`,
+    and the vignetting is `NotDetermined`: a figure that is not a number
+    passes no condition.
   - **The bar is a chosen value.** 0.05 is the conventional level of a
     test. It is not read from the checked-in files, which show no gap to
     put a bar in (the table below): five of their eleven cameras are
@@ -1725,8 +1729,10 @@ leave out a group of photographs, in one pass or two; then the images.
      z_k = |b_k| / se(b_k)  ≥  RESPONSE_MIN_Z (3)
      ```
 
-     and `z_k = 0` where `b_k = 0`. Failing, the reason is `NotDetermined`,
-     with `z_k`, the threshold and `se(b_k)`.
+     and `z_k = 0` where `b_k = 0`. `z_k` is `NaN`, which is under the
+     threshold, where `b_k` is not finite or `se(b_k)` is `NaN`, as it is
+     where a refit's coefficient is not finite. Failing, the reason is
+     `NotDetermined`, with `z_k`, the threshold and `se(b_k)`.
      - Each image is in one of eight groups, `splitmix64` of its index
        modulo 8, so the grouping is the same on every run and follows no
        pattern in the order of the images.
@@ -2792,7 +2798,9 @@ holds the response, from the curve to the calibration that decides it:
   first of `NotConverged`, `NotIncreasing`, `NotDetermined`. And
   `response_z`: the coefficient over its standard error in absolute value,
   `0` for a zero coefficient whatever the standard error, `0` for an
-  infinite standard error and infinite for a zero one.
+  infinite standard error and infinite for a zero one, and `NaN`, read as
+  `NotDetermined`, for a coefficient that is not finite or a standard error
+  that is `NaN`.
 - **A response refused on its half fits is in no pass**: one camera's
   photographs with half of the points stored through a shoulder of 3 stops
   at 255 and the other half through the sRGB curve, so that each half
@@ -2861,7 +2869,10 @@ holds the rule that keeps a camera's vignetting, and the passes:
   channels is zero; `F` of `0` and `p` of `1` for values of zero; an
   infinite `F` and `p` of `0` where the refits do not vary; and refits
   that vary along one channel only, a value along it read against that
-  spread and a value along another giving a finite `F` above `1e9`.
+  spread and a value along another giving a finite `F` above `1e9`; and a
+  `NaN` or an infinite value in a refit or in the fit on every point, and
+  refits whose covariance overflows, giving `F` of `NaN` and `p` of `1`,
+  which the rule reads as `NotDetermined`.
 - **The reasons in order** (`vignetting_reason`): `p` at the bar, at `1`
   and `NaN` not determined, with its figures to the bit, and just under
   the bar and at `0` kept; a fit that did not converge the reason before

@@ -45,6 +45,9 @@ pub(super) struct CurveSignificance {
 /// rather than dividing by zero. Where the refits do not vary at all, `F`
 /// is `0` for values that are all zero and infinite otherwise, as
 /// `response_z` is for a standard error of zero.
+///
+/// Where a value, a refit's value or an entry of `S` is not finite, nothing
+/// can be read: `F` is `NaN` and `p` is `1`, so the curve passes no bar.
 pub(super) fn curve_significance(values: [f64; 3], refits: &[[f64; 3]]) -> CurveSignificance {
     let g = refits.len() as f64;
     let mean = refits
@@ -59,6 +62,16 @@ pub(super) fn curve_significance(values: [f64; 3], refits: &[[f64; 3]]) -> Curve
     covariance *= (g - 1.0) / g;
     let standard_errors = [0, 1, 2].map(|c| covariance[(c, c)].sqrt());
     let v = Vector3::from(values);
+    let finite = v.iter().all(|x| x.is_finite())
+        && refits.iter().flatten().all(|x| x.is_finite())
+        && covariance.iter().all(|x| x.is_finite());
+    if !finite {
+        return CurveSignificance {
+            f: f64::NAN,
+            p: 1.0,
+            standard_errors,
+        };
+    }
     let eigen = covariance.symmetric_eigen();
     let largest = eigen.eigenvalues.iter().fold(0.0_f64, |m, &l| m.max(l));
     let t2 = if v == Vector3::zeros() {

@@ -944,6 +944,27 @@ fn the_keep_rule_takes_its_reasons_in_order_each_on_a_wide_margin() {
     assert_eq!(response_z(0.0, f32::INFINITY), 0.0);
     assert_eq!(response_z(-1.0, f32::INFINITY), 0.0);
     assert_eq!(response_z(-1.0, 0.0), f32::INFINITY);
+    // A coefficient that is not finite, or a standard error that is `NaN`,
+    // as a refit with a `NaN` coefficient gives, is no `z`: it passes no bar.
+    for (coefficient, standard_error) in [
+        (f32::INFINITY, 0.25),
+        (f32::NEG_INFINITY, 0.25),
+        (f32::NAN, 0.25),
+        (-1.5, f32::NAN),
+        (0.0, f32::NAN),
+        (f32::INFINITY, f32::INFINITY),
+    ] {
+        let z = response_z(coefficient, standard_error);
+        assert!(z.is_nan(), "{coefficient} over {standard_error}: {z}");
+        let reason = response_reason_on_jackknife(&JackknifeEvidence { z, ..jackknife });
+        assert!(
+            matches!(
+                reason,
+                Some(UncalibratedResponseReason::NotDetermined { .. })
+            ),
+            "{reason:?}"
+        );
+    }
 }
 
 /// [`synthetic_tiles_of_brightness`] of `spec` with the points of the first

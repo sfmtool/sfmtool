@@ -146,6 +146,34 @@ fn the_significance_of_a_curve_is_hotelling_s_statistic_of_its_three_values() {
         off_spread.f.is_finite() && off_spread.f > 1e9 && off_spread.p < 1e-6,
         "{off_spread:?}"
     );
+
+    // A value that is not finite, in the fit on every point or in a refit,
+    // is no evidence: `F` is `NaN`, `p` is `1`, and the rule keeps nothing.
+    let mut with_nan = refits;
+    with_nan[2][1] = f64::NAN;
+    let mut with_infinity = refits;
+    with_infinity[4][0] = f64::INFINITY;
+    for (values, refits) in [
+        ([1.0, 2.0, 2.0], with_nan),
+        ([1.0, 2.0, 2.0], with_infinity),
+        ([f64::INFINITY, 2.0, 2.0], refits),
+        ([1.0, f64::NAN, 2.0], refits),
+        ([0.0, 0.0, 0.0], with_nan),
+        ([1.0, 2.0, 2.0], [[f64::MAX, 0.0, 0.0]; 6]),
+    ] {
+        let got = curve_significance(values, &refits);
+        assert!(got.f.is_nan() && got.p == 1.0, "{values:?}: {got:?}");
+        let reason = vignetting_reason(&VignettingEvidence {
+            converged: true,
+            f: got.f as f32,
+            p: got.p as f32,
+            standard_errors_stops_rgb: got.standard_errors.map(|e| e as f32),
+        });
+        assert!(
+            matches!(reason, Some(VignettingNotKeptReason::NotDetermined { .. })),
+            "{values:?}: {reason:?}"
+        );
+    }
 }
 
 #[test]
