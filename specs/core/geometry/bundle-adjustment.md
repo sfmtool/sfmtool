@@ -979,7 +979,12 @@ spline so that the focal, `k1` and first spline slot keep fixed offsets
 writes its lens columns into the block of camera `image_camera[i]` and into no
 other camera's block, so two cameras' lens parameters couple only through the
 poses and points they both observe. A few cameras add a few slots beside the
-`6·n_im` pose slots, so the dense solve costs what it does with one.
+`6·n_im` pose slots, so the dense solve costs what it does with one. The
+system is formed and factored as one dense matrix at every width, which grows
+as the square of the image count in memory and as the cube in time;
+[../../drafts/bundle-adjustment-scaling.md](../../drafts/bundle-adjustment-scaling.md)
+proposes how the solve gets faster at a few hundred images and reaches about
+10,000, with an iterative solve of this system among the changes.
 
 The per-observation camera block keeps a fixed width, one of eight, each a
 compile-time instantiation of the solve: `2 + 6` columns when no camera
