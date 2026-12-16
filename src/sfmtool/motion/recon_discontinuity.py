@@ -778,15 +778,32 @@ def analyze_reconstruction(
     quaternions_wxyz = recon.quaternions_wxyz
     translations = recon.translations
 
+    # An image is posed when its rotation and translation are all finite, the
+    # rule `SfmrImage::is_posed` states for every reader of a stored pose. The
+    # analysis fits poses, so an unposed image takes no part in it.
+    posed = np.isfinite(quaternions_wxyz).all(axis=1) & np.isfinite(translations).all(
+        axis=1
+    )
+
     # Build name → image index mapping
     name_to_idx = {}
+    unposed_count = 0
     for i in range(num_images):
         name = image_names[i]
         if range_numbers is not None:
             file_number = number_from_filename(name)
             if file_number is None or file_number not in range_numbers:
                 continue
+        if not posed[i]:
+            unposed_count += 1
+            continue
         name_to_idx[name] = i
+
+    if unposed_count:
+        click.echo(
+            f"Skipping {_count(unposed_count, 'unposed image', 'unposed images')}, "
+            "since the analysis reads camera poses."
+        )
 
     # Detect sequences
     # Image names use "/" on every platform, so the patterns do too.

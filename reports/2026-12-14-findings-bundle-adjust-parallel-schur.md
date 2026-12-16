@@ -7,31 +7,6 @@ The findings below are outside that change.
 
 ## Hygiene
 
-**`sfm motion` fails on a reconstruction that holds unposed images**
-
-- **Location:** `src/sfmtool/motion/recon_discontinuity.py`,
-  `analyze_reconstruction`, which builds each sequence's `seq_centers` and
-  `seq_quats` from every image of the sequence, and `_extrapolate_pose`, which
-  fits them with `np.polyfit`.
-- **Problem:** an unposed image is stored with non-finite rotation and
-  translation fields (`SfmrImage::is_posed` in
-  `crates/sfmtool-core/src/reconstruction/data.rs`, "the one rule for every
-  reader of a stored pose"). `analyze_reconstruction` does not apply that rule:
-  it computes a centre for every image of a sequence and passes the
-  non-finite values into the polynomial fits, where numpy's least squares
-  raises `LinAlgError: SVD did not converge`. The command stops with a
-  traceback rather than analysing the posed images or saying what it cannot
-  read. It was seen on a 239-image reconstruction of a video capture in
-  which two images had been added and left unposed.
-  The path from unposed image to `np.polyfit` is confirmed in the code. The
-  failure itself was observed earlier and was not run again on this branch.
-- **Proposed fix:** skip unposed images when building a sequence's pose
-  lists, as every other reader of a stored pose does, and say how many were
-  skipped. A gap in the frame numbers is already handled, since each fit reads
-  the frame numbers as its parameter. A test with one unposed image in a
-  numbered sequence would cover it.
-- **Effort:** small. **Risk:** low.
-
 **`sfm xform --include-range` then `--bundle-adjust` fails in COLMAP on single-observation points**
 
 - **Location:** `src/sfmtool/xform/_filter_by_image_range.py`,
