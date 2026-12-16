@@ -211,11 +211,16 @@ impl PyPhotographCache {
     ///
     /// Reads the header, the workspace's ``mipmap_options`` and, out of
     /// core, whether the original is read by region, from a current mip
-    /// level file's record or by testing the original. Makes no mipmap and
-    /// decodes no pixel. The GIL is released while it runs.
+    /// level file's record or by testing the original, which reads the
+    /// whole original. Makes no mipmap and decodes no pixel. The GIL is
+    /// released while it runs, on a thread of its own while the calling
+    /// thread runs the signal handlers every 50 ms.
     ///
     /// Args:
     ///     path: The photograph's path.
+    ///     progress: A ``sfmtool.progress.Progress``, receiving the phase
+    ///         ``read original`` when the original is read and tested.
+    ///         Cancelling it stops the call.
     ///
     /// Returns:
     ///     A :class:`PhotographLayout`.
@@ -225,10 +230,23 @@ impl PyPhotographCache {
     ///     OSError: when it cannot be read, or has a side of 65536 px or more.
     ///     RuntimeError: when its workspace file holds an invalid
     ///         ``mipmap_options``, naming the key.
-    fn layout(&self, py: Python<'_>, path: PathBuf) -> PyResult<PyPhotographLayout> {
-        let inner = py
-            .detach(|| self.inner.read_layout(&path))
-            .map_err(get_err)?;
+    ///     KeyboardInterrupt: for Ctrl+C, which stops the call once the
+    ///         check of the mipmap or the read of the original ends, and is
+    ///         raised when it returns; or the exception ``progress``'s
+    ///         ``on_event`` raised.
+    ///     InterruptedError: when ``progress`` was cancelled.
+    #[pyo3(signature = (path, *, progress=None))]
+    fn layout(
+        &self,
+        py: Python<'_>,
+        path: PathBuf,
+        progress: Option<PyRef<'_, PyProgress>>,
+    ) -> PyResult<PyPhotographLayout> {
+        let cache = &self.inner;
+        let inner = run(py, progress.as_deref(), Watch::Polled, |progress| {
+            cache.read_layout(&path, progress)
+        })?
+        .map_err(get_err)?;
         Ok(PyPhotographLayout { inner })
     }
 
