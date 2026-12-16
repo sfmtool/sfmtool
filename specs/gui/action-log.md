@@ -119,16 +119,14 @@ The status message painted under the scene stats in the 3D viewport, and in
 red in the empty-state panel when nothing is loaded, is **the text of the
 most recent entry that is not a successful query**, prefixed `MCP: ` when that entry's actor is the
 agent. That is the whole contract: the status line is a one-row window onto
-the log and has no state of its own. Consequences that differ from before:
+the log and has no state of its own. It follows that:
 
-- A selection change now shows in the status line, whoever made it. This
-  closes the gap where the MCP selection tools were meant to announce
-  themselves and did not.
-- A refused MCP action now shows in the status line (as a failed entry), where
-  before only its success did.
-- A successful action no longer leaves a stale error on screen, because the
-  new entry replaces it; the four sites that cleared the field to achieve that
-  go away.
+- A selection change shows in the status line, whoever made it, an MCP
+  selection tool included.
+- The status line shows a refused MCP action as a failed entry, as it shows
+  its success.
+- A successful action leaves no stale error on screen, because the new entry
+  replaces it.
 - MCP queries — `get_scene`, `screenshot`, and the rest — are logged but, when
   they succeed, never reach the status line, so an agent polling `get_scene`
   does not read its own polling back as the viewer's status. A refused query
@@ -668,12 +666,11 @@ over `close_node`, `append_node` over `select_recon`, `clear_selection` over
 three deselects — and each layer only knows about itself.
 
 **One text per action, whoever took it.** The MCP `write` and `view` modules
-no longer compose their own messages and no `announce` helper exists. They call
+compose no messages of their own and no `announce` helper exists. They call
 the same `AppState` and `Viewer3D` methods the GUI calls, and those methods
 log. That is what makes the actor column trustworthy: two rows with the same
-text did the same thing. It also fixes the drift where the MCP selection tools
-were specced to announce and did not — they now cannot fail to, because the
-logging is in `select_image`, not in the tool.
+text did the same thing. An MCP selection tool cannot fail to announce itself,
+because the logging is in `select_image`, not in the tool.
 
 **`status_line` returns a fresh `String`.** It is called once per frame and
 prefixes at most eight bytes; storing the prefixed form would mean two copies

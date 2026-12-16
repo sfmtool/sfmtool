@@ -9,42 +9,40 @@ and it leaves the window's menu bar with no View menu at all.
 
 ---
 
-## Motivation
+## Why the controls are in the viewport
 
-Every control that used to sit in the View menu (`app.rs`) is 3D-viewport
-state. None of it affects the Image Browser, Image Detail, or Track View. Two problems followed from housing it in an app-global menu:
+Every control on the HUD is 3D-viewport state. None of it affects the Image
+Browser, Image Detail, or Track View, and two reasons keep it out of an
+app-global menu:
 
-1. **It contradicts the panel model.** The dock already establishes that a
-   panel owns its own controls: Image Detail has an overlay/filter toolbar
-   (`dock.rs::show_overlay_toolbar`), Image Browser has a playback minibar. The
-   3D Viewer is the only panel that outsources its display controls.
+1. **A panel owns its own controls.** Image Detail has an overlay/filter
+   toolbar (`dock.rs::show_overlay_toolbar`) and Image Browser has a playback
+   minibar. The HUD is the 3D Viewer's equivalent.
 
-2. **It breaks the tuning loop.** Point size, patch opacity, length scale and
-   FOV are all tune-until-it-looks-right sliders. The menu popup is anchored to
-   the top-left menu bar — far from where you are looking, and covering the
-   viewport while you drag. Each adjustment costs a menu round-trip.
+2. **A tuning slider sits beside what it changes.** Point size, patch opacity,
+   length scale and FOV are all tune-until-it-looks-right sliders. A menu popup
+   is anchored to the top-left menu bar, far from where you are looking, and
+   covers the viewport while you drag, so each adjustment would cost a
+   round trip to the menu.
 
 ---
 
 ## Scope
 
-**Moved to the HUD** — all twelve former View-menu controls, plus the four
-parameters that were plumbed to the GPU but had no widget at all
-(`edl_line_thickness`, `frustum_size_multiplier`, `target_size_multiplier`,
-`target_fog_multiplier`), plus the two previously unbuilt point-cloud controls
-(["Show points at infinity" toggle and count
-readout](point-cloud-rendering.md#ui--shipped)).
+**On the HUD** — every display control of the 3D viewport, including four
+parameters that have no other widget (`edl_line_thickness`,
+`frustum_size_multiplier`, `target_size_multiplier`, `target_fog_multiplier`)
+and the ["Show points at infinity" toggle](point-cloud-rendering.md#ui--shipped).
 
-**Stays in the menu bar** — File (Open / Load Demo Data / Quit), and nothing
-else. With the display controls gone there is no app-global *viewport* state
-left for a **View** menu to hold, so it is deleted rather than repurposed. A
-menu kept alive for one synthetic entry is worse than no menu. (What later
-turned out to be app-global about the window is which panels are in it, and
-that is a **Panels** menu of its own — [panel-layout.md](panel-layout.md) — not
-a View menu revived.)
+**Not on the HUD** — the menu bar's menus, which hold the app-global actions
+and are listed in [user-experience.md](user-experience.md#ui-controls). There
+is no **View** menu: with every display control on the HUD, no app-global
+*viewport* state is left for one to hold. Which panels are in the window is
+app-global, and that is the **Panels** menu
+([panel-layout.md](panel-layout.md)).
 
-**Out of scope** — the Image Detail and Image Browser toolbars. They already
-follow the panel-owns-its-controls rule and are not touched.
+**Out of scope** — the Image Detail and Image Browser toolbars, which carry
+those panels' own controls by the same panel-owns-its-controls rule.
 
 ---
 
@@ -250,8 +248,8 @@ The **count readout** for points at infinity is not a HUD widget: it belongs
 with the point/image counts already painted top-left, so the scene stats line
 reads `N points (M at infinity) | K images | F fps`, dropping the parenthetical
 when the reconstruction has no `w = 0` points and the fps when the Debug toggle
-is off. Since [scene-graph.md](scene-graph.md) the counts are summed
-over the *visible* nodes and the line leads with `R reconstructions | ` once
+is off. The counts are summed over the *visible* nodes
+([scene-graph.md](scene-graph.md)) and the line leads with `R reconstructions | ` once
 more than one is contributing. While the Track Table filters the 3D view,
 `(S shown)` follows the point count
 ([point-cloud-rendering.md](point-cloud-rendering.md) § "UI — shipped").
@@ -268,18 +266,15 @@ while *any* node draws patches, its style Patches and its patch data present
 patch as dots. The Grid stays global-only — it belongs to the world, not to a
 reconstruction.
 
-Three changes in behaviour from the menu:
+Three choices shape what the HUD shows:
 
-- **Patch controls are hidden, not greyed.** In the menu the patch controls
-  were wrapped in `add_enabled_ui(has_patches, …)` and showed as dead widgets
-  for the common `sift_files` reconstruction. In the HUD the whole Patches
-  section is omitted while no node draws patches. Whether a node can is shown
-  where it is chosen, by the point style selector under its Points row, which a
-  node with patch data carries.
-- **The always-on overlays become togglable.** Controls help and the fps
-  readout get toggles in Debug, satisfying the intent the UX spec previously
-  claimed for the controls help. Both default to on, so the move changes
-  nothing until the user asks it to.
+- **Patch controls are hidden, not greyed.** The whole Patches section is
+  omitted while no node draws patches, rather than showing dead widgets for
+  the common `sift_files` reconstruction. Whether a node can draw patches is
+  shown where it is chosen, by the point style selector under its Points row,
+  which a node with patch data carries.
+- **The always-on overlays are togglable.** Controls help and the fps readout
+  have toggles in Debug. Both default to on.
 - **Points at infinity get a visibility toggle.** Hiding them is a
   `show_infinity` flag in `PointUniforms` that makes the vertex shader emit a
   clipped vertex, not a filtered upload: `instance_index` has to stay equal to
@@ -319,26 +314,13 @@ adjustments to existing ones.
 
 | State | Home | Rationale |
 |-------|------|-----------|
-| The setting values themselves | `AppState` (unchanged) | The renderer already reads them there; moving them would be churn for no gain |
+| The setting values themselves | `AppState` | The renderer reads them there |
 | `hud_open`, `hud_rect`, `tool_strip_rect` | `Viewer3D` | Per-viewport UI state, same place as `camera_view` and `hover_pixel` |
 | `maintain_z_up` | `Viewer3D` | Navigation state, beside the camera it turns, as the field of view the same section edits is. Q and E in the viewport's own input turn it off |
 | Per-section collapsed flags | egui's own `CollapsingState` memory, under the stable ids from `hud::section_id` | Already exactly session-scoped, with per-section defaults via `load_with_default_open`; duplicating it into `Viewer3D` fields would only add a sync step. The explicit ids keep it addressable from outside the HUD |
 
 Nothing is persisted across runs; the HUD starts collapsed to its gear each
 launch (`Viewer3D::hud_open` starts `false`).
-
----
-
-## Why the View menu is gone rather than repurposed
-
-The obvious move, once the controls had a home in the viewport, was to keep the
-View menu and give it dock-panel visibility instead. That was tried and dropped:
-the panels could not be closed at the time, so the menu existed only to justify
-itself. Panel visibility came back later on its own terms and under its own name,
-in the **Panels** menu — [panel-layout.md](panel-layout.md) — beside **File** and
-**Go**. The Advanced section is also the first and only surface for
-`edl_line_thickness`, `frustum_size_multiplier`, `target_size_multiplier` and
-`target_fog_multiplier`, none of which the View menu ever exposed.
 
 ---
 

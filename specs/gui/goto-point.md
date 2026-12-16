@@ -41,10 +41,9 @@ Three, all opening the same dialog:
 | Ctrl+G / Cmd+G | Anywhere | The conventional shortcut for the same. `COMMAND` rather than `CTRL` so macOS gets Cmd. |
 | Button in Track View | Header, beside *Copy Point ID*; and in the empty state | Copy and Go-to are the two halves of one round trip, so they belong side by side. The empty state is where a user with an ID in hand and no selection actually looks. |
 
-The **Go** menu is new. The menu bar previously held only **File** — the former
-View menu having moved into the viewport HUD (see
-[user-experience.md](user-experience.md)) — because nothing left was
-app-global. Go to Point *is* app-global: it can retarget the selected
+The **Go** menu holds the viewer's app-global navigation
+([user-experience.md](user-experience.md#ui-controls) lists the menu bar's
+menus). Go to Point is app-global: it can retarget the selected
 reconstruction, so it belongs to no single panel.
 
 Opening an already-open dialog is idempotent — it re-focuses the field — so the
