@@ -2315,7 +2315,10 @@ fn read_reference_view(
         &phase,
     )
     .map_err(|e| {
-        e.expect_photograph("an evaluation checks every observation's image before reading it")
+        e.expect_photograph(
+            "an evaluation checks every observation's image before reading it, and \
+             builds its keypoints, semi-axes and regions parallel to its tiles",
+        )
     })?;
     for (k, (i, _)) in tiles.iter().enumerate() {
         if let Some(measurement) = next.observations[*i].track.as_mut() {

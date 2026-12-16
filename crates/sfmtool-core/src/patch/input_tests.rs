@@ -4,9 +4,11 @@
 //! The patch kernels refuse caller input that does not fit together, before
 //! reading anything: an image index past the views, keypoints or per-patch
 //! lists that are not parallel to what they belong to, a matrix, bitmap or
-//! tile of the wrong size, and a search no machine can allocate buffers for.
+//! tile of the wrong size, tiles that are not one shape, and a search no
+//! machine can allocate buffers for.
 
 use nalgebra::{Point3, Vector3};
+use ndarray::Array3;
 
 use crate::camera::image::{ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{test_pool, SamplerChoice, ViewRegions};
@@ -29,7 +31,7 @@ use crate::patch::normal_refine::PatchWindow;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::observation_reading::read_view_tile;
 use crate::patch::reference_view::{
-    read_track, render_view_tile, ReferenceViewOptions, TileSemiAxes,
+    read_track, render_view_tile, ReferenceViewOptions, TileSemiAxes, ViewTile,
 };
 use crate::patch::spawn::{spawn_candidate_tracks, SpawnError, SpawnParams};
 use crate::patch::stored_bitmap::{
@@ -541,6 +543,101 @@ fn the_reference_view_reading_refuses_a_member_past_the_views() {
         refused,
         Some(PatchKernelError::Input(view_out_of_range("members", 5)))
     );
+}
+
+#[test]
+fn the_reference_view_reading_refuses_lists_and_tiles_that_do_not_fit_together() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let none = Progress::none();
+    let mut regions = ViewRegions::new(&scene.source, test_pool());
+    let tile = render_view_tile(
+        &patch(),
+        &views[0],
+        &mut regions,
+        KP,
+        R as usize,
+        SamplerChoice::default(),
+        &none,
+    )
+    .unwrap();
+    let mut short_valid = tile.clone();
+    short_valid.valid.pop();
+    let mut not_square = tile.clone();
+    not_square.samples = Array3::zeros((R as usize, R as usize - 1, 3));
+    let mut smaller = tile.clone();
+    smaller.samples = Array3::zeros((R as usize - 1, R as usize - 1, 3));
+    smaller.valid = vec![true; (R as usize - 1).pow(2)];
+    let mut grey = tile.clone();
+    grey.samples = Array3::zeros((R as usize, R as usize, 1));
+    let semi_axes = [None::<TileSemiAxes>; 2];
+    let refused = |keypoints: &[Option<[f64; 2]>],
+                   tiles: &[&ViewTile],
+                   semi_axes: &[Option<TileSemiAxes>]| {
+        let mut members = vec![
+            (0, ViewRegions::new(&scene.source, test_pool())),
+            (1, ViewRegions::new(&scene.source, test_pool())),
+        ];
+        read_track(
+            &patch(),
+            &views,
+            &mut members,
+            keypoints,
+            tiles,
+            semi_axes,
+            |_| None,
+            SamplerChoice::default(),
+            &ReferenceViewOptions::default(),
+            &none,
+        )
+        .err()
+    };
+    let input = |e| Some(PatchKernelError::Input(e));
+    let malformed = |position, shape, valid| PatchInputError::MalformedTile {
+        argument: "tiles".to_string(),
+        position,
+        shape,
+        valid,
+    };
+    let mismatch = |resolution, channels| PatchInputError::TileMismatch {
+        argument: "tiles".to_string(),
+        position: 1,
+        resolution,
+        channels,
+        expected_resolution: R as usize,
+        expected_channels: 3,
+    };
+    let r = R as usize;
+
+    assert_eq!(
+        refused(&[KP], &[&tile, &tile], &semi_axes),
+        input(length("keypoints", 1, "members", 2))
+    );
+    assert_eq!(
+        refused(&[KP, KP], &[&tile], &semi_axes),
+        input(length("tiles", 1, "members", 2))
+    );
+    assert_eq!(
+        refused(&[KP, KP], &[&tile, &tile], &semi_axes[..1]),
+        input(length("semi_axes", 1, "members", 2))
+    );
+    assert_eq!(
+        refused(&[KP, KP], &[&tile, &short_valid], &semi_axes),
+        input(malformed(1, [r, r, 3], r * r - 1))
+    );
+    assert_eq!(
+        refused(&[KP, KP], &[&not_square, &tile], &semi_axes),
+        input(malformed(0, [r, r - 1, 3], r * r))
+    );
+    assert_eq!(
+        refused(&[KP, KP], &[&tile, &smaller], &semi_axes),
+        input(mismatch(r - 1, 3))
+    );
+    assert_eq!(
+        refused(&[KP, KP], &[&tile, &grey], &semi_axes),
+        input(mismatch(r, 1))
+    );
+    assert_eq!(refused(&[KP, KP], &[&tile, &tile], &semi_axes), None);
 }
 
 #[test]

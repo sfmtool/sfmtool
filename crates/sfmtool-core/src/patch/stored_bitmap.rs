@@ -405,7 +405,9 @@ pub struct ReferenceRender {
 /// [`PatchKernelError::Photograph`] with the error of a read of a view's
 /// photograph that failed, and, before reading anything,
 /// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`
-/// or `keypoints` is not parallel to `patch_views`.
+/// or `keypoints` is not parallel to `patch_views`, and, after the views are
+/// read, when their tiles differ in channel count, as the views of a grey and
+/// a colour photograph do ([`PatchInputError::TileMismatch`]).
 #[allow(clippy::too_many_arguments)]
 pub fn render_reference<'r, 's>(
     patch: &OrientedPatch,
