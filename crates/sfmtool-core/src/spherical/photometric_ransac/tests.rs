@@ -566,3 +566,45 @@ fn the_refinement_reports_a_phase_and_a_tile_count_per_pass() {
     let secondary_enter = seen.iter().position(|l| l == "enter secondary RANSAC");
     assert!(primary_leave < secondary_enter, "{seen:?}");
 }
+
+// ── Precision of the f32 sums over a large scoring patch ────────────────
+
+/// Over a 128-pixel scoring patch of 3 channels, 49,152 terms, the blocked
+/// `f32` sums of the module docs § "Precision" keep the mean luminance and
+/// the patch-L1 score within `0.01` of a u8 level. Two uniform rows put the
+/// per-pixel median halfway between them, so each row's score is half their
+/// difference, and the luminance MAD of the pair is half the difference of
+/// their means.
+#[test]
+fn large_scoring_patch_sums_hold_a_hundredth_of_a_level() {
+    let (lo, hi) = (23.15_f32, 250.9_f32);
+    let half_diff = (f64::from(hi) - f64::from(lo)) / 2.0;
+    let mut stack = SyntheticStack::full(1, 2, 128, 3);
+    stack.set_uniform(0, 0, lo);
+    stack.set_uniform(0, 1, hi);
+    let run = |threshold: f64| {
+        stack.run(&RansacPhotometricParams {
+            target_patch_size: 128,
+            scoring_patch_size: 128,
+            inlier_threshold: threshold as f32,
+            ..Default::default()
+        })
+    };
+
+    let kept = run(half_diff + 0.01);
+    assert_eq!(
+        kept.tile_primary_count[0], 2,
+        "a row scored above half_diff + 0.01"
+    );
+    let mad = f64::from(kept.tile_primary_lum_mad[0]);
+    assert!(
+        (mad - half_diff).abs() < 0.01,
+        "luminance MAD {mad} is not within 0.01 of {half_diff}"
+    );
+
+    let rejected = run(half_diff - 0.01);
+    assert_eq!(
+        rejected.tile_primary_count[0], 0,
+        "a row scored below half_diff - 0.01"
+    );
+}

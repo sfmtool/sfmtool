@@ -321,9 +321,16 @@ Where `MAD(x) = median(|x - median(x)|)`.
 
 ### Numerics
 
-- `patch_l1_score` accumulates in f64 and casts to f32 only at the
-  end. The L1-mean is bounded by 255 in the worst case, so f32
-  precision is sufficient for the residual comparison itself.
+- Every sum is `f32`, as its terms are: pixel values in u8 units,
+  whole-number validities and patch-L1 scores bounded by 255. The
+  per-row mean luminance and `patch_l1_score` sum over one scoring
+  patch in blocks, a partial per pixel row and then the partials, which
+  keeps the rounding under `0.01` of a u8 level at a 128-pixel
+  scoring patch and `0.04` at a 512-pixel one, against an inlier
+  threshold of a few levels. The
+  module docs of
+  [`photometric_ransac.rs`](../../../crates/sfmtool-core/src/spherical/photometric_ransac.rs)
+  give the bound of each sum.
 - A row whose working validity is identically zero (every pixel
   masked) returns `+inf` from `patch_l1_score`. Without this guard
   the formula `num / max(denom, 1.0)` would return 0 (because
