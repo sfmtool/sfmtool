@@ -172,9 +172,9 @@ export RAYON_NUM_THREADS=1
 # its `--skip` drops the same tests by the same substring match, so the two
 # sets are exact complements. The filters are passed to every test binary of
 # every crate, not to sfmtool-core's lib alone, and no other crate's test path
-# contains them today; if one did, it would still run in exactly one half. Only the second
-# half runs the doctests: a doctest's name holds its module path, so the
-# filters would divide those too, and they take about 30 s in all.
+# contains them today; if one did, it would still run in exactly one half.
+# Only the second half runs the doctests: a doctest's name holds its module
+# path, so the filters would divide those too, and they take about 30 s in all.
 #
 # Every invocation selects the same packages, `--workspace --exclude
 # sfm-explorer`. A narrower selection such as `-p sfmtool-core` can resolve

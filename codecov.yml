@@ -34,10 +34,11 @@ flag_management:
 # Coverage arrives as five uploads per commit: one from each of the two
 # test-linux-rust CI jobs and one from each of test-linux-python's three
 # shards. Each job's codecov-action call is one upload, whatever number of
-# files it sends. Wait for all five before posting a status or a PR comment, so none reports a partial total. On a push to main
-# viewer-coverage sends a sixth, `viewer` upload, later than the others;
-# Codecov updates the commit's status when it arrives. A change to the number
-# of shards or test-linux-rust jobs changes both counts here.
+# files it sends. Wait for all five before posting a status or a PR comment,
+# so none reports a partial total. On a push to main viewer-coverage sends a
+# sixth, `viewer` upload, later than the others; Codecov updates the commit's
+# status when it arrives. A change to the number of shards or test-linux-rust
+# jobs changes both counts here.
 codecov:
   notify:
     after_n_builds: 5

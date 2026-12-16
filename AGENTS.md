@@ -371,8 +371,9 @@ empty-handed". Name the thing and say what it does.
   two jobs that divide sfmtool-core's lib tests by module
   (`coverage.sh rust bench-and-geometry-bundle-adjust` and `rust
   all-but-bench-and-geometry-bundle-adjust`, the second with every other
-  crate's tests and the doctests), the latter as three shards that each run about a third
-  of pytest's modules (`SFMTOOL_TEST_SHARD=k/3`, read by a hook in `tests/conftest.py`;
+  crate's tests and the doctests), the latter as three shards that each run
+  about a third of pytest's modules (`SFMTOOL_TEST_SHARD=k/3`, read by a hook
+  in `tests/conftest.py`;
   `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally); each of the
   five uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
   waits for all five. On pushes to main only, `viewer-coverage` runs

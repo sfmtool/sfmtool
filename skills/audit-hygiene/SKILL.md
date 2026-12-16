@@ -890,7 +890,9 @@ worth more than a paragraph.
     so these are the times of a normal `pixi run test`, the run the
     standard's 5-second limit is stated for. For Rust, read the "has been
     running for over 60 seconds" lines of the two `test-linux-rust` jobs,
-    `core` and `rest`, in the latest successful CI run on `main`:
+    `test-linux-rust (bench-and-geometry-bundle-adjust)` and
+    `test-linux-rust (all-but-bench-and-geometry-bundle-adjust)`, in the
+    latest successful CI run on `main`:
 
     ```bash
     run=$(gh run list --repo sfmtool/sfmtool --workflow ci.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
