@@ -921,7 +921,9 @@ thread still applies a call whose caller has stopped waiting, and a second
 apply timeout, so a slow frame meets the viewer's limit, and a viewer that
 never answers still fails the test. The suite repeats the viewer's apply
 timeout once, as `VIEWER_APPLY_TIMEOUT`, since the crate does not export it,
-and sizes `READ_TIMEOUT` and `LAUNCH_TIMEOUT` from it. The exit File > Quit
+and sizes `READ_TIMEOUT` and `LAUNCH_TIMEOUT` from it; the test
+`viewer_apply_timeout_matches_the_viewer` fails when it differs from the
+viewer's constant. The exit File > Quit
 causes is waited on for `EXIT_TIMEOUT` (60 s).
 
 **One smoke test reads the tree through the platform, on Windows only,**

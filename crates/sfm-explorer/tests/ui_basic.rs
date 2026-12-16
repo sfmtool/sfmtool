@@ -386,8 +386,24 @@ impl Drop for Guard {
 /// The viewer's apply timeout (`mcp::server::APPLY_TIMEOUT`): how long it waits
 /// for its GUI thread before it answers a call with an error. The crate does
 /// not export it, so it is repeated here, once, and the suite's other budgets
-/// are sized from it.
+/// are sized from it. [`viewer_apply_timeout_matches_the_viewer`] fails when
+/// the two differ.
 const VIEWER_APPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// [`VIEWER_APPLY_TIMEOUT`] is the viewer's `APPLY_TIMEOUT`, read from the
+/// viewer's source, since the crate does not export the constant.
+#[test]
+fn viewer_apply_timeout_matches_the_viewer() {
+    let server = include_str!("../src/mcp/server.rs");
+    let definition = format!(
+        "const APPLY_TIMEOUT: Duration = Duration::from_secs({});",
+        VIEWER_APPLY_TIMEOUT.as_secs()
+    );
+    assert!(
+        server.contains(&definition),
+        "src/mcp/server.rs does not define `{definition}`; update VIEWER_APPLY_TIMEOUT"
+    );
+}
 
 /// Budget for a launch, from the spawn until the viewer lists its menu bar:
 /// four of the viewer's apply timeouts.
