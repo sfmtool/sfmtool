@@ -1546,6 +1546,12 @@ impl App {
 /// ([`crate::state::prefetch_level`]), wrapping at the ends as `,` / `.` do,
 /// so the next step usually finds its level kept and lands in the frame after
 /// the key. Images with no pose are skipped, since no step lands on them.
+///
+/// While an ease into camera view runs, which drops camera view until it
+/// lands ([`crate::viewer_3d::Viewer3D::enter_camera_view`]), the level of
+/// the image it lands on is read ahead the same way
+/// ([`crate::viewer_3d::Viewer3D::pending_camera_view`]), so the photograph
+/// is usually kept by the frame the ease lands in.
 fn settle_camera_view(
     viewer: &mut crate::viewer_3d::Viewer3D,
     state: &crate::state::AppState,
@@ -1553,6 +1559,15 @@ fn settle_camera_view(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     ctx: &egui::Context,
 ) {
+    if viewer.camera_view.is_none() {
+        let pending = viewer.pending_camera_view().map(|view| view.image);
+        if let Some((image, node)) =
+            pending.and_then(|image| Some((image, state.node(image.recon)?)))
+        {
+            read_ahead_level(node, image.index(), state, renderer, device, ctx);
+        }
+        return;
+    }
     // A turn inside camera view that started after the step is let finish
     // first; it hands the step back when it lands.
     let Some(view) = viewer
@@ -1612,21 +1627,30 @@ fn settle_camera_view(
     let mut neighbours = vec![(shown + 1) % n, (shown + n - 1) % n];
     neighbours.dedup();
     for index in neighbours {
-        if !images[index].is_posed() {
-            continue;
+        if images[index].is_posed() {
+            read_ahead_level(node, index, state, renderer, device, ctx);
         }
-        if let Some(path) = crate::state::photograph_path(node.recon(), index) {
-            let source = crate::state::PhotographSource {
-                cache: &state.photographs,
-                requests: &state.photograph_requests,
-                path: &path,
-            };
-            crate::state::prefetch_level(
-                source,
-                |layout| renderer.bg_level_for(device, layout),
-                ctx,
-            );
-        }
+    }
+}
+
+/// Read ahead the level the background would draw for image `index` of
+/// `node` ([`crate::state::prefetch_level`]), for [`settle_camera_view`].
+/// An index past the node's images reads nothing.
+fn read_ahead_level(
+    node: &crate::scene::SceneNode,
+    index: usize,
+    state: &crate::state::AppState,
+    renderer: &crate::scene_renderer::SceneRenderer,
+    device: &wgpu::Device,
+    ctx: &egui::Context,
+) {
+    if let Some(path) = crate::state::photograph_path(node.recon(), index) {
+        let source = crate::state::PhotographSource {
+            cache: &state.photographs,
+            requests: &state.photograph_requests,
+            path: &path,
+        };
+        crate::state::prefetch_level(source, |layout| renderer.bg_level_for(device, layout), ctx);
     }
 }
 
