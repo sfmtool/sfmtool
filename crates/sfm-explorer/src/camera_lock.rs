@@ -22,7 +22,9 @@ use nalgebra::{Point3, Vector3};
 use sfmtool_core::reconstruction::move_camera::{
     edited_image_reprojection_samples, residual_quantiles_px, ReprojectionSample,
 };
-use sfmtool_core::{CameraIntrinsics, RotQuaternion, Se3Transform, SfmrReconstruction};
+use sfmtool_core::{
+    CameraIntrinsics, EditedReconstruction, RotQuaternion, Se3Transform, SfmrReconstruction,
+};
 
 use crate::action_log::Kind;
 use crate::scene::{ImageRef, SceneNode};
@@ -42,10 +44,12 @@ const DEAD_BAND_EXTENT_FRACTION: f64 = 1e-6;
 /// One held lock: which camera is in hand, where it stood, and what the
 /// residual readout measures against.
 ///
-/// Everything here is fixed for the lock's life. The pending pose is not a
-/// field: it is the viewport's, read back through [`pending_pose`] whenever it
-/// is wanted, so there is one statement of where the camera is rather than two
-/// that can disagree.
+/// Everything here but the image and its highlighted points is fixed for the
+/// lock's life; those two follow a move of the history cursor
+/// ([`follow_camera_view_image`]). The pending pose is not a field: it is the
+/// viewport's, read back through [`pending_pose`] whenever it is wanted, so
+/// there is one statement of where the camera is rather than two that can
+/// disagree.
 pub(crate) struct CameraLock {
     /// The image being moved.
     pub(crate) image: ImageRef,
@@ -63,8 +67,11 @@ pub(crate) struct CameraLock {
     /// The residual pair under the stored pose, which the banner shows beside
     /// the pending one.
     stored_residual: Option<[f64; 2]>,
-    /// The points this image observes, which are drawn in the hover tint for
-    /// the lock's duration: they are the ones the commit will move.
+    /// The points this image observes in the version at the node's cursor,
+    /// which are drawn in the hover tint for the lock's duration: they are the
+    /// ones the commit will move. Taken again whenever the cursor moves,
+    /// because a version that drops points or folds in point edits gives the
+    /// same points other indexes.
     pub(crate) highlighted: HashSet<u32>,
     /// The capture's own extent -- the radius of its camera cloud -- which the
     /// dead band's translation floor is a fraction of.
@@ -150,16 +157,7 @@ pub(crate) fn enter(viewer: &mut Viewer3D, state: &mut AppState) -> Result<(), S
     let samples = edited_image_reprojection_samples(edited, image.index());
     let camera = recon.image_set.image_intrinsics(image.index()).into_owned();
     let stored_residual = residual_quantiles_px(&camera, &stored, &samples);
-    let highlighted: HashSet<u32> = edited
-        .live_indexes()
-        .filter(|&index| {
-            edited.point(index).is_some_and(|view| {
-                view.observations()
-                    .iter()
-                    .any(|o| o.image_index == image.image)
-            })
-        })
-        .collect();
+    let highlighted = observed_points(edited, image.image);
     let lock = CameraLock {
         image,
         stored,
@@ -191,6 +189,19 @@ pub(crate) fn enter(viewer: &mut Viewer3D, state: &mut AppState) -> Result<(), S
         format!("Moving the camera of {basename} ({label})"),
     );
     Ok(())
+}
+
+/// The indexes of the live points of `edited` that image `image` observes:
+/// the set a held lock draws in the hover tint.
+fn observed_points(edited: &EditedReconstruction, image: u32) -> HashSet<u32> {
+    edited
+        .live_indexes()
+        .filter(|&index| {
+            edited
+                .point(index)
+                .is_some_and(|view| view.observations().iter().any(|o| o.image_index == image))
+        })
+        .collect()
 }
 
 /// The pose the viewport is holding, in the node's **own** frame.
@@ -533,8 +544,10 @@ pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
 /// A transition easing into camera view holds the view it will take up
 /// ([`Viewer3D::pending_camera_view_mut`]); where its photograph is gone it
 /// lands with no camera view. A camera held in hand moves to the new index
-/// with camera view, so a commit moves the photograph it was taken on; where
-/// that photograph is gone the lock is dropped with nothing committed, there
+/// with camera view, so a commit moves the photograph it was taken on, and its
+/// highlighted points are taken again from that version, whose point indexes
+/// can differ from those of the version the lock was taken in; where that
+/// photograph is gone the lock is dropped with nothing committed, there
 /// being no image left to commit the pose to, and camera view ends. An edit
 /// of the node ends a lock held on it before the edit is made, so only a
 /// move of the cursor reaches a held lock here.
@@ -563,6 +576,9 @@ pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) 
             }
             if let Some(lock) = viewer.camera_lock.as_mut().filter(|_| lock_follows) {
                 lock.image = image;
+                if let Some(node) = state.node(image.recon) {
+                    lock.highlighted = observed_points(node.edited(), image.image);
+                }
             }
         }
         None => {
