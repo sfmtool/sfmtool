@@ -2,17 +2,19 @@
 
 ## Overview
 
-Several per-point operations need to know **which reconstructed points are
-next to each other on the imaged surface**: surfel-normal estimation fits a
-plane through a point's image-space neighbours, duplicate-point collapse
-looks for points whose observations coincide in every shared image, and
-aliased-track repair looks for pairs that coincide in one image but sit far
-apart in another. All three start from the same structure — a point-level
-adjacency graph built from how close the points' *observations* are in the
-images that see both — and differ only in how they filter and read its
-edges.
+The observation adjacency graph records **which reconstructed points are
+next to each other on the imaged surface**. Two points are neighbours when
+their *observations*, the pixels where the images see them, lie close
+together in most of the images that see both, and the two points are about
+the same distance from those cameras, so a point behind another along the
+same line of sight is not its neighbour. The graph is returned as each
+point's list of neighbours, with statistics for each edge. The [adjacency
+surfel normals](adjacency-surfel-normals.md) kernel fits each point's
+surface normal over the neighbours this graph gives it. The graph is offered
+to Python as `sfmtool.analysis.build_observation_adjacency`; no pipeline in
+this repository calls it.
 
-This module builds that graph in one batch call. Adjacency is decided in
+This module builds the graph in one batch call. Adjacency is decided in
 **image space, in units of a per-point radius** the caller supplies (for
 example the feature's detection scale in pixels, or the projected extent of
 the point's patch), so the notion of "next to" scales with the feature, not
@@ -38,10 +40,10 @@ radius[q])` in that comparison:
    camera frame points. This is what separates "next to each other on the
    surface" from "one behind the other along the viewing ray".
 
-Setting `a_lo = 0` admits fully-overlapping observations (the
-duplicate-collapse regime); setting `range_tol = ∞` disables the range vet
-(the aliased-pair regime, which needs to *see* depth-inconsistent
-neighbours rather than filter them). Points at infinity and points with a
+Setting `a_lo = 0` admits fully-overlapping observations, the pairs a
+search for duplicate points looks at; setting `range_tol = ∞` disables the
+range vet, so pairs that coincide in an image but differ in depth stay in
+the graph rather than being filtered out. Points at infinity and points with a
 non-positive radius take part in no edges.
 
 ## Algorithm

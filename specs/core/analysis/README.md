@@ -7,10 +7,10 @@ backbone or the SIFT features of two video frames. Implemented in
 | Document | Description |
 |----------|-------------|
 | [image-pair-graph.md](image-pair-graph.md) | Which image pairs are worth matching: covisibility from shared tracks, frustum intersection from geometry alone. |
-| [observation-adjacency-graph.md](observation-adjacency-graph.md) | Per-image neighbourhoods over observations in image space, the substrate the surfel and coverage passes query. |
+| [observation-adjacency-graph.md](observation-adjacency-graph.md) | Which reconstructed points are next to each other on the imaged surface, decided from how close their observations lie in the images that see both; the neighbours the adjacency surfel normals fit over. |
 | [keypoint-reach.md](keypoint-reach.md) | Per-image candidate pairs within each keypoint's own pixel reach: the enumeration under containment and same-measurement rules. |
 | [covered-by-finer.md](covered-by-finer.md) | Retiring a coarse observation a finer one, on another owner, covers in the same image, and dropping the owners left with too few. |
-| [observation-coverage.md](observation-coverage.md) | Which image pixels existing tracks already claim, so new candidates can be spawned where nothing is. |
+| [observation-coverage.md](observation-coverage.md) | Which image pixels existing tracks already claim, as per-image counts with batch queries for claimed and unclaimed regions. |
 | [adjacency-surfel-normals.md](adjacency-surfel-normals.md) | Surfel normals from a robust plane fit over each point's image-space neighbours, with no photometric refinement. |
 | [track-table.md](track-table.md) | The track table: named per-point values (track length, error, ray angle, triangulation diagnostics, …) for every point of a reconstruction, one row per track keyed by point index and computed on demand, and the query that filters and sorts points by them. |
 | [cluster-census.md](cluster-census.md) | Match census over a cluster backbone: per-pair statistics, viewpoint groups, global satisfaction, and the score that ranks them. |

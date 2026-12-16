@@ -2,21 +2,24 @@
 
 ## Overview
 
-Given reconstructed points with patch frames, spawn **candidate tracks** at
-chosen in-plane offsets from those parents: place a synthetic patch, find
-it photometrically in the parent's views, and triangulate what was found —
-exactly the way a real track's views are localized, with the same acceptance
-gates.
-The primitive itself neither picks offsets nor assembles tracks — it
-turns (parent, offset) requests into vetted `(position, views,
-keypoints)` results, batch — and nothing in the repo calls it yet: it is
-reachable from Rust and through its PyO3 binding, and the two test
-modules are what exercise it. Two callers are intended. Surfel-normal
-expansion would place candidates along uncovered directions and use the
-surviving *positions* as extra fit neighbours; densification would place
-candidates over unclaimed image regions ([observation
-coverage](../analysis/observation-coverage.md)) and assemble the
-survivors into new reconstruction tracks.
+Candidate track spawning proposes new reconstructed points beside existing
+ones and checks each proposal against the photographs. A reconstructed point
+here carries a patch: a small flat square of surface with a centre, an
+orientation and a size. The caller names such a point and an offset within
+its patch's plane. The function places a copy of the patch at that offset,
+searches for it in the images the caller lists, and triangulates a 3D
+position from the pixels where it was found. It then applies the tests a real
+track's observations must pass (a track being a point together with the pixel
+where each image sees it). For each request it returns the new position, the
+images the copy was found in and its pixel in each, or the test that rejected
+it. It is a way to add points on surface that existing points sit next to but
+do not cover. It is offered to Python as
+`sfmtool.patches.spawn_candidate_tracks`; no pipeline in this repository calls
+it, and its tests and binding exercise it.
+
+The function chooses no offsets and assembles no tracks: it turns a batch of
+(parent, offset) requests into vetted `(position, views, keypoints)` results,
+and the caller decides where to ask and what to do with the survivors.
 
 A candidate that fails any gate is reported with the stage that killed it,
 not silently dropped: callers budget and diagnose on those counts.
@@ -36,10 +39,10 @@ Per request `(parent p, du, dv)`:
   track's observations and the baseline `too_few_views` is judged
   against. It is caller-supplied because deciding which images plausibly
   see a hypothetical 3D spot is visibility knowledge the kernel does not
-  have: expansion passes the parent's views (a candidate one patch
-  diameter away is imaged by essentially the same cameras), while a
-  densification caller can propose views from frustum or coverage
-  queries. The set should stay tight: the reference-view rule picks the
+  have. A candidate one patch diameter from its parent is imaged by
+  essentially the same cameras, so the parent's views suit it; views for a
+  candidate over an image region no observation claims can come from
+  frustum or [coverage](../analysis/observation-coverage.md) queries. The set should stay tight: the reference-view rule picks the
   candidate's reference from every view in it, and every view in it is
   rendered and searched, so a view that never sees the spot costs time and
   can be the one the rule picks.
