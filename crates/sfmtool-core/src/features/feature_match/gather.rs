@@ -26,9 +26,12 @@
 /// A new flat array holding the named rows: `stride` elements for each index
 /// `row_indices` yields, in the order it yields them.
 ///
-/// # Panics
-///
-/// If any index names a row that is not wholly inside `rows`.
+/// Every index must name a row wholly inside `rows`; one that does not
+/// panics. This is the module's own invariant, not a check on caller input:
+/// each caller passes a permutation of rows of an array it has already
+/// checked, the public sweeps refusing a feature array of the wrong length
+/// with [`MatchImagePairError::FeatureArrayLength`](super::MatchImagePairError::FeatureArrayLength)
+/// before they sort.
 pub(super) fn gather_rows<T: Copy>(
     rows: &[T],
     stride: usize,

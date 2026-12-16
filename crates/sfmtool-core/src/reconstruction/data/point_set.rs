@@ -208,7 +208,7 @@ pub struct PointSet {
     /// current render. Every pass that drops or reorders observations selects
     /// its rows in lockstep with `tracks`, and a pass that moves geometry
     /// carries them unchanged; a writer that renders an observation's tile
-    /// writes its row ([`Self::write_observation_readings`]).
+    /// writes its row.
     pub observation_readings: Option<super::ObservationReadings>,
     /// Per point (parallel to `points`), the index of its **reference
     /// observation** within its own track, `0` to `observation_counts[i] - 1`:
@@ -513,34 +513,6 @@ impl PointSet {
     pub fn select_display_only_references(&self, point_rows: &[usize]) -> Option<Vec<bool>> {
         let marks = self.display_only_references.as_ref()?;
         Some(point_rows.iter().map(|&p| marks[p]).collect())
-    }
-
-    /// Write the readings `rows` names, `(observation, reading)`, taken under
-    /// `options`, into [`Self::observation_readings`].
-    ///
-    /// Where the reconstruction carries no readings, the column is created and
-    /// every other row is [`ObservationReading::NOT_MEASURED`](super::ObservationReading::NOT_MEASURED).
-    /// Where it carries readings taken under other options, every other row is
-    /// cleared the same way, since the column records one set of options.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an observation index is out of range.
-    pub fn write_observation_readings(
-        &mut self,
-        rows: impl IntoIterator<Item = (usize, super::ObservationReading)>,
-        options: super::ObservationReadingOptions,
-    ) {
-        let count = self.tracks.len();
-        let readings = self
-            .observation_readings
-            .get_or_insert_with(|| super::ObservationReadings::not_measured(count, options));
-        if readings.options != options || readings.rows.len() != count {
-            *readings = super::ObservationReadings::not_measured(count, options);
-        }
-        for (j, row) in rows {
-            readings.rows[j] = row;
-        }
     }
 
     /// Clear the scores of point `point`'s observations to `NaN`, keeping the

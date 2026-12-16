@@ -325,28 +325,69 @@ pub enum NotCurrentMipmap {
 ///
 /// # Errors
 ///
-/// [`Cancelled`] when `progress` was cancelled while a mipmap was made or
-/// read: the photograph cache polls it as [`PhotographCache::get`] does, and
-/// passes on only a build's messages through it.
-///
-/// # Panics
-///
-/// Panics if `index` is past the image set.
+/// [`DisplayThumbnailError::ImageOutOfRange`] when `index` is past the image
+/// set, before anything is read; [`DisplayThumbnailError::Cancelled`] when
+/// `progress` was cancelled while a mipmap was made or read: the photograph
+/// cache polls it as [`PhotographCache::get`] does, and passes on only a
+/// build's messages through it.
 pub fn display_thumbnail_row(
     recon: &SfmrReconstruction,
     index: usize,
     photographs: &PhotographCache,
     not_current: NotCurrentMipmap,
     progress: &Progress<'_>,
-) -> Result<(Vec<u8>, ThumbnailSource), Cancelled> {
+) -> Result<(Vec<u8>, ThumbnailSource), DisplayThumbnailError> {
+    let Some(image) = recon.image_set.images.get(index) else {
+        return Err(DisplayThumbnailError::ImageOutOfRange {
+            image: index,
+            image_count: recon.image_set.images.len(),
+        });
+    };
     if let Some(thumbnail) = verified_sift_thumbnail(recon, index) {
         let pixels = thumbnail.as_standard_layout().iter().copied().collect();
         return Ok((pixels, ThumbnailSource::Sift));
     }
-    let path = recon
-        .workspace_dir
-        .join(&recon.image_set.images[index].name);
-    photograph_thumbnail_row(&path, photographs, not_current, progress)
+    let path = recon.workspace_dir.join(&image.name);
+    Ok(photograph_thumbnail_row(
+        &path,
+        photographs,
+        not_current,
+        progress,
+    )?)
+}
+
+/// Why [`display_thumbnail_row`] made no row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayThumbnailError {
+    /// The image index is past the reconstruction's images.
+    ImageOutOfRange {
+        /// The index named.
+        image: usize,
+        /// How many images the reconstruction holds.
+        image_count: usize,
+    },
+    /// `progress` was cancelled while a mipmap was made or read.
+    Cancelled,
+}
+
+impl std::fmt::Display for DisplayThumbnailError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ImageOutOfRange { image, image_count } => write!(
+                f,
+                "image {image} is out of range for a reconstruction of {image_count} images"
+            ),
+            Self::Cancelled => write!(f, "{Cancelled}"),
+        }
+    }
+}
+
+impl std::error::Error for DisplayThumbnailError {}
+
+impl From<Cancelled> for DisplayThumbnailError {
+    fn from(Cancelled: Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 /// The display thumbnail row of the photograph at `path`:
@@ -371,7 +412,7 @@ pub fn display_thumbnail_row(
 /// # Errors
 ///
 /// [`Cancelled`] when `progress` was cancelled while a mipmap was made or
-/// read, as for [`display_thumbnail_row`].
+/// read, as for [`display_thumbnail_row`]'s [`DisplayThumbnailError::Cancelled`].
 ///
 /// # Example
 ///
@@ -756,8 +797,30 @@ mod tests {
         let cache = PhotographCache::new(PhotographCacheOptions::default());
         let stop = std::sync::atomic::AtomicBool::new(true);
         let progress = Progress::none().cancelled_by(&stop);
-        assert!(
-            display_thumbnail_row(&recon, 0, &cache, NotCurrentMipmap::Make, &progress).is_err()
+        assert_eq!(
+            display_thumbnail_row(&recon, 0, &cache, NotCurrentMipmap::Make, &progress),
+            Err(DisplayThumbnailError::Cancelled)
+        );
+    }
+
+    #[test]
+    fn an_image_past_the_image_set_is_refused() {
+        use crate::camera::{PhotographCache, PhotographCacheOptions};
+        let (_dir, recon, _paths) = two_photographs(16);
+        let cache = PhotographCache::new(PhotographCacheOptions::default());
+        let err =
+            display_thumbnail_row(&recon, 2, &cache, NotCurrentMipmap::Make, &Progress::none())
+                .unwrap_err();
+        assert_eq!(
+            err,
+            DisplayThumbnailError::ImageOutOfRange {
+                image: 2,
+                image_count: 2
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            "image 2 is out of range for a reconstruction of 2 images"
         );
     }
 }
