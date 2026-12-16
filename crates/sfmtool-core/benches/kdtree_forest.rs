@@ -75,7 +75,13 @@ fn bench_query(c: &mut Criterion) {
             BenchmarkId::from_parameter(budget),
             &budget,
             |b, &budget| {
-                b.iter(|| black_box(forest.search_batch(&queries, 2_000, 2, budget, None)));
+                b.iter(|| {
+                    black_box(
+                        forest
+                            .search_batch(&queries, 2_000, 2, budget, None, &Progress::none())
+                            .expect("nothing asked it to stop"),
+                    )
+                });
             },
         );
     }
@@ -98,7 +104,13 @@ fn bench_vs_bruteforce(c: &mut Criterion) {
     // Both find the single nearest neighbor so the comparison is equal work.
     let mut group = c.benchmark_group("kdforest_match_500_queries");
     group.bench_function("forest_L128", |b| {
-        b.iter(|| black_box(forest.search_batch(&queries, 500, 1, 128, None)));
+        b.iter(|| {
+            black_box(
+                forest
+                    .search_batch(&queries, 500, 1, 128, None, &Progress::none())
+                    .expect("nothing asked it to stop"),
+            )
+        });
     });
     group.bench_function("brute_force", |b| {
         b.iter(|| {
@@ -161,8 +173,11 @@ fn bench_persistent(c: &mut Criterion) {
             },
         )
         .unwrap();
-        let expected =
-            pool.install(|| forest.search_batch_with_distances(&queries, 256, 2, 128, None));
+        let expected = pool.install(|| {
+            forest
+                .search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
+                .expect("nothing asked it to stop")
+        });
         assert_eq!(
             lazy.search_batch_with_distances(&queries, 256, 2, 128, None)
                 .unwrap(),
@@ -188,7 +203,11 @@ fn bench_persistent(c: &mut Criterion) {
     group.bench_function("eager", |b| {
         b.iter(|| {
             pool.install(|| {
-                black_box(forest.search_batch_with_distances(&queries, 256, 2, 128, None))
+                black_box(
+                    forest
+                        .search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
+                        .expect("nothing asked it to stop"),
+                )
             })
         })
     });

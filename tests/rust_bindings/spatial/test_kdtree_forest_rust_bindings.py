@@ -6,7 +6,9 @@
 import numpy as np
 import pytest
 
+from sfmtool.progress import Progress
 from sfmtool.spatial import KdForest
+from tests.conftest import cancel_as_called
 
 
 def _random_descriptors(n, dim, seed):
@@ -184,3 +186,34 @@ class TestKdForestQuery:
         forest = KdForest(pts)
         with pytest.raises(ValueError, match="does not match forest dim"):
             forest.query(_random_descriptors(5, 16, 16))
+
+    def test_query_counts_its_descriptors(self):
+        pts = _random_descriptors(200, 16, 40)
+        forest = KdForest(pts)
+        queries = _random_descriptors(30, 16, 41)
+        progress = Progress()
+        idx, dist = forest.query(queries, k=2, progress=progress)
+        count = progress.collected().count()
+        assert (count.done, count.total, count.unit) == (30, 30, "descriptor")
+        want_idx, want_dist = forest.query(queries, k=2)
+        np.testing.assert_array_equal(idx, want_idx)
+        np.testing.assert_array_equal(dist, want_dist)
+
+    def test_a_cancelled_progress_raises_interrupted_error(self):
+        forest = KdForest(_random_descriptors(50, 16, 42))
+        progress = Progress()
+        progress.cancel()
+        with pytest.raises(InterruptedError):
+            forest.query(_random_descriptors(5, 16, 43), progress=progress)
+
+    def test_a_cancel_once_the_query_has_begun_stops_it(self):
+        """A cancel set after the binding has accepted the ``Progress``
+        reaches the batch, which reads the flag in front of every query."""
+        forest = KdForest(_random_descriptors(50, 16, 44))
+        queries = _random_descriptors(5, 16, 45)
+        progress = Progress()
+        ended = cancel_as_called(
+            "query", progress, lambda: forest.query(queries, progress=progress)
+        )
+        assert ended == ["c_exception"]
+        assert progress.is_cancelled
