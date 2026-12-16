@@ -77,8 +77,9 @@ pycolmap's `estimate_and_refine_absolute_pose`
   refuses a point on the far side of the observation's own ray, which the
   projection alone can score as a fit: the equidistant family maps both the
   axis and its antipode to the principal point. Rotation-locked resection,
-  the growth steps, the finite path of `resect_images`, the rotation-only
-  fit and `reprojection_residuals` read the same rule, written once in
+  the growth steps, the finite path of `resect_images` and its cluster
+  self-consistency check, the rotation-only fit and `reprojection_residuals`
+  read the same rule, written once in
   [pose_residual.rs](../../../crates/sfmtool-core/src/geometry/pose_residual.rs).
 
 ## Rust API

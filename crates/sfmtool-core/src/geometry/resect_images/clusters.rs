@@ -42,6 +42,7 @@ use std::collections::HashMap;
 use nalgebra::Vector3;
 use sfmtool_matches_format::{ClusterMemberStatus, MatchesData};
 
+use crate::geometry::pose_residual::{observed_ray, residual_norm};
 use crate::reconstruction::SfmrReconstruction;
 use crate::CameraIntrinsics;
 
@@ -248,10 +249,11 @@ fn worst_residual(
 /// How far, in pixels, `world` projects from `uv` in image `image` at its
 /// stored pose, through `camera`, the image's intrinsics.
 ///
-/// Infinite when the point is behind the camera, when its projection falls
-/// outside the frame, or when `uv` is not a finite pixel. "Behind" is judged
-/// along the ray through `uv`, as the triangulation judges "in front", so a
-/// fisheye wider than 180° keeps the points it can see beside its image plane.
+/// Infinite when `uv` is not a finite pixel, when the projection falls
+/// outside the frame, or when the camera does not see the point by the rule
+/// of `geometry::pose_residual` (which includes a `uv` the lens maps no ray
+/// to): the residual is read through its `residual_norm`, as every other
+/// pose residual is.
 pub(super) fn member_residual(
     recon: &SfmrReconstruction,
     camera: &CameraIntrinsics,
@@ -262,23 +264,20 @@ pub(super) fn member_residual(
     let stored = &recon.image_set.images[image];
     let local = stored.quaternion_wxyz * Vector3::new(world[0], world[1], world[2])
         + stored.translation_xyz;
-    // A keypoint the lens maps no ray to sees nothing.
-    let Some(ray) = camera.pixel_to_ray(uv[0], uv[1]) else {
+    if !(uv[0].is_finite() && uv[1].is_finite()) {
         return f64::INFINITY;
+    }
+    let in_frame = |(u, v): (f64, f64)| {
+        (0.0..=f64::from(camera.width)).contains(&u)
+            && (0.0..=f64::from(camera.height)).contains(&v)
     };
-    let along = local.dot(&Vector3::new(ray[0], ray[1], ray[2]));
-    if along.is_nan() || along <= 0.0 {
+    if !camera
+        .ray_to_pixel([local.x, local.y, local.z])
+        .is_some_and(in_frame)
+    {
         return f64::INFINITY;
     }
-    match camera.ray_to_pixel([local.x, local.y, local.z]) {
-        Some((u, v))
-            if (0.0..=f64::from(camera.width)).contains(&u)
-                && (0.0..=f64::from(camera.height)).contains(&v) =>
-        {
-            (u - uv[0]).hypot(v - uv[1])
-        }
-        _ => f64::INFINITY,
-    }
+    residual_norm(camera, &uv, observed_ray(camera, &uv).as_ref(), &local).unwrap_or(f64::INFINITY)
 }
 
 /// One spelling of an image path: forward slashes, so a `.matches` file written
