@@ -197,6 +197,7 @@ fn fit_error_name(e: &FitError) -> &'static str {
         FitError::OutOfMemory { .. } => "out_of_memory",
         FitError::TooFewRays { .. } => "too_few_rays",
         FitError::NoNoiseLevel(_) => "no_noise_level",
+        FitError::ChannelCountsDiffer { .. } => "channel_counts_differ",
         FitError::Photograph(_) => "photograph",
         FitError::Cancelled => "cancelled",
     }

@@ -4258,6 +4258,78 @@ fn an_observation_naming_an_image_with_no_view_is_refused() {
     );
 }
 
+/// An evaluation and a fit whose observations name a grey photograph and a
+/// colour one are refused before reading anything, naming both images, rather
+/// than panicking where the kernels compare the views' renders.
+#[test]
+fn photographs_of_different_channel_counts_are_refused() {
+    use crate::camera::image::{ImageU8, ImageU8Pyramid};
+    use crate::camera::{TiledPhotograph, PHOTOGRAPH_TILE_SIZE};
+
+    let scene = Scene::new();
+    let edited = edited_with_columns(&scene, WORLD);
+    let (bench, label) = bench_with_point(&edited, 0);
+    let track = track_of(&bench, &label);
+    let first = track.observations[0].image;
+    // An `in` observation's photograph, its grey level in all three channels:
+    // the same pixels, so only the channel count differs.
+    let colour = track
+        .observations
+        .iter()
+        .find(|o| o.verdict == Verdict::In && o.image != first)
+        .expect("an in observation of another image")
+        .image;
+    let sources: Vec<Arc<TiledPhotograph>> = (0..scene.views().len())
+        .map(|i| {
+            if i as u32 != colour {
+                return Arc::new(TiledPhotograph::cut(scene.pyramid(i), PHOTOGRAPH_TILE_SIZE));
+            }
+            let level = scene.pyramid(i).level(0);
+            assert_eq!(level.channels(), 1, "the scene's photographs are grey");
+            let rgb: Vec<u8> = level.data().iter().flat_map(|&v| [v, v, v]).collect();
+            let image = ImageU8::new(level.width(), level.height(), 3, rgb).unwrap();
+            let pyramid = ImageU8Pyramid::build(&image, 4).unwrap();
+            Arc::new(TiledPhotograph::cut(&pyramid, PHOTOGRAPH_TILE_SIZE))
+        })
+        .collect();
+    let views = scene.views_of(&sources);
+    let refused = EvaluateError::ChannelCountsDiffer {
+        image: colour,
+        channels: 3,
+        first_image: first,
+        first_channels: 1,
+    };
+    assert_eq!(
+        evaluate(
+            &track,
+            &edited,
+            &views,
+            &RegionPool::for_kernel_call(),
+            &EvaluateOptions::default(),
+            &Progress::none(),
+        )
+        .expect_err("a grey and a colour photograph"),
+        refused
+    );
+    assert_eq!(
+        fit(
+            &track,
+            &edited,
+            &views,
+            &RegionPool::for_kernel_call(),
+            &test_fit_options(),
+            &Progress::none(),
+        )
+        .expect_err("a grey and a colour photograph"),
+        FitError::ChannelCountsDiffer {
+            image: colour,
+            channels: 3,
+            first_image: first,
+            first_channels: 1,
+        }
+    );
+}
+
 /// The shape of the fatal case: an observation seeded a long way from the
 /// point's projection.
 ///

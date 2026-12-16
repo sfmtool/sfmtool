@@ -48,9 +48,9 @@ use crate::reconstruction::triangulation::{
 
 use super::classify::{classify_track_rays, TrackClassification, TrackRays};
 use super::evaluate::{
-    check_observation_views, check_views, evaluate, evaluate_cluster, evaluated, finite,
-    grid_distance, open_localizer, plan_rounds, seed_of, shown_bytes, EvaluateError,
-    EvaluateOptions, EvaluateReport,
+    channel_counts_differ, check_observation_views, check_views, evaluate, evaluate_cluster,
+    evaluated, finite, grid_distance, open_localizer, plan_rounds, seed_of, shown_bytes,
+    EvaluateError, EvaluateOptions, EvaluateReport,
 };
 use super::patch_surface::{stored_frame_of, tile_surface, RenderSurface};
 use super::track::{EditableTrack, Stage, StageKind, TrackPayload, Verdict};
@@ -218,6 +218,19 @@ pub enum FitError {
     /// No noise level to weight the rays by: no `sigma_px` was given and the
     /// reconstruction's could not be measured. The sentence says why.
     NoNoiseLevel(String),
+    /// Two observations name photographs of different channel counts, as
+    /// [`EvaluateError::ChannelCountsDiffer`] says.
+    ChannelCountsDiffer {
+        /// The image of the first observation whose photograph differs from
+        /// the first observation's.
+        image: u32,
+        /// Its photograph's channel count.
+        channels: usize,
+        /// The image of the track's first observation.
+        first_image: u32,
+        /// Its photograph's channel count.
+        first_channels: usize,
+    },
     /// A photograph could not be read.
     Photograph(PhotographReadError),
     /// The caller asked the fit to stop.
@@ -272,6 +285,16 @@ impl std::fmt::Display for FitError {
                 f,
                 "the track cannot be classified as a point or a bearing: {why}"
             ),
+            FitError::ChannelCountsDiffer {
+                image,
+                channels,
+                first_image,
+                first_channels,
+            } => write!(
+                f,
+                "{}",
+                channel_counts_differ(*image, *channels, *first_image, *first_channels)
+            ),
             FitError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
             FitError::Cancelled => write!(f, "the fit was cancelled"),
         }
@@ -290,6 +313,17 @@ impl From<EvaluateError> for FitError {
             EvaluateError::NoPatchFrame => FitError::NoPatchFrame,
             EvaluateError::TooLarge { bytes, budget } => FitError::TooLarge { bytes, budget },
             EvaluateError::OutOfMemory { bytes } => FitError::OutOfMemory { bytes },
+            EvaluateError::ChannelCountsDiffer {
+                image,
+                channels,
+                first_image,
+                first_channels,
+            } => FitError::ChannelCountsDiffer {
+                image,
+                channels,
+                first_image,
+                first_channels,
+            },
             EvaluateError::Photograph(e) => FitError::Photograph(e),
             EvaluateError::Cancelled => FitError::Cancelled,
         }

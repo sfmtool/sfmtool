@@ -81,7 +81,7 @@ pub(crate) fn whole_value_bench_refusal(
 }
 
 /// How many groups [`left_as_they_were`] names.
-const LEFT_REASONS: usize = 9;
+const LEFT_REASONS: usize = 10;
 
 /// Where a point the refit left as it was goes in the sentence, and the words
 /// that say why: the fit's refusal, or `None` for a point the fit placed and
@@ -107,6 +107,11 @@ fn left_as_they_were(error: Option<&FitError>) -> (usize, &'static str) {
         // photograph that cannot be read ends it.
         Some(FitError::NoNoiseLevel(_)) => (7, "with no noise level"),
         Some(FitError::Cancelled | FitError::Photograph(_)) => (8, "whose fit was cancelled"),
+        // The viewer decodes every photograph to RGB, so its photographs
+        // never differ in channel count.
+        Some(FitError::ChannelCountsDiffer { .. }) => {
+            (9, "whose photographs differ in channel count")
+        }
     }
 }
 
