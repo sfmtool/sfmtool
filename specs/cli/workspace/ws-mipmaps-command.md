@@ -264,8 +264,9 @@ for (path, why) in &report.orphans {
 them. Both take a `&Progress`, since a workspace of hundreds of photographs
 takes seconds to check: `check_mipmaps` counts photographs as `images` on
 the rayon pool, `prune_mipmaps` counts the files it judges as `files`, and
-each is asked between items, and a prune also before each directory its
-search for nested workspaces lists, whether to stop. Neither panics on a path:
+each is asked between items and between the chunks a hash of an original
+reads, and a prune also before each directory its search for nested
+workspaces lists, whether to stop. Neither panics on a path:
 every file that cannot be read is in the report's `failed`. The tile size is
 an argument because the number of stored levels depends on it; the bindings
 pass `PHOTOGRAPH_TILE_SIZE`, and the Rust tests a smaller one. A prune's
@@ -298,7 +299,8 @@ symbolic link (elsewhere) in a mipmap directory, or a mipmap directory that is
 one, is not entered and what it leads to stays; a symbolic link to a file is
 not deleted (Unix); the last check before a delete refuses a file whose
 directory is outside the mipmap directory, or a file in a mipmap directory
-that is a link; a cancelled prune deletes nothing; and the names read as mip level or
+that is a link; a cancelled prune deletes nothing, cancelled before it starts or
+while it hashes an original; and the names read as mip level or
 temporary files.
 [test_mipmap_check_prune_rust_bindings.py](../../../tests/rust_bindings/photographs/test_mipmap_check_prune_rust_bindings.py)
 checks the bindings' reports and counters, and

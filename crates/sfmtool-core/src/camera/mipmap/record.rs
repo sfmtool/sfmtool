@@ -6,13 +6,14 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
 use super::location::MipmapLocation;
 use super::MipmapError;
+use crate::progress::{Cancelled, Progress};
 
 /// The bytes an APP15 segment's body starts with when it holds a record,
 /// before the JSON.
@@ -95,12 +96,13 @@ impl MipLevelRecord {
 }
 
 /// An original as the records of its mipmap describe it: its relative path,
-/// header size, length and modification time, and its hash, computed at most
-/// once for the life of this value.
+/// header size, length and modification time, and its hash, computed to the
+/// end at most once for the life of this value.
 ///
 /// A caller keeps one per original and spelling of its path, so checking
 /// every file of a mipmap, or the same mipmap again, hashes the original at
-/// most once.
+/// most once. A hash that was cancelled keeps nothing, so the next check
+/// that needs it hashes the original from the start.
 #[derive(Debug)]
 pub struct MipmapSource {
     path: PathBuf,
@@ -109,7 +111,10 @@ pub struct MipmapSource {
     height: u32,
     size: u64,
     modified_ns: Option<i64>,
-    hash: OnceLock<Result<String, String>>,
+    /// The hash, or why the original could not be hashed, once a hash has
+    /// run to the end. Held while a hash runs, so a second check waits for
+    /// it rather than reading the original again.
+    hash: Mutex<Option<Result<String, String>>>,
     hashes: AtomicUsize,
 }
 
@@ -145,7 +150,7 @@ impl MipmapSource {
             height,
             size: meta.len(),
             modified_ns: modified_ns(&meta),
-            hash: OnceLock::new(),
+            hash: Mutex::new(None),
             hashes: AtomicUsize::new(0),
         })
     }
@@ -159,8 +164,7 @@ impl MipmapSource {
         bytes: &[u8],
         (width, height): (u32, u32),
     ) -> Self {
-        let hash = OnceLock::new();
-        let _ = hash.set(Ok(xxh128_hex(bytes)));
+        let hash = Mutex::new(Some(Ok(xxh128_hex(bytes))));
         Self {
             path: photograph.to_path_buf(),
             relative: relative.to_string(),
@@ -183,27 +187,41 @@ impl MipmapSource {
         (self.width, self.height)
     }
 
-    /// How many times this value has read the original to hash it: 0 or 1.
+    /// How many times this value has read the original to the end to hash
+    /// it: 0 or 1.
     pub fn hashes(&self) -> usize {
         self.hashes.load(Ordering::Relaxed)
     }
 
-    fn hash(&self) -> Result<&str, String> {
-        self.hash
-            .get_or_init(|| {
-                self.hashes.fetch_add(1, Ordering::Relaxed);
-                crate::features::sift::xxh128_of_file(&self.path)
-                    .map(|(hash, _)| hash)
-                    .map_err(|e| format!("the original could not be hashed: {e}"))
-            })
-            .as_deref()
-            .map_err(Clone::clone)
+    /// The original's hash, or why it could not be hashed, reading the
+    /// original the first time it is asked for in phase `hash original` of
+    /// `progress`, which is checked for cancellation between the chunks the
+    /// hash reads. [`Cancelled`] when it is cancelled, keeping nothing.
+    fn hash(&self, progress: &Progress<'_>) -> Result<Result<String, String>, Cancelled> {
+        let mut hash = self.hash.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = &*hash {
+            return Ok(found.clone());
+        }
+        let _phase = progress.phase("hash original");
+        let found = crate::features::sift::xxh128_of_file(&self.path, progress)?
+            .map(|(hash, _)| hash)
+            .map_err(|e| format!("the original could not be hashed: {e}"));
+        self.hashes.fetch_add(1, Ordering::Relaxed);
+        *hash = Some(found.clone());
+        Ok(found)
     }
 
     /// The record's facts written for these: tests 2 to 4 of when a mip
-    /// level file is current, so far as they concern the original. `Err`
-    /// says why the file is stale.
-    pub(crate) fn check(&self, record: &MipLevelRecord) -> Result<(), String> {
+    /// level file is current, so far as they concern the original. The inner
+    /// `Err` says why the file is stale. The original is hashed, the first
+    /// time this value needs its hash, through `progress` as
+    /// [`Self::hash`] says: [`Cancelled`] when it is cancelled.
+    pub(crate) fn check(
+        &self,
+        record: &MipLevelRecord,
+        progress: &Progress<'_>,
+    ) -> Result<Result<(), String>, Cancelled> {
+        let stale = |why: String| Ok(Err(why));
         // Test 2: the same path, or one that differs only in letter case,
         // which the hash then decides.
         let case_only = if record.source == self.relative {
@@ -211,21 +229,21 @@ impl MipmapSource {
         } else if record.source.to_lowercase() == self.relative.to_lowercase() {
             true
         } else {
-            return Err(format!(
+            return stale(format!(
                 "it was made from {}, not {}",
                 record.source, self.relative
             ));
         };
         // Test 3.
         if (record.source_width, record.source_height) != (self.width, self.height) {
-            return Err(format!(
+            return stale(format!(
                 "it was made from a {} x {} original, and this one is {} x {}",
                 record.source_width, record.source_height, self.width, self.height
             ));
         }
         // Test 4.
         if record.source_size != self.size {
-            return Err(format!(
+            return stale(format!(
                 "it was made from an original of {} bytes, and this one has {}",
                 record.source_size, self.size
             ));
@@ -233,26 +251,28 @@ impl MipmapSource {
         let same_time =
             record.source_modified_ns.is_some() && record.source_modified_ns == self.modified_ns;
         if same_time && !case_only {
-            return Ok(());
+            return Ok(Ok(()));
         }
-        if self.hash()? == record.source_xxh128 {
-            Ok(())
-        } else {
-            Err(format!(
+        match self.hash(progress)? {
+            Ok(hash) if hash == record.source_xxh128 => Ok(Ok(())),
+            Ok(_) => stale(format!(
                 "it was made from an original whose bytes differ from {}",
                 self.relative
-            ))
+            )),
+            Err(why) => stale(why),
         }
     }
 
-    /// The record fields that describe the original.
-    pub(super) fn record_fields(&self) -> Result<(String, u64, Option<i64>, String), String> {
-        Ok((
-            self.relative.clone(),
-            self.size,
-            self.modified_ns,
-            self.hash()?.to_string(),
-        ))
+    /// The record fields that describe the original, hashing it through
+    /// `progress` as [`Self::hash`] says when this value holds no hash yet.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn record_fields(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Result<(String, u64, Option<i64>, String), String>, Cancelled> {
+        Ok(self
+            .hash(progress)?
+            .map(|hash| (self.relative.clone(), self.size, self.modified_ns, hash)))
     }
 }
 

@@ -83,7 +83,7 @@ fn an_invalid_mipmap_options_refuses_every_photograph_of_its_workspace() {
         assert!(found.iter().all(Option::is_none), "budget {budget}");
         assert_eq!(tally.unreadable, 2, "budget {budget}");
 
-        cache.request_layout(&b);
+        cache.request_layout(&b, &Progress::none()).unwrap();
         match cache.layout(&b) {
             PeekedLayout::Unreadable(GetError::Workspace(e)) => {
                 assert!(names_the_key(&e.to_string()), "{e}")
@@ -172,7 +172,7 @@ fn the_workspace_file_is_read_once_per_root_and_again_when_it_changes() {
 
     for path in &paths {
         cache.get(path, &Progress::none()).unwrap();
-        cache.request_layout(path);
+        cache.request_layout(path, &Progress::none()).unwrap();
     }
     cache.get_many(&paths, &Progress::none()).unwrap();
     assert_eq!((reads(), cache.stats().decodes), (1, 5));

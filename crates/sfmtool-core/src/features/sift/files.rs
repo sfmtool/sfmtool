@@ -455,7 +455,7 @@ pub(crate) fn build_sift_file(
     let (width, height) = (image.width(), image.height());
     let thumbnail = thumbnail_from_rgb(image.data(), width as usize, height as usize);
     let (image_file_xxh128, image_file_size) =
-        xxh128_of_file(image_path).map_err(|e| image_error(e.to_string()))?;
+        xxh128_of_file(image_path, progress)?.map_err(|e| image_error(e.to_string()))?;
     progress.check_cancel()?;
     make_mipmap(image_path, &image, progress)?;
 
@@ -535,18 +535,24 @@ pub(crate) fn build_sift_file(
 /// ([`BYTES_PER_SOURCE_PIXEL_UNDOUBLED`]). A mipmap is a cache that any reader
 /// of the photograph makes again, so a build that fails, or an invalid
 /// `mipmap_options`, is a warning through `progress` naming the photograph,
-/// and the `.sift` file is still written. Only the build's messages reach
-/// `progress`, not its phases or counts, which would replace the image count
-/// [`build_sift_files`] reports.
+/// and the `.sift` file is still written. Only the check's and the build's
+/// messages reach `progress`, not their phases or counts, which would replace
+/// the image count [`build_sift_files`] reports.
 ///
 /// # Errors
 ///
-/// [`Cancelled`] when the caller cancels during the build, which then writes
-/// no further file.
+/// [`Cancelled`] when the caller cancels during the check's hash of the
+/// original or during the build, which then writes no further file.
 fn make_mipmap(image_path: &Path, image: &ImageU8, progress: &Progress) -> Result<(), Cancelled> {
     let Some(location) = mipmap_location(image_path) else {
         return Ok(());
     };
+    let messages = |event: Event<'_>| {
+        if let Event::Message { .. } = event {
+            progress.forward(event);
+        }
+    };
+    let quiet = progress.tapped(&messages);
     let options = match crate::workspace::read_mipmap_options(location.root()) {
         Ok(options) => options,
         Err(error) => {
@@ -569,19 +575,14 @@ fn make_mipmap(image_path: &Path, image: &ImageU8, progress: &Progress) -> Resul
         if !layout.is_out_of_core() {
             return Ok(());
         }
-        let current = MipmapSource::read(image_path, &location)
-            .and_then(|source| check_mipmap(&source, &location, layout))
-            .is_ok();
-        if current {
-            return Ok(());
+        let checked = MipmapSource::read(image_path, &location)
+            .and_then(|source| check_mipmap(&source, &location, layout, &quiet));
+        match checked {
+            Ok(_) => return Ok(()),
+            Err(MipmapError::Cancelled) => return Err(Cancelled),
+            Err(_) => {}
         }
     }
-    let messages = |event: Event<'_>| {
-        if let Event::Message { .. } = event {
-            progress.forward(event);
-        }
-    };
-    let quiet = progress.tapped(&messages);
     match build_mipmaps(
         image_path,
         Some(image),
@@ -612,21 +613,35 @@ fn make_mipmap(image_path: &Path, image: &ImageU8, progress: &Progress) -> Resul
     }
 }
 
-/// The XXH128 of a file's bytes as 32 lowercase hex digits, and its size.
-pub(crate) fn xxh128_of_file(path: &Path) -> std::io::Result<(String, u64)> {
-    let mut file = std::fs::File::open(path)?;
+/// The XXH128 of a file's bytes as 32 lowercase hex digits, and its size,
+/// or the error that stopped the read. The file is read in 64 KiB chunks,
+/// and `progress` is checked for cancellation before each one: [`Cancelled`]
+/// when it is cancelled.
+pub(crate) fn xxh128_of_file(
+    path: &Path,
+    progress: &Progress,
+) -> Result<std::io::Result<(String, u64)>, Cancelled> {
+    progress.check_cancel()?;
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) => return Ok(Err(e)),
+    };
     let mut hasher = xxhash_rust::xxh3::Xxh3::new();
     let mut buffer = vec![0u8; 1 << 16];
     let mut size = 0u64;
     loop {
-        let n = file.read(&mut buffer)?;
+        progress.check_cancel()?;
+        let n = match file.read(&mut buffer) {
+            Ok(n) => n,
+            Err(e) => return Ok(Err(e)),
+        };
         if n == 0 {
             break;
         }
         hasher.update(&buffer[..n]);
         size += n as u64;
     }
-    Ok((format!("{:032x}", hasher.digest128()), size))
+    Ok(Ok((format!("{:032x}", hasher.digest128()), size)))
 }
 
 /// How many images to run at once when the caller does not say, for a batch

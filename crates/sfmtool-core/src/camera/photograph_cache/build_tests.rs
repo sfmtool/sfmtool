@@ -507,7 +507,7 @@ fn under_a_budget_of_0_a_panel_reads_a_build_held_in_memory_in_core() {
         row: 0,
     };
     let cache = cache_of(0);
-    cache.request_layout(path);
+    cache.request_layout(path, &Progress::none()).unwrap();
     assert_eq!(
         cache.layout(path),
         PeekedLayout::Building { coarsest: None }
@@ -524,7 +524,7 @@ fn under_a_budget_of_0_a_panel_reads_a_build_held_in_memory_in_core() {
         .unwrap();
     assert!(found[0].is_some());
     assert_eq!(tally.mipmaps_made, 1);
-    cache.request_layout(path);
+    cache.request_layout(path, &Progress::none()).unwrap();
     match cache.layout(path) {
         PeekedLayout::Known(layout) => assert!(!layout.is_out_of_core()),
         other => panic!("{other:?}"),
@@ -556,7 +556,7 @@ fn a_file_a_read_found_missing_is_made_again_each_time() {
         let path = ws.photograph("a.jpg", &readable_jpeg());
         build(&path);
         let cache = cache_of(budget);
-        cache.request_layout(&path);
+        cache.request_layout(&path, &Progress::none()).unwrap();
         let level_1 = level_file(&path, 1);
         for round in 0..2u32 {
             let key = TileKey {
@@ -654,7 +654,7 @@ fn a_file_no_build_mends_makes_the_photograph_unreadable() {
         spoil_scan(&level_1);
         let spoiled = std::fs::read(&level_1).unwrap();
         let cache = cache_of(budget);
-        cache.request_layout(&path);
+        cache.request_layout(&path, &Progress::none()).unwrap();
         assert_eq!(
             cache
                 .try_decode_tiles(&path, &[key(0)], &Progress::none())
@@ -694,7 +694,7 @@ fn a_file_no_build_mends_makes_the_photograph_unreadable() {
 
         // Forgotten, the photograph is a first find again.
         cache.forget(&path);
-        cache.request_layout(&path);
+        cache.request_layout(&path, &Progress::none()).unwrap();
         assert_eq!(
             cache
                 .try_decode_tiles(&path, &[key(2)], &Progress::none())
@@ -933,7 +933,7 @@ fn a_build_publishes_the_coarsest_level_before_it_ends() {
         }));
         let cache = Arc::new(cache);
         // A panel's header read, which finds no mipmap.
-        cache.request_layout(&path);
+        cache.request_layout(&path, &Progress::none()).unwrap();
         assert_eq!(
             cache.layout(&path),
             PeekedLayout::Building { coarsest: None },
@@ -970,7 +970,7 @@ fn a_build_publishes_the_coarsest_level_before_it_ends() {
         assert!(ws.mipmap_files().is_empty(), "{budget}: a file was written");
         // A panel's header read again, or its ask for a tile, while the build
         // runs keeps the level published.
-        cache.request_layout(&path);
+        cache.request_layout(&path, &Progress::none()).unwrap();
         let key = TileKey {
             level: 0,
             col: 0,

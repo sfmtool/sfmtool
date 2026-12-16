@@ -1925,13 +1925,17 @@ impl PhotographCache {
             return Looked::Answered((value, Found::Reused));
         }
         let from_files = if self.shared.options.budget_bytes == 0 {
-            match self.unmapped_files_slot(path, &self.setting_for(path)) {
-                Unmapped::Files(slot, _) => Some(slot),
-                Unmapped::InCore | Unmapped::NotCurrent => None,
+            match self.unmapped_files_slot(path, &self.setting_for(path), progress) {
+                Err(Cancelled) => return Looked::Cancelled,
+                Ok(Unmapped::Files(slot, _)) => Some(slot),
+                Ok(Unmapped::InCore | Unmapped::NotCurrent) => None,
             }
         } else {
             let slot = self.slot_for(path);
-            matches!(self.tier_of(path, &slot), Tier::Files(_)).then_some(slot)
+            match self.tier_of(path, &slot, progress) {
+                Err(Cancelled) => return Looked::Cancelled,
+                Ok(tier) => matches!(tier, Tier::Files(_)).then_some(slot),
+            }
         };
         if let Some(slot) = from_files {
             // Fails only when another request has found the files not current
@@ -1967,9 +1971,13 @@ impl PhotographCache {
         make: Make,
     ) -> (Result<Got, Failure>, Found) {
         let not_current = || Failure::Changed(path.to_path_buf());
+        let cancelled = || (Err(Failure::Get(GetError::Cancelled)), Found::Reused);
         if self.shared.options.budget_bytes == 0 {
             let setting = self.setting_for(path);
-            match self.unmapped_files_slot(path, &setting) {
+            let Ok(unmapped) = self.unmapped_files_slot(path, &setting, progress) else {
+                return cancelled();
+            };
+            match unmapped {
                 Unmapped::Files(slot, _) => {
                     return (
                         self.read_files(path, &slot, asked, true, progress),
@@ -1992,7 +2000,10 @@ impl PhotographCache {
             );
         }
         let slot = self.slot_for(path);
-        match self.tier_of(path, &slot) {
+        let Ok(tier) = self.tier_of(path, &slot, progress) else {
+            return cancelled();
+        };
+        match tier {
             Tier::Files(_) => (
                 self.read_files(path, &slot, asked, true, progress),
                 Found::Reused,

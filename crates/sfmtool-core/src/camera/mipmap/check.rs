@@ -60,7 +60,8 @@ enum Found {
 /// `None`, or the record's `source` is the photograph's relative path only up
 /// to letter case. The photographs are checked on the rayon pool, `progress`
 /// counting them as `images`, in order whichever worker checked one, and
-/// asked between them whether to stop.
+/// asked between them, and between the chunks a hash of an original reads,
+/// whether to stop.
 ///
 /// # Errors
 ///
@@ -95,7 +96,9 @@ pub fn check_mipmaps(
             if progress.is_cancelled() {
                 return None;
             }
-            let found = check_one(path, tile_size);
+            // Silenced, since the workers' phases would overwrite one
+            // another; a hash of an original is still cancelled through it.
+            let found = check_one(path, tile_size, &progress.silenced());
             let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
             *done += 1;
             progress.count(*done, Some(total), "images");
@@ -117,7 +120,7 @@ pub fn check_mipmaps(
     Ok(report)
 }
 
-fn check_one(path: &Path, tile_size: u32) -> Found {
+fn check_one(path: &Path, tile_size: u32, progress: &Progress<'_>) -> Found {
     let (layout, location) = match photograph_layout(path, tile_size) {
         Ok(found) => found,
         Err(e) => return Found::Failed(e),
@@ -133,7 +136,7 @@ fn check_one(path: &Path, tile_size: u32) -> Found {
         Ok(source) => source,
         Err(e) => return Found::Failed(e),
     };
-    match check_mipmap(&source, &location, &layout) {
+    match check_mipmap(&source, &location, &layout, progress) {
         Ok(_) => Found::Current,
         Err(MipmapError::Stale { path: file, why }) => {
             let name = file.file_name().unwrap_or_default().to_string_lossy();

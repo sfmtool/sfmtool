@@ -258,7 +258,8 @@ pub(crate) fn in_mipmap_workspaces(recon: &SfmrReconstruction) -> Vec<PathBuf> {
 /// header read, the region test and the coarsest mip level file's record
 /// each), on the rayon pool. `cache` keeps each layout it reads, so a panel
 /// that shows one of the photographs reads none of them again. Counts the
-/// photographs read through `progress` and stops when it is cancelled.
+/// photographs read through `progress` and stops when it is cancelled,
+/// between photographs or while a check hashes an original.
 pub(crate) fn not_current(
     paths: &[PathBuf],
     cache: &PhotographCache,
@@ -274,7 +275,11 @@ pub(crate) fn not_current(
             if progress.is_cancelled() {
                 return false;
             }
-            cache.request_layout(path);
+            // Silenced, since the workers' phases would overwrite one
+            // another; a hash of an original is still cancelled through it.
+            if cache.request_layout(path, &progress.silenced()).is_err() {
+                return false;
+            }
             let mut done = read.lock().unwrap_or_else(PoisonError::into_inner);
             *done += 1;
             progress.count(*done, total, "photographs");
