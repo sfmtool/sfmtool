@@ -17,7 +17,7 @@ use crate::patch::self_similarity::{
     zncc_self_similarity_parts, InterleavedTile, SelfSimilarityParams,
 };
 use crate::patch::stored_bitmap::BitmapSurface;
-use crate::patch::PatchKernelError;
+use crate::patch::{PatchInputError, PatchKernelError};
 use crate::progress::Progress;
 
 /// What the reference-view rule read across one track's views, and what it
@@ -155,12 +155,10 @@ pub fn tile_semi_axes(tile: &ViewTile) -> Option<TileSemiAxes> {
 ///
 /// [`PatchKernelError::Photograph`] with the error of a read of a view's
 /// photograph that failed, and, before reading anything,
-/// [`PatchKernelError::Input`] when a member's image is past `views`.
-///
-/// # Panics
-///
-/// Panics if `members`, `keypoints`, `tiles` and `semi_axes` are not
-/// parallel, or the tiles differ in resolution or channels.
+/// [`PatchKernelError::Input`] when `keypoints`, `tiles` or `semi_axes` is
+/// not parallel to `members`, a tile is not square with one valid flag per
+/// sample, the tiles differ in resolution or channels, or a member's image is
+/// past `views`.
 #[allow(clippy::too_many_arguments)]
 pub fn read_track<'r, 's>(
     patch: &OrientedPatch,
@@ -175,10 +173,14 @@ pub fn read_track<'r, 's>(
     progress: &Progress<'_>,
 ) -> Result<TrackReading, PatchKernelError> {
     let k = members.len();
-    assert!(
-        keypoints.len() == k && tiles.len() == k && semi_axes.len() == k,
-        "read_track: members, keypoints, tiles and semi_axes must be parallel"
-    );
+    for (argument, len) in [
+        ("keypoints", keypoints.len()),
+        ("tiles", tiles.len()),
+        ("semi_axes", semi_axes.len()),
+    ] {
+        PatchInputError::check_length(len, k, || argument.into(), || "members".into())?;
+    }
+    PatchInputError::check_tiles(tiles, || "tiles".into())?;
     let resolution = tiles.first().map_or(2, |t| t.resolution()) as u32;
     let params = MemberCoherenceParams {
         resolution: resolution.max(2),

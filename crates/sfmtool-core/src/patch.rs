@@ -96,9 +96,9 @@ impl<'a, 'p> PatchCounter<'a, 'p> {
 
 /// Caller input a patch kernel refuses before it reads anything: an image
 /// index past the views it was given, arguments that must be parallel and
-/// are not, or a bitmap or tile of the wrong size. Each variant names the
-/// argument, as the caller spelled it, so a binding can raise the message as
-/// it stands.
+/// are not, a bitmap or tile of the wrong size, or tiles that are not one
+/// shape. Each variant names the argument, as the caller spelled it, so a
+/// binding can raise the message as it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchInputError {
     /// `argument` names image `view`, where `views` holds `views` images.
@@ -142,6 +142,28 @@ pub enum PatchInputError {
         argument: String,
         side: usize,
         bitmap_side: usize,
+    },
+    /// `argument[position]` is not an `R × R` tile: its samples have shape
+    /// `shape`, `(rows, columns, channels)`, and it holds `valid` flags, where
+    /// a tile's rows and columns are both `R` and it holds one flag for each
+    /// of its `R²` samples.
+    MalformedTile {
+        argument: String,
+        position: usize,
+        shape: [usize; 3],
+        valid: usize,
+    },
+    /// `argument[position]` is an `R × R` tile of `resolution` and `channels`
+    /// where `argument[0]` is of `expected_resolution` and
+    /// `expected_channels`, and tiles read together must be of one
+    /// resolution and channel count.
+    TileMismatch {
+        argument: String,
+        position: usize,
+        resolution: usize,
+        channels: usize,
+        expected_resolution: usize,
+        expected_channels: usize,
     },
 }
 
@@ -204,6 +226,29 @@ impl std::fmt::Display for PatchInputError {
                 "{argument} is a {side} x {side} tile, where the bitmap is \
                  {bitmap_side} x {bitmap_side}"
             ),
+            Self::MalformedTile {
+                argument,
+                position,
+                shape,
+                valid,
+            } => write!(
+                f,
+                "{argument}[{position}] is not a square tile with one valid flag per \
+                 sample: its samples have shape {shape:?} and it holds {valid} valid flags"
+            ),
+            Self::TileMismatch {
+                argument,
+                position,
+                resolution,
+                channels,
+                expected_resolution,
+                expected_channels,
+            } => write!(
+                f,
+                "{argument}[{position}] is {resolution} x {resolution} with {channels} \
+                 channels where {argument}[0] is {expected_resolution} x \
+                 {expected_resolution} with {expected_channels}; the tiles must match"
+            ),
         }
     }
 }
@@ -245,6 +290,46 @@ impl PatchInputError {
                 parallel_to: parallel_to(),
                 expected,
             })
+        }
+    }
+
+    /// [`MalformedTile`](Self::MalformedTile) for the first of `tiles`, named
+    /// `argument()`, that is not square or does not hold one valid flag per
+    /// sample, then [`TileMismatch`](Self::TileMismatch) for the first whose
+    /// resolution or channel count differs from the first tile's.
+    pub(crate) fn check_tiles(
+        tiles: &[&reference_view::ViewTile],
+        argument: impl Fn() -> String,
+    ) -> Result<(), Self> {
+        for (position, tile) in tiles.iter().enumerate() {
+            let shape = tile.samples.shape();
+            let r = shape[0];
+            if shape[1] != r || tile.valid.len() != r * r {
+                return Err(Self::MalformedTile {
+                    argument: argument(),
+                    position,
+                    shape: [shape[0], shape[1], shape[2]],
+                    valid: tile.valid.len(),
+                });
+            }
+        }
+        let Some(first) = tiles.first() else {
+            return Ok(());
+        };
+        let (resolution, channels) = (first.resolution(), first.channels());
+        match tiles
+            .iter()
+            .position(|t| t.resolution() != resolution || t.channels() != channels)
+        {
+            Some(position) => Err(Self::TileMismatch {
+                argument: argument(),
+                position,
+                resolution: tiles[position].resolution(),
+                channels: tiles[position].channels(),
+                expected_resolution: resolution,
+                expected_channels: channels,
+            }),
+            None => Ok(()),
         }
     }
 }
