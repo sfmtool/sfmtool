@@ -2458,7 +2458,9 @@ The standard errors of the seven records are 0.008 to 0.029 stops. On
 `dino_dog_toy` the calibration of the four takes 0.56 s after the
 photographs are decoded, where the joint calibration of the 85, which keeps
 the response, takes 14.2 s, and one that fits no response 3.5 s (each the
-best of three runs, on the same day).
+best of three runs, on the same day). [Implementation
+notes](#implementation-notes) gives 12.9 s for the same joint calibration,
+measured the day before: the times vary by about a tenth between days.
 
 ## Implementation notes
 
