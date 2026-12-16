@@ -17,9 +17,9 @@ use crate::helpers::value_err;
 /// Each observation claims a disk of the given radius around its keypoint; a
 /// grid cell of ``cell_px`` pixels counts how many footprints contain its
 /// center, saturating at 255. Build once, then ask batch questions of it:
-/// which regions no track claims yet (aim new candidates there), which
-/// directions around a point have no coverage (reach expansion that way), and
-/// which regions are contested by many claims (a duplicate / alias signal).
+/// how many footprints claim a pixel, what fraction of a disk around a pixel
+/// is claimed, and in which directions around a pixel there are unclaimed
+/// cells. Many claims on the same pixels can mean duplicate points.
 ///
 /// Args:
 ///     image_sizes: Per image, shape ``(I, 2)`` uint32 ``[width, height]`` px.

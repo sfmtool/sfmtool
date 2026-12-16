@@ -42,10 +42,11 @@ Per request `(parent p, du, dv)`:
   have. A candidate one patch diameter from its parent is imaged by
   essentially the same cameras, so the parent's views suit it; views for a
   candidate over an image region no observation claims can come from
-  frustum or [coverage](../analysis/observation-coverage.md) queries. The set should stay tight: the reference-view rule picks the
-  candidate's reference from every view in it, and every view in it is
-  rendered and searched, so a view that never sees the spot costs time and
-  can be the one the rule picks.
+  frustum or [coverage](../analysis/observation-coverage.md) queries. The
+  set should stay tight: the reference-view rule picks the candidate's
+  reference from every view in it, and every view in it is rendered and
+  searched, so a view that never sees the spot costs time and can be the
+  one the rule picks.
 
 Candidates are finite: the offsets displace the frame in world units and the
 output is a triangulated position, neither of which a point at infinity has, so

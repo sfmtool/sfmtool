@@ -23,8 +23,8 @@ use crate::helpers::value_err;
 /// — in a ``majority`` of the images observing both, the pair shares at least
 /// ``min_shared_images`` images, and the median relative difference of their
 /// ranges from those cameras is at most ``range_tol``. Set ``a_lo = 0`` to
-/// admit coincident observations (duplicate collapse) or ``range_tol = inf`` to
-/// disable the range vet (aliased-pair inspection).
+/// admit coincident observations, or ``range_tol = inf`` to disable the range
+/// vet and keep pairs that differ in range.
 ///
 /// Args:
 ///     keypoints_xy: Per observation, shape ``(N, 2)`` float64.
