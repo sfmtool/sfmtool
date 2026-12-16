@@ -192,7 +192,8 @@ const MAX_KEPT_TILES: usize = 32;
 /// The most levels kept for the 3D view's background, the one asked for
 /// longest ago dropped first: the level camera view shows and the levels of
 /// the images before and after it, which [`prefetch_level`] reads ahead, so a
-/// step either way, and a step back, finds its level kept. Each is the level
+/// step either way, and a step back, finds its level kept; during an eased
+/// entry into camera view, the level of the image it lands on. Each is the level
 /// the background draws, as RGB: its longer side is under twice the
 /// viewport's, about 9 MB for a 2040 x 1536 photograph in a 1920 px
 /// viewport, and within the GPU's texture limit of 8192, so at most
@@ -1262,7 +1263,8 @@ pub(crate) fn display_level(
 /// Start reading the level of `source`'s photograph that `choose` picks from
 /// its layout, as [`display_level`] would, so a camera-view step onto the
 /// photograph finds it kept: what the background asks for the images before
-/// and after the one camera view shows.
+/// and after the one camera view shows, and for the image an eased entry into
+/// camera view lands on.
 ///
 /// Asks for less than the background does, so a read ahead cannot delay a
 /// photograph a panel shows: it starts the header read of a photograph whose

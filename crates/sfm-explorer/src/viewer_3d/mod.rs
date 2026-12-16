@@ -2230,6 +2230,18 @@ impl Viewer3D {
         self.target_transition.is_some()
     }
 
+    /// The camera view the transition in flight takes up when it lands: the
+    /// image an eased entry or switch looks through, whose photograph the
+    /// frame reads ahead while the ease runs (`app::settle_camera_view`).
+    /// `None` when no transition runs, or when the one running ends outside
+    /// camera view.
+    pub(crate) fn pending_camera_view(&self) -> Option<&CameraViewMode> {
+        self.target_transition
+            .as_ref()?
+            .pending_camera_view
+            .as_ref()
+    }
+
     /// Move the camera onto the image a camera-view step goes to, preserving
     /// the relative orientation, as the frame that draws its photograph does.
     ///

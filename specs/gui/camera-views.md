@@ -650,9 +650,13 @@ disagree about which images they refuse:
 
 The animated entry, and the animated switch a double-click makes in camera
 view, drop camera view for the length of the ease, so the background is
-cleared while the camera moves and camera N's photograph is first asked for
-when the ease ends. The view shows the scene alone until the level lands, at
-camera N's pose, so the eased entry never draws a photograph from another
+cleared while the camera moves and camera N's photograph is first drawn when
+the ease ends. While the ease runs, the frame reads ahead the level the
+background would draw for camera N (`app::settle_camera_view`, through
+`state::prefetch_level` as the [read ahead around a step](#a-step-waits-for-its-photograph)
+does), so the level is usually kept by the frame the ease lands in and drawn
+in it. Where it is not, the view shows the scene alone until the level lands,
+at camera N's pose, so the eased entry never draws a photograph from another
 camera's pose and needs no wait of its own.
 
 **Switching between cameras** (`,`/`.` keys, double-click while in camera view):
@@ -863,7 +867,8 @@ task reads its level again, without decoding.
 **Memory.** Beside the texture, the levels the tasks read are kept in
 `PhotographRequests`, three at most and one per photograph, the one asked for
 longest ago dropped first: the level of the image shown and those of the
-images before and after it, which the read ahead keeps asking for. A level
+images before and after it, which the read ahead keeps asking for, or during
+an eased entry or switch the level of the image it lands on. A level
 handed to the texture stays kept, so a step back to the image just shown
 lands without a read, and a level another level of the same photograph
 replaces, after a resize, is dropped. Levels stay kept after camera view is

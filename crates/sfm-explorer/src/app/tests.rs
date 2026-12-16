@@ -1136,3 +1136,60 @@ fn taking_the_camera_in_hand_while_a_step_waits_takes_the_step_s_camera() {
         "its photograph never landed"
     );
 }
+
+/// Run frames and reads while the ease in flight is held, at most ten of
+/// each, until image `index`'s level is kept, then land the ease and check
+/// that the frame it lands in draws the photograph with no read.
+fn ease_lands_on_a_kept_level(frames: &mut CameraViewFrames, index: usize, width: u32) {
+    let image = frames.image(index);
+    assert!(frames.viewer.in_transition(), "no ease was started");
+    assert!(frames.viewer.camera_view.is_none(), "camera view kept");
+    for _ in 0..10 {
+        frames.frame();
+        if frames.kept_level_of(index) {
+            break;
+        }
+        frames.tasks.run_off_this_thread();
+    }
+    assert!(frames.kept_level_of(index), "the level was not read ahead");
+    assert!(frames.viewer.in_transition(), "the ease landed early");
+    frames.viewer.finish_transition();
+    frames.frame();
+    assert_eq!(
+        frames.viewer.camera_view.as_ref().map(|view| view.image),
+        Some(image)
+    );
+    assert_eq!(frames.shown(), Some((image, width)), "the landing waited");
+}
+
+/// An eased entry into camera view, which drops camera view until it lands,
+/// reads ahead the level of the image it lands on, so the frame it lands in
+/// draws that image's photograph.
+#[test]
+fn an_eased_entry_reads_ahead_the_photograph_it_lands_on() {
+    let mut frames = CameraViewFrames::new();
+    let image = frames.image(3);
+    let node = frames.state.node(frames.id).unwrap();
+    let mut log = crate::action_log::ActionLog::default();
+    frames.viewer.enter_camera_view(image, node, 0.0, &mut log);
+    ease_lands_on_a_kept_level(&mut frames, 3, 14);
+}
+
+/// So does an eased switch from one camera to another, a double-click in
+/// camera view, to an image no read ahead around the one shown asked for.
+#[test]
+fn an_eased_switch_reads_ahead_the_photograph_it_lands_on() {
+    let mut frames = CameraViewFrames::new();
+    frames.look_through(0, |_| true);
+    let image = frames.image(4);
+    let node = frames.state.node(frames.id).unwrap();
+    let mut log = crate::action_log::ActionLog::default();
+    frames
+        .viewer
+        .animated_switch_camera_view(image, node, 0.0, &mut log);
+    assert!(
+        !frames.kept_level_of(4),
+        "image 4 was read before the switch"
+    );
+    ease_lands_on_a_kept_level(&mut frames, 4, 16);
+}
