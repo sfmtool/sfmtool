@@ -6,10 +6,10 @@ outside that change.
 
 ## GUI
 
-**A held camera's stored pose and residual samples keep the version the lock was taken in**
+**A held camera's stored pose, intrinsics and residual samples keep the version the lock was taken in**
 
-- **Location:** `CameraLock::stored`, `CameraLock::samples` and
-  `CameraLock::stored_residual` in
+- **Location:** `CameraLock::stored`, `CameraLock::camera`,
+  `CameraLock::samples` and `CameraLock::stored_residual` in
   [`crates/sfm-explorer/src/camera_lock.rs`](../crates/sfm-explorer/src/camera_lock.rs),
   filled once by `camera_lock::enter`.
 - **Problem:** The Edit menu's Undo and Redo, their shortcuts, a jump in the
@@ -23,11 +23,12 @@ outside that change.
   against it, so a commit with the hand unmoved pushes nothing and logs
   "was not moved" while the value's pose differs from the one on screen, and
   the banner's stored residual describes that pose. An undo across a point
-  edit leaves the residual samples at the old point positions. Read from the
-  code, not confirmed by running.
+  edit leaves the residual samples at the old point positions, and one across
+  a Switch Camera Model leaves the readout projecting through the old
+  intrinsics. Read from the code, not confirmed by running.
 - **Proposed fix:** End a held lock on a node before a cursor move of that
   node, as an edit of the node does (`exit_implicitly_for`), or retake
-  `stored`, `samples` and `stored_residual` from the version at the cursor
-  where `follow_camera_view_image` retakes the highlighted points.
+  `stored`, `camera`, `samples` and `stored_residual` from the version at the
+  cursor where `follow_camera_view_image` retakes the highlighted points.
 - **Effort:** Small.
 - **Risk:** Low.
