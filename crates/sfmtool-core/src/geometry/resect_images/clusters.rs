@@ -70,6 +70,34 @@ pub(super) struct TargetClusters {
     /// Of those, the ones whose triangulated position lies farther than the
     /// threshold from one of the members it was triangulated from.
     pub(super) inconsistent: usize,
+    /// Per non-target posed image, tracked or not: how many of the clusters
+    /// with a kept member in this target also have one there, and how many of
+    /// those have a kept member in no other non-target posed image. Every
+    /// cluster counts here, whether or not the member rules set it aside.
+    pub(super) shared: HashMap<usize, Shared>,
+}
+
+/// The clusters a target shares with one posed image.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Shared {
+    /// Clusters with a kept member in the target and one in the posed image.
+    pub(super) clusters: usize,
+    /// Of those, the ones with a kept member in no other non-target posed
+    /// image. Such a cluster has members in one posed image only, so it cannot
+    /// be triangulated and gives the target no pair.
+    pub(super) only_there: usize,
+}
+
+impl TargetClusters {
+    /// The posed image this target shares the most clusters with, with what it
+    /// shares; the lowest image index breaks a tie. `None` when the target
+    /// shares no cluster with any posed image.
+    pub(super) fn busiest_neighbour(&self) -> Option<(usize, Shared)> {
+        self.shared
+            .iter()
+            .map(|(&image, &shared)| (image, shared))
+            .max_by(|a, b| a.1.clusters.cmp(&b.1.clusters).then(b.0.cmp(&a.0)))
+    }
 }
 
 /// Whether a member's refined position is a claim about the world: the
@@ -175,6 +203,13 @@ pub(super) fn cluster_support(
         }
         let tracked_images = distinct_images(&others);
         let posed_images = tracked_images + distinct_images(&untracked_others);
+        let mut posed_member_images: Vec<usize> = others
+            .iter()
+            .chain(&untracked_others)
+            .map(|&(image, _)| image)
+            .collect();
+        posed_member_images.sort_unstable();
+        posed_member_images.dedup();
 
         let mut answers: Sightings = Vec::new();
         let mut seen: Vec<usize> = in_targets.iter().map(|&(image, _)| image).collect();
@@ -183,6 +218,13 @@ pub(super) fn cluster_support(
         for t in seen {
             let counts = targets_out.get_mut(&t).expect("a target");
             counts.considered += 1;
+            for &image in &posed_member_images {
+                let shared = counts.shared.entry(image).or_default();
+                shared.clusters += 1;
+                if posed_member_images.len() == 1 {
+                    shared.only_there += 1;
+                }
+            }
             let mut mine = in_targets.iter().filter(|&&(image, _)| image == t);
             let first = mine.next().expect("the target has a member");
             if mine.next().is_some() || posed_images < 2 {

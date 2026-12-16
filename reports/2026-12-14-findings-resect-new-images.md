@@ -85,28 +85,3 @@ second image more than 3 inliers.
   reverses it.
 
 > _Status (2026-12-14): **Not done** — `specs/drafts/hand-driven-reconstruction.md` § "A starting pose" plans a *Set Starting Pose* step (the 3D view's camera or a named posed image's pose), and § "Resect Image's options" a settable `accept_gate` in place of a "Register anyway" choice; branch `draft-sfmr-clusters`._
-
-**An image that shares no reconstructed structure cannot be registered, and the refusal does not say so**
-- Location: `crates/sfmtool-core/src/geometry/resect_images.rs` (the cluster
-  pairs, and the refusal text); `specs/gui/edits/resect-image.md` §
-  "Correspondence sources".
-- Problem: `20261122_155155.jpg` is linked to the posed `20261122_155149.jpg`
-  by 721 clusters with one kept member in each, 504 of them inliers to one
-  essential matrix (a 65° rotation, median two-view parallax 16°). Those
-  clusters are on the stair balustrade's top, where the reconstruction has
-  no points and only 4 of them have members in a third posed image. So the
-  resection's rule that a cluster needs at least two non-target posed images
-  leaves the image with 35 to 215 pairs that agree on nothing. The refusal,
-  "the best pose hypothesis has 3 inliers (8 needed)", reads as bad matches,
-  when the image is in fact well matched to one posed neighbour and to no
-  structure.
-- Proposed fix: when an unposed target is refused, have the report also name
-  the posed image it shares the most kept clusters with, and how many of
-  those clusters reach no other posed image, so the person knows to build
-  structure there first (Create Track Here or Find Nearby Tracks on that
-  neighbour). Registering from a two-view relative pose would need a scale
-  that such an image cannot supply, so that is not proposed.
-- Effort: small.
-- Risk: low; it changes only the report.
-
-> _Status (2026-12-14): **Not done** — `specs/drafts/hand-driven-reconstruction.md` § "Cluster support" plans a read-only count beside the next-best-view count that names the posed image an unposed one shares the most clusters with, and § 5 "Hybrid tracks on the bench" the tracks that build structure there; the refusal text is unchanged; branch `draft-sfmr-clusters`._
