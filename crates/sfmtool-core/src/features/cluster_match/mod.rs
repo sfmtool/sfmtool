@@ -32,7 +32,7 @@ use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
 
 use crate::features::kdforest::{KdForestParams, KdForestU8, KdfError, LazyKdForestU8};
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Progress};
 
 /// Env-gated stage timing for the matcher. Enabled by setting
 /// `SFMTOOL_CLUSTER_TIMING`; one cached bool check plus a few `Instant::now()`
@@ -133,6 +133,14 @@ pub enum ClusterMatchError {
         image: u32,
         feature: u32,
     },
+    /// The `progress` the matcher was given was cancelled.
+    Cancelled,
+}
+
+impl From<Cancelled> for ClusterMatchError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 impl std::fmt::Display for ClusterMatchError {
@@ -177,6 +185,7 @@ impl std::fmt::Display for ClusterMatchError {
                 f,
                 "cluster member {member} (image {image}, feature {feature}) is out of range"
             ),
+            Self::Cancelled => write!(f, "the cluster matching was cancelled"),
         }
     }
 }
@@ -202,10 +211,18 @@ fn l2_distance(a: ArrayView1<'_, u8>, b: ArrayView1<'_, u8>) -> f32 {
 /// `image_starts[i] .. image_starts[i+1]`, and row `r` of that image has
 /// feature index `r - image_starts[i]`. Returns the materialized clusters —
 /// the primary artefact.
+///
+/// `progress` is split between three phases: `forest build`, which reports
+/// the build's fraction of points placed, `neighbour search`, which reports
+/// the self-join's count of `descriptor` queries answered, and `clustering`.
+/// A cancel stops the build or the search and returns
+/// [`ClusterMatchError::Cancelled`]; the clustering after the search is a
+/// fraction of the time and is not interrupted.
 pub fn background_floor_clusters(
     descriptors: ArrayView2<'_, u8>,
     image_starts: &[u32],
     params: &BackgroundFloorParams,
+    progress: &Progress<'_>,
 ) -> Result<Clusters, ClusterMatchError> {
     let n = descriptors.nrows();
     let dim = descriptors.ncols();
@@ -215,23 +232,32 @@ pub fn background_floor_clusters(
         Some(s) => Cow::Borrowed(s),
         None => Cow::Owned(descriptors.iter().copied().collect()),
     };
+    // The build and the search take about the same time; the clustering is
+    // a small part of the whole.
+    let [build_progress, search_progress, cluster_progress] = progress.split([0.45, 0.45, 0.1]);
     let timing = *CLUSTER_TIMING;
     let t = std::time::Instant::now();
-    let forest = KdForestU8::build(&corpus, n, dim, params.forest, &Progress::none())
-        .expect("nothing asked it to stop");
+    let forest = {
+        let phase = build_progress.phase("forest build");
+        KdForestU8::build(&corpus, n, dim, params.forest, &phase)?
+    };
     let t_build = t.elapsed();
     let t = std::time::Instant::now();
     // Self-join batch: process the queries in the forest's descriptor-space
     // locality order so consecutive queries hit cache-resident point rows
     // (identical results in identical positions — only the schedule changes).
-    let (indexes, distances_sq) = forest.search_batch_with_distances_ordered(
-        &corpus,
-        n,
-        k,
-        params.forest.max_leaf_checks,
-        None,
-        forest.locality_order(),
-    );
+    let (indexes, distances_sq) = {
+        let phase = search_progress.phase("neighbour search");
+        forest.search_batch_with_distances_ordered(
+            &corpus,
+            n,
+            k,
+            params.forest.max_leaf_checks,
+            None,
+            forest.locality_order(),
+            &phase,
+        )?
+    };
     let t_query = t.elapsed();
     if timing {
         eprintln!(
@@ -240,7 +266,8 @@ pub fn background_floor_clusters(
             t_query.as_secs_f64() * 1e3
         );
     }
-    background_floor_clusters_from_neighbors(
+    let _phase = cluster_progress.phase("clustering");
+    let clusters = background_floor_clusters_from_neighbors(
         n,
         image_starts,
         params,
@@ -249,7 +276,9 @@ pub fn background_floor_clusters(
             distances_sq,
             width: k,
         },
-    )
+    )?;
+    cluster_progress.set_fraction(1.0);
+    Ok(clusters)
 }
 
 /// Why [`background_floor_clusters_lazy`] produced no clusters.

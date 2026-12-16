@@ -15,7 +15,9 @@ use super::capture::{FrameId, PickImagesError, PickImagesOptions};
 use super::frames::Frames;
 use super::walk::walk_sequence;
 use crate::camera::{CameraIntrinsics, CameraModel as LensModel};
-use crate::features::cluster_match::{background_floor_clusters, BackgroundFloorParams};
+use crate::features::cluster_match::{
+    background_floor_clusters, BackgroundFloorParams, ClusterMatchError,
+};
 use crate::geometry::estimate_intrinsics::{
     estimate_intrinsics, ColumnPolicy, IntrinsicsEstimate, IntrinsicsOptions,
 };
@@ -302,8 +304,13 @@ fn vote_on(
     let (cluster_starts, member_images, member_features) = if features > params.d {
         let view = ArrayView2::from_shape((features, DESCRIPTOR_DIM), &corpus)
             .expect("the corpus holds whole descriptors");
-        let clusters = background_floor_clusters(view, &image_starts, &params)
-            .expect("the offsets are built here and the corpus holds more rows than d");
+        let clusters = match background_floor_clusters(view, &image_starts, &params, progress) {
+            Ok(clusters) => clusters,
+            Err(ClusterMatchError::Cancelled) => return Err(PickImagesError::Cancelled),
+            Err(e) => {
+                panic!("the offsets are built here and the corpus holds more rows than d: {e}")
+            }
+        };
         (
             clusters.cluster_starts.to_vec(),
             clusters.member_images.to_vec(),

@@ -74,7 +74,17 @@ pub use sfmtool_kdf_format::{
 use build::{build_tree, BuildProgress, Node, Tree, PARALLEL_MIN_POINTS};
 use rayon::prelude::*;
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::progress::{Cancelled, Progress};
+
+/// How many batch queries pass between two counts
+/// [`KdForest::search_batch_with_distances_ordered`] reports.
+///
+/// Large enough that the reporting costs nothing against the searches, and
+/// small enough that the bar moves many times over a corpus of a few thousand
+/// descriptors.
+const BATCH_REPORT_EVERY: usize = 1024;
 
 /// Print per-query search diagnostics to stderr when `SFMTOOL_KDFOREST_STATS` is
 /// set, to any value (`0` and the empty string included).
@@ -292,8 +302,17 @@ impl<S: ForestScalar> KdForest<S> {
         max_leaf_checks: usize,
         max_dist: Option<f32>,
     ) -> Vec<u32> {
-        self.search_batch_inner(queries, n_queries, k, max_leaf_checks, max_dist, None)
-            .0
+        self.search_batch_inner(
+            queries,
+            n_queries,
+            k,
+            max_leaf_checks,
+            max_dist,
+            None,
+            &Progress::none(),
+        )
+        .expect("nothing asked it to stop")
+        .0
     }
 
     /// As [`search_batch`](KdForest::search_batch) but also returns the squared
@@ -308,7 +327,16 @@ impl<S: ForestScalar> KdForest<S> {
         max_leaf_checks: usize,
         max_dist: Option<f32>,
     ) -> (Vec<u32>, Vec<f32>) {
-        self.search_batch_inner(queries, n_queries, k, max_leaf_checks, max_dist, None)
+        self.search_batch_inner(
+            queries,
+            n_queries,
+            k,
+            max_leaf_checks,
+            max_dist,
+            None,
+            &Progress::none(),
+        )
+        .expect("nothing asked it to stop")
     }
 
     /// As [`search_batch_with_distances`](KdForest::search_batch_with_distances),
@@ -322,7 +350,18 @@ impl<S: ForestScalar> KdForest<S> {
     /// order that keeps similar queries consecutive (e.g.
     /// [`locality_order`](KdForest::locality_order) for self-join batches)
     /// turns most of those fetches into cache hits.
-    #[must_use]
+    ///
+    /// A batch as large as a self-join over a whole corpus is seconds of work,
+    /// so this one takes a `progress`: it reports the count of `descriptor`
+    /// queries answered, once per `BATCH_REPORT_EVERY` queries and at the end,
+    /// and reads the cancel flag in front of every query. The answers are the
+    /// same with or without a sink.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] when the flag on `progress` is set. Nothing is handed
+    /// back then, since a partly filled table is not the batch's answer.
+    #[allow(clippy::too_many_arguments)]
     pub fn search_batch_with_distances_ordered(
         &self,
         queries: &[S],
@@ -331,7 +370,8 @@ impl<S: ForestScalar> KdForest<S> {
         max_leaf_checks: usize,
         max_dist: Option<f32>,
         order: &[u32],
-    ) -> (Vec<u32>, Vec<f32>) {
+        progress: &Progress<'_>,
+    ) -> Result<(Vec<u32>, Vec<f32>), Cancelled> {
         assert_eq!(
             order.len(),
             n_queries,
@@ -357,6 +397,7 @@ impl<S: ForestScalar> KdForest<S> {
             max_leaf_checks,
             max_dist,
             Some(order),
+            progress,
         )
     }
 
@@ -420,6 +461,7 @@ impl<S: ForestScalar> KdForest<S> {
         Ok(out)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn search_batch_inner(
         &self,
         queries: &[S],
@@ -428,7 +470,8 @@ impl<S: ForestScalar> KdForest<S> {
         max_leaf_checks: usize,
         max_dist: Option<f32>,
         order: Option<&[u32]>,
-    ) -> (Vec<u32>, Vec<f32>) {
+        progress: &Progress<'_>,
+    ) -> Result<(Vec<u32>, Vec<f32>), Cancelled> {
         assert_eq!(
             queries.len(),
             n_queries * self.dim,
@@ -438,7 +481,7 @@ impl<S: ForestScalar> KdForest<S> {
         let mut indices = vec![u32::MAX; n_queries * k];
         let mut distances = vec![f32::INFINITY; n_queries * k];
         if k == 0 {
-            return (indices, distances);
+            return Ok((indices, distances));
         }
 
         // Optional diagnostics: accumulated lock-free, only touched when enabled.
@@ -449,13 +492,18 @@ impl<S: ForestScalar> KdForest<S> {
         // keeps the query inner loop free of per-query heap/bitset allocation.
         // With an `order`, row `j` of the working arrays holds query
         // `order[j]`'s results until the scatter below restores query order.
+        // Queries answered are counted in steps of `BATCH_REPORT_EVERY` and
+        // reported under one lock, so the counts reach the sink in increasing
+        // order whichever worker finishes a step.
+        let answered = Mutex::new(0u64);
         indices
             .par_chunks_mut(k)
             .zip(distances.par_chunks_mut(k))
             .enumerate()
-            .for_each_init(
+            .try_for_each_init(
                 || search::SearchScratch::new(self.n_points),
                 |scratch, (j, (irow, drow))| {
+                    progress.check_cancel()?;
                     let i = order.map_or(j, |o| o[j] as usize);
                     let q = &queries[i * self.dim..(i + 1) * self.dim];
                     let mut s = search::QueryStats::default();
@@ -464,8 +512,15 @@ impl<S: ForestScalar> KdForest<S> {
                     if let Some(acc) = &stats {
                         acc.record(&s);
                     }
+                    if (j + 1) % BATCH_REPORT_EVERY == 0 {
+                        let mut done = answered.lock().unwrap_or_else(PoisonError::into_inner);
+                        *done += BATCH_REPORT_EVERY as u64;
+                        progress.count(*done, Some(n_queries as u64), "descriptor");
+                    }
+                    Ok::<_, Cancelled>(())
                 },
-            );
+            )?;
+        progress.count(n_queries as u64, Some(n_queries as u64), "descriptor");
 
         if let Some(o) = order {
             // Scatter the processing-order rows back into query order.
@@ -484,7 +539,7 @@ impl<S: ForestScalar> KdForest<S> {
             acc.report(n_queries, k, max_leaf_checks, self.params.num_trees);
         }
 
-        (indices, distances)
+        Ok((indices, distances))
     }
 }
 

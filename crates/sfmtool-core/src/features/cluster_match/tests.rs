@@ -67,8 +67,13 @@ fn corpus_view(corpus: &[u8]) -> ArrayView2<'_, u8> {
 fn recovers_planted_points_as_clusters() {
     let (corpus, image_starts) = synthetic_corpus(7);
     let n = corpus.len() / DIM;
-    let clusters =
-        background_floor_clusters(corpus_view(&corpus), &image_starts, &exact_params(n)).unwrap();
+    let clusters = background_floor_clusters(
+        corpus_view(&corpus),
+        &image_starts,
+        &exact_params(n),
+        &Progress::none(),
+    )
+    .unwrap();
 
     let starts = clusters.cluster_starts.as_slice().unwrap();
     assert_eq!(starts.len() - 1, N_POINTS, "one cluster per planted point");
@@ -92,7 +97,13 @@ fn cluster_invariants_hold() {
     let (corpus, image_starts) = synthetic_corpus(11);
     let n = corpus.len() / DIM;
     let params = exact_params(n);
-    let clusters = background_floor_clusters(corpus_view(&corpus), &image_starts, &params).unwrap();
+    let clusters = background_floor_clusters(
+        corpus_view(&corpus),
+        &image_starts,
+        &params,
+        &Progress::none(),
+    )
+    .unwrap();
 
     let starts = clusters.cluster_starts.as_slice().unwrap();
     let images = clusters.member_images.as_slice().unwrap();
@@ -127,7 +138,9 @@ fn conversion_expands_each_cluster_pairwise() {
     let (corpus, image_starts) = synthetic_corpus(13);
     let n = corpus.len() / DIM;
     let view = corpus_view(&corpus);
-    let clusters = background_floor_clusters(view, &image_starts, &exact_params(n)).unwrap();
+    let clusters =
+        background_floor_clusters(view, &image_starts, &exact_params(n), &Progress::none())
+            .unwrap();
     let pairs = clusters_to_pair_matches(&clusters, view, &image_starts).unwrap();
 
     // Exactly sum C(m, 2) emitted matches.
@@ -186,7 +199,13 @@ fn wide_radius_alpha_keeps_invariants() {
         alpha: 1.5,
         ..exact_params(n)
     };
-    let clusters = background_floor_clusters(corpus_view(&corpus), &image_starts, &params).unwrap();
+    let clusters = background_floor_clusters(
+        corpus_view(&corpus),
+        &image_starts,
+        &params,
+        &Progress::none(),
+    )
+    .unwrap();
 
     let starts = clusters.cluster_starts.as_slice().unwrap();
     let images = clusters.member_images.as_slice().unwrap();
@@ -220,7 +239,13 @@ fn min_size_filters_clusters_below_threshold() {
         min_size: N_IMAGES + 1,
         ..exact_params(n)
     };
-    let clusters = background_floor_clusters(corpus_view(&corpus), &image_starts, &params).unwrap();
+    let clusters = background_floor_clusters(
+        corpus_view(&corpus),
+        &image_starts,
+        &params,
+        &Progress::none(),
+    )
+    .unwrap();
     assert_eq!(clusters.cluster_starts.as_slice().unwrap(), &[0]);
     assert!(clusters.member_images.is_empty());
     assert!(clusters.member_features.is_empty());
@@ -233,7 +258,7 @@ fn validation_errors() {
     let empty: Vec<u8> = Vec::new();
     let view = ArrayView2::from_shape((0, DIM), &empty).unwrap();
     assert_eq!(
-        background_floor_clusters(view, &[0], &params).unwrap_err(),
+        background_floor_clusters(view, &[0], &params, &Progress::none()).unwrap_err(),
         ClusterMatchError::EmptyCorpus
     );
 
@@ -241,7 +266,7 @@ fn validation_errors() {
     let small = vec![0u8; 10 * DIM];
     let view = ArrayView2::from_shape((10, DIM), &small).unwrap();
     assert_eq!(
-        background_floor_clusters(view, &[0, 5, 10], &params).unwrap_err(),
+        background_floor_clusters(view, &[0, 5, 10], &params, &Progress::none()).unwrap_err(),
         ClusterMatchError::CorpusSmallerThanFloor { n: 10, d: params.d }
     );
 
@@ -255,7 +280,7 @@ fn validation_errors() {
         vec![0u32],                           // no images
     ] {
         assert_eq!(
-            background_floor_clusters(view, &bad, &exact_params(n)).unwrap_err(),
+            background_floor_clusters(view, &bad, &exact_params(n), &Progress::none()).unwrap_err(),
             ClusterMatchError::BadOffsets { n }
         );
     }
@@ -424,8 +449,8 @@ fn deterministic_across_runs() {
     let view = corpus_view(&corpus);
     let params = exact_params(n);
 
-    let c1 = background_floor_clusters(view, &image_starts, &params).unwrap();
-    let c2 = background_floor_clusters(view, &image_starts, &params).unwrap();
+    let c1 = background_floor_clusters(view, &image_starts, &params, &Progress::none()).unwrap();
+    let c2 = background_floor_clusters(view, &image_starts, &params, &Progress::none()).unwrap();
     assert_eq!(c1.cluster_starts, c2.cluster_starts);
     assert_eq!(c1.member_images, c2.member_images);
     assert_eq!(c1.member_features, c2.member_features);
@@ -453,4 +478,78 @@ fn external_neighbor_indexes_are_validated() {
         background_floor_clusters_from_neighbors(2, &[0, 1, 2], &params, &table),
         Err(ClusterMatchError::BadNeighborIndex { index: 2, n: 2 })
     ));
+}
+
+/// The matcher opens its three phases in order and counts the search's
+/// queries up to the corpus, and a cancel made once the build is done stops
+/// the search with `Cancelled`.
+#[test]
+fn the_matcher_reports_its_phases_and_stops_its_search_when_asked() {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    let (corpus, image_starts) = synthetic_corpus(13);
+    let n = corpus.len() / DIM;
+    let params = exact_params(n);
+
+    let phases = Mutex::new(Vec::new());
+    let last_count = Mutex::new(None);
+    let sink = |event: Event<'_>| match event {
+        Event::Enter { phase, depth } => phases.lock().unwrap().push((phase.to_string(), depth)),
+        Event::Count { done, total, unit } => {
+            *last_count.lock().unwrap() = Some((done, total, unit.to_string()));
+        }
+        _ => {}
+    };
+    let reported = background_floor_clusters(
+        corpus_view(&corpus),
+        &image_starts,
+        &params,
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    assert_eq!(
+        phases.into_inner().unwrap(),
+        [
+            ("forest build".to_string(), 0),
+            ("neighbour search".to_string(), 0),
+            ("clustering".to_string(), 0),
+        ]
+    );
+    assert_eq!(
+        last_count.into_inner().unwrap(),
+        Some((n as u64, Some(n as u64), "descriptor".to_string()))
+    );
+    let silent = background_floor_clusters(
+        corpus_view(&corpus),
+        &image_starts,
+        &params,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(reported.cluster_starts, silent.cluster_starts);
+    assert_eq!(reported.member_images, silent.member_images);
+    assert_eq!(reported.member_features, silent.member_features);
+
+    // Set the flag as the search opens, so the build has finished and what
+    // the cancel stops is the search.
+    let flag = AtomicBool::new(false);
+    let cancel_at_search = |event: Event<'_>| {
+        if let Event::Enter {
+            phase: "neighbour search",
+            ..
+        } = event
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let stopped = background_floor_clusters(
+        corpus_view(&corpus),
+        &image_starts,
+        &params,
+        &Progress::to(&cancel_at_search).cancelled_by(&flag),
+    );
+    assert!(flag.load(Ordering::Relaxed), "the search never opened");
+    assert_eq!(stopped.unwrap_err(), ClusterMatchError::Cancelled);
 }
