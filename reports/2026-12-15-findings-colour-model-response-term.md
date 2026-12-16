@@ -28,23 +28,3 @@ what that change covers.
 > named here are still those of calibrations that fit none; they and Track
 > View's mapping time remain to be measured, branch
 > `colour-model-response-term`._
-
-## Code
-
-**The reader names no missing entry of the version 19 colour model**
-
-- **Location:** `read_colour_model_section` in
-  [crates/sfmtool-sfmr-format/src/read.rs](../crates/sfmtool-sfmr-format/src/read.rs).
-- **Problem:** A file of version 19 or later that lacks one of the seven
-  entries version 19 added under `colour_model/` (other than
-  `metadata.json`, which is named), such as
-  `colour_model/image_exposure_offsets.{N}.float32.zst`, is refused with
-  the ZIP reader's "specified file not found in archive", which does not
-  say which entry is missing, while `verify_sfmr` names it ("the file has
-  no …, which every file of version 19 or later carries"). The three
-  response entries of version 20 are named by the reader since this
-  change.
-- **Proposed fix:** Check every entry of the section before reading, as
-  the verifier does, and refuse the first missing one by name; extend the
-  format test that removes each response entry to the seven.
-- **Effort:** a few lines and a test loop. **Risk:** none.

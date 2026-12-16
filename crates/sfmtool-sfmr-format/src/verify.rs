@@ -1516,15 +1516,7 @@ fn verify_colour_model_section<R: Read + Seek>(
         ));
     }
     let first = names.len();
-    names.extend([
-        entries::colour_model_camera_vignetting_covered_radii(c),
-        entries::colour_model_camera_vignetting_rgb_r2_r4_r6(c),
-        entries::colour_model_image_channel_offsets_rgb(n),
-        entries::colour_model_image_exposure_offsets(n),
-        entries::colour_model_image_record_standard_errors_rgb(n),
-        entries::colour_model_image_status(n),
-        entries::colour_model_metadata().to_string(),
-    ]);
+    names.extend(entries::colour_model_entries(n, c));
     if let Some((at, missing)) = names
         .iter()
         .enumerate()
