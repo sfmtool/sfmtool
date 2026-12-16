@@ -106,9 +106,10 @@ pub(crate) fn index_path(node: &SceneNode) -> Option<PathBuf> {
 
 /// `path` spelled with this platform's separator throughout.
 ///
-/// Every index-file path a node keeps goes through it: the paths a build
-/// writes at, and the paths a caller names to open, which a native dialog or
-/// a wire caller can spell with either separator.
+/// Every path a node keeps goes through it: the node's own `.sfmr` path, set
+/// where a node is made from a file and where a Save As re-points it, the
+/// index-file paths a build writes at, and the paths a caller names to open,
+/// which a native dialog or a wire caller can spell with either separator.
 pub(crate) fn normalized(path: &Path) -> PathBuf {
     path.components().collect()
 }

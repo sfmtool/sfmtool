@@ -294,6 +294,8 @@ caller comparing paths, or a person reading the Scene tree's hover text, sees
 two spellings of one file.
 
 > _Status (2026-12-12): **Done** — `open_sift_index` and `open_cluster_patches` rebuild a path they are given from its components, as the build's paths are, so an opened index file is kept, shown on the wire and in the Scene tree, and logged in the platform's own spelling; the same split in a node's own `path` is recorded in `2026-12-12-findings-bugbash-fix-05-index-path-separators.md`, branch `bugbash-fix-05-index-path-separators`._
+>
+> _Status (2026-12-15): **Done** — a node's own `path` is now rebuilt from its components where it is opened and where a Save As re-points it, so `get_scene` gives the node and its index files one spelling, and `specs/gui/mcp-server.md` § "`get_scene`" states it; the findings file is retired, branch `fix-1214b-09-recon-path-spelling`._
 
 ## 9. Opening a photograph reports a ZIP error
 

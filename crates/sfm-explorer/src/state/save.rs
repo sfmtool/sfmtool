@@ -432,7 +432,7 @@ impl AppState {
         let node = &mut self.scene[index];
         node.history.set_disk_serial(serial);
         if repoint {
-            node.path = Some(path.to_path_buf());
+            node.path = Some(crate::sift_index::normalized(path));
             node.label = crate::scene::label_for_path(path);
         }
         let label = if repoint { node.label.clone() } else { label };

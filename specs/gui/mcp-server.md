@@ -761,6 +761,15 @@ a screenshot is worth taking at all, and a second call for it every time is a
 call too many. It is `null` only before the window exists, which no tool call
 can be answered ahead of.
 
+**A node's `path` is spelled with the platform's separator throughout**, as
+its index files' paths are ([index-files.md](index-files.md) § "Where the
+files live"). The node rebuilds the path from its components where it takes
+one, when a file is opened and when a Save As re-points it, so on Windows
+`open_reconstruction { "path": "C:/work/global.sfmr" }` and File ▸ Open's
+dialog give the same `C:\work\global.sfmr`, and one file has one spelling
+however it was opened. A relative path stays relative. The examples in this
+spec write `/`.
+
 **`background_tasks` says whether the viewer is busy, and stops there.** It
 lists every running task, the slow queue's first, then every waiting task, in
 the order each queue will start them, and is empty whenever nothing is running.

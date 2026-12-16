@@ -401,6 +401,31 @@ fn save_as_writes_elsewhere_and_re_points_the_node() {
     assert!(path.exists());
 }
 
+/// A Save As re-points the node at the path spelled the platform's way, as an
+/// open does, however the caller spelled it.
+#[test]
+fn save_as_keeps_the_new_path_spelled_the_platform_s_way() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plain = tmp.path().join("chosen.sfmr");
+    let spelled = PathBuf::from(format!("{}/./chosen.sfmr", tmp.path().display()));
+    assert_ne!(spelled.as_os_str(), plain.as_os_str());
+    let mut state = AppState::new();
+    let id = state.append_node(SceneNode::demo(SfmrReconstruction::demo(16)));
+
+    state
+        .save_node_as(id, &spelled, None)
+        .expect("a writable path");
+
+    assert_eq!(
+        state.scene[0]
+            .path
+            .as_deref()
+            .map(std::path::Path::as_os_str),
+        Some(plain.as_os_str())
+    );
+    assert!(plain.exists());
+}
+
 /// A Save As that states a workspace path records it, and the value the session
 /// holds is the value that reached the disk: the metadata is inside the content
 /// hash, so the stated path is folded into a version of its own even though
