@@ -461,6 +461,70 @@ fn a_fit_of_a_response_does_not_end_on_its_first_round() {
 }
 
 #[test]
+fn a_vignetting_not_converged_beside_a_dropped_response_is_judged_in_the_second_pass() {
+    // The photographs of the test above, with its tolerance that no round
+    // fails to meet. The half fits with the response end on their second
+    // round, converged, and propose it. The passes' fits are capped at one
+    // round: the first pass's fit on every point holds the response, so it
+    // is not converged, and the response is refused for that. The
+    // vignetting's fits are the same ones, but it is not dropped with the
+    // response: the second pass fits it with no response, in one round,
+    // converged, and keeps it.
+    let base = random_model(12, 0.7, 0.1, vec![vignetting(-0.4, -0.1)], 41);
+    let truth = with_response(&base, vec![shoulder(-1.5, 255.0)]);
+    let spec = one_camera(200, 0.02, 77);
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let loose = ColourCalibrationOptions {
+        tolerance_stops: 100.0,
+        ..Default::default()
+    };
+    let run = |term| {
+        calibrate_from_tiles_with(
+            &rendered,
+            &spec.image_cameras,
+            1,
+            &loose,
+            term,
+            CalibrationTestOptions {
+                jackknife_max_rounds: Some(1),
+                ..Default::default()
+            },
+            &AtomicUsize::new(0),
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let calibration = run(ResponseTerm::Fitted);
+    assert_eq!(
+        calibration.camera_response_reasons,
+        vec![Some(UncalibratedResponseReason::NotConverged)]
+    );
+    assert_eq!(calibration.keep_passes, 2);
+    assert_eq!(calibration.camera_vignetting_reasons, vec![None]);
+    let p = calibration.camera_vignetting_p_values[0];
+    assert!(p < 0.1 * VIGNETTING_MAX_P, "p {p}");
+    // The model is the second pass's fit on every point, with the curve
+    // that pass judged and no response.
+    assert!(calibration.judged_fit_returned);
+    let curve = calibration.model.vignetting()[0];
+    assert!(!curve.is_zero());
+    assert_eq!(
+        bits_of(calibration.camera_vignetting_log2_gains_at_covered_radii_rgb[0]),
+        bits_of(curve.log2_gains(curve.covered_radius))
+    );
+    assert!(!calibration.model.response()[0].calibrated);
+    // It is the vignetting the calibration without the term keeps under the
+    // same cap, in its one pass.
+    let without = run(ResponseTerm::Left);
+    assert_eq!(without.keep_passes, 1);
+    assert_eq!(without.camera_vignetting_reasons, vec![None]);
+    assert_eq!(
+        bits_of(without.camera_vignetting_log2_gains_at_covered_radii_rgb[0]),
+        bits_of(calibration.camera_vignetting_log2_gains_at_covered_radii_rgb[0])
+    );
+}
+
+#[test]
 fn the_demo_scene_s_vignetting_is_kept_exactly_where_its_figures_say() {
     // The demo scene's photographs as they are, which need no correction:
     // five photographs in five groups, so the significance is read with

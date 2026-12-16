@@ -156,10 +156,11 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     calibrated, the held-out leftover per channel in stops, with its common
     and chromatic parts, and in stored levels, the rounds, which cameras keep
     a vignetting curve and to what radius, the cameras with data that keep
-    none, and why, which cameras' responses are calibrated, to what level and with what ``log2_response`` there, the
-    cameras with data whose responses are not, and why, and the images left
-    not calibrated. Where the fit on every point ended on the most rounds
-    allowed without meeting its tolerance, the line of the rounds says so."""
+    none, and why, which cameras' responses are calibrated, to what level and
+    with what ``log2_response`` there, the cameras with data whose responses
+    are not, and why, and the images left not calibrated. Where the fit on
+    every point ended on the most rounds allowed without meeting its
+    tolerance, the line of the rounds says so."""
     calibrated = report["calibrated_image_count"]
     images, points = len(names), report["point_count"]
     observations, rounds = report["observation_count"], report["rounds"]

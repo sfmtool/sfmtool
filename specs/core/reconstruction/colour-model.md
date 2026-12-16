@@ -1637,6 +1637,13 @@ leave out a group of photographs, in one pass or two; then the images.
     agree within a standard error. Its cameras' curves are also alike, as
     two lenses of one rig may be expected to be; fitted with no response
     they are not (camera 1's red value is then −0.12).
+  - A curve that is kept need not lower the held-out leftover. Camera 1 of
+    `kerry_park`'s first ground truth keeps a curve that the comparison of
+    leftovers refused. Measured on 2026-12-16 against the calibration that
+    holds no curve for that camera, the file's held-out leftover is lower
+    in red and green and higher in blue: 0.183, 0.182 and 0.210 stops for
+    0.187, 0.184 and 0.205, and 3.88, 4.11 and 4.66 stored levels for
+    4.02, 4.10 and 4.52.
   - The demo scene's photographs need no correction, and its curve is not
     kept. With five groups its `F` is read with two degrees of freedom and
     is not stable. With −1, 0 or +1 added to a random fiftieth of the
@@ -1671,9 +1678,9 @@ leave out a group of photographs, in one pass or two; then the images.
 - **A camera's response** is in one of two states, as an image is:
   **calibrated**, with the fitted coefficient, or **not calibrated**, with a
   coefficient of `0`. Like an image's record, a response is calibrated where
-  the data determine it, whether or not it differs from the identity; like
-  a camera's vignetting, it is kept where it describes held-out points
-  better. A response is proposed on two pairs of half fits, both with the
+  the data determine it, whether or not it differs from the identity; unlike
+  a camera's vignetting, it must also describe held-out points better
+  (condition 2). A response is proposed on two pairs of half fits, both with the
   vignetting of every camera that has a used view: one with no response,
   and the same with a response fitted for every camera that has data for
   one. Each half fits its own
@@ -2874,8 +2881,7 @@ holds the rule that keeps a camera's vignetting, and the passes:
   the curve judged for it reported all the same; camera 0 keeps both terms,
   `keep_passes` is 2, the model returned is the second pass's fit on every
   point, whose curve at the covered radius is the value reported, to the
-  bit, which a value read in the first pass, with camera 1's terms in the
-  model, is not; and 24 fits run.
+  bit; and 24 fits run.
 - **No data**: a camera that took no image given `NoData`, `NaN` figures
   and a covered radius of `0`; and a calibration that calibrates no image
   giving every camera `NoData` and `NaN`.
@@ -2883,6 +2889,15 @@ holds the rule that keeps a camera's vignetting, and the passes:
   tolerance no round fails to meet and a cap of one round, the response is
   `NotConverged` while the fits with no response converge in their one
   round; with a cap of two it is not `NotConverged`.
+- **A vignetting whose first pass did not converge beside a dropped
+  response**: the same photographs and tolerance with the passes' fits
+  held to one round, so that the first pass's fit on every point, which
+  holds the response, is not converged. The response is `NotConverged`,
+  the vignetting is not dropped with it and is kept by the second pass,
+  with `p` under a tenth of the bar and `keep_passes` 2, the model is that
+  pass's fit on every point, to the bit, and the value judged is the one
+  the calibration that fits no response judges under the same cap, in its
+  one pass.
 - **The demo scene** as it is, with five photographs in five groups: the
   vignetting kept exactly where the reported `p` is under the bar, `p` the
   upper tail of the reported `F` with 3 and 2 degrees of freedom, the
