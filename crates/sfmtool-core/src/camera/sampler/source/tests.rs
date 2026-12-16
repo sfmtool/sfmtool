@@ -260,8 +260,8 @@ fn read_source_samples_gives_the_bilinear_value_of_the_whole_level() {
                 let side = samples.side();
                 let b = border as usize;
                 for (k, &[x, y]) in positions.iter().enumerate() {
-                    let window = samples.window(k);
-                    let [fx, fy] = samples.fractions(k);
+                    let window = samples.window(k).unwrap();
+                    let [fx, fy] = samples.fractions(k).unwrap();
                     for c in 0..3 {
                         let v = |r: usize, q: usize| {
                             f32::from(window[((b + r) * side + b + q) * 3 + c])
@@ -375,6 +375,85 @@ fn read_source_rect_returns_the_rectangles_pixels() {
             read_source_rect(&source, &pool, level, rect, &Progress::none()),
             Err(PhotographReadError::OutOfRange { .. })
         ));
+    }
+}
+
+#[test]
+fn source_samples_answer_none_for_a_position_past_the_read() {
+    let image = photograph(40, 30);
+    let (_, source) = sources(&image);
+    let pool = RegionPool::with_capacity(u64::MAX);
+    let positions = [[3.2, 4.7], [20.0, 11.5]];
+    for border in [0, 1] {
+        let samples = read_source_samples(
+            &mut ViewRegions::new(&source, &pool),
+            0,
+            &positions,
+            border,
+            &Progress::none(),
+        )
+        .unwrap();
+        assert_eq!(samples.len(), 2);
+        let side = 2 + 2 * border as usize;
+        assert_eq!(samples.window(1).map(<[u8]>::len), Some(side * side * 3));
+        assert!(samples.fractions(1).is_some());
+        for k in [2, usize::MAX] {
+            assert_eq!(samples.window(k), None, "border {border}, k {k}");
+            assert_eq!(samples.fractions(k), None, "border {border}, k {k}");
+        }
+    }
+}
+
+#[test]
+fn sample_source_grid_refuses_points_it_cannot_read_without_panicking() {
+    let image = photograph(40, 30);
+    let (_, source) = sources(&image);
+    let pool = RegionPool::with_capacity(u64::MAX);
+    let near = [1.0, 0.0, 0.5, 0.0, 1.0, 0.5];
+    let read = |a: &[f64; 6], points: GridPoints<'_>, edge: GridEdge| {
+        sample_source_grid(
+            &mut ViewRegions::new(&source, &pool),
+            a,
+            0,
+            points,
+            edge,
+            &Progress::none(),
+        )
+    };
+    for points in [
+        GridPoints::Window {
+            first: 0,
+            size: usize::MAX,
+        },
+        GridPoints::Pixels {
+            pixels: &[0, 1],
+            resolution: 0,
+        },
+    ] {
+        assert!(matches!(
+            read(&near, points, GridEdge::Clamp),
+            Err(PhotographReadError::OutOfRange { .. })
+        ));
+    }
+    // Grid indices from `i64::MAX`, and a map that moves small indices
+    // 10^30 px, land far off the photograph: `Missing` marks every sample,
+    // `InFrame` refuses the grid, and `Clamp` reads the last pixel.
+    let last: Vec<f32> = (0..3)
+        .map(|c| f32::from(image.get_pixel(39, 29, c).unwrap()))
+        .collect();
+    let small = GridPoints::Window { first: 0, size: 2 };
+    let from_max = GridPoints::Window {
+        first: i64::MAX,
+        size: 2,
+    };
+    let far = [1.0, 0.0, 1e30, 0.0, 1.0, 1e30];
+    for (a, points) in [(&near, from_max), (&far, small)] {
+        let missing = read(a, points, GridEdge::Missing).unwrap().unwrap();
+        assert_eq!(missing.len(), 4 * 3);
+        assert!(missing.iter().all(|v| v.is_nan()));
+        assert_eq!(read(a, points, GridEdge::InFrame).unwrap(), None);
+        let clamped = read(a, points, GridEdge::Clamp).unwrap().unwrap();
+        assert_eq!(clamped, last.repeat(4));
     }
 }
 
@@ -635,7 +714,7 @@ fn a_photograph_that_holds_its_tiles_reads_the_same_under_a_cancelled_progress()
                 .expect("a photograph that holds its tiles");
             out.push(
                 (0..samples.len())
-                    .flat_map(|k| samples.window(k).to_vec())
+                    .flat_map(|k| samples.window(k).unwrap().to_vec())
                     .collect(),
             );
             paths.push(path);

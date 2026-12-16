@@ -53,8 +53,8 @@ fn sobel_and_value_reads_through_a_source_equal_the_whole_level() {
             )
             .unwrap();
             for (k, &[x, y]) in positions.iter().enumerate() {
-                let window = samples.window(k);
-                let [fx, fy] = samples.fractions(k);
+                let window = samples.window(k).unwrap();
+                let [fx, fy] = samples.fractions(k).unwrap();
                 let pixel = |r: usize, q: usize, c: usize| window[(r * 4 + q) * 3 + c];
                 let mut through = [(0.0, 0.0); 3];
                 sobel_from_window(pixel, fx, fy, &mut through);

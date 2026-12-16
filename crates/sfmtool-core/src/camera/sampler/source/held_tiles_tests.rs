@@ -172,8 +172,12 @@ fn the_grid_and_sample_reads_of_their_needed_tiles_equal_the_whole_pyramid() {
             )
             .unwrap();
             for k in 0..positions.len() {
-                assert_eq!(read.window(k), expected.window(k), "level {level}");
-                assert_eq!(read.fractions(k), expected.fractions(k));
+                assert_eq!(
+                    read.window(k).unwrap(),
+                    expected.window(k).unwrap(),
+                    "level {level}"
+                );
+                assert_eq!(read.fractions(k).unwrap(), expected.fractions(k).unwrap());
             }
         }
     }

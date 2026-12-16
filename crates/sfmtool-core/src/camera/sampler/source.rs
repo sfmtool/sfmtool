@@ -539,16 +539,19 @@ impl SourceSamples {
 
     /// Position `k`'s window: `side` rows of `side` pixels of `channels`
     /// bytes, row-major, from `floor(y − 0.5) − border` and
-    /// `floor(x − 0.5) − border`.
-    pub fn window(&self, k: usize) -> &[u8] {
+    /// `floor(x − 0.5) − border`; `None` for a `k` not below [`Self::len`].
+    pub fn window(&self, k: usize) -> Option<&[u8]> {
+        if k >= self.len() {
+            return None;
+        }
         let len = self.side * self.side * self.channels;
-        &self.pixels[k * len..][..len]
+        self.pixels.get(k * len..(k + 1) * len)
     }
 
     /// Position `k`'s in-cell fractions `(fx, fy)`, as the bilinear samplers
-    /// compute them.
-    pub fn fractions(&self, k: usize) -> [f32; 2] {
-        self.fractions[k]
+    /// compute them; `None` for a `k` not below [`Self::len`].
+    pub fn fractions(&self, k: usize) -> Option<[f32; 2]> {
+        self.fractions.get(k).copied()
     }
 }
 

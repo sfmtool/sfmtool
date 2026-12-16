@@ -637,8 +637,8 @@ impl<'a> ViewImage<'a> {
             let values = &mut out.values[k * ch..(k + 1) * ch];
             match &read {
                 Some(samples) => {
-                    let window = samples.window(n);
-                    let [fx, fy] = samples.fractions(n);
+                    let window = samples.window(n).expect("a window per position read");
+                    let [fx, fy] = samples.fractions(n).expect("fractions per position read");
                     let all = samples.channels();
                     for (c, value) in values.iter_mut().enumerate() {
                         *value = bilinear_from_window(|r, q| window[(r * 2 + q) * all + c], fx, fy);
@@ -700,8 +700,8 @@ impl<'a> ViewImage<'a> {
                 }
                 GradientRead::Sobel => match &windows {
                     Some(samples) => {
-                        let window = samples.window(n);
-                        let [fx, fy] = samples.fractions(n);
+                        let window = samples.window(n).expect("a window per position read");
+                        let [fx, fy] = samples.fractions(n).expect("fractions per position read");
                         let all = samples.channels();
                         sobel_from_window(
                             |r, q, c| window[(r * 4 + q) * all + c],
