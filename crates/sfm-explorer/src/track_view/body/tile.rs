@@ -316,32 +316,10 @@ pub(super) fn image(
     }
 }
 
-/// The colour record of the photograph of `recon`'s image `image`, or `None`
-/// where the image is not calibrated in `recon`'s colour model: such an
-/// image has no colour information, so its tiles are drawn as rendered. The
-/// record is made for the photograph's size, its camera's width and height,
-/// the size a calibration reads it at.
-pub(super) fn colour_record(
-    recon: &SfmrReconstruction,
-    image: u32,
-) -> Option<PhotographColourRecord> {
-    let image = image as usize;
-    let model = recon.colour_model().model();
-    if !model.images().get(image)?.calibrated {
-        return None;
-    }
-    let camera_index = recon.image_set.images.get(image)?.camera_index as usize;
-    let camera = recon.image_set.cameras.get(camera_index)?;
-    model
-        .photograph_record(image, camera_index, camera.width, camera.height)
-        .ok()
-}
-
-/// Whether any image of `recon` is calibrated in its colour model: without
-/// one the *Colour Correction* box has nothing to draw.
-pub(super) fn any_image_calibrated(recon: &SfmrReconstruction) -> bool {
-    (recon.colour_model().model().images().iter()).any(|record| record.calibrated)
-}
+/// The colour record of an image's photograph, `None` where the image is not
+/// calibrated, and whether any image is: the rule the 3D view's *Colour
+/// Correction* box reads as well.
+pub(super) use crate::patch_pictures::colour::{any_image_calibrated, colour_record};
 
 /// The reference photograph a track's rows are drawn in the colours of with
 /// *Colour Correction* in effect: the photograph of the track's reference

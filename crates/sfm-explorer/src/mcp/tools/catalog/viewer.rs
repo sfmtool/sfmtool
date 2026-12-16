@@ -692,7 +692,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Change the 3D viewport's display controls, the checkboxes and sliders \
                           of its Display HUD: which layers are drawn (points, camera images, grid, \
                           points at infinity, the orbit target's indicator), point and \
-                          patch sizes, the scene scale, Maintain Z-up, the Advanced sliders, \
+                          patch sizes, whether patches are drawn in the common colour space \
+                          (patch_colour_correction), the scene scale, Maintain Z-up, the \
+                          Advanced sliders, \
                           the Debug overlays (the controls help, the frame rate and whether the \
                           status line shows an agent's actions, show_mcp_status_line), and the \
                           tool strip's tool (navigate or eraser_brush; the brush is refused \

@@ -160,10 +160,14 @@ const MULTIPLIER: SliderRange = SliderRange::logarithmic(0.05, 5.0, 2);
 /// entries open with.
 pub(crate) const SHOW_ALL_MEASUREMENTS_LABEL: &str = "Show all measurements";
 
+/// What the HUD's checkbox that draws the patches in the common colour space
+/// is called, the word Track View's box of the same kind is called too.
+pub(crate) const PATCH_COLOUR_CORRECTION_LABEL: &str = "Colour Correction";
+
 /// One display control of the 3D viewport.
 ///
 /// [`Field::ALL`] is the document's order: the Layers toggles, the Size
-/// sliders, the Patches sliders, the Camera section's checkbox, the Advanced
+/// sliders, the Patches sliders and checkbox, the Camera section's checkbox, the Advanced
 /// sliders and the Debug toggles, which is the order the HUD draws them in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -179,6 +183,7 @@ pub(crate) enum Field {
     PatchOpacity,
     PatchSizeLog2,
     PatchAlphaCutoff,
+    PatchColourCorrection,
     MaintainZUp,
     EdlLineThickness,
     FrustumSizeMultiplier,
@@ -191,7 +196,7 @@ pub(crate) enum Field {
 
 impl Field {
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
-    pub(crate) const ALL: [Field; 20] = [
+    pub(crate) const ALL: [Field; 21] = [
         Field::ShowPoints,
         Field::ShowCameraImages,
         Field::ShowGrid,
@@ -204,6 +209,7 @@ impl Field {
         Field::PatchOpacity,
         Field::PatchSizeLog2,
         Field::PatchAlphaCutoff,
+        Field::PatchColourCorrection,
         Field::MaintainZUp,
         Field::EdlLineThickness,
         Field::FrustumSizeMultiplier,
@@ -229,6 +235,7 @@ impl Field {
             Field::PatchOpacity => "patch_opacity",
             Field::PatchSizeLog2 => "patch_size_log2",
             Field::PatchAlphaCutoff => "patch_alpha_cutoff",
+            Field::PatchColourCorrection => "patch_colour_correction",
             Field::MaintainZUp => "maintain_z_up",
             Field::EdlLineThickness => "edl_line_thickness",
             Field::FrustumSizeMultiplier => "frustum_size_multiplier",
@@ -257,6 +264,7 @@ impl Field {
             Field::PatchOpacity => "Patch opacity",
             Field::PatchSizeLog2 => "Patch size",
             Field::PatchAlphaCutoff => "Patch edge cutoff",
+            Field::PatchColourCorrection => PATCH_COLOUR_CORRECTION_LABEL,
             Field::MaintainZUp => super::MAINTAIN_Z_UP_LABEL,
             Field::EdlLineThickness => "EDL width",
             Field::FrustumSizeMultiplier => "Frustum size",
@@ -277,6 +285,7 @@ impl Field {
             | Field::ShowPointsAtInfinity
             | Field::ShowTargetIndicator
             | Field::ShowAllMeasurements
+            | Field::PatchColourCorrection
             | Field::MaintainZUp
             | Field::ShowControlsHelp
             | Field::ShowFps
@@ -363,6 +372,7 @@ impl Field {
             Field::PatchOpacity => Number(state.patch_opacity),
             Field::PatchSizeLog2 => Number(state.patch_size_log2),
             Field::PatchAlphaCutoff => Number(state.patch_alpha_cutoff),
+            Field::PatchColourCorrection => Flag(state.patch_colour_correction),
             Field::MaintainZUp => Flag(viewer.maintain_z_up),
             Field::EdlLineThickness => Number(state.edl_line_thickness),
             Field::FrustumSizeMultiplier => Number(state.frustum_size_multiplier),
@@ -387,6 +397,7 @@ impl Field {
                     Field::ShowPointsAtInfinity => &mut state.show_points_at_infinity,
                     Field::ShowTargetIndicator => &mut state.show_target_indicator,
                     Field::ShowAllMeasurements => &mut state.show_all_measurements,
+                    Field::PatchColourCorrection => &mut state.patch_colour_correction,
                     Field::MaintainZUp => &mut viewer.maintain_z_up,
                     Field::ShowControlsHelp => &mut state.show_controls_help,
                     Field::ShowFps => &mut state.show_fps,

@@ -1085,3 +1085,53 @@ fn viewport_shortcuts_are_suppressed_while_a_widget_holds_the_keyboard() {
         "a typed '.' stepped the image selection"
     );
 }
+
+// ── Colour Correction ───────────────────────────────────────────────────
+
+/// The Patches section's *Colour Correction* box starts clear, a click ticks
+/// it and writes `AppState::patch_colour_correction`, which the frame hands
+/// the renderer, and the click records the entry `set_viewer_3d_display`
+/// writes for the same field.
+#[test]
+fn the_colour_correction_box_starts_clear_and_a_click_ticks_it() {
+    use crate::viewer_3d::display::{Field, FieldValue};
+
+    let mut state = patch_state();
+    assert!(!state.patch_colour_correction, "off at launch");
+    let mut viewer = Viewer3D::new();
+    viewer.hud_open = true;
+    let ctx = egui::Context::default();
+    // The Patches section starts closed.
+    let mut section = egui::collapsing_header::CollapsingState::load_with_default_open(
+        &ctx,
+        section_id("patches"),
+        false,
+    );
+    section.set_open(true);
+    section.store(&ctx);
+    warm_up(&mut viewer, &ctx, &mut state);
+
+    let label = Field::PatchColourCorrection.label();
+    assert_eq!(label, "Colour Correction");
+    let painted = crate::test_support::painted_text_rects(&ctx, quiet_input(), |ui| {
+        draw(ui, &mut viewer, &mut state, false);
+    });
+    let rect = painted
+        .iter()
+        .find(|text| text.text == label)
+        .map(|text| text.rect)
+        .expect("the Patches section draws the Colour Correction checkbox");
+    click_at(&mut viewer, &ctx, &mut state, rect.center());
+
+    assert!(state.patch_colour_correction, "the click did not tick it");
+    let entry = state
+        .action_log
+        .entries()
+        .last()
+        .expect("the click recorded");
+    assert_eq!(entry.text, "Colour Correction on");
+    assert_eq!(
+        entry.text,
+        Field::PatchColourCorrection.text(FieldValue::Flag(true))
+    );
+}

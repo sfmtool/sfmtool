@@ -226,7 +226,7 @@ Debug closed.
 |---------|----------|
 | **Layers** | Show Points, Show Camera Images, Show Grid, Show Points at Infinity, Target indicator ([viewport-navigation.md](viewport-navigation.md#the-target-indicator-checkbox)), Show all measurements ([measurement-view.md](measurement-view.md#drawing-measurements)) |
 | **Size** | Point Size (log₂, −3…+3) + reset, Infinity Point Size (1–16 px), Length Scale (0.001–100, log) |
-| **Patches** | Patch Opacity, Patch Size, Patch Edge Cutoff; drawn while some node draws patches |
+| **Patches** | Patch Opacity, Patch Size, Patch Edge Cutoff, Colour Correction ([patch-rendering.md](patch-rendering.md#colour-correction)); drawn while some node draws patches |
 | **Camera** | Maintain Z-up ([viewport-navigation.md](viewport-navigation.md#maintain-z-up)), Field of View (10°–120°) + reset |
 | **Advanced** | EDL Line Thickness (0.5–8 px), Frustum Size (0.05–5, log), Target Size (0.05–5, log), Target Fog (0.5–100, log) |
 | **Debug** | Controls-help toggle, fps toggle, MCP status line toggle ([action-log.md](action-log.md#the-viewport-status-line)), touchpad diagnostic counters |

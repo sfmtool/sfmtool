@@ -126,6 +126,7 @@ impl SceneRenderer {
             device,
             queue,
             id,
+            &edited.base,
             added,
             base_count,
             &edited.deleted_points,

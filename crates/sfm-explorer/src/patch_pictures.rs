@@ -12,12 +12,14 @@
 //! cuts a photograph around a patch's outline: Track View's crop beside each
 //! row's tile, and the Track Table's *Crop* cell. [`marks`] is what their
 //! hover views draw over the picture. Each panel reads its photographs
-//! through a [`PanelRegionPool`] of its own.
+//! through a [`PanelRegionPool`] of its own. [`colour`] is the colour model
+//! as Track View's and the 3D view's *Colour Correction* boxes read it.
 
 use sfmtool_core::camera::sampler::{RegionPool, REGION_POOL_BYTES_PER_THREAD};
 
 use crate::state::BUILDING_MIPMAP_LABEL;
 
+pub(crate) mod colour;
 pub(crate) mod crop;
 pub(crate) mod marks;
 

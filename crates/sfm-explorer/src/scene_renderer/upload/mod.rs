@@ -22,6 +22,8 @@ pub(super) use overlay::{
     MASK_ALIVE, MASK_DELETED, MASK_HAS_SURFEL, MASK_HIGHLIGHTED, MASK_PAINTED, MASK_REJECTED,
     MASK_UNDER_BRUSH,
 };
+mod patch_colour;
+pub(super) use patch_colour::ColouredThrough;
 mod patches;
 pub(crate) use patches::marched_codes;
 mod points;

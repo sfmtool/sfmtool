@@ -667,6 +667,14 @@ pub(crate) struct AppState {
     /// carve ragged edges away.
     pub(crate) patch_alpha_cutoff: f32,
 
+    /// The HUD's *Colour Correction* box: draw each patch whose bitmap is the
+    /// render of one calibrated photograph in the reconstruction's common
+    /// colour space, as its own camera would store it, rather than in that
+    /// photograph's own colours. Off by default, as Track View's box of the
+    /// same name is, since it changes how every patch looks. See
+    /// `specs/gui/patch-rendering.md` § "Colour Correction".
+    pub(crate) patch_colour_correction: bool,
+
     /// Every action taken in this session, by whoever took it.
     ///
     /// A field of the state rather than a panel's own, so that every method
@@ -1149,6 +1157,7 @@ impl AppState {
             patch_opacity: 1.0,
             patch_size_log2: 0.0,
             patch_alpha_cutoff: 0.0,
+            patch_colour_correction: false,
             action_log: ActionLog::new(),
             point_size_log2: 0.0,
             show_points_at_infinity: true,

@@ -230,6 +230,15 @@ fn description(field: Field) -> &'static str {
             "Patch texels whose alpha is below this are not drawn (Edge cutoff). A texel whose \
              alpha is 0 carries no colour and is not drawn at any cutoff."
         }
+        Field::PatchColourCorrection => {
+            "Draw each patch whose bitmap is the render of one calibrated photograph in the \
+             reconstruction's common colour space, through its colour model, as the patch's own \
+             camera would have stored it at the common exposure and colour balance with the \
+             photograph's vignetting taken out (Colour Correction). Off by default. A patch \
+             whose photograph is not calibrated, or whose bitmap is not the render of one \
+             photograph, is drawn as stored, and so is every patch of a reconstruction with no \
+             calibrated image. Only the drawing changes."
+        }
         Field::MaintainZUp => {
             "Turn the view back to +Z up whenever it is not looking through a camera (Maintain \
              Z-up). Turning it on eases a rolled view back to level over the next frames."

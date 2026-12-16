@@ -599,10 +599,187 @@ is *hidden* while no node draws patches.
 | **Patch opacity** (slider 0–1) | 1.0 | global multiply on patch color alpha; at 0 the patch pass is skipped and the points that have a patch are drawn as dots |
 | **Patch size** (`patch_size_log2`, −3…+3) | 0 | scale factor on `u/v` half-vecs, mirroring `point_size_log2`; lets you shrink surfels to see between them or grow them to close the surface |
 | **Edge cutoff** (slider 0–1) | 0.0 | `alpha_cutoff` for the coverage discard of the texels that carry colour (0 = every such texel drawn opaque); a texel with alpha `0` is never drawn |
+| **Colour Correction** (checkbox, `patch_colour_correction`) | off | draws each patch that is the render of one calibrated photograph in the reconstruction's common colour space ([Colour Correction](#colour-correction)) |
 
 A shrunk surfel, or one the edge cutoff carves, leaves no dot behind it: the
 point is drawn as its patch, and what the patch does not cover shows what is
 behind it.
+
+---
+
+## Colour Correction
+
+A stored patch bitmap is a render of the point's reference photograph in that
+photograph's own colours, so neighbouring patches whose reference photographs
+were exposed differently are drawn as a patchwork of brightness and colour. A
+reconstruction's colour model
+([`../core/reconstruction/colour-model.md`](../core/reconstruction/colour-model.md))
+holds one colour record per photograph, which puts the photographs in one
+common colour space. The Patches section's **Colour Correction** box draws
+the patches through it. It is the 3D view's counterpart of Track View's box of
+the same name ([track-view.md](track-view.md#colour-correction)), which draws a
+track's rows in its reference photograph's colours.
+
+**The control.** A check box in the HUD's Patches section, after the sliders,
+drawn and recorded as the HUD's other display check boxes are: one entry of
+`viewer_3d::display::Field` (`PatchColourCorrection`), stored in
+`AppState::patch_colour_correction`, its change recorded as `Colour
+Correction on` or `off` under `Display`, kept for the session and not saved
+([viewport-hud.md](viewport-hud.md#state-ownership)), and read and written
+over MCP as `patch_colour_correction`
+([mcp-server.md](mcp-server.md#get_viewer_3d_display--set_viewer_3d_display)).
+It is **off by default**, as Track View's box is, since it changes how every
+patch looks. It is hidden with the section while no node draws patches, as
+the sliders are. Where no image of a reconstruction is calibrated it stays
+enabled and draws that reconstruction's patches as stored, as the HUD's other
+check boxes stay enabled where they have nothing to draw, such as *Points at
+∞* in a reconstruction with no point at infinity; its hover text says so.
+Its hover text reads: "Draw each patch in the reconstruction's common colour
+space, through its colour model: as the patch's own camera would have stored
+it at the common exposure and colour balance, with its photograph's vignetting
+taken out, so patches from photographs exposed differently match. A patch
+whose photograph is not calibrated, or whose bitmap is not the render of one
+photograph, is drawn as stored, and so is every patch while no image is
+calibrated. A value brighter than white is drawn white. Only the drawing
+changes."
+
+**What it draws.** With the box ticked, each patch whose bitmap is the render
+of one calibrated photograph is drawn as its own camera would have stored it
+at the common exposure and colour balance, with the photograph's vignetting
+taken out. Per texel that carries colour (alpha above `0`), on its three
+channels together, with `S_rgb` the stored colour, `p` the reference
+observation's keypoint, `record` the reference photograph's colour record
+(`ColourModel::photograph_record` at its camera's width and height) and
+`curve` the response of the same photograph's camera:
+
+```text
+stored = curve.encode(record.to_common_linear(S_rgb, p))
+level  = clamp(round(stored), 0, 255)            per channel
+```
+
+`to_common_linear` decodes the texel through the camera's response and divides
+it by the photograph's gain at `p`: its exposure offset, its channel offsets
+and its camera's vignetting at `p`'s radius. `encode` stores the result through
+the same camera's response (`ResponseCurve::encode`). The alpha is kept, and a
+texel without colour is drawn as stored. A value the correction lifts past
+white is drawn white, as Track View draws it, and nothing marks a clamped
+patch.
+
+**Why out through the patch's own camera's response.** Encoding through the
+camera the patch was stored by, rather than through the plain sRGB curve,
+keeps a patch whose record is the identity (exposure and channel offsets of
+zero and no vignetting) byte for byte as stored, since the decode and the
+encode through one curve cancel, and keeps the camera's highlights where it
+stored them: a camera whose response compresses its highlights, read through
+its own curve into the common space and written out through the sRGB curve,
+would have every bright texel pushed toward white. So patches whose reference
+photographs share a camera are drawn in one space, and patches of two cameras
+with different responses are each drawn as its own camera would store the
+same light. A camera's response differs from the sRGB curve only above stored
+level 128 ([the response](../core/reconstruction/colour-model.md#the-response)),
+so on a rig such as `kerry_park`'s two fisheye cameras, a surface the two
+cameras both see is drawn at the common exposure and balance in each camera's
+patches, and where their responses differ its highlights still differ by the
+difference between the two curves.
+
+**Where the vignetting is taken.** A stored bitmap does not carry the
+photograph positions its texels were sampled at, and the upload has none at
+hand: rebuilding them needs the patch's warp through its reference view
+(`view_tile_sample_positions`), per patch. So the whole patch takes the
+vignetting at its reference observation's keypoint, the photograph position of
+its centre. A texel's gain then differs from the one at its own position by the
+vignetting curve's slope times the difference in normalised radius. For a
+patch that spans 2% of the centre-to-corner distance on a curve that falls one
+stop from centre to corner as `r²`, that is at most 0.02 stops, 1.4% of the
+light, under one stored level at mid-grey; a larger patch near the corner of a
+strongly vignetted camera differs by proportionally more. On the curves a
+calibration fits to `kerry_park`'s two 480-pixel fisheye cameras, which rise
+and fall within the covered radius, a texel 0.03 of the centre-to-corner
+distance (about 10 pixels) from the keypoint differs by up to 0.09 stops, and
+one 0.06 away by up to 0.14 stops, about 10% of the light. That difference is
+the vignetting across the patch, which the stored bitmap holds as well: the
+correction takes out its value at the keypoint and leaves its variation
+across the patch as stored.
+
+**Which patches are drawn as stored**, each for its reason:
+
+- **A patch whose bitmap is not the render of one photograph**: a point whose
+  reference observation is `-1`, a mean of the views an older file stores or
+  the render of an observation an edit has since removed, or a point set with
+  no reference column. Which patch is the render of one photograph is decided
+  by the point's reference observation (`PointSet::reference_observations`),
+  the column Track View reads its reference from
+  (`crate::bench::reference_in_use`), so the two views agree. A column the
+  viewer rendered for display has the observation that render picked, and is
+  corrected through it.
+- **A patch whose reference observation has no keypoint**, since there is no
+  position to take the vignetting at.
+- **A patch whose reference photograph is not calibrated**, which has no
+  colour record
+  ([`../drafts/image-photometric-model.md`](../drafts/image-photometric-model.md#images-that-are-not-calibrated)).
+  It is not drawn in another photograph's colours instead.
+- **Every patch of a reconstruction with no calibrated image**, which is the
+  rule above for each.
+- **A point drawn without a bitmap**, as a dot: its colour is the point's
+  stored colour, a property of the point and not of a photograph. Whatever
+  wrote the point chose it, a solve or, for a point a bench commit or a fit
+  writes, the bitmap's centre texel at that moment, and nothing reads it back
+  from a photograph when it is drawn, so the box leaves it as stored.
+
+Only the drawing changes: no stored bitmap, reading or file is modified, Track
+View's header patch and the Track Table's patches stay as stored, and toggling
+the box pushes no version.
+
+**Where the correction runs.** On the CPU, as the atlas's tiles are written,
+through the core functions themselves (`PhotographColourRecord::to_common_linear`
+and `ResponseCurve::encode`), so each texel is exactly what they give; a
+shader would have to reproduce the response curve's inverse, which is read
+from a table of 256 levels. A record is made once per photograph and a curve
+once per camera, and the tiles of one row of atlas cells are corrected in
+parallel before the row is uploaded
+([`upload/patch_colour.rs`](../../crates/sfm-explorer/src/scene_renderer/upload/patch_colour.rs)).
+It runs where the atlas upload runs, in the frame's uploads on the UI thread,
+under the `patch colour` phase of the frame's Action Log entry. A toggle or a
+change of model writes the atlas's tiles again in place, into the texture the
+node holds, keeping its grid, instances and liveness. Measured in a release
+build on the headless device, so without the driver's copy into the texture,
+on the demo scene with a colour model with a response: ticking the box costs
+about 11 ms for 1,200 patches at 16 texels a side and 21 ms at 32, a
+calibration landing on a ticked box about the same, and clearing it, which
+writes the stored bytes, 2 to 3 ms. At 100,000 patches ticking it costs
+0.3 s at 16 texels a side and 1.0 s at 32, about twice the atlas's own
+upload (0.13 s and 0.47 s), and clearing it about the upload. A frame on which
+nothing changed compares one model with another and writes nothing.
+
+**Staying current.** Each atlas keeps what it was written through
+(`PatchResources::coloured_through`): a copy of the colour model, one record
+per image and one curve and one response per camera, and per slot the
+reference photograph, its camera and size and the keypoint, or nothing for an
+atlas written as stored. It is compared by value, as Track View's mapped tiles
+keep theirs, not by an address or a version:
+
+- **Every frame**, after the node's uploads and before anything is drawn,
+  `SceneRenderer::follow_patch_colour` compares the model each atlas holds,
+  the base's and the additions', with the one the box asks for: none while
+  the box is clear or no image is calibrated, else the node's colour model.
+  Where they differ it writes the atlas again. That is a tick or a clear of
+  the box, and a model that changed with no new upload. The comparison is
+  linear in the image count, and nothing at all while the box is clear and
+  the atlas holds nothing.
+- **A new base** (a calibration, a drop of the model, an undo or a redo, and
+  any bulk edit) is uploaded through the model it holds. Where the upload
+  keeps the atlas, because the bitmaps and the packing are the same, it
+  compares the whole of what the atlas was written through, the model and
+  each slot's photograph and keypoint, and writes the tiles again where any
+  differs, so a change of a point's reference, or of the keypoint it is
+  anchored on, is drawn on the frame it lands.
+- **The overlay's additions** are written through the model when their atlas
+  is built, and followed by the per-frame comparison as the base's are.
+- **A switch between reconstructions** needs nothing: each node's atlases keep
+  their own.
+
+So a tick of the box, a calibration, a drop, an undo or a redo is drawn on the
+frame it lands, with no frame of the old colours.
 
 ---
 

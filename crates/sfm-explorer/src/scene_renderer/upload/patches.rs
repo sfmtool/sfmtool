@@ -3,12 +3,14 @@
 
 //! Patch surfel instance buffer + bitmap atlas upload.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::super::gpu_types::{PatchInstance, PatchUniforms};
 use super::super::recon::PatchResources;
 use super::super::SceneRenderer;
 use super::atlas::{write_band, Band};
+use super::patch_colour::PatchColouring;
 use super::Uploaded;
 use crate::scene::ReconId;
 use sfmtool_core::progress::Progress;
@@ -61,6 +63,10 @@ impl SceneRenderer {
         {
             let _phase = progress.detail_phase("repack");
             if self.repack_patches(device, id, &recon.point_set) {
+                // The same tiles in the same slots, but the colour model, or
+                // which photograph and keypoint a tile is corrected through,
+                // may have moved with the base.
+                self.recolour_patches(queue, id, recon, &recon.point_set, AtlasOf::Base);
                 self.mark_points_with_surfels(queue, id);
                 return Uploaded::Reused;
             }
@@ -75,6 +81,7 @@ impl SceneRenderer {
             device,
             queue,
             id,
+            recon,
             &recon.point_set,
             0,
             &std::collections::HashSet::new(),
@@ -188,12 +195,19 @@ impl SceneRenderer {
     /// base arrives with an empty overlay and every patch of it starts alive,
     /// while the additions are rebuilt *under* a standing overlay that may
     /// already have deleted one of them.
+    ///
+    /// `recon` is the reconstruction whose images the point set's
+    /// observations name, the node's base for either caller, whose colour
+    /// model the tiles are written through while
+    /// [`SceneRenderer::patch_colour_correction`] is set
+    /// ([`super::patch_colour`]).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build_patch_resources(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         id: ReconId,
+        recon: &SfmrReconstruction,
         point_set: &sfmtool_core::PointSet,
         index_offset: u32,
         deleted: &std::collections::HashSet<u32>,
@@ -283,37 +297,24 @@ impl SceneRenderer {
         });
         drop(atlas_phase);
 
-        // Fill the atlas one row of cells at a time and upload each row in a
-        // single call. The bitmaps are tile-major and the atlas is grid-major,
-        // so somebody has to scatter one into the other: a `write_texture` per
-        // tile asks the driver to, and pays a call per tile, which on tens of
-        // thousands of patches is the upload. See [`super::atlas`].
         let mut tiles_phase = progress.detail_phase("tiles");
-        let mut band = Band::new(atlas_width, resolution);
-        for (slot, &point) in point_indices
-            .iter()
-            .enumerate()
-            .take(patch_count_clamped as usize)
-        {
-            let tile = bitmaps.index_axis(ndarray::Axis(0), point as usize);
-            let idx_in_page = slot as u32 % patches_per_page;
-            let col = idx_in_page % cols;
-            band.place_rgba(col, tile.as_slice().expect("a contiguous tile"));
-
-            // A page holds whole rows of cells, so a page boundary is always a
-            // band boundary too and the last cell of a row is the only test.
-            if col + 1 == cols || slot + 1 == patch_count_clamped as usize {
-                band.blank_from(col + 1);
-                write_band(
-                    queue,
-                    &texture,
-                    &band,
-                    slot as u32 / patches_per_page,
-                    idx_in_page / cols,
-                    resolution,
-                );
-            }
-        }
+        let packed = &point_indices[..patch_count_clamped as usize];
+        let colouring = super::patch_colour::wanted_model(recon, self.patch_colour_correction)
+            .map(|model| PatchColouring::new(model, recon, point_set, packed));
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let written = write_colour_tiles(
+            queue,
+            &texture,
+            ColourGrid {
+                resolution,
+                cols,
+                patches_per_page,
+            },
+            bitmaps,
+            packed,
+            colouring.as_ref(),
+        );
+        let coloured_through = colouring.as_ref().map(PatchColouring::coloured_through);
         progress_note!(
             tiles_phase,
             "{patch_count_clamped} at {resolution}×{resolution} px in {} bands",
@@ -456,8 +457,11 @@ impl SceneRenderer {
             atlas_cols: cols,
             atlas_rows: actual_rows_per_page,
             patches_per_page,
+            coloured_through,
             #[cfg(test)]
             built_liveness: alive,
+            #[cfg(test)]
+            written_tiles: written.tiles,
         };
 
         let atlas_bytes = atlas_width as u64 * atlas_height as u64 * 4 * num_pages as u64;
@@ -473,6 +477,206 @@ impl SceneRenderer {
         );
         Some(resources)
     }
+
+    /// Rewrite `id`'s patch atlases where they were not written through the
+    /// colour model the HUD's *Colour Correction* box asks for: the base's
+    /// and the additions', each compared on its own
+    /// ([`super::patch_colour::model_is_current`]).
+    ///
+    /// Called by the frame on every node after its uploads and before
+    /// anything is drawn, so a tick of the box, a calibration, a drop of the
+    /// model, an undo or a redo is drawn on the frame it lands, with no frame
+    /// of the old colours. A new base or addition set has been written
+    /// through the current model by its own upload already, so this compares
+    /// one model with another and writes nothing. The comparison is of the
+    /// model's values, one record per image and one curve and one response
+    /// per camera, as Track View's mapped tiles keep theirs.
+    ///
+    /// [`Uploaded::Built`] with the tiles written, or [`Uploaded::Reused`]
+    /// where both atlases were current.
+    pub(crate) fn follow_patch_colour(
+        &mut self,
+        queue: &wgpu::Queue,
+        id: ReconId,
+        edited: &sfmtool_core::EditedReconstruction,
+        progress: &Progress<'_>,
+    ) -> Uploaded {
+        let recon: &SfmrReconstruction = &edited.base;
+        let wanted = super::patch_colour::wanted_model(recon, self.patch_colour_correction);
+        let Some(bundle) = self.recons.get(&id) else {
+            return Uploaded::Reused;
+        };
+        let stale = |patch: Option<&PatchResources>| {
+            patch.is_some_and(|patch| {
+                !super::patch_colour::model_is_current(patch.coloured_through.as_ref(), wanted)
+            })
+        };
+        let base_stale = stale(bundle.patch.as_ref());
+        let additions_stale = stale(
+            bundle
+                .additions
+                .as_ref()
+                .and_then(|additions| additions.patch.as_ref()),
+        );
+        if !base_stale && !additions_stale {
+            return Uploaded::Reused;
+        }
+        let _phase = progress.detail_phase("recolour");
+        let mut written = 0;
+        if base_stale {
+            written += self.recolour_patches(queue, id, recon, &recon.point_set, AtlasOf::Base);
+        }
+        if additions_stale {
+            written += self.recolour_patches(queue, id, recon, &edited.added, AtlasOf::Additions);
+        }
+        Uploaded::Built(written)
+    }
+
+    /// Write `id`'s `which` atlas again in place, from `point_set`'s stored
+    /// bitmaps, through the colour model the box asks for, unless it already
+    /// holds exactly that: the same model and the same source for every
+    /// slot. Its texture, grid, instances and liveness are kept, since the
+    /// same points sit in the same slots. The tiles written, `0` where none.
+    fn recolour_patches(
+        &mut self,
+        queue: &wgpu::Queue,
+        id: ReconId,
+        recon: &SfmrReconstruction,
+        point_set: &sfmtool_core::PointSet,
+        which: AtlasOf,
+    ) -> usize {
+        let wanted = super::patch_colour::wanted_model(recon, self.patch_colour_correction);
+        let Some(bundle) = self.recons.get_mut(&id) else {
+            return 0;
+        };
+        let patch = match which {
+            AtlasOf::Base => bundle.patch.as_mut(),
+            AtlasOf::Additions => bundle
+                .additions
+                .as_mut()
+                .and_then(|additions| additions.patch.as_mut()),
+        };
+        let Some(patch) = patch else {
+            return 0;
+        };
+        let bitmaps = Arc::clone(&patch.uploaded_bitmaps);
+        let colouring =
+            wanted.map(|model| PatchColouring::new(model, recon, point_set, &patch.packed_points));
+        let current = match &colouring {
+            Some(colouring) => colouring.is_written(patch.coloured_through.as_ref()),
+            None => patch.coloured_through.is_none(),
+        };
+        if current {
+            return 0;
+        }
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let written = write_colour_tiles(
+            queue,
+            &patch.atlas_texture,
+            ColourGrid {
+                resolution: bitmaps.shape()[1] as u32,
+                cols: patch.atlas_cols,
+                patches_per_page: patch.patches_per_page,
+            },
+            &bitmaps,
+            &patch.packed_points,
+            colouring.as_ref(),
+        );
+        patch.coloured_through = colouring.as_ref().map(PatchColouring::coloured_through);
+        #[cfg(test)]
+        {
+            patch.written_tiles = written.tiles;
+        }
+        patch.packed_points.len()
+    }
+}
+
+/// Which of a node's two patch atlases: the base's, or the overlay's
+/// additions'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AtlasOf {
+    Base,
+    Additions,
+}
+
+/// The colour atlas's grid as the tile writer reads it.
+#[derive(Debug, Clone, Copy)]
+struct ColourGrid {
+    resolution: u32,
+    cols: u32,
+    patches_per_page: u32,
+}
+
+/// The tiles one write of an atlas placed, slot by slot, as the bytes that
+/// went to the GPU: what a headless test cannot read back from the texture.
+/// Empty outside tests.
+#[derive(Debug, Default)]
+struct WrittenTiles {
+    #[cfg(test)]
+    tiles: Vec<Vec<u8>>,
+}
+
+/// Fill the colour atlas `texture`, laid out on `grid`, with the tiles of
+/// the points in `packed`, slot by slot: each point's bitmap row of
+/// `bitmaps`, through `colouring` where there is one
+/// ([`PatchColouring::tile`]) and as stored where there is none.
+///
+/// One row of cells at a time, each row uploaded in a single call. The
+/// bitmaps are tile-major and the atlas is grid-major, so somebody has to
+/// scatter one into the other: a `write_texture` per tile asks the driver
+/// to, and pays a call per tile, which on tens of thousands of patches is
+/// the upload. See [`super::atlas`]. The tiles of one row are corrected in
+/// parallel before they are placed.
+fn write_colour_tiles(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    grid: ColourGrid,
+    bitmaps: &ndarray::Array4<u8>,
+    packed: &[u32],
+    colouring: Option<&PatchColouring<'_>>,
+) -> WrittenTiles {
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut written = WrittenTiles::default();
+    let mut band = Band::new(texture.width(), grid.resolution);
+    let cols = grid.cols as usize;
+    for (row, slots) in packed.chunks(cols).enumerate() {
+        let first = row * cols;
+        let stored: Vec<(usize, &[u8])> = slots
+            .iter()
+            .enumerate()
+            .map(|(k, &point)| {
+                let tile = bitmaps.index_axis(ndarray::Axis(0), point as usize);
+                (first + k, tile.to_slice().expect("a contiguous tile"))
+            })
+            .collect();
+        let tiles: Vec<Cow<'_, [u8]>> = match colouring {
+            Some(colouring) => colouring.tiles(&stored),
+            None => stored
+                .iter()
+                .map(|&(_, tile)| Cow::Borrowed(tile))
+                .collect(),
+        };
+        for (col, tile) in tiles.iter().enumerate() {
+            band.place_rgba(col as u32, tile);
+        }
+        band.blank_from(tiles.len() as u32);
+        // A page holds whole rows of cells, so a page boundary is always a
+        // band boundary too.
+        let idx_in_page = first as u32 % grid.patches_per_page;
+        write_band(
+            queue,
+            texture,
+            &band,
+            first as u32 / grid.patches_per_page,
+            idx_in_page / grid.cols,
+            grid.resolution,
+        );
+        #[cfg(test)]
+        written
+            .tiles
+            .extend(tiles.into_iter().map(|tile| tile.into_owned()));
+    }
+    written
 }
 
 /// The liveness buffer one atlas starts from: `MASK_DELETED` for a slot whose

@@ -66,6 +66,15 @@ const HUD_COLLAPSE_GLYPH: &str = "🗙";
 const HUD_EXPAND_NAME: &str = "⚙ Display controls";
 const HUD_COLLAPSE_NAME: &str = "🗙 Collapse display controls";
 
+/// The hover text of the Patches section's *Colour Correction* box.
+const PATCH_COLOUR_CORRECTION_HOVER: &str = "Draw each patch in the \
+    reconstruction's common colour space, through its colour model: as the patch's own camera \
+    would have stored it at the common exposure and colour balance, with its photograph's \
+    vignetting taken out, so patches from photographs exposed differently match. A patch whose \
+    photograph is not calibrated, or whose bitmap is not the render of one photograph, is drawn \
+    as stored, and so is every patch while no image is calibrated. A value brighter than white \
+    is drawn white. Only the drawing changes.";
+
 /// Stable id of one collapsible section, independent of the `Ui` that hosts it.
 ///
 /// Explicit ids (rather than `CollapsingHeader`'s id-salt-plus-parent scheme)
@@ -336,6 +345,13 @@ impl Viewer3D {
                     Field::PatchAlphaCutoff,
                     "Edge cutoff",
                 );
+                checkbox(
+                    ui,
+                    log,
+                    &mut state.patch_colour_correction,
+                    Field::PatchColourCorrection,
+                )
+                .on_hover_text(PATCH_COLOUR_CORRECTION_HOVER);
             });
         }
 

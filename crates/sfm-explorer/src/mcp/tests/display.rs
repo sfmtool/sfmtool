@@ -612,6 +612,41 @@ fn get_viewer_3d_display_returns_the_defaults() {
     assert_eq!(document["maintain_z_up"], true);
     assert_eq!(document["show_fps"], true);
     assert_eq!(document["show_mcp_status_line"], true);
+    assert_eq!(document["patch_colour_correction"], false);
+}
+
+/// `patch_colour_correction` goes over the wire and back, writes the state the
+/// frame hands the renderer, and records the HUD box's words.
+#[test]
+fn patch_colour_correction_goes_over_the_wire_and_back() {
+    let (mut state, mut viewer) = two_reconstructions();
+    let reply = set_viewer_3d(
+        &mut state,
+        &mut viewer,
+        json!({ "patch_colour_correction": true }),
+    );
+    assert_eq!(reply["patch_colour_correction"], true);
+    assert!(state.patch_colour_correction);
+    assert_eq!(
+        viewer_3d_display(&mut state, &mut viewer)["patch_colour_correction"],
+        true
+    );
+    assert_eq!(
+        state
+            .action_log
+            .entries()
+            .rev()
+            .find(|e| e.kind == Kind::Display)
+            .map(|e| e.text.as_str()),
+        Some("Colour Correction on")
+    );
+    let reply = set_viewer_3d(
+        &mut state,
+        &mut viewer,
+        json!({ "patch_colour_correction": false }),
+    );
+    assert_eq!(reply["patch_colour_correction"], false);
+    assert!(!state.patch_colour_correction);
 }
 
 /// `show_mcp_status_line` goes over the wire and back, and off it empties the
@@ -1019,6 +1054,7 @@ fn every_viewer_3d_display_field_records_the_hud_s_words() {
             "Patch opacity 1.00",
             "Patch size 1.0",
             "Patch edge cutoff 1.00",
+            "Colour Correction off",
             "Maintain Z-up off",
             "EDL width 1.0",
             "Frustum size 1.00",
