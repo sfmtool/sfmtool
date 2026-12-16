@@ -130,6 +130,8 @@ Outbound links and identifier hits are counted outside any heading named Impleme
 
 The shared pattern: `camrig`, `kdf`, `matches` and `sfmr` each name the reader functions, an error variant, "the Python bindings raise as `OSError`", the version constants and a `types.rs` link inside § Format versions. `format-versions.md` § "How a format spec presents its versions" could say that the section holds the versions, the rule and the message text, and that the names go under Implementations, as `sift-file-format.md` does.
 
+> _Status (2026-12-15): **Done** — `format-versions.md` § "How a format spec presents its versions" now says that the Format versions section quotes each refusal message and calls the actors a reader, a writer and a verifier, and that the reader and writer functions, the error variant, the exception a binding raises, the version constants and their file are named under Implementations, as `sift-file-format.md` does; the four specs already keep their names there, and `sift-file-format.md` and `camrig-file-format.md` now quote their unsupported-version message too, branch `fix-1214b-20-format-versions-implementations`._
+
 Every 2026-11-14 check-6 status line was re-checked against the specs and the format crates and holds.
 
 ## Sampled specs
