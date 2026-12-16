@@ -27,9 +27,10 @@
 /// `row_indices` yields, in the order it yields them.
 ///
 /// Every index must name a row wholly inside `rows`; one that does not
-/// panics. This is the module's own invariant, not a check on caller input:
-/// each caller passes a permutation of rows of an array it has already
-/// checked, the public sweeps refusing a feature array of the wrong length
+/// panics. This is an invariant of the matchers in [`super`], not a check on
+/// caller input: each caller passes rows of an array it has already checked,
+/// in a new order (the polar sweep only the rows it keeps), the public sweeps
+/// refusing a feature array of the wrong length
 /// with [`MatchImagePairError::FeatureArrayLength`](super::MatchImagePairError::FeatureArrayLength)
 /// before they sort.
 pub(super) fn gather_rows<T: Copy>(
