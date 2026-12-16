@@ -333,11 +333,11 @@ pub(super) fn show(
                     ui.close();
                 }
             });
-            // No View menu: the display controls it used to hold belong
-            // to the 3D viewport's own HUD (`viewer_3d/hud.rs`), on the
-            // principle that a panel owns its controls. What *is*
-            // app-global about the window is which panels are in it,
-            // and that is the Panels menu below rather than a View one.
+            // No View menu: the display controls belong to the 3D
+            // viewport's own HUD (`viewer_3d/hud.rs`), on the principle
+            // that a panel owns its controls. What *is* app-global about
+            // the window is which panels are in it, and that is the
+            // Panels menu below rather than a View one.
             ui.menu_button("Panels", |ui| {
                 panels_menu(ui, app_state, window_host);
             });
