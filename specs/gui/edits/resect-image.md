@@ -336,9 +336,9 @@ The tracks lead and the clusters support them.
      member's refined position. A position the member's camera does not see,
      by the rule every pose residual reads
      ([absolute-pose.md](../../core/geometry/absolute-pose.md) § Definitions),
-     or one that projects outside the member's frame, does not agree. A cluster that
-     fails is dropped whole and contributes nothing; no member is removed and
-     the rest re-triangulated.
+     or one that projects outside the member's frame, does not agree. A
+     cluster that fails is dropped whole and contributes nothing; no member is
+     removed and the rest re-triangulated.
 
   The pair is the target member's refined position against that triangulated
   position. A cluster reaching several targets is triangulated once.
