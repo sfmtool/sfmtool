@@ -1152,9 +1152,10 @@ image. Filtering is applied in order:
    within the prefix (per-feature check, since large features are at the start).
 4. **tracked_only** — Excludes features without an associated 3D point.
 
-**I/O optimization**: `sfmtool_sift_format::read_sift_partial(path, count)`
-already skips reading the tail of the arrays at the file level, so
-`max_features` saves real I/O for large `.sift` files. The size threshold
+**I/O optimization**: `sfmtool_sift_format::read_sift_partial(path, count,
+progress)` keeps the first `count` rows of each feature entry. It still
+decompresses each entry whole, so `max_features` saves the copy of the tail
+rather than its read. The size threshold
 requires reading affine shapes to check, but since features are sorted, only
 `max_features` entries need to be read before truncating further.
 

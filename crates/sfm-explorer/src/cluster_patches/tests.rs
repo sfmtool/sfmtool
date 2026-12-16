@@ -277,7 +277,12 @@ fn assert_the_file_holds_what_the_two_cli_steps_make(dir: &Path) {
         let path = sift[image as usize]
             .as_ref()
             .expect("a member has features");
-        let data = sfmtool_sift_format::read_sift_partial(path, feature as usize + 1).unwrap();
+        let data = sfmtool_sift_format::read_sift_partial(
+            path,
+            feature as usize + 1,
+            &sfmtool_core::progress::Progress::none(),
+        )
+        .unwrap();
         let row = feature as usize;
         detected_positions[[k, 0]] = data.positions_xy[[row, 0]];
         detected_positions[[k, 1]] = data.positions_xy[[row, 1]];

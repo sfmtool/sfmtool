@@ -678,8 +678,11 @@ fn read_features(
             if phase.is_cancelled() {
                 return Ok(None);
             }
-            let data = match sfmtool_sift_format::read_sift_features(slot.path) {
+            // Each read gets the build's cancellation but not its reports,
+            // which the tally of files covers.
+            let data = match sfmtool_sift_format::read_sift_features(slot.path, &phase.silenced()) {
                 Ok(data) => data,
+                Err(sfmtool_sift_format::SiftError::Cancelled(_)) => return Ok(None),
                 Err(e) => return Err(format!("Cannot read {}: {e}", slot.path.display())),
             };
             // The file is opened twice, so a file rewritten between the two

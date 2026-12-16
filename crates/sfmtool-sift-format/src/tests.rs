@@ -3,6 +3,7 @@
 
 use crate::*;
 use ndarray::{Array2, Array3};
+use sfmtool_progress::Progress;
 
 /// Create minimal valid version 2 SiftData for testing.
 fn make_test_data() -> SiftData {
@@ -60,10 +61,10 @@ fn test_round_trip() {
     let path = dir.join("test.sift");
 
     // Write
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
     // Read back
-    let loaded = read_sift(&path).unwrap();
+    let loaded = read_sift(&path, &Progress::none()).unwrap();
 
     // Verify metadata
     assert_eq!(loaded.metadata.image_name, "test_image.jpg");
@@ -88,9 +89,9 @@ fn test_round_trip_verify() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
-    let (valid, errors) = verify_sift(&path).unwrap();
+    let (valid, errors) = verify_sift(&path, &Progress::none()).unwrap();
     assert!(valid, "Verification failed: {:?}", errors);
     assert!(errors.is_empty());
 }
@@ -102,7 +103,7 @@ fn test_read_metadata_only() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
     let (tool_meta, meta, hash) = read_sift_metadata(&path).unwrap();
     assert_eq!(meta.image_name, "test_image.jpg");
@@ -118,10 +119,10 @@ fn test_read_thumbnail_only() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
     let (meta, hash, thumbnail) = read_sift_thumbnail(&path).unwrap();
-    let full = read_sift(&path).unwrap();
+    let full = read_sift(&path, &Progress::none()).unwrap();
     assert_eq!(thumbnail, data.thumbnail_y_x_rgb);
     assert_eq!(meta.image_file_xxh128, full.metadata.image_file_xxh128);
     assert_eq!(hash.content_xxh128, full.content_hash.content_xxh128);
@@ -134,8 +135,8 @@ fn test_content_hash_populated() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    write_sift(&path, &data, 3).unwrap();
-    let loaded = read_sift(&path).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
+    let loaded = read_sift(&path, &Progress::none()).unwrap();
     // Frozen from the writer at 6ab59c8d, before the in-memory readings
     // stopped being optional, so a change to the bytes written shows here.
     assert_eq!(
@@ -155,10 +156,10 @@ fn test_partial_read() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
     // Read only first 2 features
-    let partial = read_sift_partial(&path, 2).unwrap();
+    let partial = read_sift_partial(&path, 2, &Progress::none()).unwrap();
     assert_eq!(partial.positions_xy.shape(), &[2, 2]);
     assert_eq!(partial.affine_shapes.shape(), &[2, 2, 2]);
     assert_eq!(partial.descriptors.shape(), &[2, 128]);
@@ -180,10 +181,11 @@ fn test_read_positions_descriptors_reads_what_read_sift_features_reads() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
-    let (positions_xy, descriptors) = read_sift_positions_descriptors(&path).unwrap();
-    let features = read_sift_features(&path).unwrap();
+    let (positions_xy, descriptors) =
+        read_sift_positions_descriptors(&path, &Progress::none()).unwrap();
+    let features = read_sift_features(&path, &Progress::none()).unwrap();
     assert_eq!(positions_xy, features.positions_xy);
     assert_eq!(descriptors, features.descriptors);
     // And both are what was written.
@@ -234,7 +236,7 @@ fn test_corrupt_feature_entries_are_errors() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
     // A truncated descriptors entry is an error naming the entry, the same
     // error from both readers that read it.
@@ -242,12 +244,15 @@ fn test_corrupt_feature_entries_are_errors() {
     let stored = stored_entry(&path, &descriptors);
     let truncated = dir.join("truncated.sift");
     replace_entry(&path, &truncated, &descriptors, &stored[..stored.len() - 3]);
-    let err = read_sift_positions_descriptors(&truncated).unwrap_err();
+    let err = read_sift_positions_descriptors(&truncated, &Progress::none()).unwrap_err();
     assert!(matches!(err, SiftError::InvalidFormat(_)), "{err}");
     assert!(err.to_string().contains(&descriptors), "{err}");
     assert_eq!(
         err.to_string(),
-        read_sift_features(&truncated).err().unwrap().to_string()
+        read_sift_features(&truncated, &Progress::none())
+            .err()
+            .unwrap()
+            .to_string()
     );
 
     // A descriptors entry holding one feature too few is the length check's
@@ -259,11 +264,14 @@ fn test_corrupt_feature_entries_are_errors() {
     )
     .unwrap();
     replace_entry(&path, &short, &descriptors, &one_fewer);
-    let err = read_sift_positions_descriptors(&short).unwrap_err();
+    let err = read_sift_positions_descriptors(&short, &Progress::none()).unwrap_err();
     assert!(matches!(err, SiftError::ShapeMismatch(_)), "{err}");
     assert_eq!(
         err.to_string(),
-        read_sift_features(&short).err().unwrap().to_string()
+        read_sift_features(&short, &Progress::none())
+            .err()
+            .unwrap()
+            .to_string()
     );
 
     // A corrupt affine shapes entry fails the reader that reads it, and not
@@ -271,9 +279,12 @@ fn test_corrupt_feature_entries_are_errors() {
     let affine = crate::types::affine_shapes_entry_name(n);
     let bad_affine = dir.join("bad_affine.sift");
     replace_entry(&path, &bad_affine, &affine, b"not a zstd frame");
-    let err = read_sift_features(&bad_affine).err().unwrap();
+    let err = read_sift_features(&bad_affine, &Progress::none())
+        .err()
+        .unwrap();
     assert!(err.to_string().contains(&affine), "{err}");
-    let (positions_xy, descriptors) = read_sift_positions_descriptors(&bad_affine).unwrap();
+    let (positions_xy, descriptors) =
+        read_sift_positions_descriptors(&bad_affine, &Progress::none()).unwrap();
     assert_eq!(
         positions_xy.as_flattened(),
         data.positions_xy.as_slice().unwrap()
@@ -288,10 +299,10 @@ fn test_partial_read_oversize() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
     // Request more than available — should return all
-    let partial = read_sift_partial(&path, 100).unwrap();
+    let partial = read_sift_partial(&path, 100, &Progress::none()).unwrap();
     assert_eq!(partial.positions_xy.shape(), &[4, 2]);
 }
 
@@ -305,7 +316,7 @@ fn test_write_validation_wrong_positions_shape() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    let result = write_sift(&path, &data, 3);
+    let result = write_sift(&path, &data, 3, &Progress::none());
     assert!(result.is_err());
     let err_msg = format!("{}", result.unwrap_err());
     assert!(
@@ -324,7 +335,7 @@ fn test_write_validation_wrong_affine_shape() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    let result = write_sift(&path, &data, 3);
+    let result = write_sift(&path, &data, 3, &Progress::none());
     assert!(result.is_err());
     let err_msg = format!("{}", result.unwrap_err());
     assert!(
@@ -343,7 +354,7 @@ fn test_write_validation_wrong_descriptors_shape() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    let result = write_sift(&path, &data, 3);
+    let result = write_sift(&path, &data, 3, &Progress::none());
     assert!(result.is_err());
     let err_msg = format!("{}", result.unwrap_err());
     assert!(
@@ -364,7 +375,7 @@ fn test_write_validation_all_wrong_shapes() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    let result = write_sift(&path, &data, 3);
+    let result = write_sift(&path, &data, 3, &Progress::none());
     assert!(result.is_err());
 }
 
@@ -377,7 +388,7 @@ fn write_with_version(version: u32, name: &str) -> (tempfile::TempDir, std::path
     data.metadata.version = version;
     let dir = tempfile::Builder::new().prefix(name).tempdir().unwrap();
     let path = dir.path().join("test.sift");
-    crate::write::write_sift_any_version(&path, &data, 3).unwrap();
+    crate::write::write_sift_any_version(&path, &data, 3, &Progress::none()).unwrap();
     (dir, path)
 }
 
@@ -389,12 +400,12 @@ fn test_read_rejects_unsupported_versions() {
     ] {
         let (_dir, path) = write_with_version(version, name);
         for result in [
-            read_sift(&path).err(),
-            read_sift_partial(&path, 2).err(),
+            read_sift(&path, &Progress::none()).err(),
+            read_sift_partial(&path, 2, &Progress::none()).err(),
             read_sift_positions(&path, 2).err(),
             read_sift_keypoints(&path, 2).err(),
-            read_sift_features(&path).err(),
-            read_sift_positions_descriptors(&path).err(),
+            read_sift_features(&path, &Progress::none()).err(),
+            read_sift_positions_descriptors(&path, &Progress::none()).err(),
             read_sift_thumbnail(&path).err(),
             read_sift_metadata(&path).err(),
         ] {
@@ -407,7 +418,7 @@ fn test_read_rejects_unsupported_versions() {
         }
 
         // The hashes are consistent, so the version is the only error.
-        let (ok, errors) = verify_sift(&path).unwrap();
+        let (ok, errors) = verify_sift(&path, &Progress::none()).unwrap();
         assert!(!ok, "version {version} must fail verification");
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].contains("unsupported .sift format version"));
@@ -487,12 +498,12 @@ fn test_readers_refuse_version_1_naming_the_last_release_that_reads_it() {
         path.display()
     );
     for result in [
-        read_sift(&path).err(),
-        read_sift_partial(&path, 2).err(),
+        read_sift(&path, &Progress::none()).err(),
+        read_sift_partial(&path, 2, &Progress::none()).err(),
         read_sift_positions(&path, 2).err(),
         read_sift_keypoints(&path, 2).err(),
-        read_sift_features(&path).err(),
-        read_sift_positions_descriptors(&path).err(),
+        read_sift_features(&path, &Progress::none()).err(),
+        read_sift_positions_descriptors(&path, &Progress::none()).err(),
         read_sift_thumbnail(&path).err(),
         read_sift_metadata(&path).err(),
     ] {
@@ -504,7 +515,10 @@ fn test_readers_refuse_version_1_naming_the_last_release_that_reads_it() {
         assert_eq!(err.to_string(), expected);
     }
     // The file is sound, so the version is the one error verification reports.
-    assert_eq!(verify_sift(&path).unwrap(), (false, vec![expected]));
+    assert_eq!(
+        verify_sift(&path, &Progress::none()).unwrap(),
+        (false, vec![expected])
+    );
 }
 
 #[test]
@@ -516,7 +530,8 @@ fn test_write_rejects_unsupported_versions() {
         let dir = tmp.path().to_path_buf();
         let path = dir.join("test.sift");
 
-        let err = write_sift(&path, &data, 3).expect_err("unsupported version must be rejected");
+        let err = write_sift(&path, &data, 3, &Progress::none())
+            .expect_err("unsupported version must be rejected");
         assert!(err.to_string().contains("unsupported .sift format version"));
         assert!(!path.exists(), "a rejected write must leave no file");
     }
@@ -524,7 +539,7 @@ fn test_write_rejects_unsupported_versions() {
 
 #[test]
 fn test_read_nonexistent_file() {
-    let result = read_sift(std::path::Path::new("nonexistent.sift"));
+    let result = read_sift(std::path::Path::new("nonexistent.sift"), &Progress::none());
     match result {
         Err(err) => {
             let msg = err.to_string();
@@ -547,7 +562,7 @@ fn test_archive_uses_stored_compression() {
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
 
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
 
     let file = std::fs::File::open(&path).unwrap();
     let mut archive = zip::ZipArchive::new(file).unwrap();
@@ -593,7 +608,7 @@ fn test_validate_rejects_non_object_feature_options() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
-    assert!(write_sift(&path, &data, 3).is_err());
+    assert!(write_sift(&path, &data, 3, &Progress::none()).is_err());
     assert!(!path.exists(), "a rejected write must leave no file");
 }
 
@@ -697,8 +712,8 @@ fn test_version_2_round_trip_keeps_readings_exactly() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
-    write_sift(&path, &data, 3).unwrap();
-    let loaded = read_sift(&path).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
+    let loaded = read_sift(&path, &Progress::none()).unwrap();
     assert_eq!(loaded.metadata.version, 2);
     assert_eq!(loaded.metadata.sharpness, data.metadata.sharpness);
     assert_eq!(
@@ -711,7 +726,10 @@ fn test_version_2_round_trip_keeps_readings_exactly() {
     );
     let (_, metadata, _) = read_sift_metadata(&path).unwrap();
     assert_eq!(metadata.sharpness, data.metadata.sharpness);
-    assert_eq!(verify_sift(&path).unwrap(), (true, vec![]));
+    assert_eq!(
+        verify_sift(&path, &Progress::none()).unwrap(),
+        (true, vec![])
+    );
 }
 
 #[test]
@@ -804,8 +822,8 @@ fn test_verify_reports_version_2_without_image_to_gray() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let path = dir.join("test.sift");
-    crate::write::write_sift_any_version(&path, &data, 3).unwrap();
-    let (ok, errors) = verify_sift(&path).unwrap();
+    crate::write::write_sift_any_version(&path, &data, 3, &Progress::none()).unwrap();
+    let (ok, errors) = verify_sift(&path, &Progress::none()).unwrap();
     assert!(!ok);
     assert!(
         errors[0].contains("must carry 'image_to_gray'"),
@@ -843,14 +861,14 @@ fn test_readers_refuse_content_that_breaks_the_rules() {
         ),
     ] {
         let path = tmp.path().join(format!("{name}.sift"));
-        crate::write::write_sift_any_version(&path, &data, 3).unwrap();
+        crate::write::write_sift_any_version(&path, &data, 3, &Progress::none()).unwrap();
         for result in [
-            read_sift(&path).err(),
-            read_sift_partial(&path, 2).err(),
+            read_sift(&path, &Progress::none()).err(),
+            read_sift_partial(&path, 2, &Progress::none()).err(),
             read_sift_positions(&path, 2).err(),
             read_sift_keypoints(&path, 2).err(),
-            read_sift_features(&path).err(),
-            read_sift_positions_descriptors(&path).err(),
+            read_sift_features(&path, &Progress::none()).err(),
+            read_sift_positions_descriptors(&path, &Progress::none()).err(),
             read_sift_thumbnail(&path).err(),
             read_sift_metadata(&path).err(),
         ] {
@@ -917,7 +935,7 @@ fn test_verify_reports_entries_whose_length_disagrees_with_their_name() {
     let n = data.metadata.feature_count as usize;
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("test.sift");
-    write_sift(&path, &data, 3).unwrap();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
     let positions = crate::types::positions_entry_name(n);
     let affine = crate::types::affine_shapes_entry_name(n);
     let descriptors = crate::types::descriptors_entry_name(n);
@@ -927,7 +945,10 @@ fn test_verify_reports_entries_whose_length_disagrees_with_their_name() {
     let same = tmp.path().join("same.sift");
     let pos_bytes = data.positions_xy.as_slice().unwrap();
     replace_entry_rehashed(&path, &same, &positions, bytemuck::cast_slice(pos_bytes));
-    assert_eq!(verify_sift(&same).unwrap(), (true, vec![]));
+    assert_eq!(
+        verify_sift(&same, &Progress::none()).unwrap(),
+        (true, vec![])
+    );
 
     // One row too few, one row too many, one byte too many, one byte too few.
     let cases = [
@@ -951,7 +972,10 @@ fn test_verify_reports_entries_whose_length_disagrees_with_their_name() {
             "{name} byte length {} != expected {expected}",
             content.len()
         );
-        assert_eq!(verify_sift(&bad).unwrap(), (false, vec![message]));
+        assert_eq!(
+            verify_sift(&bad, &Progress::none()).unwrap(),
+            (false, vec![message])
+        );
     }
 
     // Two wrong entries are two reasons.
@@ -959,7 +983,7 @@ fn test_verify_reports_entries_whose_length_disagrees_with_their_name() {
     let both = tmp.path().join("both.sift");
     replace_entry_rehashed(&path, &first, &positions, &[0u8; 8]);
     replace_entry_rehashed(&first, &both, &thumbnail, &[0u8; 3]);
-    let (ok, errors) = verify_sift(&both).unwrap();
+    let (ok, errors) = verify_sift(&both, &Progress::none()).unwrap();
     assert!(!ok);
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(errors[0].starts_with(&positions), "{errors:?}");
@@ -1003,11 +1027,11 @@ fn test_write_arrays_out_of_standard_layout() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let (path_a, path_b) = (dir.join("standard.sift"), dir.join("altered.sift"));
-    write_sift(&path_a, &standard, 3).unwrap();
-    write_sift(&path_b, &altered, 3).unwrap();
+    write_sift(&path_a, &standard, 3, &Progress::none()).unwrap();
+    write_sift(&path_b, &altered, 3, &Progress::none()).unwrap();
 
-    let loaded_a = read_sift(&path_a).unwrap();
-    let loaded_b = read_sift(&path_b).unwrap();
+    let loaded_a = read_sift(&path_a, &Progress::none()).unwrap();
+    let loaded_b = read_sift(&path_b, &Progress::none()).unwrap();
     assert_eq!(
         loaded_b.content_hash.content_xxh128,
         loaded_a.content_hash.content_xxh128
@@ -1016,6 +1040,116 @@ fn test_write_arrays_out_of_standard_layout() {
     assert_eq!(loaded_b.affine_shapes, standard.affine_shapes);
     assert_eq!(loaded_b.descriptors, standard.descriptors);
     assert_eq!(loaded_b.thumbnail_y_x_rgb, standard.thumbnail_y_x_rgb);
-    let (valid, errors) = verify_sift(&path_b).unwrap();
+    let (valid, errors) = verify_sift(&path_b, &Progress::none()).unwrap();
     assert!(valid, "Verification failed: {errors:?}");
+}
+
+/// The `entry` counts one call reports, as `(done, total)` pairs, with the
+/// call cancelled once `cancel_after` entries are done (never for `None`).
+fn counted<T>(
+    cancel_after: Option<u64>,
+    call: impl FnOnce(&Progress<'_>) -> T,
+) -> (T, Vec<(u64, Option<u64>)>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    let counts = Mutex::new(Vec::new());
+    let flag = AtomicBool::new(false);
+    let sink = |event: sfmtool_progress::Event<'_>| {
+        if let sfmtool_progress::Event::Count { done, total, unit } = event {
+            assert_eq!(unit, "entry");
+            counts.lock().unwrap().push((done, total));
+            if cancel_after.is_some_and(|after| done >= after) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    };
+    let result = call(&Progress::to(&sink).cancelled_by(&flag));
+    (result, counts.into_inner().unwrap())
+}
+
+/// Each count in `done` against `total`. A reader reads the two metadata
+/// entries in one step, so its first count is 2.
+fn entry_counts(done: &[u64], total: u64) -> Vec<(u64, Option<u64>)> {
+    done.iter().map(|&d| (d, Some(total))).collect()
+}
+
+#[test]
+fn whole_file_calls_count_their_entries() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join("test.sift");
+    let data = make_test_data();
+
+    let (written, counts) = counted(None, |p| write_sift(&path, &data, 3, p));
+    written.unwrap();
+    assert_eq!(counts, entry_counts(&[1, 2, 3, 4, 5, 6, 7], 7));
+
+    let (read, counts) = counted(None, |p| read_sift(&path, p));
+    assert_eq!(read.unwrap().descriptors, data.descriptors);
+    assert_eq!(counts, entry_counts(&[2, 3, 4, 5, 6, 7], 7));
+
+    let (read, counts) = counted(None, |p| read_sift_partial(&path, 2, p));
+    assert_eq!(read.unwrap().positions_xy.nrows(), 2);
+    assert_eq!(counts, entry_counts(&[2, 3, 4, 5, 6, 7], 7));
+
+    let (read, counts) = counted(None, |p| read_sift_features(&path, p));
+    assert_eq!(read.unwrap().descriptors.len(), 4 * DESCRIPTOR_DIM);
+    assert_eq!(counts, entry_counts(&[2, 3, 4, 5, 6], 6));
+
+    let (read, counts) = counted(None, |p| read_sift_positions_descriptors(&path, p));
+    assert_eq!(read.unwrap().0.len(), 4);
+    assert_eq!(counts, entry_counts(&[2, 3, 4], 4));
+
+    let (verified, counts) = counted(None, |p| verify_sift(&path, p));
+    assert_eq!(verified.unwrap(), (true, Vec::new()));
+    assert_eq!(counts, entry_counts(&[1, 2, 3, 4, 5, 6, 7], 7));
+}
+
+#[test]
+fn whole_file_calls_stop_between_entries_when_cancelled() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join("test.sift");
+    let data = make_test_data();
+    write_sift(&path, &data, 3, &Progress::none()).unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    // Cancelled once three entries are done: each call stops before its next
+    // entry, so the last count it reports is the one that cancelled it.
+    let (read, counts) = counted(Some(3), |p| read_sift(&path, p));
+    assert!(matches!(read, Err(SiftError::Cancelled(_))));
+    assert_eq!(counts, entry_counts(&[2, 3], 7));
+    let (read, counts) = counted(Some(3), |p| read_sift_partial(&path, 2, p));
+    assert!(matches!(read, Err(SiftError::Cancelled(_))));
+    assert_eq!(counts, entry_counts(&[2, 3], 7));
+    let (read, counts) = counted(Some(3), |p| read_sift_features(&path, p));
+    assert!(matches!(read, Err(SiftError::Cancelled(_))));
+    assert_eq!(counts, entry_counts(&[2, 3], 6));
+    let (read, counts) = counted(Some(3), |p| read_sift_positions_descriptors(&path, p));
+    assert!(matches!(read, Err(SiftError::Cancelled(_))));
+    assert_eq!(counts, entry_counts(&[2, 3], 4));
+    let (verified, counts) = counted(Some(3), |p| verify_sift(&path, p));
+    assert!(matches!(verified, Err(SiftError::Cancelled(_))));
+    assert_eq!(counts, entry_counts(&[1, 2, 3], 7));
+
+    // A write cancelled part way leaves the file it would have replaced as it
+    // was, and no temporary file beside it.
+    let mut other = make_test_data();
+    other.metadata.image_name = "other.jpg".into();
+    let (written, counts) = counted(Some(3), |p| write_sift(&path, &other, 3, p));
+    assert!(matches!(written, Err(SiftError::Cancelled(_))));
+    assert_eq!(counts, entry_counts(&[1, 2, 3], 7));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let names: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["test.sift"]);
+
+    // A call whose `Progress` is cancelled before it starts reads nothing.
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let counts = std::sync::Mutex::new(0);
+    let sink = |_: sfmtool_progress::Event<'_>| *counts.lock().unwrap() += 1;
+    let read = read_sift(&path, &Progress::to(&sink).cancelled_by(&flag));
+    assert!(matches!(read, Err(SiftError::Cancelled(_))));
+    assert_eq!(*counts.lock().unwrap(), 0);
 }

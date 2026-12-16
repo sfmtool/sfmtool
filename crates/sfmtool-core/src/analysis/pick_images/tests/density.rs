@@ -89,7 +89,11 @@ pub(super) fn assert_splits_are_those_of_a_second_match(
     let features = |frame: usize| {
         let path = &run.sequences[0].frames[frame].images[0].sift_path;
         let (_, metadata, _) = sfmtool_sift_format::read_sift_metadata(path).expect("metadata");
-        let sift = sfmtool_sift_format::read_sift_positions_descriptors(path).expect("features");
+        let sift = sfmtool_sift_format::read_sift_positions_descriptors(
+            path,
+            &crate::progress::Progress::none(),
+        )
+        .expect("features");
         FrameFeatures::from_sift(sift, &metadata, options.forest).expect("a forest")
     };
     // The split of `a` with `b` a second match measures at `factor` times

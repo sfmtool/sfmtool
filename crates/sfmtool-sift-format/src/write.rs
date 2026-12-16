@@ -8,7 +8,9 @@ use std::path::Path;
 use zip::ZipWriter;
 
 use sfmtool_archive_io::{format_hash, row_major_bytes, write_binary_entry, write_json_entry};
+use sfmtool_progress::Progress;
 
+use crate::read::EntryCount;
 use crate::types::*;
 
 /// Write columnar data to a `.sift` file.
@@ -17,9 +19,34 @@ use crate::types::*;
 /// is ignored on write (recomputed from the actual data). Checks `data` with
 /// [`validate_sift_data`] first, so a write never produces a file this crate
 /// cannot read back, and a rejected write leaves no file behind.
-pub fn write_sift(path: &Path, data: &SiftData, zstd_level: i32) -> Result<(), SiftError> {
+///
+/// Counts the archive's seven entries in `progress` as it writes them, and
+/// stops between two of them with [`SiftError::Cancelled`] when `progress` is
+/// cancelled. The file is written to a temporary sibling and renamed over
+/// `path` once it is whole, so a write that fails or is cancelled leaves the
+/// file that was at `path`, if any, as it was.
+///
+/// ```no_run
+/// use sfmtool_progress::Progress;
+/// # fn data() -> sfmtool_sift_format::SiftData { unimplemented!() }
+///
+/// let data = data();
+/// sfmtool_sift_format::write_sift(
+///     "image.jpg.sift".as_ref(),
+///     &data,
+///     sfmtool_sift_format::SIFT_ZSTD_LEVEL,
+///     &Progress::none(),
+/// )?;
+/// # Ok::<(), sfmtool_sift_format::SiftError>(())
+/// ```
+pub fn write_sift(
+    path: &Path,
+    data: &SiftData,
+    zstd_level: i32,
+    progress: &Progress<'_>,
+) -> Result<(), SiftError> {
     validate_sift_data(data)?;
-    write_sift_any_version(path, data, zstd_level)
+    write_sift_any_version(path, data, zstd_level, progress)
 }
 
 /// Check that `data` is a `.sift` file's content, without writing anything.
@@ -139,6 +166,7 @@ pub(crate) fn write_sift_any_version(
     path: &Path,
     data: &SiftData,
     zstd_level: i32,
+    progress: &Progress<'_>,
 ) -> Result<(), SiftError> {
     let feature_count = data.metadata.feature_count as usize;
 
@@ -149,7 +177,9 @@ pub(crate) fn write_sift_any_version(
     // Through a temporary file renamed over the target, so a failed write
     // leaves the previous file intact rather than a truncated one. See
     // `sfmtool_archive_io::write_atomically`.
-    sfmtool_archive_io::write_atomically(path, |file| write_sift_into(file, data, zstd_level))
+    sfmtool_archive_io::write_atomically(path, |file| {
+        write_sift_into(file, data, zstd_level, progress)
+    })
 }
 
 /// Stream the archive into `writer`. The whole of the write but the choosing of
@@ -158,21 +188,31 @@ fn write_sift_into<W: std::io::Write + std::io::Seek>(
     writer: W,
     data: &SiftData,
     zstd_level: i32,
+    progress: &Progress<'_>,
 ) -> Result<(), SiftError> {
     let feature_count = data.metadata.feature_count as usize;
     let mut zip = ZipWriter::new(writer);
+    let mut entries = EntryCount::new(progress, 7);
 
     // Encode metadata to bytes and track for hashing
-    let feature_tool_bytes = write_json_entry(
-        &mut zip,
-        "feature_tool_metadata.json.zst",
-        &data.feature_tool_metadata,
-        zstd_level,
-    )?;
+    let feature_tool_bytes = entries.step(1, || {
+        Ok(write_json_entry(
+            &mut zip,
+            "feature_tool_metadata.json.zst",
+            &data.feature_tool_metadata,
+            zstd_level,
+        )?)
+    })?;
     let feature_tool_xxh128 = xxhash_rust::xxh3::xxh3_128(&feature_tool_bytes);
 
-    let metadata_bytes =
-        write_json_entry(&mut zip, "metadata.json.zst", &data.metadata, zstd_level)?;
+    let metadata_bytes = entries.step(1, || {
+        Ok(write_json_entry(
+            &mut zip,
+            "metadata.json.zst",
+            &data.metadata,
+            zstd_level,
+        )?)
+    })?;
     let metadata_xxh128 = xxhash_rust::xxh3::xxh3_128(&metadata_bytes);
 
     // Accumulate hash digests for content hash
@@ -182,37 +222,50 @@ fn write_sift_into<W: std::io::Write + std::io::Seek>(
 
     // Position data
     let pos_bytes = row_major_bytes(&data.positions_xy);
-    write_binary_entry(
-        &mut zip,
-        &positions_entry_name(feature_count),
-        &pos_bytes,
-        zstd_level,
-    )?;
+    entries.step(1, || {
+        Ok(write_binary_entry(
+            &mut zip,
+            &positions_entry_name(feature_count),
+            &pos_bytes,
+            zstd_level,
+        )?)
+    })?;
     content_hash_digests.push_bytes(&pos_bytes);
 
     // Affine shape data
     let shape_bytes = row_major_bytes(&data.affine_shapes);
-    write_binary_entry(
-        &mut zip,
-        &affine_shapes_entry_name(feature_count),
-        &shape_bytes,
-        zstd_level,
-    )?;
+    entries.step(1, || {
+        Ok(write_binary_entry(
+            &mut zip,
+            &affine_shapes_entry_name(feature_count),
+            &shape_bytes,
+            zstd_level,
+        )?)
+    })?;
     content_hash_digests.push_bytes(&shape_bytes);
 
     // Descriptor data
     let desc_bytes = row_major_bytes(&data.descriptors);
-    write_binary_entry(
-        &mut zip,
-        &descriptors_entry_name(feature_count),
-        &desc_bytes,
-        zstd_level,
-    )?;
+    entries.step(1, || {
+        Ok(write_binary_entry(
+            &mut zip,
+            &descriptors_entry_name(feature_count),
+            &desc_bytes,
+            zstd_level,
+        )?)
+    })?;
     content_hash_digests.push_bytes(&desc_bytes);
 
     // Thumbnail data
     let thumb_bytes = row_major_bytes(&data.thumbnail_y_x_rgb);
-    write_binary_entry(&mut zip, &thumbnail_entry_name(), &thumb_bytes, zstd_level)?;
+    entries.step(1, || {
+        Ok(write_binary_entry(
+            &mut zip,
+            &thumbnail_entry_name(),
+            &thumb_bytes,
+            zstd_level,
+        )?)
+    })?;
     content_hash_digests.push_bytes(&thumb_bytes);
 
     // Compute and write content hash
@@ -222,7 +275,14 @@ fn write_sift_into<W: std::io::Write + std::io::Seek>(
         feature_tool_xxh128: format_hash(feature_tool_xxh128),
         content_xxh128: format_hash(content_xxh128),
     };
-    write_json_entry(&mut zip, "content_hash.json.zst", &content_hash, zstd_level)?;
+    entries.step(1, || {
+        Ok(write_json_entry(
+            &mut zip,
+            "content_hash.json.zst",
+            &content_hash,
+            zstd_level,
+        )?)
+    })?;
 
     zip.finish()?;
     Ok(())

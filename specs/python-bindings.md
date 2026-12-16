@@ -722,6 +722,9 @@ says, with or without a `Progress`:
   ([named-image-lists.md](workspace/named-image-lists.md)), the normal steps
   `sfmtool.bench.grown_plane_normal`, `pairwise_flow_normal` and
   `masked_plane_normal` ([editable-track.md](core/bench/editable-track.md)),
+  `sfmtool.fileio.read_sift`, `read_sift_partial`, `write_sift` and
+  `verify_sift` ([sift-file-format.md](formats/sift-file-format.md#implementations)),
+  which count the archive's `entry`s,
   and a read of the photograph cache that it answers from the tiles or mipmap
   files it holds
   ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).
@@ -763,6 +766,7 @@ shared ones to the same table. The split is by who is at fault:
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata`, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
 | The call asks for something the data cannot give (`.kdf`'s `InvalidQuery` and `ScalarType`) | `ValueError` | `ValueError` |
+| The call stopped because its `Progress` was cancelled (`.sift`'s `Cancelled`) | `InterruptedError` | `InterruptedError` |
 
 Every format's verifier, `verify_<fmt>`, returns `(is_valid, errors)`:
 `(True, [])` for a file that passes, and `(False, [reason, …])` for one whose
@@ -827,7 +831,7 @@ Paths in the *Source* column are relative to
 | Source | Exposes | Spec |
 |--------|---------|------|
 | [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20) as `colour_model`, a dict of the section's nine columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
-| [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
+| [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, each but `read_sift_metadata` with `progress=None`, a `sfmtool.progress.Progress` receiving the count of `entry`s (§ "Signal handlers during a run"), `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |
 | [fileio/kdf.rs](../crates/sfmtool-py/src/fileio/kdf.rs) | `read_kdf` (a `.kdf` loaded whole as a `KdForest`), `read_kdf_metadata` (the metadata and each section's size, from the JSON entries and the ZIP directory alone), `write_kdf` (from a `KdForest`), `verify_kdf`, and `verify_sift_sources`, which checks the `.sift` files a `.kdf`'s provenance names and returns a dict of what it checked | [kdf-file-format.md](formats/kdf-file-format.md), [lazy-kdforest-query.md](core/features/lazy-kdforest-query.md) |

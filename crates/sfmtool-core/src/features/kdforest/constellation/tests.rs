@@ -1081,5 +1081,5 @@ fn write_query_sift(path: &std::path::Path, corpus: &Corpus) {
         descriptors,
         thumbnail_y_x_rgb: Array3::<u8>::zeros((128, 128, 3)),
     };
-    sfmtool_sift_format::write_sift(path, &data, 3).unwrap();
+    sfmtool_sift_format::write_sift(path, &data, 3, &crate::progress::Progress::none()).unwrap();
 }

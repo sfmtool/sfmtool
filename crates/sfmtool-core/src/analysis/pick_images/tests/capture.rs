@@ -363,7 +363,8 @@ pub(super) fn write_sift_file(
         descriptors: Array2::from_shape_vec((n, DESCRIPTOR_DIM), descriptors).expect("n x 128"),
         thumbnail_y_x_rgb: Array3::zeros((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3)),
     };
-    write_sift(path, &data, 1).expect("the test's .sift file writes");
+    write_sift(path, &data, 1, &crate::progress::Progress::none())
+        .expect("the test's .sift file writes");
 }
 
 /// How the test source misbehaves, if at all.

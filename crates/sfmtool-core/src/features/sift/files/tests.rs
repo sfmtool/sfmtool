@@ -107,7 +107,9 @@ fn a_built_file_holds_what_the_extractor_finds() {
     );
 
     let image = &images[0];
-    let data = sfmtool_sift_format::read_sift(&report.sift_paths[0]).unwrap();
+    let data =
+        sfmtool_sift_format::read_sift(&report.sift_paths[0], &crate::progress::Progress::none())
+            .unwrap();
     assert_eq!(data.feature_tool_metadata.feature_tool, "sfmtool");
     assert_eq!(data.feature_tool_metadata.feature_type, "sift");
     assert_eq!(

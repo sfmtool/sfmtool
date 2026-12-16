@@ -183,7 +183,8 @@ impl PyFrameFeatures {
                     Some(metadata) => metadata,
                     None => read_sift_metadata(&path)?.1,
                 };
-                read_sift_positions_descriptors(&path).map(|features| (features, metadata))
+                read_sift_positions_descriptors(&path, &sfmtool_core::progress::Progress::none())
+                    .map(|features| (features, metadata))
             })
             .map_err(read_err)?;
         let inner = py

@@ -208,9 +208,9 @@ impl Walker<'_, '_> {
         }
         let current = match self.current.1.take() {
             Some(current) => current,
-            None => self.frames.features(a)?,
+            None => self.frames.features(a, self.progress)?,
         };
-        let features = self.frames.features(b)?;
+        let features = self.frames.features(b, self.progress)?;
         let stats = self
             .frames
             .match_pair(a, &current, b, &features, self.progress)?;
@@ -701,9 +701,9 @@ impl Walker<'_, '_> {
         let (a, b) = (self.id(self.current.0), self.id(frame));
         let current = match self.current.1.take() {
             Some(current) => current,
-            None => self.frames.features(a)?,
+            None => self.frames.features(a, self.progress)?,
         };
-        let features = self.frames.features(b)?;
+        let features = self.frames.features(b, self.progress)?;
         let matched = self
             .frames
             .match_keeping_positions(a, &current, b, &features, self.progress);

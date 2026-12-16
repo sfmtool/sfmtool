@@ -628,12 +628,16 @@ fn read_sift(
     if files.is_empty() || !files.iter().all(|path| path.is_file()) {
         return None;
     }
-    let _phase = progress.phase("read .sift files");
+    let phase = progress.phase("read .sift files");
+    // Each read gets the cancellation but not the reports, which would
+    // overwrite one another from the parallel reads.
+    let silenced = phase.silenced();
     let read: Result<Vec<_>, String> = files
         .par_iter()
         .map(|path| {
             let shown = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-            let f = sfmtool_sift_format::read_sift_features(path).map_err(|e| shown(&e))?;
+            let f =
+                sfmtool_sift_format::read_sift_features(path, &silenced).map_err(|e| shown(&e))?;
             let descriptors = ImageDescriptors::new(f.descriptors).map_err(|e| shown(&e))?;
             Ok((
                 ImageKeypoints {
@@ -646,6 +650,8 @@ fn read_sift(
         .collect();
     match read {
         Ok(read) => Some(read.into_iter().unzip()),
+        // A cancelled read is no failure to warn of; the caller stops.
+        Err(_) if progress.is_cancelled() => None,
         Err(e) => {
             sfmtool_core::progress_warn!(
                 progress,

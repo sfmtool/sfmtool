@@ -118,7 +118,10 @@ impl PyNearbyTrackSources {
                 .detach(|| {
                     paths
                         .par_iter()
-                        .map(|path| read_sift_features(path).map_err(|e| (path, e)))
+                        .map(|path| {
+                            read_sift_features(path, &sfmtool_core::progress::Progress::none())
+                                .map_err(|e| (path, e))
+                        })
                         .collect::<Result<Vec<_>, _>>()
                 })
                 .map_err(|(path, e)| {

@@ -28,6 +28,8 @@ pub(crate) enum FormatFault {
     /// The call asked for something the data cannot give, whichever way the
     /// data was going.
     Request,
+    /// The caller cancelled the call through its `Progress`, and it stopped.
+    Cancelled,
 }
 
 /// A format crate's error, classified for [`read_err`] and [`write_err`].
@@ -67,15 +69,16 @@ pub(crate) fn fault_to_py(fault: FormatFault, message: String, direction: Direct
         (FormatFault::Content, Direction::Write) | (FormatFault::Request, _) => {
             pyo3::exceptions::PyValueError::new_err(message)
         }
+        (FormatFault::Cancelled, _) => pyo3::exceptions::PyInterruptedError::new_err(message),
     }
 }
 
 /// Implement [`FormatError`] for an enum with the variants the four
 /// `*-format` crates other than `.kdf` share, plus any variants of its own
 /// listed after `content:` (a rule of the format broken, as `InvalidFormat`
-/// is).
+/// is) or `cancelled:` (the call stopped when its `Progress` was cancelled).
 macro_rules! impl_format_error {
-    ($error:ty $(, content: $content:ident)*) => {
+    ($error:ty $(, content: $content:ident)* $(, cancelled: $cancelled:ident)*) => {
         impl FormatError for $error {
             fn fault(&self) -> FormatFault {
                 match self {
@@ -84,6 +87,7 @@ macro_rules! impl_format_error {
                     Self::Zip(_) | Self::Json(_) => FormatFault::Container,
                     Self::InvalidFormat(_) | Self::ShapeMismatch(_) => FormatFault::Content,
                     $(Self::$content { .. } => FormatFault::Content,)*
+                    $(Self::$cancelled { .. } => FormatFault::Cancelled,)*
                 }
             }
         }
@@ -97,7 +101,8 @@ impl_format_error!(
 impl_format_error!(
     sfmtool_sift_format::SiftError,
     content: InvalidMetadata,
-    content: VersionNoLongerRead
+    content: VersionNoLongerRead,
+    cancelled: Cancelled
 );
 impl_format_error!(
     sfmtool_matches_format::MatchesError,

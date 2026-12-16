@@ -244,7 +244,8 @@ pub(crate) fn write_sift(
         descriptors: rows,
         thumbnail_y_x_rgb: Array3::<u8>::zeros((128, 128, 3)),
     };
-    sfmtool_sift_format::write_sift(path, &data, 3).unwrap();
+    sfmtool_sift_format::write_sift(path, &data, 3, &sfmtool_core::progress::Progress::none())
+        .unwrap();
 }
 
 /// A state whose node has `.sift` files and built, open index files, with

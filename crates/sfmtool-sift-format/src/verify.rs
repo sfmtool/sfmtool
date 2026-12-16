@@ -6,7 +6,9 @@
 use std::path::Path;
 
 use sfmtool_archive_io::{format_hash, read_zst_entry};
+use sfmtool_progress::Progress;
 
+use crate::read::EntryCount;
 use crate::types::*;
 
 /// Verify integrity of a `.sift` file using content hashes.
@@ -23,7 +25,11 @@ use crate::types::*;
 /// details if verification fails. Returns `Err` for I/O errors or a malformed
 /// archive (one that cannot be opened, or that is missing or cannot decode a
 /// required entry, such as a feature entry whose name gives another count).
-pub fn verify_sift(path: &Path) -> Result<(bool, Vec<String>), SiftError> {
+///
+/// Counts the archive's seven entries in `progress` as it reads them, and
+/// stops between two of them with [`SiftError::Cancelled`] when `progress` is
+/// cancelled.
+pub fn verify_sift(path: &Path, progress: &Progress<'_>) -> Result<(bool, Vec<String>), SiftError> {
     let file = std::fs::File::open(path).map_err(|e| SiftError::IoPath {
         operation: "Failed to open file",
         path: path.to_path_buf(),
@@ -31,13 +37,17 @@ pub fn verify_sift(path: &Path) -> Result<(bool, Vec<String>), SiftError> {
     })?;
     let mut archive = zip::ZipArchive::new(file)?;
     let mut errors = Vec::new();
+    let mut entries = EntryCount::new(progress, 7);
 
     // Read stored hashes
-    let content_hash_bytes = read_zst_entry(&mut archive, "content_hash.json.zst")?;
+    let content_hash_bytes = entries.step(1, || {
+        Ok(read_zst_entry(&mut archive, "content_hash.json.zst")?)
+    })?;
     let stored: SiftContentHash = serde_json::from_slice(&content_hash_bytes)?;
 
     // Read metadata for feature_count
-    let metadata_raw = read_zst_entry(&mut archive, "metadata.json.zst")?;
+    let metadata_raw =
+        entries.step(1, || Ok(read_zst_entry(&mut archive, "metadata.json.zst")?))?;
     let metadata = match crate::read::parse_metadata(serde_json::from_slice(&metadata_raw)?, path) {
         Ok(metadata) => metadata,
         Err(e @ (SiftError::VersionNoLongerRead { .. } | SiftError::InvalidFormat(_))) => {
@@ -48,7 +58,12 @@ pub fn verify_sift(path: &Path) -> Result<(bool, Vec<String>), SiftError> {
     let feature_count = metadata.feature_count as usize;
 
     // Read feature tool metadata (raw bytes for hashing)
-    let feature_tool_raw = read_zst_entry(&mut archive, "feature_tool_metadata.json.zst")?;
+    let feature_tool_raw = entries.step(1, || {
+        Ok(read_zst_entry(
+            &mut archive,
+            "feature_tool_metadata.json.zst",
+        )?)
+    })?;
     let feature_tool: FeatureToolMetadata = serde_json::from_slice(&feature_tool_raw)?;
     if let Err(e) = crate::write::check_content(&feature_tool, &metadata) {
         errors.push(e.to_string());
@@ -99,7 +114,7 @@ pub fn verify_sift(path: &Path) -> Result<(bool, Vec<String>), SiftError> {
         (thumbnail_entry_name(), thumbnail_bytes),
     ];
     for (name, expected) in binary_entries {
-        let raw = read_zst_entry(&mut archive, &name)?;
+        let raw = entries.step(1, || Ok(read_zst_entry(&mut archive, &name)?))?;
         if raw.len() as u64 != expected {
             errors.push(format!(
                 "{name} byte length {} != expected {expected}",

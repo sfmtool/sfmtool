@@ -212,7 +212,8 @@ fn a_save_of_a_value_without_readings_records_the_hash_of_the_file_written() {
             thumbnail_y_x_rgb: ndarray::Array3::zeros((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3)),
         };
         let sift = recon.sift_path_for_image(i);
-        write_sift(&sift, &data, 3).expect("a writable temp dir");
+        write_sift(&sift, &data, 3, &sfmtool_core::progress::Progress::none())
+            .expect("a writable temp dir");
         let (_, _, hash) = read_sift_metadata(&sift).expect("just written");
         if let sfmtool_core::ObservationSource::SiftFiles {
             sift_content_hashes,
@@ -299,7 +300,8 @@ fn a_save_of_a_value_without_keypoints_records_the_hash_of_the_file_written() {
             thumbnail_y_x_rgb: ndarray::Array3::zeros((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3)),
         };
         let sift = recon.sift_path_for_image(i);
-        write_sift(&sift, &data, 3).expect("a writable temp dir");
+        write_sift(&sift, &data, 3, &sfmtool_core::progress::Progress::none())
+            .expect("a writable temp dir");
         let (_, _, hash) = read_sift_metadata(&sift).expect("just written");
         if let sfmtool_core::ObservationSource::SiftFiles {
             sift_content_hashes,

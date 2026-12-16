@@ -541,7 +541,13 @@ mod tests {
             descriptors: Array2::zeros((0, 128)),
             thumbnail_y_x_rgb: Array3::from_elem((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3), value),
         };
-        write_sift(&workspace.join(format!("{name}.sift")), &data, 3).unwrap();
+        write_sift(
+            &workspace.join(format!("{name}.sift")),
+            &data,
+            3,
+            &crate::progress::Progress::none(),
+        )
+        .unwrap();
     }
 
     #[test]
