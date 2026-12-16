@@ -190,62 +190,34 @@ There is one implementation of the median and one of the quantile, in
 [`sfmtool_core::numeric`](../crates/sfmtool-core/src/numeric.rs), and every
 crate that depends on `sfmtool-core`, `sfm-explorer` and `sfmtool-py`
 included, gets its medians and quantiles there. No other function computes a
-median, a quantile or a percentile. Code that needs one calls these:
-
-- `median(values)` and `median_in_place(values)` give the median.
-- `quantile(values, q)`, `quantile_in_place(values, q)` and
-  `quantile_of_sorted(sorted, q)` give the `q`-quantile for `q` in `[0, 1]`.
-
-The plain forms copy the caller's slice. The `_in_place` forms are for a
-caller that owns a scratch buffer: `median_in_place` leaves it permuted in no
-particular order and `quantile_in_place` leaves it sorted. `quantile_of_sorted`
-takes a slice already sorted ascending by `f64::total_cmp`
-([core/numeric.md](core/numeric.md) specifies the module). All five follow
-the same rules, which are the contract callers rely on:
-
-- **Ordering is `f64::total_cmp`.** NaN sorts above every finite value (and
-  `−NaN` below), so no comparison panics and a minority of NaNs leaves the
-  answer finite. A NaN result means a NaN reached that rank, or `−∞` and `+∞`
-  are the two values combined there.
-- **Empty input gives NaN**, never a number, so the caller's "no answer"
-  path handles it.
-- **The median of an even count is the mean of the two middle values**, as in
-  `numpy.median`.
-- **The quantile interpolates linearly between order statistics**, numpy's
-  default `linear` method: the position is `q·(n − 1)`, and the interpolation
-  uses numpy's own arithmetic, so whenever the gap between the two order
-  statistics is finite the result equals `numpy.quantile` bit for bit. When one
-  of the two is infinite the result is that infinity for any non-zero
-  fraction, and only `−∞` against `+∞`, or a NaN input, gives NaN.
+median, a quantile or a percentile. Code that needs one calls `median`,
+`median_in_place`, `leave_one_out_medians`, `quantile`, `quantile_in_place` or
+`quantile_of_sorted`. They order values by `f64::total_cmp`, give NaN for
+empty input, and give `numpy.median`'s median and `numpy.quantile`'s default
+linear quantile. [core/numeric.md](core/numeric.md) specifies the numbers each
+one computes and which one to call.
 
 This exists because separate copies agree only on clean data: they order a
 NaN, answer empty input and interpolate between ranks each in their own way,
 so the same population is summarized differently depending on which module
 computes it, and no such difference fails to compile.
 
-The rule is enforced by
-[`numeric/tests.rs`](../crates/sfmtool-core/src/numeric/tests.rs).
-`the_workspace_has_one_median` and `the_workspace_has_one_quantile` read every
-`.rs` file under `crates/`, skipping `target` and `tests` directories and files
-named `tests.rs`. The first fails on any `fn` whose name contains `median`, and
-the second on any whose name contains `quantile` or `percentile`, ignoring
-case, unless it is listed by path and name in `MEDIAN_ALLOWLIST` or
-`QUANTILE_ALLOWLIST`. Each entry states why it is not a second copy. Most
-entries are helpers named for the statistic they report that call the shared
-function, such as `residual_quantiles_px` in `move_camera.rs`. The fix for a
-failure is to call `numeric`; an entry is added, with the reason, only for such
-a helper or for a genuinely different operation.
+The rule is enforced by three scans in
+[`numeric/tests.rs`](../crates/sfmtool-core/src/numeric/tests.rs), which
+[core/numeric.md § "Testing"](core/numeric.md#testing) describes: two fail on
+a function named for a median, a quantile or a percentile that is not on
+`MEDIAN_ALLOWLIST` or `QUANTILE_ALLOWLIST`, and one fails on a line that
+selects an order statistic by hand and is not on `ORDER_STATISTIC_ALLOWLIST`.
+The fix for a failure is to call `numeric`. An entry is added, with the reason
+it is not a second copy, only for a function named for a statistic that calls
+the shared function for it (such as `residual_quantiles_px` in
+`move_camera.rs`) or computes none (such as the viewer's menu entry for its
+scale-to-median edit), a line inside such a helper or inside another function
+on `MEDIAN_ALLOWLIST`, a top-k cut, a genuinely different operation, or code
+in a crate that `sfmtool-core` depends on.
 
-`the_workspace_selects_no_order_statistic_by_hand` reads the same files, line
-by line, outside comments and `numeric.rs` itself. It fails on a
-`select_nth_unstable` call, an index at half a length (`v[n / 2]`,
-`v[n / 2 - 1]`) and an index at an integer fraction of one (`v[n * 9 / 10]`,
-`v[(n * 95) / 100]`), unless the line is listed by path and a fragment of its
-text in `ORDER_STATISTIC_ALLOWLIST`. The entries there are top-k cuts, which
-are not order statistics of a population, and lines inside the different
-operations listed on `MEDIAN_ALLOWLIST`.
-
-The tests read names and those shapes only, so look for what they cannot see:
+The tests read names and a few line shapes only, so look for what they cannot
+see:
 
 - An inline median written another way, such as a sort followed by indexing a
   middle position held in a variable.

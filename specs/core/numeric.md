@@ -118,8 +118,10 @@ type 7 of Hyndman and Fan). With the values sorted ascending as `x[0..n]`:
   `a + (b − a)·t` when `t < 0.5` and `b − (b − a)·(1 − t)` when `t ≥ 0.5`.
 
 The two forms are numpy's own arithmetic (its `_lerp`). They are equal in real
-arithmetic but round differently, so using numpy's choice makes the result
-equal to `numpy.quantile` bit for bit whenever `b − a` is finite. For example,
+arithmetic but round differently, and the second returns `b` exactly at
+`t = 1`. Using numpy's choice makes the result equal to `numpy.quantile` bit
+for bit whenever `b − a` is finite, so a threshold computed here equals the
+one a numpy prototype computes. For example,
 the 0.95-quantile of `[1, 2, 3, 4]` is `3.8499999999999996`, as numpy gives,
 not `3.85`.
 
@@ -136,8 +138,9 @@ row that matches applies:
 | A finite `a` below `b = +∞` | `+∞` |
 | `a = −∞` below `b = +∞`, or a NaN at either rank | NaN |
 
-So a trim bound that falls between a finite residual and an infinite one is
-`+∞` and keeps every residual.
+A residual of `+∞` marks a point outside the camera's domain, so a trim bound
+that falls between a finite residual and an infinite one is `+∞` and keeps
+every residual.
 
 The functions do not check `q`; callers pass a value in `[0, 1]`. Another
 value, NaN included, does not panic.
@@ -178,9 +181,11 @@ from it too. Changing the step changes every sampled result in these callers.
 `median_in_place` sorts the slice when it holds fewer than 32 values and uses
 quickselect (`select_nth_unstable_by`) from 32 on. That threshold,
 `SELECT_MIN_LEN`, sits at the top of the range of lengths where the two are
-about as fast on random `f64`; its doc comment has the measurements. Both
-paths matter: the photometric IRLS loops take medians of a handful of views,
-while the census, adjacency and growth medians scale with the reconstruction.
+about as fast: measured on random `f64` with a warm cache, the full sort is
+faster below about 16 values, and quickselect is faster from about 32, by
+2.1× at 32, 2.6× at 128, 4.3× at 512 and 10× at 65536. Both paths matter:
+the photometric IRLS loops take medians of a handful of views, while the
+census, adjacency and growth medians scale with the reconstruction.
 Because `total_cmp` is a total order, both paths select the same values, so
 the result is bit-identical at every length. On the quickselect path an even
 count takes the lower middle as the maximum of the lower partition under
