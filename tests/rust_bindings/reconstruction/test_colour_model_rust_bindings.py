@@ -224,14 +224,24 @@ def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
 
 
 def test_the_options_reach_the_calibration_and_are_checked(recon, images):
-    out, report = recon.calibrate_colour_model(images, max_rounds=1, sampler="bilinear")
+    out, report = recon.calibrate_colour_model(
+        images, max_rounds=1, tolerance_stops=0.0, sampler="bilinear"
+    )
     assert report["rounds"] == 1
-    # One round from the identity model does not meet the tolerance, so the
-    # report says so, and the camera's response is not kept for that reason.
+    # A fit ends on its tolerance after a round that changes every value by
+    # less than it, which no round does at a tolerance of 0, so every fit
+    # ends on its one round not converged: the report says so, and the
+    # camera's response is not kept for that reason. At the default
+    # tolerance one round can meet it. The demo scene's photographs need no
+    # correction, so whether the vignetting is kept turns on a difference of
+    # about 1% in the held-out spread, which the JPEG encoder's AVX2 and
+    # scalar paths can tip, and a fit without vignetting changes the model
+    # by 0.002 stops in its first round.
     assert report["converged"] is False
     assert report["camera_response_reasons"] == [{"reason": "not_converged"}]
     options = out.colour_model["calibration"]["options"]
     assert options["max_rounds"] == 1
+    assert options["tolerance_stops"] == 0.0
     assert options["sampler"] == "bilinear"
     with pytest.raises(ValueError, match="trim_share"):
         recon.calibrate_colour_model(images, trim_share=0.0)
