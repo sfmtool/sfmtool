@@ -65,7 +65,7 @@ use super::{Reply, Request, ToolError, ToolOutput};
 /// more than ten seconds on some hosts and 5 to 9 s on others. Thirty leaves a
 /// margin over those, while a viewer that has stopped answering still tells an
 /// agent so within half a minute.
-const APPLY_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const APPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What to tell a caller whose call the GUI thread did not answer.
 ///
