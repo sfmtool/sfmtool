@@ -25,7 +25,23 @@ COLUMNS = [
     "image_record_standard_errors_rgb",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
+    "camera_response_q2",
+    "camera_response_covered_levels",
+    "camera_response_status",
 ]
+
+# The columns of uint8 codes; the others are float32.
+STATUS_COLUMNS = ("image_status", "camera_response_status")
+
+# The names a joint report's `camera_response_reasons` entry can give, with
+# the figures each carries.
+RESPONSE_REASONS = {
+    "no_data": set(),
+    "not_converged": set(),
+    "not_increasing": set(),
+    "not_better": {"levels_without", "levels_with"},
+    "not_determined": {"z", "min_z", "coefficient_standard_error"},
+}
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +87,7 @@ def writeable(model: dict) -> dict:
 def bits(model: dict) -> dict:
     """Each float column of a model dict as its bits, so NaNs compare."""
     return {
-        k: np.asarray(model[k]).view(np.uint32 if k != "image_status" else np.uint8)
+        k: np.asarray(model[k]).view(np.uint8 if k in STATUS_COLUMNS else np.uint32)
         for k in COLUMNS
     }
 
@@ -83,13 +99,18 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     assert report["state"] == "calibrated"
     assert report["calibrated_image_count"] == recon.image_count == 5
     assert report["image_calibrated"].tolist() == [True] * 5
-    assert 1 <= report["rounds"] <= 10
+    # The fit on every point met its tolerance short of the 20 rounds allowed.
+    assert 1 <= report["rounds"] < 20
+    assert report["converged"] is True
     assert report["point_count"] > 100
     for name in (
         "held_out_leftover_stops_rgb",
+        "held_out_leftover_levels_rgb",
         "uncorrected_spread_stops_rgb",
     ):
         assert len(report[name]) == 3
+    # The leftover in stored levels is a few levels, not a figure in stops.
+    assert all(0.1 < v < 50 for v in report["held_out_leftover_levels_rgb"])
     assert report["image_record_standard_errors_stops_rgb"].shape == (5, 3)
     assert report["camera_covered_radii"].shape == (1,)
     # The new value holds what the report says, and the input is unchanged.
@@ -112,6 +133,59 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
         model["image_record_standard_errors_rgb"],
         report["image_record_standard_errors_stops_rgb"],
     )
+    np.testing.assert_array_equal(
+        record["held_out_leftover_levels_rgb"],
+        np.float32(report["held_out_leftover_levels_rgb"]),
+    )
+    # The camera's response, as the report gives it and as the model holds it.
+    calibrated_response = report["camera_response_calibrated"]
+    assert calibrated_response.dtype == np.bool_
+    for name, dtype in [
+        ("camera_response_coefficients", np.float32),
+        ("camera_response_covered_levels", np.float32),
+        ("camera_response_log2_gains_at_covered_levels", np.float32),
+        ("camera_response_coefficient_standard_errors", np.float32),
+        ("camera_response_z_values", np.float32),
+    ]:
+        assert report[name].shape == (1,), name
+        assert report[name].dtype == dtype, name
+    np.testing.assert_array_equal(
+        model["camera_response_q2"], report["camera_response_coefficients"]
+    )
+    np.testing.assert_array_equal(
+        model["camera_response_covered_levels"],
+        report["camera_response_covered_levels"],
+    )
+    assert model["camera_response_status"].tolist() == [int(calibrated_response[0])]
+    assert 128 < report["camera_response_covered_levels"][0] <= 255
+    reasons = report["camera_response_reasons"]
+    assert len(reasons) == 1
+    error = report["camera_response_coefficient_standard_errors"][0]
+    z = report["camera_response_z_values"][0]
+    if calibrated_response[0]:
+        assert reasons == [None]
+        # `b·q²` at the covered level, with the gain negative where `b` is.
+        q = (report["camera_response_covered_levels"][0] - 128) / 127
+        assert report["camera_response_log2_gains_at_covered_levels"][0] == (
+            pytest.approx(report["camera_response_coefficients"][0] * q * q, rel=1e-5)
+        )
+        # Kept at three standard errors or more from zero.
+        assert z >= 3
+        assert z == pytest.approx(
+            abs(report["camera_response_coefficients"][0]) / error, rel=1e-6
+        )
+    else:
+        assert report["camera_response_coefficients"].tolist() == [0.0]
+        assert report["camera_response_log2_gains_at_covered_levels"].tolist() == [0.0]
+        reason = reasons[0]
+        assert set(reason) == {"reason"} | RESPONSE_REASONS[reason["reason"]]
+        if reason["reason"] == "not_determined":
+            assert reason["z"] < reason["min_z"] == 3
+            assert reason["z"] == pytest.approx(float(z))
+            assert reason["coefficient_standard_error"] == pytest.approx(float(error))
+        if reason["reason"] in ("no_data", "not_better"):
+            # Refused before the jackknife: no standard error was read.
+            assert np.isnan(error) and np.isnan(z)
     assert record["options"]["sampler"] == "per_view"
     assert not out.colour_model_is_identity
     assert recon.colour_model_is_identity
@@ -136,6 +210,12 @@ def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
         "image_record_standard_errors_stops_rgb",
         "camera_keeps_vignetting",
         "camera_covered_radii",
+        "camera_response_coefficients",
+        "camera_response_covered_levels",
+        "camera_response_log2_gains_at_covered_levels",
+        "camera_response_calibrated",
+        "camera_response_coefficient_standard_errors",
+        "camera_response_z_values",
     ):
         with pytest.raises(ValueError, match="read-only"):
             report[name][0] = 0
@@ -144,10 +224,24 @@ def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
 
 
 def test_the_options_reach_the_calibration_and_are_checked(recon, images):
-    out, report = recon.calibrate_colour_model(images, max_rounds=1, sampler="bilinear")
+    out, report = recon.calibrate_colour_model(
+        images, max_rounds=1, tolerance_stops=0.0, sampler="bilinear"
+    )
     assert report["rounds"] == 1
+    # A fit ends on its tolerance after a round that changes every value by
+    # less than it, which no round does at a tolerance of 0, so every fit
+    # ends on its one round not converged: the report says so, and the
+    # camera's response is not kept for that reason. At the default
+    # tolerance one round can meet it. The demo scene's photographs need no
+    # correction, so whether the vignetting is kept turns on a difference of
+    # about 1% in the held-out spread, which the JPEG encoder's AVX2 and
+    # scalar paths can tip, and a fit without vignetting changes the model
+    # by 0.002 stops in its first round.
+    assert report["converged"] is False
+    assert report["camera_response_reasons"] == [{"reason": "not_converged"}]
     options = out.colour_model["calibration"]["options"]
     assert options["max_rounds"] == 1
+    assert options["tolerance_stops"] == 0.0
     assert options["sampler"] == "bilinear"
     with pytest.raises(ValueError, match="trim_share"):
         recon.calibrate_colour_model(images, trim_share=0.0)
@@ -286,14 +380,29 @@ def test_dropping_the_colour_model_leaves_the_identity_model(recon, calibrated):
     assert what == {
         "calibrated_images": 5,
         "cameras_with_vignetting": int(calibrated[1]["camera_keeps_vignetting"][0]),
+        "cameras_with_response": int(calibrated[1]["camera_response_calibrated"][0]),
     }
     again, nothing = dropped.drop_colour_model()
-    assert nothing == {"calibrated_images": 0, "cameras_with_vignetting": 0}
+    assert nothing == {
+        "calibrated_images": 0,
+        "cameras_with_vignetting": 0,
+        "cameras_with_response": 0,
+    }
+    # A model whose camera has a calibrated response counts it.
+    given = writeable(calibrated[0].colour_model)
+    given["camera_response_q2"][0] = -0.75
+    given["camera_response_covered_levels"][0] = 230.0
+    given["camera_response_status"][0] = 1
+    _, what = calibrated[0].clone_with_changes(colour_model=given).drop_colour_model()
+    assert what["cameras_with_response"] == 1
     assert dropped.colour_model_is_identity
     model = dropped.colour_model
     assert model["calibration"] is None
     assert model["image_status"].tolist() == [0] * 5
     assert not model["camera_vignetting_covered_radii"].any()
+    for name in ("camera_response_q2", "camera_response_covered_levels"):
+        assert model[name].tolist() == [0.0], name
+    assert model["camera_response_status"].tolist() == [0]
     assert not calibrated[0].colour_model_is_identity, "the input is unchanged"
 
 
@@ -345,6 +454,24 @@ def test_clone_with_changes_sets_a_model_by_hand_with_full_validation(calibrated
     status[0] = 0
     refused(ValueError, "not calibrated", image_status=status)
     refused(ValueError, "unexpected key", vignetting=1)
+    # A response that is not calibrated with a coefficient, and a covered
+    # level past the stored scale.
+    refused(
+        ValueError,
+        "response is not calibrated and its coefficient is -0.5",
+        camera_response_q2=np.full(1, -0.5, dtype=np.float32),
+        camera_response_status=np.zeros(1, dtype=np.uint8),
+    )
+    refused(
+        ValueError,
+        "camera_response_covered_levels row 0 is 256",
+        camera_response_covered_levels=np.full(1, 256.0, dtype=np.float32),
+    )
+    refused(
+        TypeError,
+        r"colour_model\['camera_response_covered_levels'\] must be a 1D float32",
+        camera_response_covered_levels=np.zeros((1, 1), dtype=np.float32),
+    )
     refused(
         TypeError,
         "float32",
@@ -363,10 +490,11 @@ def test_clone_with_changes_sets_a_model_by_hand_with_full_validation(calibrated
         out.clone_with_changes(colour_model=identity)
     # A missing column raises KeyError naming it, as every dict `write_sfmr`
     # and `from_data` take does; a missing `calibration` is `None`.
-    missing = writeable(out.colour_model)
-    del missing["image_status"]
-    with pytest.raises(KeyError, match="image_status"):
-        out.clone_with_changes(colour_model=missing)
+    for name in ("image_status", "camera_response_status"):
+        missing = writeable(out.colour_model)
+        del missing[name]
+        with pytest.raises(KeyError, match=name):
+            out.clone_with_changes(colour_model=missing)
     no_record = writeable(out.drop_colour_model()[0].colour_model)
     del no_record["calibration"]
     assert out.clone_with_changes(colour_model=no_record).colour_model_is_identity

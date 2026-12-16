@@ -581,3 +581,51 @@ pub(crate) fn colour_model_camera_vignetting_covered_radii(
 ) -> String {
     format!("colour_model/camera_vignetting_covered_radii.{camera_count}.float32.zst")
 }
+
+/// `colour_model/camera_response_` — what the name of each of the three
+/// camera response entries starts with.
+///
+/// The reader and verifier look for an entry with this prefix to refuse a
+/// file older than version 20 carrying one.
+pub(crate) fn colour_model_camera_response_prefix() -> &'static str {
+    "colour_model/camera_response_"
+}
+
+/// `colour_model/camera_response_q2` — response coefficient per camera
+/// (version 20+).
+///
+/// Sized by `camera_count`, not `image_count`.
+pub(crate) fn colour_model_camera_response_q2(camera_count: impl std::fmt::Display) -> String {
+    format!("colour_model/camera_response_q2.{camera_count}.float32.zst")
+}
+
+/// `colour_model/camera_response_covered_levels` — covered level per camera
+/// (version 20+).
+///
+/// Sized by `camera_count`, not `image_count`.
+pub(crate) fn colour_model_camera_response_covered_levels(
+    camera_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/camera_response_covered_levels.{camera_count}.float32.zst")
+}
+
+/// `colour_model/camera_response_status` — legend-indexed response status
+/// code per camera (version 20+).
+///
+/// Sized by `camera_count`, not `image_count`.
+pub(crate) fn colour_model_camera_response_status(camera_count: impl std::fmt::Display) -> String {
+    format!("colour_model/camera_response_status.{camera_count}.uint8.zst")
+}
+
+/// The three `colour_model/camera_response_*` entries of a file of
+/// `camera_count` cameras, in lexicographic path order, which is the order
+/// the section's hash takes them in, ahead of its other entries.
+pub(crate) fn colour_model_camera_response_entries(
+    camera_count: impl std::fmt::Display + Copy,
+) -> [String; 3] {
+    [
+        colour_model_camera_response_covered_levels(camera_count),
+        colour_model_camera_response_q2(camera_count),
+        colour_model_camera_response_status(camera_count),
+    ]
+}

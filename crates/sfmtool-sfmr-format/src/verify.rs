@@ -1470,8 +1470,9 @@ fn verify_tracks_section<R: Read + Seek>(
     ))
 }
 
-/// Verify the `colour_model/` section: its hash over its seven entries in
-/// lexicographic path order, and the rules [`crate::validate_colour_model`] checks.
+/// Verify the `colour_model/` section: its hash over its entries in
+/// lexicographic path order, ten from [`COLOUR_RESPONSE_FORMAT_VERSION`] on
+/// and seven before it, and the rules [`crate::validate_colour_model`] checks.
 /// Returns the section hash, or `None` for a file older than
 /// [`COLOUR_MODEL_FORMAT_VERSION`], which holds no section, and for a file
 /// whose section cannot be read, which is reported.
@@ -1500,7 +1501,22 @@ fn verify_colour_model_section<R: Read + Seek>(
     }
     let n = metadata.image_count as usize;
     let c = metadata.camera_count as usize;
-    let names = [
+    let with_response = metadata.version >= COLOUR_RESPONSE_FORMAT_VERSION;
+    // The response entries sort ahead of the others; `raw` holds the others
+    // from `first` on, so their places do not depend on the version.
+    let mut names: Vec<String> = Vec::new();
+    if with_response {
+        names.extend(entries::colour_model_camera_response_entries(c));
+    } else if crate::read::has_entry_under(archive, entries::colour_model_camera_response_prefix())?
+    {
+        errors.push(format!(
+            "version {} .sfmr file must not carry colour_model/camera_response_ entries \
+             (introduced in version {COLOUR_RESPONSE_FORMAT_VERSION})",
+            metadata.version
+        ));
+    }
+    let first = names.len();
+    names.extend([
         entries::colour_model_camera_vignetting_covered_radii(c),
         entries::colour_model_camera_vignetting_rgb_r2_r4_r6(c),
         entries::colour_model_image_channel_offsets_rgb(n),
@@ -1508,14 +1524,19 @@ fn verify_colour_model_section<R: Read + Seek>(
         entries::colour_model_image_record_standard_errors_rgb(n),
         entries::colour_model_image_status(n),
         entries::colour_model_metadata().to_string(),
-    ];
-    if let Some(missing) = names
+    ]);
+    if let Some((at, missing)) = names
         .iter()
-        .find(|name| archive.index_for_name(name).is_none())
+        .enumerate()
+        .find(|(_, name)| archive.index_for_name(name).is_none())
     {
         errors.push(format!(
-            "the file has no {missing}, which every file of version \
-             {COLOUR_MODEL_FORMAT_VERSION} or later carries"
+            "the file has no {missing}, which every file of version {} or later carries",
+            if at < first {
+                COLOUR_RESPONSE_FORMAT_VERSION
+            } else {
+                COLOUR_MODEL_FORMAT_VERSION
+            }
         ));
         return Ok(None);
     }
@@ -1541,9 +1562,12 @@ fn verify_colour_model_section<R: Read + Seek>(
     }
 
     let check = (|| -> Result<(), String> {
+        let (response_raw, raw) = raw.split_at(first);
+        let (response_names, names) = names.split_at(first);
         let meta: serde_json::Value = serde_json::from_slice(&raw[6])
             .map_err(|e| format!("colour_model/metadata.json does not parse: {e}"))?;
-        let parsed = crate::colour_model::parse_colour_model_metadata(&meta, n, c)?;
+        let parsed =
+            crate::colour_model::parse_colour_model_metadata(&meta, n, c, metadata.version)?;
         if raw[5].len() != n {
             return Err(format!(
                 "{} holds {} bytes, not {n}",
@@ -1551,9 +1575,12 @@ fn verify_colour_model_section<R: Read + Seek>(
                 raw[5].len()
             ));
         }
-        let status = crate::colour_model::resolve_image_status(&raw[5], &parsed.legend)?;
+        let status = crate::colour_model::resolve_status("image_status", &raw[5], &parsed.legend)?;
         let shape = |e: ndarray::ShapeError| e.to_string();
         let columns = crate::ColourModelColumns {
+            camera_response_q2: ndarray::Array1::zeros(0),
+            camera_response_covered_levels: ndarray::Array1::zeros(0),
+            camera_response_status: ndarray::Array1::zeros(0),
             camera_vignetting_covered_radii: ndarray::Array1::from_vec(f32_values(
                 &raw[0], &names[0], c,
             )?),
@@ -1575,6 +1602,37 @@ fn verify_colour_model_section<R: Read + Seek>(
             .map_err(shape)?,
             image_status: ndarray::Array1::from_vec(status),
             calibration: parsed.calibration,
+        };
+        let columns = if with_response {
+            if response_raw[2].len() != c {
+                return Err(format!(
+                    "{} holds {} bytes, not {c}",
+                    response_names[2],
+                    response_raw[2].len()
+                ));
+            }
+            crate::ColourModelColumns {
+                camera_response_covered_levels: ndarray::Array1::from_vec(f32_values(
+                    &response_raw[0],
+                    &response_names[0],
+                    c,
+                )?),
+                camera_response_q2: ndarray::Array1::from_vec(f32_values(
+                    &response_raw[1],
+                    &response_names[1],
+                    c,
+                )?),
+                camera_response_status: ndarray::Array1::from_vec(
+                    crate::colour_model::resolve_status(
+                        "camera_response_status",
+                        &response_raw[2],
+                        &parsed.response_legend,
+                    )?,
+                ),
+                ..columns
+            }
+        } else {
+            columns.with_identity_response()
         };
         crate::validate_colour_model(&columns, n, c)
     })();

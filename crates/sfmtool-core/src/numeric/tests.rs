@@ -12,7 +12,7 @@
 
 use super::{
     leave_one_out_medians, median, median_in_place, quantile, quantile_in_place,
-    quantile_of_sorted, SELECT_MIN_LEN,
+    quantile_of_counts, quantile_of_sorted, SELECT_MIN_LEN,
 };
 
 /// Straightforward full-sort median, used to hold the optimized implementation
@@ -208,6 +208,27 @@ fn the_quantile_matches_numpy_linear_to_the_last_bit() {
     assert_eq!(quantile_of_sorted(&[7.0], 0.3), 7.0);
     assert_eq!(quantile_of_sorted(&[1.0, 2.0], 1.0), 2.0);
     assert_eq!(quantile_of_sorted(&[1.0, 2.0], 0.0), 1.0);
+}
+
+#[test]
+fn a_quantile_of_counts_is_the_quantile_of_the_values_written_out() {
+    // Values 0 to 9 with uneven counts, some of them zero.
+    let counts = [3_u64, 0, 7, 1, 0, 0, 12, 2, 0, 5];
+    let mut values: Vec<f64> = (counts.iter().enumerate())
+        .flat_map(|(value, &count)| std::iter::repeat_n(value as f64, count as usize))
+        .collect();
+    for q in [0.0, 0.01, 0.1, 0.25, 0.5, 0.731, 0.9, 0.99, 1.0] {
+        let expected = quantile_in_place(&mut values, q);
+        assert_eq!(
+            quantile_of_counts(&counts, q).to_bits(),
+            expected.to_bits(),
+            "q = {q}"
+        );
+    }
+    // A rank that falls between two different values interpolates.
+    assert_eq!(quantile_of_counts(&[1, 1], 0.25), 0.25);
+    assert!(quantile_of_counts(&[0, 0, 0], 0.5).is_nan());
+    assert!(quantile_of_counts(&[], 0.5).is_nan());
 }
 
 #[test]
@@ -407,6 +428,11 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
 ///
 /// Paths are relative to `crates/`.
 const QUANTILE_ALLOWLIST: &[(&str, &str, &str)] = &[
+    (
+        "sfmtool-core/src/numeric.rs",
+        "quantile_of_counts",
+        "the shared quantile, of a population given as counts of whole numbers",
+    ),
     (
         "sfmtool-core/src/numeric.rs",
         "quantile_of_sorted",

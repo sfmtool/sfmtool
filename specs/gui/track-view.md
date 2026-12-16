@@ -914,30 +914,55 @@ colour model holds as calibrated, other than the reference's own row, draws
 two pictures in the reference photograph's colours: its tile in the *Patch*
 column, and that tile's hover view. Each is the picture the box clear draws,
 taken into the common colour space through the colour record of the row's
-photograph and out of it through the reference photograph's. Per texel `k`
-and channel, with `S` the stored value the box clear draws,
+photograph and out of it through the reference photograph's. Per texel `k`,
+on its three channels together, with `S_rgb` the stored colour the box clear
+draws,
 
 ```text
-level = clamp(round(encode(decode(S) · 2^(log2 g_ref(q_k) − log2 g_row(p_k)))), 0, 255)
+stored = from_common_linear_ref(to_common_linear_row(S_rgb, p_k), q_k)
+level  = clamp(round(stored), 0, 255)            per channel
 ```
 
-where `decode` and `encode` are the sRGB curves, `g_row(p_k)` is the row's
-photograph's gain at `p_k`, the photograph position the row's warp read the
-texel at (`view_tile_sample_positions` of the same patch frame, surface,
-keypoint and resolution, through `ColourModel::photograph_record` at its
-camera's width and height), and `g_ref(q_k)` is the reference photograph's
-gain at `q_k`, the position the reference view reads the same texel at:
-`view_tile_sample_positions` of the same patch frame and resolution in the
-reference view, through the reference's own view of the surface and anchored
-on the reference's keypoint, so the texel of the reference's own tile with
-the same index. A texel the reference view cannot place, as one it does not
-see of a measured patch surface, or that it reads off its photograph, takes
-the reference's gain at the reference's keypoint instead. So the vignetting
-of both photographs is applied at each texel's own place on each. The first
-step is core's `tile_in_common_colour`; the gain and the encode
-(`srgb_encode`) are the viewer's ([`tile::corrected_image`](../../crates/sfm-explorer/src/track_view/body/tile.rs),
+where `to_common_linear_row` is the row's photograph's record
+(`PhotographColourRecord::to_common_linear`, through
+`ColourModel::photograph_record` at its camera's width and height): the
+sRGB decode, divided by the photograph's gain at `p_k` and by the response
+of the row's camera at the texel's brightest stored value. `p_k` is the
+photograph position the row's warp read the texel at
+(`view_tile_sample_positions` of the same patch frame, surface, keypoint and
+resolution). `from_common_linear_ref` is the reference photograph's record
+(`PhotographColourRecord::from_common_linear`), its inverse: the colour
+times the reference photograph's gain at `q_k`, encoded through the response
+of the **reference photograph's camera**, not clamped. `q_k` is the position
+the reference view reads the same texel at: `view_tile_sample_positions` of
+the same patch frame and resolution in the reference view, through the
+reference's own view of the surface and anchored on the reference's
+keypoint, so the texel of the reference's own tile with the same index. A
+texel the reference view cannot place, as one it does not see of a measured
+patch surface, or that it reads off its photograph, takes the reference's
+record at the reference's keypoint instead. So the vignetting of both
+photographs is applied at each texel's own place on each, and each camera's
+response at the values of its own photograph. The first step is core's
+`tile_in_common_colour`; the second is the viewer's, through core's
+`from_common_linear`
+([`tile::corrected_image`](../../crates/sfm-explorer/src/track_view/body/tile.rs),
 `tile::in_reference_colour`). The positions the reference view reads at are
 geometry alone, so no photograph of the reference is decoded for them.
+
+**Why out through the reference camera's response.** The row is drawn as the
+reference photograph would have stored that surface, light for light, which
+is what makes it match the track's patch, the reference's own render. With
+one camera the row's camera and the reference's are the same, and a row
+whose photograph's gain and the reference photograph's are both zero at
+the texel's two places (image records of zero and no vignetting) is drawn
+byte for byte as rendered whatever that camera's response, since the decode
+and the encode through one curve cancel. With two cameras whose responses
+differ, such a row is not drawn as rendered: its values are read through
+its own camera's curve and stored again through the reference camera's,
+which differ in the highlights, so the row shows how the reference camera
+would have stored the light the row's camera recorded. That is the picture
+to compare with the patch; drawing each row through its own camera's
+response would keep that difference out of the comparison.
 
 The hover view maps its picture around the tile at that picture's own
 positions in the row's view and at the positions the reference view reads the
@@ -1031,8 +1056,8 @@ They are dropped with the tiles, when the track's `Arc` or label changes, and
 also whenever the colour model the node holds at its cursor, or the track's
 reference, is not the one they were mapped through. The body holds that
 model itself (`corrected_for`, a copy of its one record per image and one
-curve per camera, with the reference's observation index), not an address or
-the version it came from, as the tiles' key holds the track's `Arc`, and
+vignetting curve and one response per camera, with the reference's
+observation index), not an address or the version it came from, as the tiles' key holds the track's `Arc`, and
 records it when it keeps the first mapped picture after holding none. It
 compares that model and reference with the node's and the track's on every
 frame it holds a mapped picture, whether the box is ticked or not, before
@@ -1044,8 +1069,8 @@ on the frame it lands or on the frame that ticks the box after it, with no
 frame of the old one, even where the step keeps the bench track's `Arc`, and
 an edit that leaves the model and the reference as they were keeps the mapped
 pictures. With no mapped picture kept there is nothing to compare; with some
-kept, the comparison is of one record per image and one curve per camera,
-which is linear in the image count, and of one index: measured in a release
+kept, the comparison is of one record per image and one curve and one
+response per camera, which is linear in the image count, and of one index: measured in a release
 build at about 0.3 ms per frame for a model of 100,000 images. The mapping is
 done where the tile is rendered, on the GUI thread from photograph tiles
 decoded off it (§ "The observation table"), and is
@@ -2969,10 +2994,10 @@ texels, so their geometry is checked without reading pixels off the screen.
   click ticks it; then the reference's row uploads its tile as rendered, each
   other row of a calibrated image uploads the tile core's
   `tile_in_common_colour` maps at the positions of
-  `view_tile_sample_positions` with each texel times the reference
-  photograph's gain where the reference view reads it, computed apart from
-  the panel, which is neither the tile as rendered nor the tile in the common
-  colour space, and the row of the image reset to not calibrated uploads the
+  `view_tile_sample_positions` with each texel taken out through the
+  reference photograph's `from_common_linear` where the reference view reads
+  it, computed apart from the panel, which is neither the tile as rendered
+  nor the tile in the common colour space, and the row of the image reset to not calibrated uploads the
   tile as rendered and carries the one `not calibrated` mark painted. Three
   pictures of one uniform surface whose photographs differ only by their
   records, with a vignetting that varies across them, come out within a
@@ -2984,8 +3009,28 @@ texels, so their geometry is checked without reading pixels off the screen.
   clear, and a tick held from before draws every tile as rendered and
   unmarked; a track whose bitmap is the render of no row, or that has none,
   gets the no-reference sentence. A model whose records are the identity on
-  calibrated images draws every tile as rendered. On a bench track whose
-  `Arc` each step keeps, starting from a model whose exposures are raised
+  calibrated images draws every tile as rendered, and so does one whose
+  camera also holds a calibrated response with a strong shoulder
+  (coefficient `-2` to covered level 230), with no vignetting, on tiles
+  with texels the response moves. With every camera's response the
+  identity, each mapped tile is bit for bit what the arithmetic the panel
+  used before the model had a response gives, the sRGB encode of each
+  texel times the reference's gain, and `tile::in_reference_colour` gives
+  that arithmetic's levels exactly on a picture read across two photographs
+  with vignetting. Given a row of one camera and a reference photograph of
+  another camera whose response differs, with records of zero and no
+  vignetting, `tile::in_reference_colour` gives each texel decoded through
+  the row's camera's response and encoded through the reference camera's,
+  which is not the picture as rendered, where either camera's response on
+  both sides gives the picture as rendered. With the shouldered response on the camera and the
+  calibrated records, each other row uploads the tile computed apart from
+  the panel through the row's record and the reference's
+  `from_common_linear`, which differs from the sRGB-only mapping and from
+  the mapping with the response left out on either side, and the
+  reference's row uploads its tile as rendered; a version that changes only
+  the camera's response, keeping the bench track's `Arc`, maps every tile
+  again, into new textures, through the new response. On a bench track
+  whose `Arc` each step keeps, starting from a model whose exposures are raised
   half a stop and the reference's a stop, clearing the box draws the tiles
   as rendered and ticking it again the same mapped textures; *Calibrate
   Colour Model* draws every row through the new records and none as before;

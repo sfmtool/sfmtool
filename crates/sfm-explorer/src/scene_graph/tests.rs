@@ -3773,7 +3773,8 @@ fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool
 /// the demo scene's identity model only the joint calibration is live; on a
 /// calibrated one the calibration of the images not calibrated is dead with
 /// every image calibrated, and the drop is live, its hover text saying how
-/// many images are calibrated; and on a node with no patch frames, which
+/// many images are calibrated and how many cameras have a calibrated
+/// response; and on a node with no patch frames, which
 /// holds the identity model, all three are dead.
 #[test]
 fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_model() {
@@ -3814,7 +3815,7 @@ fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_mode
         texts.iter().any(|t| t.contains(
             "Undo (Ctrl+Z) puts the colour model back. 5 of 5 images are calibrated; the last \
              joint calibration's held-out leftover is R 0."
-        )),
+        ) && t.contains(" stops; cameras with a calibrated response: ")),
         "{texts:?}"
     );
 

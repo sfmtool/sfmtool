@@ -2,17 +2,18 @@
 
 Two actions on a reconstruction's row in the Scene Graph that calibrate the
 reconstruction's **colour model**: per image an exposure offset and three
-channel offsets, per camera a radial vignetting curve, fitted from the colours
-each point's patch has in the photographs that see it.
-`Calibrate Colour Model` is the **joint calibration**: every image's record
-and every camera's vignetting fitted together, replacing the model the
-reconstruction holds. `Calibrate Images Not Calibrated` fits only the images
-the model holds as **not calibrated**, such as images added since the last
-joint calibration, each against the calibrated images that see the same
-points, and keeps every calibrated record and every camera's vignetting as
-they are. Each runs on a worker thread, can be cancelled, and installs its
-answer as the node's next **version**, which an undo steps back out of. No
-point, camera or lens moves.
+channel offsets, per camera a radial vignetting curve and a **response**,
+fitted from the colours each point's patch has in the photographs that see
+it. `Calibrate Colour Model` is the **joint calibration**: every image's
+record and every camera's vignetting and response fitted together,
+replacing the model the reconstruction holds. `Calibrate Images Not
+Calibrated` fits only the images the model holds as **not calibrated**,
+such as images added since the last joint calibration, each against the
+calibrated images that see the same points, and keeps every calibrated
+record and every camera's vignetting and response as they are. Each runs on
+a worker thread, can be cancelled, and installs its answer as the node's
+next **version**, which an undo steps back out of. No point, camera or lens
+moves.
 
 Related specs:
 [../../core/reconstruction/colour-model.md](../../core/reconstruction/colour-model.md)
@@ -23,8 +24,9 @@ resets the model to the identity model),
 [calibrate-colour-model-command.md](../../cli/reconstruction/xform/calibrate-colour-model-command.md)
 (the same two calibrations from `sfm xform`),
 [../../drafts/image-photometric-model.md](../../drafts/image-photometric-model.md)
-(the stages after this one, and the Track View toggle that shows tiles
-through the model),
+(the stages after this one),
+[../track-view.md](../track-view.md) § "Colour Correction" (the box that
+draws each row's tile through the model),
 [../scene-graph.md](../scene-graph.md) (the reconstruction row's menu),
 [../background-tasks.md](../background-tasks.md) (the worker),
 [../mcp-server.md](../mcp-server.md) § "`calibrate_colour_model` /
@@ -41,8 +43,11 @@ later stages can compare two views of a surface as they are. Calibrating it
 reads every photograph the points observe and takes a few seconds, so a
 person needs it as an action on the reconstruction they have open, and needs
 to see what it measured: how many images it calibrated and the held-out
-leftover, what the model leaves unexplained. Nothing in the viewer reads the
-model yet; these entries fill it in and say what it holds.
+leftover, what the model leaves unexplained. Track View's *Colour
+Correction* box draws each row's tile through the model, so a person can
+judge a calibration by eye ([../track-view.md](../track-view.md) § "Colour
+Correction"); no reading, score or mask is taken through it. These entries
+fill the model in and say what it holds.
 
 ---
 
@@ -59,14 +64,15 @@ it as `SceneGraphResponse::calibrate_colour_model`, with the node and
 answers with `AppState::start_calibrate_colour_model`. The hover texts:
 
 > Fit every image's exposure and colour balance and every camera's vignetting
-> from the colours the points' patches have in each photograph, as one version
-> that replaces the colour model. An image the data do not determine is left
+> and response from the colours the points' patches have in each photograph,
+> as one version that replaces the colour model. An image the data do not determine is left
 > not calibrated. Reads every photograph the points observe. Runs on a worker
 > thread and can be cancelled; Undo (Ctrl+Z) puts the colour model back.
 
 > Fit the exposure and colour balance of each image that is not calibrated
 > against the calibrated images that see the same points, as one version.
-> Every calibrated image and every camera's vignetting stay as they are. Reads
+> Every calibrated image and every camera's vignetting and response stay as
+> they are. Reads
 > every photograph the points observe. Runs on a worker thread and can be
 > cancelled; Undo (Ctrl+Z) puts the colour model back.
 
@@ -160,7 +166,7 @@ answers with `Finished::NoChange`: it pushes no version, and its entry says so.
 | | Calibrate Colour Model | Calibrate Images Not Calibrated |
 |---|---|---|
 | Version label | `Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops` | `Calibrated 2 images of seoul_bull that were not calibrated` |
-| Entry | that label, then the points, observations and rounds, then the serials | that label, then the leftover the records were judged against, the images left not calibrated with their reasons and the images calibrated already, then the serials |
+| Entry | that label, then the leftover in stored levels, the points, observations and rounds, the response of each camera, then the serials | that label, then the leftover the records were judged against, the images left not calibrated with their reasons and the images calibrated already, then the serials |
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
 frame that polls the finished task. No point moves and no index changes, so
@@ -170,17 +176,50 @@ the selection stays where it is and the bench is carried along.
 reconstruction's images and the held-out leftover per channel, as the draft
 proposed, so the Edit History panel says what each calibration measured. Where
 no image was calibrated it reads `Calibrated the colour model of seoul_bull:
-no image calibrated`. The entry adds what it was fitted from and, where some
-image was left not calibrated, how many:
+no image calibrated`. The label stays in stops, the figure the records are
+judged by. The entry adds the held-out leftover in stored levels, the figure
+that compares across files, then what it was fitted from, then each
+camera's response as the `Response calibrated` and `Response not
+calibrated` lines of `sfm xform --calibrate-colour-model`'s summary give it
+([calibrate-colour-model-command.md § "Console output"](../../cli/reconstruction/xform/calibrate-colour-model-command.md#console-output)),
+each starting with a lower-case letter after a semicolon, and, where some
+image was left not calibrated, how many. On `seoul_bull_sculpture`'s first
+ground truth, whose camera's response is not calibrated:
 
 ```text
-Calibrated the colour model of seoul_bull: 15 of 17 images, held-out leftover
-R 0.086, G 0.075, B 0.113 stops, from 259 points and 1235 observations in 3
-rounds; 2 images left not calibrated (v3 → v4)
+Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover
+R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from
+259 points and 1235 observations in 3 rounds; response calibrated: by no
+camera; response not calibrated: camera 0 (not better: held-out leftover
+2.95 stored levels with the response, not below 2.94 without) (v3 → v4)
 ```
 
-and, where none was calibrated, *"…: no image calibrated, from 0 points and 0
-observations in 0 rounds; the colour model is the identity model"*.
+Where the fit on every point ended on the most rounds allowed without
+meeting its tolerance (the report's `converged` is false), the rounds read
+as the summary's line reads them: `… in 20 rounds, the most allowed,
+without meeting the tolerance; response calibrated: …`.
+
+With images left not calibrated the entry ends `…; 2 images left not
+calibrated (v3 → v4)`, and on a camera that keeps its response the clause
+reads `response calibrated: camera 0 to stored level 236, -1.28 stops
+there`, with the cameras that keep theirs joined by commas, as the
+summary's line joins them. `response not calibrated: …` is written only
+where some camera with data for a response is left not calibrated, as the
+summary's line is, and gives each such camera with its reason in the
+summary's words: `not converged: a fit of its response did not meet the
+tolerance in the rounds allowed`, `not increasing: the curve of a fit of
+its response is not strictly increasing, so two stored levels would stand
+for one light`, `not better: …` as above, or `not determined: its
+coefficient is 2.54 standard errors from zero, under the 3 needed` (or,
+where the standard error is infinite, `not determined: its views are in
+fewer than three groups of photographs, too few for a standard error`). The reasons are
+the report's `camera_response_reasons` (`UncalibratedResponseReason`), read
+by one match over every reason, as the image reasons below are. The figures are formatted from the
+`ColourCalibration` report, the `log2 w` at the covered level by
+`CameraResponse::log2_gain`. Where
+no image was calibrated the entry reads *"…: no image calibrated, from 0
+points and 0 observations in 0 rounds; the colour model is the identity
+model"*, with no leftover and no response.
 
 **The calibration of the images not calibrated** is labelled with how many it
 calibrated, `Calibrated 1 image of seoul_bull that was not calibrated`, or
@@ -221,8 +260,11 @@ refused:`.
 - **`Drop Colour Model`'s hover text** ends with what the model holds,
   `state::edits::colour_model_state`: *"17 of 17 images are calibrated; the
   last joint calibration's held-out leftover is R 0.086, G 0.075, B 0.113
-  stops."*, or *"No image is calibrated."*. On a node that holds the identity
-  model the entry is greyed saying so
+  stops; cameras with a calibrated response: 0 of 1."*, or *"No image is
+  calibrated."*, which reads *"No image is calibrated; cameras with a
+  calibrated response: 1 of 1."* where some camera's response is
+  calibrated. On a node that holds the identity model the entry is greyed
+  saying so
   ([drop-colour-model.md](drop-colour-model.md)), so the entry is where a
   person reads the model's state, as the patch surface pair shows which mode
   a node is in.
@@ -230,10 +272,11 @@ refused:`.
   calibrated` for an image the model holds as calibrated
   ([../multi-panel-image-browser.md](../multi-panel-image-browser.md)
   § "Image Browser").
-- **Over MCP**, `get_scene`'s `colour_model` gives `calibrated_images` and the
-  last joint calibration's `held_out_leftover_stops_rgb`, `null` where no image
-  is calibrated, and `get_camera_image`'s `colour_calibrated` says whether one
-  image is.
+- **Over MCP**, `get_scene`'s `colour_model` gives `calibrated_images`,
+  `cameras_with_response`, the cameras whose response is calibrated, and the
+  last joint calibration's `held_out_leftover_stops_rgb`, `null` where no
+  image is calibrated, and `get_camera_image`'s `colour_calibrated` says
+  whether one image is.
 
 ---
 
@@ -248,14 +291,16 @@ a calibration has something to find.
 
 - **The joint calibration** pushes one version whose label carries `5 of 5
   images` and the leftover the stored record holds, whose entry carries the
-  points, observations and rounds and the serials, and whose model makes the
+  leftover in stored levels, the points, observations and rounds, the
+  response clause and the serials, and whose model makes the
   brightest photograph brighter than the darkest; no point moves; undo gives
   back the identity model and redo the calibrated one, bit for bit; a second
   run pushes no version and says the model is unchanged.
 - **The calibration of the images not calibrated**, with two images reset on
   a calibrated value, pushes one version labelled `Calibrated 2 images of demo
-  that were not calibrated` that calibrates both and keeps every other record
-  and the vignetting; undo and redo restore each model bit for bit.
+  that were not calibrated` that calibrates both and keeps every other record,
+  the vignetting and the responses; undo and redo restore each model bit for
+  bit, the responses included.
 - **A photograph that cannot be read** fails the run, naming the image, and
   pushes no version.
 - **The refusals**: on the identity model the calibration of the images not
@@ -264,8 +309,13 @@ a calibration has something to find.
   refused; a refused start logs a failure and pushes nothing.
 - **The words**, over reports made without a run: the joint calibration's
   label and entry for one image, for many, with one and with several left not
-  calibrated and with none calibrated; the other calibration's entry for one,
-  for many, with each reason and with none calibrated.
+  calibrated and with none calibrated, with a response calibrated, with none,
+  and with a response left not calibrated for each reason that names one
+  and for an infinite standard error, for one camera and for several, a
+  camera with no data left out; the rounds of a fit that did not converge;
+  the model's state sentence with and without a calibrated response; the
+  other calibration's entry for one, for many, with each reason and with
+  none calibrated.
 - **The Scene tree entries**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   are drawn directly under `Drop Patch Surfaces` in order and follow the model:
@@ -280,8 +330,9 @@ a calibration has something to find.
 - **The wire**
   ([`mcp/tests/edit.rs`](../../../crates/sfm-explorer/src/mcp/tests/edit.rs)):
   each tool defers to the worker and comes back with the version and its
-  report, `get_scene`'s `colour_model` and `get_camera_image`'s
-  `colour_calibrated` follow each, and each is refused at once in the greyed
+  report, `get_scene`'s `colour_model`, its `cameras_with_response`
+  included, and `get_camera_image`'s `colour_calibrated` follow each, and
+  each is refused at once in the greyed
   entry's sentence; every tool requires its `reconstruction_label`.
 - **The Image Browser's tooltip** says `colour calibrated` for a calibrated
   image and nothing of colour for one that is not
@@ -298,9 +349,13 @@ a calibration has something to find.
   none.
 - **Going ahead without a photograph.** A photograph that cannot be read fails
   the run rather than leaving its image out.
-- **Reading the model.** No panel, score or mask reads it. A Track View toggle
-  that shows each row's tile through the model is proposed in
-  [../../drafts/image-photometric-model.md](../../drafts/image-photometric-model.md#proposed-interface).
-- **A panel of the model's figures.** The vignetting curves, each record and
-  its standard error are in the file and in the binding's report; the viewer
-  shows the count and the leftover.
+- **Reading through the model.** No reading, score or mask is taken through
+  it; the one place the viewer applies it is Track View's *Colour
+  Correction* box, which changes only what is drawn
+  ([../track-view.md](../track-view.md) § "Colour Correction"). Readings
+  through the model are the later stages of
+  [../../drafts/image-photometric-model.md](../../drafts/image-photometric-model.md).
+- **A panel of the model's figures.** The vignetting curves, the responses,
+  each record and its standard error are in the file and in the binding's
+  report; the viewer shows the count, the leftover and each camera's
+  response in the entry.

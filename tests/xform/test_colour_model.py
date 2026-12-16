@@ -5,7 +5,10 @@
 
 The runs are on a copy of the seoul_bull ground truth and its photographs in
 a temporary directory, which is the copy's workspace. One joint calibration is
-shared by the module. See
+shared by the module; it calibrates no response. A calibrated response is
+given to a copy of its result by hand, to be dropped: no test here runs a
+calibration that keeps a response, which the core's tests do on synthetic
+tiles. See
 `specs/cli/reconstruction/xform/calibrate-colour-model-command.md` and
 `specs/cli/reconstruction/xform/drop-colour-model-command.md`.
 """
@@ -34,6 +37,9 @@ COLUMNS = [
     "image_record_standard_errors_rgb",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
+    "camera_response_q2",
+    "camera_response_covered_levels",
+    "camera_response_status",
 ]
 
 
@@ -85,7 +91,7 @@ def test_the_option_takes_which_images_to_calibrate():
 def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace):
     workspace_dir, output = workspace
     path = workspace_dir / "calibrated.sfmr"
-    assert read_sfmr_metadata(path)["version"] == 19
+    assert read_sfmr_metadata(path)["version"] == 20
     verify_sfmr(path)
     recon = SfmrReconstruction.load(path)
     model = recon.colour_model
@@ -99,20 +105,34 @@ def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace)
     assert match, output
     assert int(match[1]) == record["point_count"]
     assert int(match[2]) == record["observation_count"]
-    assert 1 <= int(match[3]) <= 10
+    # The pattern ends on the count of rounds, so the fit on every point met
+    # its tolerance: it ends in 3 of the 20 rounds allowed.
+    assert 1 <= int(match[3]) < 20
     leftover = record["held_out_leftover_stops_rgb"]
+    levels = record["held_out_leftover_levels_rgb"]
     assert (
         f"  Held-out leftover: R {leftover[0]:.3f}, G {leftover[1]:.3f}, "
         f"B {leftover[2]:.3f} stops (common "
         f"{record['held_out_leftover_common_stops']:.3f}, chromatic "
-        f"{record['held_out_leftover_chromatic_stops']:.3f})\n"
+        f"{record['held_out_leftover_chromatic_stops']:.3f}); R {levels[0]:.1f}, "
+        f"G {levels[1]:.1f}, B {levels[2]:.1f} stored levels\n"
     ) in output
+    # seoul_bull's camera has data for a response and its response is not
+    # calibrated, so the summary lists it with a reason. Which reason is not
+    # pinned: it is `not_better`, the camera's leftover in stored levels
+    # higher with the response by 0.008 (2.943 against 2.952), too close to
+    # pin; the reasons themselves are tested in Rust, on constructed cases
+    # with wide margins.
+    assert model["camera_response_status"].tolist() == [0]
+    assert "  Response calibrated: by no camera\n" in output
+    assert "  Response not calibrated: camera 0 (" in output
     radius = model["camera_vignetting_covered_radii"][0]
     if model["camera_vignetting_rgb_r2_r4_r6"].any():
         assert f"  Vignetting kept: camera 0 to radius {radius:.2f}\n" in output
     else:
         assert "  Vignetting kept: by no camera\n" in output
     assert "Left not calibrated" not in output
+    assert output.index("  Vignetting kept") < output.index("  Response calibrated")
     # The run's stages and their notes come before the summary.
     assert output.index("  render tiles...") < output.index("  fit colour model...")
     assert output.index("  fit colour model...") < output.index("  Calibrated 17")
@@ -157,6 +177,8 @@ def test_an_image_reset_is_calibrated_on_its_own_and_the_rest_kept(workspace):
         f"leftover R {leftover[0]:.3f}, G {leftover[1]:.3f}, B {leftover[2]:.3f} "
         "stops; 16 were calibrated already\n"
     ) in result.output
+    # A calibration of the images not calibrated says nothing of responses.
+    assert "Response" not in result.output
     assert after["image_status"].tolist() == [1] * 17
     assert (
         abs(after["image_exposure_offsets"][2] - before["image_exposure_offsets"][2])
@@ -238,11 +260,19 @@ def test_each_summary_sentence_reads_for_one_and_for_many():
         "point_count": 1,
         "observation_count": 1,
         "rounds": 1,
+        "converged": True,
         "held_out_leftover_stops_rgb": [0.1, 0.08, 0.12],
         "held_out_leftover_common_stops": 0.09,
         "held_out_leftover_chromatic_stops": 0.03,
         "camera_keeps_vignetting": np.array([False]),
         "camera_covered_radii": np.array([0.5], dtype=np.float32),
+        "held_out_leftover_levels_rgb": [5.0, 4.0, 6.0],
+        "camera_response_calibrated": np.array([False]),
+        "camera_response_covered_levels": np.array([0.0], dtype=np.float32),
+        "camera_response_log2_gains_at_covered_levels": np.array(
+            [0.0], dtype=np.float32
+        ),
+        "camera_response_reasons": [{"reason": "no_data"}],
         "image_calibrated": np.array([True]),
     }
     assert _joint_summary(joint, ["a.jpg"])[0] == (
@@ -252,6 +282,150 @@ def test_each_summary_sentence_reads_for_one_and_for_many():
     assert _joint_summary(joint, ["a.jpg", "b.jpg"])[0] == (
         "  Calibrated 1 of 2 images from 2 points and 3 observations in 4 rounds"
     )
+    # A fit on every point that ended on the most rounds allowed without
+    # meeting its tolerance.
+    joint.update(rounds=20, converged=False)
+    assert _joint_summary(joint, ["a.jpg", "b.jpg"])[0] == (
+        "  Calibrated 1 of 2 images from 2 points and 3 observations in 20 rounds, "
+        "the most allowed, without meeting the tolerance"
+    )
+
+
+def _joint_report(responses: list[tuple]) -> dict:
+    """A joint report of one calibrated image whose cameras' responses are
+    `responses`: per camera, whether it is calibrated, its covered level, its
+    `log2_response` there and its reason."""
+    count = len(responses)
+    return {
+        "calibrated_image_count": 1,
+        "point_count": 2,
+        "observation_count": 3,
+        "rounds": 4,
+        "converged": True,
+        "held_out_leftover_stops_rgb": [0.107, 0.136, 0.223],
+        "held_out_leftover_common_stops": 0.15,
+        "held_out_leftover_chromatic_stops": 0.059,
+        "held_out_leftover_levels_rgb": [5.52, 5.449, 6.16],
+        "camera_keeps_vignetting": np.array([True] + [False] * (count - 1)),
+        "camera_covered_radii": np.full(count, 0.81, dtype=np.float32),
+        "camera_response_calibrated": np.array([r[0] for r in responses]),
+        "camera_response_covered_levels": np.array(
+            [r[1] for r in responses], dtype=np.float32
+        ),
+        "camera_response_log2_gains_at_covered_levels": np.array(
+            [r[2] for r in responses], dtype=np.float32
+        ),
+        "camera_response_reasons": [r[3] for r in responses],
+        "image_calibrated": np.array([True]),
+    }
+
+
+def test_the_summary_states_each_cameras_response():
+    """The step formats the report's responses and their reasons; the
+    reasons themselves are tested in Rust and in the binding's tests."""
+    one = _joint_report([(True, 236.4, -1.2774, None)])
+    assert _joint_summary(one, ["a.jpg"])[1:] == [
+        "  Held-out leftover: R 0.107, G 0.136, B 0.223 stops (common 0.150, "
+        "chromatic 0.059); R 5.5, G 5.4, B 6.2 stored levels",
+        "  Vignetting kept: camera 0 to radius 0.81",
+        "  Response calibrated: camera 0 to stored level 236, -1.28 stops there",
+    ]
+    many = _joint_report(
+        [
+            (True, 236.4, -1.2774, None),
+            (
+                False,
+                215.0,
+                0.0,
+                {
+                    "reason": "not_determined",
+                    "z": 1.366,
+                    "min_z": 3.0,
+                    "coefficient_standard_error": 1.039,
+                },
+            ),
+            (False, 0.0, 0.0, {"reason": "no_data"}),
+            (
+                False,
+                208.0,
+                0.0,
+                {
+                    "reason": "not_better",
+                    "levels_without": 2.9433,
+                    "levels_with": 2.9516,
+                },
+            ),
+            (False, 240.0, 0.0, {"reason": "not_increasing"}),
+            (True, 211.0, -2.384, None),
+            (False, 220.0, 0.0, {"reason": "not_converged"}),
+            (
+                False,
+                230.0,
+                0.0,
+                {
+                    "reason": "not_determined",
+                    "z": 0.0,
+                    "min_z": 3.0,
+                    "coefficient_standard_error": float("inf"),
+                },
+            ),
+        ]
+    )
+    assert _joint_summary(many, ["a.jpg"])[3:] == [
+        "  Response calibrated: camera 0 to stored level 236, -1.28 stops there, "
+        "camera 5 to stored level 211, -2.38 stops there",
+        "  Response not calibrated: camera 1 (not determined: its coefficient is 1.37 "
+        "standard errors from zero, under the 3 needed), camera 3 (not better: "
+        "held-out leftover 2.95 stored levels with the response, not below 2.94 "
+        "without), camera 4 (not "
+        "increasing: the curve of a fit of its response is not strictly increasing, "
+        "so two stored levels would stand for one light), camera 6 (not converged: a "
+        "fit of its response did not meet the tolerance in the rounds allowed), "
+        "camera 7 (not determined: its views are in fewer than three groups of "
+        "photographs, too few for a standard error)",
+    ]
+    # No camera calibrated, and the one left so had no data: no line of
+    # reasons.
+    none = _joint_report([(False, 0.0, 0.0, {"reason": "no_data"})])
+    assert _joint_summary(none, ["a.jpg"])[3:] == [
+        "  Response calibrated: by no camera"
+    ]
+
+
+def test_a_calibrated_response_is_counted_when_dropped(workspace):
+    """A model with a calibrated response, set by hand on the module's
+    calibration, which keeps none: `--drop-colour-model` counts the camera
+    and leaves the identity response. The summary's line of a calibrated
+    response is tested from a report above, and keeping a response from
+    photographs is tested in the core, on synthetic tiles, so no calibration
+    runs here that keeps one."""
+    workspace_dir, _ = workspace
+    calibrated = SfmrReconstruction.load(workspace_dir / "calibrated.sfmr")
+    before = calibrated.colour_model
+    model = {k: np.array(before[k]) for k in COLUMNS}
+    model["calibration"] = before["calibration"]
+    model["camera_response_q2"][0] = -1.765
+    model["camera_response_covered_levels"][0] = 236.0
+    model["camera_response_status"][0] = 1
+    calibrated.clone_with_changes(colour_model=model).save(
+        str(workspace_dir / "with_response.sfmr"), operation="test"
+    )
+
+    dropped = _xform(
+        workspace_dir,
+        "with_response.sfmr",
+        "response_dropped.sfmr",
+        "--drop-colour-model",
+    )
+    assert dropped.exit_code == 0, dropped.output
+    curves = int(model["camera_vignetting_rgb_r2_r4_r6"].any())
+    assert (
+        f"  Dropped the colour model: 17 of 17 images were calibrated, {curves} of "
+        "1 camera had a vignetting curve and 1 had a calibrated response\n"
+    ) in dropped.output
+    out = SfmrReconstruction.load(workspace_dir / "response_dropped.sfmr").colour_model
+    assert out["camera_response_status"].tolist() == [0]
+    assert out["camera_response_q2"].tolist() == [0.0]
 
 
 def test_images_are_not_calibrated_on_their_own_without_a_joint_calibration(
@@ -298,8 +472,9 @@ def test_dropping_the_colour_model_leaves_the_identity_model(workspace):
         workspace_dir / "calibrated.sfmr"
     ).drop_colour_model()
     assert (
-        "  Dropped the colour model: 17 of 17 images were calibrated and "
-        f"{dropped['cameras_with_vignetting']} of 1 camera had a vignetting curve\n"
+        "  Dropped the colour model: 17 of 17 images were calibrated, "
+        f"{dropped['cameras_with_vignetting']} of 1 camera had a vignetting curve "
+        "and 0 had a calibrated response\n"
     ) in result.output
     dropped = SfmrReconstruction.load(workspace_dir / "dropped.sfmr")
     assert dropped.colour_model_is_identity

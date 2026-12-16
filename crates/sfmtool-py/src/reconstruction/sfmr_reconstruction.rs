@@ -450,15 +450,20 @@ impl PySfmrReconstruction {
     }
 
     /// The colour model, as a dict of the same form as the ``colour_model``
-    /// of the dict ``read_sfmr`` returns: the six columns of the file's
+    /// of the dict ``read_sfmr`` returns: the nine columns of the file's
     /// ``colour_model/`` section under their entries' names
     /// (``image_exposure_offsets`` ``(N,)``, ``image_channel_offsets_rgb``
     /// ``(N, 3)``, ``image_status`` ``(N,)`` uint8, ``0`` not calibrated and
     /// ``1`` calibrated, ``image_record_standard_errors_rgb`` ``(N, 3)``,
-    /// ``camera_vignetting_rgb_r2_r4_r6`` ``(C, 3, 3)`` and
-    /// ``camera_vignetting_covered_radii`` ``(C,)``, float32 but the status),
-    /// and ``calibration``, the record of the last joint calibration as a
-    /// dict, or ``None`` where no image is calibrated. Each value is in the
+    /// ``camera_vignetting_rgb_r2_r4_r6`` ``(C, 3, 3)``,
+    /// ``camera_vignetting_covered_radii`` ``(C,)``, ``camera_response_q2``
+    /// ``(C,)``, each camera's response coefficient in stops,
+    /// ``camera_response_covered_levels`` ``(C,)``, on the stored scale, and
+    /// ``camera_response_status`` ``(C,)`` uint8, ``0`` not calibrated and
+    /// ``1`` calibrated, float32 but the statuses), and ``calibration``, the
+    /// record of the last joint calibration as a dict, its
+    /// ``held_out_leftover_levels_rgb`` ``None`` where that calibration did
+    /// not measure it, or ``None`` where no image is calibrated. Each value is in the
     /// one spelling a file stores: ``+0`` for a ``-0``, and the format's one
     /// ``NaN``.
     ///
@@ -1753,12 +1758,12 @@ impl PySfmrReconstruction {
     /// an :class:`ImagePyramidSet`, as :meth:`drop_patch_surfaces` takes
     /// them. A keyword left ``None`` takes the Rust default:
     /// ``min_observations`` 3 (at least 2), ``min_texels`` 20 (at least 1),
-    /// ``trim_share`` 0.8 (in ``(0, 1]``), ``max_rounds`` 10 (at least 1),
+    /// ``trim_share`` 0.8 (in ``(0, 1]``), ``max_rounds`` 20 (at least 1),
     /// ``tolerance_stops`` 0.003 (finite, 0 or more) and ``sampler``
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
     /// ``"anisotropic"``). ``progress``, a :class:`sfmtool.progress.Progress`,
     /// receives the phases ``render tiles``, with a count of ``points``, and
-    /// ``fit colour model``, with a count of ``fits`` up to 7; cancelling it
+    /// ``fit colour model``, with a count of ``fits`` up to 23; cancelling it
     /// stops the call. The points are rendered in parallel with the GIL
     /// released, while the calling thread takes the GIL every 50 ms to run
     /// Python's signal handlers and deliver the events, so Ctrl+C, or an
@@ -1776,9 +1781,45 @@ impl PySfmrReconstruction {
     /// floats, ``nan`` when nothing was calibrated),
     /// ``held_out_leftover_common_stops``,
     /// ``held_out_leftover_chromatic_stops``,
-    /// ``uncorrected_spread_stops_rgb``, ``rounds``,
-    /// ``camera_keeps_vignetting`` (``(C,)`` bool) and
-    /// ``camera_covered_radii`` (``(C,)`` float32). Its arrays are read-only.
+    /// ``held_out_leftover_levels_rgb`` (three floats, the held-out leftover
+    /// in stored levels, ``nan`` when nothing was calibrated),
+    /// ``uncorrected_spread_stops_rgb``, ``rounds`` (the rounds the fit on
+    /// every point that gave the model ran), ``converged`` (whether that fit
+    /// met ``tolerance_stops`` rather than ending on ``max_rounds`` short of
+    /// it, which holds no response where it did not; ``True`` when nothing
+    /// was calibrated),
+    /// ``camera_keeps_vignetting`` (``(C,)`` bool),
+    /// ``camera_covered_radii`` (``(C,)`` float32),
+    /// ``camera_response_coefficients`` (``(C,)`` float32, each camera's
+    /// response coefficient in stops, ``0`` where it is not calibrated),
+    /// ``camera_response_covered_levels`` (``(C,)`` float32, on the stored
+    /// scale), ``camera_response_log2_gains_at_covered_levels`` (``(C,)``
+    /// float32, each camera's ``log2_response`` at its covered level, in
+    /// stops), ``camera_response_calibrated`` (``(C,)`` bool),
+    /// ``camera_response_coefficient_standard_errors`` (``(C,)`` float32,
+    /// the standard error of each camera's response coefficient, by a
+    /// jackknife over groups of photographs; ``inf`` for a camera whose
+    /// views are in fewer than three groups, and ``nan`` for a camera the
+    /// jackknife was not read for: one with no data, one refused before it,
+    /// and every camera when nothing was calibrated),
+    /// ``camera_response_z_values`` (``(C,)`` float32, the coefficient of
+    /// the fit on every point in absolute value over that standard error,
+    /// ``0`` for a zero coefficient or an infinite standard error, ``nan``
+    /// where the standard error is) and ``camera_response_reasons``, a list
+    /// with one entry per camera: ``None`` for a camera whose response is
+    /// calibrated, and otherwise a dict whose ``reason`` is ``"no_data"``
+    /// (nothing to fit a curve to), ``"not_converged"`` (a fit of its
+    /// response did not meet ``tolerance_stops`` in ``max_rounds``; given to
+    /// every camera whose response was kept where the fit on every point
+    /// with it did not, the model then fitted with no response),
+    /// ``"not_increasing"`` (a fit's curve is not strictly increasing),
+    /// ``"not_better"`` (with ``levels_without`` and ``levels_with``, two
+    /// floats: the camera's held-out leftover in stored levels, its three
+    /// channels' residuals taken together, without and with the responses,
+    /// where it is not lower with them: equal, higher or ``nan``) or
+    /// ``"not_determined"`` (with ``z``, ``min_z`` and
+    /// ``coefficient_standard_error``: ``z`` is under ``min_z``, 3). Its
+    /// arrays are read-only.
     ///
     /// Raises:
     ///     ValueError: An option is out of its range or ``sampler`` is not a
@@ -1964,20 +2005,23 @@ impl PySfmrReconstruction {
 
     /// This reconstruction with its colour model dropped, as a new
     /// reconstruction: the identity model, every image not calibrated, every
-    /// camera with no vignetting curve and no calibration record. A
+    /// camera with no vignetting curve and no response, and no calibration
+    /// record. A
     /// reconstruction that holds the identity model already comes back as
     /// it is, with its content hash.
     ///
     /// Returns ``(SfmrReconstruction, dropped)``, ``dropped`` a dict of what
     /// the model held: ``calibrated_images``, the images that were
-    /// calibrated, and ``cameras_with_vignetting``, the cameras that had a
+    /// calibrated, ``cameras_with_vignetting``, the cameras that had a
     /// vignetting curve (coefficients that are not all 0 and a covered radius
-    /// past the centre).
+    /// past the centre), and ``cameras_with_response``, the cameras whose
+    /// response was calibrated.
     fn drop_colour_model<'py>(&self, py: Python<'py>) -> PyResult<(Self, Bound<'py, PyDict>)> {
         let (inner, dropped) = self.inner.drop_colour_model();
         let d = PyDict::new(py);
         d.set_item("calibrated_images", dropped.calibrated_images)?;
         d.set_item("cameras_with_vignetting", dropped.cameras_with_vignetting)?;
+        d.set_item("cameras_with_response", dropped.cameras_with_response)?;
         Ok((Self::new(inner), d))
     }
 
@@ -2647,7 +2691,10 @@ impl PySfmrReconstruction {
     /// format's rules against the result's images and cameras: columns of
     /// other counts, channel offsets that do not sum to zero, a record or a
     /// standard error on an image that is not calibrated, and a calibration
-    /// record that does not match the images calibrated raise
+    /// record that does not match the images calibrated, and a response
+    /// the format refuses (a coefficient that is not finite, a covered level
+    /// outside ``0`` to ``255``, a coefficient on a response that is not
+    /// calibrated, a curve that is not increasing) raise
     /// ``ValueError``, an unknown key ``ValueError``, a column of another
     /// dtype ``TypeError``, and a missing column ``KeyError`` naming it, as
     /// for every dict ``write_sfmr`` and ``from_data`` take; a missing
@@ -2655,13 +2702,14 @@ impl PySfmrReconstruction {
     ///
     /// Without it the colour model is carried. An image
     /// is carried by name where this reconstruction holds an image of its
-    /// name. A camera takes the vignetting curve of a camera of this
-    /// reconstruction where at least one image carried by name uses it, every
-    /// such image used that one camera here, and the two have the same width
-    /// and height; the cameras' indexes play no part, so renumbering the
-    /// cameras moves each curve with its images. An image carried by name
-    /// keeps its colour record where its camera took a curve. Every other
-    /// image is not calibrated, and every other camera has no curve.
+    /// name. A camera takes the vignetting curve and the response of a
+    /// camera of this reconstruction where at least one image carried by
+    /// name uses it, every such image used that one camera here, and the two
+    /// have the same width and height; the cameras' indexes play no part, so
+    /// renumbering the cameras moves each curve with its images. An image
+    /// carried by name keeps its colour record where its camera took its
+    /// curves. Every other image is not calibrated, and every other camera
+    /// has no vignetting curve and the identity response.
     ///
     /// The points' stored errors are not scored again, whatever is replaced:
     /// each keeps its ``rms_reprojection_errors`` entry (a point added by a

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The colour model of a reconstruction: per image an exposure offset and
-//! three channel offsets, per camera a radial vignetting curve per channel,
-//! all in stops, and the calibration that fits them from the
+//! three channel offsets, per camera a radial vignetting curve per channel
+//! and a response, which says how the camera's tone curve differs from the
+//! sRGB curve, all in stops, and the calibration that fits them from the
 //! reconstruction's own tracks.
 //!
 //! Applying the model maps a photograph's stored 8-bit values into one colour
@@ -11,7 +12,8 @@
 //!
 //! ```text
 //! L        = decode(S / 255)                      the sRGB decode
-//! log2 g   = Δt_i + c_i,ch + log2 v_k,ch(r(x))
+//! m        = max(S_R, S_G, S_B)                   the pixel's brightest stored value
+//! log2 g   = Δt_i + c_i,ch + log2 v_k,ch(r(x)) + log2 w_k(m)
 //! L_common = L / g
 //! ```
 //!
@@ -44,6 +46,7 @@
 //! back to within 0.01, so it rounds to the value it started from, which a
 //! test checks.
 
+use std::cmp::Ordering::Greater;
 use std::sync::LazyLock;
 
 use ndarray::Array3;
@@ -62,7 +65,7 @@ mod tests;
 pub use calibrate::{
     calibrate_colour_model, calibrate_colour_model_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState,
-    COVERED_RADIUS_QUANTILE,
+    UncalibratedResponseReason, COVERED_LEVEL_QUANTILE, COVERED_RADIUS_QUANTILE, RESPONSE_MIN_Z,
 };
 pub use calibrate_images::{
     calibrate_uncalibrated_images, calibrate_uncalibrated_images_at_views, ImageCalibrationOutcome,
@@ -156,6 +159,233 @@ impl CameraVignetting {
     }
 }
 
+/// The stored value at and below which every camera's response is the sRGB
+/// decode: [`CameraResponse::log2_gain`] is `0` for a pixel whose brightest
+/// stored value is at most this. A constant of the model, the same for every
+/// camera, and the `.sfmr` format's.
+pub const RESPONSE_START_LEVEL: f32 = sfmtool_sfmr_format::COLOUR_RESPONSE_START_LEVEL;
+
+/// One camera's response: how its tone curve differs from the sRGB curve the
+/// decode assumes, as a gain on the decoded light that depends on the
+/// pixel's brightest stored value `m` and is the same for the pixel's three
+/// channels:
+///
+/// ```text
+/// q           = max(min(m, covered_level) − 128, 0) / 127
+/// log2 w(m)   = coefficient · q²
+/// ```
+///
+/// `log2 w(m)` is how many stops brighter the sRGB decode of the pixel is
+/// than the light the camera recorded, so a camera that compresses its
+/// highlights has a negative coefficient. The curve is the sRGB decode at
+/// and below [`RESPONSE_START_LEVEL`], and above the covered level it keeps
+/// its value there, as a vignetting curve does past its covered radius. The
+/// default is the identity: a coefficient of `0`, a covered level of `0`,
+/// not calibrated.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CameraResponse {
+    /// `β`: `log2 w` at stored value 255, were the curve to run that far, in
+    /// stops. Finite, and such that the curve is strictly increasing
+    /// ([`Self::is_increasing`]).
+    pub coefficient: f32,
+    /// The largest brightest-channel value the curve was fitted on data
+    /// for, on the stored scale: finite and in `0 ..= 255`. A calibration
+    /// sets it to the [`COVERED_LEVEL_QUANTILE`] quantile of the brightest
+    /// stored values of the camera's used texels, whether or not it keeps
+    /// the response. `0` for a camera with no data.
+    pub covered_level: f32,
+    /// Whether a calibration fitted the coefficient. A response that is not
+    /// calibrated has a coefficient of `0`: [`ColourModel::new`] refuses any
+    /// other on one.
+    pub calibrated: bool,
+}
+
+impl CameraResponse {
+    /// `log2 w(m)` for a pixel whose brightest stored value is `brightest`,
+    /// in stops, held at its value at [`Self::covered_level`] for every
+    /// value past it.
+    pub fn log2_gain(&self, brightest: f32) -> f32 {
+        sfmtool_sfmr_format::colour_response_log2_gain(
+            self.coefficient,
+            self.covered_level,
+            brightest,
+        )
+    }
+
+    /// Whether the curve is the sRGB decode at every stored value: the
+    /// coefficient is zero, or the covered level is at or below
+    /// [`RESPONSE_START_LEVEL`].
+    pub fn is_zero(&self) -> bool {
+        self.coefficient == 0.0 || self.covered_level <= RESPONSE_START_LEVEL
+    }
+
+    /// Whether the light the camera stores as `m` in a pixel's brightest
+    /// channel, `decode(m / 255) / w(m)`, is finite and strictly increasing
+    /// over the stored scale `0 ..= 255`, between whole values as well as at
+    /// them, so that the curve can be inverted ([`ResponseCurve::encode`]).
+    /// It is for any coefficient of `0` or below that keeps the light
+    /// finite, and for a positive one under the bound where the curve's
+    /// slope at the covered level is zero, about `0.82` at a covered level
+    /// of `255`. The `.sfmr` format's rule
+    /// ([`sfmtool_sfmr_format::colour_response_is_increasing`]).
+    pub fn is_increasing(&self) -> bool {
+        sfmtool_sfmr_format::colour_response_is_increasing(self.coefficient, self.covered_level)
+    }
+
+    /// The light the camera recorded for a stored colour, per channel:
+    /// `decode(S / 255) / w(m)` with `m` the largest of the three values.
+    /// The curve alone, with no image's record.
+    pub fn decode(&self, stored_rgb: [u8; 3]) -> [f32; 3] {
+        if self.is_zero() {
+            return stored_rgb.map(srgb_decode);
+        }
+        let brightest = stored_rgb[0].max(stored_rgb[1]).max(stored_rgb[2]);
+        let factor = (-self.log2_gain(f32::from(brightest))).exp2();
+        stored_rgb.map(|s| srgb_decode(s) * factor)
+    }
+
+    /// What the camera stores for a recorded light, the inverse of
+    /// [`Self::decode`], on the stored scale as real numbers and not
+    /// clamped: [`ResponseCurve::encode`] of [`Self::curve`]. It builds the
+    /// curve's table on every call, so a caller with many colours makes the
+    /// curve once.
+    pub fn encode(&self, light_rgb: [f32; 3]) -> [f32; 3] {
+        self.curve().encode(light_rgb)
+    }
+
+    /// The response with the table its inverse is read from, ready to apply
+    /// to many colours.
+    pub fn curve(&self) -> ResponseCurve {
+        ResponseCurve::new(*self)
+    }
+}
+
+/// A camera's response with the light it stores as each stored value, which
+/// its inverse is read from. Made by [`CameraResponse::curve`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResponseCurve {
+    response: CameraResponse,
+    /// `Λ(m) = decode(m / 255) / w(m)` for `m` in `0 ..= 255`.
+    light: [f32; 256],
+    /// The covered level, no lower than [`RESPONSE_START_LEVEL`]: where the
+    /// curve's own part ends.
+    held_level: f32,
+    /// `Λ` at [`Self::held_level`].
+    held_light: f32,
+    /// `w` at [`Self::held_level`], the gain of every brighter value.
+    held_gain: f32,
+}
+
+impl ResponseCurve {
+    fn new(response: CameraResponse) -> Self {
+        let light = std::array::from_fn(|m| {
+            sfmtool_sfmr_format::colour_response_light(
+                response.coefficient,
+                response.covered_level,
+                m as f32,
+            )
+        });
+        let held_level = response.covered_level.clamp(RESPONSE_START_LEVEL, 255.0);
+        Self {
+            response,
+            light,
+            held_level,
+            held_light: sfmtool_sfmr_format::colour_response_light(
+                response.coefficient,
+                response.covered_level,
+                held_level,
+            ),
+            held_gain: response.log2_gain(held_level).exp2(),
+        }
+    }
+
+    /// The response the curve is of.
+    pub fn response(&self) -> &CameraResponse {
+        &self.response
+    }
+
+    /// The stored value at which the camera's brightest channel holds the
+    /// light `light`, as a real number: the `m` with `Λ(m) = light`. It is
+    /// the sRGB encode up to [`RESPONSE_START_LEVEL`], and above the covered
+    /// level the sRGB encode of the light times the held gain, which runs on
+    /// past `255` and is not clamped. Between the two it is read from the
+    /// light of the whole stored values by linear interpolation. That is
+    /// exact at a whole stored value, and between two it is off the curve by
+    /// an amount that grows with the size of the coefficient: under a
+    /// hundredth of a level for a coefficient down to about `-6`, and three
+    /// hundredths at `-20`.
+    pub fn brightest_stored(&self, light: f32) -> f32 {
+        let start = RESPONSE_START_LEVEL as usize;
+        if self.response.is_zero() || light.partial_cmp(&self.light[start]) != Some(Greater) {
+            return srgb_encode(light);
+        }
+        if light >= self.held_light {
+            return srgb_encode(light * self.held_gain);
+        }
+        self.level_between(light)
+    }
+
+    /// [`Self::brightest_stored`] held to the range the curve's own part
+    /// covers, from [`RESPONSE_START_LEVEL`] to the covered level: the value
+    /// [`CameraResponse::log2_gain`] depends on. It takes no power, which
+    /// the calibration's inner loop needs. A response with a coefficient of
+    /// `0` still covers its range: the calibration starts every fit there
+    /// and needs the level its regressor is taken at.
+    pub(crate) fn held_brightest_stored(&self, light: f32) -> f32 {
+        let start = RESPONSE_START_LEVEL as usize;
+        if light.partial_cmp(&self.light[start]) != Some(Greater) {
+            RESPONSE_START_LEVEL
+        } else if light >= self.held_light {
+            self.held_level
+        } else {
+            self.level_between(light)
+        }
+    }
+
+    /// The level for a light above that of [`RESPONSE_START_LEVEL`] and
+    /// below that of the covered level.
+    fn level_between(&self, light: f32) -> f32 {
+        let start = RESPONSE_START_LEVEL as usize;
+        // The whole stored values of the curve's own part, and the last of
+        // them at or below `light`.
+        let last = self.held_level.floor() as usize;
+        let knots = &self.light[start..=last];
+        let below = start + knots.partition_point(|&at| at <= light).max(1) - 1;
+        let (level, at) = (below as f32, self.light[below]);
+        let (next_level, next) = if below < last {
+            (level + 1.0, self.light[below + 1])
+        } else {
+            (self.held_level, self.held_light)
+        };
+        if next > at {
+            level + (next_level - level) * (light - at) / (next - at)
+        } else {
+            level
+        }
+    }
+
+    /// What the camera stores for a recorded light, per channel, on the
+    /// stored scale as real numbers: with `m` the stored value of the
+    /// brightest channel ([`Self::brightest_stored`]),
+    /// `255 · encode(light · w(m))`. It is the inverse of
+    /// [`CameraResponse::decode`]: a stored colour decoded and encoded comes
+    /// back within `0.01` of each value. A light brighter than the camera
+    /// stores as `255` follows the held curve past `255` and is not
+    /// clamped, as [`srgb_encode`] is not. An identity response gives
+    /// [`srgb_encode`] of each channel exactly.
+    pub fn encode(&self, light_rgb: [f32; 3]) -> [f32; 3] {
+        if self.response.is_zero() {
+            return light_rgb.map(srgb_encode);
+        }
+        let brightest = light_rgb[0].max(light_rgb[1]).max(light_rgb[2]);
+        let gain = self
+            .response
+            .log2_gain(self.brightest_stored(brightest))
+            .exp2();
+        light_rgb.map(|light| srgb_encode(light * gain))
+    }
+}
+
 /// Why a [`ColourModel`] was refused or could not be applied.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColourModelError {
@@ -193,6 +423,20 @@ pub enum ColourModelError {
     CameraOutOfRange { camera: usize, cameras: usize },
     /// Camera `camera`'s covered radius is `radius`, which is negative.
     CoveredRadius { camera: usize, radius: f32 },
+    /// `responses` responses were given for `cameras` vignetting curves; a
+    /// model holds one of each per camera.
+    ResponseCount { responses: usize, cameras: usize },
+    /// Camera `camera`'s covered level is `level`, which is not in
+    /// `0 ..= 255`.
+    CoveredLevel { camera: usize, level: f32 },
+    /// Camera `camera`'s response is not calibrated and its coefficient is
+    /// not zero. A response has two states: not calibrated, with a
+    /// coefficient of `0`, or calibrated.
+    UncalibratedResponse { camera: usize },
+    /// Camera `camera`'s response is not strictly increasing: two stored
+    /// values would stand for one light, so it has no inverse
+    /// ([`CameraResponse::is_increasing`]).
+    ResponseNotIncreasing { camera: usize },
     /// A photograph of `width` by `height` pixels has no centre-to-corner
     /// distance to measure a radius in.
     ImageSize { width: u32, height: u32 },
@@ -203,6 +447,9 @@ pub enum ColourModelError {
     /// with `C` at least 1, or its `valid` holds `valid` flags where the
     /// tile has `R × R` samples.
     TileShape { shape: [usize; 3], valid: usize },
+    /// A tile in the common colour space has samples of the shape `shape`,
+    /// whose third axis does not hold the three channels R, G and B.
+    CommonTileShape { shape: [usize; 3] },
 }
 
 impl std::fmt::Display for ColourModelError {
@@ -255,6 +502,25 @@ impl std::fmt::Display for ColourModelError {
                 f,
                 "the covered radius of camera {camera} is {radius}; it must be 0 or more"
             ),
+            Self::ResponseCount { responses, cameras } => write!(
+                f,
+                "{responses} responses were given for {cameras} cameras; a colour model holds \
+                 one response per camera"
+            ),
+            Self::CoveredLevel { camera, level } => write!(
+                f,
+                "the covered level of camera {camera} is {level}; it must be from 0 to 255"
+            ),
+            Self::UncalibratedResponse { camera } => write!(
+                f,
+                "the response of camera {camera} is not calibrated and its coefficient is not \
+                 0; a response that is not calibrated has a coefficient of 0"
+            ),
+            Self::ResponseNotIncreasing { camera } => write!(
+                f,
+                "the response of camera {camera} is not strictly increasing: two stored values \
+                 would stand for one light"
+            ),
             Self::ImageSize { width, height } => write!(
                 f,
                 "a photograph of {width} x {height} pixels has no radius to measure vignetting in"
@@ -268,48 +534,67 @@ impl std::fmt::Display for ColourModelError {
                 "the tile's samples have the shape {shape:?} and it has {valid} valid flags; \
                  a tile is (R, R, C) samples with C at least 1 and R x R flags"
             ),
+            Self::CommonTileShape { shape } => write!(
+                f,
+                "the tile in the common colour space has samples of the shape {shape:?}; \
+                 its third axis must hold the three channels R, G and B"
+            ),
         }
     }
 }
 
 impl std::error::Error for ColourModelError {}
 
-/// The colour model of a reconstruction: one [`ImageColourRecord`] per image
-/// and one [`CameraVignetting`] per camera.
+/// The colour model of a reconstruction: one [`ImageColourRecord`] per image,
+/// and one [`CameraVignetting`] and one [`CameraResponse`] per camera.
 ///
 /// The fields are private so that every value holds finite parameters,
-/// channel offsets that sum to zero and the identity record on every image
-/// that is not calibrated: [`Self::new`] checks a caller's, and
-/// [`Self::identity`] and the calibration make their own.
+/// channel offsets that sum to zero, the identity record on every image
+/// that is not calibrated, and on every camera a response that is strictly
+/// increasing and has a zero coefficient where it is not calibrated:
+/// [`Self::new`] checks a caller's, and [`Self::identity`] and the
+/// calibration make their own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColourModel {
     images: Vec<ImageColourRecord>,
     vignetting: Vec<CameraVignetting>,
+    response: Vec<CameraResponse>,
 }
 
 impl ColourModel {
     /// The model that changes nothing: every image at
-    /// [`ImageColourRecord::IDENTITY`] and every camera without vignetting.
+    /// [`ImageColourRecord::IDENTITY`] and every camera without vignetting
+    /// and with the identity response ([`CameraResponse::default`]).
     pub fn identity(image_count: usize, camera_count: usize) -> Self {
         Self {
             images: vec![ImageColourRecord::IDENTITY; image_count],
             vignetting: vec![CameraVignetting::default(); camera_count],
+            response: vec![CameraResponse::default(); camera_count],
         }
     }
 
-    /// A model of a caller's parameters: `images` in image order and
-    /// `vignetting` in camera order.
+    /// A model of a caller's parameters: `images` in image order, and
+    /// `vignetting` and `response` in camera order, one of each per camera.
     ///
     /// # Errors
     ///
     /// [`ColourModelError::NonFinite`] for a parameter that is not finite,
     /// [`ColourModelError::ChannelOffsetSum`] for an image whose channel
-    /// offsets do not sum to zero, and
+    /// offsets do not sum to zero,
     /// [`ColourModelError::UncalibratedRecord`] for an image that is not
-    /// calibrated and holds a record other than the identity.
+    /// calibrated and holds a record other than the identity,
+    /// [`ColourModelError::CoveredRadius`] for a negative covered radius,
+    /// [`ColourModelError::ResponseCount`] where `response` does not hold
+    /// one entry per entry of `vignetting`,
+    /// [`ColourModelError::CoveredLevel`] for a covered level outside
+    /// `0 ..= 255`, [`ColourModelError::UncalibratedResponse`] for a
+    /// response that is not calibrated and has a coefficient other than
+    /// zero, and [`ColourModelError::ResponseNotIncreasing`] for a response
+    /// whose curve is not strictly increasing.
     pub fn new(
         images: Vec<ImageColourRecord>,
         vignetting: Vec<CameraVignetting>,
+        response: Vec<CameraResponse>,
     ) -> Result<Self, ColourModelError> {
         for (image, record) in images.iter().enumerate() {
             if !record.exposure_offset.is_finite() {
@@ -350,7 +635,41 @@ impl ColourModel {
                 });
             }
         }
-        Ok(Self { images, vignetting })
+        if response.len() != vignetting.len() {
+            return Err(ColourModelError::ResponseCount {
+                responses: response.len(),
+                cameras: vignetting.len(),
+            });
+        }
+        for (camera, r) in response.iter().enumerate() {
+            if !r.coefficient.is_finite() {
+                return Err(ColourModelError::NonFinite {
+                    what: format!("the response coefficient of camera {camera}"),
+                });
+            }
+            if !r.covered_level.is_finite() {
+                return Err(ColourModelError::NonFinite {
+                    what: format!("the covered level of camera {camera}"),
+                });
+            }
+            if !(0.0..=255.0).contains(&r.covered_level) {
+                return Err(ColourModelError::CoveredLevel {
+                    camera,
+                    level: r.covered_level,
+                });
+            }
+            if !r.calibrated && r.coefficient != 0.0 {
+                return Err(ColourModelError::UncalibratedResponse { camera });
+            }
+            if !r.is_increasing() {
+                return Err(ColourModelError::ResponseNotIncreasing { camera });
+            }
+        }
+        Ok(Self {
+            images,
+            vignetting,
+            response,
+        })
     }
 
     /// The per-image records, in image order.
@@ -363,14 +682,21 @@ impl ColourModel {
         &self.vignetting
     }
 
+    /// The per-camera responses, in camera order.
+    pub fn response(&self) -> &[CameraResponse] {
+        &self.response
+    }
+
     /// Whether applying the model changes no value: every exposure offset
-    /// and channel offset is zero and no camera has vignetting
-    /// ([`CameraVignetting::is_zero`]).
+    /// and channel offset is zero, no camera has vignetting
+    /// ([`CameraVignetting::is_zero`]) and every camera's response is the
+    /// sRGB decode ([`CameraResponse::is_zero`]).
     pub fn is_identity(&self) -> bool {
         self.images
             .iter()
             .all(|r| r.exposure_offset == 0.0 && r.channel_offsets == [0.0; 3])
             && self.vignetting.iter().all(CameraVignetting::is_zero)
+            && self.response.iter().all(CameraResponse::is_zero)
     }
 
     /// Fix the model's gauge by recentring: over the calibrated images of
@@ -536,16 +862,18 @@ impl ColourModel {
     /// of this model, with its record and whether it is calibrated, or an
     /// image this model does not hold where `images[j]` is `None`, at
     /// [`ImageColourRecord::IDENTITY`] and not calibrated. Camera `k` of the
-    /// result is camera `cameras[k]` of this model, or a camera with no
-    /// curve ([`CameraVignetting::default`]) where `cameras[k]` is `None`.
-    /// An image or camera that neither list names is dropped.
+    /// result is camera `cameras[k]` of this model, with its vignetting and
+    /// its response, or a camera with no curve ([`CameraVignetting::default`])
+    /// and the identity response ([`CameraResponse::default`]) where
+    /// `cameras[k]` is `None`. An image or camera that neither list names is
+    /// dropped.
     ///
     /// The records carried over are not changed, so no recentring is done:
     /// after an image is dropped the means over a connected set's remaining
     /// images are no longer zero, and everything computed through the
     /// remaining records stays valid. One camera of this model may be named
     /// for several cameras of the result, each of which then holds its
-    /// curve: a camera described twice is one lens.
+    /// curve and its response: a camera described twice is one lens.
     ///
     /// ```
     /// use sfmtool_core::reconstruction::colour_model::ColourModel;
@@ -590,29 +918,35 @@ impl ColourModel {
             new_images.push(record);
         }
         let mut new_cameras = Vec::with_capacity(cameras.len());
+        let mut new_response = Vec::with_capacity(cameras.len());
         for &source in cameras {
-            new_cameras.push(match source {
-                None => CameraVignetting::default(),
-                Some(camera) => {
-                    *self
-                        .vignetting
-                        .get(camera)
-                        .ok_or(ColourModelError::CameraOutOfRange {
-                            camera,
-                            cameras: self.vignetting.len(),
-                        })?
-                }
-            });
+            let Some(camera) = source else {
+                new_cameras.push(CameraVignetting::default());
+                new_response.push(CameraResponse::default());
+                continue;
+            };
+            let (Some(vignetting), Some(response)) =
+                (self.vignetting.get(camera), self.response.get(camera))
+            else {
+                return Err(ColourModelError::CameraOutOfRange {
+                    camera,
+                    cameras: self.vignetting.len(),
+                });
+            };
+            new_cameras.push(*vignetting);
+            new_response.push(*response);
         }
         Ok(Self {
             images: new_images,
             vignetting: new_cameras,
+            response: new_response,
         })
     }
 
     /// The colour record of one photograph: image `image`'s record with the
-    /// vignetting of its camera `camera`, for a photograph of `width` by
-    /// `height` pixels, ready to apply to samples of that photograph.
+    /// vignetting and the response of its camera `camera`, for a photograph
+    /// of `width` by `height` pixels, ready to apply to samples of that
+    /// photograph.
     ///
     /// # Errors
     ///
@@ -633,31 +967,36 @@ impl ColourModel {
                 image,
                 images: self.images.len(),
             })?;
-        let vignetting =
-            *self
-                .vignetting
-                .get(camera)
-                .ok_or(ColourModelError::CameraOutOfRange {
-                    camera,
-                    cameras: self.vignetting.len(),
-                })?;
+        let (Some(&vignetting), Some(response)) =
+            (self.vignetting.get(camera), self.response.get(camera))
+        else {
+            return Err(ColourModelError::CameraOutOfRange {
+                camera,
+                cameras: self.vignetting.len(),
+            });
+        };
         if width == 0 || height == 0 {
             return Err(ColourModelError::ImageSize { width, height });
         }
         Ok(PhotographColourRecord::new(
-            record, vignetting, width, height,
+            record,
+            vignetting,
+            response.curve(),
+            width,
+            height,
         ))
     }
 }
 
 /// The colour record of one photograph: its image's record and its camera's
-/// vignetting, with the photograph's size, so it gives the correction for a
-/// sample at any position of the photograph. Made by
+/// vignetting and response, with the photograph's size, so it gives the
+/// correction for a sample at any position of the photograph. Made by
 /// [`ColourModel::photograph_record`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PhotographColourRecord {
     log2_gains: [f32; 3],
     vignetting: CameraVignetting,
+    response: ResponseCurve,
     centre: [f32; 2],
     /// One over the centre-to-corner distance, in pixels.
     inverse_corner_distance: f32,
@@ -667,6 +1006,7 @@ impl PhotographColourRecord {
     fn new(
         record: ImageColourRecord,
         vignetting: CameraVignetting,
+        response: ResponseCurve,
         width: u32,
         height: u32,
     ) -> Self {
@@ -674,6 +1014,7 @@ impl PhotographColourRecord {
         Self {
             log2_gains: record.log2_gains(),
             vignetting,
+            response,
             centre,
             inverse_corner_distance: 1.0 / centre[0].hypot(centre[1]),
         }
@@ -688,26 +1029,64 @@ impl PhotographColourRecord {
             * self.inverse_corner_distance
     }
 
-    /// `log2 g` for each channel at `position`: by how many stops the
-    /// photograph is brighter there than the common colour space,
-    /// `Δt + c_ch + log2 v_ch(r)`.
-    pub fn log2_gains(&self, position: [f32; 2]) -> [f32; 3] {
+    /// The response of the photograph's camera.
+    pub fn response(&self) -> &CameraResponse {
+        self.response.response()
+    }
+
+    /// `Δt + c_ch + log2 v_ch(r)` for each channel at `position`: the part
+    /// of `log2 g` that does not depend on the pixel's values, which is by
+    /// how many stops the light the camera recorded there is brighter than
+    /// the common colour space.
+    pub fn recorded_log2_gains(&self, position: [f32; 2]) -> [f32; 3] {
         let v = self.vignetting.log2_gains(self.normalised_radius(position));
         [0, 1, 2].map(|c| self.log2_gains[c] + v[c])
     }
 
-    /// The correction factor for a sample at `position`, per channel: what a
-    /// linear-light value of the photograph is multiplied by to give its
-    /// value in the common colour space, `1 / g = 2^(−log2 g)`.
-    pub fn correction_factors(&self, position: [f32; 2]) -> [f32; 3] {
-        self.log2_gains(position).map(|g| (-g).exp2())
+    /// `log2 g` for each channel, for a pixel at `position` whose brightest
+    /// stored value is `brightest`: by how many stops the decoded photograph
+    /// is brighter there than the common colour space,
+    /// `Δt + c_ch + log2 v_ch(r) + log2 w(m)`.
+    pub fn log2_gains(&self, position: [f32; 2], brightest: f32) -> [f32; 3] {
+        let gains = self.recorded_log2_gains(position);
+        let response = self.response.response();
+        if response.is_zero() {
+            return gains;
+        }
+        let w = response.log2_gain(brightest);
+        gains.map(|g| g + w)
+    }
+
+    /// The correction factor for a sample at `position` whose brightest
+    /// stored value is `brightest`, per channel: what a decoded value of the
+    /// photograph is multiplied by to give its value in the common colour
+    /// space, `1 / g = 2^(−log2 g)`.
+    pub fn correction_factors(&self, position: [f32; 2], brightest: f32) -> [f32; 3] {
+        self.log2_gains(position, brightest).map(|g| (-g).exp2())
     }
 
     /// A stored 8-bit colour of the photograph at `position`, in the common
-    /// colour space, in linear light: `decode(S / 255) / g` per channel.
+    /// colour space, in linear light: `decode(S / 255) / g` per channel,
+    /// with `g` taken at the largest of the three stored values.
     pub fn to_common_linear(&self, stored_rgb: [u8; 3], position: [f32; 2]) -> [f32; 3] {
-        let factors = self.correction_factors(position);
+        let brightest = stored_rgb[0].max(stored_rgb[1]).max(stored_rgb[2]);
+        let factors = self.correction_factors(position, f32::from(brightest));
         [0, 1, 2].map(|c| srgb_decode(stored_rgb[c]) * factors[c])
+    }
+
+    /// What the photograph stores at `position` for a colour of the common
+    /// colour space in linear light: the inverse of
+    /// [`Self::to_common_linear`], on the stored scale as real numbers and
+    /// not clamped. Each channel is multiplied by its gain there
+    /// ([`Self::recorded_log2_gains`]), which gives the light the camera
+    /// recorded, and that light is encoded through the camera's response
+    /// ([`ResponseCurve::encode`]). A colour brighter than the photograph
+    /// stores as `255` comes back past `255`; a caller that stores bytes
+    /// rounds and clamps.
+    pub fn from_common_linear(&self, common_rgb: [f32; 3], position: [f32; 2]) -> [f32; 3] {
+        let gains = self.recorded_log2_gains(position);
+        self.response
+            .encode([0, 1, 2].map(|c| common_rgb[c] * gains[c].exp2()))
     }
 }
 
@@ -717,14 +1096,7 @@ impl PhotographColourRecord {
 /// values.
 pub fn srgb_decode(stored: u8) -> f32 {
     static TABLE: LazyLock<[f32; 256]> = LazyLock::new(|| {
-        std::array::from_fn(|s| {
-            let v = s as f32 / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        })
+        std::array::from_fn(|s| sfmtool_sfmr_format::colour_srgb_decode(s as f32))
     });
     TABLE[usize::from(stored)]
 }
@@ -752,7 +1124,8 @@ pub fn srgb_encode(linear: f32) -> f32 {
 pub struct CommonColourTile {
     /// The `(R, R, 3)` samples in linear light, R, G and B, each the tile's
     /// stored value decoded and divided by its photograph's gain at the
-    /// sample's position. `0` where the sample carries no data.
+    /// sample's position and for the sample's brightest value. `0` where the
+    /// sample carries no data.
     pub linear_rgb: Array3<f32>,
     /// Per sample, row-major: whether it carries data: the tile's
     /// [`ViewTile::valid`], and `false` for a sample given no position.
@@ -760,10 +1133,33 @@ pub struct CommonColourTile {
 }
 
 impl CommonColourTile {
-    /// The samples re-encoded to the stored encoding ([`srgb_encode`]), on
-    /// the scale `0 ..= 255` as real numbers and not clamped.
-    pub fn encoded_rgb(&self) -> Array3<f32> {
-        self.linear_rgb.mapv(srgb_encode)
+    /// The samples encoded as a camera with the response `response` stores
+    /// that light ([`ResponseCurve::encode`]), on the scale `0 ..= 255` as
+    /// real numbers and not clamped. With the response of the camera whose
+    /// tile this is, a tile of a photograph whose record is the identity
+    /// comes back as its stored values, to within `0.01`. With an identity
+    /// response it is [`srgb_encode`] of each sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::CommonTileShape`] for a tile a caller built whose
+    /// samples do not hold three channels.
+    pub fn encoded_rgb(&self, response: &CameraResponse) -> Result<Array3<f32>, ColourModelError> {
+        let shape = self.linear_rgb.shape();
+        if shape[2] != 3 {
+            return Err(ColourModelError::CommonTileShape {
+                shape: [shape[0], shape[1], shape[2]],
+            });
+        }
+        let curve = response.curve();
+        let mut encoded = self.linear_rgb.clone();
+        for mut sample in encoded.lanes_mut(ndarray::Axis(2)) {
+            let stored = curve.encode([sample[0], sample[1], sample[2]]);
+            for c in 0..3 {
+                sample[c] = stored[c];
+            }
+        }
+        Ok(encoded)
     }
 }
 

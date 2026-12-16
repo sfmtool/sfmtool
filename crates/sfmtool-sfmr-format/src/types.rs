@@ -852,7 +852,16 @@ impl OptionalPresence {
 /// version; [`crate::read_sfmr`] accepts every version from
 /// [`SFMR_OLDEST_READ_VERSION`] to this one. See
 /// `specs/formats/sfmr-file-format.md` § "Format versions".
-pub const SFMR_FORMAT_VERSION: u32 = 19;
+pub const SFMR_FORMAT_VERSION: u32 = 20;
+
+/// First `.sfmr` format version whose `colour_model/` section holds the
+/// camera response: the three `camera_response_*` entries, the
+/// `camera_response_status_names` legend, the `response` stage of the
+/// `model` text and the calibration's `held_out_leftover_levels_rgb`. A file
+/// of [`COLOUR_MODEL_FORMAT_VERSION`] up to the version before this one
+/// holds the section without them and reads with the identity response on
+/// every camera and that leftover not measured.
+pub const COLOUR_RESPONSE_FORMAT_VERSION: u32 = 20;
 
 /// First `.sfmr` format version that defines the `colour_model/` section and
 /// `colour_model_xxh128` ([`crate::ColourModelColumns`]). Every file of this

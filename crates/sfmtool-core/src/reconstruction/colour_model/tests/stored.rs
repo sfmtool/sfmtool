@@ -16,7 +16,9 @@ use crate::{EditedReconstruction, SfmrReconstruction};
 use super::super::{
     CameraVignetting, ColourCalibration, ColourCalibrationOptions, ColourCalibrationState,
     ColourModel, ColourModelError, ImageColourRecord, StoredColourModel,
+    UncalibratedResponseReason,
 };
+use super::without_response;
 
 /// The bits of every standard error, so that two `NaN`s compare.
 fn error_bits(model: &StoredColourModel) -> Vec<[u32; 3]> {
@@ -96,7 +98,7 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         covered_radius: 0.8,
     }];
     let calibration = ColourCalibration {
-        model: ColourModel::new(records, vignetting).unwrap(),
+        model: without_response(records, vignetting).unwrap(),
         state: ColourCalibrationState::Calibrated,
         image_connected_sets: vec![0, 1, 0],
         image_observation_counts: vec![40, 1, 35],
@@ -107,11 +109,16 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         held_out_leftover_stops_rgb: [0.09, 0.08, 0.11],
         held_out_leftover_common_stops: 0.085,
         held_out_leftover_chromatic_stops: 0.05,
+        held_out_leftover_levels_rgb: [3.1, 2.6, 3.2],
         uncorrected_spread_stops_rgb: [0.2; 3],
         // The image left not calibrated has a standard error the test on
         // it failed; the stored model keeps none for it.
         image_record_standard_errors_stops_rgb: vec![[0.014; 3], [0.2; 3], [0.016; 3]],
+        camera_response_coefficient_standard_errors: vec![f32::NAN],
+        camera_response_z_values: vec![f32::NAN],
+        camera_response_reasons: vec![Some(UncalibratedResponseReason::NoData)],
         rounds: 4,
+        converged: true,
         options: ColourCalibrationOptions::default(),
     };
     let stored = StoredColourModel::from_calibration(&calibration).unwrap();
@@ -128,7 +135,7 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
     // The options as a file records them: the default sampler is the
     // sampler rule, with its threshold.
     let options = ColourCalibrationOptions::default();
-    assert_eq!(record.options.max_rounds, 10);
+    assert_eq!(record.options.max_rounds, 20);
     assert_eq!(
         record.options.min_observations as usize,
         options.min_observations

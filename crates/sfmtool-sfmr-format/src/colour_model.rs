@@ -4,12 +4,16 @@
 //! The colour model stored in the `colour_model/` section of a `.sfmr` file:
 //! per image an exposure offset, three channel offsets, a status and the
 //! standard error of the record, per camera a vignetting curve per channel
-//! and its covered radius, and a metadata object that states the model, the
-//! calibration that fitted it and how the file's other contents treat it.
+//! with its covered radius and a response with its covered level and status,
+//! and a metadata object that states the model, the calibration that fitted
+//! it and how the file's other contents treat it.
 //!
 //! The section is in every file from [`crate::COLOUR_MODEL_FORMAT_VERSION`]
-//! on. A file with no fitted model holds the identity model, every image not
-//! calibrated, which is also what a file of an older version reads as. See
+//! on, and holds the response entries from
+//! [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] on. A file with no fitted model
+//! holds the identity model, every image not calibrated, which is also what
+//! a file older than the section reads as; a file older than the response
+//! entries reads with the identity response on every camera. See
 //! `specs/formats/sfmr-file-format.md` § "11. Colour model (version 19+)".
 
 use ndarray::{Array1, Array2, Array3};
@@ -35,6 +39,13 @@ pub const COLOUR_MODEL_DECODE: &str =
 /// `colour_model/metadata.json`'s `model.apply`: how a linear value is mapped
 /// into the common colour space.
 pub const COLOUR_MODEL_APPLY: &str =
+    "L_common = L / 2^(exposure_offset + channel_offset + log2_vignetting + log2_response), per \
+     channel, with the exposure_offset and channel_offset of the pixel's image, the \
+     log2_vignetting of that image's camera at the pixel and the log2_response of that camera \
+     at the pixel's three stored values";
+/// `model.apply` as a file of version 19 states it, before the response
+/// term: what a reader checks such a file's text against.
+pub(crate) const COLOUR_MODEL_APPLY_V19: &str =
     "L_common = L / 2^(exposure_offset + channel_offset + log2_vignetting), per channel, with \
      the exposure_offset and channel_offset of the pixel's image and the log2_vignetting of \
      that image's camera at the pixel";
@@ -50,6 +61,11 @@ pub const COLOUR_MODEL_VIGNETTING: &str =
      distance of the pixel position from the image centre (width / 2, height / 2) divided by \
      the centre-to-corner distance, the centre of the pixel at column x and row y at \
      (x + 0.5, y + 0.5), covered_radius per camera";
+/// `colour_model/metadata.json`'s `model.stages[3].definition`, in a file of
+/// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] or later.
+pub const COLOUR_MODEL_RESPONSE: &str =
+    "log2_response = b*q^2, the same for R, G and B, q = max(min(m, covered_level) - 128, 0) / \
+     127, m the largest of the pixel's three stored 8-bit values, covered_level per camera";
 /// `colour_model/metadata.json`'s `model.recentring`.
 pub const COLOUR_MODEL_RECENTRING: &str =
     "a joint calibration leaves the mean exposure_offset 0 and the mean channel_offset 0 per \
@@ -127,6 +143,162 @@ impl ColourImageStatus {
     }
 }
 
+/// Whether a camera's response was fitted: the meaning behind a
+/// `colour_model/camera_response_status` code.
+///
+/// The stored column is numeric and a file reads its codes through the
+/// `camera_response_status_names` legend of `colour_model/metadata.json`, as
+/// `image_status` is read through its legend ([`ColourImageStatus`]). A
+/// reader hands back the canonical numbering this enum defines, and a writer
+/// states the canonical legend ([`Self::NAMES`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum ColourResponseStatus {
+    /// The camera has no fitted response: its coefficient is `0`, so its
+    /// curve is the sRGB decode.
+    NotCalibrated = 0,
+    /// The camera's response coefficient was fitted, whether or not it
+    /// differs from `0`.
+    Calibrated = 1,
+}
+
+impl ColourResponseStatus {
+    /// Every status this format defines, in canonical order: a status's
+    /// position here is its [`Self::code`].
+    pub const ALL: [ColourResponseStatus; 2] = [Self::NotCalibrated, Self::Calibrated];
+
+    /// The canonical legend, one name per entry of [`Self::ALL`].
+    pub const NAMES: [&'static str; 2] = ["not_calibrated", "calibrated"];
+
+    /// The canonical code: `0` for [`Self::NotCalibrated`], `1` for
+    /// [`Self::Calibrated`].
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The legend name for this status.
+    pub const fn name(self) -> &'static str {
+        Self::NAMES[self.code() as usize]
+    }
+
+    /// The status a legend name denotes, or `None` for a name this format
+    /// does not define.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
+    /// The status a canonical code stands for, or `None` for a code the
+    /// format does not define.
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::NotCalibrated),
+            1 => Some(Self::Calibrated),
+            _ => None,
+        }
+    }
+}
+
+/// The stored value at and below which a camera's response is the sRGB
+/// decode: `log2_response` is `0` for a pixel whose brightest stored value
+/// is at most this, and grows as the square of the distance above it.
+pub const COLOUR_RESPONSE_START_LEVEL: f32 = 128.0;
+
+/// The sRGB decode of IEC 61966-2-1 of a value `level` on the stored scale
+/// `0 ..= 255`, to linear light: `v / 12.92` where `v = level / 255` is at
+/// most `0.04045`, and `((v + 0.055) / 1.055)^2.4` above. It is the
+/// `model.decode` a file states, for a stored value and for a real number
+/// between two.
+pub fn colour_srgb_decode(level: f32) -> f32 {
+    let v = level / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// `log2_response` of a camera with the response coefficient `coefficient`
+/// and the covered level `covered_level`, for a pixel whose brightest stored
+/// value is `brightest`: `coefficient · q²` with
+/// `q = max(min(brightest, covered_level) − 128, 0) / 127`, in stops. Above
+/// the covered level it keeps its value there.
+pub fn colour_response_log2_gain(coefficient: f32, covered_level: f32, brightest: f32) -> f32 {
+    let q = (brightest.min(covered_level) - COLOUR_RESPONSE_START_LEVEL).max(0.0)
+        / (255.0 - COLOUR_RESPONSE_START_LEVEL);
+    coefficient * q * q
+}
+
+/// The light a camera with this response stores as `level` in a pixel's
+/// brightest channel: `decode(level / 255) / 2^log2_response(level)`.
+pub fn colour_response_light(coefficient: f32, covered_level: f32, level: f32) -> f32 {
+    colour_srgb_decode(level)
+        * (-colour_response_log2_gain(coefficient, covered_level, level)).exp2()
+}
+
+/// Whether a response's curve can be inverted: whether the light
+/// [`colour_response_light`] is finite and strictly increasing over the
+/// stored scale `0 ..= 255`, as a function of a real stored value, and the
+/// `f32` light of the whole stored values and of the covered level, the
+/// table an inverse is read from, rises from each of them to the next.
+/// Otherwise two stored values would stand for one light.
+///
+/// The light is the sRGB decode up to [`COLOUR_RESPONSE_START_LEVEL`] and
+/// past the covered level `M` the decode times a constant, both increasing.
+/// On `[128, M]` its slope in stops is
+/// `d/dm log2 decode(m) − 2 b (m − 128) / 127²`, `b` the coefficient. For
+/// `b <= 0` that is positive. For `b > 0` the decode's slope in stops falls
+/// as `m` rises (`128 / 255` is past its linear part) and the subtracted
+/// term rises, so the slope is least at `m = M`, and the curve is strictly
+/// increasing exactly when the slope there is positive:
+/// `b < 127² · decode'(M) / (2 (M − 128) · decode(M) · ln 2)`, with
+/// `decode'(M) / decode(M) = 2.4 / (M + 0.055 · 255)`. That bound is about
+/// `0.82` at a covered level of `255` and grows without limit as the
+/// covered level falls toward `128`. A coefficient of `0` or below passes
+/// at any size that keeps the light at 255 finite. Below the bound the
+/// `f32` table rises too wherever the covered level is whole or at least
+/// half a level above the whole value under it, as a calibration's covered
+/// levels are; the table is checked all the same, so that no rounding
+/// passes one that does not rise.
+pub fn colour_response_is_increasing(coefficient: f32, covered_level: f32) -> bool {
+    if !(coefficient.is_finite() && covered_level.is_finite()) {
+        return false;
+    }
+    let held = covered_level.min(255.0);
+    if coefficient > 0.0 && held > COLOUR_RESPONSE_START_LEVEL {
+        let held = f64::from(held);
+        let start = f64::from(COLOUR_RESPONSE_START_LEVEL);
+        let span = 255.0 - start;
+        let decode_slope = 2.4 / (held + 0.055 * 255.0);
+        let bound = span * span * decode_slope / (2.0 * (held - start) * std::f64::consts::LN_2);
+        if f64::from(coefficient) >= bound {
+            return false;
+        }
+    }
+    // The table: the light of each whole stored value, and of the covered
+    // level where it lies between two, finite and rising.
+    let light = |level: f32| colour_response_light(coefficient, covered_level, level);
+    let mut before = light(0.0);
+    if !before.is_finite() {
+        return false;
+    }
+    for level in 1..=255u16 {
+        let level = f32::from(level);
+        if covered_level > level - 1.0 && covered_level < level {
+            let at = light(covered_level);
+            if !(at.is_finite() && at > before) {
+                return false;
+            }
+            before = at;
+        }
+        let at = light(level);
+        if !(at.is_finite() && at > before) {
+            return false;
+        }
+        before = at;
+    }
+    true
+}
+
 /// The settings of the joint calibration a file's colour model records, the
 /// `calibration.options` object of `colour_model/metadata.json`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -171,8 +343,14 @@ pub struct ColourCalibrationRecord {
     pub point_count: u64,
     /// The observations of those points it used.
     pub observation_count: u64,
-    /// The held-out leftover per channel, in stops. Finite and not negative.
+    /// The held-out leftover per channel, in stops of the file's own
+    /// decode, its cameras' responses included. Finite and not negative.
     pub held_out_leftover_stops_rgb: [f32; 3],
+    /// The held-out leftover per channel in stored levels, steps of the
+    /// stored 8-bit value: each finite and not negative. `None` where the
+    /// calibration that fitted the records did not measure it, which is what
+    /// a file older than [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] reads as.
+    pub held_out_leftover_levels_rgb: Option<[f32; 3]>,
     /// The part of the held-out leftover common to the three channels.
     pub held_out_leftover_common_stops: f32,
     /// The chromatic part of the held-out leftover.
@@ -181,7 +359,7 @@ pub struct ColourCalibrationRecord {
     pub options: StoredColourCalibrationOptions,
 }
 
-/// The colour model of a `.sfmr` file: the six columns of its
+/// The colour model of a `.sfmr` file: the nine columns of its
 /// `colour_model/` section and the calibration its metadata records.
 ///
 /// `N` is the image count and `C` the camera count. Equality compares the
@@ -225,6 +403,25 @@ pub struct ColourModelColumns {
     ///
     /// On disk `colour_model/camera_vignetting_covered_radii.{C}.float32.zst`.
     pub camera_vignetting_covered_radii: Array1<f32>,
+    /// `(C,)` response coefficient per camera, in stops: `b` of
+    /// `log2_response = b·q²` ([`colour_response_log2_gain`]). Finite; `0`
+    /// for a camera whose response is not calibrated.
+    ///
+    /// On disk `colour_model/camera_response_q2.{C}.float32.zst`.
+    pub camera_response_q2: Array1<f32>,
+    /// `(C,)` covered level per camera, on the stored scale: finite and in
+    /// `0 ..= 255`; `0` for a camera with no data.
+    ///
+    /// On disk
+    /// `colour_model/camera_response_covered_levels.{C}.float32.zst`.
+    pub camera_response_covered_levels: Array1<f32>,
+    /// `(C,)` response status per camera in the canonical numbering of
+    /// [`ColourResponseStatus`].
+    ///
+    /// On disk `colour_model/camera_response_status.{C}.uint8.zst`, indexing
+    /// the `camera_response_status_names` legend of
+    /// `colour_model/metadata.json`.
+    pub camera_response_status: Array1<u8>,
     /// What the last joint calibration measured: `Some` exactly when at
     /// least one image is calibrated, which is the metadata's calibration
     /// state `calibrated`.
@@ -247,14 +444,18 @@ impl PartialEq for ColourModelColumns {
             && errors(self) == errors(other)
             && self.camera_vignetting_rgb_r2_r4_r6 == other.camera_vignetting_rgb_r2_r4_r6
             && self.camera_vignetting_covered_radii == other.camera_vignetting_covered_radii
+            && self.camera_response_q2 == other.camera_response_q2
+            && self.camera_response_covered_levels == other.camera_response_covered_levels
+            && self.camera_response_status == other.camera_response_status
             && self.calibration == other.calibration
     }
 }
 
 impl ColourModelColumns {
     /// The identity model of `image_count` images and `camera_count`
-    /// cameras: every image not calibrated, no camera with a curve, and no
-    /// calibration. It is what a file with no fitted model holds.
+    /// cameras: every image not calibrated, no camera with a curve or a
+    /// response, and no calibration. It is what a file with no fitted model
+    /// holds.
     pub fn identity(image_count: usize, camera_count: usize) -> Self {
         Self {
             image_exposure_offsets: Array1::zeros(image_count),
@@ -263,8 +464,28 @@ impl ColourModelColumns {
             image_record_standard_errors_rgb: Array2::from_elem((image_count, 3), f32::NAN),
             camera_vignetting_rgb_r2_r4_r6: Array3::zeros((camera_count, 3, 3)),
             camera_vignetting_covered_radii: Array1::zeros(camera_count),
+            camera_response_q2: Array1::zeros(camera_count),
+            camera_response_covered_levels: Array1::zeros(camera_count),
+            camera_response_status: Array1::from_elem(
+                camera_count,
+                ColourResponseStatus::NotCalibrated.code(),
+            ),
             calibration: None,
         }
+    }
+
+    /// Give every camera the identity response: a coefficient of `0`, a
+    /// covered level of `0` and the status `not_calibrated`, one row per row
+    /// of [`Self::camera_vignetting_covered_radii`]. It is what the columns
+    /// of a file older than [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] read
+    /// as.
+    pub fn with_identity_response(mut self) -> Self {
+        let cameras = self.camera_vignetting_covered_radii.len();
+        self.camera_response_q2 = Array1::zeros(cameras);
+        self.camera_response_covered_levels = Array1::zeros(cameras);
+        self.camera_response_status =
+            Array1::from_elem(cameras, ColourResponseStatus::NotCalibrated.code());
+        self
     }
 
     /// Bring every value to the one spelling a file stores
@@ -285,6 +506,10 @@ impl ColourModelColumns {
         self.camera_vignetting_covered_radii
             .iter_mut()
             .for_each(number);
+        self.camera_response_q2.iter_mut().for_each(number);
+        self.camera_response_covered_levels
+            .iter_mut()
+            .for_each(number);
         for error in self.image_record_standard_errors_rgb.iter_mut() {
             *error = if error.is_nan() {
                 COLOUR_MODEL_NAN
@@ -299,6 +524,9 @@ impl ColourModelColumns {
                 .for_each(number);
             number(&mut record.held_out_leftover_common_stops);
             number(&mut record.held_out_leftover_chromatic_stops);
+            if let Some(levels) = &mut record.held_out_leftover_levels_rgb {
+                levels.iter_mut().for_each(number);
+            }
             number(&mut record.options.tolerance_stops);
             if let Some(threshold) = &mut record.options.anisotropic_threshold {
                 *threshold += 0.0;
@@ -308,9 +536,9 @@ impl ColourModelColumns {
 
     /// Whether these columns hold an identity model of some image count and
     /// some camera count: each column of its shape for those counts, no
-    /// image calibrated, every exposure offset, channel offset, coefficient
-    /// and covered radius `0`, every standard error `NaN` and no
-    /// calibration. Identity models of different image and camera counts
+    /// image calibrated and no camera's response calibrated, every exposure
+    /// offset, channel offset, coefficient, covered radius and covered level
+    /// `0`, every standard error `NaN` and no calibration. Identity models of different image and camera counts
     /// say the same thing, that nothing was fitted.
     pub fn is_identity(&self) -> bool {
         let n = self.image_exposure_offsets.len();
@@ -319,7 +547,19 @@ impl ColourModelColumns {
             && self.image_status.len() == n
             && self.image_record_standard_errors_rgb.shape() == [n, 3]
             && self.camera_vignetting_rgb_r2_r4_r6.shape() == [c, 3, 3]
+            && self.camera_response_q2.len() == c
+            && self.camera_response_covered_levels.len() == c
+            && self.camera_response_status.len() == c
             && self.calibration.is_none()
+            && self
+                .camera_response_status
+                .iter()
+                .all(|&status| status == ColourResponseStatus::NotCalibrated.code())
+            && self.camera_response_q2.iter().all(|&v| v == 0.0)
+            && self
+                .camera_response_covered_levels
+                .iter()
+                .all(|&v| v == 0.0)
             && self
                 .image_status
                 .iter()
@@ -353,6 +593,7 @@ impl ColourModelColumns {
                 "held_out_leftover_stops_rgb": record.held_out_leftover_stops_rgb,
                 "held_out_leftover_common_stops": record.held_out_leftover_common_stops,
                 "held_out_leftover_chromatic_stops": record.held_out_leftover_chromatic_stops,
+                "held_out_leftover_levels_rgb": record.held_out_leftover_levels_rgb,
                 "options": {
                     "min_observations": record.options.min_observations,
                     "min_texels": record.options.min_texels,
@@ -367,30 +608,40 @@ impl ColourModelColumns {
         json!({
             "image_count": image_count,
             "camera_count": camera_count,
-            "model": colour_model_definition(),
+            "model": colour_model_definition(crate::SFMR_FORMAT_VERSION),
             "image_status_names": ColourImageStatus::NAMES,
+            "camera_response_status_names": ColourResponseStatus::NAMES,
             "calibration": calibration,
             "applied_to": applied_to(),
         })
     }
 }
 
-/// The `model` object `colour_model/metadata.json` holds, exactly: the
-/// definition of the model, so that a reader with the file alone can apply
-/// it. It is checked documentation, not a parameter.
-pub(crate) fn colour_model_definition() -> Value {
+/// The `model` object `colour_model/metadata.json` holds in a file of
+/// format version `version`, exactly: the definition of the model, so that a
+/// reader with the file alone can apply it. It is checked documentation, not
+/// a parameter. From [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] on it states
+/// the response in `apply` and as a fourth stage.
+pub(crate) fn colour_model_definition(version: u32) -> Value {
+    let with_response = version >= crate::COLOUR_RESPONSE_FORMAT_VERSION;
+    let mut stages = vec![
+        json!({ "name": "exposure", "scope": "image", "definition": COLOUR_MODEL_EXPOSURE }),
+        json!({
+            "name": "channel_offsets",
+            "scope": "image",
+            "definition": COLOUR_MODEL_CHANNEL_OFFSETS,
+        }),
+        json!({ "name": "vignetting", "scope": "camera", "definition": COLOUR_MODEL_VIGNETTING }),
+    ];
+    if with_response {
+        stages.push(
+            json!({ "name": "response", "scope": "camera", "definition": COLOUR_MODEL_RESPONSE }),
+        );
+    }
     json!({
         "decode": COLOUR_MODEL_DECODE,
-        "apply": COLOUR_MODEL_APPLY,
-        "stages": [
-            { "name": "exposure", "scope": "image", "definition": COLOUR_MODEL_EXPOSURE },
-            {
-                "name": "channel_offsets",
-                "scope": "image",
-                "definition": COLOUR_MODEL_CHANNEL_OFFSETS,
-            },
-            { "name": "vignetting", "scope": "camera", "definition": COLOUR_MODEL_VIGNETTING },
-        ],
+        "apply": if with_response { COLOUR_MODEL_APPLY } else { COLOUR_MODEL_APPLY_V19 },
+        "stages": stages,
         "recentring": COLOUR_MODEL_RECENTRING,
         "clipped": COLOUR_MODEL_CLIPPED,
     })
@@ -447,40 +698,63 @@ fn float(what: &str, value: &Value) -> Result<f32, String> {
         .ok_or_else(|| format!("{what} is {value}, not a number"))
 }
 
-/// The status each legend name denotes, in the order given: the legend a
-/// stored `image_status` code indexes. A legend names at least one status,
-/// only statuses this format defines, and each of them once.
-fn parse_image_status_names(value: &Value) -> Result<Vec<ColourImageStatus>, String> {
+/// The canonical code each legend name denotes, in the order given: the
+/// legend a stored status code indexes, for the legend under `key` whose
+/// canonical names are `defined`, each at its canonical code. A legend names
+/// at least one status, only statuses this format defines, and each of them
+/// once.
+fn parse_status_names(key: &str, value: &Value, defined: &[&str]) -> Result<Vec<u8>, String> {
     let names: Vec<&str> = value
         .as_array()
         .and_then(|items| items.iter().map(Value::as_str).collect())
-        .ok_or_else(|| format!("{SECTION}'s image_status_names is {value}, not a list of names"))?;
+        .ok_or_else(|| format!("{SECTION}'s {key} is {value}, not a list of names"))?;
     if names.is_empty() {
         return Err(format!(
-            "{SECTION}'s image_status_names is empty, so it names no status at all"
+            "{SECTION}'s {key} is empty, so it names no status at all"
         ));
     }
     let mut legend = Vec::with_capacity(names.len());
     for (i, name) in names.iter().enumerate() {
-        let status = ColourImageStatus::from_name(name).ok_or_else(|| {
-            format!(
-                "{SECTION}'s image_status_names[{i}] is {name:?}, not one of {:?}",
-                ColourImageStatus::NAMES
-            )
-        })?;
-        if legend.contains(&status) {
+        let code = defined
+            .iter()
+            .position(|known| known == name)
+            .ok_or_else(|| format!("{SECTION}'s {key}[{i}] is {name:?}, not one of {defined:?}"))?
+            as u8;
+        if legend.contains(&code) {
             return Err(format!(
-                "{SECTION}'s image_status_names[{i}] repeats {name:?}, which already has a code"
+                "{SECTION}'s {key}[{i}] repeats {name:?}, which already has a code"
             ));
         }
-        legend.push(status);
+        legend.push(code);
     }
     Ok(legend)
 }
 
-/// The `calibration` object as a record, `None` for the state
-/// `not_calibrated`. The values are checked by [`validate_colour_model`].
-fn parse_calibration(value: &Value) -> Result<Option<ColourCalibrationRecord>, String> {
+/// Three numbers of the list `value`, named `what` in a refusal.
+fn three_floats(what: &str, value: &Value) -> Result<[f32; 3], String> {
+    let rgb: Vec<f32> = value
+        .as_array()
+        .filter(|items| items.len() == 3)
+        .map(|items| {
+            items
+                .iter()
+                .map(|v| float(what, v))
+                .collect::<Result<_, _>>()
+        })
+        .ok_or_else(|| format!("{what} is {value}, not three numbers"))??;
+    Ok([rgb[0], rgb[1], rgb[2]])
+}
+
+/// The `calibration` object of a file of format version `version` as a
+/// record, `None` for the state `not_calibrated`. A file older than
+/// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] has no
+/// `held_out_leftover_levels_rgb` key and reads with that leftover not
+/// measured. The values are checked by [`validate_colour_model`].
+fn parse_calibration(
+    value: &Value,
+    version: u32,
+) -> Result<Option<ColourCalibrationRecord>, String> {
+    let with_levels = version >= crate::COLOUR_RESPONSE_FORMAT_VERSION;
     let what = format!("{SECTION}'s calibration");
     let state = value
         .get("state")
@@ -496,20 +770,20 @@ fn parse_calibration(value: &Value) -> Result<Option<ColourCalibrationRecord>, S
             Ok(None)
         }
         Some(ColourImageStatus::Calibrated) => {
-            let object = exact_object(
-                &what,
-                value,
-                &[
-                    "state",
-                    "point_count",
-                    "observation_count",
-                    "image_connected_sets",
-                    "held_out_leftover_stops_rgb",
-                    "held_out_leftover_common_stops",
-                    "held_out_leftover_chromatic_stops",
-                    "options",
-                ],
-            )?;
+            let mut keys = vec![
+                "state",
+                "point_count",
+                "observation_count",
+                "image_connected_sets",
+                "held_out_leftover_stops_rgb",
+                "held_out_leftover_common_stops",
+                "held_out_leftover_chromatic_stops",
+                "options",
+            ];
+            if with_levels {
+                keys.push("held_out_leftover_levels_rgb");
+            }
+            let object = exact_object(&what, value, &keys)?;
             let sets = &object["image_connected_sets"];
             let image_connected_sets: Vec<u32> = sets
                 .as_array()
@@ -525,19 +799,18 @@ fn parse_calibration(value: &Value) -> Result<Option<ColourCalibrationRecord>, S
                          32 bits"
                     )
                 })?;
-            let leftover = &object["held_out_leftover_stops_rgb"];
-            let rgb: Vec<f32> = leftover
-                .as_array()
-                .filter(|items| items.len() == 3)
-                .map(|items| {
-                    items
-                        .iter()
-                        .map(|v| float(&format!("{what}.held_out_leftover_stops_rgb"), v))
-                        .collect::<Result<_, _>>()
-                })
-                .ok_or_else(|| {
-                    format!("{what}.held_out_leftover_stops_rgb is {leftover}, not three numbers")
-                })??;
+            let rgb = three_floats(
+                &format!("{what}.held_out_leftover_stops_rgb"),
+                &object["held_out_leftover_stops_rgb"],
+            )?;
+            let levels = match object.get("held_out_leftover_levels_rgb") {
+                None | Some(Value::Null) => None,
+                Some(levels) => Some(
+                    three_floats(&format!("{what}.held_out_leftover_levels_rgb"), levels).map_err(
+                        |why| format!("{why}, or null where the leftover was not measured"),
+                    )?,
+                ),
+            };
             let options_what = format!("{what}.options");
             let options = exact_object(
                 &options_what,
@@ -574,7 +847,8 @@ fn parse_calibration(value: &Value) -> Result<Option<ColourCalibrationRecord>, S
                 image_connected_sets,
                 point_count: count(&what, object, "point_count", u64::MAX)?,
                 observation_count: count(&what, object, "observation_count", u64::MAX)?,
-                held_out_leftover_stops_rgb: [rgb[0], rgb[1], rgb[2]],
+                held_out_leftover_stops_rgb: rgb,
+                held_out_leftover_levels_rgb: levels,
                 held_out_leftover_common_stops: float(
                     &format!("{what}.held_out_leftover_common_stops"),
                     &object["held_out_leftover_common_stops"],
@@ -603,35 +877,48 @@ fn parse_calibration(value: &Value) -> Result<Option<ColourCalibrationRecord>, S
     }
 }
 
-/// What `colour_model/metadata.json` says beyond the columns: the legend the
-/// stored status codes are read through, and the calibration record.
+/// What `colour_model/metadata.json` says beyond the columns: the legends
+/// the stored status codes are read through, each the canonical code of
+/// every stored code, and the calibration record.
 pub(crate) struct ColourModelMetadata {
-    pub(crate) legend: Vec<ColourImageStatus>,
+    /// The canonical [`ColourImageStatus`] code of each stored
+    /// `image_status` code.
+    pub(crate) legend: Vec<u8>,
+    /// The canonical [`ColourResponseStatus`] code of each stored
+    /// `camera_response_status` code; empty for a file older than
+    /// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`], which holds no such
+    /// column.
+    pub(crate) response_legend: Vec<u8>,
     pub(crate) calibration: Option<ColourCalibrationRecord>,
 }
 
-/// Parse and check `colour_model/metadata.json` of a file of `image_count`
-/// images and `camera_count` cameras: exactly the six keys the format
-/// defines, the counts those of the file, `model` and `applied_to` exactly
-/// what the format states, a legend of defined names and a calibration
-/// object of its state's keys.
+/// Parse and check `colour_model/metadata.json` of a file of format version
+/// `version`, `image_count` images and `camera_count` cameras: exactly the
+/// keys that version defines (seven from
+/// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] on, six before it, without
+/// `camera_response_status_names`), the counts those of the file, `model`
+/// exactly what that version states and `applied_to` exactly what the format
+/// states, legends of defined names and a calibration object of its state's
+/// keys.
 pub(crate) fn parse_colour_model_metadata(
     value: &Value,
     image_count: usize,
     camera_count: usize,
+    version: u32,
 ) -> Result<ColourModelMetadata, String> {
-    let object = exact_object(
-        SECTION,
-        value,
-        &[
-            "image_count",
-            "camera_count",
-            "model",
-            "image_status_names",
-            "calibration",
-            "applied_to",
-        ],
-    )?;
+    let with_response = version >= crate::COLOUR_RESPONSE_FORMAT_VERSION;
+    let mut keys = vec![
+        "image_count",
+        "camera_count",
+        "model",
+        "image_status_names",
+        "calibration",
+        "applied_to",
+    ];
+    if with_response {
+        keys.push("camera_response_status_names");
+    }
+    let object = exact_object(SECTION, value, &keys)?;
     for (key, expected) in [("image_count", image_count), ("camera_count", camera_count)] {
         if object[key].as_u64() != Some(expected as u64) {
             return Err(format!(
@@ -640,10 +927,11 @@ pub(crate) fn parse_colour_model_metadata(
             ));
         }
     }
-    if object["model"] != colour_model_definition() {
+    let definition = colour_model_definition(version);
+    if object["model"] != definition {
         return Err(format!(
-            "{SECTION}'s model is not the model this format version defines: {}",
-            first_difference("model", &object["model"], &colour_model_definition())
+            "{SECTION}'s model is not the model format version {version} defines: {}",
+            first_difference("model", &object["model"], &definition)
         ));
     }
     if object["applied_to"] != applied_to() {
@@ -654,8 +942,21 @@ pub(crate) fn parse_colour_model_metadata(
         ));
     }
     Ok(ColourModelMetadata {
-        legend: parse_image_status_names(&object["image_status_names"])?,
-        calibration: parse_calibration(&object["calibration"])?,
+        legend: parse_status_names(
+            "image_status_names",
+            &object["image_status_names"],
+            &ColourImageStatus::NAMES,
+        )?,
+        response_legend: if with_response {
+            parse_status_names(
+                "camera_response_status_names",
+                &object["camera_response_status_names"],
+                &ColourResponseStatus::NAMES,
+            )?
+        } else {
+            Vec::new()
+        },
+        calibration: parse_calibration(&object["calibration"], version)?,
     })
 }
 
@@ -689,20 +990,17 @@ fn first_difference(path: &str, given: &Value, expected: &Value) -> String {
     }
 }
 
-/// The canonical code of each stored status code, resolved through `legend`;
+/// The canonical code of each stored status code of the column `column`
+/// (`image_status` or `camera_response_status`), resolved through `legend`;
 /// a code past the legend's end is refused.
-pub(crate) fn resolve_image_status(
-    codes: &[u8],
-    legend: &[ColourImageStatus],
-) -> Result<Vec<u8>, String> {
+pub(crate) fn resolve_status(column: &str, codes: &[u8], legend: &[u8]) -> Result<Vec<u8>, String> {
     codes
         .iter()
         .enumerate()
         .map(|(i, &code)| {
-            legend.get(code as usize).map(|s| s.code()).ok_or_else(|| {
+            legend.get(code as usize).copied().ok_or_else(|| {
                 format!(
-                    "colour_model/image_status row {i} is {code}, past the {} names its legend \
-                     gives",
+                    "colour_model/{column} row {i} is {code}, past the {} names its legend gives",
                     legend.len()
                 )
             })
@@ -737,10 +1035,14 @@ fn canonical_column(name: &str, mut values: impl Iterator<Item = f32>) -> Result
 ///
 /// Checks that each column has its shape for `image_count` images and
 /// `camera_count` cameras; that every exposure offset, channel offset,
-/// vignetting coefficient and covered radius is finite; that each image's
-/// channel offsets sum to zero within
+/// vignetting coefficient, covered radius, response coefficient and covered
+/// level is finite; that each image's channel offsets sum to zero within
 /// [`COLOUR_CHANNEL_OFFSET_SUM_TOLERANCE`]; that no covered radius is
-/// negative; that every status is a canonical [`ColourImageStatus`] code;
+/// negative; that every covered level is in `0 ..= 255`; that every
+/// camera's response is strictly increasing
+/// ([`colour_response_is_increasing`]); that a camera whose response is not
+/// calibrated has a coefficient of `0`; that every status is a canonical
+/// [`ColourImageStatus`] or [`ColourResponseStatus`] code;
 /// that an image that is not calibrated holds the identity record, exposure
 /// and channel offsets `0` and standard errors `NaN`; that a calibrated
 /// image's standard errors are three finite values that are not negative or
@@ -748,7 +1050,8 @@ fn canonical_column(name: &str, mut values: impl Iterator<Item = f32>) -> Result
 /// `0x7FC00000` ([`ColourModelColumns::canonicalize`] makes them so); and
 /// that the calibration record is present exactly when some
 /// image is calibrated, with one connected set per image, a held-out
-/// leftover that is finite and not negative, and options in their ranges.
+/// leftover that is finite and not negative, in stops and, where it is
+/// stated, in stored levels, and options in their ranges.
 ///
 /// Read, write and verify all route through this, so the three enforce the
 /// same rules.
@@ -758,7 +1061,7 @@ pub fn validate_colour_model(
     camera_count: usize,
 ) -> Result<(), String> {
     let (n, c) = (image_count, camera_count);
-    let shapes: [(&str, &[usize], Vec<usize>); 6] = [
+    let shapes: [(&str, &[usize], Vec<usize>); 9] = [
         (
             "image_exposure_offsets",
             columns.image_exposure_offsets.shape(),
@@ -783,6 +1086,21 @@ pub fn validate_colour_model(
         (
             "camera_vignetting_covered_radii",
             columns.camera_vignetting_covered_radii.shape(),
+            vec![c],
+        ),
+        (
+            "camera_response_q2",
+            columns.camera_response_q2.shape(),
+            vec![c],
+        ),
+        (
+            "camera_response_covered_levels",
+            columns.camera_response_covered_levels.shape(),
+            vec![c],
+        ),
+        (
+            "camera_response_status",
+            columns.camera_response_status.shape(),
             vec![c],
         ),
     ];
@@ -815,6 +1133,14 @@ pub fn validate_colour_model(
     canonical_column(
         "camera_vignetting_covered_radii",
         columns.camera_vignetting_covered_radii.iter().copied(),
+    )?;
+    canonical_column(
+        "camera_response_q2",
+        columns.camera_response_q2.iter().copied(),
+    )?;
+    canonical_column(
+        "camera_response_covered_levels",
+        columns.camera_response_covered_levels.iter().copied(),
     )?;
 
     let mut calibrated_images = 0usize;
@@ -896,6 +1222,39 @@ pub fn validate_colour_model(
                  radius is finite and not negative"
             ));
         }
+        let coefficient = columns.camera_response_q2[k];
+        if !coefficient.is_finite() {
+            return Err(format!(
+                "colour_model/camera_response_q2 row {k} is not finite: {coefficient}"
+            ));
+        }
+        let level = columns.camera_response_covered_levels[k];
+        if !(level.is_finite() && (0.0..=255.0).contains(&level)) {
+            return Err(format!(
+                "colour_model/camera_response_covered_levels row {k} is {level}; a covered \
+                 level is finite and from 0 to 255"
+            ));
+        }
+        let code = columns.camera_response_status[k];
+        let Some(status) = ColourResponseStatus::from_code(code) else {
+            return Err(format!(
+                "colour_model/camera_response_status row {k} is {code}, past the {} names its \
+                 legend gives",
+                ColourResponseStatus::ALL.len()
+            ));
+        };
+        if status == ColourResponseStatus::NotCalibrated && coefficient != 0.0 {
+            return Err(format!(
+                "camera {k}'s response is not calibrated and its coefficient is {coefficient}; \
+                 a response that is not calibrated has a coefficient of 0"
+            ));
+        }
+        if !colour_response_is_increasing(coefficient, level) {
+            return Err(format!(
+                "camera {k}'s response, coefficient {coefficient} to the covered level {level}, \
+                 is not strictly increasing: two stored values would stand for one light"
+            ));
+        }
     }
 
     let what = format!("{SECTION}'s calibration");
@@ -939,6 +1298,16 @@ pub fn validate_colour_model(
                 "{what}.{name} is {value}; a held-out leftover is a finite number of stops, 0 \
                  or more, with 0 stored as +0"
             ));
+        }
+    }
+    if let Some(levels) = record.held_out_leftover_levels_rgb {
+        for (channel, value) in levels.into_iter().enumerate() {
+            if !(value.is_finite() && value >= 0.0 && has_canonical_bits(value)) {
+                return Err(format!(
+                    "{what}.held_out_leftover_levels_rgb[{channel}] is {value}; a held-out \
+                     leftover is a finite number of stored levels, 0 or more, with 0 stored as +0"
+                ));
+            }
         }
     }
     let options = &record.options;

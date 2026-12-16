@@ -3,7 +3,7 @@
 
 //! The Python form of a `.sfmr` file's colour model, as `read_sfmr` returns
 //! it and `write_sfmr` and `SfmrReconstruction.from_data` take it: a dict of
-//! the six columns of the `colour_model/` section, named as the file names
+//! the nine columns of the `colour_model/` section, named as the file names
 //! them, and `"calibration"`, the record of the last joint calibration as a
 //! dict, or `None` where no image is calibrated.
 //!
@@ -19,7 +19,7 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::reconstruction::colour_model::{
     ColourCalibration, ColourCalibrationOptions, ImageCalibrationOutcome,
-    UncalibratedImageCalibration, UncalibratedImageReason,
+    UncalibratedImageCalibration, UncalibratedImageReason, UncalibratedResponseReason,
 };
 use sfmtool_sfmr_format::{
     ColourCalibrationRecord, ColourModelColumns, StoredColourCalibrationOptions,
@@ -58,24 +58,28 @@ where
     Ok(array.as_array().as_standard_layout().into_owned())
 }
 
-/// The keys of a colour model dict: the six columns, as the `.sfmr` file
+/// The keys of a colour model dict: the nine columns, as the `.sfmr` file
 /// names their entries, and the calibration record.
-pub(crate) const COLOUR_MODEL_KEYS: [&str; 7] = [
+pub(crate) const COLOUR_MODEL_KEYS: [&str; 10] = [
     "image_exposure_offsets",
     "image_channel_offsets_rgb",
     "image_status",
     "image_record_standard_errors_rgb",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
+    "camera_response_q2",
+    "camera_response_covered_levels",
+    "camera_response_status",
     "calibration",
 ];
 
 /// The keys of a colour model dict's `calibration`.
-const CALIBRATION_KEYS: [&str; 7] = [
+const CALIBRATION_KEYS: [&str; 8] = [
     "image_connected_sets",
     "point_count",
     "observation_count",
     "held_out_leftover_stops_rgb",
+    "held_out_leftover_levels_rgb",
     "held_out_leftover_common_stops",
     "held_out_leftover_chromatic_stops",
     "options",
@@ -159,6 +163,18 @@ pub(crate) fn colour_model_to_py<'py>(
         "camera_vignetting_covered_radii",
         to_numpy(py, c.camera_vignetting_covered_radii.clone(), read_only),
     )?;
+    d.set_item(
+        "camera_response_q2",
+        to_numpy(py, c.camera_response_q2.clone(), read_only),
+    )?;
+    d.set_item(
+        "camera_response_covered_levels",
+        to_numpy(py, c.camera_response_covered_levels.clone(), read_only),
+    )?;
+    d.set_item(
+        "camera_response_status",
+        to_numpy(py, c.camera_response_status.clone(), read_only),
+    )?;
     match &columns.calibration {
         None => d.set_item("calibration", py.None())?,
         Some(record) => {
@@ -176,6 +192,10 @@ pub(crate) fn colour_model_to_py<'py>(
             c.set_item(
                 "held_out_leftover_stops_rgb",
                 record.held_out_leftover_stops_rgb,
+            )?;
+            c.set_item(
+                "held_out_leftover_levels_rgb",
+                record.held_out_leftover_levels_rgb,
             )?;
             c.set_item(
                 "held_out_leftover_common_stops",
@@ -266,6 +286,9 @@ pub(crate) fn colour_model_from_py(
                 observation_count: get_item(c, "observation_count")?.extract()?,
                 held_out_leftover_stops_rgb: get_item(c, "held_out_leftover_stops_rgb")?
                     .extract()?,
+                // Required, `None` where the leftover was not measured.
+                held_out_leftover_levels_rgb: get_item(c, "held_out_leftover_levels_rgb")?
+                    .extract()?,
                 held_out_leftover_common_stops: get_item(c, "held_out_leftover_common_stops")?
                     .extract()?,
                 held_out_leftover_chromatic_stops: get_item(
@@ -310,6 +333,13 @@ pub(crate) fn colour_model_from_py(
             "camera_vignetting_covered_radii",
             "a 1D float32 array",
         )?,
+        camera_response_q2: extract_array(d, "camera_response_q2", "a 1D float32 array")?,
+        camera_response_covered_levels: extract_array(
+            d,
+            "camera_response_covered_levels",
+            "a 1D float32 array",
+        )?,
+        camera_response_status: extract_array(d, "camera_response_status", "a 1D uint8 array")?,
         calibration,
     }))
 }
@@ -350,6 +380,7 @@ pub(crate) fn calibration_report_to_py<'py>(
     let d = PyDict::new(py);
     let images = calibration.model.images();
     let vignetting = calibration.model.vignetting();
+    let response = calibration.model.response();
     d.set_item("state", calibration.state.name())?;
     d.set_item(
         "image_calibrated",
@@ -382,10 +413,15 @@ pub(crate) fn calibration_report_to_py<'py>(
         calibration.held_out_leftover_chromatic_stops,
     )?;
     d.set_item(
+        "held_out_leftover_levels_rgb",
+        calibration.held_out_leftover_levels_rgb,
+    )?;
+    d.set_item(
         "uncorrected_spread_stops_rgb",
         calibration.uncorrected_spread_stops_rgb,
     )?;
     d.set_item("rounds", calibration.rounds)?;
+    d.set_item("converged", calibration.converged)?;
     d.set_item(
         "camera_keeps_vignetting",
         read_only(
@@ -399,6 +435,82 @@ pub(crate) fn calibration_report_to_py<'py>(
                 .into_pyarray(py),
         ),
     )?;
+    d.set_item(
+        "camera_response_coefficients",
+        read_only(
+            ndarray::Array1::from_iter(response.iter().map(|r| r.coefficient)).into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_response_covered_levels",
+        read_only(
+            ndarray::Array1::from_iter(response.iter().map(|r| r.covered_level)).into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_response_log2_gains_at_covered_levels",
+        read_only(
+            ndarray::Array1::from_iter(response.iter().map(|r| r.log2_gain(r.covered_level)))
+                .into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_response_calibrated",
+        read_only(
+            ndarray::Array1::from_iter(response.iter().map(|r| r.calibrated)).into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_response_coefficient_standard_errors",
+        read_only(
+            ndarray::Array1::from_vec(
+                calibration
+                    .camera_response_coefficient_standard_errors
+                    .clone(),
+            )
+            .into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_response_z_values",
+        read_only(
+            ndarray::Array1::from_vec(calibration.camera_response_z_values.clone())
+                .into_pyarray(py),
+        ),
+    )?;
+    let reasons = PyList::empty(py);
+    for reason in &calibration.camera_response_reasons {
+        match *reason {
+            None => reasons.append(py.None())?,
+            Some(reason) => {
+                let r = PyDict::new(py);
+                r.set_item("reason", reason.name())?;
+                match reason {
+                    UncalibratedResponseReason::NoData
+                    | UncalibratedResponseReason::NotConverged
+                    | UncalibratedResponseReason::NotIncreasing => {}
+                    UncalibratedResponseReason::NotBetter {
+                        levels_without,
+                        levels_with,
+                    } => {
+                        r.set_item("levels_without", levels_without)?;
+                        r.set_item("levels_with", levels_with)?;
+                    }
+                    UncalibratedResponseReason::NotDetermined {
+                        z,
+                        min_z,
+                        coefficient_standard_error,
+                    } => {
+                        r.set_item("z", z)?;
+                        r.set_item("min_z", min_z)?;
+                        r.set_item("coefficient_standard_error", coefficient_standard_error)?;
+                    }
+                }
+                reasons.append(r)?;
+            }
+        }
+    }
+    d.set_item("camera_response_reasons", reasons)?;
     Ok(d)
 }
 

@@ -6,7 +6,9 @@ same piece of surface has different pixel values in different photographs.
 The colour model is a small set of numbers that describes those differences:
 for each photograph how much brighter it is than the others, overall and in
 each colour channel, and for each camera how its lens darkens with distance
-from the image centre. Dividing a photograph's pixel values by what the
+from the image centre and how the curve it stores light through differs from
+the sRGB curve in the bright half of its values, its **response**. Dividing a
+photograph's pixel values by what the
 model says maps them into one colour space common to all the photographs, in
 which a surface that looks the same from every direction has the same value
 in every photograph that sees it. The calibration fits the model from the
@@ -47,7 +49,9 @@ Readings computed through the model are proposed in
 whose measurements chose the model's terms. Its section
 [Images that are not calibrated](../../drafts/image-photometric-model.md#images-that-are-not-calibrated)
 proposes how a reconstruction with some images calibrated and some not is
-treated at each of its stages.
+treated at each of its stages. The choices of the response term that are
+still open to review, and what was not measured, are in
+[drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md).
 
 ## Rust API
 
@@ -78,6 +82,9 @@ section in their dict.
 
 pub const CHANNEL_OFFSET_SUM_TOLERANCE: f32 = 1e-4; // the format's
 pub const COVERED_RADIUS_QUANTILE: f64 = 0.99;
+pub const RESPONSE_START_LEVEL: f32 = 128.0; // the format's
+pub const COVERED_LEVEL_QUANTILE: f64 = 0.99;
+pub const RESPONSE_MIN_Z: f32 = 3.0;
 
 pub struct ImageColourRecord {
     pub exposure_offset: f32,      // Δt, stops
@@ -98,6 +105,28 @@ impl CameraVignetting {
     pub fn is_zero(&self) -> bool;
 }
 
+pub struct CameraResponse {
+    pub coefficient: f32,   // b: log2 w at 255, were the curve to run that far
+    pub covered_level: f32, // M: the curve is held above it, in 0 ..= 255
+    pub calibrated: bool,
+}
+impl CameraResponse {
+    pub fn log2_gain(&self, brightest: f32) -> f32;
+    pub fn is_zero(&self) -> bool;
+    pub fn is_increasing(&self) -> bool;
+    pub fn decode(&self, stored_rgb: [u8; 3]) -> [f32; 3];
+    pub fn encode(&self, light_rgb: [f32; 3]) -> [f32; 3];
+    pub fn curve(&self) -> ResponseCurve;
+}
+
+/// A response with the table its inverse is read from.
+pub struct ResponseCurve { /* … */ }
+impl ResponseCurve {
+    pub fn response(&self) -> &CameraResponse;
+    pub fn brightest_stored(&self, light: f32) -> f32;
+    pub fn encode(&self, light_rgb: [f32; 3]) -> [f32; 3];
+}
+
 pub enum ColourModelError {
     NonFinite { what: String },
     ChannelOffsetSum { image: usize, sum: f32 },
@@ -110,20 +139,27 @@ pub enum ColourModelError {
     ImageOutOfRange { image: usize, images: usize },
     CameraOutOfRange { camera: usize, cameras: usize },
     CoveredRadius { camera: usize, radius: f32 },
+    ResponseCount { responses: usize, cameras: usize },
+    CoveredLevel { camera: usize, level: f32 },
+    UncalibratedResponse { camera: usize },
+    ResponseNotIncreasing { camera: usize },
     ImageSize { width: u32, height: u32 },
     SamplePositions { positions: usize, samples: usize },
     TileShape { shape: [usize; 3], valid: usize },
+    CommonTileShape { shape: [usize; 3] },
 }
 
-pub struct ColourModel { /* one record per image, one vignetting per camera */ }
+pub struct ColourModel { /* one record per image, one vignetting and one response per camera */ }
 impl ColourModel {
     pub fn identity(image_count: usize, camera_count: usize) -> Self;
     pub fn new(
         images: Vec<ImageColourRecord>,
         vignetting: Vec<CameraVignetting>,
+        response: Vec<CameraResponse>,
     ) -> Result<Self, ColourModelError>;
     pub fn images(&self) -> &[ImageColourRecord];
     pub fn vignetting(&self) -> &[CameraVignetting];
+    pub fn response(&self) -> &[CameraResponse];
     pub fn is_identity(&self) -> bool;
     pub fn recentre(&mut self, image_connected_sets: &[u32]) -> Result<(), ColourModelError>;
     pub fn recentring_residual(&self, image_connected_sets: &[u32]) -> Result<f32, ColourModelError>;
@@ -146,13 +182,17 @@ impl ColourModel {
     ) -> Result<PhotographColourRecord, ColourModelError>;
 }
 
-/// One photograph's record: its image's offsets and its camera's vignetting.
+/// One photograph's record: its image's offsets and its camera's vignetting
+/// and response.
 pub struct PhotographColourRecord { /* … */ }
 impl PhotographColourRecord {
     pub fn normalised_radius(&self, position: [f32; 2]) -> f32;
-    pub fn log2_gains(&self, position: [f32; 2]) -> [f32; 3];
-    pub fn correction_factors(&self, position: [f32; 2]) -> [f32; 3];
+    pub fn response(&self) -> &CameraResponse;
+    pub fn recorded_log2_gains(&self, position: [f32; 2]) -> [f32; 3];
+    pub fn log2_gains(&self, position: [f32; 2], brightest: f32) -> [f32; 3];
+    pub fn correction_factors(&self, position: [f32; 2], brightest: f32) -> [f32; 3];
     pub fn to_common_linear(&self, stored_rgb: [u8; 3], position: [f32; 2]) -> [f32; 3];
+    pub fn from_common_linear(&self, common_rgb: [f32; 3], position: [f32; 2]) -> [f32; 3];
 }
 
 pub fn srgb_decode(stored: u8) -> f32;
@@ -163,7 +203,7 @@ pub struct CommonColourTile {
     pub valid: Vec<bool>,
 }
 impl CommonColourTile {
-    pub fn encoded_rgb(&self) -> Array3<f32>;
+    pub fn encoded_rgb(&self, response: &CameraResponse) -> Result<Array3<f32>, ColourModelError>;
 }
 pub fn tile_in_common_colour(
     tile: &ViewTile,
@@ -175,7 +215,7 @@ pub struct ColourCalibrationOptions {
     pub min_observations: usize, // 3
     pub min_texels: usize,       // 20
     pub trim_share: f32,         // 0.8
-    pub max_rounds: usize,       // 10
+    pub max_rounds: usize,       // 20
     pub tolerance_stops: f32,    // 0.003
     pub sampler: SamplerChoice,  // per view
 }
@@ -186,6 +226,17 @@ impl ColourCalibrationOptions {
 pub enum ColourCalibrationState { NotCalibrated, Calibrated }
 impl ColourCalibrationState {
     pub fn name(self) -> &'static str; // "not_calibrated" or "calibrated"
+}
+
+pub enum UncalibratedResponseReason {
+    NoData,
+    NotConverged,
+    NotIncreasing,
+    NotBetter { levels_without: f32, levels_with: f32 },
+    NotDetermined { z: f32, min_z: f32, coefficient_standard_error: f32 },
+}
+impl UncalibratedResponseReason {
+    pub fn name(self) -> &'static str; // "no_data", "not_converged", "not_increasing", "not_better", "not_determined"
 }
 
 pub struct ColourCalibration {
@@ -200,9 +251,14 @@ pub struct ColourCalibration {
     pub held_out_leftover_stops_rgb: [f32; 3],
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
+    pub held_out_leftover_levels_rgb: [f32; 3],
     pub uncorrected_spread_stops_rgb: [f32; 3],
     pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    pub camera_response_coefficient_standard_errors: Vec<f32>,
+    pub camera_response_z_values: Vec<f32>,
+    pub camera_response_reasons: Vec<Option<UncalibratedResponseReason>>,
     pub rounds: usize,
+    pub converged: bool,
     pub options: ColourCalibrationOptions,
 }
 
@@ -330,6 +386,7 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_stops_rgb: [f32; 3],
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
+    pub held_out_leftover_levels_rgb: Option<[f32; 3]>, // None: not measured
     pub options: StoredColourCalibrationOptions,
 }
 
@@ -359,6 +416,7 @@ impl SfmrReconstruction {
 pub struct DroppedColourModel {
     pub calibrated_images: usize,
     pub cameras_with_vignetting: usize,
+    pub cameras_with_response: usize,
 }
 impl ImageSet {
     pub fn colour_model(&self) -> &StoredColourModel;
@@ -387,21 +445,53 @@ pub fn source_clipped_samples(
 // sfmtool_core::numeric
 
 pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [f64]);
+pub fn quantile_of_counts(counts: &[u64], q: f64) -> f64;
 ```
 
 Why it is shaped this way:
 
 - **`ColourModel` holds parameters only, with private fields.** Every value
-  has finite parameters, channel offsets that sum to zero and the identity
-  record on every image that is not calibrated, because `new` refuses a
-  caller's that do not and the calibration makes its own. What a
-  calibration measured is in `ColourCalibration`, not in the model, so a
-  model set by hand needs no invented report.
-- **An image has two states, and `new` enforces them.** A record other than
-  the identity on an image that is not calibrated is
-  `ColourModelError::UncalibratedRecord`, so no caller can hold a third
-  state, a record that is there and not to be used, and nothing that reads
-  a model has to decide what such a record means.
+  has finite parameters, channel offsets that sum to zero, the identity
+  record on every image that is not calibrated, one response per camera
+  with a covered level in `0 ..= 255`, and a response on every camera that
+  is strictly increasing and has a coefficient of zero where it is not
+  calibrated, because `new` refuses a caller's that do not and the
+  calibration makes its own. What a calibration measured is in
+  `ColourCalibration`, not in the model, so a model set by hand needs no
+  invented report.
+- **An image has two states, and so has a camera's response, and `new`
+  enforces them.** A record other than the identity on an image that is not
+  calibrated is `ColourModelError::UncalibratedRecord`, and a coefficient
+  other than zero on a response that is not calibrated is
+  `UncalibratedResponse`, so no caller can hold a third state, a value that
+  is there and not to be used, and nothing that reads a model has to decide
+  what such a value means. A response fitted at zero and a response never
+  fitted are two different statements, as they are for an image.
+- **A response is per camera and beside the vignetting, not part of it.**
+  `CameraResponse` holds its own covered level and state, since the
+  calibration decides a response and a vignetting curve by different rules
+  and keeps one without the other. The operations that carry a camera's
+  vignetting carry its response with it
+  ([Carrying a model to another set of images](#carrying-a-model-to-another-set-of-images)).
+- **The response's inverse is a separate type.** `CameraResponse::decode`
+  is a formula, but its inverse is read from a table of the light the camera
+  stores at each of the 256 stored values. `ResponseCurve` is the response
+  with that table, made once by `curve()` and then applied to every sample,
+  as `PhotographColourRecord` is made once per photograph;
+  `CameraResponse::encode` builds the table on every call and is for a
+  caller with one colour.
+- **`PhotographColourRecord::log2_gains` and `correction_factors` take the
+  pixel's brightest stored value beside its position**, since the response
+  depends on it. `recorded_log2_gains` is the part that does not:
+  the image's offsets and the vignetting, by how many stops the light the
+  camera recorded at a position is brighter than the common colour space.
+  `to_common_linear` keeps its signature, since it holds the stored colour.
+- **`from_common_linear` is the inverse of `to_common_linear`**, on the
+  stored scale and not clamped: what the photograph stores at a position for
+  a colour of the common colour space. Track View draws a tile in another
+  photograph's colours with it, and the calibration's leftover in stored
+  levels predicts a view's values through the same inverse
+  (`ResponseCurve::encode`).
 - **`StoredColourModel` is what a reconstruction holds, and is a separate
   type from the model.** A reconstruction keeps three things a file stores
   together: the model, the standard error of each record, and the record of
@@ -443,7 +533,18 @@ Why it is shaped this way:
 - **`srgb_encode` returns a real number on the stored scale and does not
   clamp.** A corrected value of a photograph darker than the common space
   can exceed white, and a difference of two encoded values has to keep its
-  size there.
+  size there. `ResponseCurve::encode`, `PhotographColourRecord::from_common_linear`
+  and `CommonColourTile::encoded_rgb` do not clamp for the same reason.
+- **`CommonColourTile::encoded_rgb` takes the response to encode through.**
+  A tile in the common colour space holds light, and which stored values
+  stand for that light depends on the camera: encoded with the response of
+  the camera whose tile it is, a tile of a photograph whose record is the
+  identity comes back as its stored values, and encoded with the sRGB encode
+  its compressed highlights would come back expanded. It returns a
+  `Result` because `linear_rgb` is a public field: a tile a caller built
+  whose samples do not have three channels on their third axis is
+  `ColourModelError::CommonTileShape`, where indexing the three channels
+  would panic.
 - **Calibrating the images that are not calibrated is its own pair of
   functions, not a mode of `calibrate_colour_model`.** It takes what the
   joint calibration does not, a model with its connected sets and held-out
@@ -505,6 +606,9 @@ let record = calibration.model.photograph_record(
 // A mid-grey pixel at the photograph's top-left corner, in linear light in
 // the common colour space.
 let common = record.to_common_linear([128, 128, 128], [0.5, 0.5]);
+// And back: what the photograph stores there for that colour, within 0.01
+// of 128 in each channel.
+let stored = record.from_common_linear(common, [0.5, 0.5]);
 ```
 
 Example, calibrating one image added to that reconstruction at the end of
@@ -543,14 +647,17 @@ if added.image_outcomes[recon.image_count()] == ImageCalibrationOutcome::NewlyCa
 
 ## The model
 
-A photograph's stored 8-bit value `S` in channel `ch` at position `x`, in
+A photograph's stored 8-bit colour `(S_R, S_G, S_B)` at position `x`, in
 image `i` of camera `k`, is mapped to the common colour space in linear
-light:
+light, per channel `ch`:
 
 ```
-L        = decode(S / 255)
-log2 g   = Δt_i + c_i,ch + log2 v_k,ch(r(x))
-L_common = L / g
+L_ch        = decode(S_ch / 255)
+m           = max(S_R, S_G, S_B)                    the pixel's brightest stored value
+q           = max(min(m, M_k) − 128, 0) / 127
+log2 w_k(m) = b_k · q²                              the response
+log2 g_ch   = Δt_i + c_i,ch + log2 v_k,ch(r(x)) + log2 w_k(m)
+L_common,ch = L_ch / g_ch
 ```
 
 The parameters are in stops (base-2 logarithms of a gain) and say how much
@@ -562,6 +669,8 @@ brighter the photograph is than the common space.
 | Channel offsets | per image | `c_i,R`, `c_i,G`, `c_i,B` (`channel_offsets`), summing to 0 | The photograph's colour balance, as a gain per channel |
 | Vignetting | per camera, per channel | `α_1`, `α_2`, `α_3` (`coefficients_rgb`) | `log2 v(r) = α_1 ρ² + α_2 ρ⁴ + α_3 ρ⁶` with `ρ = min(r, R)`: lens falloff that the camera's processing leaves in the photograph |
 | Covered radius | per camera | `R` (`covered_radius`) | The largest radius the curve was fitted on data for. Past it the curve keeps its value at `R` |
+| Response | per camera | `b_k` (`coefficient`) | `log2 w_k(m)`: how many stops brighter the sRGB decode of a pixel is than the light the camera recorded, as a function of the pixel's brightest stored value `m`, the same for its three channels. A camera that compresses its highlights, so that a bright pixel holds more light than the sRGB decode of its stored value says, has `b_k < 0` |
+| Covered level | per camera | `M_k` (`covered_level`) | The largest brightest-channel value the response was fitted on data for, on the stored scale. Above it the response keeps its value at `M_k` |
 
 - **The decode** is the sRGB decode of IEC 61966-2-1, per channel, with
   `v = S / 255`: `L = v / 12.92` where `v ≤ 0.04045`, and
@@ -578,18 +687,135 @@ brighter the photograph is than the common space.
   to observations says nothing beyond them. Left to run on, the curve
   `seattle_backyard` keeps would rise by 0.6 stops in green between
   `r = 0.8` and the corner while falling by as much in red, and the ones
-  the two cameras of `kerry_park`'s second ground truth keep would reach
-  two to four and a half stops of gain, in five of their six channels, at a
-  corner that no observation is near. Held, they stay at their values at
-  the covered radii: about −0.9 stops at 0.73 on `seattle_backyard`, and
-  between −0.12 and +0.17 stops at 0.69 and 0.68 on `kerry_park`.
+  the two cameras of `kerry_park`'s second ground truth keep, beside their
+  responses, would reach 1.6 to 10.5 stops of gain, in all six of their
+  channels, at a corner that no observation is near. Held, they stay at
+  their values at the covered radii: about −0.9 stops at 0.73 on
+  `seattle_backyard`, and between +0.06 and +0.25 stops at 0.69 and 0.68 on
+  `kerry_park` (measured on 2026-12-15).
   `ColourModel::new` accepts a covered radius that is finite and not
   negative; a corner is at `1`, and a larger value holds nothing inside the
   photograph. A covered radius of `0` holds the curve at its centre value,
   `1`, so a camera with no data, and `CameraVignetting::default()`, have no
   vignetting whatever their coefficients; `is_zero` is true of both.
 - **A photograph with fewer than three channels** is read as grey: its
-  first channel is taken for R, G and B.
+  first channel is taken for R, G and B, so the brightest stored value `m`
+  is that channel's value.
+
+### The response
+
+A camera does not store the light it records: it passes the light through a
+tone curve and stores the result as 8-bit values. The decode assumes that
+curve is the sRGB curve. The response says how a camera's curve differs from
+it, one curve per camera, as a gain on the decoded light that depends on the
+pixel. It is `CameraResponse`, with `log2_gain(m)` giving `log2 w_k(m)`.
+
+- **Where it sits.** The response follows the sRGB decode and joins the
+  other terms in `log2 g`. It does not replace the decode, which stays the
+  per-channel sRGB function. Every term of `log2 g` then has one sign and one
+  unit: stops by which the decoded photograph is brighter than the common
+  colour space.
+- **It reads the pixel's brightest channel and scales the three channels
+  together.** `m` is the largest of the pixel's three stored values, and the
+  three channels are divided by the same `w_k(m)`. So the response changes a
+  pixel's brightness and not the ratios between its channels.
+  `CameraResponse::decode` is the curve alone, with no image's record:
+  `decode(S_ch / 255) / w_k(m)` per channel.
+- **Its form.** `q` runs from `0` at stored value `128`
+  (`RESPONSE_START_LEVEL`) to `1` at `255`, and `log2 w_k` is `b_k q²`: zero
+  at and below `128`, and growing as the square of the distance above it.
+  The start is a constant of the model, the same for every camera, not a
+  parameter. The curve and its first derivative are continuous at `128`.
+- **The identity.** `b_k = 0` gives `w_k = 1` at every `m`, and so does a
+  covered level at or below `128`, whatever `b_k` is; `is_zero` is true of
+  both, and a model whose responses are all zero applies the formula without
+  the term, bit for bit (`log2_gains` adds nothing for such a response). The
+  default response, which every camera of `ColourModel::identity` holds, has
+  a coefficient of `0`, a covered level of `0` and is not calibrated.
+- **It is strictly increasing.** `Λ_k(m) = decode(m / 255) / w_k(m)`, the
+  light camera `k` stores as `m` in a pixel's brightest channel, must be
+  strictly increasing in `m`, or two stored values would stand for one light
+  and the curve would have no inverse. `is_increasing` (the format's
+  `colour_response_is_increasing`) is true exactly when `b_k` and `M_k` are
+  finite, a positive `b_k` is under the bound below, and the `f32` value of
+  `Λ_k` at each whole stored value `0 ..= 255`, and at the covered level
+  where it lies between two, is finite and greater than the one before it.
+  That makes `Λ_k`, as a function of a real stored value, strictly
+  increasing over the whole scale `0 ..= 255`, between whole values as well
+  as at them, and makes the table the inverse below is read from rise. The
+  bound comes from the slope:
+  `Λ_k` is the decode, which increases, up to 128 and past `M_k` the decode
+  times a constant, and on `[128, M_k]` its slope in stops is
+  `d/dm log2 decode(m) − 2 b_k (m − 128) / 127²`, with
+  `d/dm log2 decode(m) = 2.4 / ((m + 0.055 · 255) ln 2)`. For `b_k ≤ 0` that
+  is positive, so any `b_k ≤ 0` that keeps the light finite passes. For
+  `b_k > 0` the first term falls as `m` rises and the second rises, so the
+  slope is least at `m = M_k`, and the curve is strictly increasing exactly
+  when `b_k < 127² · 2.4 / (2 (M_k − 128)(M_k + 14.025) ln 2)`, with `M_k`
+  taken as at most 255: `0.817` at a covered level of `255`, growing
+  without limit as the covered level falls toward `128`. Below the bound the
+  table rises as well wherever the covered level is whole or at least half
+  a level above the whole value under it, as a calibration's covered levels
+  are; it is checked all the same, so that no rounding passes a table that
+  does not rise. `ColourModel::new` refuses a response that fails the rule
+  (`ResponseNotIncreasing`), the format's reader refuses a file that holds
+  one, and the calibration never fits one ([The fit](#the-fit)).
+- **At and below stored value 128 the model is the sRGB decode.** The
+  shadows are where 8-bit values say least about a curve: one stored level
+  is a twentieth of a stop at 48, a tenth at 20 and a whole stop at 1.
+- **Above the covered level the curve keeps its value at `M_k`**, as a
+  vignetting curve keeps its value past its covered radius, and for the same
+  reason: a curve fitted to observations says nothing beyond them. Held, the
+  decode above `M_k` has the sRGB curve's slope again, at the gain
+  `1 / w_k(M_k)`. Running the quadratic on to 255 would extrapolate the
+  steepest part of the curve into the range with the least data; holding the
+  value understates the light of the brightest pixels by a bounded amount
+  and never invents a large gain.
+- **The covered level** is the `COVERED_LEVEL_QUANTILE` (0.99) quantile of
+  the brightest stored values of the camera's used texels, over its used
+  views, read on the tiles before any fit
+  ([What is kept](#what-is-kept)). It is `0` for a camera with no used view.
+  On the four checked-in datasets it is 236 on `dino_dog_toy`, 208 on
+  `seoul_bull_sculpture`, 215 on `seattle_backyard`, and 228 and 211 on the
+  two cameras of `kerry_park`'s second ground truth.
+
+**The inverse**, from a colour of the common colour space to what photograph
+`i` stores for it, is `PhotographColourRecord::from_common_linear`:
+
+```
+E_ch  = L_common,ch · 2^(Δt_i + c_i,ch + log2 v_k,ch(r(x)))   the light the camera recorded
+E_max = max(E_R, E_G, E_B)
+m     = the stored value with Λ_k(m) = E_max                  ResponseCurve::brightest_stored
+S_ch  = 255 · encode(E_ch · w_k(m))                           not clamped
+```
+
+`ResponseCurve::encode` is the last three lines, the inverse of
+`CameraResponse::decode`. It finds `m` from `E_max` in three ranges:
+
+- at or below `Λ_k(128)`, `m` is the sRGB encode of `E_max`, since the curve
+  is the decode there;
+- at or above `Λ_k(M_k)` (`M_k` taken as at least 128), `m` is the sRGB
+  encode of `E_max · w_k(M_k)`, the held curve, which runs on past 255 and is
+  not clamped: a colour can ask a photograph for more light than it stores
+  as 255;
+- between the two, `m` is read from a table of `Λ_k` at the whole stored
+  values from 128 to the covered level, with the covered level itself as the
+  last entry where it is not a whole number, by linear interpolation between
+  the two entries around `E_max`. A whole stored value is an entry of the
+  table, so a stored colour decoded and encoded again comes back within
+  `0.01` of each value whatever the coefficient. Between two whole stored
+  values the level read this way differs from the curve's own inverse by an
+  amount that grows with the size of the coefficient: at most `0.004` of a
+  level for `dino_dog_toy`'s response and `0.007` for `kerry_park`'s two,
+  under `0.01` for a coefficient down to about `−6`, `0.03` at `−20` and
+  `0.05` for a positive coefficient of `0.8` at a covered level of 255.
+
+A response that is zero encodes each channel with `srgb_encode`, exactly.
+The table is built from `colour_response_light` of the format crate, the
+same function the format's increasing rule reads, so the model and the file
+agree on `Λ_k` to the bit.
+
+### The gauge
 
 The model has a **gauge**: adding a constant to every `Δt_i`, or to every
 image's offset in one channel, changes no comparison between photographs.
@@ -633,22 +859,67 @@ No comparison between photographs depends on the means being zero: the
 common colour space is whatever frame the calibrated records share, and an
 added record is in that frame.
 
+**The response has a gauge of two numbers, and its form fixes both.** The
+data determine the curve's shape and not:
+
+1. **a constant**: adding `a` to `log2 w_k(m)` at every `m` and subtracting
+   it from the exposure offset of every image of camera `k` changes nothing;
+2. **the size of a stop**: for any `γ > 0`, replacing `log2 w_k(m)` by
+   `γ · log2 w_k(m) − (γ − 1) · log2 decode(m / 255)` for every camera of a
+   connected set makes every pixel's brightest channel `Λ(m)^γ` where it was
+   `Λ(m)`, with the other two channels keeping their ratios to it, so with
+   every exposure offset multiplied by `γ` every comparison between views is
+   as it was. (The freedom is exact for the exposure offsets and for
+   vignetting equal in the three channels; a channel offset changes which
+   light the brightest channel holds, which leaves a little information on
+   `γ` where colour balance moves between photographs. Nothing uses it.)
+
+`log2 w_k(m) = 0` at and below stored value 128 fixes both: a constant other
+than zero, or a `γ` other than 1, moves the curve below 128. In words, a
+camera's curve is the sRGB curve at and below stored value 128, and a stop
+has the size the sRGB decode gives it there. It is a constraint per camera,
+needs no step of the fit, and is checked on a stored curve alone. Fixing
+each camera's curve to sRGB below 128 also says that two cameras' mid-range
+slopes are equal, where the data of points seen through both would
+determine their ratio.
+
+**What it means for comparing files.** A stop is defined by the decode.
+Where a camera's response is calibrated, the fit reads compressed
+highlights as the light they hold, where the sRGB decode reads them as
+small differences, so its exposure offsets are larger than
+the same photographs' offsets under the sRGB decode: on `dino_dog_toy` they
+run from −0.99 to +1.34 stops with the response and from −0.58 to +1.18
+without, and against the photographs' EXIF exposure, `log2(time × ISO)`,
+which the fit does not read, their slope is 1.09 ± 0.07 with it and
+0.79 ± 0.05 without. The held-out leftover in stops is not comparable
+either: a stored level in the highlights is more stops than it was, so it
+rises on `dino_dog_toy` while the model predicts the photographs better
+([The held-out leftover](#the-held-out-leftover)). Within one model every
+figure in stops is in that model's decode, so the rules that judge a record
+by the leftover are unaffected. The held-out leftover in stored levels is
+comparable across models, and is the figure the response is decided by.
+
 ### Carrying a model to another set of images
 
 `ColourModel::rearranged(images, cameras)` gives the model of a
 reconstruction whose images and cameras were added, removed or reordered.
 Image `j` of the result is image `images[j]` of the model, with its record
 and its state, or a new image where `images[j]` is `None`: at the identity,
-not calibrated. Camera `k` of the result is camera `cameras[k]`, or a
-camera with no curve (zero coefficients, covered radius `0`) where it is
-`None`. An image or camera that neither list names is dropped.
+not calibrated. Camera `k` of the result is camera `cameras[k]`, with its
+vignetting and its response, or a camera with no curve (zero coefficients,
+covered radius `0`) and the identity response (a coefficient of `0`, a
+covered level of `0`, not calibrated) where it is `None`. An image or camera
+that neither list names is dropped. A camera's response travels with its
+vignetting: a calibrated image's correction is its record, its camera's
+vignetting and its camera's response together, so a camera has all of its
+curves or none.
 
 - No record carried over changes, and nothing is recentred.
 - An index past the model is `ImageOutOfRange` or `CameraOutOfRange`, and
   one image named for two places is `ImageRepeated`: one photograph has
   one record. One camera may be named for several cameras of the result,
-  each of which then holds its curve, since a camera described twice is
-  one lens.
+  each of which then holds its curve and its response, since a camera
+  described twice is one lens.
 - The connected sets and the leftover are not part of the model, so a
   caller that keeps them rearranges its own list of sets the same way.
 
@@ -668,15 +939,25 @@ with `colour_model()`. It is three things kept together:
   image that is not calibrated;
 - **the calibration record**, a `ColourCalibrationRecord`: the connected
   set of each image, and the point count, observation count, held-out
-  leftover and options of the last joint calibration. It is present
-  exactly when some image is calibrated.
+  leftover in stops and in stored levels, and options of the last joint
+  calibration. It is present exactly when some image is calibrated. Its
+  leftover in stored levels is `None` where the calibration that fitted the
+  records did not measure it, which is what a version 19 file's record reads
+  as.
 
 A reconstruction that was never calibrated holds
 `StoredColourModel::identity`, as does one loaded from a `.sfmr` file older
-than version 19, which stores no colour model. `load` reads the model from
-the file's `colour_model/` section and `save` writes it there, bit for bit;
-the model is part of `content_xxh128`
+than version 19, which stores no colour model. A version 19 file stores the
+model without the response, and loads with every camera's response the
+identity: a coefficient of `0`, a covered level of `0`, not calibrated. No
+value of such a file changes meaning, since its records were fitted through
+the sRGB decode, which the identity response is. `load` reads the model from
+the file's `colour_model/` section and `save` writes it there, bit for bit,
+at version 20; the model is part of `content_xxh128`
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
+`StoredColourModel::is_identity` is true where no image is calibrated, no
+camera has a vignetting curve or a covered radius, and every camera's
+response is the default one.
 
 **Storing a calibration.** `StoredColourModel::from_calibration` takes a
 joint calibration's result and `SfmrReconstruction::with_colour_model`
@@ -690,9 +971,11 @@ calibrated.save("scene-calibrated.sfmr".as_ref(), &Progress::none())?;
 
 - `from_calibration` keeps the standard error of each calibrated image and
   stores none for an image the calibration left not calibrated, which
-  holds no fitted record. A calibration that calibrated no image is stored
-  as the identity model with no record: its leftover is not a number, and
-  a file states a leftover only beside records it was measured with.
+  holds no fitted record, and stores the calibration's held-out leftover in
+  stored levels in the record beside the leftover in stops. A calibration
+  that calibrated no image is stored as the identity model with no record:
+  its leftover is not a number, and a file states a leftover only beside
+  records it was measured with.
 - `with_colour_model` refuses a model that does not hold one record per
   image and one curve per camera (`ColourModelError::Counts`). The value
   it returns is no longer the file the reconstruction was read from, so it
@@ -717,7 +1000,8 @@ needs. The connected sets are per image and move with the images. An added
 image gets a set of its own, numbered past every set in use, since its
 exposure relative to every other image is unknown. When no calibrated
 image is left, the record is dropped: the reconstruction then holds no
-record that calibration fitted. The cameras keep their curves.
+record that calibration fitted. The cameras keep their curves and their
+responses.
 
 ### Calibrating, storing and dropping the model
 
@@ -751,8 +1035,12 @@ println!("{} images were calibrated", dropped.calibrated_images);
   replaces whatever model the reconstruction held. It returns the
   `ColourCalibration` beside the reconstruction as the report of what was
   done: the images calibrated, the held-out leftover per channel with its
-  common and chromatic parts, the rounds, each camera's curve and covered
-  radius in its model, and the counts.
+  common and chromatic parts and in stored levels, the rounds of the fit on
+  every point and whether that fit met its tolerance (`converged`), each
+  camera's curve and covered radius and its response and covered level in
+  its model, why each camera's response that is not calibrated was left so
+  (`camera_response_reasons`, [What is kept](#what-is-kept)) with the
+  standard error of each fitted response, and the counts.
 - **`calibrate_uncalibrated_images`** takes its settled calibration from
   the model the reconstruction holds: the model, the calibration record's
   connected sets and its held-out leftover. It runs
@@ -763,7 +1051,8 @@ println!("{} images were calibrated", dropped.calibrated_images);
   record by and no settled record to fit against: that is
   `ColourCalibrationError::NoSettledCalibration`, returned before anything
   is read, whose message says to calibrate jointly first. A model with a
-  camera's curve and no calibrated image is refused the same way. The
+  camera's curve or response and no calibrated image is refused the same
+  way. The
   check is `can_calibrate_uncalibrated_images`, which a caller that reads
   photographs for the operation makes first, and the operation makes it
   itself. Its report gives, for each image it left not calibrated, why
@@ -774,8 +1063,9 @@ println!("{} images were calibrated", dropped.calibrated_images);
   already is returned as it is, with its content hash, since nothing
   changes; otherwise the value returned carries none until it is saved.
   Beside it is a `DroppedColourModel`: how many images the model held as
-  calibrated, and how many cameras had a curve, one whose
-  `CameraVignetting::is_zero` is false.
+  calibrated, how many cameras had a curve, one whose
+  `CameraVignetting::is_zero` is false, and how many had a response, one
+  whose `CameraResponse::calibrated` is true.
 - **The views** are one per image, `None` for an image whose photograph is
   not to hand, as `calibrate_colour_model_at_views` takes them, so a caller
   reads the photographs once, through its own cache, and refuses a missing
@@ -790,8 +1080,9 @@ println!("{} images were calibrated", dropped.calibrated_images);
 calibration of the images that were not calibrated, made from the stored
 model that calibration was settled on:
 
-- the model is the calibration's: every calibrated record and every curve
-  of the stored model bit for bit, with each newly calibrated record added;
+- the model is the calibration's: every calibrated record, every curve and
+  every response of the stored model bit for bit, with each newly
+  calibrated record added;
 - the standard error of a newly calibrated image is the one the
   calibration reported, that of an image calibrated already is the stored
   model's, and an image left not calibrated has none;
@@ -834,17 +1125,18 @@ The rule of each operation:
 
 | Operation | Rule |
 |---|---|
-| `load` of a version 19 file | The model the file stores |
+| `load` of a version 20 file | The model the file stores |
+| `load` of a version 19 file | The model the file stores, with every camera's response the identity (a coefficient of `0`, a covered level of `0`, not calibrated) and the calibration record's leftover in stored levels not measured (`None`) |
 | `load` of a version 16, 17 or 18 file | The identity model, no image calibrated |
 | A reconstruction built from columns that carry no model (`from_sfmr_data` with `colour_model: None`): the COLMAP import and every solve that goes through it, the output of `sfm undistort`, the demo reconstruction and the demo scene | The identity model. An undistorted image is a new picture: its pixels are not where the record's vignetting radius places them, so the source's records are not carried |
 | A similarity of the scene (`apply_se3_transform`: `sfm align`, `sfm xform --align-to`, rotate, scale, translate) | Carried as it is |
 | A change to points, tracks or patches only: `filter_points_by_mask`, the point subsets, pruning, triangulation and retriangulation, embedding patches, normals, patch surfaces, observation readings, measurements, `add_image_to_tracks`, a point edit materialised by `EditedReconstruction::materialize` | Carried as it is: the photographs are the same |
 | A change of pose: bundle adjustment, `move_camera`, the resection of an unposed image | Carried as it is |
 | A change to a camera's lens model in place: `switch_camera_model`, `drop_image_adjustments`, a bundle adjustment that refines intrinsics | Carried as it is: the camera is the same lens and its photographs the same pictures |
-| `subset_by_image_indices`: removing images, an image filter, and `sort_images_by_name`, which reorders through it | `rearranged`: each kept image keeps its record, its standard error and its connected set in its new place, each camera keeps its curve, no record changes and nothing is recentred |
+| `subset_by_image_indices`: removing images, an image filter, and `sort_images_by_name`, which reorders through it | `rearranged`: each kept image keeps its record, its standard error and its connected set in its new place, each camera keeps its curve and its response, no record changes and nothing is recentred |
 | `add_images` | `rearranged`: every image and camera kept as it is, and each added image not calibrated, with no standard error and a connected set of its own. A fitted model that is not in step with the images and cameras, which only an edit of the lists in place leaves, is `AddImagesError::ColourModel`, returned before any photograph is read |
-| The Python binding's `clone_with_changes` | An image is carried by name where the source holds an image of its name. A camera takes the curve and covered radius of a source camera where at least one image carried by name uses it, every such image used that one source camera, and the two have the same width and height, whatever the two indexes are; any other camera has no curve. An image carried by name keeps its record where its camera took a curve, which is then the curve the record was fitted with; every other image is not calibrated. So a renumbering of the cameras moves each curve with its images, and a camera that takes the images of two source cameras has no curve and its images are not calibrated |
-| `sfm merge`, which builds its result with `clone_with_changes` on its first reconstruction | By that rule: a camera of the first reconstruction that the merge leaves with its own images keeps its curve, at whatever index the merge gives it, and its images keep their records; a camera the merge fuses from two of the first reconstruction's cameras has no curve, and its images are not calibrated; the images the other reconstructions bring are not calibrated. Two models are not combined, and the command says so when another input holds a fitted model |
+| The Python binding's `clone_with_changes` | An image is carried by name where the source holds an image of its name. A camera takes the curve and covered radius, and the response with its covered level and state, of a source camera where at least one image carried by name uses it, every such image used that one source camera, and the two have the same width and height, whatever the two indexes are; any other camera has no curve and the identity response. An image carried by name keeps its record where its camera took a curve, which is then the curve the record was fitted with; every other image is not calibrated. So a renumbering of the cameras moves each curve with its images, and a camera that takes the images of two source cameras has no curve and its images are not calibrated |
+| `sfm merge`, which builds its result with `clone_with_changes` on its first reconstruction | By that rule: a camera of the first reconstruction that the merge leaves with its own images keeps its curve and its response, at whatever index the merge gives it, and its images keep their records; a camera the merge fuses from two of the first reconstruction's cameras has no curve and the identity response, and its images are not calibrated; the images the other reconstructions bring are not calibrated. Two models are not combined, and the command says so when another input holds a fitted model |
 | Writing a COLMAP model, a web export or a `.sfmr-patch.json` | The model is not written: those formats have no place for it |
 
 - **A merge does not combine two colour models.** Each input's records are
@@ -868,7 +1160,12 @@ The rule of each operation:
   carried image has no curve either, since nothing says which lens it is.
   So no curve is left on a camera whose images were fitted with another,
   which keeping curves by index did when a merge fused two cameras ahead
-  of a third.
+  of a third. A camera's response is carried and reset with its
+  vignetting, by the same rule, so here a camera's curve stands for both.
+  A response does not depend on the camera's width and height, but the
+  vignetting does, and a camera has all of its curves or none: an image's
+  correction is its record, its camera's vignetting and its camera's
+  response together.
 
   Three consequences of the rule a caller should know:
 
@@ -916,13 +1213,17 @@ The rule of each operation:
 
 ### The gain of a view
 
-Per channel, with every view first divided by its gain under the model so
-far: the gain `a` that maps the view's linear values `x` onto `t`, the
+Per channel, with every view first read through the model so far (each
+texel decoded, divided by the response of the view's camera at the texel's
+brightest stored value, and divided by the view's record and vignetting):
+the gain `a` that maps the view's linear values `x` onto `t`, the
 per-texel median of the point's other views, by least squares,
 `a = Σ x·t / Σ x²`. It is fitted three times, the second and third over the
 `trim_share` of texels with the smallest `|t − a·x|` of the fit before. The
 measurement is `y = −log2 a`: how many stops brighter the view is than the
-others.
+others. Within a fit, from its seventh round on, the gain is read over a set
+of texels held from its sixth instead
+([The fit](#the-fit)).
 
 This gain is a measurement the calibration takes from a tile. It is not
 stored and no reading uses it.
@@ -932,26 +1233,121 @@ stored and no reading uses it.
 `y`, for every used view and channel, is fitted as
 
 ```
-(n − 1) / n · y = s_p,ch + Δt_i + c_i,ch + α_k,ch · (mean r², mean r⁴, mean r⁶)
+(n − 1) / n · y = s_p,ch + Δt_i + c_i,ch + α_k,ch · (mean r², mean r⁴, mean r⁶) + δb_k · φ_ch
 ```
 
 with `s_p,ch` one term per point and channel, the surface's own level, `n`
-the number of the point's views that have a gain, and the radius powers
-averaged over the view's used texels. The fit is
+the number of the point's views that have a gain, the radius powers
+averaged over the view's used texels, `δb_k` the increment of the
+coefficient of camera `k`'s response, where the fit holds that camera's
+response, and `φ_ch` the view's **response regressor**
+([below](#the-response-regressor)). The fit is
 iteratively reweighted least squares with a Huber loss: three weighted
 solves, each row's weight `1` where its residual is within `1.345` robust
 standard deviations of the residuals and that bound over the residual's size
 beyond. The robust standard deviation is `1.4826` times the median absolute
-deviation from the median.
+deviation from the median, taken per channel.
+
+**One system or three.** A fit that holds no camera's response solves the
+three channels as three systems, which share no unknown once each image's
+unknown is `u_i,ch = Δt_i + c_i,ch`
+([Implementation notes](#implementation-notes)), and gives the same numbers
+to the bit as a model without the term. A response coefficient is one
+number for the three channels, so a fit that holds one solves the three
+channels as one system: a block of unknowns per channel, one per image and
+three per camera, and after the three blocks one coefficient per camera
+whose response is fitted. Its rows are the fit's rows once per channel, the
+point terms are still one per point and channel, and the Huber weights take
+their scale per channel.
 
 The fit runs in **rounds**. Each round reads every gain again through the
 model so far, fits an increment, adds it and recentres. A fit stops after
-the round that changes no exposure offset, channel offset or vignetting
-value (at half the corner radius and at the corner) by `tolerance_stops` or
-more, and after `max_rounds` at the latest. Rounds are needed because `y`
-compares a view with the median of the others, not with the surface, and
-because the median, the trim and the Huber weights each depend on the model
-so far.
+the round that changes no exposure offset, channel offset, vignetting
+value (at half the corner radius and at the corner) or response value (at
+the camera's covered level, `log2 w_k(M_k)`) by `tolerance_stops` or more,
+and after `max_rounds` at the latest. A fit that stops on its tolerance is
+**converged**; one that reaches the cap without meeting it returns its last
+round's model and is flagged as not converged. Rounds are needed because
+`y` compares a view with the median of the others, not with the surface, and
+because the median, the trim, the Huber weights and the response regressor
+each depend on the model so far.
+
+**The trim is held after six rounds.** In rounds 1 to `TRIM_FREE_ROUNDS`
+(6) of a fit, each view's gain is the trimmed gain, its texels chosen afresh
+each round. The read of round 6 also records, per point, view and channel,
+which texels the gain's last pass was fitted on: those whose residual of the
+pass before is within that pass's bound. From round 7 on, each gain is the
+one least-squares gain `Σ x·t / Σ x²` over the recorded texels, with no
+trimming; the medians, the regressors, the Huber fit and the recentring are
+as before. So from round 7 the rounds iterate over a fixed set of texels.
+The hold belongs to one fit and is not reopened; each fit, a refit started
+from another fit's model included, counts its own rounds. A read that is not
+a round, such as the held-out read of a half fit's residuals
+([What is kept](#what-is-kept)), trims afresh.
+
+- **Why hold it.** Which texels a trimmed gain keeps can change from one
+  round to the next, and a fit whose kept sets flip between two choices
+  changes some value by about the tolerance in every round and never stops.
+  `kerry_park`'s second ground truth has such a fit: its second half fit with
+  the responses, given 200 rounds without the hold, changes some value by
+  0.0034 to 0.0037 stops in every one of them, just over the tolerance of
+  0.003. With the hold its changes are 1.330, 1.604, 0.257, 0.0323, 0.0165,
+  0.00605 and 0.00087 stops, and it ends on its tolerance in round 7.
+- **Why six.** Every fit without a response on the four checked-in ground
+  truths ends within six rounds, so the hold changes none of them, and
+  every fit that ends within six rounds is the same to the bit with the hold
+  as without it. A calibration that keeps no response therefore still equals
+  the calibration that fits no response to the bit
+  ([What is kept](#what-is-kept)), and `dino_dog_toy`'s, `seoul_bull_sculpture`'s
+  and `seattle_backyard`'s ground truths give the same model, records and
+  figures in stops as before the hold.
+- **What a held fit ends on.** From round 7 the round is a continuous
+  function of the model (the medians, the Huber weights and the regressors
+  still follow it; the choice of texels, the one step that jumps, does
+  not), and the fit ends where a round over the texels of round 6 adds
+  nothing. Those texels were chosen through the model of round 6, so a fit
+  still moving then ends a little short of where trimming afresh would
+  take it. Measured on 2026-12-15 on the fits that run past six rounds and
+  converge both ways: `seattle_backyard`'s solve file's fit on every point
+  ends at a coefficient of −4.133 with the hold and −4.186 without, 0.03
+  stops at its covered level and a fourteenth of its standard error;
+  the slow half fit of its ground truth at −2.795 against −2.845; and
+  `kerry_park`'s first ground truth's half fits within 0.002 of each
+  other.
+- **Why the cap is 20.** The slowest fit on the eight checked-in
+  reconstructions with the hold is a half fit with the response of
+  `seattle_backyard`'s ground truth, which ends on its tolerance in 13
+  rounds. It is not a cycle: each round changes it by about 0.6 of the round
+  before, and the hold does not shorten it (11 rounds without the hold, 13
+  with). With the cap at 10 it ended on the cap; 20 leaves it room, and
+  the same eight calibrations give the same results with a cap of 200.
+- **A fit that ends on the cap** returns its last round's model all the
+  same, as an answer that the rounds allowed did not settle. A camera with a
+  response fitted in a fit of the response that did not converge keeps no
+  response (`NotConverged`, [What is kept](#what-is-kept)), and the report's
+  `converged` says whether the fit on every point that gave the model
+  converged; `sfm xform` and the viewer say so where it did not. The fits
+  that decide a response are the half fits with the responses, the fit of
+  their terms on every point and the refits. Where the model returned is a
+  fit run after them, because the terms kept are not those of the pair with
+  the responses (an image is not calibrated, or one camera's response is
+  kept and another's is not), and that fit holds a response and does not
+  converge, every response kept is refused with `NotConverged` and the
+  model is fitted again with no response
+  ([What is kept](#what-is-kept)), so a response is never kept on a fit
+  that did not converge. A fit with no response that ends on the cap is
+  returned as it is, with `converged` false.
+
+**A camera's response in the fit.** It starts at a coefficient of `0`, with
+the camera's covered level, and takes an increment each round like every
+other term. A round whose increment would leave the curve not strictly
+increasing ends on the coefficient nearest the new one, between it and the
+round's starting coefficient, whose curve is increasing, found by halving
+that interval sixteen times. So every model a fit reads through, and the one
+it returns, has an inverse. The fit records, per camera, whether its last
+round ended so; the rule that keeps a response reads it
+([What is kept](#what-is-kept)). A camera whose response the fit does not
+hold keeps a coefficient of `0`.
 
 **The factor `(n − 1) / n`.** A view's `y` overstates its own offset. With
 offsets `a_j` and the mean of the others in place of their median,
@@ -971,16 +1367,90 @@ end where the weighted sums of the scaled `y` are zero for every unknown,
 and the factor weights a point's rows by `(n − 1) / n` in those sums, so
 the two end points differ a little. On `seoul_bull_sculpture` the fit on
 every point ends on its tolerance in three rounds with the factor, as each
-of its half fits does. Without it the same fit takes five rounds and each
-half fit with vignetting at least six, the cap when that was measured; the
-held-out leftover differs by under 0.002 stops.
+of its half fits without a response does. Without it the same fit takes
+five rounds and each half fit with vignetting at least six, the cap when
+that was measured; the held-out leftover differs by under 0.002 stops.
 
-The default `max_rounds` of 10 is above the most rounds a fit takes on the
-four checked-in datasets, so on them the cap ends no fit. The fit on every
-point of `seattle_backyard`'s ground truth ends on its tolerance in its
-sixth round, and those of `seoul_bull_sculpture`, `dino_dog_toy` and
-`kerry_park`'s second ground truth in their third; each gives the same
-model and the same held-out leftover with a cap of 6, 10 and 30.
+**The rounds on the checked-in ground truths**, with the default options:
+
+| Ground truth | Fit on every point | Half fits with the responses |
+|---|---|---|
+| `dino_dog_toy` | 6, with the response it keeps (3 with none) | 6 and 6 |
+| `seoul_bull_sculpture` (first) | 3 | 6 and 3 |
+| `seattle_backyard` | 6 | 13 and 6 |
+| `kerry_park` (first) | 6, with the responses it keeps | 7 and 7 |
+| `kerry_park` (second) | 7, with the responses it keeps | 7 and 7 |
+
+Every fit of these calibrations converges, the fits that the standard error
+of a response is read from included where they run
+([What is kept](#what-is-kept)): on `dino_dog_toy`, `kerry_park` and
+`seattle_backyard`, whose fit of the response terms on every point takes 10
+rounds, and not on `seoul_bull_sculpture`, whose response is refused before
+them. The
+half fit of `seattle_backyard` that takes 13 rounds puts its coefficient at
+−2.795; that response is not kept. The rounds are slowed through the
+trimmed gain: before the hold, with a `trim_share` of 1, the same three fits
+of `seattle_backyard` took 7, 4 and 7 rounds.
+
+#### The response regressor
+
+`φ` is what multiplies the increment of a camera's coefficient in the
+fitted form: to first order, reading a view through a coefficient larger by
+`δb` lowers its `y` by `δb · φ`. Per view and channel, over the point's used
+texels `t`:
+
+```
+c_t,ch  = the median, over all n views of the point, of their values at t in the common colour space
+ĉ_t,ch  = c_t,ch · 2^(Δt_i + c_i,ch + log2 v_k,ch)    the light the view's camera recorded for it, by the model so far
+m̂_t     = the brightest stored value camera k stores for ĉ_t, held to 128 ..= M_k
+q_t     = (m̂_t − 128) / 127
+φ_ch    = Σ_t ĉ_t,ch² · q_t²  /  Σ_t ĉ_t,ch²
+```
+
+with the vignetting at the view's mean radius powers, as everywhere in the
+calibration, and `m̂_t` the stored value of the inverse
+([The response](#the-response)) at the brightest of the three `ĉ_t`, held
+to the range the curve's own part covers. It is `0` where the weights sum to
+zero.
+
+- **Why a mean of `q²` weighted by the squared value.** The gain of a view
+  is the least-squares `a = Σ x·t / Σ x²`. Dividing each texel's `x` by
+  `2^(δ_t)` lowers `−log2 a` by the mean of `δ_t` weighted by `x²`, to
+  first order. With `δ_t = δb · q_t²` that mean is `δb · φ`. The rounds make
+  the first order enough, as they do for the factor `(n − 1) / n`.
+- **Why from the median of all the point's views, the view itself among
+  them, and not from the view's own values or from the other views.** A
+  view's tile deviates from its point's other views by the leftover, for
+  reasons no term holds. Write `d_j` for view `j`'s deviation, independent
+  between views with variance `σ²`, and `d̄` for the point's mean
+  deviation; the fitted quantity is `d_j − d̄`, and with the mean in place
+  of the median:
+  - a regressor from the view's **own** values rises with `d_j`, whose
+    covariance with the fitted quantity is
+    `Cov(d_j, d_j − d̄) = σ² − σ²/n = +σ² (1 − 1/n)`, times the regressor's
+    sensitivity to brightness. The fit then reads "this view is brighter
+    than predicted, and bright" as a curve of positive coefficient;
+  - a regressor from the **other** views rises with their mean deviation
+    `d̄_−j = (n d̄ − d_j) / (n − 1)`, whose covariance with the fitted
+    quantity is `Cov(d̄_−j, d_j) − Cov(d̄_−j, d̄) = 0 − σ²/n = −σ²/n`:
+    smaller by `n − 1`, and of the sign of a highlight shoulder;
+  - a regressor from **all** the views rises with `d̄`, and
+    `Cov(d̄, d_j − d̄) = σ²/n − σ²/n = 0`.
+
+  The test of the regressor builds a point whose views are off by gains no
+  term holds and checks that the regressor is the same number for each of
+  its views, with zero covariance with their gains, where one from the
+  views' own values has a positive covariance
+  ([Testing](#testing)). On a point of few views the bias of the other two
+  is large: `seoul_bull_sculpture`'s points have about five views each.
+- **Why over every used texel, and not only those the trimmed gain kept.**
+  Which texels a trimmed pass keeps depends on the view's own noise, so a
+  regressor taken over them follows the view's own deviation, which is the
+  bias the median of all the views avoids. Taken over the kept texels, the
+  fit on `seattle_backyard` started with a coefficient of the wrong sign and
+  its rounds did not settle.
+- **A view past the covered level** enters as the curve applies: `m̂_t` is
+  held at `M_k`, where `q` stops growing.
 
 ### What is kept
 
@@ -990,7 +1460,12 @@ in the order of the points. A model fitted on one half is read on the other:
 the **held-out residuals** of a point are its views' `y` through that model,
 less their median per channel. What is kept is decided from them, and a
 floor on the data comes from each decision rather than from a fixed count;
-a camera's covered radius is the one thing below taken from the views alone:
+a camera's covered radius and covered level are the two things below taken
+from the views alone. The decisions are made in this order: the vignetting,
+from the pairs of half fits without a response; then the responses, from a
+pair that adds them and, for a camera that passes the conditions read on
+that pair, from fits that each leave out a group of photographs; then the
+images.
 
 - **A camera's vignetting** is kept where the robust standard deviation of
   that camera's held-out residuals is lower with vignetting fitted for
@@ -1008,6 +1483,157 @@ a camera's covered radius is the one thing below taken from the views alone:
   fit's regressors. A camera with no used view has a covered radius of `0`,
   as every camera of the identity model does, which is what a calibration
   that calibrates no image returns.
+- **A camera's covered level** is the `COVERED_LEVEL_QUANTILE` (0.99)
+  quantile of the brightest stored values of its used texels over its used
+  views, a texel's brightest value being the largest of its three stored
+  channels (`numeric::quantile_of_counts` of a histogram of the 256 values).
+  Like the covered radius it is read before any fit, the same for every
+  fit, set whether or not the camera's response is calibrated, and `0` for a
+  camera with no used view; and for the same reason it is a quantile: the
+  brightest hundredth of a camera's texels does not fix the steepest part of
+  its curve, and the fit reads them with the curve held at this level.
+- **A camera's response** is in one of two states, as an image is:
+  **calibrated**, with the fitted coefficient, or **not calibrated**, with a
+  coefficient of `0`. Like an image's record, a response is calibrated where
+  the data determine it, whether or not it differs from the identity; like
+  a camera's vignetting, it is kept where it describes held-out points
+  better. The decision is read on two pairs of half fits, both with the
+  vignetting as kept: one with no response, and the same with a response
+  fitted for every camera that has data for one. Each half fits its own
+  records, vignetting and responses, and the other half is read through all
+  of them. A camera has **no data** for a response, and is not fitted in
+  that pair, where it has no used view, where its covered level is not above
+  128, or where one of the two halves of the points holds no texel of it
+  above 128. Of the cameras fitted, a camera's response is calibrated
+  where all three of these hold, tested in this order, so that the third,
+  which needs nine fits more, is read only for a camera that passed the
+  first two:
+
+  1. **Converged and increasing.** Both half fits with the responses met
+     their tolerance ([The fit](#the-fit)), and neither one's last round had
+     to stop short of a curve that is not strictly increasing. A coefficient
+     from a fit that ended on its cap is where the rounds stopped, not where
+     the data put it. Failing, the reason is `NotConverged` or
+     `NotIncreasing`, in that order.
+  2. **Better held out.** The camera's held-out leftover in stored levels
+     ([The held-out leftover](#the-held-out-leftover)) is lower with the
+     responses than without them. The figure is pooled over the channels:
+     the robust standard deviation of the residuals in stored levels of the
+     camera's held-out views, the three channels' residuals taken together
+     as one population, over the views whose residual is finite in every
+     channel in stored levels and in stops. Without the responses it is read
+     on the pair of half fits with the vignetting as kept and no response,
+     with them on the pair with the responses. Two equal figures are not
+     lower, so a tie is refused, and so is a `NaN` on either side. Failing,
+     the reason is `NotBetter`, with the figure without and the figure
+     with.
+  3. **Distinguishable from the sRGB curve.** The terms of the pair with the
+     responses are fitted on every point, and then
+     `RESPONSE_JACKKNIFE_GROUPS` (8) times more, each time with the views of
+     one group of photographs left out: a **delete-a-group jackknife over
+     groups of photographs**. These fits must meet their tolerance and stay
+     increasing as the half fits must (`NotConverged`, `NotIncreasing`),
+     counting the fit on every point and each refit that leaves out a group
+     holding a view of the camera. Then, with `b_k` the coefficient of the
+     fit on every point,
+
+     ```
+     z_k = |b_k| / se(b_k)  ≥  RESPONSE_MIN_Z (3)
+     ```
+
+     and `z_k = 0` where `b_k = 0`. Failing, the reason is `NotDetermined`,
+     with `z_k`, the threshold and `se(b_k)`.
+     - Each image is in one of eight groups, `splitmix64` of its index
+       modulo 8, so the grouping is the same on every run and follows no
+       pattern in the order of the images.
+     - For each group `g` the terms are fitted again with every view of the
+       group's images left out. A point keeps its other views, and a point
+       left with fewer than two gives no row. A refit starts from the fit on
+       every point (its records, vignetting and coefficients, recentred over
+       the images the refit fits) rather than from the identity, and runs in
+       rounds to its tolerance. A group that holds no used view at all is
+       not refitted.
+     - With `b_g` camera `k`'s coefficient in refit `g`, over the `G` groups
+       that hold a used view of the camera, and `b̄` their mean,
+       `se(b_k) = sqrt((G − 1) / G · Σ_g (b_g − b̄)²)`, in the coefficient's
+       unit, stops at stored value 255.
+     - A camera whose used views are in fewer than
+       `RESPONSE_JACKKNIFE_MIN_GROUPS` (3) groups has an infinite standard
+       error, and so `z_k = 0`: one or two refits give at most one
+       difference, too few to read a spread from.
+
+     The fit on every point and the refits are run only where some camera
+     passed conditions 1 and 2; where none did they are counted for
+     progress and not run.
+
+  Condition 2 is the check that the response does not make held-out
+  prediction worse; whether the data determine a curve is condition 3's to
+  decide. It is in stored levels and not in stops because a fit in stops
+  can lower its residuals by making a stop smaller where the data are, as a
+  curve of the wrong sign can. It is pooled over the three channels because
+  a channel's own figure moves with the split of the points by as much as
+  the response changes it on the smaller files, so a count of the channels
+  that are lower let chance decide; the pooled figure is lower with the
+  response in every split on every file that keeps one (the limits below).
+  Condition 3 asks whether the curve differs from the sRGB curve by more
+  than the photographs' own scatter: whole
+  photographs and not points are left out because the errors of one
+  photograph's views are correlated (its own exposure error, glare and
+  focus enter every view of it), and leaving a whole photograph out lets
+  that correlation show in the spread of the refits, where leaving points
+  out would keep every photograph in every refit and hide it. It is the
+  reason the per-image standard error below is optimistic. No count of
+  bright texels and no floor on the range of exposure enters: too few bright
+  texels, or too small a range of exposure within points, show as refits
+  that disagree. Both conditions are needed: condition 2 alone keeps a curve
+  that lowers the held-out figure by chance, which a curve with little data
+  behind it can do, and condition 3 alone keeps a curve that every refit
+  gets wrong alike.
+
+  **Why `z ≥ 3`, and why not a comparison with the leftover.** The
+  threshold 3 is a significance level, the usual one for an estimate read
+  against its own standard error, and not a value tuned to the checked-in
+  files. The measurement supports it: with a refit per photograph (a delete-one-photograph
+  jackknife, run as a measurement on 2026-12-15 and not by the
+  calibration), every camera of the eight checked-in reconstructions has a
+  `z` at or below 1.81 or at or above 5.48, so no verdict there turns on
+  the threshold's value between the two. The test it replaced compared the
+  standard error of the curve at the covered level with the smallest
+  channel's held-out leftover in stops. The leftover is a per-view scatter,
+  which shrinks as the points get better, and the standard error a
+  per-photograph one, which does not, so the verdict moved with the
+  quality of the points (it refused `dino_dog_toy`'s solve file and kept
+  its ground truth, whose curves and standard errors are alike) and with
+  the grouping (`kerry_park`'s two ground truths, which sat at that bar,
+  got different verdicts under the default grouping).
+  Under `z ≥ 3`, seven of the eight files get the same verdict under each
+  of seven groupings (the default and six other hashes of the image index);
+  the eighth, `seoul_bull_sculpture`'s solve file, has a `z` of 1.5 to 3.3
+  across them (the table below).
+
+  A camera whose response is not calibrated holds a coefficient of `0` and
+  its covered level, and `camera_response_reasons` says why
+  (`UncalibratedResponseReason`), the first that holds of: `NoData`; then,
+  from the half fits, `NotConverged`, `NotIncreasing` or `NotBetter`; then,
+  from the jackknife, `NotConverged`, `NotIncreasing` or `NotDetermined`;
+  and `NotConverged` for a response the rule kept where the model's own fit
+  with it does not converge (below). A figure that is `NaN` passes no
+  condition. The reason is `None` exactly
+  where the response is calibrated.
+  `camera_response_coefficient_standard_errors` gives `se(b_k)` and
+  `camera_response_z_values` gives `z_k` for every camera that reached
+  condition 3, the standard error infinite and `z` zero for one in fewer
+  than three groups; both are `NaN` for every other camera (one with
+  `NoData`, one refused by conditions 1 or 2), whose refits were not run or
+  not read. A calibration that calibrates no image returns the identity
+  model, so it keeps no response, and gives every camera `NoData` and `NaN`
+  for both. None of these figures is stored in a `.sfmr` file: the file
+  states only each camera's coefficient, covered level and whether its
+  response is calibrated.
+
+  The vignetting is not decided again under the responses: it is decided
+  first, from the pairs without them, and the pair with the responses holds
+  the vignetting as kept.
 - **An image is calibrated** where the data determine its record, whether
   or not the record differs from the identity: a photograph that already
   matches the others is measured as well as one that does not, and its
@@ -1035,19 +1661,63 @@ a camera's covered radius is the one thing below taken from the views alone:
   for every image.
 
   The residuals and `L_ch` are those of half fits in which every observed
-  image is fitted: a view's residual comes from the pair with vignetting
-  where its camera keeps vignetting and from the pair without otherwise.
+  image is fitted: a view's residual comes from the pair with the responses
+  where its camera's response is calibrated, and otherwise from the pair
+  with vignetting where its camera keeps vignetting and from the pair
+  without otherwise.
 
   The standard error is optimistic. It takes an image's views as
   independent measurements, and nearby patches of one photograph share part
   of the leftover, so `n_i` views hold fewer than `n_i` independent ones.
+  The response's standard error is read over whole photographs for this
+  reason (condition 3 above).
 - **The calibration as a whole** is `Calibrated` where at least one image
   is.
 
-The model returned is fitted on every used point with the terms kept. The
+The model returned is fitted on every used point with the terms kept;
+where those are the terms of the fit the standard errors started from (a
+calibration that ran it and kept every camera's response it fitted), it is
+that fit, not run again. The
 views of an image that is not calibrated stay in that fit as they are: they
 are part of the medians the other views are compared with, and their own
 rows carry an offset no term holds, which the Huber loss bounds.
+
+**A kept response also needs the model's own fit to converge.** Where the
+model's fit is run after the fits that decide the responses (an image is
+not calibrated, or one camera's response is kept and another's is not),
+holds a response and does not meet its tolerance, every response kept is
+refused with `NotConverged`, and the images, the held-out leftover and the
+model are settled again with no response: the images decided on the
+residuals the vignetting decision chose, the pair of half fits with the
+images kept, the vignetting as kept and no response (one already run where
+it holds those terms), and the fit on every point with those terms. That is
+what a calibration that fits no response does, and the calibration then
+returns its model and figures, bit for bit (below). It is at most three
+fits more, and they are counted for progress whether or not they run. The
+standard errors and `z` already read are reported as they are. Where the
+model's fit is the fit the standard errors started from, it has converged:
+a camera keeps its response only where that fit did. The guard runs once:
+the fit with no response that replaces a fit that did not converge is
+returned whether or not it converges, as every calibration that keeps no
+response is, with `converged` saying which.
+
+**A calibration that keeps no response is the calibration without the
+term, bit for bit.** A fit that holds no response is solved as three
+systems, exactly as a model without the term is fitted, and the pairs of
+half fits without a response, the decisions they give and the pair with the
+terms kept are those of a calibration that fits no response. So where no
+camera's response is calibrated, whether the rule refused every response
+or the model's fit with the responses kept did not converge, the
+calibration returns the same model, the same figures in stops and in
+stored levels, the same standard errors, the same rounds and the same
+`converged` as a calibration that fits no response, which reads the
+covered levels and the leftover in stored levels the same way. Where some
+camera has data for one, it costs the pair of half fits with the
+responses, with the time of the regressor in their rounds, and, where some
+camera passes conditions 1 and 2, the fit of those terms on every point
+and the eight refits. Tests check this on synthetic tiles, one of them a
+calibration whose model's fit with a kept response is held to one round,
+and on `seoul_bull_sculpture`.
 
 ### The held-out leftover
 
@@ -1061,17 +1731,54 @@ residuals, in stops, of the pair of half fits that hold the terms kept:
   that mean.
 
 It is one set of figures per reconstruction. `uncorrected_spread_stops_rgb`
-is the per-channel statistic of the same views with no model applied.
+is the per-channel statistic of the same views with no model applied. The
+stops are those of the model's own decode, its cameras' responses included,
+so the figure compares models with one decode only
+([The gauge](#the-gauge)).
 
-The figure is read on the two half fits whose residuals also decided which
-cameras keep their vignetting, so for each camera it is the lower of two
-readings and reads a little low. Scored instead on a split nested inside
-that decision (each half's own points split again to decide, and the other
-half read through the model that decision gives), the per-channel leftover
-is higher by 0.004 to 0.005 stops on `seoul_bull_sculpture`, where the
-nested halves keep no vignetting, by 0.002 to 0.009 on `kerry_park`'s
-second ground truth, and by nothing on `dino_dog_toy` and
-`seattle_backyard`. The per-image decision
+**The held-out leftover in stored levels**, `held_out_leftover_levels_rgb`,
+is the same reading on the photographs' own scale, in steps of the stored
+8-bit value, on the same views of the same pair of half fits. For a held-out
+view of camera `k` and its point's used texels `t`:
+
+```
+ĉ_t,ch = (the median of the point's other views' values at t in the common colour space)
+         · 2^(Δt_i + c_i,ch + log2 v_k,ch)        through the model of the other half
+Ŝ_t,ch = ResponseCurve::encode of ĉ_t through camera k's response, per channel, not clamped
+e_ch   = the mean over t of (S_t,ch − Ŝ_t,ch)     S_t,ch the view's stored value
+```
+
+with the vignetting at the view's mean radius powers. `e_ch` is what the
+view stores less what the model predicts it stores from the point's other
+views. The view's residual is `e_ch` less its median over the point's views
+that have one, and the figure is the robust standard deviation of the
+residuals per channel, over the views whose residual is finite in every
+channel both in stops and in stored levels.
+
+- **Why it is needed.** A leftover in stops depends on the decode, so it
+  cannot compare a model with a response against one without: a stored
+  level in the highlights is more stops where a shoulder is calibrated.
+  Stored levels are the photographs' own scale and do not move with the
+  model. The response is decided by it (condition 2 above).
+- **It is a tile-mean figure:** the mean difference over a tile, not a
+  per-texel spread, so it measures what the model leaves in a tile's level
+  and colour and not noise or misregistration.
+- **It shows the channels alike.** On `dino_dog_toy` with no response the
+  leftover in stops is 0.106, 0.136 and 0.223 in R, G and B, and in stored
+  levels 5.52, 5.45 and 6.16: blue's stops are twice red's because the
+  scene's blue values are low, where a level is more stops.
+
+The figure in stops is read on the two half fits whose residuals also
+decided which cameras keep their vignetting, so for each camera it is the
+lower of two readings and reads a little low. Scored instead on a split
+nested inside that decision (each half's own points split again to decide,
+and the other half read through the model that decision gives), the
+per-channel leftover of a calibration that fits no response is higher by
+0.004 to 0.005 stops on `seoul_bull_sculpture`, where the nested halves
+keep no vignetting, by 0.002 to 0.009 on `kerry_park`'s second ground
+truth, and by nothing on `dino_dog_toy` and `seattle_backyard`. The
+response is decided on the same pair it is then scored on, and is subject
+to the same effect. The per-image decision
 does not select on the residuals' size in this way: it keeps the record of
 every image the data determine.
 
@@ -1084,9 +1791,171 @@ channel offset is past 0.12. All seventeen images are calibrated, the
 largest standard error being 0.023 stops, under a quarter of its channel's
 leftover; the camera keeps its vignetting, with a covered radius of 0.83,
 and 5,969 of the 148,985 texels every view of a point sees are left out as
-clipped. Every image of `dino_dog_toy`'s and `seattle_backyard`'s ground
-truths and of `kerry_park`'s second is calibrated too, with a largest
-standard error of 0.060, 0.047 and 0.117 stops.
+clipped. The leftover in stored levels is 3.06, 2.52 and 3.15. The camera's
+response is not calibrated, for the reason `NotBetter` (below), so the
+model and every figure in stops are those of a calibration that fits no
+response, bit for bit. Every image of `seattle_backyard`'s
+ground truth is calibrated too, with a largest standard error of 0.047
+stops; its response is not calibrated either.
+
+**The response on the eight checked-in reconstructions**, the four ground
+truths and the three solve files beside them, each calibrated on a copy with
+the default options, measured on 2026-12-15. `b` is the coefficient of the
+fit of the response terms on every point and `log2 w(M)` its value at the
+covered level `M`. `z` is under the default grouping, then its range under
+the default and six other hashes of the image index, then `z` with a refit
+per photograph; the last two are measurements, not what the calibration
+runs. The camera's leftover in stored levels is condition 2's, pooled
+over its three channels:
+
+| File (points, observations used) | Response | `b`, `M`, `log2 w(M)` | `z`: default (seven groupings; per photograph) | Camera's leftover in stored levels, pooled, without → with |
+|---|---|---|---|---|
+| `dino_dog_toy`, ground truth (1231, 23400) | calibrated | −1.765, 236, −1.277 | 9.60 (9.46–18.95; 12.55) | 5.701 → 5.181 |
+| `dino_dog_toy`, solve file (5950, 28596) | calibrated | −1.699, 238, −1.274 | 5.93 (5.38–11.39; 6.98) | 3.534 → 3.436 |
+| `seoul_bull_sculpture`, first ground truth (259, 1235) | `NotBetter` | −0.450, 208, −0.179 \* | 0.82 (0.63–2.37; 0.73) \* | 2.943 → 2.952 |
+| `seoul_bull_sculpture`, solve file (404, 1386) | `NotDetermined` | −0.724, 217, −0.355 | 2.54 (1.53–3.33; 1.81) | 2.352 → 2.316 |
+| `seattle_backyard`, ground truth (263, 2265) | `NotDetermined` | −1.420, 215, −0.666 | 1.37 (1.09–1.48; 1.32) | 1.834 → 1.828 |
+| `seattle_backyard`, solve file (928, 3888) | calibrated | −4.133, 221, −2.216 | 5.68 (3.85–7.88; 5.48) | 1.600 → 1.558 |
+| `kerry_park`, first ground truth (380, 3745), camera 0 | calibrated | −4.528, 227, −2.751 | 15.02 (8.85–15.02; 18.67) | 4.934 → 3.737 |
+| the same, camera 1 | calibrated | −5.646, 211, −2.412 | 15.49 (9.30–15.49; 14.94) | 5.384 → 4.696 |
+| `kerry_park`, second ground truth (376, 3580), camera 0 | calibrated | −4.427, 228, −2.745 | 11.81 (9.80–13.30; 20.05) | 4.859 → 3.589 |
+| the same, camera 1 | calibrated | −5.583, 211, −2.385 | 12.06 (9.03–12.28; 14.80) | 5.250 → 4.471 |
+
+\* Refused by condition 2, so the calibration runs no fit on every point
+and no refit for it: these figures are from the measurement, which ran them.
+
+The model returned holds `b = 0` for every camera not calibrated. Every fit
+of these calibrations meets its tolerance. The held-out leftover of the
+model returned is, in stops R / G / B and in stored levels R / G / B,
+0.138 / 0.165 / 0.255 and 4.65 / 4.98 / 6.01 on `dino_dog_toy`'s ground
+truth (0.106 / 0.136 / 0.223 and 5.52 / 5.45 / 6.16 without the response),
+0.180 / 0.175 / 0.200 and 3.65 / 3.91 / 4.44 on `kerry_park`'s second
+ground truth, and 0.187 / 0.184 / 0.205 and 4.02 / 4.10 / 4.52 on its
+first.
+
+- On `dino_dog_toy`, where the photographs' exposures differ by more than
+  two stops, the response lowers the leftover in stored levels in every
+  channel, most in red, and raises the leftover in stops: a stored level in
+  the highlights is more stops under the calibrated curve. Its exposure
+  offsets move with it ([The gauge](#the-gauge)). Its solve file fits the
+  same curve, −1.274 stops at its covered level against −1.277, and both
+  are kept, at `z` of 5.9 and 9.6.
+- On `kerry_park` the two ground truths are of the same 48 photographs and
+  give the same curves, coefficients within 0.11 of each other and values
+  at the covered levels within 0.03 stops, and both keep both, at `z` of 12
+  to 15. A kept curve's value at its covered level is −2.7 and −2.4 stops:
+  the sRGB decode of a pixel at that level is that many stops darker than
+  the light the curve says the camera recorded. These are larger curves
+  than `dino_dog_toy`'s, and whether they describe the cameras is to be
+  judged by looking at the corrected tiles
+  ([drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md)).
+- `seoul_bull_sculpture`'s ground truth is higher with the response, by
+  0.008 of a stored level, and is refused there. Its solve file is lower,
+  by 0.04, and is refused for `z`: 2.54 under the default grouping, from
+  1.5 to 3.3 under the others, the one camera of the eight files whose
+  verdict the grouping decides.
+- `seattle_backyard`'s ground truth is lower with the response by 0.006 of
+  a stored level and is refused for `z`, 1.37. Its solve file keeps a curve
+  of −2.2 stops at 221, at a `z` of 5.7, lower by 0.04.
+
+### The limits of the response, as measured
+
+These were measured on 2026-12-15 on the eight checked-in reconstructions,
+on the tiles a calibration reads. They are limits of the term as it is, not
+conditions the calibration checks.
+
+**The model-free reading.** For a pair of photographs of one camera that see
+a common point, the pair's exposure difference `d` is the mean, over the
+point's texels that both store with a brightest value from 16 to 127, of how
+many stops brighter the brighter photograph is under the sRGB decode; pairs
+with `d` of 0.2 stops or more are read. Over the texels whose brightest
+stored value in the brighter photograph is in a band, 128–159, 160–191 or
+192–223, the same difference divided by `d` says how much of the exposure
+difference the photographs keep at that brightness: 1 for a camera whose
+curve is the sRGB curve, less for a shoulder. Each figure is the median over
+the pairs. It reads no model, so it can be set against what a fitted curve
+predicts for the same pairs. Read the same way with `d` from the texels at
+16 to 63, the bands 64–95 and 96–127 test the sRGB curve below 128, where
+the model takes it as exact.
+
+| File | 128–159 | 160–191 | 192–223 | 64–95, 96–127 against 16–63 |
+|---|---|---|---|---|
+| `dino_dog_toy`, ground truth | 1.04 | 1.04 | 1.06 | 0.84, 0.71 |
+| `dino_dog_toy`, solve file | 1.00 | 0.91 | 0.77 | 0.80, 0.64 |
+| `seoul_bull_sculpture`, first ground truth | 0.89 | 0.82 | 0.78 | 0.95, 0.86 |
+| `seoul_bull_sculpture`, solve file | 1.13 | 0.85 | 0.80 | 0.90, 0.99 |
+| `seattle_backyard`, ground truth | 0.66 | 0.46 | 0.30 | 1.04, 1.02 |
+| `seattle_backyard`, solve file | 0.95 | 0.72 | 0.55 | 0.85, 0.98 |
+| `kerry_park`, first ground truth, cameras 0 and 1 | 0.79, 0.79 | 0.58, 0.68 | 0.45, 0.51 | 1.20, 1.10; 1.16, 0.93 |
+| `kerry_park`, second ground truth, cameras 0 and 1 | 0.80, 0.79 | 0.58, 0.68 | 0.43, 0.48 | 1.14, 1.05; 1.12, 0.89 |
+
+- **Every checked-in dataset shows a shoulder.** `seattle_backyard`'s is
+  large: its ground truth's pairs keep 0.66, 0.46 and 0.30 of their
+  exposure difference in the three bands. The curve fitted on its solve
+  file (`b` −4.13) predicts 0.86, 0.48 and 0.30 there, nearer that reading
+  above 160 than the curve its ground truth fits (`b` −1.42, not kept),
+  which predicts 0.95, 0.76 and 0.60; the solve file's own pairs read
+  0.95, 0.72 and 0.55. `seoul_bull_sculpture`'s is mild, about 0.8 between
+  stored 160 and 224. `kerry_park`'s two ground truths read alike.
+- **The form `b · q²` from 128 is too stiff at the onset.** It cannot
+  compress much just above 128 without compressing more further up:
+  `kerry_park`'s second ground truth reads 0.80, 0.58 and 0.43 for camera 0
+  where its kept curve predicts 0.87, 0.49 and 0.31, less at the onset and
+  more above it, and `seattle_backyard`'s ground truth reads 0.66 at 128 to
+  159 where neither file's curve predicts less than 0.85.
+- **`dino_dog_toy`'s photographs differ from the sRGB curve below 128**:
+  against 16 to 63, they keep 0.84 and 0.71 of an exposure difference at 64
+  to 95 and 96 to 127, and above 128 they read as the range below does
+  (1.04 to 1.06). The gauge takes the sRGB decode at and below 128 as
+  exact ([The gauge](#the-gauge)): a difference there cannot enter the
+  curve, and a fit reads it as a smaller stop, which shrinks the exposure
+  offsets of the camera's photographs as the gauge's second freedom does
+  with a `γ` under 1. That is what the slope of `dino_dog_toy`'s exposure offsets
+  against EXIF exposure shows without the term, 0.79; with it the slope is
+  1.09, the curve above 128 setting part of the size of a stop. Neither is
+  1, and the form has no term that would make it so.
+- **A ground truth and a solve file of the same photographs can get
+  different verdicts.** `seattle_backyard`'s solve file keeps its response
+  and its ground truth does not, and `seoul_bull_sculpture`'s two are
+  refused by different conditions. Their points differ, and with them the
+  half fits: `seattle_backyard`'s ground truth's two half fits give −2.79
+  and −0.81, its solve file's −4.10 and −4.05. Which difference between
+  the points causes it is not established: by the reading above, the
+  ground truths' pairs span as much exposure as the solve files' (a median
+  `d` of 0.37 and 0.35 stops on `seattle_backyard`'s and
+  `seoul_bull_sculpture`'s ground truths, 0.31 and 0.32 on their solve
+  files).
+- **Condition 2 is read on one split of the points, and on the files that
+  keep no response its sign moves with the split.** With the points split
+  in halves by six other hashes of the point index, as well as the default
+  (a measurement, not what the calibration runs), the camera's pooled
+  leftover is lower with the response in all seven splits on every file
+  that keeps one: by 9% to 10% on `dino_dog_toy`'s ground truth, by 2% to
+  3% on its solve file, by 11% to 29% on `kerry_park`'s cameras and by 0.1%
+  to 3.1% on `seattle_backyard`'s solve file. On the three files that keep
+  none it is within −1.6% to +2.9% of the figure without, of both signs,
+  and none of them keeps a response in any split: where condition 2
+  passes, `z`, which does not depend on the split, refuses it. A channel's
+  own figure moves more: on `seattle_backyard`'s solve file a channel's
+  leftover with the response less the one without is, as mean and standard
+  deviation over the seven splits, −0.08 ± 0.02 stored levels in green,
+  +0.02 ± 0.04 in red and −0.004 ± 0.02 in blue, which is why the condition
+  does not count channels.
+- **Grouping by image index splits a rig's simultaneous frames.** On
+  `kerry_park` the left and right photographs taken at one moment are two
+  images whose indexes hash to their own groups, so a refit leaves one out
+  and keeps the other. Where the two share an error (one exposure decision,
+  one moment's light) the spread of the refits understates it, and `z` is
+  optimistic.
+- **Eight groups give a standard error that moves with the grouping, and
+  one photograph can dominate it.** Over the seven groupings the standard
+  error of a coefficient varies about twofold (0.093 to 0.187 on
+  `dino_dog_toy`'s ground truth, 0.52 to 1.07 on `seattle_backyard`'s solve
+  file). On `seattle_backyard`'s ground truth, leaving out
+  `seattle_backyard_26.jpg` alone moves the coefficient by +0.97, where no
+  other photograph moves it by more than 0.25; under the default grouping
+  its group's refit moves it by +0.97 and no other group's by more than
+  0.41.
 
 ### Robustness before masks exist
 
@@ -1111,19 +1980,27 @@ calibrated and return the model with those records added.
 ### What is held
 
 - **The record of every calibrated image, and every camera's vignetting
-  with its covered radius, are returned bit for bit.** The result's model
-  is a copy of the one given with the newly fitted records written into
-  it.
+  with its covered radius and response with its covered level, are
+  returned bit for bit.** The result's model is a copy of the one given
+  with the newly fitted records written into it.
+- **Every view is read through its camera's response as held**, the added
+  views and the settled ones alike: each texel decoded and divided by the
+  response at its brightest stored value before the gains are read. The
+  settled records were fitted through those responses, and the added
+  record is fitted in the same decode. The leftover an added record is
+  judged against is the stored one, in the stops of that decode.
 - **Nothing is recentred.** The added records are fitted into the frame
-  the settled records are in. [The model](#the-model) says what that does
+  the settled records are in. [The gauge](#the-gauge) says what that does
   to the recentring constraint.
-- **A camera gets no curve.** A camera that kept no vignetting, or whose
-  covered radius is `0` as that of a camera all of whose images are new
-  is, has no vignetting before and after. Three coefficients per channel
-  need views across the radius and a held-out test, which the joint
-  calibration has; an image of such a camera is fitted with no falloff
-  taken out, so falloff the lens has is in its record as far as the
-  image's views share it.
+- **A camera gets no curve and no response.** A camera that kept no
+  vignetting, or whose covered radius is `0` as that of a camera all of
+  whose images are new is, has no vignetting before and after, and a camera
+  whose response is not calibrated has none after. Three coefficients per
+  channel, or a response, need views across the radius or across
+  exposures and a held-out test, which the joint calibration has; an image
+  of such a camera is fitted with no falloff taken out and through the sRGB
+  decode, so falloff the lens has is in its record as far as the image's
+  views share it.
 
 ### Which views are used
 
@@ -1172,9 +2049,10 @@ z = y − s_p,ch        y = −log2 a
 
 with `a` the trimmed gain of [The gain of a view](#the-gain-of-a-view),
 which maps the view's linear values `x` onto `t`. Here `x` is the view
-divided by its camera's vignetting as held, at the tile's mean radius
-powers, and `t` is the per-texel median of the point's calibrated views,
-each divided by its record and its vignetting. `s_p,ch` is the point's own
+read through its camera's response and divided by its camera's vignetting
+as held, at the tile's mean radius powers, and `t` is the per-texel median
+of the point's calibrated views, each read through its camera's response
+and divided by its record and its vignetting. `s_p,ch` is the point's own
 term: the median, over the point's calibrated views, of the `y` of each
 one against the other calibrated views, read as the joint calibration
 reads a point of those views alone, on the texels the calibrated views
@@ -1230,9 +2108,9 @@ others is `b_p` and what the settled model leaves, and their median is
   `|t − a·x|`, and so the trim, as it was: `y` read through `û` is `y − û`
   up to rounding, `s_p,ch` does not involve the view, and the location of
   the `z` moves by the same `û`. A second round would add zero.
-  `max_rounds` and `tolerance_stops` are not read. The view is read as
-  rendered, with only its camera's vignetting taken out, since an image
-  that is not calibrated holds the identity record.
+  `max_rounds` and `tolerance_stops` are not read. The view is read
+  through its camera's response with only its camera's vignetting taken
+  out, since an image that is not calibrated holds the identity record.
 - **The images are independent.** Each image's record depends only on
   its own views and on the settled model, so the images are fitted one by
   one, in any order, and the result for one does not depend on which
@@ -1310,7 +2188,8 @@ with the one a joint calibration of every image gives the same image, with
 both in one frame: the two calibrations' frames differ by a constant per
 channel, taken as the mean difference of the records both calibrated
 jointly. The figure is the largest of the three channels' differences,
-and the images are named by index, from 0.
+and the images are named by index, from 0. The joint calibrations of the
+table fitted no response.
 
 | Dataset | Withheld | Views fitted on | Stops from the joint record | The other images' records between the two joint calibrations |
 |---|---|---|---|---|
@@ -1325,14 +2204,19 @@ records of images 0 to 8 by about −0.025 stops and those of images 10 to
 16 by about +0.03, and each added record follows the images around it.
 The standard errors of the seven records are 0.006 to 0.025 stops. On
 `dino_dog_toy` the calibration of the four takes 0.35 s after the
-photographs are decoded, where the joint calibration of the 85 takes
-2.8 s.
+photographs are decoded, where a joint calibration of the 85 that fits no
+response takes 2.8 s, and the joint calibration, which keeps the response,
+about four times that.
 
 ## Implementation notes
 
-- **The three channels are solved separately.** No unknown is shared
-  between channels once each image's unknown is `u_i,ch = Δt_i + c_i,ch`, so
-  the fit is three systems of one unknown per image and three per camera.
+- **Without a response the three channels are solved separately.** No
+  unknown is shared between channels once each image's unknown is
+  `u_i,ch = Δt_i + c_i,ch`, so a fit that holds no response is three
+  systems of one unknown per image and three per camera. A fit that holds a
+  response is one system of the three channels' blocks and one coefficient
+  per fitted camera, whose rows are the fit's rows once per channel
+  ([The fit](#the-fit)); the same conjugate gradients solve it. In both,
   `Δt_i` is then the mean of the three `u_i,ch` and `c_i,ch` the rest, which
   is the sum-to-zero constraint.
 - **The point terms are eliminated, and the system is never formed.** Under
@@ -1365,18 +2249,71 @@ photographs are decoded, where the joint calibration of the 85 takes
 - **The tiles are kept as stored bytes** on the used texels, three per
   texel and view, and decoded through a 256-entry table each round, so the
   memory is a quarter of what linear `f32` tiles would take.
+- **The response is applied from tables made once per model.** At the
+  start of each reading of the gains, each camera whose response is not
+  zero gets a table of `1 / w(m)` for the 256 brightest stored values and
+  its `ResponseCurve`; a texel's decoded value is multiplied by its
+  camera's entry at the texel's brightest value. A camera whose response is
+  zero has no table, and its texels are decoded exactly as a model without
+  the term decodes them, which is part of what keeps a calibration that
+  keeps no response bit for bit.
+- **The covered level is a quantile of a histogram.** The brightest stored
+  values of every used texel number in the tens of millions on the larger
+  datasets, and they are whole numbers from 0 to 255, so the calibration
+  counts them per camera and takes the quantile of the counts
+  (`numeric::quantile_of_counts`), which gives the number
+  `quantile_in_place` gives for the values written out, to the bit, with
+  no array of them.
+- **What the response costs.** In a round of a fit that holds a response,
+  each texel of each view takes one more multiplication to decode, each
+  point the median of all its views per texel and channel (read from the
+  sort the leave-one-out medians already make), and each view one inverse
+  per texel for its regressor; the held-out reads of the half fits take
+  one inverse per texel and view for the leftover in stored levels, and the
+  read of the spread with no model, whose figure in stored levels nothing
+  uses, takes none. The calibration runs the pair of half fits with the
+  responses and, where some camera passes the keep rule's first two
+  conditions, the fit of those terms on every point and the eight refits
+  of the jackknife; a fit with a response takes more rounds
+  ([The fit](#the-fit)), and a refit starts from the fit on every point and
+  takes two to seven rounds on the checked-in datasets. With the
+  photographs decoded beforehand, rendering the tiles and calibrating
+  takes 12.9 s on `dino_dog_toy`'s ground truth, 4.7 s on `kerry_park`'s
+  second and 2.2 s on `seattle_backyard`'s, where the jackknife runs, and
+  0.30 s on `seoul_bull_sculpture`'s first, whose camera is refused by
+  condition 2 so that it does not; reading the jackknife for every camera
+  with data, as the calibration did before the order of the conditions,
+  `seoul_bull_sculpture`'s took 0.93 s (each the best of three runs,
+  measured on 2026-12-15).
 - **The sample positions are the render's.** `view_tile_sample_positions`
   and `render_view_tile_on_surface` build their warp with one function, and
   a test reads the photograph bilinearly at the returned positions and
   compares with the bilinear tile.
 - **A cancel is checked where the time goes**: per point while rendering,
   per point while the gains are read, and at every iteration of every
-  conjugate-gradient solve, of which one fit runs nine a round.
-- **The fits are counted, seven in all**: two half fits without vignetting,
-  two with it, two with the terms kept, and the fit on every point. The
-  third pair is run only where the terms kept are not those of a pair
-  already run; its count is reported either way, so the counts a collector
-  sees are the same for every input.
+  conjugate-gradient solve, of which one fit runs nine a round, or three
+  where it holds a response.
+- **The fits are counted, twenty-three in all**, in this order: two half
+  fits without vignetting; two with it; two with the vignetting kept, where
+  neither pair before holds it; two with a response fitted for every camera
+  that has data for one; the fit of those terms on every point; the eight
+  refits that each leave out a group of photographs; two with the terms
+  kept; the fit on every point; and two with no response and the fit on
+  every point with none, which replace those three where that fit holds a
+  response and does not converge. The pair with the vignetting kept is
+  run only where some camera has data for a response and the cameras differ
+  in keeping vignetting; the pair with the responses only where some camera
+  has data for one; the fit of its terms on every point and the refits only
+  where some camera passed the keep rule's first two conditions on that
+  pair, and a refit only where its group holds a used view; the pair with
+  the terms kept only where the terms kept are not those of a pair already
+  run; the fit on every point is the fit of the responses' terms on
+  every point, not run again, where the terms kept are those; and the last
+  three only where the fit on every point holds a response and does not
+  converge, the pair among them only where it is not one already run.
+  Every fit's count is reported whether or not it runs, so the counts a
+  collector sees are the same for every input: the phase `fit colour
+  model` counts fits of twenty-three.
 
 ## Determinism and precision
 
@@ -1387,13 +2324,30 @@ datasets, and an `f32` near 1 resolves `1.2e-7`. Applying the model is `f32` ari
 by about `6e-8` of the value. Decoding each of the 256 stored values and
 encoding it again gives the value back to within `0.01`, which a test
 checks, so a tile mapped through the identity model and rounded is the tile.
+The same holds through a calibrated response: the inverse reads a table of
+`f32` lights at the whole stored values and interpolates linearly between
+two of them, which on the four responses the tests check, among them one
+of `−4.4` stops at 255 and one positive, is within `0.01` of a level of the
+curve's own inverse ([The response](#the-response) gives the size for
+larger coefficients), and every stored colour decoded and encoded comes back
+within `0.01`. A response's coefficient and covered level are `f32`; the
+coefficient is judged by its own standard error, of 0.18 or more on every
+camera of the checked-in reconstructions that reaches it, and the covered
+level is a quantile of whole stored values, which is whole or between two
+whole values. A response's standard error is taken in `f64` from the
+refits' `f32` coefficients, `z` is the `f32` quotient of the coefficient
+and it, and the grouping of the photographs is a hash of each image's
+index, so none of it depends on the order in which anything runs.
 
 The gain of a view is `f32` arithmetic: a ratio of two sums of one product
 per texel. A sum's rounding is bounded by the term count times `6e-8` of its
 value, `3.5e-5` for the 576 texels of a 24 × 24 tile, which is `5e-5` stops,
-a sixtieth of the 0.003-stop tolerance. The medians and quantiles are `f64`
+a sixtieth of the 0.003-stop tolerance. The response regressor and the
+mean difference in stored levels are `f32` sums over the same texels, with
+the same bound. The medians and quantiles are `f64`
 because
-`sfmtool_core::numeric` takes `f64`. The least-squares solve is `f64`: its
+`sfmtool_core::numeric` takes `f64`; the covered level's quantile is taken
+from integer counts, exactly. The least-squares solve is `f64`: its
 sums run over every observation, the system is singular along the gauge, and
 the vignetting columns are close to collinear.
 
@@ -1486,6 +2440,157 @@ holds:
   stops of its record from a joint calibration of all seventeen, which is
   the test that fails without the point's own term.
 
+[colour_model/tests/response.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/response.rs)
+holds the response, from the curve to the calibration that decides it:
+
+- **The curve**: `log2_gain` zero at stored values 0, 60 and 128, a quarter
+  of the coefficient half way from 128 to 255, its square at the covered
+  level and its value there at every level past it, up to 400; `decode`
+  giving the three channels of a pixel the gain of its brightest one, so
+  their ratios are the sRGB decode's, and a pixel with no value above 128
+  exactly what the sRGB decode says; and `is_zero` true of a coefficient of
+  zero and of a covered level of 128, false of a shoulder.
+- **The inverse**, through four responses (shoulders of −1.77 at 236, −4.4
+  at 228 and −0.6 at 207.5, and +0.5 at 255): each increasing; every grey
+  and every colour whose channels differ, decoded and encoded, back within
+  `0.01`; `brightest_stored` never falling as the light rises through 128,
+  the covered level and 255; the level read between two whole stored values
+  within `0.01` of the level whose light it is, in steps of a tenth from 128
+  to the covered level; the encode past 255 following the held curve and
+  not clamped; and inputs that are not finite, negative or zero giving an
+  answer rather than a panic. It establishes that the interpolated table
+  inverts the curve to the precision a stored byte needs.
+- **The identity**: three spellings of a zero response (the default, a
+  covered level with a coefficient of zero, and a calibrated zero) applying
+  exactly as a model without the term, to the bit, in `log2_gains`,
+  `to_common_linear`, `from_common_linear` and `encoded_rgb`, at three
+  positions and four colours; and `ColourModel::identity` holding the
+  default response on every camera.
+- **A tile with a zero record** through a shoulder of −2.4 stops at 221,
+  every one of 256 stored colours, coming back byte for byte from
+  `tile_in_common_colour` and `encoded_rgb` with the camera's response, and
+  sample by sample through `to_common_linear` and `from_common_linear`,
+  where the sRGB encode would not: the decode and the encode cancel; and
+  `encoded_rgb` refusing a tile of one, two or four channels with
+  `CommonTileShape`.
+- **The refusals** of `ColourModel::new`: a response count other than the
+  camera count, a coefficient or covered level that is not finite, a
+  covered level of −1 or 255.5, a coefficient on a response that is not
+  calibrated, and coefficients of 0.9, 3 and −10³⁰ at 255 (not increasing);
+  and the acceptance of 3 at a covered level of 100, 0.8 at 255 and −6 at
+  255.
+- **Carrying**: `rearranged` giving a new camera the default response and
+  each named camera its own, one camera named twice holding it twice, and
+  an index out of range refused; a photograph's record applying its
+  camera's response on top of `recorded_log2_gains`; and a model with only
+  a response not being the identity.
+- **The calibration on synthetic tiles** whose photographs, at exposures
+  within 0.7 stops of their mean, were stored through a shoulder of −1.5
+  stops at 255: the response calibrated with no reason, the covered level
+  the quantile of the texels, the curve at it within 0.05 stops of the
+  truth's, `z` above five times the threshold (it is 32) and equal to the
+  coefficient over its reported standard error, the records the truth's to
+  0.05 stops, and the leftover in stored levels lower in every channel than
+  that of the same tiles calibrated with no response; and the same
+  photographs stored through the sRGB curve giving a curve within 0.02
+  stops of zero at its covered level whatever the rule decides.
+- **No response where the data do not determine one**: photographs all at
+  one exposure, where a curve changes every view of a point alike, left not
+  calibrated with a coefficient of zero and a covered level set, for one of
+  the reasons a fitted camera can have, `NotConverged` among them, with
+  `NotDetermined`'s figures being the reported `z` and standard error and
+  `z` under the threshold, and `NotBetter`'s figure with the response not
+  lower than its figure without, with no standard error or `z` read; that
+  calibration, which keeps no response, giving the model, every figure in
+  stops and in stored levels, every standard error, the rounds and
+  `converged` of the calibration that fits no response, to the bit; dim
+  photographs with no texel above 128 given `NoData` and a `NaN` standard
+  error and `z`; and each reason's name.
+- **The regressor**: a point of five views at one exposure, each off by a
+  gain no term holds, whose regressor from the median of all the views is
+  one number for every view, with zero covariance with their gains, where
+  a regressor from each view's own values has a positive covariance with
+  them. It is the test of the regressor's derivation
+  ([The response regressor](#the-response-regressor)).
+- **Images added later**: four images of a camera with a shoulder
+  calibrated against the eight settled records, newly calibrated within
+  0.03 stops of the truth with every settled record and the response bit
+  for bit, and more than twice as far from it when the same views are read
+  through the sRGB decode.
+- **`seoul_bull_sculpture`**, a copy of its first ground truth: the response
+  not calibrated, for a reason the test does not name, its covered level
+  208, the fit on every point converged, and the model, the figures in
+  stops and the rounds those of the calibration that fits no response, to
+  the bit, with the leftover in stops within 0.002 of 0.086, 0.075 and
+  0.113 and in stored levels within 0.05 of 3.06, 2.52 and 3.15. The reason
+  is not pinned because on real photographs the figures each condition
+  compares can sit near their bars (here `NotBetter`, the pooled leftover
+  in stored levels higher with the response by 0.008); each reason is
+  tested on its own below, with a wide margin.
+- **The keep rule** in its two parts. On the half fits
+  (`response_reason_on_half_fits`): a pooled leftover in stored levels 30%
+  lower with the response passing; 30% higher not better, with the two
+  figures; a tie, and a `NaN` with the response or without it, not better,
+  each with its two figures to the bit; several conditions failed together
+  giving the first of `NotConverged`, `NotIncreasing`, `NotBetter`. On the
+  jackknife (`response_reason_on_jackknife`): `z` of 10 kept and of 1 not
+  determined with `z`, the threshold 3 and the standard
+  error; `z` exactly 3 and an infinite one kept and a `NaN` one not; the
+  first of `NotConverged`, `NotIncreasing`, `NotDetermined`. And
+  `response_z`: the coefficient over its standard error in absolute value,
+  `0` for a zero coefficient whatever the standard error, `0` for an
+  infinite standard error and infinite for a zero one.
+- **The jackknife only after the half fits**: one camera's photographs with
+  half of the points stored through a shoulder of 3 stops at 255 and the
+  other half through the sRGB curve, so that each half fit's curve is
+  wrong for the other half and the camera's pooled leftover in stored
+  levels is about a tenth higher with the response: `NotBetter`, no
+  standard error or `z` read, and seven fits run in all (three pairs of
+  half fits and the fit on every point), counted by the calibration's own
+  count of the fits it runs; and the same photographs all through the
+  shoulder, kept, running the fit on every point and one refit per group
+  holding an image as well, and returning that fit on every point without
+  running it again. The same calibration with the jackknife's fits held to
+  one round (`CalibrationTestOptions::jackknife_max_rounds`, a test
+  option) passes the half fits and is refused at the jackknife's call
+  site as `NotConverged`, its standard error and `z` read, running one fit
+  more, the fit on every point with no response, and returning the model
+  and figures of the calibration that fits no response, to the bit. No
+  constructed case makes a refit at the call site end on a curve that is
+  not increasing; the order of the jackknife's reasons is tested on
+  `response_reason_on_jackknife` above.
+- **The hold of the trimmed texels**: synthetic tiles of six texels a point,
+  each moved by up to six levels, whose fit with the trimmed texels chosen
+  afresh every round does not meet its tolerance in 60 rounds, so the
+  response is `NotConverged`, and with the hold after six rounds converges,
+  with no camera `NotConverged` and the report `converged`.
+- **A fit that ends on its cap**: a shoulder whose calibration converges
+  with the default cap, calibrated with `max_rounds` 2: the response
+  `NotConverged` and not calibrated, and the fit on every point ending on
+  its two rounds with `converged` false.
+- **Too few groups of photographs**: twenty-four images stored through a
+  shoulder of 3 stops at 255, those of camera 1 being the ones in two of
+  the eight groups, so that camera, which passes the half fits, has an
+  infinite standard error, a `z` of 0 and its response `NotDetermined`,
+  while camera 0, in the other six groups, has a finite standard error and
+  keeps its response. Since one camera keeps its response and the other
+  does not, the model is fitted after the deciding fits with camera 0's
+  response alone; **a model's fit with a kept response that does not
+  converge** is that fit held to one round
+  (`CalibrationTestOptions::final_max_rounds`, a test option): camera 0's
+  response `NotConverged`, camera 1 keeping its reason, the `z` already read
+  reported as without the cap, one fit more than without it (every image is
+  calibrated, so the pair with no response is one already run), and the
+  model and every figure in stops and in stored levels, the standard
+  errors, the rounds and `converged` those of the calibration that fits no
+  response, to the bit.
+- **A curve that cannot be increasing**: dim photographs stored through the
+  sRGB curve, with every value above 128 stretched to `128 + 4 (m − 128)`,
+  storing more light in the highlights than any strictly increasing curve
+  of the form allows: every fit ends on the last increasing coefficient,
+  the response is `NotIncreasing` and the model holds the identity
+  response.
+
 [colour_model/tests/stored.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/stored.rs)
 holds the stored model and the reconstruction's handling of it:
 
@@ -1531,7 +2636,8 @@ beside a model with no calibration record; `NoSettledCalibration` for the
 identity model and for a model with only a camera's curve; options out of
 range and a cancel; and the drop giving the identity model, and giving back
 a reconstruction that holds it already with its content hash, with the
-calibrated images and the cameras with a curve counted. The binding
+calibrated images, the cameras with a curve and the cameras with a
+response counted. The binding
 is tested in
 [test_colour_model_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_colour_model_rust_bindings.py)
 and the `sfm xform` steps in
@@ -1551,24 +2657,43 @@ and the binding's rules in
 
 `source_clipped_samples` is tested in
 [reference_view/tests.rs](../../../crates/sfmtool-core/src/patch/reference_view/tests.rs)
-and `leave_one_out_medians` in
-[numeric/tests.rs](../../../crates/sfmtool-core/src/numeric/tests.rs).
+and `leave_one_out_medians` and `quantile_of_counts` in
+[numeric/tests.rs](../../../crates/sfmtool-core/src/numeric/tests.rs), the
+second giving, to the bit, what `quantile_in_place` gives for the values
+written out, at nine quantiles of a population with uneven and zero counts,
+and `NaN` for no count.
 
 ## Non-goals
 
-- A response curve other than the sRGB decode, a chromaticity transform
-  beyond three channel gains, desaturation, a vignetting centre other than
-  the image centre, and a smooth gain field within a photograph. The model
-  has none of them.
-- Starting values from EXIF. Every fit starts at the identity.
+- A response per photograph, or one that varies across a photograph. The
+  response is one curve for every photograph of a camera. A camera that
+  chooses its tone curve per photograph is fitted an average curve, and the
+  rule that keeps a response refuses it only where the average does not
+  describe held-out points better.
+- A response per channel. The response acts on the three channels together
+  by the brightest one; the brightest channel's own clipping near 255 is
+  left to the hold above the covered level.
+- A toe, or any departure from the sRGB decode below stored value 128 other
+  than a gain.
+- A chromaticity transform beyond three channel gains, desaturation, a
+  vignetting centre other than the image centre, and a smooth gain field
+  within a photograph. The model has none of them.
+- Modelling glare, sheen or any colour that changes with the viewpoint.
+  Such views are removed or masked, as
+  [drafts/image-photometric-model.md](../../drafts/image-photometric-model.md)
+  proposes, not modelled.
+- EXIF, as a starting value, a prior or a check in the fit. Every fit
+  starts at the identity; a dataset's EXIF exposures are a check made
+  outside it.
 - A rule on a vignetting curve's shape. A curve is kept where it lowers the
   held-out leftover and held past its covered radius; nothing requires it
   to fall with the radius.
 - A leftover per photograph or per viewing angle. The calibration reports
   one set of figures per reconstruction.
 - Changing any reading. No score, mask or search reads the model.
-- Fitting or refitting a camera's vignetting from added images, and moving
-  any settled record when images are added. A joint calibration does both.
+- Fitting or refitting a camera's vignetting or response from added
+  images, and moving any settled record when images are added. A joint
+  calibration does both.
 - Relating the colour models of two reconstructions. A merge keeps the
   records of the reconstruction it is built on and leaves the images of the
   others not calibrated.

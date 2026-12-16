@@ -70,10 +70,13 @@
 //! [`corrected_context`]): the same picture, each texel mapped into the common
 //! colour space through the row's photograph's colour record by core's
 //! `tile_in_common_colour` at the photograph position the texel was read at
-//! (`view_tile_sample_positions` of the same warp), then multiplied by the
-//! reference photograph's gain where the reference view reads the same texel
-//! ([`ReferenceColour`]), and encoded again for display, clamped to
-//! `0 ..= 255`. No reading is taken on it.
+//! (`view_tile_sample_positions` of the same warp), which applies the
+//! response of the row's camera, then taken out of it through the reference
+//! photograph's colour record where the reference view reads the same texel
+//! ([`ReferenceColour`]) by core's `PhotographColourRecord::from_common_linear`,
+//! which encodes it through the response of the reference photograph's
+//! camera, and rounded and clamped to `0 ..= 255`. No reading is taken on
+//! it.
 
 use std::borrow::Cow;
 
@@ -89,9 +92,7 @@ use sfmtool_core::patch::normal_refine::TileRender;
 use sfmtool_core::patch::reference_view::{view_tile_sample_positions, ViewTile};
 use sfmtool_core::patch::stored_bitmap::BitmapSurface;
 use sfmtool_core::progress::Progress;
-use sfmtool_core::reconstruction::colour_model::{
-    srgb_encode, tile_in_common_colour, PhotographColourRecord,
-};
+use sfmtool_core::reconstruction::colour_model::{tile_in_common_colour, PhotographColourRecord};
 use sfmtool_core::reconstruction::PatchSurfaceHeights;
 use sfmtool_core::SfmrReconstruction;
 
@@ -402,22 +403,28 @@ pub(super) fn reference_colour<'a>(
 }
 
 impl ReferenceColour<'_> {
+    /// The colour record of the reference photograph, which a row's texels
+    /// are taken out of the common colour space through.
+    pub(super) fn record(&self) -> &PhotographColourRecord {
+        &self.record
+    }
+
     /// Per texel of a picture `resolution` texels a side of `patch_frame`
-    /// through `heights`, row-major, the reference photograph's `log2 g` for
-    /// each channel ([`PhotographColourRecord::log2_gains`]) where the
-    /// reference view reads that texel: the position
-    /// `view_tile_sample_positions` gives for the same patch frame, surface
-    /// and resolution in the reference view, anchored on the reference's
-    /// keypoint, so the texel of the reference's own picture with the same
-    /// index. A texel the reference view cannot place, as one it does not see
-    /// of a measured patch surface, or that it reads off its photograph, takes
-    /// the gain at the reference's keypoint instead.
-    fn log2_gains(
+    /// through `heights`, row-major, the position on the reference photograph
+    /// the texel is taken out of the common colour space at
+    /// ([`in_reference_colour`]): where the reference view reads that texel,
+    /// the position `view_tile_sample_positions` gives for the same patch
+    /// frame, surface and resolution in the reference view, anchored on the
+    /// reference's keypoint, so the texel of the reference's own picture with
+    /// the same index. A texel the reference view cannot place, as one it
+    /// does not see of a measured patch surface, or that it reads off its
+    /// photograph, takes the reference's keypoint instead.
+    fn positions(
         &self,
         patch_frame: &OrientedPatch,
         heights: Option<&PatchSurfaceHeights>,
         resolution: usize,
-    ) -> Vec<[f32; 3]> {
+    ) -> Vec<[f32; 2]> {
         let keypoint = [self.keypoint[0] as f32, self.keypoint[1] as f32];
         let [w, h] = self.size;
         view_tile_sample_positions(
@@ -430,10 +437,9 @@ impl ReferenceColour<'_> {
         )
         .into_iter()
         .map(|position| {
-            let at = position
+            position
                 .filter(|&[x, y]| (0.0..=w).contains(&x) && (0.0..=h).contains(&y))
-                .unwrap_or(keypoint);
-            self.record.log2_gains(at)
+                .unwrap_or(keypoint)
         })
         .collect()
     }
@@ -482,7 +488,7 @@ pub(super) fn corrected_image(
     );
     let reference = &correction.reference;
     let reference_surface = self::row_surface(surface, track, reference.observation);
-    let reference_gains = reference.log2_gains(
+    let reference_positions = reference.positions(
         reference.patch_frame,
         reference_surface.as_ref().map(|surface| &surface.heights),
         resolution,
@@ -491,7 +497,8 @@ pub(super) fn corrected_image(
         &picture,
         &positions,
         &correction.record,
-        &reference_gains,
+        reference.record(),
+        &reference_positions,
         patch_frame,
     )))
 }
@@ -500,10 +507,14 @@ pub(super) fn corrected_image(
 /// was read at photograph position `positions[k]`, in the reference
 /// photograph's colours: mapped into the common colour space through
 /// `record`, the colour record of that photograph, by core's
-/// `tile_in_common_colour`, each linear value then multiplied by the
-/// reference photograph's gain `2^reference_log2_gains[k]` for its channel
-/// ([`ReferenceColour::log2_gains`]), and encoded again for display by
-/// `srgb_encode`, rounded and clamped to `0 ..= 255`.
+/// `tile_in_common_colour`, which decodes it through the response of that
+/// photograph's camera, then taken out of it through `reference`, the
+/// reference photograph's colour record, at `reference_positions[k]`
+/// ([`ReferenceColour::positions`]) by
+/// [`PhotographColourRecord::from_common_linear`], which encodes it through
+/// the response of the reference photograph's camera, and rounded and
+/// clamped to `0 ..= 255`. With every response the identity the second step
+/// is `srgb_encode` of each channel times the reference's gain there.
 ///
 /// A texel without colour (alpha `0`, a texel the view does not show of a
 /// patch surface) or with no position stays as it was, as does a texel off
@@ -515,7 +526,8 @@ pub(super) fn in_reference_colour(
     picture: &egui::ColorImage,
     positions: &[Option<[f32; 2]>],
     record: &PhotographColourRecord,
-    reference_log2_gains: &[[f32; 3]],
+    reference: &PhotographColourRecord,
+    reference_positions: &[[f32; 2]],
     patch_frame: &OrientedPatch,
 ) -> egui::ColorImage {
     let [w, h] = picture.resolution();
@@ -547,12 +559,11 @@ pub(super) fn in_reference_colour(
             if !common.valid[k] {
                 return pixel;
             }
-            let level = |c: usize| {
-                let linear =
-                    common.linear_rgb[[k / w, k % w, c]] * reference_log2_gains[k][c].exp2();
-                srgb_encode(linear).round().clamp(0.0, 255.0) as u8
-            };
-            egui::Color32::from_rgb(level(0), level(1), level(2))
+            let (row, col) = (k / w, k % w);
+            let linear = [0, 1, 2].map(|c| common.linear_rgb[[row, col, c]]);
+            let stored = reference.from_common_linear(linear, reference_positions[k]);
+            let [r, g, b] = stored.map(|v| v.round().clamp(0.0, 255.0) as u8);
+            egui::Color32::from_rgb(r, g, b)
         })
         .collect();
     egui::ColorImage::new([w, h], pixels)
@@ -712,12 +723,13 @@ fn context_through(
                 let reference = &correction.reference;
                 let mut reference_wide = reference.patch_frame.clone();
                 reference_wide.half_extent = reference_wide.half_extent.map(|h| h * f64::from(k));
-                let reference_gains = reference.log2_gains(&reference_wide, None, side as usize);
+                let reference_positions = reference.positions(&reference_wide, None, side as usize);
                 picture = in_reference_colour(
                     &picture,
                     &positions,
                     &correction.record,
-                    &reference_gains,
+                    reference.record(),
+                    &reference_positions,
                     &wide,
                 );
             }
@@ -745,7 +757,7 @@ fn context_through(
                     let reference = &correction.reference;
                     let reference_surface =
                         self::row_surface(surface, track, reference.observation);
-                    let reference_gains = reference.log2_gains(
+                    let reference_positions = reference.positions(
                         reference.patch_frame,
                         reference_surface.as_ref().map(|surface| &surface.heights),
                         tile_side as usize,
@@ -754,7 +766,8 @@ fn context_through(
                         &tile,
                         &positions,
                         &correction.record,
-                        &reference_gains,
+                        reference.record(),
+                        &reference_positions,
                         &tile_patch_frame,
                     );
                 }

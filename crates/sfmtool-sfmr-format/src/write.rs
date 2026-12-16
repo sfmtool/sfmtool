@@ -1398,7 +1398,7 @@ fn write_tracks<S: EntrySink>(
     Ok(tracks_hasher.digest128())
 }
 
-/// Write the `colour_model/` section, its seven entries hashed in
+/// Write the `colour_model/` section, its ten entries hashed in
 /// lexicographic path order, and give back the section hash.
 fn write_colour_model<S: EntrySink>(
     sink: &mut S,
@@ -1407,6 +1407,24 @@ fn write_colour_model<S: EntrySink>(
     camera_count: usize,
 ) -> Result<u128, SfmrError> {
     let mut hasher = Xxh3::new();
+    binary_hashed(
+        sink,
+        &entries::colour_model_camera_response_covered_levels(camera_count),
+        &row_major_bytes(&columns.camera_response_covered_levels),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_camera_response_q2(camera_count),
+        &row_major_bytes(&columns.camera_response_q2),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_camera_response_status(camera_count),
+        &row_major_bytes(&columns.camera_response_status),
+        &mut hasher,
+    )?;
     binary_hashed(
         sink,
         &entries::colour_model_camera_vignetting_covered_radii(camera_count),

@@ -1,9 +1,11 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The measurement the colour calibration takes from a point's tiles: for
+//! The measurements the colour calibration takes from a point's tiles: for
 //! each view and channel, the gain that maps the view onto the per-texel
-//! median of the point's other views, with a colour model applied first.
+//! median of the point's other views, with a colour model applied first;
+//! the regressor of the view's response coefficient; and how far the view's
+//! stored values are from what the other views predict it stores.
 //!
 //! The tile arithmetic is `f32`: the values are decoded 8-bit samples times a
 //! factor, and a gain is a ratio of two sums of products of them, one per
@@ -16,7 +18,7 @@
 
 use crate::numeric::{leave_one_out_medians, median_in_place, quantile_in_place};
 
-use super::{srgb_decode, CameraVignetting, ColourModel};
+use super::{srgb_decode, CameraVignetting, ColourModel, ResponseCurve, RESPONSE_START_LEVEL};
 
 /// The passes of the trimmed gain fit: a fit over every texel, then two over
 /// the texels the pass before kept.
@@ -56,9 +58,12 @@ impl TileView {
         }
     }
 
-    /// `log2 g` of this view under `model`, per channel: its image's
-    /// offsets plus its camera's vignetting at the tile's mean radius
-    /// powers, held past the camera's covered radius.
+    /// `log2 g` of this view under `model` less its camera's response, per
+    /// channel: its image's offsets plus its camera's vignetting at the
+    /// tile's mean radius powers, held past the camera's covered radius. It
+    /// is one number per view and channel; the response differs from texel
+    /// to texel and is applied where the texels are decoded
+    /// ([`ResponseTables`]).
     pub(super) fn log2_gains(&self, model: &ColourModel) -> [f32; 3] {
         let record = model.images()[self.image as usize].log2_gains();
         let vignetting = &model.vignetting()[self.camera as usize];
@@ -85,13 +90,109 @@ pub(super) struct PointTiles {
     pub views: Vec<TileView>,
 }
 
-/// Scratch buffers of [`read_point_gains`], reused from point to point.
+/// The responses of a model's cameras as the calibration applies them to
+/// stored texels: per camera its curve, and the factor `1 / w(m)` for each
+/// brightest stored value `m`, or no table for a camera whose response is
+/// the sRGB decode, whose texels are then decoded exactly as a model with no
+/// response decodes them.
+pub(super) struct ResponseTables {
+    curves: Vec<ResponseCurve>,
+    factors: Vec<Option<Box<[f32; 256]>>>,
+}
+
+impl ResponseTables {
+    /// The tables of `model`'s cameras.
+    pub(super) fn of(model: &ColourModel) -> Self {
+        let curves: Vec<ResponseCurve> = model.response().iter().map(|r| r.curve()).collect();
+        let factors = (model.response().iter())
+            .map(|response| {
+                (!response.is_zero()).then(|| {
+                    Box::new(std::array::from_fn(|m| {
+                        (-response.log2_gain(m as f32)).exp2()
+                    }))
+                })
+            })
+            .collect();
+        Self { curves, factors }
+    }
+
+    /// One channel of `view`'s texels in the common colour space, written
+    /// to `out`: each stored value decoded, times `factor`, the view's
+    /// `2^(−log2 g)` for the channel, and divided by the response of the
+    /// view's camera at the texel's brightest stored value.
+    fn decode_channel(&self, view: &TileView, c: usize, factor: f32, out: &mut [f32]) {
+        let texels = view.rgb.as_chunks::<3>().0;
+        match &self.factors[view.camera as usize] {
+            None => {
+                for (value, texel) in out.iter_mut().zip(texels) {
+                    *value = srgb_decode(texel[c]) * factor;
+                }
+            }
+            Some(response) => {
+                for (value, texel) in out.iter_mut().zip(texels) {
+                    let brightest = texel[0].max(texel[1]).max(texel[2]);
+                    *value = srgb_decode(texel[c]) * factor * response[usize::from(brightest)];
+                }
+            }
+        }
+    }
+}
+
+/// Which texels of a view [`read_point`] fits the view's gain on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum GainTexels<'a> {
+    /// The trimmed gain: the share of the texels given, those with the
+    /// smallest residuals, chosen afresh in [`TRIM_PASSES`] passes.
+    Trimmed(f32),
+    /// One least-squares gain over the texels a trimmed read of the same
+    /// point recorded ([`PointReading::kept`]): one flag per view, channel
+    /// and texel, in that order, and no trimming.
+    Held(&'a [bool]),
+}
+
+/// What [`read_point`] reads of a point beside its gains.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct PointReads {
+    /// The response regressor of each view and channel.
+    pub regressors: bool,
+    /// The mean difference in stored levels of each view and channel.
+    pub levels: bool,
+    /// Which texels each view's gain was fitted on, per channel.
+    pub kept: bool,
+}
+
+/// What [`read_point`] read of one point: one entry per view, or none where
+/// the reading was not asked for.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct PointReading {
+    /// `y = −log2(gain)` per view and channel ([`read_point_gains`]).
+    pub gains: Vec<[f32; 3]>,
+    /// The response regressor `φ` per view and channel: the mean, over the
+    /// point's texels, of `q²` at the brightest stored value the view's
+    /// camera stores for the consensus of all the point's views, weighted
+    /// by the square of the channel's value there.
+    pub regressors: Vec<[f32; 3]>,
+    /// Per view and channel, the mean over the point's texels of the view's
+    /// stored value less the value its photograph stores for the per-texel
+    /// median of the point's other views, in stored levels.
+    pub levels: Vec<[f32; 3]>,
+    /// Per view, channel and texel, in that order: whether the view's gain
+    /// in the channel was fitted on the texel. Empty where not asked for.
+    pub kept: Vec<bool>,
+}
+
+/// Scratch buffers of [`read_point`], reused from point to point.
 #[derive(Default)]
 pub(super) struct GainScratch {
     /// `[view][texel]`: one channel of the views in the common space.
     values: Vec<f32>,
     /// `[view][texel]`: the median of the other views.
     targets: Vec<f32>,
+    /// `[channel][view][texel]`: the medians of the other views of every
+    /// channel, kept where the levels are read.
+    all_targets: Vec<f32>,
+    /// `[channel][texel]`: the median of all the views.
+    consensus: Vec<f32>,
     column: Vec<f64>,
     medians: Vec<f64>,
     order: Vec<usize>,
@@ -111,14 +212,76 @@ pub(super) struct GainScratch {
 pub(super) fn read_point_gains(
     point: &PointTiles,
     model: &ColourModel,
+    tables: &ResponseTables,
     trim_share: f32,
     scratch: &mut GainScratch,
 ) -> Vec<[f32; 3]> {
+    read_point(
+        point,
+        model,
+        tables,
+        GainTexels::Trimmed(trim_share),
+        PointReads::default(),
+        scratch,
+    )
+    .gains
+}
+
+/// The gains of [`read_point_gains`], each fitted on the texels `texels`
+/// says, with what `reads` asks for beside them.
+///
+/// **The response regressor** of a view and channel is what the view's `y`
+/// changes by, to first order, per stop added to its camera's response
+/// coefficient: the mean of `q²` over the texels, weighted by the square of
+/// the texel's value, since the gain is a least-squares one. It is taken
+/// over every used texel and not only those the gain's trimmed passes kept:
+/// which texels a pass keeps depends on the view's own noise, and a
+/// regressor that follows it is correlated with what is fitted (measured on
+/// `seattle_backyard`, it gives a coefficient of the wrong sign in the first
+/// round that has one and rounds that do not settle). `q` is taken at
+/// the brightest stored value the view's camera stores for the texel's
+/// consensus, the median of all the point's views in the common colour
+/// space times the view's gain, and not at the view's own stored value: a
+/// view's tile deviates from the others for reasons no term holds, a
+/// regressor from its own values rises with that deviation and one from the
+/// other views falls with it, and one from all the views does neither
+/// (`specs/core/reconstruction/colour-model.md` § "The response
+/// regressor").
+///
+/// **The levels** of a view and channel are the mean over the texels of the
+/// view's stored value less what its photograph stores for the median of the
+/// point's other views: that median times the view's gain, encoded through
+/// the view's camera's response.
+pub(super) fn read_point(
+    point: &PointTiles,
+    model: &ColourModel,
+    tables: &ResponseTables,
+    texels: GainTexels<'_>,
+    reads: PointReads,
+    scratch: &mut GainScratch,
+) -> PointReading {
     let (n, m) = (point.views.len(), point.texels);
-    let mut gains = vec![[f32::NAN; 3]; n];
+    let empty = |wanted: bool| {
+        if wanted {
+            vec![[f32::NAN; 3]; n]
+        } else {
+            Vec::new()
+        }
+    };
+    let mut reading = PointReading {
+        gains: vec![[f32::NAN; 3]; n],
+        regressors: empty(reads.regressors),
+        levels: empty(reads.levels),
+        kept: if reads.kept {
+            vec![true; 3 * n * m]
+        } else {
+            Vec::new()
+        },
+    };
     if n < 2 || m == 0 {
-        return gains;
+        return reading;
     }
+    let gains = &mut reading.gains;
     let factors: Vec<[f32; 3]> = point
         .views
         .iter()
@@ -128,15 +291,20 @@ pub(super) fn read_point_gains(
     scratch.targets.resize(n * m, 0.0);
     scratch.column.resize(n, 0.0);
     scratch.medians.resize(n, 0.0);
+    if reads.regressors {
+        scratch.consensus.resize(3 * m, 0.0);
+    }
+    if reads.levels {
+        scratch.all_targets.resize(3 * n * m, 0.0);
+    }
     for c in 0..3 {
         for (v, view) in point.views.iter().enumerate() {
-            let factor = factors[v][c];
-            for (value, texel) in scratch.values[v * m..(v + 1) * m]
-                .iter_mut()
-                .zip(view.rgb.as_chunks::<3>().0)
-            {
-                *value = srgb_decode(texel[c]) * factor;
-            }
+            tables.decode_channel(
+                view,
+                c,
+                factors[v][c],
+                &mut scratch.values[v * m..(v + 1) * m],
+            );
         }
         for t in 0..m {
             for v in 0..n {
@@ -146,15 +314,33 @@ pub(super) fn read_point_gains(
             for v in 0..n {
                 scratch.targets[v * m + t] = scratch.medians[v] as f32;
             }
+            if reads.regressors {
+                // The median of all the views, from the order the
+                // leave-one-out medians sorted them into.
+                let at = |rank: usize| scratch.column[scratch.order[rank]];
+                scratch.consensus[c * m + t] = (0.5 * (at((n - 1) / 2) + at(n / 2))) as f32;
+            }
+        }
+        if reads.levels {
+            scratch.all_targets[c * n * m..(c + 1) * n * m].copy_from_slice(&scratch.targets);
         }
         for (v, gain) in gains.iter_mut().enumerate() {
-            let g = trimmed_gain(
+            let (x, t) = (
                 &scratch.values[v * m..(v + 1) * m],
                 &scratch.targets[v * m..(v + 1) * m],
-                trim_share,
-                &mut scratch.residuals,
-                &mut scratch.sorted,
             );
+            let flags = (3 * v + c) * m..(3 * v + c + 1) * m;
+            let g = match texels {
+                GainTexels::Trimmed(trim_share) => trimmed_gain(
+                    x,
+                    t,
+                    trim_share,
+                    reading.kept.get_mut(flags),
+                    &mut scratch.residuals,
+                    &mut scratch.sorted,
+                ),
+                GainTexels::Held(kept) => held_gain(x, t, &kept[flags]),
+            };
             gain[c] = if g.is_finite() && g > 0.0 {
                 -g.log2()
             } else {
@@ -162,16 +348,57 @@ pub(super) fn read_point_gains(
             };
         }
     }
-    gains
+    for (v, view) in point.views.iter().enumerate() {
+        let curve = &tables.curves[view.camera as usize];
+        // What a value of the common colour space is multiplied by to give
+        // the light the view's camera recorded.
+        let recorded = factors[v].map(|factor| 1.0 / factor);
+        if reads.regressors {
+            let (mut weighted, mut weights) = ([0.0_f32; 3], [0.0_f32; 3]);
+            for t in 0..m {
+                let light = [0, 1, 2].map(|c| scratch.consensus[c * m + t] * recorded[c]);
+                let brightest = light[0].max(light[1]).max(light[2]);
+                let q = (curve.held_brightest_stored(brightest) - RESPONSE_START_LEVEL)
+                    / (255.0 - RESPONSE_START_LEVEL);
+                for c in 0..3 {
+                    let weight = light[c] * light[c];
+                    weighted[c] += weight * q * q;
+                    weights[c] += weight;
+                }
+            }
+            reading.regressors[v] = [0, 1, 2].map(|c| {
+                if weights[c] > 0.0 && weighted[c].is_finite() {
+                    weighted[c] / weights[c]
+                } else {
+                    0.0
+                }
+            });
+        }
+        if reads.levels {
+            let mut sums = [0.0_f32; 3];
+            for (t, texel) in view.rgb.as_chunks::<3>().0.iter().enumerate() {
+                let light =
+                    [0, 1, 2].map(|c| scratch.all_targets[(c * n + v) * m + t] * recorded[c]);
+                let stored = curve.encode(light);
+                for c in 0..3 {
+                    sums[c] += f32::from(texel[c]) - stored[c];
+                }
+            }
+            reading.levels[v] = sums.map(|sum| sum / m as f32);
+        }
+    }
+    reading
 }
 
 /// The gain `g` minimising `Σ (t − g·x)²` over the texels kept, refitted
 /// over the `trim_share` of texels with the smallest `|t − g·x|` of the pass
-/// before. `NaN` where the kept `x` are all zero.
+/// before. `NaN` where the kept `x` are all zero. Where `kept` is given, it
+/// is set to which texels the last pass was fitted on.
 fn trimmed_gain(
     x: &[f32],
     t: &[f32],
     trim_share: f32,
+    kept: Option<&mut [bool]>,
     residuals: &mut Vec<f32>,
     sorted: &mut Vec<f64>,
 ) -> f32 {
@@ -198,7 +425,27 @@ fn trimmed_gain(
         }
         bound = quantile_in_place(sorted, f64::from(trim_share)) as f32;
     }
+    // The last pass, the one that ended the loop, summed the texels whose
+    // residual of the pass before is within that pass's bound.
+    if let Some(kept) = kept {
+        for (kept, &r) in kept.iter_mut().zip(residuals.iter()) {
+            *kept = r <= bound;
+        }
+    }
     gain
+}
+
+/// The gain `g` minimising `Σ (t − g·x)²` over the texels `kept` marks, with
+/// no trimming. `NaN` where those `x` are all zero.
+fn held_gain(x: &[f32], t: &[f32], kept: &[bool]) -> f32 {
+    let (mut xt, mut xx) = (0.0_f32, 0.0_f32);
+    for ((&x, &t), &kept) in x.iter().zip(t).zip(kept) {
+        if kept {
+            xt += x * t;
+            xx += x * x;
+        }
+    }
+    xt / xx
 }
 
 /// One view of a point by an image that is not calibrated, to be compared
@@ -249,6 +496,7 @@ pub(super) struct ReferencedPoint {
 pub(super) fn read_gains_against_references(
     point: &ReferencedPoint,
     model: &ColourModel,
+    tables: &ResponseTables,
     trim_share: f32,
     scratch: &mut GainScratch,
 ) -> Vec<[f32; 3]> {
@@ -258,11 +506,12 @@ pub(super) fn read_gains_against_references(
     if n < 2 || m == 0 {
         return gains;
     }
-    let reference_gains = read_point_gains(&point.reference, model, trim_share, scratch);
+    let reference_gains = read_point_gains(&point.reference, model, tables, trim_share, scratch);
     let factors = |view: &TileView| view.log2_gains(model).map(|g| (-g).exp2());
     let reference_factors: Vec<[f32; 3]> = references.iter().map(factors).collect();
     scratch.targets.resize(m, 0.0);
     scratch.column.resize(n, 0.0);
+    scratch.values.resize((n + 1) * m, 0.0);
     let (mut x, mut t) = (Vec::new(), Vec::new());
     for c in 0..3 {
         let mut own: Vec<f64> = (reference_gains.iter())
@@ -273,26 +522,37 @@ pub(super) fn read_gains_against_references(
             continue;
         }
         let point_term = median_in_place(&mut own) as f32;
+        for (v, view) in references.iter().enumerate() {
+            tables.decode_channel(
+                view,
+                c,
+                reference_factors[v][c],
+                &mut scratch.values[v * m..(v + 1) * m],
+            );
+        }
         for texel in 0..m {
-            for (v, view) in references.iter().enumerate() {
-                scratch.column[v] =
-                    f64::from(srgb_decode(view.rgb[3 * texel + c]) * reference_factors[v][c]);
+            for v in 0..n {
+                scratch.column[v] = f64::from(scratch.values[v * m + texel]);
             }
             scratch.targets[texel] = median_in_place(&mut scratch.column[..n]) as f32;
         }
         for (view, gain) in point.views.iter().zip(gains.iter_mut()) {
             let factor = factors(&view.view)[c];
+            // The view on the reference's texels, of which its own are read.
+            let (_, own) = scratch.values.split_at_mut(n * m);
+            tables.decode_channel(&view.view, c, factor, own);
             x.clear();
             t.clear();
             for &texel in &view.texels {
                 let texel = texel as usize;
-                x.push(srgb_decode(view.view.rgb[3 * texel + c]) * factor);
+                x.push(own[texel]);
                 t.push(scratch.targets[texel]);
             }
             let g = trimmed_gain(
                 &x,
                 &t,
                 trim_share,
+                None,
                 &mut scratch.residuals,
                 &mut scratch.sorted,
             );

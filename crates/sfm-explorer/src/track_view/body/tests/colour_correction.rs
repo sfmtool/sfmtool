@@ -4,7 +4,8 @@
 //! Tests for the *Colour Correction* box: with it ticked each row of a
 //! calibrated image other than the reference's draws its tile in the
 //! reference photograph's colours, as core's `tile_in_common_colour` maps it
-//! through the row's colour record with the reference's gain taken out again,
+//! through the row's colour record and the reference's record's
+//! `from_common_linear` takes it out again, each camera's response applied,
 //! the reference's own row draws its tile as rendered, and a row of an image
 //! that is not calibrated draws its tile as rendered with the
 //! `not calibrated` mark; no reading changes; the box is greyed where no image
@@ -22,9 +23,10 @@ use sfmtool_core::bench::{EditableTrack, Stage};
 use sfmtool_core::patch::normal_refine::TileRender;
 use sfmtool_core::patch::reference_view::{view_tile_sample_positions, ViewTile};
 use sfmtool_core::reconstruction::colour_model::{
-    srgb_encode, tile_in_common_colour, ColourModel, ImageColourRecord, PhotographColourRecord,
-    StoredColourModel,
+    srgb_encode, tile_in_common_colour, CameraResponse, ColourModel, CommonColourTile,
+    ImageColourRecord, PhotographColourRecord, StoredColourModel,
 };
+use sfmtool_core::EditedReconstruction;
 use sfmtool_core::SfmrReconstruction;
 
 use super::super::patch::{FALLBACK_SAMPLER, PATCH_RES};
@@ -38,7 +40,7 @@ use super::region_reads::{frame, Uploaded};
 use super::{at_pointer, menu_entry_pos, painted, pool};
 use crate::scene::{PointRef, ReconId};
 use crate::state::edits::colour_model_tests::{
-    calibrated_demo, colour_state_of, with_images_not_calibrated,
+    calibrated_demo, colour_state_of, with_images_not_calibrated, with_response, SHOULDER,
 };
 use crate::state::edits::ColourCalibrationKind;
 use crate::state::AppState;
@@ -139,21 +141,43 @@ fn rendered_and_common(
     id: ReconId,
     track: &EditableTrack,
     observation: usize,
-) -> (
-    egui::ColorImage,
-    Option<sfmtool_core::reconstruction::colour_model::CommonColourTile>,
-) {
+) -> (egui::ColorImage, Option<CommonColourTile>) {
+    let recon = state.node(id).expect("loaded").recon();
+    let rendered = rendered(state, id, track, observation);
+    let Some(record) = record_of(recon, image_of(track, observation)) else {
+        return (rendered, None);
+    };
+    let common = common_through(recon, track, observation, &rendered, &record);
+    (rendered, Some(common))
+}
+
+/// The tile [`tile::image`] renders for `observation`, as rendered.
+fn rendered(
+    state: &AppState,
+    id: ReconId,
+    track: &EditableTrack,
+    observation: usize,
+) -> egui::ColorImage {
     let recon = state.node(id).expect("loaded").recon();
     let image = image_of(track, observation);
     let src = state.cached_photograph(id, image).expect("a photograph");
     let surface = render_surface(recon, track);
     assert!(surface.is_none(), "the demo scene holds no patch surfaces");
-    let rendered = tile::image(recon, track, observation, surface.as_ref(), &src, &pool())
+    tile::image(recon, track, observation, surface.as_ref(), &src, &pool())
         .unwrap()
-        .expect("a tile");
-    let Some(record) = record_of(recon, image) else {
-        return (rendered, None);
-    };
+        .expect("a tile")
+}
+
+/// `rendered`, the tile of `observation`, in the common colour space as
+/// core's `tile_in_common_colour` maps it through `record` at the positions
+/// `view_tile_sample_positions` gives for the tile's warp.
+fn common_through(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+    observation: usize,
+    rendered: &egui::ColorImage,
+    record: &PhotographColourRecord,
+) -> CommonColourTile {
     let Stage::Track(payload) = &track.stage else {
         panic!("a track-stage track");
     };
@@ -176,17 +200,16 @@ fn rendered_and_common(
         render: TileRender::FlatSquare,
     };
     let positions = positions_of(recon, track, observation);
-    let common = tile_in_common_colour(&tile, &positions, &record).unwrap();
-    (rendered, Some(common))
+    tile_in_common_colour(&tile, &positions, record).unwrap()
 }
 
-/// `common`, a tile in the common colour space, encoded for display as it
-/// stands, rounded and clamped to a level, with `rendered`'s texel where it
-/// carries no data.
+/// `common`, a tile in the common colour space, stored by `store` texel by
+/// texel, from its index and its linear colour, rounded and clamped to a
+/// level, with `rendered`'s texel where it carries no data.
 fn encoded(
-    common: &sfmtool_core::reconstruction::colour_model::CommonColourTile,
+    common: &CommonColourTile,
     rendered: &egui::ColorImage,
-    gain_log2: impl Fn(usize) -> [f32; 3],
+    store: impl Fn(usize, [f32; 3]) -> [f32; 3],
 ) -> egui::ColorImage {
     let side = rendered.resolution()[0];
     let pixels = (0..side * side)
@@ -194,27 +217,51 @@ fn encoded(
             if !common.valid[k] {
                 return rendered.pixels()[k];
             }
-            let gains = gain_log2(k);
-            let level = |c: usize| {
-                let linear = common.linear_rgb[[k / side, k % side, c]] * gains[c].exp2();
-                srgb_encode(linear).round().clamp(0.0, 255.0) as u8
-            };
-            egui::Color32::from_rgb(level(0), level(1), level(2))
+            let linear = [0, 1, 2].map(|c| common.linear_rgb[[k / side, k % side, c]]);
+            let [r, g, b] = store(k, linear).map(|v| v.round().clamp(0.0, 255.0) as u8);
+            egui::Color32::from_rgb(r, g, b)
         })
         .collect();
     egui::ColorImage::new([side, side], pixels)
+}
+
+/// The colour record of `track`'s reference photograph in `recon`'s model,
+/// and per texel of a tile, row-major, where the reference view reads it:
+/// `view_tile_sample_positions` at the reference's keypoint, or the keypoint
+/// where it reads the texel nowhere or off its photograph.
+fn reference_reading(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+) -> (PhotographColourRecord, Vec<[f32; 2]>) {
+    let reference = reference_of(track);
+    let image = image_of(track, reference);
+    let record = record_of(recon, image).expect("the reference is calibrated");
+    let camera = &recon.image_set.cameras[recon.image_set.images[image].camera_index as usize];
+    let (w, h) = (camera.width as f32, camera.height as f32);
+    let keypoint = crate::bench::observation_site(&track.observations[reference])
+        .expect("a site")
+        .pixel;
+    let keypoint = [keypoint[0] as f32, keypoint[1] as f32];
+    let positions = (positions_of(recon, track, reference).into_iter())
+        .map(|position| match position {
+            Some([x, y]) if (0.0..=w).contains(&x) && (0.0..=h).contains(&y) => [x, y],
+            _ => keypoint,
+        })
+        .collect();
+    (record, positions)
 }
 
 /// What a row of `track` is expected to draw with the box ticked, computed
 /// from core's functions apart from the panel's: its tile as rendered, and
 /// for a row of a calibrated image other than the reference's, the tile in
 /// the reference photograph's colours: `tile_in_common_colour` through the
-/// row's record, each texel times the reference photograph's gain at the
-/// position the reference view reads it at (the reference's keypoint where
-/// it reads it nowhere or off its photograph), then the sRGB encode, rounded
-/// and clamped. `None` for the second on the reference's row and a row of an
-/// image that is not calibrated. Also the tile in the common colour space,
-/// encoded as it stands, for a row with one.
+/// row's record, each texel then taken out through the reference
+/// photograph's record by `from_common_linear` at the position the reference
+/// view reads it at (the reference's keypoint where it reads it nowhere or
+/// off its photograph), rounded and clamped. `None` for the second on the
+/// reference's row and a row of an image that is not calibrated. Also the
+/// tile in the common colour space, encoded by the sRGB encode as it stands,
+/// for a row with one.
 fn expected(
     state: &AppState,
     id: ReconId,
@@ -231,25 +278,13 @@ fn expected(
     let Some(common) = common else {
         return (rendered, None, None);
     };
-    let in_common = encoded(&common, &rendered, |_| [0.0; 3]);
+    let in_common = encoded(&common, &rendered, |_, linear| linear.map(srgb_encode));
     if observation == reference {
         return (rendered, None, Some(in_common));
     }
-    let image = image_of(track, reference);
-    let record = record_of(recon, image).expect("the reference is calibrated");
-    let camera = &recon.image_set.cameras[recon.image_set.images[image].camera_index as usize];
-    let (w, h) = (camera.width as f32, camera.height as f32);
-    let keypoint = crate::bench::observation_site(&track.observations[reference])
-        .expect("a site")
-        .pixel;
-    let keypoint = [keypoint[0] as f32, keypoint[1] as f32];
-    let positions = positions_of(recon, track, reference);
-    let corrected = encoded(&common, &rendered, |k| {
-        let at = match positions[k] {
-            Some([x, y]) if (0.0..=w).contains(&x) && (0.0..=h).contains(&y) => [x, y],
-            _ => keypoint,
-        };
-        record.log2_gains(at)
+    let (record, positions) = reference_reading(recon, track);
+    let corrected = encoded(&common, &rendered, |k, linear| {
+        record.from_common_linear(linear, positions[k])
     });
     (rendered, Some(corrected), Some(in_common))
 }
@@ -446,22 +481,18 @@ fn views_differing_only_by_their_records_match_the_reference() {
         .map(|view| {
             let pixels = (0..side * side)
                 .map(|k| {
-                    let gains = records[view].log2_gains(positions[view][k].unwrap());
-                    let level = |c: usize| {
-                        srgb_encode(surface[c] * gains[c].exp2())
-                            .round()
-                            .clamp(0.0, 255.0) as u8
-                    };
-                    egui::Color32::from_rgb(level(0), level(1), level(2))
+                    let stored =
+                        records[view].from_common_linear(surface, positions[view][k].unwrap());
+                    let [r, g, b] = stored.map(|v| v.round().clamp(0.0, 255.0) as u8);
+                    egui::Color32::from_rgb(r, g, b)
                 })
                 .collect();
             egui::ColorImage::new([side, side], pixels)
         })
         .collect();
     let reference = 0;
-    let reference_gains: Vec<[f32; 3]> = (positions[reference].iter())
-        .map(|p| records[reference].log2_gains(p.unwrap()))
-        .collect();
+    let reference_positions: Vec<[f32; 2]> =
+        (positions[reference].iter()).map(|p| p.unwrap()).collect();
     for view in 1..3 {
         assert!(
             largest_difference(&photographed[view], &photographed[reference]) > 8,
@@ -471,7 +502,8 @@ fn views_differing_only_by_their_records_match_the_reference() {
             &photographed[view],
             &positions[view],
             &records[view],
-            &reference_gains,
+            &records[reference],
+            &reference_positions,
             patch_frame,
         );
         assert!(
@@ -640,6 +672,7 @@ fn an_identity_record_draws_the_tile_as_rendered() {
             images
         ],
         ColourModel::identity(images, cameras).vignetting().to_vec(),
+        ColourModel::identity(images, cameras).response().to_vec(),
     )
     .unwrap();
     let model = StoredColourModel::new(
@@ -683,7 +716,12 @@ fn with_exposures_raised(recon: &SfmrReconstruction, stops: f32) -> SfmrReconstr
             ..*record
         })
         .collect();
-    let model = ColourModel::new(records, stored.model().vignetting().to_vec()).unwrap();
+    let model = ColourModel::new(
+        records,
+        stored.model().vignetting().to_vec(),
+        stored.model().response().to_vec(),
+    )
+    .unwrap();
     let raised = StoredColourModel::new(
         model,
         stored.image_record_standard_errors_stops_rgb().to_vec(),
@@ -703,7 +741,12 @@ fn with_exposure_raised(
     let stored = recon.colour_model();
     let mut records = stored.model().images().to_vec();
     records[image].exposure_offset += stops;
-    let model = ColourModel::new(records, stored.model().vignetting().to_vec()).unwrap();
+    let model = ColourModel::new(
+        records,
+        stored.model().vignetting().to_vec(),
+        stored.model().response().to_vec(),
+    )
+    .unwrap();
     let raised = StoredColourModel::new(
         model,
         stored.image_record_standard_errors_stops_rgb().to_vec(),
@@ -970,4 +1013,393 @@ fn the_frame_that_ticks_the_box_draws_the_current_model() {
         );
         assert!(*drawn != *old, "row {o} drew the old model's tile");
     }
+}
+
+/// What `observation`'s row draws with every camera's response the identity,
+/// in the arithmetic the panel used before the model had a response: the
+/// tile in the common colour space, each texel's linear value times the
+/// reference photograph's gain `2^(Δt + c + log2 v)` where the reference view
+/// reads it, then `srgb_encode`, rounded and clamped.
+fn as_before_the_response(
+    state: &AppState,
+    id: ReconId,
+    track: &EditableTrack,
+    observation: usize,
+) -> egui::ColorImage {
+    let recon = state.node(id).expect("loaded").recon();
+    let (rendered, common) = rendered_and_common(state, id, track, observation);
+    let (record, positions) = reference_reading(recon, track);
+    encoded(&common.expect("calibrated"), &rendered, |k, linear| {
+        let gains = record.recorded_log2_gains(positions[k]);
+        [0, 1, 2].map(|c| srgb_encode(linear[c] * gains[c].exp2()))
+    })
+}
+
+/// With every camera's response the identity, every row's mapped tile is
+/// bit for bit what the panel drew before the model had a response, on a
+/// model far from the identity: the response's encode adds nothing to the
+/// sRGB encode of the reference's gain.
+#[test]
+fn identity_responses_draw_what_the_srgb_mapping_drew() {
+    let recon = with_response(calibrated_demo(), CameraResponse::default());
+    let (state, id, label) = on_the_bench(recon);
+    let track = track(&state, id, &label);
+    let reference = reference_of(&track);
+    let mut panel = TrackBody::new();
+    panel.colour_correction = true;
+    let ctx = egui::Context::default();
+    let mut uploaded = Uploaded::new();
+    frames(&mut panel, &ctx, &state, &mut uploaded);
+    let mut corrected = 0;
+    for observation in (0..track.observations.len()).filter(|&o| o != reference) {
+        assert_eq!(colours(&panel)[observation], TileColour::Corrected);
+        let drawn = drawn_tile(&panel, &uploaded, observation);
+        assert!(
+            *drawn == as_before_the_response(&state, id, &track, observation),
+            "row {observation}"
+        );
+        assert!(*drawn != rendered(&state, id, &track, observation));
+        corrected += 1;
+    }
+    assert!(corrected >= 2);
+}
+
+/// The same with a picture whose texels are read at places across three
+/// photographs with vignetting: `in_reference_colour` with identity
+/// responses gives the pre-response arithmetic's levels exactly.
+#[test]
+fn in_reference_colour_with_identity_responses_is_the_srgb_mapping() {
+    let recon = with_response(calibrated_demo(), CameraResponse::default());
+    let model = recon.colour_model().model();
+    let (width, height) = (400, 300);
+    let records: Vec<PhotographColourRecord> = (0..2)
+        .map(|image| model.photograph_record(image, 0, width, height).unwrap())
+        .collect();
+    let side = 16;
+    let at = |view: usize, k: usize| {
+        let (x, y) = ((k % side) as f32, (k / side) as f32);
+        [
+            5.0 + 150.0 * view as f32 + 14.0 * x,
+            3.0 + 9.0 * y + 7.0 * view as f32,
+        ]
+    };
+    let picture = egui::ColorImage::new(
+        [side, side],
+        (0..side * side)
+            .map(|k| {
+                egui::Color32::from_rgb((k % 251) as u8, (k * 7 % 256) as u8, 255 - (k % 256) as u8)
+            })
+            .collect(),
+    );
+    let positions: Vec<Option<[f32; 2]>> = (0..side * side).map(|k| Some(at(1, k))).collect();
+    let reference_positions: Vec<[f32; 2]> = (0..side * side).map(|k| at(0, k)).collect();
+    let (state, id, label) = on_the_bench(calibrated_demo().clone());
+    let track = track(&state, id, &label);
+    let Stage::Track(payload) = &track.stage else {
+        panic!("a track-stage track");
+    };
+    let patch_frame = payload.patch_frame.as_ref().expect("a patch frame");
+    let drawn = tile::in_reference_colour(
+        &picture,
+        &positions,
+        &records[1],
+        &records[0],
+        &reference_positions,
+        patch_frame,
+    );
+    let pixels = (0..side * side).map(|k| {
+        let stored = picture.pixels()[k].to_array();
+        let row_gains = records[1].recorded_log2_gains(at(1, k));
+        let gains = records[0].recorded_log2_gains(at(0, k));
+        let level = |c: usize| {
+            let common = sfmtool_core::reconstruction::colour_model::srgb_decode(stored[c])
+                * (-row_gains[c]).exp2();
+            srgb_encode(common * gains[c].exp2())
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        egui::Color32::from_rgb(level(0), level(1), level(2))
+    });
+    let before = egui::ColorImage::new([side, side], pixels.collect());
+    assert!(drawn == before);
+    assert!(largest_difference(&drawn, &picture) > 8);
+}
+
+/// A row of one camera drawn against a reference photograph of another
+/// camera, where the two cameras' responses differ: `in_reference_colour`
+/// decodes each texel through the row's camera's response and encodes it
+/// through the reference photograph's camera's. With records of zero and no
+/// vignetting on both photographs the picture is then not the picture as
+/// rendered, which is what an encode through the row's own camera's response
+/// would give, nor what the reference camera's response on both sides gives.
+#[test]
+fn in_reference_colour_encodes_through_the_reference_cameras_response() {
+    let calibrated = ImageColourRecord {
+        calibrated: true,
+        ..ImageColourRecord::IDENTITY
+    };
+    let other = CameraResponse {
+        coefficient: -0.5,
+        covered_level: 250.0,
+        calibrated: true,
+    };
+    // Image 0, the reference, is of camera 0, and image 1, the row, of
+    // camera 1.
+    let model = ColourModel::new(
+        vec![calibrated; 2],
+        ColourModel::identity(2, 2).vignetting().to_vec(),
+        vec![other, SHOULDER],
+    )
+    .unwrap();
+    let (width, height) = (400, 300);
+    let reference = model.photograph_record(0, 0, width, height).unwrap();
+    let row = model.photograph_record(1, 1, width, height).unwrap();
+    let side = 16;
+    let picture = egui::ColorImage::new(
+        [side, side],
+        (0..side * side)
+            .map(|k| {
+                egui::Color32::from_rgb((k % 251) as u8, (k * 7 % 256) as u8, 255 - (k % 256) as u8)
+            })
+            .collect(),
+    );
+    let at = |k: usize| [20.0 + (k % side) as f32, 30.0 + (k / side) as f32];
+    let positions: Vec<Option<[f32; 2]>> = (0..side * side).map(|k| Some(at(k))).collect();
+    let reference_positions: Vec<[f32; 2]> = (0..side * side).map(at).collect();
+    let (state, id, label) = on_the_bench(calibrated_demo().clone());
+    let track = track(&state, id, &label);
+    let Stage::Track(payload) = &track.stage else {
+        panic!("a track-stage track");
+    };
+    let patch_frame = payload.patch_frame.as_ref().expect("a patch frame");
+    let through = |row: &PhotographColourRecord, reference: &PhotographColourRecord| {
+        tile::in_reference_colour(
+            &picture,
+            &positions,
+            row,
+            reference,
+            &reference_positions,
+            patch_frame,
+        )
+    };
+    let drawn = through(&row, &reference);
+    // Apart from the panel: the light the row's camera recorded, stored as
+    // the reference photograph's camera stores it.
+    let curve = other.curve();
+    let pixels = picture.pixels().iter().map(|pixel| {
+        let [r, g, b, _] = pixel.to_array();
+        let stored = curve.encode(SHOULDER.decode([r, g, b]));
+        let [r, g, b] = stored.map(|v| v.round().clamp(0.0, 255.0) as u8);
+        egui::Color32::from_rgb(r, g, b)
+    });
+    assert!(drawn == egui::ColorImage::new([side, side], pixels.collect()));
+    // One camera's response on both sides cancels and gives the picture as
+    // rendered; the two cameras' do not.
+    assert!(through(&row, &row) == picture);
+    assert!(through(&reference, &reference) == picture);
+    assert!(largest_difference(&drawn, &picture) > 8);
+}
+
+/// Whether the response on `recon`'s cameras moves some texel of `track`'s
+/// row `observation` in the common colour space: the tile has texels bright
+/// enough for the response to apply.
+fn response_moves_the_tile(
+    state: &AppState,
+    id: ReconId,
+    track: &EditableTrack,
+    observation: usize,
+) -> bool {
+    let recon = state.node(id).expect("loaded").recon();
+    let image = image_of(track, observation);
+    let rendered = rendered(state, id, track, observation);
+    let with = record_of(recon, image).expect("calibrated");
+    let without = record_of(&with_response(recon, CameraResponse::default()), image).unwrap();
+    common_through(recon, track, observation, &rendered, &with)
+        != common_through(recon, track, observation, &rendered, &without)
+}
+
+/// With a calibrated response with a strong shoulder on the camera and every
+/// calibrated image's record the identity, every row, the reference's and
+/// each other one, draws its tile as rendered byte for byte: the decode
+/// through the row's camera's response and the encode through the
+/// reference's, one camera, cancel. The tiles have texels the response
+/// moves.
+#[test]
+fn a_response_with_identity_records_draws_every_tile_as_rendered() {
+    let stored = calibrated_demo().colour_model();
+    let images = stored.model().images().len();
+    let cameras = stored.model().vignetting().len();
+    let identity = ColourModel::new(
+        vec![
+            ImageColourRecord {
+                calibrated: true,
+                ..ImageColourRecord::IDENTITY
+            };
+            images
+        ],
+        ColourModel::identity(images, cameras).vignetting().to_vec(),
+        vec![SHOULDER; cameras],
+    )
+    .unwrap();
+    let model = StoredColourModel::new(
+        identity,
+        stored.image_record_standard_errors_stops_rgb().to_vec(),
+        stored.calibration().cloned(),
+    )
+    .unwrap();
+    let (state, id, label) = on_the_bench(calibrated_demo().with_colour_model(model).unwrap());
+    let track = track(&state, id, &label);
+    let reference = reference_of(&track);
+    let mut panel = TrackBody::new();
+    panel.colour_correction = true;
+    let ctx = egui::Context::default();
+    let mut uploaded = Uploaded::new();
+    frames(&mut panel, &ctx, &state, &mut uploaded);
+    for observation in 0..track.observations.len() {
+        let colour = if observation == reference {
+            TileColour::Reference
+        } else {
+            TileColour::Corrected
+        };
+        assert_eq!(colours(&panel)[observation], colour);
+        assert!(
+            response_moves_the_tile(&state, id, &track, observation),
+            "row {observation} has no texel the response moves"
+        );
+        assert!(
+            *drawn_tile(&panel, &uploaded, observation)
+                == rendered(&state, id, &track, observation),
+            "row {observation}"
+        );
+    }
+}
+
+/// With a calibrated response on the camera and the calibrated records,
+/// each row of a calibrated image other than the reference's draws the tile
+/// core maps apart from the panel, through the row's record into the common
+/// colour space and out through the reference's `from_common_linear`, which
+/// is neither what the sRGB-only mapping draws nor what dropping the
+/// response from either side draws; the reference's own row draws its tile
+/// as rendered.
+#[test]
+fn a_response_is_applied_on_both_sides_of_the_mapping() {
+    let recon = with_response(calibrated_demo(), SHOULDER);
+    let (state, id, label) = on_the_bench(recon);
+    let track = track(&state, id, &label);
+    let reference = reference_of(&track);
+    let recon = state.node(id).expect("loaded").recon();
+    let without = with_response(recon, CameraResponse::default());
+    let (reference_record, positions) = reference_reading(recon, &track);
+    let (reference_without, _) = reference_reading(&without, &track);
+    let mut panel = TrackBody::new();
+    panel.colour_correction = true;
+    let ctx = egui::Context::default();
+    let mut uploaded = Uploaded::new();
+    frames(&mut panel, &ctx, &state, &mut uploaded);
+    let mut corrected = 0;
+    for observation in 0..track.observations.len() {
+        let drawn = drawn_tile(&panel, &uploaded, observation);
+        let rendered = rendered(&state, id, &track, observation);
+        if observation == reference {
+            assert_eq!(colours(&panel)[observation], TileColour::Reference);
+            assert!(
+                *drawn == rendered,
+                "the reference's row is drawn as rendered"
+            );
+            continue;
+        }
+        assert_eq!(colours(&panel)[observation], TileColour::Corrected);
+        assert!(response_moves_the_tile(&state, id, &track, observation));
+        let image = image_of(&track, observation);
+        let row = record_of(recon, image).unwrap();
+        let row_without = record_of(&without, image).unwrap();
+        let common = common_through(recon, &track, observation, &rendered, &row);
+        let common_without = common_through(recon, &track, observation, &rendered, &row_without);
+        let out = |common: &CommonColourTile, record: &PhotographColourRecord| {
+            encoded(common, &rendered, |k, linear| {
+                record.from_common_linear(linear, positions[k])
+            })
+        };
+        let expected = out(&common, &reference_record);
+        assert!(*drawn == expected, "row {observation} is the mapped tile");
+        for (what, other) in [
+            (
+                "the sRGB-only mapping",
+                out(&common_without, &reference_without),
+            ),
+            (
+                "no response on the row",
+                out(&common_without, &reference_record),
+            ),
+            (
+                "no response on the reference",
+                out(&common, &reference_without),
+            ),
+        ] {
+            assert!(*drawn != other, "row {observation} is {what}");
+        }
+        corrected += 1;
+    }
+    assert!(corrected >= 2);
+}
+
+/// A change of a camera's response alone, on a bench track whose `Arc` the
+/// version keeps and with every record as it was, maps the tiles again: the
+/// textures are new and each draws through the new response.
+#[test]
+fn a_change_of_response_alone_maps_the_tiles_again() {
+    let (mut state, id, label) = on_the_bench(with_response(calibrated_demo(), SHOULDER));
+    let track = track(&state, id, &label);
+    let reference = reference_of(&track);
+    let mut panel = TrackBody::new();
+    panel.colour_correction = true;
+    let ctx = egui::Context::default();
+    let mut uploaded = Uploaded::new();
+    frames(&mut panel, &ctx, &state, &mut uploaded);
+    let rows: Vec<usize> = (0..track.observations.len())
+        .filter(|&o| o != reference)
+        .collect();
+    let before: Vec<(egui::TextureId, egui::ColorImage)> = (rows.iter())
+        .map(|&o| {
+            let texture = panel.corrected_tiles[&o].as_ref().unwrap().id();
+            (texture, drawn_tile(&panel, &uploaded, o).clone())
+        })
+        .collect();
+
+    let softer = CameraResponse {
+        coefficient: -0.5,
+        ..SHOULDER
+    };
+    let changed = with_response(state.node(id).expect("loaded").recon(), softer);
+    assert_eq!(
+        changed.colour_model().model().images(),
+        state
+            .node(id)
+            .unwrap()
+            .recon()
+            .colour_model()
+            .model()
+            .images()
+    );
+    state.scene[0].history.push(
+        EditedReconstruction::new(Arc::new(changed)),
+        crate::document::PointMap::Removed(Vec::new()),
+        "a softer response",
+    );
+    assert!(Arc::ptr_eq(&self::track(&state, id, &label), &track));
+    frames(&mut panel, &ctx, &state, &mut uploaded);
+    let mut moved = 0;
+    for (&o, (texture, old)) in rows.iter().zip(&before) {
+        assert_eq!(colours(&panel)[o], TileColour::Corrected);
+        assert_ne!(
+            panel.corrected_tiles[&o].as_ref().unwrap().id(),
+            *texture,
+            "row {o} kept the old response's texture"
+        );
+        let (_, expected, _) = expected(&state, id, &track, o);
+        let drawn = drawn_tile(&panel, &uploaded, o);
+        assert!(*drawn == expected.expect("calibrated"), "row {o}");
+        moved += usize::from(*drawn != *old);
+    }
+    assert!(moved > 0, "no row's tile moved with the response");
 }

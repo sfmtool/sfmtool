@@ -687,6 +687,7 @@ addressable. No arguments.
       "patch_surfaces": false,            // holds patch surfaces (convert_to_patch_surfaces)
       "colour_model": {                   // what the colour model holds (calibrate_colour_model)
         "calibrated_images": 17,          //   the images it holds as calibrated
+        "cameras_with_response": 0,       //   the cameras whose response it holds as calibrated
         "held_out_leftover_stops_rgb": [0.086, 0.075, 0.113]  // the last joint calibration's; null where none is
       },
       "index_files": {                   // the files beside this node's .sfmr
@@ -5515,12 +5516,14 @@ whose deleted slots close up first (§ "The editing family").
 does, with `"operation": "Calibrate colour model"`, `"Calibrate images not
 calibrated"` or `"Drop colour model"` in a handle; a cancelled one pushes no
 version. The `report` is the Action Log sentence and the `label` the version's,
-which for the joint calibration carries the held-out leftover:
+which for the joint calibration carries the held-out leftover, and says
+where the fit on every point did not converge in the words of
+[calibrate-colour-model.md](edits/calibrate-colour-model.md#the-version):
 
 ```jsonc
 { "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
   "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops",
-  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops, from 259 points and 1235 observations in 3 rounds (v3 → v4)",
+  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 259 points and 1235 observations in 3 rounds; response calibrated: by no camera; response not calibrated: camera 0 (not better: held-out leftover 2.95 stored levels with the response, not below 2.94 without) (v3 → v4)",
   "dirty": true, "changed": true }
 ```
 
@@ -5528,9 +5531,9 @@ The other two report *"Calibrated 1 image of seoul_bull that was not
 calibrated: judged against the held-out leftover R 0.086, G 0.075, B 0.113
 stops, 16 images calibrated already"*, with the images left not calibrated and
 their reasons where there are any, and *"Dropped the colour model of
-seoul_bull: 17 of 17 images were calibrated and 1 of 1 camera had a vignetting
-curve"*. A calibration that leaves the model as it was pushes no version and
-replies `"changed": false`. `get_scene`'s `colour_model` and
+seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting
+curve and 0 had a calibrated response"*. A calibration that leaves the model
+as it was pushes no version and replies `"changed": false`. `get_scene`'s `colour_model` and
 `get_camera_image`'s `colour_calibrated` read what each left.
 
 Each is refused at once, in the sentence its greyed entry in the Scene tree

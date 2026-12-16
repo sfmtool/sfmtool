@@ -486,7 +486,8 @@ and `sfm embed-patches` passes it.
 with read-only arrays, in the one spelling a file stores (`+0` for a `-0`,
 the format's one `NaN`), as `observation_readings` and `measurements` are
 built on each read. `colour_model_is_identity` is `True` where no image is
-calibrated and no camera has a vignetting curve, which `sfm merge` reads to
+calibrated and no camera has a vignetting curve or a response (a covered
+radius, a covered level or a calibrated response), which `sfm merge` reads to
 say when it leaves an input's colour model out. A `load` followed by a
 `save` writes the file's `colour_model/` section as it was read, and the
 dict of `read_sfmr`, `write_sfmr` and `from_data` holds it under
@@ -500,7 +501,38 @@ operation of the same name on `SfmrReconstruction`
 - `calibrate_colour_model(images, *, min_observations=None,
   min_texels=None, trim_share=None, max_rounds=None, tolerance_stops=None,
   sampler=None, progress=None)` calibrates jointly and returns
-  `(reconstruction, report)`;
+  `(reconstruction, report)`. Beside the records, the vignetting and the
+  held-out leftover in stops, its report holds `rounds` and `converged`,
+  the rounds of the fit on every point that gave the model and whether it
+  met its tolerance rather than ending on `max_rounds`, that fit holding no
+  response where it did not (`True` where nothing was calibrated),
+  and the core's response
+  figures: `held_out_leftover_levels_rgb`, the held-out leftover in stored
+  levels per channel (`NaN` where nothing was calibrated);
+  `camera_response_coefficients`, `camera_response_covered_levels` and
+  `camera_response_calibrated`, per camera, the response the model holds;
+  `camera_response_log2_gains_at_covered_levels`, per camera, the
+  response's `log2 w` at its covered level, in stops
+  (`CameraResponse::log2_gain` there, `0` for a response that is not
+  calibrated);
+  `camera_response_coefficient_standard_errors`, per camera, the standard
+  error of the response's coefficient from the jackknife over groups of
+  photographs, and `camera_response_z_values`, per camera, the
+  coefficient in absolute value over it, both `NaN` for a camera the
+  jackknife was not read for (one with no data, one refused before it, and
+  every camera where nothing was calibrated), and the standard error
+  infinite and `z` `0` for a camera whose views are in fewer than three
+  groups; and `camera_response_reasons`, per camera `None` where its
+  response is calibrated and otherwise a dict shaped as an entry of
+  `not_calibrated_reasons` is: its `reason` is `"no_data"`,
+  `"not_converged"`, `"not_increasing"`, `"not_better"` with the
+  camera's held-out leftover in stored levels, its three channels'
+  residuals taken together, without and with the responses,
+  `levels_without` and `levels_with` (two floats, the second not below the
+  first or one of them `NaN`), or `"not_determined"` with `z`, the `min_z`
+  it was under (3)
+  and the `coefficient_standard_error` (the core's
+  `UncalibratedResponseReason`);
 - `calibrate_uncalibrated_images(images, *, min_observations=None,
   min_texels=None, trim_share=None, sampler=None, progress=None)`
   calibrates the images the model holds as not calibrated against its
@@ -519,7 +551,8 @@ operation of the same name on `SfmrReconstruction`
 - `drop_colour_model()` returns `(reconstruction, dropped)`: the
   reconstruction with the identity model, or as it is, content hash
   included, where it holds the identity model already, and a dict of what
-  the model held, `calibrated_images` and `cameras_with_vignetting` (the
+  the model held, `calibrated_images`, `cameras_with_vignetting` and
+  `cameras_with_response`, the cameras whose response was calibrated (the
   core's `DroppedColourModel`).
 
 `images` is one decoded image per image, or an `ImagePyramidSet`, as
@@ -545,8 +578,11 @@ camera counts in Rust (`StoredColourModel::from_columns`), and `None`
 replaces it with the identity model. A refusal raises `ValueError` naming
 `colour_model`: columns of another image or camera count, an identity
 model of other counts among them, channel offsets that do not sum to zero,
-a record on an image that is not calibrated, a standard error on one, and a
-calibration record that does not match the images calibrated. A key the
+a record on an image that is not calibrated, a standard error on one, a
+response coefficient on a camera whose response is not calibrated, a
+covered level outside `0 ..= 255`, a response that is not strictly
+increasing, and a calibration record that does not match the images
+calibrated. A key the
 dict does not define raises `ValueError`, a column of another dtype
 `TypeError` and a missing column `KeyError`, as for the dict `write_sfmr`
 takes (below). The model given replaces
@@ -554,8 +590,15 @@ what the call would carry: where the same call renames an image, which the
 rule below would leave not calibrated, the image holds the record the dict
 gives it. Without the keyword the call carries the model by the rule below.
 
-**The dict.** `colour_model` is a dict of the section's six columns, under
-the names of their entries, and `calibration`, a dict or `None`:
+**The dict.** `colour_model` is a dict of the section's nine columns, under
+the names of their entries, and `calibration`, a dict or `None`. The three
+columns of the response are `camera_response_q2` `(C,)` float32, each
+camera's coefficient; `camera_response_covered_levels` `(C,)` float32, its
+covered level; and `camera_response_status` `(C,)` uint8, `0` not
+calibrated and `1` calibrated. The `calibration` dict holds
+`held_out_leftover_levels_rgb`, three numbers, or `None` where the
+calibration that fitted the records did not measure it, as for a version 19
+file read:
 
 - a key the dict, its `calibration` or the calibration's `options` does
   not define raises `ValueError`, a column that is not an array of its
@@ -584,10 +627,15 @@ curve its record was fitted with, or resets it:
 - an image is **carried by name** where the source holds an image of its
   name. Where a name occurs twice in the source, the first image of that
   name is carried, to one image;
-- a camera takes the vignetting curve and covered radius of a source
-  camera where at least one image carried by name uses it, every such
-  image used that one source camera, and the two cameras have the same
-  width and height. The cameras' indexes play no part, so a call that
+- a camera takes the vignetting curve and covered radius, and the response
+  with its covered level and status, of a source camera where at least one
+  image carried by name uses it, every such image used that one source
+  camera, and the two cameras have the same width and height. A response
+  is carried and reset with the vignetting, by this one rule, although it
+  does not depend on the camera's size: a camera has all of its curves or
+  none, and here a curve stands for both. A camera that takes no curve has
+  the identity response, a coefficient of `0`, a covered level of `0` and
+  not calibrated. The cameras' indexes play no part, so a call that
   renumbers the cameras moves each curve with its images. Any other camera
   has no curve: one that no carried image uses, one whose carried images
   used two source cameras, and one of another size. So images moved from
@@ -778,7 +826,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the version 19 colour model as `colour_model`, a dict of the section's six columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20) as `colour_model`, a dict of the section's nine columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |
