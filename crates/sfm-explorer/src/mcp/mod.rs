@@ -2673,7 +2673,8 @@ fn done(reply: JsonReply) -> Outcome {
 /// where a hand left it -- so the re-snap the Edit menu's own Undo and Redo make
 /// around these `AppState` calls is made here too, the viewport being
 /// [`Viewer3D`]'s and not the state's. `camera_lock::resnap_camera_view` is a
-/// no-op with no camera view open, and while a camera is held in hand.
+/// no-op with no camera view open, and while a camera is held in hand it only
+/// moves camera view and the lock to their photograph's new index.
 ///
 /// Only where the move succeeded: a refusal landed on no version, and snapping
 /// then would take a free-look offset away from the human for nothing.

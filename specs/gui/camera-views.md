@@ -1115,7 +1115,9 @@ Camera view also ends, with the viewport where it stands, when the photograph
 it looks through is deleted, by Delete Image or by a redo of one, or is taken
 out by an undo of the Add Images that brought it in, as
 [edit-history.md](edit-history.md) says; an undo that puts a deleted image back
-does not enter it again.
+does not enter it again. An animated entry still easing toward such a
+photograph lands with no camera view, and one easing toward a photograph that
+an edit moved to another index lands on that index.
 
 ---
 

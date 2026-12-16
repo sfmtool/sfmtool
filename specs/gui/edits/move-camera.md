@@ -261,6 +261,15 @@ the photograph in front of the reviewer exactly as their own Undo would. A
 camera held in hand suppresses the re-snap either way: a commit is what releases
 a lock, and until then the viewport is showing the pending pose.
 
+A cursor move that crosses a `Sort Images by Name` or a `Delete Image` gives the
+held photograph another index. The lock follows it by name, with camera view
+(`camera_lock::follow_camera_view_image`), so a commit moves the photograph that
+was taken in hand. Where the version at the cursor has no image of that name,
+because the move redid the deletion of the held photograph or undid the Add
+Images that brought it in, the lock is dropped with nothing committed, there
+being no image to commit the pose to, and camera view ends with the viewport
+where it stands ([`../edit-history.md`](../edit-history.md)).
+
 ### The wire
 
 `move_camera_image { reconstruction_label, camera_image, world_from_camera:
