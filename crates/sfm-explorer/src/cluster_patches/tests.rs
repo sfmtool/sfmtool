@@ -242,7 +242,9 @@ fn assert_the_file_holds_what_the_two_cli_steps_make(dir: &Path) {
     }
     let index_path = state.sift_index(id).expect("built").path.clone();
     let forest = LazyKdForestU8::open(&index_path, KdfOpenOptions::default()).unwrap();
-    let (indexes, distances_sq) = forest.self_join_with_distances(11, 128, None).unwrap();
+    let (indexes, distances_sq) = forest
+        .self_join_with_distances(11, 128, None, &Progress::none())
+        .unwrap();
     let params = BackgroundFloorParams {
         d: 10,
         alpha: 0.8,

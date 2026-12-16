@@ -159,7 +159,8 @@ fn u8_file_queries_match_eager_results_and_checks() {
         );
         for k in [0, 3, 80] {
             assert_eq!(
-                lazy.self_join_with_distances(k, 30, None).unwrap(),
+                lazy.self_join_with_distances(k, 30, None, &Progress::none())
+                    .unwrap(),
                 forest.search_batch_with_distances(&points, n, k, 30, None)
             );
         }

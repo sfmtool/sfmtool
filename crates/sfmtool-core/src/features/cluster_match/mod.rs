@@ -275,7 +275,7 @@ impl std::error::Error for LazyClusterError {}
 
 /// [`background_floor_clusters`] over a forest that stays on disk.
 ///
-/// The k-NN table comes from [`LazyKdForestU8::self_join_with_distances_progress`]
+/// The k-NN table comes from [`LazyKdForestU8::self_join_with_distances`]
 /// rather than from a forest built here, so neither the corpus nor the index is
 /// held in memory: what is resident is the file's bounded cache and the
 /// `N x (d + 1)` neighbour table. Results are identical to the in-memory
@@ -302,7 +302,7 @@ pub fn background_floor_clusters_lazy(
     validate_floor_corpus(n, image_starts, params).map_err(LazyClusterError::Cluster)?;
     let k = params.d + 1;
     let (indexes, distances_sq) = forest
-        .self_join_with_distances_progress(k, params.forest.max_leaf_checks, None, progress)
+        .self_join_with_distances(k, params.forest.max_leaf_checks, None, progress)
         .map_err(LazyClusterError::Kdf)?;
     background_floor_clusters_from_neighbors(
         n,

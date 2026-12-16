@@ -84,9 +84,7 @@ impl<S: KdfScalar> LazyKdForest<S> {
         k: usize, max_leaf_checks: usize, max_dist: Option<f32>)
         -> Result<(Vec<u32>, Vec<f32>, LazyQueryStats), KdfError>;
     pub fn self_join_with_distances(&self, k: usize, max_leaf_checks: usize,
-        max_dist: Option<f32>) -> Result<(Vec<u32>, Vec<f32>), KdfError>;
-    pub fn self_join_with_distances_progress(&self, k: usize,
-        max_leaf_checks: usize, max_dist: Option<f32>, progress: &Progress<'_>)
+        max_dist: Option<f32>, progress: &Progress<'_>)
         -> Result<(Vec<u32>, Vec<f32>), KdfError>;
     pub fn new_scratch(&self) -> LazySearchScratch<S>;
     pub fn len(&self) -> usize;
@@ -124,10 +122,10 @@ summed over the batch, which is what read amplification is computed from.
 `self_join_with_distances` queries every stored descriptor against the forest,
 reading each query from the file rather than taking the corpus as a slice, so a
 whole-corpus self-join needs memory for the cache and the `n * k` result table,
-not for the corpus; the `_progress` variant reports a count of answered queries
-and stops with `KdfError::Cancelled`. `new_scratch` returns a
-`LazySearchScratch`, the per-worker queue, dedup sets and buffers that the batch
-calls allocate once per worker rather than once per query.
+not for the corpus; it reports a count of answered queries through `progress`
+and stops with `KdfError::Cancelled` when that is cancelled. `new_scratch`
+returns a `LazySearchScratch`, the per-worker queue, dedup sets and buffers that
+the batch calls allocate once per worker rather than once per query.
 
 `KdForest::read_kdf` rebuilds a full in-memory forest from the file without
 running a build: the file stores the exact topology, leaf membership and feature

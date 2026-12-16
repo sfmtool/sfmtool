@@ -324,7 +324,7 @@ fn validate_loaded_tree<S: ForestScalar>(
 }
 
 /// How many self-join queries pass between two counts
-/// [`LazyKdForest::self_join_with_distances_progress`] reports.
+/// [`LazyKdForest::self_join_with_distances`] reports.
 ///
 /// Large enough that the reporting costs nothing against the searches, and
 /// small enough that the bar moves many times over a corpus of a few thousand
@@ -621,26 +621,16 @@ where
     ///
     /// Peak memory is the cache budget plus the `n * k` result table, not the
     /// corpus.
-    pub fn self_join_with_distances(
-        &self,
-        k: usize,
-        max_leaf_checks: usize,
-        max_dist: Option<f32>,
-    ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
-        self.self_join_with_distances_progress(k, max_leaf_checks, max_dist, &Progress::none())
-    }
-
-    /// [`self_join_with_distances`](Self::self_join_with_distances), reporting
-    /// a count of the queries answered through `progress` and stopping when it
-    /// is cancelled.
     ///
-    /// The flag is read in front of every query, which is one relaxed load
-    /// against a forest search, and a cancelled join returns
-    /// [`KdfError::Cancelled`] rather than a partly filled table. The count is
-    /// reported once per `SELF_JOIN_REPORT_EVERY` queries, so a join over
-    /// forty million descriptors sends tens of thousands of reports rather
-    /// than forty million. The answers are the same either way.
-    pub fn self_join_with_distances_progress(
+    /// The join reports a count of the queries answered through `progress`
+    /// and stops when it is cancelled. The flag is read in front of every
+    /// query, which is one relaxed load against a forest search, and a
+    /// cancelled join returns [`KdfError::Cancelled`] rather than a partly
+    /// filled table. The count is reported once per `SELF_JOIN_REPORT_EVERY`
+    /// queries, so a join over forty million descriptors sends tens of
+    /// thousands of reports rather than forty million. The answers are the
+    /// same either way.
+    pub fn self_join_with_distances(
         &self,
         k: usize,
         max_leaf_checks: usize,
