@@ -206,6 +206,18 @@ fn validate_pattern_rejects_malformed_patterns() {
 }
 
 #[test]
+fn normalize_pattern_writes_backslashes_as_slashes_and_trims() {
+    assert_eq!(
+        normalize_pattern("  imgs\\left\\cam_%04d.jpg \n").as_deref(),
+        Ok("imgs/left/cam_%04d.jpg")
+    );
+    assert_eq!(normalize_pattern("*.jpg").as_deref(), Ok("*.jpg"));
+    // The check runs on the normalized text: `..\x.jpg` is `../x.jpg`.
+    assert!(normalize_pattern("..\\x.jpg").unwrap_err().contains(".."));
+    assert!(normalize_pattern("   ").unwrap_err().contains("empty"));
+}
+
+#[test]
 fn pattern_literal_is_the_text_of_a_pattern_without_wildcards_or_frame_fields() {
     assert_eq!(
         pattern_literal("photos/DSC_0042.JPG").as_deref(),

@@ -617,7 +617,11 @@ fn make_mipmap(image_path: &Path, image: &ImageU8, progress: &Progress) -> Resul
 /// or the error that stopped the read. The file is read in 64 KiB chunks,
 /// and `progress` is checked for cancellation before each one: [`Cancelled`]
 /// when it is cancelled.
-pub(crate) fn xxh128_of_file(
+///
+/// This is the image identity hash a `.sift` file records as
+/// `image_file_xxh128` and an `embedded_patches` reconstruction stores per
+/// image.
+pub fn xxh128_of_file(
     path: &Path,
     progress: &Progress,
 ) -> Result<std::io::Result<(String, u64)>, Cancelled> {

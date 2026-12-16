@@ -1,16 +1,14 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Malformed input to the ``sfmtool.analysis`` alignment, correspondence,
-merge and image-pair-graph bindings raises ``ValueError`` naming what is
-wrong, where each once raised ``PanicException``."""
+"""Malformed input to the ``sfmtool.analysis`` alignment, correspondence and
+merge bindings raises ``ValueError`` naming what is wrong, where each once
+raised ``PanicException``."""
 
 import numpy as np
 import pytest
 
 from sfmtool.analysis import (
-    build_covisibility_pairs,
-    build_frustum_intersection_pairs,
     compute_narrow_track_mask,
     find_point_correspondences,
     merge_points_and_tracks,
@@ -54,29 +52,6 @@ def test_find_point_correspondences_track_column_lengths():
             _u32([0]),
             _u32([0]),
             _u32([0]),
-        )
-
-
-def test_build_covisibility_pairs_image_index_out_of_range():
-    with pytest.raises(ValueError, match="holds image 5, out of range for 1 images"):
-        build_covisibility_pairs(TWO_POSES[:1], _u32([0, 0]), _u32([0, 5]))
-
-
-def test_build_frustum_intersection_pairs_short_intrinsics():
-    one = np.ones(1)
-    with pytest.raises(ValueError, match="fx has 1 values but 2 images"):
-        build_frustum_intersection_pairs(
-            TWO_POSES,
-            np.zeros((2, 3)),
-            one,
-            one,
-            one,
-            one,
-            _u32([10]),
-            _u32([10]),
-            np.ones((2, 4), dtype=np.uint32),
-            np.ones(2),
-            np.full(2, 2.0),
         )
 
 

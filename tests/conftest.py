@@ -1262,7 +1262,7 @@ def enlarge_embedded_reconstruction(sfmr_path: Path, factor: int) -> Path:
     them: its cameras, its keypoints and its photographs' hashes. Its points
     and patches, in world space, are unchanged."""
     from sfmtool.reconstruction import SfmrReconstruction
-    from sfmtool.sift.file import xxh128_of_file
+    from sfmtool.sift import xxh128_of_file
 
     recon = SfmrReconstruction.load(sfmr_path)
     paths = [Path(recon.workspace_dir) / name for name in recon.image_names]
@@ -1295,7 +1295,7 @@ def enlarge_sift_workspace(sfmr_path: Path, factor: int) -> Path:
     )
     from sfmtool.reconstruction import SfmrReconstruction
     from sfmtool.sift import image_readings_from_rgb
-    from sfmtool.sift.file import xxh128_of_file
+    from sfmtool.sift import xxh128_of_file
     from sfmtool.workspace import recorded_image_to_gray
 
     workspace_dir = sfmr_path.parent

@@ -23,10 +23,7 @@ import pytest
 from click.testing import CliRunner
 
 import sfmtool._embed_patches as ep
-from sfmtool._patch_compaction import (
-    image_file_hashes_from_images,
-    image_file_hashes_from_sift,
-)
+from sfmtool._patch_compaction import image_file_hashes_from_images
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.fileio import verify_sfmr
 from sfmtool.cli import main
@@ -186,13 +183,16 @@ def test_embed_patches_rejects_already_embedded(seoul_bull_workspace, tmp_path):
     assert "already embedded_patches" in result.output
 
 
-def test_image_file_hashes_from_sift_matches_metadata(seoul_bull_workspace):
-    """image_file_hashes_from_sift reads the .sift image_file_xxh128 (16 bytes),
-    matching the value re-hashing the image bytes would produce."""
+def test_to_embedded_patches_hashes_match_the_image_bytes(seoul_bull_workspace):
+    """``to_embedded_patches`` reads each image's hash from its .sift
+    ``image_file_xxh128`` (16 bytes), the value re-hashing the image bytes
+    gives."""
     recon = SfmrReconstruction.load(seoul_bull_workspace)
-    from_sift = image_file_hashes_from_sift(recon)
+    from_sift = [
+        bytes(h) for h in recon.to_embedded_patches(extent_value=5.0).image_file_hashes
+    ]
     assert len(from_sift) == recon.image_count
-    assert all(isinstance(h, bytes) and len(h) == 16 for h in from_sift)
+    assert all(len(h) == 16 for h in from_sift)
     # Same identity hash as re-hashing the image bytes (the .sift records exactly
     # that digest).
     assert from_sift == image_file_hashes_from_images(recon)
@@ -302,12 +302,11 @@ def test_embed_patches_sources_hashes_from_embedded_not_sift(
 ):
     """The re-layered pipeline's only ``.sift`` read is the ``to_embedded_patches``
     bridge; it sources image hashes from the embedded recon, not by re-reading the
-    ``.sift`` files. The run spies on the sift-hash helper, which it never calls.
+    ``.sift`` files.
     """
     run = default_embed_patches_run
     recon, out = run.recon, run.out
     assert out.feature_source == "embedded_patches"
-    assert run.sift_hash_reads == 0, "embed_patches re-read .sift for hashes"
     # The hashes are exactly the bridge's (images aren't culled, only points), so
     # they match what to_embedded_patches set — not a re-hash or a .sift re-read.
     expected = recon.to_embedded_patches(extent_value=5.0).image_file_hashes

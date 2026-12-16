@@ -139,16 +139,18 @@ pub fn write_camrig<'py>(
         .map_err(write_err)
 }
 
-/// Validate a `.camrig` image pattern's structure.
+/// Validate a `.camrig` image pattern and return it in the form a `.camrig`
+/// stores: each `\` written as `/` and surrounding whitespace removed.
 ///
-/// Raises `ValueError` (with the reason) when the pattern is not a valid
-/// `.camrig` image pattern: empty, absolute, containing a `..` component, a
-/// `**` that is not a whole path segment, or more than one frame field. The
-/// `sfmtool-camrig-format` crate owns the rule, so workspace tooling and the format's
-/// own `validate()` agree by construction.
+/// Raises `ValueError` (with the reason) when the normalized pattern is not a
+/// valid `.camrig` image pattern: empty, absolute, containing a `..`
+/// component, a `**` that is not a whole path segment, a space-padded frame
+/// field, or more than one frame field. The `sfmtool-camrig-format` crate owns
+/// the rule, so workspace tooling and the format's own `validate()` agree by
+/// construction.
 #[pyfunction]
-pub fn validate_camrig_pattern(pattern: &str) -> PyResult<()> {
-    sfmtool_camrig_format::validate_pattern(pattern)
+pub fn validate_camrig_pattern(pattern: &str) -> PyResult<String> {
+    sfmtool_camrig_format::normalize_pattern(pattern)
         .map_err(pyo3::exceptions::PyValueError::new_err)
 }
 

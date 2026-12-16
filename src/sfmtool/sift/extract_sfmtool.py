@@ -24,7 +24,7 @@ from sfmtool._sfmtool import THUMBNAIL_SIZE
 from sfmtool._sfmtool.sift import ImageToGray, default_concurrent_images
 from sfmtool.fileio import read_image_rgb
 from sfmtool.sift.extract import SiftExtractionError, _image_readings_fields
-from sfmtool.sift.file import xxh128_of_file
+from sfmtool._sfmtool.sift import xxh128_of_file
 from sfmtool.workspace import sfmtool_workspace_marker
 
 __all__ = [

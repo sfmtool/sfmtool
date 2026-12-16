@@ -14,9 +14,10 @@ valid ``embedded_patches`` :class:`SfmrReconstruction` (inline ``keypoints_xy``,
 per-point patch frame + optional bitmaps, ``image_file_hashes``,
 ``feature_source = "embedded_patches"``).
 
-:func:`image_file_hashes_from_images` / :func:`image_file_hashes_from_sift`
-compute the per-image identity hashes an ``embedded_patches`` file stores in
-place of the ``.sift`` link. The :mod:`sfmtool._embed_patches` orchestration and
+:func:`image_file_hashes_from_images` computes the per-image identity hashes
+an ``embedded_patches`` file stores in place of the ``.sift`` link, from the
+image bytes; ``SfmrReconstruction.to_embedded_patches`` reads the same hashes
+from the ``.sift`` files. The :mod:`sfmtool._embed_patches` orchestration and
 the ``xform`` localize-keypoints op both write back through this module.
 """
 
@@ -41,43 +42,10 @@ def image_file_hashes_from_images(recon: SfmrReconstruction) -> list[bytes]:
     the digest's 16 bytes, most significant first, as expected by
     :meth:`SfmrReconstruction.clone_with_changes`.
     """
-    from sfmtool.sift.file import xxh128_of_file
+    from sfmtool._sfmtool.sift import xxh128_of_file
 
     ws = Path(recon.workspace_dir)
     return [bytes.fromhex(xxh128_of_file(ws / name)) for name in recon.image_names]
-
-
-def image_file_hashes_from_sift(recon: SfmrReconstruction) -> list[bytes]:
-    """The per-image ``image_file_hashes`` read from each image's ``.sift``
-    ``image_file_xxh128`` metadata (hex → 16 bytes).
-
-    This is the image-identity hash recorded when the features were extracted —
-    the same value :func:`image_file_hashes_from_images` would recompute, but read
-    straight from the ``.sift`` rather than re-hashing the (potentially large)
-    image bytes. It matches the value ``SfmrReconstruction.to_embedded_patches``
-    reads internally; :func:`embed_patches` now sources its hashes from the
-    converted recon (``embedded.image_file_hashes``), so this is retained as a
-    standalone helper rather than a pipeline step.
-
-    Raises:
-        FileNotFoundError: naming the image whose ``.sift`` cannot be resolved (the
-            hash source the format requires for an ``embedded_patches`` file).
-    """
-    from sfmtool.sift.file import get_sift_path_from_recon
-    from sfmtool.fileio import SiftFile
-
-    hashes: list[bytes] = []
-    for name in recon.image_names:
-        sift_path = get_sift_path_from_recon(recon, name)
-        try:
-            meta = SiftFile(sift_path).metadata
-        except FileNotFoundError as e:
-            raise FileNotFoundError(
-                f"no resolvable .sift for image {name!r} (needed for "
-                f"image_file_hashes): {sift_path}"
-            ) from e
-        hashes.append(bytes.fromhex(meta["image_file_xxh128"]))
-    return hashes
 
 
 def reference_observations_from_images(

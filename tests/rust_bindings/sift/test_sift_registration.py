@@ -14,6 +14,7 @@ _EXPECTED_FUNCTIONS = (
     "image_readings_from_rgb",
     "ImageReadings",
     "ImageToGray",
+    "xxh128_of_file",
 )
 
 

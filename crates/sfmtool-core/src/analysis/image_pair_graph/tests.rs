@@ -388,3 +388,126 @@ fn test_frustum_intersection_input_errors() {
     );
     assert!(call(&two, &hist).is_ok());
 }
+
+#[test]
+fn reconstruction_covisibility_pairs_reads_the_poses_and_tracks() {
+    let recon = SfmrReconstruction::demo(200);
+    let quaternions = pose_quaternions(&recon);
+    let tracks = &recon.point_set.tracks;
+    let points: Vec<u32> = tracks.iter().map(|t| t.point_index).collect();
+    let images: Vec<u32> = tracks.iter().map(|t| t.image_index).collect();
+    for angle in [45.0, 180.0] {
+        let mut from_recon = reconstruction_covisibility_pairs(&recon, angle).unwrap();
+        let mut from_slices =
+            build_covisibility_pairs(&quaternions, recon.image_count(), &points, &images, angle)
+                .unwrap();
+        assert!(!from_recon.is_empty());
+        // Ties in the count come out in hash order, so compare as sets.
+        from_recon.sort_unstable();
+        from_slices.sort_unstable();
+        assert_eq!(from_recon, from_slices);
+    }
+    // The quaternions are the poses', in w, x, y, z order.
+    let q = recon.image_set.images[3].quaternion_wxyz.quaternion();
+    assert_eq!(quaternions[12..16], [q.w, q.i, q.j, q.k]);
+}
+
+#[test]
+fn reconstruction_frustum_intersection_pairs_needs_depth_statistics() {
+    // The demo carries no depth statistics until they are computed.
+    let mut recon = SfmrReconstruction::demo(200);
+    let options = FrustumIntersectionOptions::default();
+    let err = reconstruction_frustum_intersection_pairs(&recon, &options).unwrap_err();
+    assert_eq!(err, ImagePairGraphError::NoDepthStatistics);
+    assert!(err.to_string().contains("depth statistics"));
+
+    recon.recompute_depth_statistics().unwrap();
+    let pairs = reconstruction_frustum_intersection_pairs(&recon, &options).unwrap();
+    assert!(!pairs.is_empty());
+    assert!(pairs.iter().all(|&(i, j, v)| i < j && v > 0.0));
+    assert!(pairs.windows(2).all(|w| w[0].2 >= w[1].2));
+    // The same seed gives the same pairs; the volumes are estimates, so
+    // another seed moves some of them.
+    assert_eq!(
+        reconstruction_frustum_intersection_pairs(&recon, &options).unwrap(),
+        pairs
+    );
+    let reseeded = FrustumIntersectionOptions { seed: 7, ..options };
+    assert_ne!(
+        reconstruction_frustum_intersection_pairs(&recon, &reseeded).unwrap(),
+        pairs
+    );
+}
+
+#[test]
+fn reconstruction_frustum_intersection_pairs_reads_the_intrinsics_and_histograms() {
+    let mut recon = SfmrReconstruction::demo(200);
+    recon.recompute_depth_statistics().unwrap();
+    // Leave image 0 without a histogram range: it is left out of every pair.
+    recon.image_set.depth_statistics.images[0].histogram_min_z = None;
+    let n = recon.image_count();
+    let k: Vec<_> = (0..n)
+        .map(|i| recon.image_intrinsics(i).intrinsic_matrix())
+        .collect();
+    let size: Vec<_> = (0..n)
+        .map(|i| {
+            let c = recon.image_intrinsics(i);
+            (c.width, c.height)
+        })
+        .collect();
+    let translations: Vec<f64> = recon
+        .image_set
+        .images
+        .iter()
+        .flat_map(|im| {
+            [
+                im.translation_xyz.x,
+                im.translation_xyz.y,
+                im.translation_xyz.z,
+            ]
+        })
+        .collect();
+    let stats = &recon.image_set.depth_statistics;
+    let min_z: Vec<f64> = stats
+        .images
+        .iter()
+        .map(|s| s.histogram_min_z.unwrap_or(f64::NAN))
+        .collect();
+    let max_z: Vec<f64> = stats
+        .images
+        .iter()
+        .map(|s| s.histogram_max_z.unwrap_or(f64::NAN))
+        .collect();
+    let options = FrustumIntersectionOptions {
+        near_percentile: 10.0,
+        far_percentile: 80.0,
+        num_samples: 30,
+        angle_threshold_deg: 120.0,
+        seed: 3,
+    };
+    let from_slices = build_frustum_intersection_pairs(
+        &pose_quaternions(&recon),
+        &translations,
+        n,
+        &k.iter().map(|k| k[(0, 0)]).collect::<Vec<_>>(),
+        &k.iter().map(|k| k[(1, 1)]).collect::<Vec<_>>(),
+        &k.iter().map(|k| k[(0, 2)]).collect::<Vec<_>>(),
+        &k.iter().map(|k| k[(1, 2)]).collect::<Vec<_>>(),
+        &size.iter().map(|s| s.0).collect::<Vec<_>>(),
+        &size.iter().map(|s| s.1).collect::<Vec<_>>(),
+        &recon.image_set.depth_histogram_counts.concat(),
+        &min_z,
+        &max_z,
+        stats.num_histogram_buckets as usize,
+        options.near_percentile,
+        options.far_percentile,
+        options.num_samples,
+        options.angle_threshold_deg,
+        options.seed,
+    )
+    .unwrap();
+    let from_recon = reconstruction_frustum_intersection_pairs(&recon, &options).unwrap();
+    assert!(!from_recon.is_empty());
+    assert_eq!(from_recon, from_slices);
+    assert!(from_recon.iter().all(|&(i, _, _)| i != 0));
+}

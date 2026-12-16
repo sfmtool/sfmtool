@@ -43,7 +43,8 @@ def test_cp_sfmr_single_camera_default(seoul_bull_workspace: Path, tmp_path: Pat
 
 
 def test_cp_sfmr_camera_explicit_pattern(seoul_bull_workspace: Path, tmp_path: Path):
-    """`--pattern` overrides the inferred single-sensor image pattern."""
+    """`--pattern` overrides the inferred single-sensor image pattern, stored
+    with its backslashes written as `/` and its surrounding whitespace removed."""
     out = tmp_path / "cam.camrig"
     result = CliRunner().invoke(
         main,
@@ -55,7 +56,7 @@ def test_cp_sfmr_camera_explicit_pattern(seoul_bull_workspace: Path, tmp_path: P
             "--camera",
             "0",
             "--pattern",
-            "photos/*.jpg",
+            " photos\\*.jpg ",
         ],
     )
     assert result.exit_code == 0, result.output

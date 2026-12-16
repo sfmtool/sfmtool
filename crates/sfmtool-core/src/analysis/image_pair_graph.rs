@@ -19,6 +19,7 @@ use rand::SeedableRng;
 use rayon::prelude::*;
 
 use crate::camera::frustum;
+use crate::reconstruction::SfmrReconstruction;
 
 /// Compute camera viewing directions from world-to-camera quaternions in the
 /// canonical `.sfmr` convention (camera looks down **−Z**, +Y up).
@@ -438,8 +439,157 @@ pub fn build_frustum_intersection_pairs(
     Ok(pairs)
 }
 
-/// Why [`build_covisibility_pairs`] or [`build_frustum_intersection_pairs`]
-/// refused its input.
+/// [`build_covisibility_pairs`] over a reconstruction's images and tracks:
+/// the pairs of images that share points, with how many, sorted by that
+/// count descending.
+///
+/// # Errors
+/// The errors of [`build_covisibility_pairs`], which a reconstruction whose
+/// columns agree never gives.
+pub fn reconstruction_covisibility_pairs(
+    recon: &SfmrReconstruction,
+    angle_threshold_deg: f64,
+) -> Result<Vec<(u32, u32, u32)>, ImagePairGraphError> {
+    let tracks = &recon.point_set.tracks;
+    let point_indexes: Vec<u32> = tracks.iter().map(|t| t.point_index).collect();
+    let image_indexes: Vec<u32> = tracks.iter().map(|t| t.image_index).collect();
+    build_covisibility_pairs(
+        &pose_quaternions(recon),
+        recon.image_count(),
+        &point_indexes,
+        &image_indexes,
+        angle_threshold_deg,
+    )
+}
+
+/// Settings of [`reconstruction_frustum_intersection_pairs`], each passed to
+/// [`build_frustum_intersection_pairs`] as the argument of the same name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrustumIntersectionOptions {
+    /// Depth percentile of an image's near plane. Default 5.
+    pub near_percentile: f64,
+    /// Depth percentile of an image's far plane. Default 95.
+    pub far_percentile: f64,
+    /// Monte Carlo samples per pair and direction. Default 100.
+    pub num_samples: usize,
+    /// Largest angle between two viewing directions of a pair. Default 90.
+    pub angle_threshold_deg: f64,
+    /// Seed of the per-row random generators. Default 42.
+    pub seed: u64,
+}
+
+impl Default for FrustumIntersectionOptions {
+    fn default() -> Self {
+        Self {
+            near_percentile: 5.0,
+            far_percentile: 95.0,
+            num_samples: 100,
+            angle_threshold_deg: 90.0,
+            seed: 42,
+        }
+    }
+}
+
+/// [`build_frustum_intersection_pairs`] over a reconstruction's poses, the
+/// pinhole part of each image's intrinsics (its focal lengths and principal
+/// point, with the image's own adjustment applied) and its stored depth
+/// histograms: the pairs of images whose view frustums overlap, with the
+/// estimated volume of the overlap, sorted by that volume descending. An
+/// image whose depth statistics hold no histogram range is left out.
+///
+/// # Errors
+/// [`ImagePairGraphError::NoDepthStatistics`] when no image's depth
+/// statistics hold a histogram range, and otherwise the errors of
+/// [`build_frustum_intersection_pairs`], which a reconstruction whose
+/// columns agree never gives.
+pub fn reconstruction_frustum_intersection_pairs(
+    recon: &SfmrReconstruction,
+    options: &FrustumIntersectionOptions,
+) -> Result<Vec<(u32, u32, f64)>, ImagePairGraphError> {
+    let n = recon.image_count();
+    let image_set = &recon.image_set;
+    let depth = &image_set.depth_statistics;
+    let range = |i: usize| {
+        depth
+            .images
+            .get(i)
+            .and_then(|stats| stats.histogram_min_z.zip(stats.histogram_max_z))
+    };
+    if !(0..n).any(|i| range(i).is_some()) {
+        return Err(ImagePairGraphError::NoDepthStatistics);
+    }
+
+    let translations: Vec<f64> = image_set
+        .images
+        .iter()
+        .flat_map(|im| {
+            [
+                im.translation_xyz.x,
+                im.translation_xyz.y,
+                im.translation_xyz.z,
+            ]
+        })
+        .collect();
+    let (mut fx, mut fy, mut cx, mut cy) = (
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+    );
+    let (mut widths, mut heights) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    for i in 0..n {
+        let camera = recon.image_intrinsics(i);
+        let k = camera.intrinsic_matrix();
+        fx.push(k[(0, 0)]);
+        fy.push(k[(1, 1)]);
+        cx.push(k[(0, 2)]);
+        cy.push(k[(1, 2)]);
+        widths.push(camera.width);
+        heights.push(camera.height);
+    }
+    let (min_z, max_z): (Vec<f64>, Vec<f64>) = (0..n)
+        .map(|i| range(i).unwrap_or((f64::NAN, f64::NAN)))
+        .unzip();
+    let num_bins = depth.num_histogram_buckets as usize;
+    let counts: Vec<u32> = image_set.depth_histogram_counts.concat();
+
+    build_frustum_intersection_pairs(
+        &pose_quaternions(recon),
+        &translations,
+        n,
+        &fx,
+        &fy,
+        &cx,
+        &cy,
+        &widths,
+        &heights,
+        &counts,
+        &min_z,
+        &max_z,
+        num_bins,
+        options.near_percentile,
+        options.far_percentile,
+        options.num_samples,
+        options.angle_threshold_deg,
+        options.seed,
+    )
+}
+
+/// The images' pose quaternions as one flat `w, x, y, z` slice.
+fn pose_quaternions(recon: &SfmrReconstruction) -> Vec<f64> {
+    recon
+        .image_set
+        .images
+        .iter()
+        .flat_map(|im| {
+            let q = im.quaternion_wxyz.quaternion();
+            [q.w, q.i, q.j, q.k]
+        })
+        .collect()
+}
+
+/// Why [`build_covisibility_pairs`], [`build_frustum_intersection_pairs`] or
+/// their reconstruction forms refused their input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImagePairGraphError {
     /// A per-image array does not hold `num_images × width` values. `array`
@@ -457,6 +607,9 @@ pub enum ImagePairGraphError {
     },
     /// An observation names an image past the end of the cameras.
     ImageIndexOutOfRange { image: u32, num_images: usize },
+    /// [`reconstruction_frustum_intersection_pairs`]: no image's depth
+    /// statistics hold a histogram range, so no image has a frustum.
+    NoDepthStatistics,
 }
 
 impl std::fmt::Display for ImagePairGraphError {
@@ -483,6 +636,11 @@ impl std::fmt::Display for ImagePairGraphError {
             Self::ImageIndexOutOfRange { image, num_images } => write!(
                 f,
                 "track_image_indexes holds image {image}, out of range for {num_images} images"
+            ),
+            Self::NoDepthStatistics => write!(
+                f,
+                "no image of the reconstruction has depth statistics, which frustum \
+                 intersection pairs need"
             ),
         }
     }

@@ -75,7 +75,6 @@ _LAZY_NAMES = {
         "feature_size_y",
         "get_sift_path_for_image",
         "get_used_features_from_reconstruction",
-        "xxh128_of_file",
     ),
     "sfmtool.sift.extract_colmap": (
         "extract_sift_with_colmap",
@@ -167,7 +166,6 @@ if TYPE_CHECKING:
         feature_size_y,
         get_sift_path_for_image,
         get_used_features_from_reconstruction,
-        xxh128_of_file,
     )
 del TYPE_CHECKING
 

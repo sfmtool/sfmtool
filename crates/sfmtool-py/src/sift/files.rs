@@ -4,9 +4,11 @@
 //! Python bindings for [`sfmtool_core::features::sift::build_sift_files`], the
 //! Rust writer of `.sift` files for the `sfmtool` feature tool, and for
 //! [`sfmtool_core::features::sift::default_concurrent_images_for_dimensions`], how
-//! many images both extractors run at once.
+//! many images both extractors run at once, and for
+//! [`sfmtool_core::features::sift::xxh128_of_file`], the image identity hash a
+//! `.sift` file records.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use pyo3::prelude::*;
@@ -15,10 +17,12 @@ use pyo3::types::PyDict;
 use sfmtool_core::features::sift::{
     build_sift_files as core_build_sift_files,
     default_concurrent_images_for_dimensions as core_default_concurrent_images_for_dimensions,
-    BuildSiftFilesError, BuildSiftFilesOptions,
+    xxh128_of_file as core_xxh128_of_file, BuildSiftFilesError, BuildSiftFilesOptions,
 };
 use sfmtool_core::progress::{Event, Level};
 use sfmtool_core::Progress;
+
+use crate::progress::{cancelled_err, run, PyProgress, Watch};
 
 use super::extract::{feature_options_error, feature_options_from_dict, parse_sift_params};
 
@@ -148,8 +152,56 @@ pub fn default_concurrent_images(
     Ok(count)
 }
 
+/// The XXH128 of a file's bytes, as 32 lowercase hex digits.
+///
+/// This is the image identity hash a `.sift` file records as
+/// ``image_file_xxh128``; ``bytes.fromhex`` of it is the 16-byte entry an
+/// ``embedded_patches`` reconstruction stores in ``image_file_hashes``. The
+/// file is read in 64 KiB chunks with the GIL released.
+///
+/// Args:
+///     path: the file, as ``str`` or ``Path``.
+///     progress: an ``sfmtool.progress.Progress`` checked for cancellation
+///         before each chunk, or ``None``.
+///
+/// Returns:
+///     The hash as a 32-character hex string.
+///
+/// Raises:
+///     FileNotFoundError: if the file does not exist.
+///     OSError: if the file cannot be read.
+///     InterruptedError: if the progress was cancelled.
+#[pyfunction]
+#[pyo3(signature = (path, progress=None))]
+pub fn xxh128_of_file(
+    py: Python<'_>,
+    path: PathBuf,
+    progress: Option<PyRef<'_, PyProgress>>,
+) -> PyResult<String> {
+    let hashed = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        core_xxh128_of_file(&path, p)
+    })?;
+    match hashed {
+        Err(cancelled) => Err(cancelled_err(cancelled)),
+        Ok(Err(e)) => Err(hash_read_error(&path, e)),
+        Ok(Ok((hash, _size))) => Ok(hash),
+    }
+}
+
+/// The Python exception for a file `xxh128_of_file` could not read, naming
+/// `path`: `FileNotFoundError` for a missing file, `OSError` otherwise.
+fn hash_read_error(path: &Path, e: std::io::Error) -> PyErr {
+    let message = format!("could not read {}: {e}", path.display());
+    if e.kind() == std::io::ErrorKind::NotFound {
+        pyo3::exceptions::PyFileNotFoundError::new_err(message)
+    } else {
+        pyo3::exceptions::PyOSError::new_err(message)
+    }
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(build_sift_files, m)?)?;
     m.add_function(wrap_pyfunction!(default_concurrent_images, m)?)?;
+    m.add_function(wrap_pyfunction!(xxh128_of_file, m)?)?;
     Ok(())
 }

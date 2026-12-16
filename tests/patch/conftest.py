@@ -67,8 +67,7 @@ class EmbedPatchesRun:
     ``refine_normals_calls`` holds, per call of the grown-plane normal step,
     the reconstruction it read, its keyword arguments, its report's ``turned``
     count and the normals it wrote. ``selected_normals`` holds the normal of
-    every patch view selection read, in order. ``sift_hash_reads`` counts the
-    calls of ``image_file_hashes_from_sift``.
+    every patch view selection read, in order.
     """
 
     recon: object
@@ -76,7 +75,6 @@ class EmbedPatchesRun:
     out: object = None
     refine_normals_calls: list = field(default_factory=list)
     selected_normals: list = field(default_factory=list)
-    sift_hash_reads: int = 0
 
 
 def patch_normals(cloud) -> list[np.ndarray]:
@@ -94,7 +92,6 @@ def default_embed_patches_run(seoul_bull_workspace_once: Path) -> EmbedPatchesRu
     images or its source workspace.
     """
     import sfmtool._embed_patches as ep
-    import sfmtool._patch_compaction as pc
     from sfmtool.patches import PatchCloud
     from sfmtool.reconstruction import SfmrReconstruction
 
@@ -105,7 +102,6 @@ def default_embed_patches_run(seoul_bull_workspace_once: Path) -> EmbedPatchesRu
 
     real_refine = ep.refine_normals
     real_select = PatchCloud.select_views
-    real_sift_hashes = pc.image_file_hashes_from_sift
 
     def spy_refine(recon, images, **kwargs):
         out, report = real_refine(recon, images, **kwargs)
@@ -123,13 +119,8 @@ def default_embed_patches_run(seoul_bull_workspace_once: Path) -> EmbedPatchesRu
         run.selected_normals.extend(patch_normals(self))
         return real_select(self, recon, images, **kwargs)
 
-    def spy_sift_hashes(recon):
-        run.sift_hash_reads += 1
-        return real_sift_hashes(recon)
-
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(ep, "refine_normals", spy_refine)
         mp.setattr(PatchCloud, "select_views", spy_select)
-        mp.setattr(pc, "image_file_hashes_from_sift", spy_sift_hashes)
         run.out = ep.embed_patches(run.recon, run.images, resolution=12)
     return run

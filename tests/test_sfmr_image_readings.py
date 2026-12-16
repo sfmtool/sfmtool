@@ -26,7 +26,8 @@ from sfmtool.fileio import (
 from sfmtool.progress import Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.sift import ImageToGray, image_readings_from_rgb
-from sfmtool.sift.file import get_sift_path_from_recon, xxh128_of_file
+from sfmtool.sift import xxh128_of_file
+from sfmtool.sift.file import get_sift_path_from_recon
 
 from .conftest import ctrl_c_as_called
 

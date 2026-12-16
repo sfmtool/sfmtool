@@ -238,7 +238,7 @@ The pipeline is [_embed_patches.py](../../../src/sfmtool/_embed_patches.py),
 driven by `sfm embed-patches`
 ([_commands/embed_patches.py](../../../src/sfmtool/_commands/embed_patches.py), a
 thin wrapper); the write/compaction tail `compact_to_embedded_patches` and the
-`image_file_hashes_from_sift` / `image_file_hashes_from_images` helpers live in
+`image_file_hashes_from_images` helper live in
 [_patch_compaction.py](../../../src/sfmtool/_patch_compaction.py). The producer is
 Python **orchestration** — the per-point loop, point culling, and compaction —
 over Rust kernels reached through the PyO3 bindings:

@@ -286,7 +286,8 @@ def undistort_reconstruction_images(
         finite_positions_xyzw,
         materialize_infinity_for_export,
     )
-    from .sift.file import get_sift_path_from_recon, xxh128_of_file
+    from ._sfmtool.sift import xxh128_of_file
+    from .sift.file import get_sift_path_from_recon
     from .fileio import SiftFile, write_sift
     from .sift import image_readings_from_rgb
     from .workspace import (

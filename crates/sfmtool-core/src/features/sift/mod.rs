@@ -47,11 +47,11 @@ mod simd;
 pub use feature_options::FeatureOptionsError;
 pub(crate) use files::{
     build_sift_file, concurrent_images_in_memory, default_concurrent_images, sift_file_up_to_date,
-    xxh128_of_file,
 };
 // The image readings' tests size their decodes with it.
 #[cfg(test)]
 pub(crate) use files::concurrent_images_for;
+pub use files::xxh128_of_file;
 pub use files::{
     build_sift_files, default_concurrent_images_for_dimensions, BuildSiftFilesError,
     BuildSiftFilesOptions, BuildSiftFilesReport, CONCURRENT_IMAGES_ENV_VAR, SFMTOOL_FEATURE_TOOL,
