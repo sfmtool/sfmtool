@@ -60,8 +60,8 @@ have. The quantile's `q` is `f64` for either type, as numpy's is.
 their counts, and it returns `f64`, the type `numpy.quantile` returns for an
 integer array.
 
-The functions return the value type rather than an `Option` or a `Result`: an empty
-population gives NaN, and the callers already test the result with
+The functions return the value type rather than an `Option` or a `Result`:
+an empty population gives NaN, and the callers already test the result with
 `is_finite()` or `is_nan()` and have a path for "no answer" (a floor value, a
 rejected pair, a bar dropped to `−∞`).
 

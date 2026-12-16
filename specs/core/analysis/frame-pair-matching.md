@@ -306,9 +306,10 @@ spent only when a camera is given.
 
 Positions stay `f32`, as a `.sift` file stores them, and descriptors `u8`.
 Each match's two positions are widened to `f64` once, for the displacement,
-as the step it gives is `f64`; widening an `f32` is exact, and the arithmetic on a few thousand matches is negligible beside the
-queries. The forest's squared descriptor distances are `f32` and exact, since
-the largest, `128 · 255²`, is below `2²⁴`.
+as the step it gives is `f64`; widening an `f32` is exact, and the
+arithmetic on a few thousand matches is negligible beside the queries. The
+forest's squared descriptor distances are `f32` and exact, since the largest,
+`128 · 255²`, is below `2²⁴`.
 
 The statistics are bit-identical for every thread count: the forest's trees
 are each built from `KdForestParams::seed`, and each query is independent of
