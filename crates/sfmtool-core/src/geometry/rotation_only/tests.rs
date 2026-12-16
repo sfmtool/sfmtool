@@ -691,6 +691,51 @@ fn rotation_only_fit_refuses_what_a_camera_cannot_see() {
     assert!(fit.residuals_px[4] == f64::INFINITY && fit.refused[4]);
 }
 
+/// A fisheye refuses a bearing on the far side of the observation's ray,
+/// which its projection maps onto the principal point, where the observation
+/// is.
+#[test]
+fn rotation_only_fit_refuses_a_bearing_behind_a_fisheye_observation() {
+    let fisheye = CameraIntrinsics {
+        model: CameraModel::EquidistantFisheye {
+            focal_length: 300.0,
+            principal_point_x: W as f64 / 2.0,
+            principal_point_y: H as f64 / 2.0,
+        },
+        width: W,
+        height: H,
+        rolling_shutter: None,
+    };
+    let centre = [W as f64 / 2.0, H as f64 / 2.0];
+    // Images 0 and 1 look along the world's -Z and image 2 is turned 180°
+    // about Y; all three see cluster 0 at their centre. Its bearing is -Z,
+    // the mean of two rays along -Z and one along +Z, which image 2 holds
+    // on the far side of its observation's ray. The turn is exact, so the
+    // bearing lands on image 2's axis.
+    let back = Matrix3::from_diagonal(&Vector3::new(-1.0, 1.0, -1.0));
+    let world_dir = Vector3::new(0.0, 0.0, -1.0);
+    let in_back = back * world_dir;
+    assert_eq!(
+        fisheye.ray_to_pixel([in_back.x, in_back.y, in_back.z]),
+        Some((centre[0], centre[1]))
+    );
+    let fit = fit_rotation_only(
+        std::slice::from_ref(&fisheye),
+        &[0, 0, 0],
+        &[0, 1, 2],
+        &[Matrix3::identity(), Matrix3::identity(), back],
+        &[0, 0, 0],
+        &[0, 1, 2],
+        &[centre, centre, centre],
+        2.0,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert!(Vector3::from(fit.bearings[0]).angle(&world_dir) < 1e-9);
+    assert!(fit.residuals_px[0] < 1e-6 && !fit.refused[0]);
+    assert!(fit.residuals_px[2] == f64::INFINITY && fit.refused[2]);
+}
+
 #[test]
 fn rotation_only_fit_refuses_bad_input() {
     let cam = test_cam();

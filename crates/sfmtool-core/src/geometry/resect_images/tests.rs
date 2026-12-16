@@ -2128,6 +2128,38 @@ fn a_bearing_constrains_the_rotation_and_not_the_translation() {
     );
 }
 
+/// A finite pair is scored by the rule of `geometry::pose_residual`: a fisheye
+/// does not see a point on the far side of the observed ray, though its
+/// projection lands on the observation.
+#[test]
+fn a_fisheye_pair_does_not_see_a_point_behind_its_ray() {
+    use super::finite::{pixels_per_radian, residual_px, Pair, Source, World};
+    let camera = CameraIntrinsics {
+        model: CameraModel::EquidistantFisheye {
+            focal_length: 138.0,
+            principal_point_x: 240.0,
+            principal_point_y: 240.0,
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    };
+    let ppr = pixels_per_radian(&camera);
+    let pose = (UnitQuaternion::identity(), Vector3::zeros());
+    assert_eq!(camera.ray_to_pixel([0.0, 0.0, 5.0]), Some((240.0, 240.0)));
+    let pair_at = |x: [f64; 3]| {
+        Pair::new(Source::Track, [240.0, 240.0], World::Point(x), &camera).expect("a ray")
+    };
+    assert_eq!(
+        residual_px(&camera, ppr, &pair_at([0.0, 0.0, -5.0]), &pose),
+        0.0
+    );
+    assert_eq!(
+        residual_px(&camera, ppr, &pair_at([0.0, 0.0, 5.0]), &pose),
+        f64::INFINITY
+    );
+}
+
 // ── In place ────────────────────────────────────────────────────────────────
 
 /// The refusal of an in-place resection of `image`, panicking if there was

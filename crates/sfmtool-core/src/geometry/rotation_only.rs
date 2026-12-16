@@ -43,6 +43,7 @@ use nalgebra::{Matrix3, Vector3};
 
 use crate::geometry::focal_vote::ortho_cost;
 use crate::geometry::homography_estimation::{estimate_homography, HomographyOptions};
+use crate::geometry::pose_residual::{observed_ray, residual_norm};
 use crate::geometry::rotation::{polar_rotation, rotation_angle};
 use crate::progress::{Cancelled, Progress};
 use crate::CameraIntrinsics;
@@ -427,9 +428,12 @@ pub struct RotationOnlyFit {
     pub bearings: Vec<[f64; 3]>,
     /// Per observation, the pixel distance between the observation and its
     /// cluster's bearing projected through the image's rotation. `NaN` for an
-    /// observation in an image that is not posed; `+∞` where the bearing has
-    /// no projection in the image (behind a perspective camera, or outside the
-    /// lens model's domain) or the cluster has no bearing.
+    /// observation in an image that is not posed; `+∞` where the camera does
+    /// not see the bearing (by the rule of `geometry::pose_residual`: behind a
+    /// perspective camera, 90° or more from the observation's ray for a
+    /// ray-path camera, or observed at a pixel the lens maps no ray to), where
+    /// it is outside the lens model's domain, or where the cluster has no
+    /// bearing.
     pub residuals_px: Vec<f64>,
     /// Per observation, whether the rotation-only model refuses it: the image
     /// is posed and the residual is not below `max_error_px`.
@@ -1048,9 +1052,11 @@ pub fn average_rotations(
 /// Each observation in a posed image is then reprojected from its cluster's
 /// bearing through the image's rotation alone, since a translation does not
 /// move a point at infinity, and is refused when the pixel distance to the
-/// observation is not below `max_error_px`, or the bearing has no projection
-/// in the image: behind a perspective camera, or outside a lens model's
-/// domain. Observations in images that are not posed take no part.
+/// observation is not below `max_error_px`, or the camera does not see the
+/// bearing: behind a perspective camera, 90° or more from the observation's
+/// ray for a ray-path camera, observed at a pixel the lens maps no ray to, or
+/// outside a lens model's domain. Observations in images that are not posed
+/// take no part.
 ///
 /// - `cameras`, `camera_indexes`: the cameras, and per image the index of the
 ///   camera that took it. `camera_indexes` has one entry per image.
@@ -1177,6 +1183,9 @@ pub fn fit_rotation_only(
     let mut sums: Vec<Vector3<f64>> = try_filled(n_clusters, Vector3::zeros(), "bearing sums")?;
     let mut residuals_px: Vec<f64> = try_filled(n_obs, f64::NAN, "residuals")?;
     let mut refused: Vec<bool> = try_filled(n_obs, false, "refusals")?;
+    // Each observation's ray, from the first pass, for the second's test of
+    // whether the camera sees the bearing.
+    let mut rays: Vec<Option<Vector3<f64>>> = try_filled(n_obs, None, "observed rays")?;
     // Two passes over the observations, counted together.
     let total = 2 * n_obs as u64;
     let tick = |done: usize| -> Result<(), Cancelled> {
@@ -1193,11 +1202,11 @@ pub fn fit_rotation_only(
             continue;
         };
         let cam = &cameras[camera_indexes[image] as usize];
-        let [x, y] = positions_xy[k];
-        let Some(ray) = cam.pixel_to_ray(x, y) else {
+        let Some(ray) = observed_ray(cam, &positions_xy[k]) else {
             continue;
         };
-        sums[cluster_indexes[k] as usize] += r.transpose() * Vector3::from(ray).normalize();
+        sums[cluster_indexes[k] as usize] += r.transpose() * ray.normalize();
+        rays[k] = Some(ray);
     }
     let bearings: Vec<[f64; 3]> = sums
         .iter()
@@ -1222,15 +1231,8 @@ pub fn fit_rotation_only(
         let cam = &cameras[camera_indexes[image] as usize];
         let b = bearings[cluster_indexes[k] as usize];
         let pc = r * Vector3::from(b);
-        let projected = if !pc.x.is_finite() || (!cam.model.needs_ray_path() && pc.z >= 0.0) {
-            None
-        } else {
-            cam.ray_to_pixel([pc.x, pc.y, pc.z])
-        };
-        let residual = match projected {
-            Some((u, v)) => (u - positions_xy[k][0]).hypot(v - positions_xy[k][1]),
-            None => f64::INFINITY,
-        };
+        let residual =
+            residual_norm(cam, &positions_xy[k], rays[k].as_ref(), &pc).unwrap_or(f64::INFINITY);
         residuals_px[k] = residual;
         // A NaN residual cannot arise here, so `>=` is the refusal.
         refused[k] = residual >= max_error_px;

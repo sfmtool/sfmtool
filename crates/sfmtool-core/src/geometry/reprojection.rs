@@ -5,13 +5,15 @@
 //!
 //! Composes per-image world-to-camera poses with the model-general
 //! [`CameraIntrinsics::ray_to_pixel`] projection (canonical camera frame: the
-//! camera looks along `−Z`, a point in front has `z < 0`). A measurement
-//! function, not an optimizer. Specified in
+//! camera looks along `−Z`). Whether the camera sees a point is judged by the
+//! rule of `geometry::pose_residual`, the one growth and pose refinement use.
+//! A measurement function, not an optimizer. Specified in
 //! `specs/core/geometry/reprojection-residuals.md`.
 
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
+use crate::geometry::pose_residual::{in_front, observed_ray};
 use crate::CameraIntrinsics;
 
 /// Why [`reprojection_residuals`] refused its arrays: one whose length does
@@ -125,12 +127,17 @@ impl std::error::Error for ReprojectionInputError {}
 ///   is treated as invalid.
 /// - `uv`: `n_obs * 2`, observed pixels.
 /// - `obs_img` / `obs_pt`: per-observation image and point indices.
-/// - `invalid_residual`: magnitude assigned (on the x component, y = 0) when a
-///   point is behind the camera or outside the model's valid domain
-///   ([`CameraIntrinsics::ray_to_pixel`] returns `None`) — the observation is
-///   kept as a large-residual outlier rather than dropped, so trims/inlier
-///   counts see it. Pass `f64::INFINITY` to exclude by norm, or a large finite
-///   value (e.g. `1e6`) to keep it finite for a least-squares residual.
+/// - `invalid_residual`: magnitude assigned (on the x component, y = 0) when
+///   the camera does not see the point or it is outside the model's valid
+///   domain ([`CameraIntrinsics::ray_to_pixel`] returns `None`). The camera
+///   does not see a point behind a perspective camera (`z >= 0`), a point
+///   with no positive range along the observation's ray for a ray-path
+///   camera (fisheye, equirectangular), or any point observed at a pixel the
+///   lens maps no ray to, the rule of `geometry::pose_residual`. The
+///   observation is kept as a large-residual outlier rather than dropped, so
+///   trims/inlier counts see it. Pass `f64::INFINITY` to exclude by norm, or
+///   a large finite value (e.g. `1e6`) to keep it finite for a least-squares
+///   residual.
 ///
 /// Returns a flat `Vec` of length `n_obs * 2` (`dx, dy` per observation).
 ///
@@ -182,10 +189,15 @@ pub fn reprojection_residuals(
         let t = im * 3;
         let cam_pt = quats[im] * Vector3::new(x, y, z)
             + Vector3::new(translations[t], translations[t + 1], translations[t + 2]);
-        match cam.ray_to_pixel([cam_pt.x, cam_pt.y, cam_pt.z]) {
+        let obs = [uv[k * 2], uv[k * 2 + 1]];
+        let seen = in_front(cam, observed_ray(cam, &obs).as_ref(), &cam_pt);
+        match seen
+            .then(|| cam.ray_to_pixel([cam_pt.x, cam_pt.y, cam_pt.z]))
+            .flatten()
+        {
             Some((u, v)) => {
-                r[0] = u - uv[k * 2];
-                r[1] = v - uv[k * 2 + 1];
+                r[0] = u - obs[0];
+                r[1] = v - obs[1];
             }
             None => {
                 r[0] = invalid_residual;

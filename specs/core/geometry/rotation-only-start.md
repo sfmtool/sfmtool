@@ -619,14 +619,19 @@ construction, so every residual is a measurement.
 Each observation in a posed image is reprojected from its cluster's bearing
 through the image's rotation alone, since a translation does not move a
 point at infinity. Its residual is the pixel distance to the observation,
-and it is refused when that is not below `max_error_px`. A bearing with no
-projection in the image is refused at an infinite residual: one behind a
-perspective camera (`z ≥ 0` in the canonical frame), or one outside the lens
-model's domain, as `CameraIntrinsics::ray_to_pixel` says. A fisheye images
-past 90° off axis, so for a ray-path model the domain is the only test. A
-cluster whose rays sum to zero has no bearing (`NaN`), and its observations
-are refused. An observation in an image that is not posed takes no part: its
-residual is `NaN` and it is not refused.
+and it is refused when that is not below `max_error_px`. A bearing the
+camera does not see is refused at an infinite residual, by the rule pose
+refinement uses ([absolute-pose.md](absolute-pose.md) § Definitions,
+"Seen"): one behind a perspective camera (`z ≥ 0` in the canonical frame),
+one 90° or more from the observation's ray for a ray-path model, which
+images past 90° off axis, one observed at a pixel the lens maps no ray to,
+or one outside the lens model's domain, as `CameraIntrinsics::ray_to_pixel`
+says. The ray test refuses a bearing on the far side of the observation's
+ray, which the equidistant family would otherwise project onto the
+principal point when the observation is there. A cluster whose rays sum to
+zero has no bearing (`NaN`), and its observations are refused. An
+observation in an image that is not posed takes no part: its residual is
+`NaN` and it is not refused.
 
 The bound is a pixel bound, not an angle, because a pixel is the unit the
 observations are measured in for every lens model; an angle would have to be
@@ -677,7 +682,8 @@ and the weighted mean lessens that edge's pull, while equal weights match
 none and bad weights are refused; that the fit at the true rotations keeps
 the far cloud and refuses the near; that its bearings do not depend on
 observation order; that a bearing behind a perspective camera is refused
-while a fisheye 100° off axis sees it; and that each refused input is an
+while a fisheye 100° off axis sees it, and a fisheye refuses a bearing on
+the far side of its observation's ray; and that each refused input is an
 error.
 [pairs/tests.rs](../../../crates/sfmtool-core/src/geometry/rotation_only/pairs/tests.rs)
 checks the pair table's counts, displacements, last-observation rule, order

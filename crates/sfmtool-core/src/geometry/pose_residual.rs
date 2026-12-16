@@ -5,9 +5,10 @@
 //! the one rule for whether the camera sees the point.
 //!
 //! Growth's inlier fractions and residuals, pose refinement's trim and inlier
-//! count, and rotation-locked resection's trim gate all read a residual
-//! through this module, so they agree on which observations a pose can
-//! explain at all.
+//! count, rotation-locked resection's trim gate, the finite path of
+//! `resect_images`, the rotation-only fit and `reprojection_residuals` all
+//! read a residual through this module, so they agree on which observations a
+//! pose can explain at all.
 //!
 //! **An observation the lens maps no ray to sees nothing.** Its pixel has no
 //! ray, `pixel_to_ray(uv)` is `None` (past the reach of an `SFMTOOL_FISHEYE`
