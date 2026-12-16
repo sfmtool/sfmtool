@@ -6,10 +6,11 @@
 import pytest
 import numpy as np
 
-from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.reconstruction import RangeExpr, SfmrReconstruction
 from sfmtool.geometry import RotQuaternion
 from sfmtool.xform import (
     BundleAdjustTransform,
+    IncludeRangeFilter,
     RemoveShortTracksFilter,
     ToEmbeddedPatchesTransform,
 )
@@ -305,6 +306,28 @@ def test_bundle_adjust_embedded_matches_sift(seoul_bull_workspace, tmp_path):
         np.asarray(sift_ba.positions),
         np.asarray(embedded_ba.positions),
         atol=1e-4,
+    )
+
+
+def test_bundle_adjust_after_include_range_deletes_single_observation_points(
+    seoul_bull_workspace, capsys
+):
+    """An image filter leaves points with one observation, which COLMAP's
+    adjustment refuses; the pycolmap path deletes them and says how many."""
+    recon = SfmrReconstruction.load(seoul_bull_workspace)
+    subset = IncludeRangeFilter(RangeExpr("1-6")).apply(recon)
+    counts = np.asarray(subset.observation_counts)
+    n_short = int(np.count_nonzero(counts < 2))
+    assert n_short > 0, "the range should leave some single-observation points"
+
+    adjusted = BundleAdjustTransform().apply(subset)
+
+    assert adjusted.point_count == subset.point_count - n_short
+    assert np.all(np.asarray(adjusted.observation_counts) >= 2)
+    assert adjusted.observation_count == int(counts[counts >= 2].sum())
+    assert (
+        f"Deleted {n_short} point(s) with fewer than two observations"
+        in capsys.readouterr().out
     )
 
 
