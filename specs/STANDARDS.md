@@ -192,10 +192,11 @@ crate that depends on `sfmtool-core`, `sfm-explorer` and `sfmtool-py`
 included, gets its medians and quantiles there. No other function computes a
 median, a quantile or a percentile. Code that needs one calls `median`,
 `median_in_place`, `leave_one_out_medians`, `quantile`, `quantile_in_place` or
-`quantile_of_sorted`. They order values by `f64::total_cmp`, give NaN for
-empty input, and give `numpy.median`'s median and `numpy.quantile`'s default
-linear quantile. [core/numeric.md](core/numeric.md) specifies the numbers each
-one computes and which one to call.
+`quantile_of_sorted`. They take `f32` or `f64` values and compute in that
+type, order values by its `total_cmp`, give NaN for empty input, and give
+`numpy.median`'s median and `numpy.quantile`'s default linear quantile.
+[core/numeric.md](core/numeric.md) specifies the numbers each one computes and
+which one to call.
 
 This exists because separate copies agree only on clean data: they order a
 NaN, answer empty input and interpolate between ranks each in their own way,

@@ -8,10 +8,10 @@
 //!
 //! Precision: positions stay `f32`, as a `.sift` file stores them, and
 //! descriptors `u8`. A match's displacement is computed in `f64`, from the
-//! two positions widened, because [`crate::numeric::median`] takes `f64`;
-//! widening an `f32` is exact, and the per-match arithmetic is a few thousand
-//! values per pair. The forest's squared descriptor distances are `f32`, and
-//! exact: the largest, `128 · 255²`, is below `2²⁴`.
+//! two positions widened, as the step it gives is `f64`; widening an `f32`
+//! is exact, and the per-match arithmetic is a few thousand values per pair.
+//! The forest's squared descriptor distances are `f32`, and exact: the
+//! largest, `128 · 255²`, is below `2²⁴`.
 
 use sfmtool_sift_format::{SiftMetadata, SiftPositionsDescriptors, DESCRIPTOR_DIM};
 

@@ -520,17 +520,16 @@ pub(crate) fn render_view(
     let mut z = vec![0.0f32; grey.len()];
     for j in 0..offsets.len() {
         let at = j * texels;
-        let values: Vec<f64> = (at..at + texels)
+        let values: Vec<f32> = (at..at + texels)
             .filter(|&i| seen[i])
-            .map(|i| f64::from(grey[i]))
+            .map(|i| grey[i])
             .collect();
         if values.is_empty() {
             continue;
         }
         let centre = median(&values);
-        let deviations: Vec<f64> = values.iter().map(|g| (g - centre).abs()).collect();
-        let spread = (MAD_TO_SIGMA * median(&deviations) as f32).max(MIN_GREY_SPREAD);
-        let centre = centre as f32;
+        let deviations: Vec<f32> = values.iter().map(|g| (g - centre).abs()).collect();
+        let spread = (MAD_TO_SIGMA * median(&deviations)).max(MIN_GREY_SPREAD);
         for i in at..at + texels {
             z[i] = (grey[i] - centre) / spread;
         }

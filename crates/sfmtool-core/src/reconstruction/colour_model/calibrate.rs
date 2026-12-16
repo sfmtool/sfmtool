@@ -1284,9 +1284,9 @@ pub(super) fn calibrate_from_tiles_with(
     // Each camera's covered radius, from the radii of its used views. It
     // depends on the views alone, so every fit, the half fits included,
     // holds the curve at the same radius.
-    let mut radii: Vec<Vec<f64>> = vec![Vec::new(); camera_count];
+    let mut radii: Vec<Vec<f32>> = vec![Vec::new(); camera_count];
     for view in points.iter().flat_map(|p| &p.views) {
-        radii[view.camera as usize].push(f64::from(view.radius()));
+        radii[view.camera as usize].push(view.radius());
     }
     let covered_radii: Vec<f32> = radii
         .iter_mut()
@@ -1294,7 +1294,7 @@ pub(super) fn calibrate_from_tiles_with(
             if radii.is_empty() {
                 0.0
             } else {
-                quantile_in_place(radii, COVERED_RADIUS_QUANTILE) as f32
+                quantile_in_place(radii, COVERED_RADIUS_QUANTILE)
             }
         })
         .collect();
@@ -2147,12 +2147,8 @@ impl Fitter<'_, '_> {
         let mut centre = |rows: &mut Vec<[f32; 3]>| {
             for c in 0..3 {
                 column.clear();
-                column.extend(
-                    rows.iter()
-                        .map(|row| f64::from(row[c]))
-                        .filter(|y| y.is_finite()),
-                );
-                let centre = median_in_place(&mut column) as f32;
+                column.extend(rows.iter().map(|row| row[c]).filter(|y| y.is_finite()));
+                let centre = median_in_place(&mut column);
                 for row in rows.iter_mut() {
                     row[c] -= centre;
                 }
