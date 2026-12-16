@@ -337,6 +337,39 @@ fn a_cancelled_prune_answers_cancelled_and_deletes_nothing() {
     assert!(stray.is_file());
 }
 
+/// A prune cancelled while it hashes an original, whose records name
+/// another modification time, answers `Cancelled` and deletes none of the
+/// photograph's files.
+#[test]
+fn a_prune_cancelled_while_it_hashes_an_original_deletes_nothing() {
+    let ws = TestWorkspace::new(Some(95));
+    let photograph = ws.write("images/a.jpg", &readable_jpeg());
+    make_mipmap(&photograph, TILE);
+    set_age(&photograph, Duration::from_secs(24 * 60 * 60));
+    let before = files(&ws.root().join(MIPMAP_DIR_NAME));
+
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel_on_hash = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Enter {
+            phase: "hash original",
+            ..
+        } = event
+        {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    };
+    let progress = Progress::to(&cancel_on_hash).cancelled_by(&cancel);
+    assert!(matches!(
+        prune_mipmaps(&[ws.root().as_path()], &options(false), &progress),
+        Err(Cancelled)
+    ));
+    assert!(
+        cancel.load(std::sync::atomic::Ordering::Relaxed),
+        "the hash ran"
+    );
+    assert_eq!(files(&ws.root().join(MIPMAP_DIR_NAME)), before);
+}
+
 /// A path searches only the part of the mipmap directory that mirrors it:
 /// a directory everything under its mirror, a photograph's path, existing or
 /// not, only that photograph's files.
