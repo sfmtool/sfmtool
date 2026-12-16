@@ -188,7 +188,7 @@ pub fn select_patch_views(
     view_surface: impl Fn(u32) -> Option<BitmapSurface>, // by image index; `|_| None` for the flat square
     params: &ViewSelectParams,
     progress: &Progress<'_>,
-) -> Result<ViewSelection, PhotographReadError>;
+) -> Result<ViewSelection, PatchKernelError>;
 
 pub fn select_patch_cloud_views(
     cloud: &PatchCloud,
@@ -198,15 +198,23 @@ pub fn select_patch_cloud_views(
     track_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     params: &ViewSelectParams,
     progress: &Progress<'_>,
-) -> Result<Vec<ViewSelection>, PhotographReadError>;
+) -> Result<Vec<ViewSelection>, PatchKernelError>;
 ```
+
+Before reading anything, both refuse input that does not fit the views with
+`PatchKernelError::Input`, whose `PatchInputError` names the argument: an
+image of `track_views` past `views`, and `track_keypoints` not parallel to
+`track_views`; the batch also refuses `track_views` or `track_keypoints` not
+parallel to the cloud, and names a patch's lists `track_views[i]` and
+`track_keypoints[i]`. Every other error is `PatchKernelError::Photograph`.
 
 `select_patch_views` takes a `Progress` and reports `build reference` and
 `score views`, counts the views scored, and checks cancellation before and
 after reference construction and between views — where a selection over a
 capture's worth of images spends its time. A cancelled call returns
-`PhotographReadError::Cancelled` rather than a partial list of views, so an
-interactive caller never installs half a selection.
+`PhotographReadError::Cancelled`, inside `PatchKernelError::Photograph`,
+rather than a partial list of views, so an interactive caller never installs
+half a selection.
 
 Every pixel the selection reads goes through the render entry points
 ([view-region-pyramids.md](../camera/view-region-pyramids.md)) with the region
@@ -217,7 +225,8 @@ helpers" read that way. Each view of the patch is read through one
 `ViewRegions`: a track view's reference render and its own score share theirs,
 and a candidate's is dropped once it is scored. The selection is the same, bit
 for bit, whichever way a read reaches its pixels, and a read that fails is the
-call's error, its `PhotographReadError`, in place of the selection; the batch
+call's error, its `PhotographReadError` inside `PatchKernelError::Photograph`,
+in place of the selection; the batch
 returns the first patch's that failed.
 [patch/region_read_tests.rs](../../../crates/sfmtool-core/src/patch/region_read_tests.rs)
 runs the batch over the seoul_bull ground truth's first 40 points, and one
@@ -233,9 +242,10 @@ one watching passes `Progress::none()`, which reports nothing and never
 cancels. `select_patch_cloud_views` takes a `Progress` of its own: it counts
 `patches` about every hundredth of the way, in order whichever worker
 finishes first, polls for cancellation before each patch (a cancelled batch
-returns `PhotographReadError::Cancelled`), and
-hands each patch's body that `Progress` only for the detail phases that time
-its renders under each sampler. Each patch's own phases and view counts go to
+returns `PhotographReadError::Cancelled` inside
+`PatchKernelError::Photograph`), and hands each patch's body that
+`Progress` only for the detail phases that time its renders under each
+sampler. Each patch's own phases and view counts go to
 nothing, since dozens of rayon threads writing them into one bar would
 overwrite each other.
 

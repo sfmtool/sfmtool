@@ -57,7 +57,7 @@ use crate::patch::normal_refine::{
     FLAT_NORM_SQ_EPS,
 };
 use crate::patch::stored_bitmap::BitmapSurface;
-use crate::patch::PatchCounter;
+use crate::patch::{PatchCounter, PatchInputError, PatchKernelError};
 use crate::progress::Progress;
 use crate::reconstruction::PatchSurfaceHeights;
 use rayon::prelude::*;
@@ -959,12 +959,11 @@ fn score_raw_against_reference(
 ///
 /// # Errors
 ///
-/// [`PhotographReadError::Cancelled`] when `progress` was cancelled, and the
-/// error of the first read of a photograph that failed.
-///
-/// # Panics
-///
-/// Panics if `track_keypoints` is given and is not parallel to `track_views`.
+/// [`PatchKernelError::Photograph`] with [`PhotographReadError::Cancelled`]
+/// when `progress` was cancelled, and otherwise with the error of the first
+/// read of a photograph that failed. Before reading anything,
+/// [`PatchKernelError::Input`] when an image of `track_views` is past `views`
+/// or `track_keypoints` is given and is not parallel to `track_views`.
 #[allow(clippy::too_many_arguments)]
 pub fn select_patch_views(
     patch: &OrientedPatch,
@@ -975,8 +974,16 @@ pub fn select_patch_views(
     view_surface: impl Fn(u32) -> Option<BitmapSurface>,
     params: &ViewSelectParams,
     progress: &Progress<'_>,
-) -> Result<ViewSelection, PhotographReadError> {
-    prof::TOTAL.time(|| {
+) -> Result<ViewSelection, PatchKernelError> {
+    super::check_patch_views(
+        views.len(),
+        track_views,
+        track_keypoints.map(<[_]>::len),
+        "track_views",
+        "track_keypoints",
+        None,
+    )?;
+    Ok(prof::TOTAL.time(|| {
         select_patch_views_impl(
             patch,
             views,
@@ -988,7 +995,7 @@ pub fn select_patch_views(
             progress,
             progress,
         )
-    })
+    })?)
 }
 
 /// Project a patch's centre and half-frame into one view.
@@ -1035,6 +1042,10 @@ pub fn projected_patch_frame(
 /// since it is the caller's own in both cases. A single selection passes one
 /// `Progress` as both, and the batch passes its own only as `renders`, since
 /// many patches counting views into one bar would overwrite each other.
+///
+/// Both callers have checked, before calling, that every image of
+/// `track_views` is an index into `views` and that `track_keypoints`, where
+/// given, is parallel to `track_views`.
 #[allow(clippy::too_many_arguments)]
 fn select_patch_views_impl(
     patch: &OrientedPatch,
@@ -1053,14 +1064,6 @@ fn select_patch_views_impl(
         resolution,
         ..params.clone()
     };
-
-    if let Some(kps) = track_keypoints {
-        assert_eq!(
-            kps.len(),
-            track_views.len(),
-            "track_keypoints must be parallel to track_views"
-        );
-    }
 
     // Dedup the track order-preserving (first-seen wins): a point can carry two
     // observations in the same image (rigs / retriangulation), which would admit
@@ -1321,14 +1324,13 @@ fn select_patch_views_impl(
 ///
 /// # Errors
 ///
-/// [`PhotographReadError::Cancelled`] when `progress` was cancelled before
-/// every patch was scored, and the error of a read of a photograph that
-/// failed.
-///
-/// # Panics
-///
-/// Panics if `track_views.len() != cloud.len()`, if `track_keypoints` is given
-/// and not parallel to `track_views`, or if an index is out of range.
+/// [`PatchKernelError::Photograph`] with [`PhotographReadError::Cancelled`]
+/// when `progress` was cancelled before every patch was scored, and otherwise
+/// with the error of a read of a photograph that failed. Before reading
+/// anything, [`PatchKernelError::Input`] when `track_views`, or
+/// `track_keypoints` where given, is not parallel to the cloud, a patch's
+/// `track_keypoints` entry is not parallel to its `track_views` entry, or an
+/// image of `track_views` is past `views`.
 #[allow(clippy::too_many_arguments)]
 pub fn select_patch_cloud_views(
     cloud: &PatchCloud,
@@ -1338,18 +1340,31 @@ pub fn select_patch_cloud_views(
     track_keypoints: Option<&[Vec<Option<[f64; 2]>>]>,
     params: &ViewSelectParams,
     progress: &Progress<'_>,
-) -> Result<Vec<ViewSelection>, PhotographReadError> {
-    assert_eq!(
+) -> Result<Vec<ViewSelection>, PatchKernelError> {
+    let cloud_len = || "the cloud's patches".to_string();
+    PatchInputError::check_length(
         track_views.len(),
         cloud.len(),
-        "track_views must be parallel to the cloud"
-    );
+        || "track_views".into(),
+        cloud_len,
+    )?;
     if let Some(kps) = track_keypoints {
-        assert_eq!(
+        PatchInputError::check_length(
             kps.len(),
-            track_views.len(),
-            "track_keypoints must be parallel to track_views"
-        );
+            cloud.len(),
+            || "track_keypoints".into(),
+            cloud_len,
+        )?;
+    }
+    for (i, tv) in track_views.iter().enumerate() {
+        super::check_patch_views(
+            views.len(),
+            tv,
+            track_keypoints.map(|k| k[i].len()),
+            "track_views",
+            "track_keypoints",
+            Some(i),
+        )?;
     }
     if prof::enabled() {
         prof::reset();
@@ -1393,9 +1408,10 @@ pub fn select_patch_cloud_views(
     progress.check_cancel()?;
     // `Progress::none` never cancels, so a patch's error is a read that
     // failed.
-    out.into_iter()
+    Ok(out
+        .into_iter()
         .map(|o| o.expect("every patch ran when nothing was cancelled"))
-        .collect()
+        .collect::<Result<_, _>>()?)
 }
 
 #[cfg(test)]
