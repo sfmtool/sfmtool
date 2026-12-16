@@ -14,8 +14,8 @@
 //! the bands `pick-images` compares a step with, such as its default step
 //! band of 30 % of the target. Only the median is widened to `f64`, for the
 //! percent of the long side; the essential split widens the positions, as
-//! its rays are `f64`. The forest's squared descriptor distances are `f32`, and exact: the
-//! largest, `128 · 255²`, is below `2²⁴`.
+//! its rays are `f64`. The forest's squared descriptor distances are `f32`,
+//! and exact: the largest, `128 · 255²`, is below `2²⁴`.
 
 use sfmtool_sift_format::{SiftMetadata, SiftPositionsDescriptors, DESCRIPTOR_DIM};
 
