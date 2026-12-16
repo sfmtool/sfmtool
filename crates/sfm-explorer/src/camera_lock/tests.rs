@@ -905,6 +905,51 @@ fn a_held_camera_follows_its_photograph_across_an_undo_that_renumbers_it() {
     );
 }
 
+/// The points the held image observes in the version at the cursor, read from
+/// the base's tracks with the overlay's deletions taken out, independently of
+/// the lock's own walk over the overlay.
+fn observed_by(state: &AppState, image: usize) -> std::collections::HashSet<u32> {
+    let node = &state.scene[0];
+    node.recon()
+        .point_set
+        .tracks
+        .iter()
+        .filter(|row| row.image_index as usize == image)
+        .map(|row| row.point_index)
+        .filter(|&point| !node.is_point_deleted(point))
+        .collect()
+}
+
+/// An undo across a Delete Image, which dropped a deleted point and so gave
+/// every later point a lower index, takes the held camera's highlighted
+/// points again from the version it lands on, so the tint stays on the points
+/// the commit will move.
+#[test]
+fn a_held_camera_s_highlighted_points_follow_an_undo_that_renumbers_them() {
+    let (mut state, mut viewer, id) = plain();
+    // A point deleted first is folded into the Delete Image's new base, which
+    // renumbers every point after it.
+    state
+        .delete_point(PointRef::new(id, 0))
+        .expect("a live point");
+    state.delete_image(ImageRef::new(id, 1)).expect("an image");
+    follow_camera_view_image(&mut viewer, &state);
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    let taken = viewer.camera_lock.as_ref().expect("a held lock");
+    assert_eq!(taken.highlighted, observed_by(&state, IMAGE - 1));
+    let taken = taken.highlighted.clone();
+
+    state.undo(id).expect("the deletion to undo");
+    resnap_camera_view(&mut viewer, &state);
+
+    let expected = observed_by(&state, IMAGE);
+    assert!(!expected.is_empty());
+    assert_ne!(expected, taken, "the undo renumbered no observed point");
+    let lock = viewer.camera_lock.as_ref().expect("a held lock");
+    assert_eq!(lock.image, ImageRef::new(id, IMAGE));
+    assert_eq!(lock.highlighted, expected);
+}
+
 /// A redo that deletes the held photograph drops the lock with nothing
 /// committed and ends camera view.
 #[test]

@@ -264,11 +264,13 @@ a lock, and until then the viewport is showing the pending pose.
 A cursor move that crosses a `Sort Images by Name` or a `Delete Image` gives the
 held photograph another index. The lock follows it by name, with camera view
 (`camera_lock::follow_camera_view_image`), so a commit moves the photograph that
-was taken in hand. Where the version at the cursor has no image of that name,
-because the move redid the deletion of the held photograph or undid the Add
-Images that brought it in, the lock is dropped with nothing committed, there
-being no image to commit the pose to, and camera view ends with the viewport
-where it stands ([`../edit-history.md`](../edit-history.md)).
+was taken in hand, and its highlighted points are taken again from the version
+at the cursor, since a version that drops points or folds in point edits gives
+the same points other indexes. Where the version at the cursor has no image of
+that name, because the move redid the deletion of the held photograph or undid
+the Add Images that brought it in, the lock is dropped with nothing committed,
+there being no image to commit the pose to, and camera view ends with the
+viewport where it stands ([`../edit-history.md`](../edit-history.md)).
 
 ### The wire
 
@@ -303,8 +305,8 @@ Explorer (`sfm-explorer` lib tests, headless):
   the dead band, the implicit exit, the keys (`Z` on another image committing
   first among them), a selection in another node committing and one in the
   held node or before the lock keeping it, the undo re-snap, the highlighted
-  set, a lock whose node is closed under it, and that holding the lock leaves
-  the value alone.
+  set and its following an undo that renumbers the points, a lock whose node
+  is closed under it, and that holding the lock leaves the value alone.
 - `viewer_3d/tests.rs`: `Z` on the held image refused in a whole viewport
   frame, leaving the pose, camera view and the lock as they were.
 - `state/edits/tests.rs`: the version pushed and its new base, the image set
