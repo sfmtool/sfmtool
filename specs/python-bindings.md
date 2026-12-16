@@ -780,10 +780,11 @@ A write here also covers building an in-memory value from the caller's data,
 such as the constellation query's resident sources, and checking it before a
 write, as `write_sift` and `SiftWriteQueue.submit` do with
 `validate_sift_data` and the strict metadata parses, so that a rejected
-`.sift` write raises `ValueError` before anything is written. No `.sift`
-reader raises `InvalidMetadata`, since the readers ignore a metadata key the
-format does not define, but the table maps it on a read as well, to `OSError`,
-as it maps `InvalidFormat`. The `.kdf`
+`.sift` write raises `ValueError` before anything is written. A `.sift`
+reader ignores a metadata key the format does not define, but raises
+`InvalidMetadata`, as `OSError`, for a file whose `image_to_gray` or readings
+break the format's rules
+([sift-file-format.md § "Implementations"](formats/sift-file-format.md#implementations)). The `.kdf`
 bindings add three classes of their own: `MemoryError` for a budget that
 cannot hold what was asked for, `FileNotFoundError` for a missing SIFT source,
 and `InterruptedError` for a cancelled write
