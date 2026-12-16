@@ -15,7 +15,8 @@
 //! `SO(3) × ℝ³` perturbation per image, `ℝ³` per point, and the optional
 //! per-camera lens parameters (the two scalars or the radial spline
 //! coefficients, and the principal point), with analytic Jacobians; points are eliminated by a Schur
-//! complement and the dense reduced camera system is solved by LU.
+//! complement and the dense reduced camera system is solved by a blocked
+//! Cholesky factorization (`reduced_system`).
 
 use std::borrow::Cow;
 
@@ -49,6 +50,11 @@ use crate::reconstruction::triangulation::{
     DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
 };
 use crate::CameraIntrinsics;
+
+mod reduced_system;
+use reduced_system::{
+    camera_normal_equations, eliminate_points, image_points, solve_reduced, PointElimination,
+};
 
 /// A point behind the camera / outside the model domain contributes this pixel
 /// residual per component — large enough to be trimmed, finite so the robust
@@ -1095,8 +1101,6 @@ fn robust_scales(z: f64) -> (f64, f64) {
 /// camera-side (2×`CAM_COLS`) and point-side (2×3) Jacobian blocks, and the
 /// reduced-camera-system column index of each camera-block column.
 struct ObsBlocks<const CAM_COLS: usize> {
-    /// Compact point index.
-    cp: usize,
     res: Vector2<f64>,
     cam_j: SMatrix<f64, 2, CAM_COLS>,
     pt_j: SMatrix<f64, 2, 3>,
@@ -2799,7 +2803,6 @@ fn observation_blocks<const CAM_COLS: usize>(
         }
     }
     ObsBlocks {
-        cp,
         res,
         cam_j,
         pt_j,
@@ -3432,264 +3435,6 @@ fn penalty_cost<'a>(penalties: &[SplinePenalty], spline_of: impl Fn(usize) -> &'
     penalties.iter().map(|p| p.cost(spline_of(p.cam))).sum()
 }
 
-/// How many points the Schur elimination takes between two polls of the
-/// cancel flag, in each of its tasks: on a 333-image, 18,000-point
-/// reconstruction a rung's elimination took seconds, and a poll every
-/// 1024 points ends it within a fraction of that.
-const CANCEL_POLL_POINTS: usize = 1024;
-
-/// What the Schur elimination of the points into the reduced camera system
-/// reads at one damping-ladder rung ([`eliminate_points`]).
-struct PointElimination<'a, const CAM_COLS: usize> {
-    /// Each compact point's observations, as indices into `blocks`, in
-    /// increasing order.
-    pt_obs: &'a [Vec<usize>],
-    /// Each compact image's points, in increasing order, once each
-    /// ([`image_points`]).
-    img_pts: &'a [Vec<usize>],
-    /// Which points are held, and so have no block to eliminate.
-    cp_held: &'a [bool],
-    /// Each point's damped block, inverted.
-    v_inv: &'a [Matrix3<f64>],
-    /// Each point's gradient.
-    g_p: &'a [Vector3<f64>],
-    /// Each observation's camera-point block `W = J_cᵀ J_p`.
-    w_cp: &'a [SMatrix<f64, CAM_COLS, 3>],
-    /// Each observation's reference-column rows of `W`; empty unless a ranged
-    /// point is in the solve.
-    w_ref: &'a [Vec<(usize, Vector3<f64>)>],
-    /// Each observation's blocks, read for the reduced-system column of each
-    /// camera-block column.
-    blocks: &'a [ObsBlocks<CAM_COLS>],
-    /// Each observation's compact image.
-    obs_ci: &'a [usize],
-    /// Width of the reduced system's lens head, after which each image's
-    /// block of `image_block_cols(CAM_COLS)` columns follows.
-    n_shared: usize,
-}
-
-/// Each compact image's points, in increasing order and once each, from each
-/// point's observations `pt_obs` and each observation's compact image
-/// `obs_ci`.
-fn image_points(pt_obs: &[Vec<usize>], obs_ci: &[usize], n_im: usize) -> Vec<Vec<usize>> {
-    let mut img_pts: Vec<Vec<usize>> = vec![Vec::new(); n_im];
-    for (p, obs) in pt_obs.iter().enumerate() {
-        for &a in obs {
-            let pts = &mut img_pts[obs_ci[a]];
-            if pts.last() != Some(&p) {
-                pts.push(p);
-            }
-        }
-    }
-    img_pts
-}
-
-/// Subtract the points' Schur complement from the damped reduced system:
-/// `S −= Σ_p W_p V_p⁻¹ W_pᵀ` and `g −= Σ_p W_p V_p⁻¹ g_p`, over every point that
-/// is not held.
-///
-/// The result is the one [`eliminate_points_serial`] gives, bit for bit. Each
-/// entry of `S` is accumulated by one task, in the order the serial loop
-/// visits it (point, then first observation, then second, then row and
-/// column within the pair's block): `S` is column-major, each compact image
-/// owns its `image_block_cols(CAM_COLS)` columns and is one task, and one more
-/// task owns the lens columns. An observation's columns lie in its camera's
-/// lens block and its own image's block, so an image's task visits only the
-/// points that image observes, and of each such point's pairs only those
-/// whose second observation is in that image. Each task forms only the
-/// columns of a pair's block `(W_a V⁻¹) W_bᵀ` that it writes, each to the bit
-/// the serial loop's whole product holds there, so nothing per pair is stored
-/// and the lens task, the one that visits every pair, forms only its lens
-/// columns. The gradient is a single pass over the observations, serial. A
-/// solve with a ranged point runs the serial elimination: the reference
-/// columns' terms of a point fall between that point's camera terms and the
-/// next point's in the serial order, in columns that need not be the observing
-/// image's.
-///
-/// Polls `progress` every [`CANCEL_POLL_POINTS`] points in each task, and
-/// returns [`Cancelled`] with `S` and `g` part-way when it was cancelled; the
-/// caller then discards both.
-fn eliminate_points<const CAM_COLS: usize>(
-    e: &PointElimination<'_, CAM_COLS>,
-    s: &mut DMatrix<f64>,
-    g_red: &mut DVector<f64>,
-    progress: &Progress<'_>,
-) -> Result<(), Cancelled> {
-    if !e.w_ref.is_empty() {
-        return eliminate_points_serial(e, s, g_red, progress);
-    }
-    for (p, obs) in e.pt_obs.iter().enumerate() {
-        if e.cp_held[p] {
-            continue;
-        }
-        let y = e.v_inv[p] * e.g_p[p];
-        for &a in obs {
-            let contrib = e.w_cp[a] * y;
-            for (r, &ir) in e.blocks[a].idx.iter().enumerate() {
-                g_red[ir] -= contrib[r];
-            }
-        }
-    }
-    let d = s.nrows();
-    let img_cols = image_block_cols(CAM_COLS);
-    let pose_c = CAM_COLS - img_cols;
-    let n_shared = e.n_shared;
-    // Columns `cols` of the pair's block `(W_a V⁻¹) W_bᵀ`, each formed as the
-    // product of `W_a V⁻¹` with that column of `W_bᵀ`. A product of
-    // fixed-size matrices forms each column of its result in exactly that way,
-    // so these columns are the full product's to the bit, which the test
-    // against the serial loop checks; the columns outside `cols` are left
-    // zero and never read.
-    let pair_columns = |wv: &SMatrix<f64, CAM_COLS, 3>,
-                        wb: &SMatrix<f64, CAM_COLS, 3>,
-                        cols: std::ops::Range<usize>| {
-        let mut m = SMatrix::<f64, CAM_COLS, CAM_COLS>::zeros();
-        for c in cols {
-            m.set_column(c, &(wv * wb.row(c).transpose()));
-        }
-        m
-    };
-    let (lens_cols, image_cols) = s.as_mut_slice().split_at_mut(n_shared * d);
-    // The lens columns: every pair of every point, the pair's lens columns.
-    // A slot can repeat within an observation's columns (the spline slots it
-    // carries no coefficient for all point at its `k1` slot), so within a
-    // pair the rows stay outer and the columns inner, as in the serial loop.
-    let lens_task = || -> Result<(), Cancelled> {
-        for (p, obs) in e.pt_obs.iter().enumerate() {
-            if p % CANCEL_POLL_POINTS == 0 {
-                progress.check_cancel()?;
-            }
-            if e.cp_held[p] {
-                continue;
-            }
-            for &a in obs {
-                let wv = e.w_cp[a] * e.v_inv[p];
-                let ia = &e.blocks[a].idx;
-                for &b in obs {
-                    let m = pair_columns(&wv, &e.w_cp[b], 0..pose_c);
-                    let ib = &e.blocks[b].idx;
-                    for (r, &ir) in ia.iter().enumerate() {
-                        for (c, &ic) in ib.iter().enumerate().take(pose_c) {
-                            lens_cols[ic * d + ir] -= m[(r, c)];
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    };
-    // Compact image `ci`'s columns: the pairs whose second observation is in
-    // that image, the pair's pose and image columns.
-    let image_task = |(ci, cols): (usize, &mut [f64])| -> Result<(), Cancelled> {
-        let o = n_shared + img_cols * ci;
-        for (n, &p) in e.img_pts[ci].iter().enumerate() {
-            if n % CANCEL_POLL_POINTS == 0 {
-                progress.check_cancel()?;
-            }
-            if e.cp_held[p] {
-                continue;
-            }
-            let obs = &e.pt_obs[p];
-            for &a in obs {
-                let wv = e.w_cp[a] * e.v_inv[p];
-                let ia = &e.blocks[a].idx;
-                for &b in obs {
-                    if e.obs_ci[b] != ci {
-                        continue;
-                    }
-                    let m = pair_columns(&wv, &e.w_cp[b], pose_c..CAM_COLS);
-                    let ib = &e.blocks[b].idx;
-                    for (r, &ir) in ia.iter().enumerate() {
-                        for (c, &ic) in ib.iter().enumerate().skip(pose_c) {
-                            cols[(ic - o) * d + ir] -= m[(r, c)];
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    };
-    let (lens, images) = rayon::join(lens_task, || {
-        image_cols
-            .par_chunks_mut(img_cols * d)
-            .enumerate()
-            .try_for_each(image_task)
-    });
-    lens.and(images)
-}
-
-/// [`eliminate_points`] as one loop over the points, the order every entry
-/// of `S` and `g` is accumulated in: the elimination a solve with a ranged
-/// point runs, and the reference a test holds the parallel one to.
-fn eliminate_points_serial<const CAM_COLS: usize>(
-    e: &PointElimination<'_, CAM_COLS>,
-    s: &mut DMatrix<f64>,
-    g_red: &mut DVector<f64>,
-    progress: &Progress<'_>,
-) -> Result<(), Cancelled> {
-    let (v_inv, w_cp, w_ref, blocks) = (e.v_inv, e.w_cp, e.w_ref, e.blocks);
-    let has_ranged = !w_ref.is_empty();
-    for (p, obs) in e.pt_obs.iter().enumerate() {
-        if p % CANCEL_POLL_POINTS == 0 {
-            progress.check_cancel()?;
-        }
-        // A held point is eliminated by having no block to eliminate.
-        if e.cp_held[p] {
-            continue;
-        }
-        let y = v_inv[p] * e.g_p[p];
-        for &a in obs {
-            let wa = &w_cp[a];
-            let ia = &blocks[a].idx;
-            let contrib = wa * y;
-            for (r, &ir) in ia.iter().enumerate() {
-                g_red[ir] -= contrib[r];
-            }
-            for &b in obs {
-                let m = wa * v_inv[p] * w_cp[b].transpose();
-                let ib = &blocks[b].idx;
-                for (r, &ir) in ia.iter().enumerate() {
-                    for (c, &ic) in ib.iter().enumerate() {
-                        s[(ir, ic)] -= m[(r, c)];
-                    }
-                }
-            }
-        }
-        // The reference columns take the same elimination, over the three
-        // blocks the fixed loop above does not reach: reference against
-        // camera, camera against reference, and reference against reference.
-        if has_ranged {
-            for &a in obs {
-                for &(ir, ra) in &w_ref[a] {
-                    let rv: Vector3<f64> = v_inv[p].transpose() * ra;
-                    g_red[ir] -= ra.dot(&y);
-                    for &b in obs {
-                        let ib = &blocks[b].idx;
-                        let m = w_cp[b] * rv;
-                        for (c, &ic) in ib.iter().enumerate() {
-                            s[(ir, ic)] -= m[c];
-                        }
-                        for &(jc, rb) in &w_ref[b] {
-                            s[(ir, jc)] -= rv.dot(&rb);
-                        }
-                    }
-                }
-                let wa = &w_cp[a];
-                let ia = &blocks[a].idx;
-                for &b in obs {
-                    for &(jc, rb) in &w_ref[b] {
-                        let m = wa * (v_inv[p] * rb);
-                        for (r, &ir) in ia.iter().enumerate() {
-                            s[(ir, jc)] -= m[r];
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 /// One robust sparse LM solve over the kept observations with mixed finite
 /// and direction points. Direction points use 2-DOF tangent-plane parameters
 /// stored in the first two slots of the uniform 3-wide point block (the third
@@ -3760,8 +3505,9 @@ fn eliminate_points_serial<const CAM_COLS: usize>(
 /// detail level, reports the cost the ladder compares as [`COST_VALUE`] once
 /// before the first iteration and once at the end of each, and is polled at the
 /// top of each iteration and of each damping-ladder rung, every
-/// [`CANCEL_POLL_POINTS`] points inside the Schur elimination, and before each
-/// factorization of the reduced system. Each of those is a point where this
+/// [`reduced_system::CANCEL_POLL_POINTS`] points inside the Schur elimination,
+/// and before each panel of the reduced system's factorization
+/// ([`solve_reduced`]). Each of those is a point where this
 /// solve holds a consistent state, since a candidate step is only ever written
 /// once it has improved the cost. A cancellation inside an iteration ends it
 /// with no step taken and no cost reported, and the round as
@@ -3769,9 +3515,10 @@ fn eliminate_points_serial<const CAM_COLS: usize>(
 /// stopped solve scatters back what the last accepted step left, which is what
 /// it would have returned had the budget run out there.
 ///
-/// The linearization, the Schur elimination ([`eliminate_points`]), the
-/// back-substitution and the cost run in parallel, and each gives the result
-/// its serial loop gives, bit for bit, whatever the thread count.
+/// The linearization, the normal equations ([`camera_normal_equations`]),
+/// the Schur elimination ([`eliminate_points`]), the factorization, the
+/// back-substitution and the cost run in parallel, and each gives the same
+/// result whatever the thread count, so the solve does too.
 #[allow(clippy::too_many_arguments)]
 fn solve_lm<const CAM_COLS: usize>(
     lenses: &mut [Lens<'_>],
@@ -4044,6 +3791,12 @@ fn solve_lm<const CAM_COLS: usize>(
     // Each compact image's points, in increasing order, once each: the points
     // whose elimination writes that image's columns of the reduced system.
     let img_pts = image_points(&pt_obs, &obs_ci, n_im);
+    // Each compact image's observations, in increasing order: those whose
+    // normal equations write that image's columns.
+    let mut img_obs: Vec<Vec<usize>> = vec![Vec::new(); n_im];
+    for (kk, &ci) in obs_ci.iter().enumerate() {
+        img_obs[ci].push(kk);
+    }
 
     // Working state (compact copies). Direction rows arrive unit-normalized
     // (input normalization / re-estimation) and every accepted step
@@ -4342,56 +4095,41 @@ fn solve_lm<const CAM_COLS: usize>(
 
         // ── Accumulate the normal-equation blocks ────────────────────────
         let equations = progress.detail_phase("normal equations");
-        let mut h_cc = DMatrix::<f64>::zeros(d, d);
-        let mut g_c = DVector::<f64>::zeros(d);
-        let mut v_pp: Vec<Matrix3<f64>> = vec![Matrix3::zeros(); n_pt];
-        let mut g_p: Vec<Vector3<f64>> = vec![Vector3::zeros(); n_pt];
-        let mut w_cp: Vec<SMatrix<f64, CAM_COLS, 3>> = Vec::with_capacity(blocks.len());
+        let (mut h_cc, mut g_c) = camera_normal_equations(&blocks, &img_obs, n_shared, d);
+        // Each point's block and gradient, summed over its observations in
+        // observation order.
+        let (mut v_pp, mut g_p): (Vec<Matrix3<f64>>, Vec<Vector3<f64>>) = pt_obs
+            .par_iter()
+            .map(|obs| {
+                let mut v = Matrix3::zeros();
+                let mut g = Vector3::zeros();
+                for &a in obs {
+                    let b = &blocks[a];
+                    v += b.pt_j.transpose() * b.pt_j;
+                    g += b.pt_j.transpose() * b.res;
+                }
+                (v, g)
+            })
+            .unzip();
+        let mut w_cp: Vec<SMatrix<f64, CAM_COLS, 3>> = blocks
+            .par_iter()
+            .map(|b| b.cam_j.transpose() * b.pt_j)
+            .collect();
         // The reference columns' own rows of `W`, parallel to `w_cp`; empty
         // unless a ranged point is in the solve.
-        let mut w_ref: Vec<Vec<(usize, Vector3<f64>)>> = if has_ranged {
-            Vec::with_capacity(blocks.len())
-        } else {
-            Vec::new()
-        };
-        for b in &blocks {
-            let idx = &b.idx;
-            let h_local = b.cam_j.transpose() * b.cam_j;
-            let g_local = b.cam_j.transpose() * b.res;
-            for (a, &ia) in idx.iter().enumerate() {
-                g_c[ia] += g_local[a];
-                for (c, &ic) in idx.iter().enumerate() {
-                    h_cc[(ia, ic)] += h_local[(a, c)];
-                }
-            }
-            // The reference columns are extra columns of the same camera-side
-            // Jacobian, so they carry the same three products: their own square,
-            // their cross terms with the observing camera's block (both
-            // triangles, which is what makes an observing camera that is its own
-            // reference come out right), and their gradient entry.
-            for &(ij, cj) in &b.ref_cols {
-                g_c[ij] += cj.dot(&b.res);
-                for (a, &ia) in idx.iter().enumerate() {
-                    let v = cj[0] * b.cam_j[(0, a)] + cj[1] * b.cam_j[(1, a)];
-                    h_cc[(ia, ij)] += v;
-                    h_cc[(ij, ia)] += v;
-                }
-                for &(il, cl) in &b.ref_cols {
-                    h_cc[(ij, il)] += cj.dot(&cl);
-                }
-            }
-            v_pp[b.cp] += b.pt_j.transpose() * b.pt_j;
-            g_p[b.cp] += b.pt_j.transpose() * b.res;
-            w_cp.push(b.cam_j.transpose() * b.pt_j);
-            if has_ranged {
-                w_ref.push(
+        let w_ref: Vec<Vec<(usize, Vector3<f64>)>> = if has_ranged {
+            blocks
+                .par_iter()
+                .map(|b| {
                     b.ref_cols
                         .iter()
                         .map(|&(ij, cj)| (ij, b.pt_j.transpose() * cj))
-                        .collect(),
-                );
-            }
-        }
+                        .collect()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         // The lens slots' curvature from the data alone: a spline coefficient
         // is supported in this linearization when it is positive, whatever the
         // penalty adds below.
@@ -4687,12 +4425,12 @@ fn solve_lm<const CAM_COLS: usize>(
             // with a camera's distortion held; only a solve that releases a
             // distortion can need one.
             let reduced = releases_distortion.then(|| (s.clone(), g_red.clone()));
-            // The factorization is the rung's other long stage.
-            if progress.is_cancelled() {
+            // The factorization polls for a cancel before each of its panels.
+            let Ok(solved) = solve_reduced(&s, &g_red, progress) else {
                 cancelled = true;
                 break;
-            }
-            let Some(mut delta) = s.lu().solve(&(-g_red)) else {
+            };
+            let Some(mut delta) = solved else {
                 lambda *= 4.0;
                 continue;
             };
@@ -4830,13 +4568,13 @@ fn solve_lm<const CAM_COLS: usize>(
                                 pin_slot(&mut s_held, &mut g_held, slot0[j] + BSPLINE_SLOT0 + i);
                             }
                         }
-                        if progress.is_cancelled() {
-                            cancelled = true;
-                            break LensStep::Rejected;
-                        }
-                        match s_held.lu().solve(&(-g_held)) {
-                            Some(dh) => delta = dh,
-                            None => break LensStep::Rejected,
+                        match solve_reduced(&s_held, &g_held, progress) {
+                            Ok(Some(dh)) => delta = dh,
+                            Ok(None) => break LensStep::Rejected,
+                            Err(Cancelled) => {
+                                cancelled = true;
+                                break LensStep::Rejected;
+                            }
                         }
                     }
                     other => break other,
