@@ -219,18 +219,17 @@ pub fn compute_camera_nn_scale(images: &[crate::SfmrImage]) -> Option<f32> {
     // reconstruction) reports an infinite distance and drops out here.
     let cloud = PointCloud3::<f32>::new(&distinct, entry_of.len());
     let entry_nn = cloud.nearest_neighbor_distances();
-    let mut nn_distances: Vec<f64> = per_image
+    let mut nn_distances: Vec<f32> = per_image
         .iter()
         .map(|&entry| entry_nn[entry])
         .filter(|d| d.is_finite() && *d > 0.0)
-        .map(f64::from)
         .collect();
 
     if nn_distances.is_empty() {
         return None;
     }
 
-    Some(quantile_in_place(&mut nn_distances, 0.9) as f32)
+    Some(quantile_in_place(&mut nn_distances, 0.9))
 }
 
 /// Compute the bounding sphere (center, radius) for a set of 3D points.
