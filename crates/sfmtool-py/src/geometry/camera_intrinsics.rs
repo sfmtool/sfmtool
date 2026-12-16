@@ -75,7 +75,7 @@ impl PyCameraIntrinsics {
     /// Create a new CameraIntrinsics from model name, dimensions, and parameter dict.
     ///
     /// Args:
-    ///     model: COLMAP model name (e.g. "PINHOLE", "OPENCV", "SIMPLE_RADIAL")
+    ///     model: The `.sfmr` model name (e.g. "PINHOLE", "OPENCV", "SFMTOOL_PINHOLE")
     ///     width: Image width in pixels
     ///     height: Image height in pixels
     ///     params: Dict mapping parameter names to float values
@@ -94,7 +94,7 @@ impl PyCameraIntrinsics {
         Ok(Self { inner })
     }
 
-    /// The COLMAP model name (e.g. "PINHOLE", "OPENCV").
+    /// The `.sfmr` model name (e.g. "PINHOLE", "OPENCV", "SFMTOOL_PINHOLE").
     #[getter]
     fn model(&self) -> &str {
         self.inner.model_name()

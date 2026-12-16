@@ -621,7 +621,9 @@ impl CameraIntrinsics {
         Matrix3::new(fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0)
     }
 
-    /// Return the COLMAP model name string for this camera model.
+    /// Return the `.sfmr` model-name string for this camera model, the `model`
+    /// that `cameras/metadata.json.zst` stores (`SFMTOOL_PINHOLE`, `OPENCV`, …).
+    /// It is a COLMAP model name only for the COLMAP models.
     pub fn model_name(&self) -> &'static str {
         self.model.model_name()
     }

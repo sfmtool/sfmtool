@@ -69,7 +69,9 @@ macro_rules! camera_models {
             [$( $fx_name ),+].len() + [$( $cu_name ),+].len();
 
         impl CameraModel {
-            /// Return the COLMAP model name string for this camera model.
+            /// Return the `.sfmr` model-name string for this camera model, the
+            /// `model` that `cameras/metadata.json.zst` stores (`SFMTOOL_PINHOLE`,
+            /// `OPENCV`, …). It is a COLMAP model name only for the COLMAP models.
             pub fn model_name(&self) -> &'static str {
                 match self {
                     $( CameraModel::$fx_variant { .. } => $fx_name, )+
