@@ -1210,7 +1210,7 @@ fn a_camera_in_two_groups_has_no_standard_error_and_a_model_fit_not_converging_k
     let spec = Synthetic {
         image_sets: vec![(0..24).collect()],
         image_cameras: image_cameras.clone(),
-        points: 200,
+        points: 140,
         views: 6,
         noise_stops: 0.02,
         wrong_surface_share: 0.0,

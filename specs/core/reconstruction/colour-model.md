@@ -1855,7 +1855,15 @@ leave out a group of photographs, in one pass or two; then the images.
   - **What the passes cost.** The first pass is nine fits. The second is
     nine more, and runs on the files whose response reaches condition 3
     and fails it: `seoul_bull_sculpture`'s solve file and
-    `seattle_backyard`'s ground truth, of the nine.
+    `seattle_backyard`'s ground truth, of the nine. Measured on 2026-12-16
+    against the rule this one replaced, which ran the fit on every point
+    and the refits only for a response and compared two more half fits
+    for the vignetting, a calibration from decoded photographs takes 0.51 s
+    where it took 0.35 s on `seoul_bull_sculpture`'s second ground truth
+    (13 fits for 7) and 0.65 s for 0.50 s on the demo scene (12 for 7),
+    which had no such fits before; and 4.48 s for 4.68 s on `kerry_park`'s
+    second ground truth and 12.99 s for 14.07 s on `dino_dog_toy`'s ground
+    truth (13 fits for 15 each), which had.
   - **`judged_fit_returned`** says whether the vignetting and the
     responses kept were judged in the fit that gave the model: `true` where
     the model returned is the fit on every point of the last pass, or
