@@ -20,6 +20,7 @@ use pyo3::types::{PyDict, PyList};
 use sfmtool_core::reconstruction::colour_model::{
     ColourCalibration, ColourCalibrationOptions, ImageCalibrationOutcome,
     UncalibratedImageCalibration, UncalibratedImageReason, UncalibratedResponseReason,
+    VignettingNotKeptReason,
 };
 use sfmtool_sfmr_format::{
     ColourCalibrationRecord, ColourModelColumns, StoredColourCalibrationOptions,
@@ -422,6 +423,8 @@ pub(crate) fn calibration_report_to_py<'py>(
     )?;
     d.set_item("rounds", calibration.rounds)?;
     d.set_item("converged", calibration.converged)?;
+    d.set_item("keep_passes", calibration.keep_passes)?;
+    d.set_item("judged_fit_returned", calibration.judged_fit_returned)?;
     d.set_item(
         "camera_keeps_vignetting",
         read_only(
@@ -435,6 +438,60 @@ pub(crate) fn calibration_report_to_py<'py>(
                 .into_pyarray(py),
         ),
     )?;
+    let per_channel = |values: &[[f32; 3]]| {
+        read_only(
+            ndarray::Array2::from_shape_fn((values.len(), 3), |(k, c)| values[k][c])
+                .into_pyarray(py),
+        )
+    };
+    d.set_item(
+        "camera_vignetting_log2_gains_at_covered_radii_rgb",
+        per_channel(&calibration.camera_vignetting_log2_gains_at_covered_radii_rgb),
+    )?;
+    d.set_item(
+        "camera_vignetting_standard_errors_stops_rgb",
+        per_channel(&calibration.camera_vignetting_standard_errors_stops_rgb),
+    )?;
+    d.set_item(
+        "camera_vignetting_f_values",
+        read_only(
+            ndarray::Array1::from_vec(calibration.camera_vignetting_f_values.clone())
+                .into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "camera_vignetting_p_values",
+        read_only(
+            ndarray::Array1::from_vec(calibration.camera_vignetting_p_values.clone())
+                .into_pyarray(py),
+        ),
+    )?;
+    let reasons = PyList::empty(py);
+    for reason in &calibration.camera_vignetting_reasons {
+        match *reason {
+            None => reasons.append(py.None())?,
+            Some(reason) => {
+                let r = PyDict::new(py);
+                r.set_item("reason", reason.name())?;
+                match reason {
+                    VignettingNotKeptReason::NoData | VignettingNotKeptReason::NotConverged => {}
+                    VignettingNotKeptReason::NotDetermined {
+                        f,
+                        p,
+                        max_p,
+                        standard_errors_stops_rgb,
+                    } => {
+                        r.set_item("f", f)?;
+                        r.set_item("p", p)?;
+                        r.set_item("max_p", max_p)?;
+                        r.set_item("standard_errors_stops_rgb", standard_errors_stops_rgb)?;
+                    }
+                }
+                reasons.append(r)?;
+            }
+        }
+    }
+    d.set_item("camera_vignetting_reasons", reasons)?;
     d.set_item(
         "camera_response_coefficients",
         read_only(

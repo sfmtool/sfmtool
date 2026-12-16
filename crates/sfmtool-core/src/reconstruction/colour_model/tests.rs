@@ -7,6 +7,7 @@
 //! `seoul_bull_sculpture`; then the same for the calibration of the images
 //! a model holds as not calibrated.
 
+mod keep_rule;
 mod operations;
 mod response;
 mod stored;
@@ -1246,7 +1247,7 @@ fn the_calibration_reports_its_phases_and_counts_in_order_and_stops_when_cancell
                 "{unit}: {of_unit:?}"
             );
         }
-        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 23);
+        assert_eq!(counts.iter().rfind(|c| c.0 == "fits").unwrap().1, 32);
     }
     // Cancelled when the fit begins: the render is done and no fit runs to
     // its end.

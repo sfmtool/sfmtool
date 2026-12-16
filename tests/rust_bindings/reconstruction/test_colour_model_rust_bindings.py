@@ -43,6 +43,13 @@ RESPONSE_REASONS = {
     "not_determined": {"z", "min_z", "coefficient_standard_error"},
 }
 
+# The same for a joint report's `camera_vignetting_reasons` entry.
+VIGNETTING_REASONS = {
+    "no_data": set(),
+    "not_converged": set(),
+    "not_determined": {"f", "p", "max_p", "standard_errors_stops_rgb"},
+}
+
 
 @pytest.fixture(scope="module")
 def scene():
@@ -113,6 +120,41 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     assert all(0.1 < v < 50 for v in report["held_out_leftover_levels_rgb"])
     assert report["image_record_standard_errors_stops_rgb"].shape == (5, 3)
     assert report["camera_covered_radii"].shape == (1,)
+    # The camera's vignetting, as the report gives it and as the model holds
+    # it: the figures the keep rule read, and the reason where it kept none.
+    for name, shape in [
+        ("camera_vignetting_log2_gains_at_covered_radii_rgb", (1, 3)),
+        ("camera_vignetting_standard_errors_stops_rgb", (1, 3)),
+        ("camera_vignetting_f_values", (1,)),
+        ("camera_vignetting_p_values", (1,)),
+    ]:
+        assert report[name].shape == shape, name
+        assert report[name].dtype == np.float32, name
+        assert np.isfinite(report[name]).all(), name
+    kept = bool(report["camera_keeps_vignetting"][0])
+    p = float(report["camera_vignetting_p_values"][0])
+    f = float(report["camera_vignetting_f_values"][0])
+    assert 0 <= p <= 1 and f >= 0
+    vignetting_reasons = report["camera_vignetting_reasons"]
+    assert len(vignetting_reasons) == 1
+    assert out.colour_model["camera_vignetting_rgb_r2_r4_r6"].any() == kept
+    if kept:
+        assert vignetting_reasons == [None]
+        assert p < 0.05
+    else:
+        reason = vignetting_reasons[0]
+        assert set(reason) == {"reason"} | VIGNETTING_REASONS[reason["reason"]]
+        # The demo scene's five photographs are in five groups, and its fits
+        # converge, so a curve not kept is one not told from none.
+        assert reason["reason"] == "not_determined"
+        assert reason["max_p"] == pytest.approx(0.05)
+        assert reason["p"] == pytest.approx(p) and reason["p"] >= reason["max_p"]
+        assert reason["f"] == pytest.approx(f)
+        assert reason["standard_errors_stops_rgb"] == pytest.approx(
+            report["camera_vignetting_standard_errors_stops_rgb"][0].tolist()
+        )
+    assert report["keep_passes"] in (1, 2)
+    assert isinstance(report["judged_fit_returned"], bool)
     # The new value holds what the report says, and the input is unchanged.
     model = out.colour_model
     assert model["image_status"].tolist() == [1] * 5
@@ -210,6 +252,10 @@ def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
         "image_record_standard_errors_stops_rgb",
         "camera_keeps_vignetting",
         "camera_covered_radii",
+        "camera_vignetting_log2_gains_at_covered_radii_rgb",
+        "camera_vignetting_standard_errors_stops_rgb",
+        "camera_vignetting_f_values",
+        "camera_vignetting_p_values",
         "camera_response_coefficients",
         "camera_response_covered_levels",
         "camera_response_log2_gains_at_covered_levels",
@@ -230,15 +276,12 @@ def test_the_options_reach_the_calibration_and_are_checked(recon, images):
     assert report["rounds"] == 1
     # A fit ends on its tolerance after a round that changes every value by
     # less than it, which no round does at a tolerance of 0, so every fit
-    # ends on its one round not converged: the report says so, and the
-    # camera's response is not kept for that reason. At the default
-    # tolerance one round can meet it. The demo scene's photographs need no
-    # correction, so whether the vignetting is kept turns on a difference of
-    # about 1% in the held-out spread, which the JPEG encoder's AVX2 and
-    # scalar paths can tip, and a fit without vignetting changes the model
-    # by 0.002 stops in its first round.
+    # ends on its one round not converged: the report says so, and neither
+    # the camera's vignetting nor its response is kept, for that reason.
     assert report["converged"] is False
     assert report["camera_response_reasons"] == [{"reason": "not_converged"}]
+    assert report["camera_vignetting_reasons"] == [{"reason": "not_converged"}]
+    assert report["camera_keeps_vignetting"].tolist() == [False]
     options = out.colour_model["calibration"]["options"]
     assert options["max_rounds"] == 1
     assert options["tolerance_stops"] == 0.0

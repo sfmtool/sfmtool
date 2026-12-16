@@ -14,7 +14,7 @@ use sfmtool_core::reconstruction::colour_model::{
     srgb_decode, srgb_encode, CameraResponse, CameraVignetting, ColourCalibration,
     ColourCalibrationOptions, ColourCalibrationState, ColourModel, DroppedColourModel,
     ImageCalibrationOutcome, ImageColourRecord, StoredColourModel, UncalibratedImageCalibration,
-    UncalibratedImageReason, UncalibratedResponseReason,
+    UncalibratedImageReason, UncalibratedResponseReason, VignettingNotKeptReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -202,6 +202,7 @@ fn the_joint_calibration_is_an_undoable_version_with_its_leftover_in_the_label()
         text.starts_with(&format!("{label} and R "))
             && text.contains(" stored levels, from ")
             && text.contains(" observations in ")
+            && text.contains("; vignetting kept: ")
             && text.contains("; response calibrated: "),
         "{text}"
     );
@@ -400,22 +401,49 @@ fn joint_report(images: usize, calibrated: usize, points: usize) -> ColourCalibr
 }
 
 /// [`joint_report`] with a camera per entry of `responses`, each with its
-/// response and the reason it is not calibrated.
+/// response and the reason it is not calibrated, and with no data for a
+/// vignetting curve.
 fn with_responses(
     report: ColourCalibration,
     responses: &[(CameraResponse, Option<UncalibratedResponseReason>)],
 ) -> ColourCalibration {
+    let no_data = (
+        CameraVignetting::default(),
+        Some(VignettingNotKeptReason::NoData),
+    );
+    let cameras: Vec<_> = (responses.iter())
+        .map(|(response, reason)| (no_data, *response, *reason))
+        .collect();
+    with_cameras(report, &cameras)
+}
+
+/// One camera of a report: its vignetting with the reason it is not kept,
+/// its response, and the reason that is not calibrated.
+type ReportCamera = (
+    (CameraVignetting, Option<VignettingNotKeptReason>),
+    CameraResponse,
+    Option<UncalibratedResponseReason>,
+);
+
+/// [`joint_report`] with a camera per entry of `cameras`.
+fn with_cameras(report: ColourCalibration, cameras: &[ReportCamera]) -> ColourCalibration {
     let model = ColourModel::new(
         report.model.images().to_vec(),
-        vec![CameraVignetting::default(); responses.len()],
-        responses.iter().map(|(response, _)| *response).collect(),
+        cameras.iter().map(|((curve, _), _, _)| *curve).collect(),
+        cameras.iter().map(|(_, response, _)| *response).collect(),
     )
     .unwrap();
+    let responses: Vec<_> = cameras.iter().map(|(_, _, reason)| reason).collect();
     ColourCalibration {
         model,
+        camera_vignetting_log2_gains_at_covered_radii_rgb: vec![[-0.2; 3]; cameras.len()],
+        camera_vignetting_standard_errors_stops_rgb: vec![[0.04; 3]; cameras.len()],
+        camera_vignetting_f_values: vec![12.0; cameras.len()],
+        camera_vignetting_p_values: vec![0.01; cameras.len()],
+        camera_vignetting_reasons: cameras.iter().map(|((_, reason), _, _)| *reason).collect(),
         camera_response_coefficient_standard_errors: vec![0.5; responses.len()],
         camera_response_z_values: vec![3.5; responses.len()],
-        camera_response_reasons: responses.iter().map(|(_, reason)| *reason).collect(),
+        camera_response_reasons: responses.into_iter().copied().collect(),
         ..report
     }
 }
@@ -447,9 +475,16 @@ fn joint_report_of(images: usize, calibrated: usize, points: usize) -> ColourCal
         held_out_leftover_levels_rgb: [3.06, 2.52, 3.15],
         uncorrected_spread_stops_rgb: [0.5; 3],
         image_record_standard_errors_stops_rgb: vec![[0.01; 3]; images],
+        camera_vignetting_log2_gains_at_covered_radii_rgb: Vec::new(),
+        camera_vignetting_standard_errors_stops_rgb: Vec::new(),
+        camera_vignetting_f_values: Vec::new(),
+        camera_vignetting_p_values: Vec::new(),
+        camera_vignetting_reasons: Vec::new(),
         camera_response_coefficient_standard_errors: Vec::new(),
         camera_response_z_values: Vec::new(),
         camera_response_reasons: Vec::new(),
+        keep_passes: 1,
+        judged_fit_returned: true,
         rounds: points,
         converged: true,
         options: ColourCalibrationOptions::default(),
@@ -470,21 +505,22 @@ fn the_joint_calibration_s_words_read_for_one_and_for_many() {
         joint_text("bull", &joint_report(1, 1, 1)),
         "Calibrated the colour model of bull: 1 of 1 image, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 1 point and 1 \
-         observation in 1 round; response calibrated: by no camera"
+         observation in 1 round; vignetting kept: by no camera; response calibrated: by no \
+         camera"
     );
     assert_eq!(
         joint_text("bull", &joint_report(17, 15, 280)),
         "Calibrated the colour model of bull: 15 of 17 images, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 280 points and \
-         280 observations in 280 rounds; response calibrated: by no camera; 2 images left \
-         not calibrated"
+         280 observations in 280 rounds; vignetting kept: by no camera; response \
+         calibrated: by no camera; 2 images left not calibrated"
     );
     assert_eq!(
         joint_text("bull", &joint_report(17, 16, 2)),
         "Calibrated the colour model of bull: 16 of 17 images, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 2 points and 2 \
-         observations in 2 rounds; response calibrated: by no camera; 1 image left not \
-         calibrated"
+         observations in 2 rounds; vignetting kept: by no camera; response calibrated: by \
+         no camera; 1 image left not calibrated"
     );
     let none = with_responses(
         joint_report_of(3, 0, 0),
@@ -542,7 +578,8 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
     };
     let opening = "Calibrated the colour model of bull: 17 of 17 images, held-out leftover \
                    R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from \
-                   259 points and 259 observations in 259 rounds; ";
+                   259 points and 259 observations in 259 rounds; vignetting kept: by no \
+                   camera; ";
     assert_eq!(
         text(&[(dino, None)]),
         format!("{opening}response calibrated: camera 0 to stored level 236, -1.28 stops there")
@@ -594,6 +631,80 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
     );
 }
 
+/// The joint calibration's entry gives each camera's vignetting in the words
+/// of `sfm xform --calibrate-colour-model`'s summary, before the responses:
+/// the cameras that keep a curve, with the radius it reaches, and the
+/// cameras with data that keep none, with each reason; a camera with no
+/// data is left out.
+#[test]
+fn the_joint_calibration_s_entry_gives_each_camera_s_vignetting() {
+    let curve = |covered_radius| CameraVignetting {
+        coefficients_rgb: [[-0.5, 0.25, 0.0]; 3],
+        covered_radius,
+    };
+    let none = CameraVignetting::default();
+    let no_response = (
+        CameraResponse::default(),
+        Some(UncalibratedResponseReason::NoData),
+    );
+    let text = |curves: &[(CameraVignetting, Option<VignettingNotKeptReason>)]| {
+        let cameras: Vec<ReportCamera> = (curves.iter())
+            .map(|curve| (*curve, no_response.0, no_response.1))
+            .collect();
+        joint_text(
+            "bull",
+            &with_cameras(joint_report_of(17, 17, 259), &cameras),
+        )
+    };
+    let opening = "Calibrated the colour model of bull: 17 of 17 images, held-out leftover \
+                   R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from \
+                   259 points and 259 observations in 259 rounds; ";
+    let closing = "; response calibrated: by no camera";
+    assert_eq!(
+        text(&[(curve(0.829), None)]),
+        format!("{opening}vignetting kept: camera 0 to radius 0.83{closing}")
+    );
+    let not_determined = VignettingNotKeptReason::NotDetermined {
+        f: 4.21,
+        p: 0.3312,
+        max_p: 0.05,
+        standard_errors_stops_rgb: [0.01, 0.012, 0.02],
+    };
+    assert_eq!(
+        text(&[(none, Some(not_determined))]),
+        format!(
+            "{opening}vignetting kept: by no camera; vignetting not kept: camera 0 (not \
+             determined: its curve is not told from none, p 0.331, not under the 0.05 \
+             needed){closing}"
+        )
+    );
+    // Several cameras: two that keep a curve, one with no data, one whose
+    // fits did not converge, and one whose views are in too few groups of
+    // photographs, whose standard errors are then infinite.
+    let too_few_groups = VignettingNotKeptReason::NotDetermined {
+        f: 0.0,
+        p: 1.0,
+        max_p: 0.05,
+        standard_errors_stops_rgb: [f32::INFINITY; 3],
+    };
+    assert_eq!(
+        text(&[
+            (curve(0.69), None),
+            (none, Some(VignettingNotKeptReason::NoData)),
+            (none, Some(VignettingNotKeptReason::NotConverged)),
+            (curve(0.684), None),
+            (none, Some(too_few_groups)),
+        ]),
+        format!(
+            "{opening}vignetting kept: camera 0 to radius 0.69, camera 3 to radius 0.68; \
+             vignetting not kept: camera 2 (not converged: a fit of its curve did not meet \
+             the tolerance in the rounds allowed), camera 4 (not determined: its views are \
+             in fewer than four groups of photographs, too few to tell a curve from \
+             none){closing}"
+        )
+    );
+}
+
 /// Where the fit on every point ended on the most rounds allowed without
 /// meeting its tolerance, the joint calibration's entry says so after the
 /// rounds, in the words of `sfm xform --calibrate-colour-model`.
@@ -608,8 +719,8 @@ fn the_joint_calibration_s_entry_says_when_the_fit_did_not_converge() {
         joint_text("bull", &report),
         "Calibrated the colour model of bull: 17 of 17 images, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 259 points and 259 \
-         observations in 20 rounds, the most allowed, without meeting the tolerance; response \
-         calibrated: by no camera"
+         observations in 20 rounds, the most allowed, without meeting the tolerance; \
+         vignetting kept: by no camera; response calibrated: by no camera"
     );
 }
 

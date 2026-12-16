@@ -1746,8 +1746,9 @@ impl PySfmrReconstruction {
     /// is rendered in every view at its stored keypoint, each view's gain
     /// against the point's other views is measured, and the model is fitted
     /// to those gains in rounds; a held-out half of the points decides which
-    /// images are calibrated and which cameras keep a vignetting curve, and
-    /// measures the held-out leftover. The reconstruction returned holds the
+    /// images are calibrated and measures the held-out leftover, and fits
+    /// that each leave out a group of photographs decide which cameras keep
+    /// a vignetting curve and a response. The reconstruction returned holds the
     /// model, each calibrated record's standard error and the calibration
     /// record, which replace whatever model this one held; this one is
     /// unchanged. Too little data is a result, not an error: a calibration
@@ -1763,7 +1764,7 @@ impl PySfmrReconstruction {
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
     /// ``"anisotropic"``). ``progress``, a :class:`sfmtool.progress.Progress`,
     /// receives the phases ``render tiles``, with a count of ``points``, and
-    /// ``fit colour model``, with a count of ``fits`` up to 23; cancelling it
+    /// ``fit colour model``, with a count of ``fits`` up to 32; cancelling it
     /// stops the call. The points are rendered in parallel with the GIL
     /// released, while the calling thread takes the GIL every 50 ms to run
     /// Python's signal handlers and deliver the events, so Ctrl+C, or an
@@ -1787,9 +1788,31 @@ impl PySfmrReconstruction {
     /// every point that gave the model ran), ``converged`` (whether that fit
     /// met ``tolerance_stops`` rather than ending on ``max_rounds`` short of
     /// it, which holds no response where it did not; ``True`` when nothing
-    /// was calibrated),
+    /// was calibrated), ``keep_passes`` (how many passes judged the
+    /// vignetting and the responses: 1, or 2 where the first dropped a term
+    /// and kept another, so the terms kept were judged again without it; 0
+    /// where nothing was fitted), ``judged_fit_returned`` (whether the terms
+    /// kept were judged in the fit that gave the model),
     /// ``camera_keeps_vignetting`` (``(C,)`` bool),
     /// ``camera_covered_radii`` (``(C,)`` float32),
+    /// ``camera_vignetting_log2_gains_at_covered_radii_rgb`` (``(C, 3)``
+    /// float32, the value at the covered radius, per channel in stops, of
+    /// the curve the keep rule judged),
+    /// ``camera_vignetting_standard_errors_stops_rgb`` (``(C, 3)`` float32,
+    /// its standard errors by the jackknife over groups of photographs;
+    /// ``inf`` for a camera whose views are in fewer than four groups),
+    /// ``camera_vignetting_f_values`` and ``camera_vignetting_p_values``
+    /// (``(C,)`` float32, ``F`` of the three values taken together and its
+    /// ``p``; ``0`` and ``1`` for a camera in fewer than four groups; a
+    /// camera keeps its vignetting where ``p`` is under 0.05; the four are
+    /// ``nan`` for a camera with no data and for every camera when nothing
+    /// was calibrated), ``camera_vignetting_reasons`` (a list with one
+    /// entry per camera: ``None`` for a camera that keeps its vignetting,
+    /// and otherwise a dict whose ``reason`` is ``"no_data"``,
+    /// ``"not_converged"`` (a fit that judged its curve did not meet
+    /// ``tolerance_stops`` in ``max_rounds``) or ``"not_determined"`` (with
+    /// ``f``, ``p``, ``max_p`` and ``standard_errors_stops_rgb``: ``p`` is
+    /// not under ``max_p``, 0.05)),
     /// ``camera_response_coefficients`` (``(C,)`` float32, each camera's
     /// response coefficient in stops, ``0`` where it is not calibrated),
     /// ``camera_response_covered_levels`` (``(C,)`` float32, on the stored

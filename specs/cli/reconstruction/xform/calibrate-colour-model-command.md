@@ -178,6 +178,21 @@ response line reads:
 - **`Vignetting kept`** names each camera that keeps a curve and the
   covered radius past which the curve is held, in units of the
   centre-to-corner distance, or says `by no camera`.
+- **`Vignetting not kept`**, printed only where some camera with data keeps
+  no curve (a camera whose reason is `no_data` is not named), names each
+  such camera with why, as the report's `camera_vignetting_reasons` gives
+  it (the core's `VignettingNotKeptReason`,
+  [colour-model.md § "What is kept"](../../../core/reconstruction/colour-model.md#what-is-kept)),
+  joined by `, `: `not converged: a fit of its curve did not meet the
+  tolerance in the rounds allowed` for `not_converged`; and `not
+  determined: its curve is not told from none, p P, not under the N
+  needed` for `not_determined`, `P` its `p` with three decimals and `N` its
+  `max_p`, 0.05, or, where its standard errors are infinite, `not
+  determined: its views are in fewer than four groups of photographs, too
+  few to tell a curve from none`. On the demo scene, whose photographs
+  have no vignetting, the line reads `Vignetting not kept: camera 0 (not
+  determined: its curve is not told from none, p 0.078, not under the 0.05
+  needed)`. The step formats the reason and works out none of it.
 - **`Response calibrated`** names each camera whose response is
   calibrated, as `camera K to stored level M, W stops there`: its covered
   level `M`, rounded to a whole stored level, and its response's value
@@ -273,7 +288,8 @@ lines are the file's; that an image whose
 record is reset is calibrated again by `images=uncalibrated`, the summary
 naming it with its views, and that every other record, standard error,
 curve and response and the record's counts and leftover are kept bit for
-bit; the summary's lines for images left not calibrated and for responses
+bit; the summary's lines for images left not calibrated, for vignetting
+kept and not kept and for responses
 calibrated and not calibrated, for given reports, each reason among them
 and an infinite standard error, the line of the rounds for a fit that did
 not converge, and each sentence for one and for many; that a model given a

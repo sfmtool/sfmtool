@@ -20,7 +20,7 @@ use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::reconstruction::colour_model::{
     ColourCalibration, ColourCalibrationError, ColourCalibrationOptions, DroppedColourModel,
     ImageCalibrationOutcome, StoredColourModel, UncalibratedImageCalibration,
-    UncalibratedImageReason, UncalibratedResponseReason,
+    UncalibratedImageReason, UncalibratedResponseReason, VignettingNotKeptReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -225,9 +225,10 @@ fn calibrated_count(calibration: &ColourCalibration) -> usize {
 /// label, then the held-out leftover in stored levels, the points,
 /// observations and rounds it was fitted from, with the words of
 /// `sfm xform --calibrate-colour-model` where the fit on every point ended
-/// on the most rounds allowed without meeting its tolerance, the response of
-/// each camera in the words of `sfm xform --calibrate-colour-model`'s
-/// `Response calibrated` and `Response not calibrated` lines, and the images
+/// on the most rounds allowed without meeting its tolerance, the vignetting
+/// and the response of each camera in the words of
+/// `sfm xform --calibrate-colour-model`'s `Vignetting kept`, `Vignetting not
+/// kept`, `Response calibrated` and `Response not calibrated` lines, and the images
 /// it left not calibrated. Where it calibrated no image it says the model is the
 /// identity model, with no leftover and no response.
 pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String {
@@ -251,11 +252,18 @@ pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String
         );
     }
     let mut text = format!(
-        "{} and {}, {fitted_from}; response calibrated: {}",
+        "{} and {}, {fitted_from}; vignetting kept: {}",
         joint_label(label, calibration),
         levels(calibration.held_out_leftover_levels_rgb),
-        responses_calibrated(calibration),
+        vignetting_kept(calibration),
     );
+    if let Some(not_kept) = vignetting_not_kept(calibration) {
+        text.push_str(&format!("; vignetting not kept: {not_kept}"));
+    }
+    text.push_str(&format!(
+        "; response calibrated: {}",
+        responses_calibrated(calibration)
+    ));
     if let Some(not_calibrated) = responses_not_calibrated(calibration) {
         text.push_str(&format!("; response not calibrated: {not_calibrated}"));
     }
@@ -266,6 +274,65 @@ pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String
         ));
     }
     text
+}
+
+/// The cameras whose vignetting a joint calibration kept, each with the
+/// radius its curve was fitted to, as `camera 0 to radius 0.83`, or `by no
+/// camera`.
+fn vignetting_kept(calibration: &ColourCalibration) -> String {
+    let kept: Vec<String> = (calibration.model.vignetting().iter().enumerate())
+        .filter(|(_, vignetting)| !vignetting.is_zero())
+        .map(|(camera, vignetting)| {
+            format!("camera {camera} to radius {:.2}", vignetting.covered_radius)
+        })
+        .collect();
+    if kept.is_empty() {
+        "by no camera".to_string()
+    } else {
+        kept.join(", ")
+    }
+}
+
+/// The cameras with data whose vignetting a joint calibration did not keep,
+/// each with why, as `camera 0 (not determined: …)`, or `None` where there
+/// is none. A camera with no data had nothing to fit, so it is left out, as
+/// the command's summary leaves it out.
+fn vignetting_not_kept(calibration: &ColourCalibration) -> Option<String> {
+    let not_kept: Vec<String> = (calibration.camera_vignetting_reasons.iter().enumerate())
+        .filter_map(|(camera, reason)| {
+            let why = vignetting_reason(reason.as_ref()?)?;
+            Some(format!("camera {camera} ({why})"))
+        })
+        .collect();
+    (!not_kept.is_empty()).then(|| not_kept.join(", "))
+}
+
+/// Why a camera's vignetting was not kept, as a phrase in the command's
+/// words, or `None` for a camera with no data.
+fn vignetting_reason(reason: &VignettingNotKeptReason) -> Option<String> {
+    // The match names every reason, so a reason added to the core does not
+    // compile until the entry has words for it.
+    match *reason {
+        VignettingNotKeptReason::NoData => None,
+        VignettingNotKeptReason::NotConverged => Some(
+            "not converged: a fit of its curve did not meet the tolerance in the rounds allowed"
+                .to_string(),
+        ),
+        // Infinite standard errors are those of a camera whose photographs
+        // fall in too few of the jackknife's groups to read them from.
+        VignettingNotKeptReason::NotDetermined {
+            standard_errors_stops_rgb,
+            ..
+        } if standard_errors_stops_rgb[0] == f32::INFINITY => Some(
+            "not determined: its views are in fewer than four groups of photographs, too few \
+             to tell a curve from none"
+                .to_string(),
+        ),
+        VignettingNotKeptReason::NotDetermined { p, max_p, .. } => Some(format!(
+            "not determined: its curve is not told from none, p {p:.3}, not under the {max_p} \
+             needed"
+        )),
+    }
 }
 
 /// The cameras whose response a joint calibration calibrated, each with the
