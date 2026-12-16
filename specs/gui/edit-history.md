@@ -233,7 +233,7 @@ does not snap, a commit being what releases a lock.
 ## The Edit menu and its shortcuts
 
 The menu bar's **Edit** menu, in
-[app.rs](../../crates/sfm-explorer/src/app.rs), holds the six actions, each
+[app/menu.rs](../../crates/sfm-explorer/src/app/menu.rs), holds seven actions, each
 greyed with a hover text saying why when it does not apply:
 
 | Item | Shortcut | Enabled when |
@@ -244,6 +244,7 @@ greyed with a hover text saying why when it does not apply:
 | Delete Image | -- | an image is selected |
 | Move Camera | `M` | the viewport is looking through a posed image ([edits/move-camera.md](edits/move-camera.md)) |
 | Cancel Camera Move | `Esc` | a camera is being moved |
+| Switch Camera Model… | -- | a camera or an image is selected and a camera model proposal can open on its camera ([edits/switch-camera-model.md](edits/switch-camera-model.md#invocation)) |
 
 `Move Camera` reads **Commit Camera Move** while a camera is in hand, because it
 is the same key and the same gesture from the other end: `M` takes the camera and

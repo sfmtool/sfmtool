@@ -870,8 +870,7 @@ starts at once.
 Quitting while operations run or wait abandons them. The result would have nowhere to
 land, and a viewer that refuses to close is worse than a solve that has to be
 run again. Refusing a *node* close is a different matter and does happen, which
-means `close_node` and `close_all` return a `Result` where they used to return
-nothing: a close that cannot be refused cannot be one of the operations
+means `close_node` and `close_all` return a `Result`: a close that cannot be refused cannot be one of the operations
 `busy_refusal` covers.
 
 **A job that panics reports a failure.** It cannot be detected by the channel
@@ -1679,12 +1678,11 @@ threshold has passed, whichever is true first. A deferred reply also has to
 request a repaint, or an idle viewer never reaches the clock that would answer
 it.
 
-**The timeout's own message follows what is running.** It used to read "It may
-be showing a modal dialog, or be mid-drag", which names two things that are not
-what happened and omits the one that did. A call that times out while
-operations are running now names each operation and the node it is on and points
-at `get_background_tasks`; a call that times out with nothing running keeps the
-message it had, which is then true. The thread composing that sentence is the
+**The timeout's own message follows what is running.** A call that times out
+while operations are running names each operation and the node it is on and
+points at `get_background_tasks`, since a running operation is the likely reason
+the GUI thread did not answer; a call that times out with nothing running says
+the viewer may be showing a modal dialog or be mid-drag. The thread composing that sentence is the
 one thread that cannot ask `AppState`, since it is composing it precisely
 because the GUI thread did not answer, so it reads a small shared notice,
 `background::BusyNotice`, one entry per running task someone asked for, written

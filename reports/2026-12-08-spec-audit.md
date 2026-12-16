@@ -72,6 +72,8 @@ The line-identity scan misses paraphrase. The deep readers found paraphrased thi
   | `core/patch/sift-to-patch-reconstruction.md:135`, `core/geometry/estimate-intrinsics.md:160`, `core/patch/patch-view-selection.md:317`, `gui/saving.md:607`, `formats/sfmr-file-format.md:644` | "no longer …", "previously …" | the present-tense statement of the same fact |
 
   > _Status (2026-12-15): **Partially done** — the `gui/user-experience.md:158` row: the touchpad counters "are developer instrumentation and are in the HUD's Debug section"; the same spec's File menu sentence now lists the menu's eight entries in place of "(Open / Load Demo Data / Quit) is unchanged", and the Go paragraph no longer calls Go "the one other menu", with the Edit menu given a sentence and a link to `edit-history.md`. The other rows are open, branch `fix-1214b-08-ux-file-menu-spec`._
+  >
+  > _Status (2026-12-16): **Partially done** — the remaining `gui/` rows: `viewport-hud.md`'s Motivation is now "Why the controls are in the viewport", in the present tense, its Scope says the HUD holds every display control of the 3D viewport and that there is no View menu, and points at `user-experience.md` § "UI Controls" for the menus rather than the proposed "the menu bar holds only File", which is wrong (it holds File, Edit, Go and Panels); its "changes in behaviour from the menu" list and its "Why the View menu is gone" history are present-tense or removed; `goto-point.md` says the Go menu holds the viewer's app-global navigation; `action-log.md`, `background-tasks.md` and `saving.md` state the facts of their rows in the present tense. The `core/` and `formats/` rows are open, branch `fix-1216-03-menu-specs`._
 
 ### 4. Opening paragraphs
 

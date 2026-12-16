@@ -657,8 +657,7 @@ content the reopened file is not gets the usual refusal, that the node has never
 held content with that hash, because neither the file nor the fresh graph knows
 where that content's rows went.
 
-**No file records ancestry.** The `.sfmr` format no longer defines the
-`lineage` key that versions 9 to 11 allowed. A file written earlier that carries
-one loads with the key skipped
+**No file records ancestry.** The `.sfmr` format defines no `lineage` key.
+Versions 9 to 11 allowed one, and a file that carries it loads with the key skipped
 ([the format spec's retired `lineage` key](../formats/sfmr-file-format.md#the-retired-lineage-key)),
 so an id that only that record could have resolved gets the same refusal.
