@@ -62,13 +62,13 @@ and the orchestration for `sfm match --cluster` is in
 | Item | What it is |
 | ---- | ---------- |
 | `BackgroundFloorParams { d, alpha, min_size, forest }` | Matcher parameters; `Default` is the production configuration (table below). The query width is not a parameter: it is always `d + 1`. |
-| `background_floor_clusters(descriptors, image_starts, params)` | Builds a forest over an in-memory `(N, 128)` `u8` corpus, runs the k-NN self-join, and clusters the result. |
+| `background_floor_clusters(descriptors, image_starts, params, progress)` | Builds a forest over an in-memory `(N, 128)` `u8` corpus, runs the k-NN self-join, and clusters the result, in the phases `forest build` (the build's fraction of points placed), `neighbour search` (the self-join's count of answered `descriptor` queries) and `clustering`. A cancel stops the build or the search with `ClusterMatchError::Cancelled`; the clustering after the search is not interrupted. |
 | `background_floor_clusters_lazy(forest, image_starts, params, progress)` | The same clustering over a `LazyKdForestU8` that stays on disk (a `.kdf` file). Reports the join's answered-query count to `progress` and stops on cancel with `LazyClusterError::Kdf(KdfError::Cancelled)`; the clustering after the join is not interrupted. |
 | `background_floor_clusters_from_neighbors(n, image_starts, params, neighbors)` | The clustering stage alone, over a `NeighborTable` computed elsewhere. Both functions above end by calling it. |
 | `NeighborTable { indexes, distances_sq, width }` | Row-major `N × width` k-NN table, nearest first, **squared** L2 distances, `u32::MAX` / `f32::INFINITY` padding unfilled slots. `width` must equal `d + 1`. |
 | `Clusters { cluster_starts, member_images, member_features }` | The output, in CSR form: cluster `c` owns members `cluster_starts[c] .. cluster_starts[c + 1]`. |
 | `clusters_to_pair_matches(clusters, descriptors, image_starts)` | The derived pairwise view, `PairMatches`: image pairs `[i, j]` with `i < j` sorted ascending, per-pair match counts, feature-index pairs grouped by image pair, and per-match L2 descriptor distances. `descriptors` and `image_starts` must be the ones the clusters came from. Returns `ClusterMatchError` for input that disagrees with itself. |
-| `ClusterMatchError` | Eight variants: `EmptyCorpus`; `CorpusSmallerThanFloor` (`N ≤ d`, so the floor rank does not exist); `BadOffsets` (`image_starts` does not start at 0, is not non-decreasing, or does not end at `N`); from `_from_neighbors` only, `BadNeighborTable` (wrong width or length) and `BadNeighborIndex` (an index that is neither a row nor `u32::MAX`); and, from `clusters_to_pair_matches` only, `MemberLengthMismatch` (`member_images` and `member_features` differ in length), `BadClusterOffsets` (`cluster_starts` does not start at 0, is not non-decreasing, or does not end at the member count) and `MemberOutOfRange` (a member names an image past `image_starts` or a feature past its image's rows). |
+| `ClusterMatchError` | Nine variants: `EmptyCorpus`; `CorpusSmallerThanFloor` (`N ≤ d`, so the floor rank does not exist); `BadOffsets` (`image_starts` does not start at 0, is not non-decreasing, or does not end at `N`); from `_from_neighbors` only, `BadNeighborTable` (wrong width or length) and `BadNeighborIndex` (an index that is neither a row nor `u32::MAX`); and, from `clusters_to_pair_matches` only, `MemberLengthMismatch` (`member_images` and `member_features` differ in length), `BadClusterOffsets` (`cluster_starts` does not start at 0, is not non-decreasing, or does not end at the member count) and `MemberOutOfRange` (a member names an image past `image_starts` or a feature past its image's rows); and, from `background_floor_clusters` only, `Cancelled` (its `progress` was cancelled). |
 | `LazyClusterError` | `Cluster(ClusterMatchError)` or `Kdf(KdfError)` for a read failure or a cancel. |
 
 `image_starts` has length `n_images + 1`: image `i` owns corpus rows
@@ -90,9 +90,15 @@ search budget, so the caller always supplies `params.forest.max_leaf_checks`.
 use sfmtool_core::features::cluster_match::{
     background_floor_clusters, clusters_to_pair_matches, BackgroundFloorParams,
 };
+use sfmtool_core::progress::Progress;
 
 // corpus: Array2<u8> of shape (N, 128); image_starts: Vec<u32> of length n_images + 1.
-let clusters = background_floor_clusters(corpus.view(), &image_starts, &BackgroundFloorParams::default())?;
+let clusters = background_floor_clusters(
+    corpus.view(),
+    &image_starts,
+    &BackgroundFloorParams::default(),
+    &Progress::none(),
+)?;
 let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts)?;
 ```
 
@@ -140,14 +146,17 @@ let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts)?;
 
 | Function | Returns |
 | -------- | ------- |
-| `background_floor_clusters(descriptors, image_starts, d=10, alpha=0.8, min_size=2, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None)` | `(cluster_starts, member_images, member_features)`, all `uint32`. The forest arguments mean what they mean for `KdForest`; the preset defaults to `"accurate"`. |
+| `background_floor_clusters(descriptors, image_starts, d=10, alpha=0.8, min_size=2, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None, progress=None)` | `(cluster_starts, member_images, member_features)`, all `uint32`. The forest arguments mean what they mean for `KdForest`; the preset defaults to `"accurate"`. `progress`, a `sfmtool.progress.Progress`, receives the core function's phases and count, and cancelling it raises `InterruptedError`. |
 | `background_floor_clusters_kdf(path, image_starts, d=10, alpha=0.8, min_size=2, max_leaf_checks=128, cache_bytes=None, max_chunk_bytes=None, query_workers=None)` | The same tuple, from a `.kdf` file through `background_floor_clusters_lazy`. `image_starts` must follow the feature-ID order the file was written in. |
 | `clusters_to_pair_matches(cluster_starts, member_images, member_features, descriptors, image_starts)` | `(image_index_pairs (P, 2), match_counts (P,), match_feature_indexes (M, 2), match_descriptor_distances (M,) float32)`. |
 
 The bindings require `uint8` descriptors of width 128 and `uint32` offsets
 (`TypeError` for a wrong dtype), reject `d = 0`, and map `ClusterMatchError` to
-`ValueError`; the `.kdf` binding raises `OSError` for a malformed or damaged
-file. They release the GIL around the core call.
+`ValueError`, except `Cancelled`, which `background_floor_clusters` raises as
+`InterruptedError`; the `.kdf` binding raises `OSError` for a malformed or
+damaged file. They release the GIL around the core call.
+`background_floor_clusters` runs the call on a thread of its own, so Ctrl+C
+stops it within about 50 ms with or without a `progress`.
 
 `cluster_match(image_paths, sift_paths, *, d, alpha, min_size, preset,
 max_feature_count)` in `_cluster_matching.py` reads each image's descriptors

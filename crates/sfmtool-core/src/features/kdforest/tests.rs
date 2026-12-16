@@ -622,3 +622,62 @@ fn a_build_that_is_asked_to_stop_hands_back_nothing() {
     .expect("nothing is asking it to stop now");
     assert_eq!(forest.len(), n);
 }
+
+/// The ordered batch counts its answered queries up to the whole batch, in
+/// increasing order, answers what the silent batch answers, and stops with
+/// `Cancelled` and no table when asked to.
+#[test]
+fn an_ordered_batch_counts_its_queries_and_stops_when_asked() {
+    use crate::progress::{Cancelled, Event, Progress};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    let dim = 8;
+    let n = 3_000;
+    let points = random_u8(n, dim, 80);
+    let forest = KdForestU8::build(
+        &points,
+        n,
+        dim,
+        KdForestParams::balanced(),
+        &Progress::none(),
+    )
+    .expect("nothing asked it to stop");
+    let order = forest.locality_order();
+
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            assert_eq!(unit, "descriptor");
+            assert_eq!(total, Some(n as u64));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let reported = forest
+        .search_batch_with_distances_ordered(&points, n, 3, 64, None, order, &Progress::to(&sink))
+        .expect("nothing asked it to stop");
+    let counts = counts.into_inner().unwrap();
+    // Two steps of 1,024 queries, then the whole batch.
+    assert_eq!(counts, [1024, 2048, n as u64]);
+
+    let silent = forest
+        .search_batch_with_distances_ordered(&points, n, 3, 64, None, order, &Progress::none())
+        .expect("nothing asked it to stop");
+    assert_eq!(reported, silent);
+    assert_eq!(
+        silent,
+        forest.search_batch_with_distances(&points, n, 3, 64, None)
+    );
+
+    let flag = AtomicBool::new(true);
+    let stopped = forest.search_batch_with_distances_ordered(
+        &points,
+        n,
+        3,
+        64,
+        None,
+        order,
+        &Progress::none().cancelled_by(&flag),
+    );
+    assert_eq!(stopped.err(), Some(Cancelled));
+}

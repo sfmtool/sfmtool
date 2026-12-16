@@ -10,6 +10,7 @@ from sfmtool.matching import (
     background_floor_clusters,
     clusters_to_pair_matches,
 )
+from sfmtool.progress import Progress
 
 
 N_IMAGES = 4
@@ -47,6 +48,35 @@ def _exact_kwargs(n):
 
 
 class TestBackgroundFloorClusters:
+    def test_progress_receives_the_phases_and_the_same_clusters_come_back(self):
+        corpus, image_starts = _planted_corpus()
+        kwargs = _exact_kwargs(len(corpus))
+        progress = Progress()
+        reported = background_floor_clusters(
+            corpus, image_starts, progress=progress, **kwargs
+        )
+        assert [p.name for p in progress.collected().phases()] == [
+            "forest build",
+            "neighbour search",
+            "clustering",
+        ]
+        silent = background_floor_clusters(corpus, image_starts, **kwargs)
+        for a, b in zip(reported, silent):
+            np.testing.assert_array_equal(a, b)
+
+    def test_a_cancelled_progress_raises_interrupted_error(self):
+        corpus, image_starts = _planted_corpus()
+        progress = Progress()
+        progress.cancel()
+        with pytest.raises(InterruptedError):
+            background_floor_clusters(
+                corpus,
+                image_starts,
+                progress=progress,
+                **_exact_kwargs(len(corpus)),
+            )
+        assert progress.collected().phases() == []
+
     def test_shapes_dtypes_and_csr_validity(self):
         corpus, image_starts = _planted_corpus()
         starts, images, features = background_floor_clusters(

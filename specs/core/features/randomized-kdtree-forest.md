@@ -100,8 +100,9 @@ impl<S: ForestScalar> KdForest<S> {
                                        max_dist: Option<f32>) -> (Vec<u32>, Vec<f32>);
     pub fn search_batch_with_distances_ordered(&self, queries: &[S], n_queries: usize,
                                                k: usize, max_leaf_checks: usize,
-                                               max_dist: Option<f32>, order: &[u32])
-        -> (Vec<u32>, Vec<f32>);
+                                               max_dist: Option<f32>, order: &[u32],
+                                               progress: &Progress<'_>)
+        -> Result<(Vec<u32>, Vec<f32>), Cancelled>;
     pub fn locality_order(&self) -> &[u32];
     pub fn tree_leaves(&self, tree: usize) -> (&[u32], Vec<u32>);
     // The `NeighborIndex` corpus read, as in lazy-kdforest-query.md.
@@ -164,7 +165,12 @@ Why it has this shape:
   `locality_order()` hands back tree 0's leaf layout, which keeps
   descriptor-space neighbors consecutive, so in a self-join batch (the corpus
   queried against itself) most row fetches are cache hits. The track-cluster
-  matcher calls it this way.
+  matcher calls it this way. A self-join over a whole corpus is seconds of
+  work, so this batch, unlike the other two, takes a `Progress`: it reports
+  the count of `descriptor` queries answered, once per 1,024 queries and at
+  the end, under a lock so the counts never fall, and reads the cancel flag
+  in front of every query. A cancelled batch hands back `Cancelled` and no
+  table, since a partly filled one is not the batch's answer.
 - **`calibrate_max_leaf_checks` is a method on the built forest**, since the
   calibration measures *this* forest's trees (see "Precision calibration").
 

@@ -184,16 +184,28 @@ pub fn background_floor_clusters_kdf(
 ///         (default 2).
 ///     preset / num_trees / leaf_size / max_leaf_checks / seed: forest config,
 ///         same meaning as KdForest. The default preset is "accurate".
+///     progress: A ``sfmtool.progress.Progress`` the matcher reports
+///         through, in the phases ``forest build``, ``neighbour search``
+///         (with the count of ``descriptor`` queries answered) and
+///         ``clustering``. Cancelling it stops the build or the search with
+///         ``InterruptedError``. The matcher runs with the GIL released on a
+///         thread of its own, so Ctrl+C stops it within about 50 ms, raising
+///         the signal handler's exception (``KeyboardInterrupt``), with or
+///         without a ``progress``.
 ///
 /// Returns (CSR clusters — the primary artefact):
 ///     Tuple (cluster_starts, member_images, member_features):
 ///     - cluster_starts: (C+1,) uint32 CSR offsets into the member arrays.
 ///     - member_images: (M,) uint32 member image index.
 ///     - member_features: (M,) uint32 member feature index (.sift row).
+///
+/// Raises:
+///     ValueError: The inputs disagree with each other or with the corpus.
+///     InterruptedError: The progress was cancelled.
 #[pyfunction]
 #[pyo3(signature = (descriptors, image_starts, d=10, alpha=0.8, min_size=2,
                     preset=None, num_trees=None, leaf_size=None,
-                    max_leaf_checks=None, seed=None))]
+                    max_leaf_checks=None, seed=None, progress=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn background_floor_clusters(
     py: Python<'_>,
@@ -207,7 +219,10 @@ pub fn background_floor_clusters(
     leaf_size: Option<usize>,
     max_leaf_checks: Option<usize>,
     seed: Option<u64>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(Py<PyAny>, Py<PyAny>, Py<PyAny>)> {
+    use cluster_match::ClusterMatchError;
+
     if d == 0 {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "d (background rank) must be at least 1",
@@ -233,12 +248,16 @@ pub fn background_floor_clusters(
         forest,
     };
 
-    let clusters = py
-        .detach(|| {
-            let view = ArrayView2::from_shape((n, dim), data.as_ref()).expect("contiguous corpus");
-            cluster_match::background_floor_clusters(view, &starts, &params)
-        })
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let clusters = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        let view = ArrayView2::from_shape((n, dim), data.as_ref()).expect("contiguous corpus");
+        cluster_match::background_floor_clusters(view, &starts, &params, progress)
+    })?
+    .map_err(|e| match e {
+        ClusterMatchError::Cancelled => {
+            pyo3::exceptions::PyInterruptedError::new_err(e.to_string())
+        }
+        e => pyo3::exceptions::PyValueError::new_err(e.to_string()),
+    })?;
 
     let cluster_starts =
         numpy::PyArray1::from_vec(py, clusters.cluster_starts.into_raw_vec_and_offset().0);
