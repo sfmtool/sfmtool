@@ -572,11 +572,11 @@ The code that reads, writes and verifies `.sift` files is:
   `read_sift`, `read_sift_partial`, `write_sift` and `verify_sift` take
   `progress=None`, a `sfmtool.progress.Progress` that receives the count of
   `entry`s and stops the call when it is cancelled, which then raises
-  `InterruptedError`.
-  `write_sift(path, data, zstd_level=5, progress=None)` and `SiftWriteQueue.submit` parse
-  and check `data` with the Rust functions above and raise `ValueError` for
-  what they refuse, `TypeError` for an array of the wrong dtype and `KeyError`
-  for a missing key, all before anything is written. Every `SiftError` raises
+  `InterruptedError`. `write_sift(path, data, zstd_level=5, progress=None)`
+  and `SiftWriteQueue.submit` parse and check `data` with the Rust functions
+  above and raise `ValueError` for what they refuse, `TypeError` for an array
+  of the wrong dtype and `KeyError` for a missing key, all before anything is
+  written. Every `SiftError` raises
   through the shared table in
   [python-bindings.md § Format errors](../python-bindings.md#format-errors):
   a failed filesystem call is the `OSError` subclass for its kind
