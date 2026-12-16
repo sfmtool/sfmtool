@@ -120,7 +120,7 @@ two that each fix the other.
 | Measure | A | B, points only |
 |---|---|---|
 | image pairs with coupling ≥ 10⁻¹ / 10⁻² / 10⁻³ / 10⁻⁴ | 1.6% / 18% / 63% / 81% | 2.3% / 31% / 68% / 89% |
-| blocks per image with coupling ≥ 10⁻¹ / 10⁻² / 10⁻³ | 2.7 / 30 / 104 | not measured |
+| image pairs per image (each pair counted once) with coupling ≥ 10⁻¹ / 10⁻² / 10⁻³ | 2.7 / 30 / 104 | not measured |
 | share of the squared coupling within an image gap of ≤ 1 / 5 / 10 / 50 | 63 / 92 / 96 / 99.3% | 57 / 87 / 92 / 98.9% |
 
 The scaled condition number is 3.3·10⁴ for A and 1.3·10⁶ for B.
@@ -189,7 +189,7 @@ Every incomplete Cholesky and every band wider than 2 blocks on B met
 non-positive pivots and needed a diagonal shift of 10⁻² to 1 (the threshold
 row above, 0.1). A PCG iteration cost 4.5 to 5 ms with block Jacobi or a band
 and 13 to 30 ms with the fuller incomplete Cholesky factors; the dense
-product `S·x` alone is 1.0 ms (A) and 4.4 ms (B).
+product `S·x` alone is 1.0 ms (A) and 4.2 ms (B).
 
 ### Products without forming `S`
 
@@ -211,10 +211,10 @@ every rung, and of the order of 3 hours for B.
 
 At the sizes seen now an iterative solve does not pay. The best PCG on A took
 0.14 s against 0.055 s for the factorization and its solves, and on B at least
-3.3 s against 0.44 s. Forming `S`, not factoring it, is the largest cost of a
+3.3 s against about 0.36 s. Forming `S`, not factoring it, is the largest cost of a
 ladder try, and PCG on a formed `S` saves only part of the factorization;
-PCG without forming `S` saves the elimination but needs a product 30 times the
-dense one's, a hundred times or more per solve. The direct solve stays.
+PCG without forming `S` saves the elimination but needs a product 20 to 30 times
+the dense one's, a hundred times or more per solve. The direct solve stays.
 Four changes make the adjustment faster at these sizes, ranked here by what
 the measurements say they are worth.
 
@@ -509,7 +509,7 @@ today. The minimum is the same, reached by another path. On B, a subset with a
 quarter of the observations would make an iteration about 0.9 s rather than
 2.2 s; run for half of B's 16 iterations, it would save about 10 s of the
 35 s, less whatever extra iterations the full set then takes to settle. That
-is an upper estimate, smaller than proposals 1 and 2 on calls that race, and
+is an upper estimate, smaller than proposal 1's on calls that race, and
 it is the first to try for a call that does not, after proposal 2.
 
 ## Open questions
