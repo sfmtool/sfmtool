@@ -412,9 +412,15 @@ impl Viewer3D {
         if owns_pointer {
             return;
         }
+        // A press that has moved less than egui's click threshold may still be
+        // a click, and a right-click is the menu (G3), so motion counts as a
+        // drag only once egui has ruled the click out, as `dragged()` does.
         let any_button_dragging = ui.input(|i| {
             let pointer = &i.pointer;
-            pointer.is_moving() && pointer.any_down() && response.hovered()
+            pointer.is_moving()
+                && pointer.any_down()
+                && !pointer.could_any_button_be_click()
+                && response.hovered()
         });
 
         // Read button state from the platform layer (Windows subclass proc) since
@@ -434,11 +440,21 @@ impl Viewer3D {
         if any_button_dragging || response.dragged() {
             // Cancel any in-progress target transition when user starts navigating
             self.cancel_transition();
-            let delta = if response.dragged() {
+            let delta = if !self.view_dragging {
+                // The first frame of the drag: the motion since the press,
+                // which the click threshold held back.
+                ui.input(
+                    |i| match (i.pointer.press_origin(), i.pointer.latest_pos()) {
+                        (Some(origin), Some(latest)) => latest - origin,
+                        _ => i.pointer.delta(),
+                    },
+                )
+            } else if response.dragged() {
                 response.drag_delta()
             } else {
                 ui.input(|i| i.pointer.delta())
             };
+            self.view_dragging = true;
             // Lock fly-mode nodal pan when drag starts with fly keys held
             if !self.fly_drag_locked && fly_keys_held {
                 self.fly_drag_locked = true;
@@ -518,6 +534,7 @@ impl Viewer3D {
         } else {
             // No drag in progress — release fly drag lock
             self.fly_drag_locked = false;
+            self.view_dragging = false;
         }
     }
 

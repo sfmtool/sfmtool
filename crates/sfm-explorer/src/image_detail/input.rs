@@ -79,19 +79,35 @@ impl ImageDetail {
         #[cfg(not(target_os = "windows"))]
         let (_middle_down, secondary_down) = (false, false);
 
+        // Motion counts as a drag only once egui has ruled a click out, as
+        // `dragged()` does, so a right-click that moves a little opens the
+        // menu (G3) and leaves the zoom alone.
         let any_button_dragging = ui.input(|i| {
             let pointer = &i.pointer;
-            pointer.is_moving() && pointer.any_down() && interact_response.hovered()
+            pointer.is_moving()
+                && pointer.any_down()
+                && !pointer.could_any_button_be_click()
+                && interact_response.hovered()
         });
         // A drag that has hold of a bench handle is an edit of the track, and
         // the pointer means one thing at a time: the photograph stays put for
         // the whole gesture, cancelled or not, until the button comes up.
         if (any_button_dragging || interact_response.dragged()) && !bench_dragging {
-            let delta = if interact_response.dragged() {
+            let delta = if !self.view_dragging {
+                // The first frame of the drag: the motion since the press,
+                // which the click threshold held back.
+                ui.input(
+                    |i| match (i.pointer.press_origin(), i.pointer.latest_pos()) {
+                        (Some(origin), Some(latest)) => latest - origin,
+                        _ => i.pointer.delta(),
+                    },
+                )
+            } else if interact_response.dragged() {
                 interact_response.drag_delta()
             } else {
                 ui.input(|i| i.pointer.delta())
             };
+            self.view_dragging = true;
             if secondary_down {
                 // Right-drag vertical = zoom
                 let cursor_rel = ui
@@ -105,6 +121,8 @@ impl ImageDetail {
                 self.pan += delta;
             }
             self.clamp_pan(display_size, panel_size);
+        } else if !ui.input(|i| i.pointer.any_down()) {
+            self.view_dragging = false;
         }
 
         // Scroll wheel / trackpad scroll

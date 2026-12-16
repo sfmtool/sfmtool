@@ -419,6 +419,13 @@ pub(crate) struct Viewer3D {
     fly_keys_held: bool,
     /// Whether a drag was initiated while fly keys were held (locks nodal pan for the drag).
     fly_drag_locked: bool,
+    /// Whether the view is following a drag, set on the first frame it moves
+    /// the view and cleared when no drag is in progress.
+    ///
+    /// The view waits for egui to rule a click out before it moves, so the
+    /// frame that starts the drag applies all the motion since the press, not
+    /// that frame's alone, and what was grabbed is back under the pointer.
+    view_dragging: bool,
     /// Active animated camera transition (orbit target, zoom-to-fit, camera view).
     target_transition: Option<CameraTransition>,
     /// Whether the viewport HUD is expanded. Collapsed to its gear at launch,
@@ -690,6 +697,7 @@ impl Viewer3D {
             pick_rect: Rect::NOTHING,
             fly_keys_held: false,
             fly_drag_locked: false,
+            view_dragging: false,
             target_transition: None,
             hud_open: false,
             hud_opened_by_click: false,
@@ -741,7 +749,8 @@ impl Viewer3D {
     /// [`Self::handle_drag`], and that state says nothing about press and
     /// release. So the menu hangs off egui's own `clicked_by(Secondary)`, whose
     /// drag threshold is what tells a click from a drag, exactly as the Image
-    /// Detail overlay's menu does.
+    /// Detail overlay's menu does, and `handle_drag` zooms only past that same
+    /// threshold, so a right-click that moves a little leaves the camera.
     ///
     /// **One menu with two sets of entries**, never two popups: both would hang
     /// off the one response this panel produces, and a popup takes its identity

@@ -807,6 +807,133 @@ fn context_menu_texts(bench: BenchMenu<'_>) -> Vec<String> {
     texts
 }
 
+/// A right press that moves less than egui's click threshold before it is
+/// released is a right-click: it opens the menu and leaves the view as it
+/// was, since only a drag past the threshold zooms (G3). Zoomed in, so a pan
+/// would have room to move the picture.
+#[test]
+fn a_right_click_that_moves_a_little_opens_the_menu_and_leaves_the_view() {
+    let node = demo_node("/runs/shaky-right-click.sfmr");
+    let image = pixels(1920, 1080);
+    let display = FeatureDisplaySettings::default();
+    let ctx = egui::Context::default();
+    let mut detail = ImageDetail::new();
+    let mut intrinsics_display = IntrinsicsDisplaySettings::default();
+    frame(&mut detail, &ctx, &node, 0, &image, PANEL);
+    detail.zoom = 4.0;
+    let (zoom, pan) = (detail.zoom, detail.pan);
+
+    // Two points down and then two more: under egui's 6-point threshold at
+    // every frame, as a hand that shakes while it clicks moves.
+    let at = egui::pos2(PANEL.x / 2.0, PANEL.y / 2.0);
+    let release = at + egui::vec2(0.0, 4.0);
+    let right = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    let mut texts = Vec::new();
+    for events in [
+        vec![egui::Event::PointerMoved(at)],
+        vec![right(at, true)],
+        vec![egui::Event::PointerMoved(at + egui::vec2(0.0, 2.0))],
+        vec![egui::Event::PointerMoved(release)],
+        vec![right(release, false)],
+        Vec::new(),
+    ] {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
+            events,
+            ..Default::default()
+        };
+        texts = crate::test_support::painted_texts(&ctx, input, |ui| {
+            detail.show(
+                ui,
+                node.edited(),
+                node.id,
+                node.history.current_version().serial,
+                Some(0),
+                None,
+                None,
+                None,
+                BenchMenu::default(),
+                &[],
+                &crate::platform::ScrollInput::default(),
+                None,
+                Some(crate::test_support::HeldPhotograph::new(&image).source()),
+                &display,
+                &mut intrinsics_display,
+                None,
+            );
+        });
+    }
+    assert_eq!(detail.zoom, zoom, "the right-click zoomed");
+    assert_eq!(detail.pan, pan, "the right-click panned");
+    assert!(
+        texts.iter().any(|t| t == START_CLUSTER_LABEL),
+        "the right-click opened no menu: {texts:?}",
+    );
+}
+
+/// A drag waits for egui to rule a click out before it pans, and then catches
+/// up: a drag of 44 points that crosses the threshold on its way pans the
+/// photograph 44 points, so the content stays under the cursor.
+#[test]
+fn a_drag_pans_by_the_whole_motion_including_what_the_click_threshold_held_back() {
+    let node = demo_node("/runs/grab-drag.sfmr");
+    let image = pixels(1920, 1080);
+    let display = FeatureDisplaySettings::default();
+    let ctx = egui::Context::default();
+    let mut detail = ImageDetail::new();
+    let mut intrinsics_display = IntrinsicsDisplaySettings::default();
+    frame(&mut detail, &ctx, &node, 0, &image, PANEL);
+    detail.zoom = 4.0;
+    let pan = detail.pan;
+
+    let at = egui::pos2(PANEL.x / 2.0, PANEL.y / 2.0);
+    let release = at + egui::vec2(44.0, 0.0);
+    let left = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    let mut frames = vec![vec![egui::Event::PointerMoved(at)], vec![left(at, true)]];
+    for x in [2.0, 4.0, 24.0, 44.0] {
+        frames.push(vec![egui::Event::PointerMoved(at + egui::vec2(x, 0.0))]);
+    }
+    frames.push(vec![left(release, false)]);
+    for events in frames {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
+            events,
+            ..Default::default()
+        };
+        crate::test_support::run_frame_headless(&ctx, input, |ui| {
+            detail.show(
+                ui,
+                node.edited(),
+                node.id,
+                node.history.current_version().serial,
+                Some(0),
+                None,
+                None,
+                None,
+                BenchMenu::default(),
+                &[],
+                &crate::platform::ScrollInput::default(),
+                None,
+                Some(crate::test_support::HeldPhotograph::new(&image).source()),
+                &display,
+                &mut intrinsics_display,
+                None,
+            );
+        });
+    }
+    assert_eq!(detail.pan - pan, egui::vec2(44.0, 0.0));
+}
+
 // ── Edit on Bench, and what a double-click means ────────────────────────
 
 use super::overlay::{
@@ -2482,9 +2609,10 @@ struct Dragged {
 /// `press` is in source-image pixels; `steps` are pointer positions after it,
 /// as offsets from the press **in panel pixels**, so a test can put one below
 /// egui's own drag threshold and the next above it. That distinction is the
-/// whole of what the press-decides-the-handle rule is about: the view pans on
-/// the first pixel of motion, and egui does not call the gesture a drag until
-/// several.
+/// whole of what the press-decides-the-handle rule is about: egui does not call
+/// the gesture a drag, nor the view pan, until the pointer has left the press
+/// by several pixels, and a handle hit-tested only then would be hit-tested
+/// that far from the press.
 ///
 /// The frames are the gesture: one to load the photograph, one hovering (which
 /// is where the cursor is read), one that presses, one per step, and one that
@@ -3123,12 +3251,11 @@ fn escape_cancels_a_drag_and_a_drag_that_ends_where_it_started_pushes_nothing() 
 /// **The press decides the handle, not the drag.**
 ///
 /// egui calls a gesture a drag only after the pointer has left the press by
-/// several pixels, while the view pans on whatever motion it is given, with no
-/// threshold of its own. A layer that waited for `drag_started` therefore lost the
-/// gesture twice over -- the photograph had already moved, so the handle was no
-/// longer under the press position the hit test was given -- and what the
-/// person got was a pan. This is that case, with a step deliberately below the
-/// threshold in front of the real one.
+/// several pixels, the frame the view's pan starts on too. A layer that waited
+/// for `drag_started` would hit-test a pointer that far from the press, which a
+/// small handle is often no longer under, and what the person got would be a
+/// pan. This is that case, with a step deliberately below the threshold in
+/// front of the real one.
 #[test]
 fn a_press_on_a_handle_takes_the_gesture_before_egui_would_call_it_a_drag() {
     let (mut state, id, label) = bench_state();
@@ -3137,7 +3264,7 @@ fn a_press_on_a_handle_takes_the_gesture_before_egui_would_call_it_a_drag() {
     let centre = seen_pixel(&square, &camera, &pose, 0.0, 0.0);
     let edge = seen_pixel(&square, &camera, &pose, 1.0, 0.0);
     // Two panel pixels, then thirty: the first is under egui's drag threshold
-    // and is exactly what used to be spent panning the photograph.
+    // and the second past it, where the pan would start.
     let steps = [egui::vec2(2.0, 0.0), egui::vec2(30.0, 0.0)];
 
     let dragged = gesture(

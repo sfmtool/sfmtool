@@ -239,6 +239,13 @@ pub(crate) struct ImageDetail {
     /// decided when the button went down, and the pointer wanders off the
     /// handle the moment it starts moving.
     bench_drag: Option<bench_track::Drag>,
+    /// Whether the view is following a drag, set on the first frame a drag
+    /// pans or zooms it and cleared once no button is down.
+    ///
+    /// The view waits for egui to rule a click out before it moves, so the
+    /// frame that starts the drag applies all the motion since the press, not
+    /// that frame's alone, and what was grabbed is back under the pointer.
+    view_dragging: bool,
     /// What a gesture on a feature asked of the app, drained by `app.rs` after
     /// the frame.
     ///
@@ -444,6 +451,7 @@ impl ImageDetail {
             last_display_size: None,
             held_look: None,
             bench_drag: None,
+            view_dragging: false,
             point_gesture: None,
             target_point: None,
             cluster_start: None,
@@ -758,15 +766,13 @@ impl ImageDetail {
         });
 
         // **The press decides the handle, not the drag.** egui calls a gesture
-        // a drag only once the pointer has left the press by a few pixels, but
-        // the view pans on whatever motion it is given, with no threshold of
-        // its own. Waiting for `drag_started` therefore lost the gesture twice
-        // over: the photograph had already moved, so the handle was no longer
-        // under the press position the hit test was given, and the pan had
-        // already begun. So the handle is taken at the press, against the
-        // geometry this frame starts from -- which is the geometry the person
-        // pressed on, since nothing has panned yet -- and from that moment the
-        // pan is suppressed.
+        // a drag only once the pointer has left the press by a few pixels, the
+        // frame the view's pan starts on too. Waiting for `drag_started` would
+        // hit-test a pointer that far from the press, which a small handle is
+        // often no longer under, and the gesture would be a pan. So the handle
+        // is taken at the press, against the geometry this frame starts from --
+        // which is the geometry the person pressed on, since nothing has panned
+        // yet -- and from that moment the pan is suppressed.
         if self.bench_drag.is_none()
             && pressed
             && !chord

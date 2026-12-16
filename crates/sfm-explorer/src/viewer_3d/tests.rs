@@ -473,6 +473,72 @@ fn a_right_drag_is_the_zoom_and_puts_no_menu_up() {
     assert_eq!(viewer.point_menu, None);
 }
 
+/// A right press that moves less than egui's click threshold before it is
+/// released is a right-click: it opens the point's menu and leaves the camera
+/// where it was, since only a drag past the threshold is the zoom (G3).
+#[test]
+fn a_right_click_that_moves_a_little_opens_the_menu_and_leaves_the_camera() {
+    let (mut viewer, ctx, mut state) = settled();
+    let point = picked(&state);
+    let pick = Some(PickTarget::Point(point));
+    let (position, target) = (viewer.camera.position(), viewer.camera.target());
+    // Two pixels down and then two more: under egui's 6-point threshold at
+    // every frame, as a hand that shakes while it clicks moves.
+    let steps = [
+        OVER_A_POINT + egui::vec2(0.0, 2.0),
+        OVER_A_POINT + egui::vec2(0.0, 4.0),
+    ];
+    let release = steps[1];
+    let mut frames = vec![(vec![secondary(OVER_A_POINT, true)], OVER_A_POINT)];
+    frames.extend(steps.map(|at| (vec![egui::Event::PointerMoved(at)], at)));
+    frames.push((vec![secondary(release, false)], release));
+    frames.extend([(Vec::new(), release), (Vec::new(), release)]);
+    for (events, at) in frames {
+        run_frame(&mut viewer, &ctx, &mut state, events, at, pick, None);
+    }
+    assert_eq!(viewer.camera.position(), position);
+    assert_eq!(viewer.camera.target(), target);
+    assert_eq!(
+        viewer.menu_target,
+        Some(MenuTarget::Point(PointSpot::centre(point)))
+    );
+}
+
+/// A drag waits for egui to rule a click out before it moves the camera, and
+/// then catches up: a drag of 44 points that crosses the threshold on its way
+/// orbits as far as one 44-point step would, not 44 less the motion made
+/// under the threshold.
+#[test]
+fn a_drag_orbits_by_the_whole_motion_including_what_the_click_threshold_held_back() {
+    let (mut viewer, ctx, mut state) = settled();
+    let primary = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let release = OVER_A_POINT + egui::vec2(44.0, 0.0);
+    let mut frames = vec![(vec![primary(OVER_A_POINT, true)], OVER_A_POINT)];
+    for x in [2.0, 4.0, 24.0, 44.0] {
+        let at = OVER_A_POINT + egui::vec2(x, 0.0);
+        frames.push((vec![egui::Event::PointerMoved(at)], at));
+    }
+    frames.push((vec![primary(release, false)], release));
+    for (events, at) in frames {
+        run_frame(&mut viewer, &ctx, &mut state, events, at, None, None);
+    }
+
+    let (mut expected, _, _) = settled();
+    expected.camera.orbit(44.0, 0.0);
+    let off = (viewer.camera.position() - expected.camera.position()).norm();
+    assert!(
+        off < 1e-9,
+        "the drag orbited to {:?}, a 44-point orbit to {:?}",
+        viewer.camera.position(),
+        expected.camera.position(),
+    );
+}
+
 /// Move to `at` and right-click there in one frame, as a quick hand or an
 /// agent's `click` can, then draw `settle` more frames with the pointer still.
 ///
@@ -1591,7 +1657,7 @@ fn a_press_on_an_edge_resizes_and_orbits_nothing_while_the_same_motion_off_it_or
     let mut staged = staged();
     let track = staged.track();
     // Two panel pixels, then thirty: the first is under egui's drag threshold
-    // and is exactly what would otherwise be spent orbiting the scene.
+    // and the second past it, where the orbit would start.
     let steps = [egui::vec2(2.0, 0.0), egui::vec2(30.0, 0.0)];
     let edge = edge_mid(&staged, 1);
 
