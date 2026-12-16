@@ -383,10 +383,44 @@ impl Drop for Guard {
     }
 }
 
-// Generous timeout: the first launch on a cold CI runner pays wgpu
-// adapter/shader init (and, on Windows, AV scanning of the fresh binary),
-// which can exceed 15s. Healthy launches are ready in ~1s.
-const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
+/// The viewer's apply timeout (`mcp::server::APPLY_TIMEOUT`): how long it waits
+/// for its GUI thread before it answers a call with an error. The crate does
+/// not export it, so it is repeated here, once, and the suite's other budgets
+/// are sized from it. [`viewer_apply_timeout_matches_the_viewer`] fails when
+/// the two differ.
+const VIEWER_APPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// [`VIEWER_APPLY_TIMEOUT`] is the viewer's `APPLY_TIMEOUT`, read from the
+/// viewer's source, since the crate does not export the constant.
+#[test]
+fn viewer_apply_timeout_matches_the_viewer() {
+    let server = include_str!("../src/mcp/server.rs");
+    let definition = format!(
+        "const APPLY_TIMEOUT: Duration = Duration::from_secs({});",
+        VIEWER_APPLY_TIMEOUT.as_secs()
+    );
+    assert!(
+        server.contains(&definition),
+        "src/mcp/server.rs does not define `{definition}`; update VIEWER_APPLY_TIMEOUT"
+    );
+}
+
+/// Budget for a launch, from the spawn until the viewer lists its menu bar:
+/// four of the viewer's apply timeouts.
+///
+/// The first viewer of a CI job pays wgpu adapter and shader init on a cold
+/// host (and, on Windows, a scan of the fresh binary), and it is the one that
+/// is slow. Over 75 `ui-test-windows` jobs of 2026-12-13 to 2026-12-16 the
+/// first launch took 1.3 to 3.4 s in 68, 3.8 to 5.3 s in two, 10 to 15 s in
+/// four, and had not drawn a frame 69 s after the spawn in one, on a host whose
+/// next launch took 21 s. That viewer began creating its GPU instance only 36 s
+/// after the spawn: its GUI thread, which creates the window and the GPU device
+/// before it draws, was slow, while the open of the file it was given ran on a
+/// worker. Until the first frame every readiness poll waits out the viewer's
+/// apply timeout, so the 60 s budget this replaces fitted two polls; four apply
+/// timeouts are twice the time that failed. A viewer that never comes up
+/// still fails within this budget plus one [`READ_TIMEOUT`].
+const LAUNCH_TIMEOUT: Duration = VIEWER_APPLY_TIMEOUT.saturating_mul(4);
 
 /// Budget for a widget to appear in, or change within, a listing or the
 /// accessibility tree. Polls return as soon as the condition holds, so healthy
@@ -399,14 +433,15 @@ const CONTENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long a request waits for the viewer's reply on its socket.
 ///
-/// More than the viewer's own apply timeout (`mcp::server::APPLY_TIMEOUT`),
-/// after which the viewer answers a call its GUI thread has not answered with
-/// an error, so a slow frame meets the viewer's limit and its message rather
-/// than this one. A viewer that never answers at all still
-/// fails the call within this budget.
-const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// Twice the viewer's own apply timeout ([`VIEWER_APPLY_TIMEOUT`]), after
+/// which the viewer answers a call its GUI thread has not answered with an
+/// error, so a slow frame meets the viewer's limit and its message rather than
+/// this one. A viewer that never answers at all still fails the call within
+/// this budget.
+const READ_TIMEOUT: Duration = VIEWER_APPLY_TIMEOUT.saturating_mul(2);
 
-/// How long a call may take before it prints a `UIPROBE SLOW` line.
+/// How long a call, or a readiness poll of a launch, may take before it prints
+/// a `UIPROBE SLOW` line.
 ///
 /// On the hosted Windows runners, which draw through a software device, the
 /// call that waits on the first frame to draw a scene just loaded has taken 5
@@ -418,9 +453,7 @@ const SLOW_CALL: Duration = Duration::from_secs(5);
 /// Budget for the process to end after File > Quit.
 ///
 /// The whole Quit test, launch and exit, takes 1 to 6 s on most hosts, and
-/// the exit alone has taken more than 10 s on some hosted Windows runners. It
-/// matches [`LAUNCH_TIMEOUT`], the budget for the other end of the process's
-/// life.
+/// the exit alone has taken more than 10 s on some hosted Windows runners.
 const EXIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 // --- The smoke test: the accessibility tree, read through UI Automation ---
@@ -936,6 +969,25 @@ fn dump_widgets() {
 
 // --- Everything else: the viewer's own MCP endpoint ---
 
+/// Print a `UIPROBE SLOW` line for a request that took [`SLOW_CALL`] or more:
+/// a tool call, or with `launch` a readiness poll of [`McpViewer::launched`],
+/// which is not counted among the calls and so would otherwise leave no trace
+/// of how long the viewer took to answer.
+fn report_if_slow(tool: &str, launch: bool, answered: bool, elapsed: Duration) {
+    if elapsed < SLOW_CALL {
+        return;
+    }
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("<unnamed>")
+        .to_string();
+    let at = if launch { " at=launch" } else { "" };
+    println!(
+        "\nUIPROBE SLOW test={test} tool={tool}{at} answered={answered} call_ms={}",
+        elapsed.as_millis(),
+    );
+}
+
 /// A viewer with its MCP endpoint live, and the address it printed.
 struct McpViewer {
     /// Held for its `Drop`, which kills the viewer and releases the
@@ -1001,7 +1053,9 @@ impl McpViewer {
     /// is answered after a frame has been laid out, so a listing with the menu
     /// bar in it says the window exists and draws. No accessibility API is
     /// involved, so the launch costs a spawn and a first frame and nothing
-    /// else. That point stops the `launch_ms` clock.
+    /// else. That point stops the `launch_ms` clock. One deadline,
+    /// [`LAUNCH_TIMEOUT`] from the spawn, covers the endpoint line and the
+    /// polls both.
     fn launched(
         lock: MutexGuard<'static, ()>,
         layout_file: Option<DefaultLayoutFile>,
@@ -1033,8 +1087,9 @@ impl McpViewer {
             let _ = std::io::BufReader::new(stdout).read_line(&mut line);
             let _ = tx.send(line);
         });
+        let deadline = started + LAUNCH_TIMEOUT;
         let line = rx
-            .recv_timeout(LAUNCH_TIMEOUT)
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .expect("the viewer never printed its MCP endpoint");
         let address = line
             .trim()
@@ -1047,12 +1102,23 @@ impl McpViewer {
         viewer.rpc(
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ui-test","version":"0"}}}"#,
         );
-        // Not counted as calls: this is the launch. A request that times out
-        // (a first frame slower than the read timeout) is asked again.
+        // Not counted as calls: this is the launch. A request the viewer
+        // answers with its apply timeout (no frame drawn yet) is asked again.
+        // Its GUI thread drains the requests that timed out on its first
+        // frame, so asking again costs nothing but the budget.
         let body = tool_body("get_widgets", json!({}));
-        let deadline = Instant::now() + LAUNCH_TIMEOUT;
+        let mut polls = 0;
         loop {
-            let last = match try_rpc(&viewer.address, &body) {
+            let asked = Instant::now();
+            let reply = try_rpc(&viewer.address, &body);
+            polls += 1;
+            report_if_slow(
+                "get_widgets",
+                true,
+                reply.as_ref().is_ok_and(|reply| reply["error"].is_null()),
+                asked.elapsed(),
+            );
+            let last = match reply {
                 Ok(response) => {
                     let listing = &response["result"]["structuredContent"];
                     if menu_bar_button(listing, "File").is_some() {
@@ -1064,7 +1130,9 @@ impl McpViewer {
             };
             assert!(
                 Instant::now() < deadline,
-                "the viewer never listed its menu bar; the last reply was {last}"
+                "the viewer never listed its menu bar in the {} s after its spawn \
+                 ({polls} polls); the last reply was {last}",
+                viewer.guard.started.elapsed().as_secs()
             );
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -1096,19 +1164,14 @@ impl McpViewer {
         let elapsed = started.elapsed();
         CALLS.fetch_add(1, Ordering::Relaxed);
         CALL_NANOS.fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
-        if elapsed >= SLOW_CALL {
-            let test = std::thread::current()
-                .name()
-                .unwrap_or("<unnamed>")
-                .to_string();
-            println!(
-                "\nUIPROBE SLOW test={test} tool={name} answered={} call_ms={}",
-                parsed
-                    .as_ref()
-                    .is_ok_and(|parsed| parsed["error"].is_null()),
-                elapsed.as_millis(),
-            );
-        }
+        report_if_slow(
+            name,
+            false,
+            parsed
+                .as_ref()
+                .is_ok_and(|parsed| parsed["error"].is_null()),
+            elapsed,
+        );
         let parsed = parsed.unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(parsed["error"], Value::Null, "{parsed}");
         parsed["result"].clone()
