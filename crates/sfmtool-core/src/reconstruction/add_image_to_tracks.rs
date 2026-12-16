@@ -1161,7 +1161,8 @@ impl Context<'_, '_> {
                 )
             }
         };
-        let planes = bitmap_planes(&bitmap, r);
+        let planes = bitmap_planes(&bitmap, r)
+            .expect("the template is an R×R RGBA bitmap: a stored row, or a tile's bitmap at `r`");
         // The window follows the render. The template, every reference's
         // tile and the new view's are read under one set of weights, so the
         // mask replaces the window only where each is rendered through the
@@ -1196,13 +1197,18 @@ impl Context<'_, '_> {
             } else {
                 let l = l as usize;
                 let tile = render(l, ref_keypoints[l - 1], r, ref_surfaces[l - 1].as_ref())?;
-                scorer.score_tile(&tile, None).blur_matched_zncc
+                scorer
+                    .score_tile(&tile, None)
+                    .expect("a reference's tile is rendered at `r`, the template's side")
+                    .blur_matched_zncc
             });
         }
         // The new view's tile at the template's grid, read for its score.
         let tile = render(0, keypoint, r, target_surface)?;
         let ellipse = view_tile_ellipse(&tile);
-        let score = scorer.score_tile(&tile, finite_matrix(&ellipse));
+        let score = scorer
+            .score_tile(&tile, finite_matrix(&ellipse))
+            .expect("the new view's tile is rendered at `r`, the template's side");
         // Its stored row, read as a writer of the column reads one
         // (`read_cloud_observations`): on the tile at the stored bitmaps' grid
         // where the value has a bitmap column, else the localizer's, with its
@@ -1247,7 +1253,8 @@ impl Context<'_, '_> {
                         self.recon.point_set.patch_surface_is_measured(point) && surface.is_some(),
                     );
                     let score = BitmapScorer::for_render(&planes, self.localize.window, row_render)
-                        .score_tile(reading_tile, finite_matrix(&reading_ellipse));
+                        .score_tile(reading_tile, finite_matrix(&reading_ellipse))
+                        .expect("the row's tile is rendered at the stored bitmaps' side");
                     (score.plain_zncc, score.blur_matched_zncc)
                 })
         };

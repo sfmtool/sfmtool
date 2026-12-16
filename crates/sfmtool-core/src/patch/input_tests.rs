@@ -3,8 +3,8 @@
 
 //! The patch kernels refuse caller input that does not fit together, before
 //! reading anything: an image index past the views, keypoints or per-patch
-//! lists that are not parallel to what they belong to, a matrix of the wrong
-//! size, and a search no machine can allocate buffers for.
+//! lists that are not parallel to what they belong to, a matrix, bitmap or
+//! tile of the wrong size, and a search no machine can allocate buffers for.
 
 use nalgebra::{Point3, Vector3};
 
@@ -25,11 +25,17 @@ use crate::patch::member_coherence::{
     member_zncc_matrix, validate_member_coherence, validate_patch_cloud_member_coherence,
     MemberCoherenceParams, MemberMatrix,
 };
+use crate::patch::normal_refine::PatchWindow;
 use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::observation_reading::read_view_tile;
 use crate::patch::reference_view::{
     read_track, render_view_tile, ReferenceViewOptions, TileSemiAxes,
 };
 use crate::patch::spawn::{spawn_candidate_tracks, SpawnError, SpawnParams};
+use crate::patch::stored_bitmap::{
+    bitmap_from_tile, bitmap_planes, render_patch_bitmap, render_reference, score_against_bitmap,
+    BitmapScorer,
+};
 use crate::patch::{PatchCloud, PatchInputError, PatchKernelError};
 use crate::progress::Progress;
 
@@ -561,4 +567,143 @@ fn spawning_refuses_a_search_past_the_machine_s_memory() {
         matches!(refused, SpawnError::OutOfMemory { .. }),
         "{refused}"
     );
+}
+
+#[test]
+fn the_stored_bitmap_render_refuses_views_and_keypoints_that_do_not_fit() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let none = Progress::none();
+    let params = refine_params();
+    let reference = |patch_views: &[u32], keypoints: &[Option<[f64; 2]>]| {
+        let mut read: Vec<(u32, ViewRegions<'_>)> = patch_views
+            .iter()
+            .map(|&v| (v, ViewRegions::new(&scene.source, test_pool())))
+            .collect();
+        render_reference(
+            &patch(),
+            &views,
+            &mut read,
+            keypoints,
+            |_| None,
+            R,
+            SamplerChoice::default(),
+            &ReferenceViewOptions::default(),
+            &none,
+        )
+        .err()
+    };
+    assert_eq!(
+        reference(&[0, 5], &[KP, KP]),
+        Some(PatchKernelError::Input(view_out_of_range("patch_views", 5)))
+    );
+    assert_eq!(
+        reference(&[0, 1], &[KP]),
+        Some(PatchKernelError::Input(length(
+            "keypoints",
+            1,
+            "patch_views",
+            2
+        )))
+    );
+    assert_eq!(reference(&[0, 1, 2], &[KP, KP, KP]), None);
+
+    let bitmap = |patch_views: &[u32], keypoints: &[[f64; 2]]| {
+        render_patch_bitmap(
+            &patch(),
+            &views,
+            test_pool(),
+            patch_views,
+            keypoints,
+            |_| None,
+            &params,
+            &none,
+        )
+    };
+    let kp = [160.0, 120.0];
+    assert_eq!(
+        bitmap(&[0, 5], &[kp, kp]).err(),
+        Some(PatchKernelError::Input(view_out_of_range("patch_views", 5)))
+    );
+    // A single view past the views, or keypoints of the wrong length, is
+    // refused before the count of views decides there is no bitmap.
+    assert_eq!(
+        bitmap(&[7], &[kp]).err(),
+        Some(PatchKernelError::Input(view_out_of_range("patch_views", 7)))
+    );
+    assert_eq!(
+        bitmap(&[0, 1], &[kp]).err(),
+        Some(PatchKernelError::Input(length(
+            "keypoints",
+            1,
+            "patch_views",
+            2
+        )))
+    );
+    assert!(bitmap(&[0, 1, 2], &[kp, kp, kp]).is_ok());
+}
+
+#[test]
+fn the_bitmap_scores_refuse_a_bitmap_or_tile_of_the_wrong_size() {
+    let scene = Scene::new();
+    let views = scene.views();
+    let none = Progress::none();
+    let tile_at = |resolution: usize| {
+        render_view_tile(
+            &patch(),
+            &views[0],
+            &mut ViewRegions::new(&scene.source, test_pool()),
+            KP,
+            resolution,
+            SamplerChoice::default(),
+            &none,
+        )
+        .unwrap()
+    };
+    let (tile, small) = (tile_at(R as usize), tile_at(R as usize - 2));
+    let rgba = bitmap_from_tile(&tile);
+    let r = R as usize;
+    assert_eq!(
+        bitmap_planes(&rgba[..rgba.len() - 4], r).err(),
+        Some(PatchInputError::BitmapSize {
+            argument: "rgba".to_string(),
+            len: r * r * 4 - 4,
+            resolution: r,
+        })
+    );
+    // A resolution whose square overflows is refused, not wrapped.
+    assert!(matches!(
+        bitmap_planes(&rgba, usize::MAX),
+        Err(PatchInputError::BitmapSize { .. })
+    ));
+    let planes = bitmap_planes(&rgba, r).unwrap();
+    let window = PatchWindow::GaussianDisk { sigma: 0.6 };
+    let side = |argument: &str| PatchInputError::TileSide {
+        argument: argument.to_string(),
+        side: r - 2,
+        bitmap_side: r,
+    };
+    let mut scorer = BitmapScorer::new(&planes, window);
+    assert_eq!(
+        scorer.score(&small.planes(), None).err(),
+        Some(side("observation"))
+    );
+    assert_eq!(scorer.score_tile(&small, None).err(), Some(side("tile")));
+    assert!(scorer.score_tile(&tile, None).is_ok());
+    assert_eq!(
+        read_view_tile(&small, Some(&mut scorer), false).err(),
+        Some(side("tile"))
+    );
+    assert!(read_view_tile(&tile, Some(&mut scorer), false).is_ok());
+
+    let (whole, part) = (tile.planes(), small.planes());
+    assert_eq!(
+        score_against_bitmap(&planes, &[&whole, &whole], &[None], None, window).err(),
+        Some(length("ellipses", 1, "observations", 2))
+    );
+    assert_eq!(
+        score_against_bitmap(&planes, &[&whole, &part], &[None; 2], None, window).err(),
+        Some(side("observations[1]"))
+    );
+    assert!(score_against_bitmap(&planes, &[&whole, &whole], &[None; 2], None, window).is_ok());
 }

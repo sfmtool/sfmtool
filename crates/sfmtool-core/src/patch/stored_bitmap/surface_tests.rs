@@ -363,10 +363,10 @@ fn observation_tile(
 
 /// The row of readings of `tile` against the stored bitmap `bitmap`.
 fn reading_against(tile: &ViewTile, bitmap: &[u8]) -> crate::reconstruction::ObservationReading {
-    let planes = bitmap_planes(bitmap, R);
+    let planes = bitmap_planes(bitmap, R).unwrap();
     let window = crate::patch::member_coherence::MemberCoherenceParams::default().window;
     let mut scorer = BitmapScorer::new(&planes, window);
-    crate::patch::observation_reading::read_view_tile(tile, Some(&mut scorer), false)
+    crate::patch::observation_reading::read_view_tile(tile, Some(&mut scorer), false).unwrap()
 }
 
 /// `surface` with the texels `unseen` names marked unseen.
@@ -635,7 +635,7 @@ fn a_patch_at_infinity_leaves_out_only_its_excluded_and_unseen_texels() {
         }
     }
     assert_eq!(along.jacobian, flat.jacobian);
-    let row = crate::patch::observation_reading::read_view_tile(&along, None, false);
+    let row = crate::patch::observation_reading::read_view_tile(&along, None, false).unwrap();
     assert!(row.is_measured() && row.zoom.iter().all(|z| z.is_finite()));
 }
 
@@ -679,12 +679,13 @@ fn scores_leave_out_the_texels_the_bitmap_has_no_colour_at() {
     let stored = ndarray::Array3::from_shape_vec((R, R, 4), bitmap.clone()).unwrap();
     let window = crate::patch::member_coherence::MemberCoherenceParams::default().window;
     for planes in [
-        bitmap_planes(&bitmap, R),
+        bitmap_planes(&bitmap, R).unwrap(),
         stored_bitmap_planes(stored.view()).unwrap(),
     ] {
         let score = |tile: &ViewTile| {
             let mut scorer = BitmapScorer::new(&planes, window);
             crate::patch::observation_reading::read_view_tile(tile, Some(&mut scorer), false)
+                .unwrap()
         };
         let (a, b) = (score(&clean), score(&dirty));
         println!(

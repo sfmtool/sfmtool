@@ -31,6 +31,7 @@ use crate::patch::stored_bitmap::{
     check_cloud_render, render_observation_tile, stored_bitmap_planes, BitmapScorer, BitmapSurface,
     CloudRenderError,
 };
+use crate::patch::PatchInputError;
 use crate::progress::Progress;
 use crate::reconstruction::{
     observation_reading_options, ObservationReading, ObservationReadingOptions,
@@ -145,29 +146,34 @@ pub fn view_tile_ellipse(tile: &ViewTile) -> SelfSimilarityEllipse {
 /// Read one observation's rendered tile: its self-similarity ellipse, and its
 /// scores against the stored bitmap `scorer` holds, `(1, 1)` where `is_reference`
 /// says the bitmap is this tile's render, and `NaN` without a scorer.
+///
+/// # Errors
+///
+/// [`PatchInputError::TileSide`] when `tile` is not the side of the bitmap
+/// `scorer` holds.
 pub fn read_view_tile(
     tile: &ViewTile,
     scorer: Option<&mut BitmapScorer<'_>>,
     is_reference: bool,
-) -> ObservationReading {
+) -> Result<ObservationReading, PatchInputError> {
     let ellipse = view_tile_ellipse(tile);
     let measured = ellipse.axes.iter().all(|a| !a.is_nan());
     let scores = match scorer {
         _ if !measured => None,
         Some(_) if is_reference => Some((1.0, 1.0)),
         Some(scorer) => {
-            let score = scorer.score_tile(tile, Some(ellipse.matrix));
+            let score = scorer.score_tile(tile, Some(ellipse.matrix))?;
             Some((score.plain_zncc, score.blur_matched_zncc))
         }
         None => None,
     };
-    observation_reading(
+    Ok(observation_reading(
         Some(&ellipse),
         tile.viewing_angle.map(|a| a.angle_deg),
         tile.viewing_angle.and_then(|a| a.tilt_direction_deg),
         tile.jacobian.map(zoom_of_jacobian),
         scores,
-    )
+    ))
 }
 
 /// Render and read every observation of every patch of `cloud` at its stored
@@ -272,11 +278,12 @@ pub fn read_cloud_observations(
                         sampler,
                         progress,
                     )?;
-                    Ok(Some(read_view_tile(
-                        &tile,
-                        scorer.as_mut(),
-                        reference == Some(k),
-                    )))
+                    Ok(Some(
+                        read_view_tile(&tile, scorer.as_mut(), reference == Some(k)).expect(
+                            "the tile is rendered at `resolution`, the side of the bitmaps \
+                             the scorer is made from",
+                        ),
+                    ))
                 })
                 .collect();
             counter.finished();

@@ -7403,7 +7403,8 @@ fn a_sighting_the_fit_would_walk_past_the_bar_keeps_its_seed_and_says_so() {
         )
         .unwrap();
         let direct = BitmapScorer::new(&bitmap, MemberCoherenceParams::default().window)
-            .score(&tile.planes(), None);
+            .score(&tile.planes(), None)
+            .unwrap();
         assert_eq!(held.walked_plain_zncc, Some(direct.plain_zncc));
         assert_eq!(
             held.walked_plain_zncc_middle,

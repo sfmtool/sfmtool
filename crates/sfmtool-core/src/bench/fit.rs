@@ -1663,7 +1663,12 @@ fn render_bitmap(
         |k| surfaces[k].as_ref(),
         &params,
         progress,
-    )?
+    )
+    .map_err(|e| {
+        e.expect_photograph(
+            "each keyed `in` row's image is an index into `images`, its keypoint beside it",
+        )
+    })?
     else {
         return Ok((None, None, None));
     };

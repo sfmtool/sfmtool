@@ -116,7 +116,13 @@ pub(crate) fn resolve_reference<'r, 's>(
         sampler,
         reference_view,
         progress,
-    )?;
+    )
+    .map_err(|e| {
+        e.expect_photograph(
+            "each facing view's image indexed `views` in `faces_view`, and `seeds` is taken \
+             parallel to the facing views",
+        )
+    })?;
     Ok(render.reading.choice.reference.map(|anchor| facing[anchor]))
 }
 
@@ -968,9 +974,7 @@ fn finish(
 
     // The blur-matched score of every searched view at its keypoint.
     let resolution = params.resolution.max(2) as usize;
-    let planes = bitmap
-        .filter(|b| b.len() == resolution * resolution * 4)
-        .map(|b| bitmap_planes(b, resolution));
+    let planes = bitmap.and_then(|b| bitmap_planes(b, resolution).ok());
     let mut scorer = planes
         .as_ref()
         .map(|p| BitmapScorer::for_render(p, params.window, render));
@@ -995,7 +999,10 @@ fn finish(
                         &progress.silenced(),
                     )
                 })?;
-                scorer.score_tile(&tile, None).blur_matched_zncc
+                scorer
+                    .score_tile(&tile, None)
+                    .expect("the tile is rendered at `resolution`, the bitmap's side")
+                    .blur_matched_zncc
             }
             _ => f64::NAN,
         });

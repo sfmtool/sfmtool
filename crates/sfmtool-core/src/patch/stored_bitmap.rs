@@ -56,6 +56,7 @@ use crate::patch::reference_view::{
     read_track, render_view_tile_on_surface, tile_semi_axes, ReferenceViewOptions, TileSemiAxes,
     TrackReading, ViewTile,
 };
+use crate::patch::{check_patch_views, PatchInputError, PatchKernelError};
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
 use crate::reconstruction::{PatchSurfaceHeights, PointSet, PointView};
@@ -401,12 +402,10 @@ pub struct ReferenceRender {
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of a read of a view's photograph that failed.
-///
-/// # Panics
-///
-/// Panics if `keypoints` is not parallel to `patch_views` or a view index is
-/// out of range.
+/// [`PatchKernelError::Photograph`] with the error of a read of a view's
+/// photograph that failed, and, before reading anything,
+/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`
+/// or `keypoints` is not parallel to `patch_views`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_reference<'r, 's>(
     patch: &OrientedPatch,
@@ -418,12 +417,16 @@ pub fn render_reference<'r, 's>(
     sampler: SamplerChoice,
     options: &ReferenceViewOptions,
     progress: &Progress<'_>,
-) -> Result<ReferenceRender, PhotographReadError> {
-    assert_eq!(
+) -> Result<ReferenceRender, PatchKernelError> {
+    PatchInputError::check_views(patch_views.iter().map(|(v, _)| *v), views.len(), || {
+        "patch_views".to_string()
+    })?;
+    PatchInputError::check_length(
         keypoints.len(),
         patch_views.len(),
-        "keypoints must be parallel to patch_views"
-    );
+        || "keypoints".to_string(),
+        || "patch_views".to_string(),
+    )?;
     let resolution = resolution.max(2) as usize;
     let mut tiles: Vec<ViewTile> = Vec::with_capacity(patch_views.len());
     for (k, ((v, view_regions), &kp)) in patch_views.iter_mut().zip(keypoints).enumerate() {
@@ -451,8 +454,7 @@ pub fn render_reference<'r, 's>(
         sampler,
         options,
         progress,
-    )
-    .map_err(|e| e.expect_photograph("every view's tile was rendered from `views` above"))?;
+    )?;
     Ok(ReferenceRender {
         tiles,
         semi_axes,
@@ -503,12 +505,11 @@ pub fn render_reference<'r, 's>(
 ///
 /// # Errors
 ///
-/// The [`PhotographReadError`] of a read of a view's photograph that failed.
-///
-/// # Panics
-///
-/// Panics if `keypoints` is not parallel to `patch_views` or a view index is
-/// out of range.
+/// [`PatchKernelError::Photograph`] with the error of a read of a view's
+/// photograph that failed, and, before reading anything,
+/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`
+/// or `keypoints` is not parallel to `patch_views`, whatever the count of
+/// views.
 #[allow(clippy::too_many_arguments)]
 pub fn render_patch_bitmap<'s>(
     patch: &OrientedPatch,
@@ -519,12 +520,15 @@ pub fn render_patch_bitmap<'s>(
     surface: impl Fn(usize) -> Option<&'s BitmapSurface>,
     params: &KeypointSubpixelParams,
     progress: &Progress<'_>,
-) -> Result<Option<PatchBitmap>, PhotographReadError> {
-    assert_eq!(
-        keypoints.len(),
-        patch_views.len(),
-        "keypoints must be parallel to patch_views"
-    );
+) -> Result<Option<PatchBitmap>, PatchKernelError> {
+    check_patch_views(
+        views.len(),
+        patch_views,
+        Some(keypoints.len()),
+        "patch_views",
+        "keypoints",
+        None,
+    )?;
     if patch_views.len() < 2 {
         return Ok(None);
     }
@@ -873,7 +877,12 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
                         |k| surfaces[k].as_ref(),
                         params,
                         progress,
-                    )?
+                    )
+                    .map_err(|e| {
+                        e.expect_photograph(
+                            "each view is an image of `present` with its keypoint beside it",
+                        )
+                    })?
                     .map(|b| (b.rgba, within[b.reference] as i32))
                 }
             };
@@ -916,19 +925,23 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
 /// above 0 flagged as carrying data: what [`BitmapScorer`] reads a stored
 /// bitmap as.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `rgba` is not `R·R·4`.
-pub fn bitmap_planes(rgba: &[u8], resolution: usize) -> TilePlanes {
-    assert_eq!(
-        rgba.len(),
-        resolution * resolution * 4,
-        "an R×R RGBA bitmap has R·R·4 values"
-    );
+/// [`PatchInputError::BitmapSize`] when `rgba` does not hold `R·R·4` values
+/// for `R` = `resolution`.
+pub fn bitmap_planes(rgba: &[u8], resolution: usize) -> Result<TilePlanes, PatchInputError> {
+    let texels = resolution.checked_mul(resolution);
+    if texels.and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
+        return Err(PatchInputError::BitmapSize {
+            argument: "rgba".to_string(),
+            len: rgba.len(),
+            resolution,
+        });
+    }
     let data: Vec<bool> = (0..resolution * resolution)
         .map(|p| texel_has_colour(rgba, p))
         .collect();
-    TilePlanes::from_interleaved(rgba, resolution, 4, &data)
+    Ok(TilePlanes::from_interleaved(rgba, resolution, 4, &data))
 }
 
 /// Whether texel `p` (row-major) of an `R×R` RGBA bitmap carries colour: its
@@ -1107,9 +1120,19 @@ impl<'a> BitmapScorer<'a> {
     /// [`Self::score`] of `tile`'s planes, which first checks, in a debug
     /// build, that the scorer's weights may read the tile: a tile on the flat
     /// square is never scored with the weights of renders through the surface.
-    pub fn score_tile(&mut self, tile: &ViewTile, ellipse: Option<[[f64; 2]; 2]>) -> BitmapScore {
+    ///
+    /// # Errors
+    ///
+    /// [`PatchInputError::TileSide`] when `tile` is not the bitmap's side.
+    pub fn score_tile(
+        &mut self,
+        tile: &ViewTile,
+        ellipse: Option<[[f64; 2]; 2]>,
+    ) -> Result<BitmapScore, PatchInputError> {
         self.render.debug_assert_weights(tile.render);
-        self.score(&tile.planes(), ellipse)
+        let planes = tile.planes();
+        self.check_side(&planes, || "tile".to_string())?;
+        Ok(self.score_checked(&planes, ellipse))
     }
 
     /// Score `observation`'s tile against the bitmap: the whole tile, its
@@ -1125,10 +1148,39 @@ impl<'a> BitmapScorer<'a> {
     /// The middle and the nine cells are read against the same blurred
     /// bitmap. Otherwise every blur-matched reading is the plain one.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if the observation's tile is not the bitmap's side.
+    /// [`PatchInputError::TileSide`] when the observation's tile is not the
+    /// bitmap's side.
     pub fn score(
+        &mut self,
+        observation: &TilePlanes,
+        ellipse: Option<[[f64; 2]; 2]>,
+    ) -> Result<BitmapScore, PatchInputError> {
+        self.check_side(observation, || "observation".to_string())?;
+        Ok(self.score_checked(observation, ellipse))
+    }
+
+    /// [`PatchInputError::TileSide`], naming the tile `argument()`, where
+    /// `observation` is not the bitmap's side.
+    fn check_side(
+        &self,
+        observation: &TilePlanes,
+        argument: impl FnOnce() -> String,
+    ) -> Result<(), PatchInputError> {
+        if observation.side == self.bitmap.side {
+            Ok(())
+        } else {
+            Err(PatchInputError::TileSide {
+                argument: argument(),
+                side: observation.side,
+                bitmap_side: self.bitmap.side,
+            })
+        }
+    }
+
+    /// [`Self::score`] of a tile [`Self::check_side`] passed.
+    fn score_checked(
         &mut self,
         observation: &TilePlanes,
         ellipse: Option<[[f64; 2]; 2]>,
@@ -1237,34 +1289,40 @@ impl<'a> BitmapScorer<'a> {
 ///     &[None, None],
 ///     Some(0),
 ///     PatchWindow::GaussianDisk { sigma: 0.6 },
-/// );
+/// )
+/// .unwrap();
 /// assert!(scores[0].is_none());
 /// assert!((scores[1].unwrap().plain_zncc - 1.0).abs() < 1e-9);
 /// ```
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `ellipses` is not parallel to `observations`, or a tile is not
-/// the bitmap's side.
+/// Before scoring anything, [`PatchInputError::Length`] when `ellipses` is not
+/// parallel to `observations`, and [`PatchInputError::TileSide`] when a tile
+/// is not the bitmap's side.
 pub fn score_against_bitmap(
     bitmap: &TilePlanes,
     observations: &[&TilePlanes],
     ellipses: &[Option<[[f64; 2]; 2]>],
     reference: Option<usize>,
     window: PatchWindow,
-) -> Vec<Option<BitmapScore>> {
-    assert_eq!(
+) -> Result<Vec<Option<BitmapScore>>, PatchInputError> {
+    PatchInputError::check_length(
         ellipses.len(),
         observations.len(),
-        "ellipses must be parallel to observations"
-    );
+        || "ellipses".to_string(),
+        || "observations".to_string(),
+    )?;
     let mut scorer = BitmapScorer::new(bitmap, window);
-    observations
+    for (v, observation) in observations.iter().enumerate() {
+        scorer.check_side(observation, || format!("observations[{v}]"))?;
+    }
+    Ok(observations
         .iter()
         .zip(ellipses)
         .enumerate()
         .map(|(v, (observation, ellipse))| {
-            (Some(v) != reference).then(|| scorer.score(observation, *ellipse))
+            (Some(v) != reference).then(|| scorer.score_checked(observation, *ellipse))
         })
-        .collect()
+        .collect())
 }

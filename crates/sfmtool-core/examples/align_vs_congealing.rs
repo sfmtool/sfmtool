@@ -170,14 +170,14 @@ fn bitmap_scores(
     else {
         return vec![None; loc.views.len()];
     };
-    let planes = bitmap_planes(&bitmap_from_tile(&tile(reference)), r);
+    let planes = bitmap_planes(&bitmap_from_tile(&tile(reference)), r).unwrap();
     let mut scorer = BitmapScorer::new(&planes, base.window);
     (0..loc.views.len())
         .map(|k| {
             if k == reference {
                 return Some((1.0, 1.0));
             }
-            let s = scorer.score(&tile(k).planes(), None);
+            let s = scorer.score(&tile(k).planes(), None).unwrap();
             Some((s.plain_zncc, s.blur_matched_zncc))
         })
         .collect()

@@ -30,7 +30,7 @@ fn a_sharp_bitmap_is_blurred_to_a_blurrier_observation() {
         scorer.assessment().is_none(),
         "not read before it is needed"
     );
-    let score = scorer.score(&observation, None);
+    let score = scorer.score(&observation, None).unwrap();
     assert!(score.blur_sigma > 0.0, "{score:?}");
     assert!(!score.sharper_than_bitmap);
     assert!(
@@ -55,7 +55,9 @@ fn a_sharp_bitmap_is_blurred_to_a_blurrier_observation() {
         "{plain:?} {matched:?}"
     );
     let blurred = bitmap.blurred(score.blur_sigma, &mut BlurScratch::default());
-    let again = BitmapScorer::new(&blurred, window()).score(&observation, None);
+    let again = BitmapScorer::new(&blurred, window())
+        .score(&observation, None)
+        .unwrap();
     assert!((score.blur_matched_zncc_middle - again.plain_zncc_middle).abs() < 1e-9);
     assert_eq!(score.blur_matched_zncc_grid, again.plain_zncc_grid);
     assert!(scorer.assessment().is_some());
@@ -83,7 +85,7 @@ fn an_observation_sharper_than_the_bitmap_is_read_plain() {
     let sharp = textured(12, 0.8);
     let bitmap = sharp.blurred(1.5, &mut BlurScratch::default());
     let mut scorer = BitmapScorer::new(&bitmap, window());
-    let score = scorer.score(&sharp, None);
+    let score = scorer.score(&sharp, None).unwrap();
     assert!(score.sharper_than_bitmap);
     assert_eq!(score.blur_sigma, 0.0);
     assert_read_plain(&score);
@@ -96,7 +98,9 @@ fn an_observation_sharper_than_the_bitmap_is_read_plain() {
 fn grain_at_another_angle_is_read_plain() {
     let bitmap = grained(5, [0.0, 1.0]);
     let observation = grained(6, [1.0, 0.0]);
-    let score = BitmapScorer::new(&bitmap, window()).score(&observation, None);
+    let score = BitmapScorer::new(&bitmap, window())
+        .score(&observation, None)
+        .unwrap();
     assert_eq!(score.blur_sigma, 0.0);
     assert!(!score.sharper_than_bitmap);
     assert_read_plain(&score);
@@ -130,7 +134,9 @@ fn a_difference_under_the_ratio_is_read_plain() {
     };
     let ([major, _], [_, minor]) = (e(&bitmap), e(&observation));
     assert!(minor < DEFAULT_MIN_ELLIPSE_RATIO * major, "{major} {minor}");
-    let score = BitmapScorer::new(&bitmap, window()).score(&observation, None);
+    let score = BitmapScorer::new(&bitmap, window())
+        .score(&observation, None)
+        .unwrap();
     assert_eq!(score.blur_sigma, 0.0);
     assert_read_plain(&score);
 }
@@ -146,10 +152,12 @@ fn the_reference_is_skipped_and_the_rest_scored_against_one_assessment() {
         .map(|&s| bitmap.blurred(s, &mut BlurScratch::default()))
         .collect();
     let refs: Vec<&TilePlanes> = views.iter().collect();
-    let scores = score_against_bitmap(&bitmap, &refs, &[None; 4], Some(0), window());
+    let scores = score_against_bitmap(&bitmap, &refs, &[None; 4], Some(0), window()).unwrap();
     assert!(scores[0].is_none());
     for (v, score) in scores.iter().enumerate().skip(1) {
-        let alone = BitmapScorer::new(&bitmap, window()).score(&views[v], None);
+        let alone = BitmapScorer::new(&bitmap, window())
+            .score(&views[v], None)
+            .unwrap();
         assert_eq!(score.unwrap(), alone, "view {v}");
         assert!(alone.blur_sigma > 0.0, "view {v}");
     }
@@ -169,7 +177,9 @@ fn samples_without_data_are_left_out() {
             holed.values[c * holed.side * holed.side + k] = 0.0;
         }
     }
-    let score = BitmapScorer::new(&bitmap, window()).score(&holed, None);
+    let score = BitmapScorer::new(&bitmap, window())
+        .score(&holed, None)
+        .unwrap();
     assert!(
         (score.plain_zncc - 1.0).abs() < 1e-9,
         "{}",

@@ -354,7 +354,7 @@ fn a_measured_point_is_read_through_its_surface_and_no_other_row_changes() {
         let bitmaps = set.patch_bitmaps_y_x_rgba.as_ref().unwrap();
         let planes = stored_bitmap_planes(bitmaps.index_axis(ndarray::Axis(0), p)).unwrap();
         let read_with = |window: PatchWindow| {
-            read_view_tile(&tile, Some(&mut BitmapScorer::new(&planes, window)), false)
+            read_view_tile(&tile, Some(&mut BitmapScorer::new(&planes, window)), false).unwrap()
         };
         let uniform = read_with(PatchWindow::Uniform);
         assert_eq!(bits(&got.rows[j..=j]), bits(&[uniform]), "observation {j}");
