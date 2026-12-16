@@ -14,11 +14,15 @@
 //! in `sfm-explorer` reach this implementation rather than spelling their own
 //! beside it.
 //!
-//! Every median and quantile orders by [`f64::total_cmp`] and gives `NaN` for
-//! empty input; the even-count median and the quantile's interpolation are
-//! `numpy`'s. `specs/core/numeric.md` gives the exact numbers each function
-//! computes, which one to call, the `splitmix64` sequence and the tests that
-//! keep the workspace to this one median and quantile.
+//! The median and quantile functions are generic over [`Float`], which is
+//! `f32` and `f64`: each computes in the type of its values and returns that
+//! type, so `f32` data is not widened to take its median. The quantile of a
+//! population given as counts of whole numbers is `f64`. Every median and
+//! quantile orders by the type's `total_cmp` and gives `NaN` for empty input;
+//! the even-count median and the quantile's interpolation are `numpy`'s.
+//! `specs/core/numeric.md` gives the exact numbers each function computes,
+//! which one to call, the `splitmix64` sequence and the tests that keep the
+//! workspace to this one median and quantile.
 //! `specs/STANDARDS.md` § "Medians and quantiles come from one module" says
 //! why there is only one; the scans in `numeric/tests.rs` fail on a second
 //! copy, so add a caller, not a copy.
@@ -29,10 +33,84 @@
 /// "Implementation notes" gives the measurements.
 const SELECT_MIN_LEN: usize = 32;
 
+/// The value types the median and quantile functions take: `f32` and `f64`.
+///
+/// Sealed: the functions need the type's `total_cmp`, its NaN and its
+/// arithmetic, which the two primitive float types have and no other type is
+/// promised to. Each function computes in the type it is given, as
+/// `numpy.median` and `numpy.quantile` compute in their array's dtype.
+pub trait Float: sealed::FloatOps {}
+impl<T: sealed::FloatOps> Float for T {}
+
+mod sealed {
+    use std::cmp::Ordering;
+    use std::ops::{Add, Mul, Sub};
+
+    /// What the median and quantile functions use of their value type.
+    pub trait FloatOps:
+        Copy + PartialEq + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self>
+    {
+        /// The quiet NaN an empty population gives.
+        const NAN: Self;
+        /// `0.5`, the weight of each middle value in an even-count median.
+        const HALF: Self;
+
+        /// The type's IEEE 754 total order.
+        fn total_cmp(&self, other: &Self) -> Ordering;
+
+        /// Neither infinite nor NaN.
+        fn is_finite(self) -> bool;
+
+        /// `value` rounded to the nearest value of the type.
+        fn from_f64(value: f64) -> Self;
+    }
+
+    impl FloatOps for f32 {
+        const NAN: Self = f32::NAN;
+        const HALF: Self = 0.5;
+
+        #[inline]
+        fn total_cmp(&self, other: &Self) -> Ordering {
+            f32::total_cmp(self, other)
+        }
+
+        #[inline]
+        fn is_finite(self) -> bool {
+            f32::is_finite(self)
+        }
+
+        #[inline]
+        fn from_f64(value: f64) -> Self {
+            value as f32
+        }
+    }
+
+    impl FloatOps for f64 {
+        const NAN: Self = f64::NAN;
+        const HALF: Self = 0.5;
+
+        #[inline]
+        fn total_cmp(&self, other: &Self) -> Ordering {
+            f64::total_cmp(self, other)
+        }
+
+        #[inline]
+        fn is_finite(self) -> bool {
+            f64::is_finite(self)
+        }
+
+        #[inline]
+        fn from_f64(value: f64) -> Self {
+            value
+        }
+    }
+}
+
 /// Median of `values`, reordering it in place; `NaN` when empty.
 ///
-/// Even counts average the two middle values. Ordering is
-/// [`f64::total_cmp`] (`specs/core/numeric.md` § "Ordering and NaN"), so NaN
+/// Even counts average the two middle values, as `0.5 · (lo + hi)` in `T`.
+/// Ordering is the type's `total_cmp`, such as [`f64::total_cmp`]
+/// (`specs/core/numeric.md` § "Ordering and NaN"), so NaN
 /// sorts above every finite value and a NaN result means either that NaN
 /// reached the middle of the population or that `−∞` and `+∞` are the two
 /// middle values.
@@ -44,9 +122,9 @@ const SELECT_MIN_LEN: usize = 32;
 /// **partitioned around the median** on the long one. No caller relies on the
 /// order afterwards; they either overwrite the buffer or drop it. Do not add
 /// one that does.
-pub fn median_in_place(values: &mut [f64]) -> f64 {
+pub fn median_in_place<T: Float>(values: &mut [T]) -> T {
     if values.is_empty() {
-        return f64::NAN;
+        return T::NAN;
     }
     let n = values.len();
     // The same index for odd `n`, which is how one expression covers both the
@@ -54,14 +132,14 @@ pub fn median_in_place(values: &mut [f64]) -> f64 {
     let (lo_idx, hi_idx) = ((n - 1) / 2, n / 2);
 
     if n < SELECT_MIN_LEN {
-        values.sort_unstable_by(f64::total_cmp);
-        return 0.5 * (values[lo_idx] + values[hi_idx]);
+        values.sort_unstable_by(T::total_cmp);
+        return T::HALF * (values[lo_idx] + values[hi_idx]);
     }
 
     // Quickselect places the `hi_idx`-th order statistic and partitions around
     // it; `total_cmp` is a total order, so that statistic — and therefore the
     // median — is the same value a full sort would have selected.
-    let (below, at_hi, _) = values.select_nth_unstable_by(hi_idx, f64::total_cmp);
+    let (below, at_hi, _) = values.select_nth_unstable_by(hi_idx, T::total_cmp);
     let hi = *at_hi;
     if lo_idx == hi_idx {
         return hi;
@@ -72,16 +150,16 @@ pub fn median_in_place(values: &mut [f64]) -> f64 {
     let lo = below
         .iter()
         .copied()
-        .max_by(f64::total_cmp)
+        .max_by(T::total_cmp)
         .expect("even length ≥ SELECT_MIN_LEN leaves a non-empty low partition");
-    0.5 * (lo + hi)
+    T::HALF * (lo + hi)
 }
 
 /// Median of `values`, copying to sort; `NaN` when empty.
 ///
 /// The borrowing counterpart to [`median_in_place`], for callers holding a
 /// shared slice they cannot disturb. Identical semantics otherwise.
-pub fn median(values: &[f64]) -> f64 {
+pub fn median<T: Float>(values: &[T]) -> T {
     let mut scratch = values.to_vec();
     median_in_place(&mut scratch)
 }
@@ -91,7 +169,7 @@ pub fn median(values: &[f64]) -> f64 {
 /// others are empty.
 ///
 /// Each result is the number [`median`] gives for the slice without that
-/// element, by the same rule: ordering is [`f64::total_cmp`] and an even
+/// element, by the same rule: ordering is the type's `total_cmp` and an even
 /// count averages the two middle values as `0.5 · (lo + hi)`. The values are
 /// sorted once, into `order` (their indexes, ascending by value), and each
 /// leave-one-out median is read from the sorted order, so `n` values cost one
@@ -102,14 +180,14 @@ pub fn median(values: &[f64]) -> f64 {
 /// `order` is scratch the caller can reuse; its contents on entry are
 /// ignored. `out` is as long as `values`; where it is shorter, only the
 /// results it has room for are written, and nothing panics.
-pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [f64]) {
+pub fn leave_one_out_medians<T: Float>(values: &[T], order: &mut Vec<usize>, out: &mut [T]) {
     let n = values.len();
     order.clear();
     order.extend(0..n);
     order.sort_unstable_by(|&a, &b| values[a].total_cmp(&values[b]));
     // The others number `m = n - 1`.
     let Some(m) = n.checked_sub(1).filter(|&m| m > 0) else {
-        out.iter_mut().take(n).for_each(|o| *o = f64::NAN);
+        out.iter_mut().take(n).for_each(|o| *o = T::NAN);
         return;
     };
     // The two middle ranks among the others, as `median_in_place` takes them.
@@ -119,7 +197,7 @@ pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [
     let at = |r: usize, k: usize| values[order[if r < k { r } else { r + 1 }]];
     for (k, &index) in order.iter().enumerate() {
         if let Some(o) = out.get_mut(index) {
-            *o = 0.5 * (at(lo_rank, k) + at(hi_rank, k));
+            *o = T::HALF * (at(lo_rank, k) + at(hi_rank, k));
         }
     }
 }
@@ -127,7 +205,10 @@ pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [
 /// Linearly interpolated `q`-quantile of an ascending slice; `NaN` when empty.
 ///
 /// `q` is in `[0, 1]`. This is `numpy.quantile`'s default (`linear`) method,
-/// computed with numpy's own interpolation arithmetic (`_lerp`), so whenever
+/// computed with numpy's own interpolation arithmetic (`_lerp`): the position
+/// `q · (n − 1)`, its fraction `t` and the weights `t` and `1 − t` in `f64`,
+/// then the weights rounded to `T` and the interpolation in `T`, as numpy
+/// does for a `float32` array and a scalar `q`. So whenever
 /// the two order statistics `a` and `b` differ by a finite amount the result
 /// is numpy's bit for bit. Where `b − a` is not finite the result is decided
 /// directly rather than taken from `∞ − ∞`: at `t = 0` it is `a`; otherwise,
@@ -135,10 +216,10 @@ pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [
 /// against `+∞`, or a NaN at either rank, gives NaN. Two finite values whose
 /// difference overflows give a finite result. `specs/core/numeric.md` §
 /// "The quantile" gives the arithmetic and every infinite case.
-pub fn quantile_of_sorted(sorted: &[f64], q: f64) -> f64 {
+pub fn quantile_of_sorted<T: Float>(sorted: &[T], q: f64) -> T {
     let n = sorted.len();
     if n == 0 {
-        return f64::NAN;
+        return T::NAN;
     }
     let position = q * (n - 1) as f64;
     let low = (position.floor() as usize).min(n - 1);
@@ -148,19 +229,23 @@ pub fn quantile_of_sorted(sorted: &[f64], q: f64) -> f64 {
 }
 
 /// The value the share `t` of the way from the order statistic `a` to the
-/// next one, `b`, by the arithmetic [`quantile_of_sorted`] documents.
-fn interpolate_order_statistics(a: f64, b: f64, t: f64) -> f64 {
+/// next one, `b`, by the arithmetic [`quantile_of_sorted`] documents: the
+/// weights `t` and `1 − t` taken in `f64` and rounded to `T`, the branch
+/// chosen on the `f64` fraction, and the interpolation done in `T`, as numpy
+/// does for a scalar `q`.
+fn interpolate_order_statistics<T: Float>(a: T, b: T, t: f64) -> T {
+    let (w_high, w_low) = (T::from_f64(t), T::from_f64(1.0 - t));
     let gap = b - a;
     if gap.is_finite() {
         if t >= 0.5 {
-            b - gap * (1.0 - t)
+            b - gap * w_low
         } else {
-            a + gap * t
+            a + gap * w_high
         }
     } else if a.is_finite() && b.is_finite() {
         // `b − a` overflowed. `a` and `b` then have opposite signs, so the
         // weighted sum cannot overflow.
-        a * (1.0 - t) + b * t
+        a * w_low + b * w_high
     } else if t == 0.0 || a == b || b.is_finite() {
         // The rank itself, two equal infinities, or `−∞` below a finite `b`.
         a
@@ -169,16 +254,16 @@ fn interpolate_order_statistics(a: f64, b: f64, t: f64) -> f64 {
         b
     } else {
         // `−∞` below `+∞`, or a NaN.
-        f64::NAN
+        T::NAN
     }
 }
 
-/// [`quantile_of_sorted`] of `values`, sorting it in place with
-/// [`f64::total_cmp`]; `NaN` when empty.
+/// [`quantile_of_sorted`] of `values`, sorting it in place with the type's
+/// `total_cmp`; `NaN` when empty.
 ///
 /// `values` is left sorted.
-pub fn quantile_in_place(values: &mut [f64], q: f64) -> f64 {
-    values.sort_unstable_by(f64::total_cmp);
+pub fn quantile_in_place<T: Float>(values: &mut [T], q: f64) -> T {
+    values.sort_unstable_by(T::total_cmp);
     quantile_of_sorted(values, q)
 }
 
@@ -186,7 +271,7 @@ pub fn quantile_in_place(values: &mut [f64], q: f64) -> f64 {
 ///
 /// The borrowing counterpart to [`quantile_in_place`], for callers holding a
 /// shared slice they cannot disturb.
-pub fn quantile(values: &[f64], q: f64) -> f64 {
+pub fn quantile<T: Float>(values: &[T], q: f64) -> T {
     let mut scratch = values.to_vec();
     quantile_in_place(&mut scratch, q)
 }
@@ -199,6 +284,10 @@ pub fn quantile(values: &[f64], q: f64) -> f64 {
 /// to the last bit, without writing them out: the colour calibration takes
 /// a quantile of the 8-bit values of every texel it uses, which number in
 /// the tens of millions (`specs/core/reconstruction/colour-model.md`).
+///
+/// Not generic over [`Float`]: the order statistics are whole numbers, held
+/// exactly in `f64`, and the result is the `f64` that `numpy.quantile`
+/// gives for an integer array.
 pub fn quantile_of_counts(counts: &[u64], q: f64) -> f64 {
     let n: u64 = counts.iter().sum();
     if n == 0 {

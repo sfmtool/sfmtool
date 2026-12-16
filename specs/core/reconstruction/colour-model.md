@@ -444,7 +444,7 @@ pub fn source_clipped_samples(
 
 // sfmtool_core::numeric
 
-pub fn leave_one_out_medians(values: &[f64], order: &mut Vec<usize>, out: &mut [f64]);
+pub fn leave_one_out_medians<T: Float>(values: &[T], order: &mut Vec<usize>, out: &mut [T]);
 pub fn quantile_of_counts(counts: &[u64], q: f64) -> f64;
 ```
 
@@ -2344,10 +2344,15 @@ per texel. A sum's rounding is bounded by the term count times `6e-8` of its
 value, `3.5e-5` for the 576 texels of a 24 × 24 tile, which is `5e-5` stops,
 a sixtieth of the 0.003-stop tolerance. The response regressor and the
 mean difference in stored levels are `f32` sums over the same texels, with
-the same bound. The medians and quantiles are `f64`
-because
-`sfmtool_core::numeric` takes `f64`; the covered level's quantile is taken
-from integer counts, exactly. The least-squares solve is `f64`: its
+the same bound. A median or quantile of `f32` values, such as the per-texel
+targets and consensus, a point's own term, the trim bound and the covered
+radius, is taken in `f32` by `sfmtool_core::numeric`'s generic functions: a
+median selects its values and rounds once, in the even-count mean of the two
+middle ones, and a quantile interpolates once between two of them. The
+covered level's quantile is taken by `quantile_of_counts` from the counts of
+the whole stored values, in `f64`: both order statistics are whole numbers,
+held exactly, the interpolation between them rounds once, and the level is
+then stored as `f32`. The least-squares solve is `f64`: its
 sums run over every observation, the system is singular along the gauge, and
 the vignetting columns are close to collinear.
 
@@ -2358,8 +2363,8 @@ point order; the fit itself is sequential.
 The calibration of images that are not calibrated has the same properties.
 Its gains are the same `f32` arithmetic. An image's record is a weighted
 mean of at most a few thousand values of under a few stops, taken in `f64`
-because the median it starts from and the robust standard deviation are
-`sfmtool_core::numeric`'s, and stored as `f32`. The images are fitted one
+by the same Huber location and robust standard deviation the fit applies to
+its `f64` residuals, and stored as `f32`. The images are fitted one
 after another in image order.
 
 ## Testing

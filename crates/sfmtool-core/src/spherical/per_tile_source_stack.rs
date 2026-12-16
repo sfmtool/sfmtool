@@ -713,23 +713,21 @@ fn consensus_patch_for_tile<T: PatchPixel>(
         return out;
     }
 
-    // Per-pixel per-channel median of valid samples, over an `f64` scratch
+    // Per-pixel per-channel median of valid samples, over an `f32` scratch
     // reused across pixels, as `photometric_ransac`'s per-pixel median does.
-    let mut buf: Vec<f64> = Vec::with_capacity(primary_rows.len());
+    let mut buf: Vec<f32> = Vec::with_capacity(primary_rows.len());
     for px in 0..pixel_count {
         for ch in 0..channels {
             buf.clear();
             for &r in &primary_rows {
                 if valid[r * pixel_count + px] != 0 {
-                    buf.push(f64::from(
-                        patches[(r * pixel_count + px) * channels + ch].as_f32(),
-                    ));
+                    buf.push(patches[(r * pixel_count + px) * channels + ch].as_f32());
                 }
             }
             if buf.is_empty() {
                 continue; // out[..] stays NaN
             }
-            out[px * channels + ch] = median_in_place(&mut buf) as f32;
+            out[px * channels + ch] = median_in_place(&mut buf);
         }
     }
     out

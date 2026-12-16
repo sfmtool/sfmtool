@@ -41,9 +41,9 @@
 //!   same inlier count; its `n · 2^-24` bound is `0.002` of a level at 100
 //!   sources.
 //!
-//! The medians (the below-sampling fallback and the luminance MADs) widen to
-//! `f64` only because [`median_in_place`], the crate's one median, takes
-//! `f64`; an `f32` widens to `f64` exactly, so the widening rounds nothing.
+//! The medians (the below-sampling fallback and the luminance MADs) are
+//! `f32` as well: a median selects its values, and its one sum, the mean of
+//! the two middle values of an even count, rounds once.
 //!
 //! On the seoul_bull and kerry_park ground-truth stacks, 480 parameter
 //! combinations (pyramid levels from 2 to 128 pixels, scoring patches up to
@@ -760,9 +760,8 @@ fn ransac_cluster_for_tile(
 /// Per-pixel-channel median across `k` rows (no validity weighting; matches
 /// the spec's median-fallback definition).
 ///
-/// The median is [`median_in_place`], the crate's only one, over an `f64`
-/// scratch reused across pixels — `k` is at most `subset_size` here, so the
-/// widening costs a conversion per sample and buys the defined total order.
+/// The median is [`median_in_place`], the crate's only one, over an `f32`
+/// scratch reused across pixels, which gives the defined total order.
 /// The rows are finite (a gain times a bounded pixel value), so the NaN rule
 /// does not bind; what it replaces is the old
 /// `partial_cmp().unwrap_or(Equal)`, which is not a total order and left the
@@ -770,12 +769,12 @@ fn ransac_cluster_for_tile(
 fn per_pixel_median(row_patch: &[f32], k: usize, ss: usize, c: usize) -> Vec<f32> {
     let pixel_count = ss * ss * c;
     let mut out = vec![0.0f32; pixel_count];
-    let mut buf: Vec<f64> = vec![0.0; k];
+    let mut buf: Vec<f32> = vec![0.0; k];
     for p in 0..pixel_count {
         for (i, b) in buf.iter_mut().enumerate() {
-            *b = row_patch[i * pixel_count + p] as f64;
+            *b = row_patch[i * pixel_count + p];
         }
-        out[p] = median_in_place(&mut buf) as f32;
+        out[p] = median_in_place(&mut buf);
     }
     out
 }
@@ -920,15 +919,15 @@ fn compute_tile_lum_mad(
 
 /// Median absolute deviation of `values` from their median; `NaN` when empty.
 ///
-/// Both medians are [`median_in_place`] over an `f64` scratch. The deviations
-/// are taken in `f32`, as the values are.
+/// Both medians are [`median_in_place`] over an `f32` scratch, and the
+/// deviations are taken in `f32`, as the values are.
 fn mad(values: &[f32]) -> f32 {
-    let mut scratch: Vec<f64> = values.iter().map(|&v| f64::from(v)).collect();
-    let median = median_in_place(&mut scratch) as f32;
+    let mut scratch = values.to_vec();
+    let median = median_in_place(&mut scratch);
     for (s, &v) in scratch.iter_mut().zip(values) {
-        *s = f64::from((v - median).abs());
+        *s = (v - median).abs();
     }
-    median_in_place(&mut scratch) as f32
+    median_in_place(&mut scratch)
 }
 
 #[cfg(test)]

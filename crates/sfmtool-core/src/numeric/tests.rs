@@ -9,186 +9,335 @@
 //! in the population does, and what an empty one returns. Those are the
 //! contract now, so they get named tests rather than being left to whichever
 //! comparator a given copy happened to use.
+//!
+//! The contract tests are written once, in [`contract_tests`], and run for
+//! each [`Float`](super::Float) type, `f32` and `f64`. Every call in them
+//! names the type (`median::<F>`), so a float literal cannot fall back to
+//! `f64` in the `f32` module. The numpy reference values differ by type and
+//! have a test each.
 
-use super::{
-    leave_one_out_medians, median, median_in_place, quantile, quantile_in_place,
-    quantile_of_counts, quantile_of_sorted, SELECT_MIN_LEN,
-};
+use super::{median, median_in_place, quantile_in_place, quantile_of_counts, quantile_of_sorted};
 
-/// Straightforward full-sort median, used to hold the optimized implementation
-/// to account across the quickselect threshold.
-fn reference_median(values: &[f64]) -> f64 {
-    if values.is_empty() {
-        return f64::NAN;
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_unstable_by(f64::total_cmp);
-    let n = sorted.len();
-    0.5 * (sorted[(n - 1) / 2] + sorted[n / 2])
-}
+/// The contract tests for one value type `$t`, in a module named `$module`.
+macro_rules! contract_tests {
+    ($module:ident, $t:ty) => {
+        mod $module {
+            use super::super::{
+                leave_one_out_medians, median, median_in_place, quantile, quantile_in_place,
+                quantile_of_sorted, splitmix64, SELECT_MIN_LEN,
+            };
 
-#[test]
-fn an_odd_count_takes_the_middle_value() {
-    assert_eq!(median(&[3.0, 1.0, 2.0]), 2.0);
-    assert_eq!(median(&[5.0]), 5.0);
-}
+            type F = $t;
 
-#[test]
-fn an_even_count_averages_the_two_middle_values() {
-    assert_eq!(median(&[1.0, 2.0, 3.0, 4.0]), 2.5);
-    assert_eq!(median(&[10.0, 20.0]), 15.0);
-}
+            /// Straightforward full-sort median, used to hold the optimized
+            /// implementation to account across the quickselect threshold.
+            fn reference_median(values: &[F]) -> F {
+                if values.is_empty() {
+                    return F::NAN;
+                }
+                let mut sorted = values.to_vec();
+                sorted.sort_unstable_by(F::total_cmp);
+                let n = sorted.len();
+                0.5 * (sorted[(n - 1) / 2] + sorted[n / 2])
+            }
 
-/// The numpy convention the six copies already shared, spelled out on a case
-/// where the mean and the median differ, so a "sum / len" regression fails.
-#[test]
-fn the_even_count_average_is_not_the_population_mean() {
-    assert_eq!(median(&[0.0, 1.0, 2.0, 100.0]), 1.5);
-}
+            #[test]
+            fn an_odd_count_takes_the_middle_value() {
+                assert_eq!(median::<F>(&[3.0, 1.0, 2.0]), 2.0);
+                assert_eq!(median::<F>(&[5.0]), 5.0);
+            }
 
-/// `median_in_place` permutes rather than consumes: the caller's buffer still
-/// holds the same multiset afterwards. Deliberately *not* asserting that the
-/// slice comes back sorted — it does on the short path and does not on the
-/// quickselect one, and no caller may depend on either.
-#[test]
-fn median_in_place_permutes_without_losing_values() {
-    for len in [3_usize, SELECT_MIN_LEN, SELECT_MIN_LEN + 1] {
-        let original: Vec<f64> = (0..len).map(|i| ((i * 37) % len) as f64).collect();
-        let mut values = original.clone();
-        median_in_place(&mut values);
+            #[test]
+            fn an_even_count_averages_the_two_middle_values() {
+                assert_eq!(median::<F>(&[1.0, 2.0, 3.0, 4.0]), 2.5);
+                assert_eq!(median::<F>(&[10.0, 20.0]), 15.0);
+            }
 
-        let mut got = values;
-        let mut want = original;
-        got.sort_unstable_by(f64::total_cmp);
-        want.sort_unstable_by(f64::total_cmp);
-        assert_eq!(got, want, "len {len}");
-    }
-}
+            /// The numpy convention the six copies already shared, spelled out
+            /// on a case where the mean and the median differ, so a
+            /// "sum / len" regression fails.
+            #[test]
+            fn the_even_count_average_is_not_the_population_mean() {
+                assert_eq!(median::<F>(&[0.0, 1.0, 2.0, 100.0]), 1.5);
+            }
 
-#[test]
-fn the_two_entry_points_agree() {
-    let values = [7.0, 2.0, 9.0, 4.0];
-    let mut scratch = values;
-    assert_eq!(median(&values), median_in_place(&mut scratch));
-}
+            /// `median_in_place` permutes rather than consumes: the caller's
+            /// buffer still holds the same multiset afterwards. Deliberately
+            /// *not* asserting that the slice comes back sorted — it does on
+            /// the short path and does not on the quickselect one, and no
+            /// caller may depend on either.
+            #[test]
+            fn median_in_place_permutes_without_losing_values() {
+                for len in [3_usize, SELECT_MIN_LEN, SELECT_MIN_LEN + 1] {
+                    let original: Vec<F> = (0..len).map(|i| ((i * 37) % len) as F).collect();
+                    let mut values = original.clone();
+                    median_in_place::<F>(&mut values);
 
-/// Empty is `NaN`, not `0.0` and not a panic. Three of the merged copies
-/// already did this; one returned `0.0`, one returned `None`, and one only
-/// `debug_assert!`ed the non-empty precondition and so indexed out of bounds
-/// in a release build.
-#[test]
-fn an_empty_population_is_nan() {
-    assert!(median(&[]).is_nan());
-    assert!(median_in_place(&mut []).is_nan());
-}
+                    let mut got = values;
+                    let mut want = original;
+                    got.sort_unstable_by(F::total_cmp);
+                    want.sort_unstable_by(F::total_cmp);
+                    assert_eq!(got, want, "len {len}");
+                }
+            }
 
-/// A NaN minority sorts above the finite values and leaves the median finite —
-/// the robustness the callers pick a median for. Previously this was a panic
-/// in one copy and an unspecified permutation in two others.
-#[test]
-fn a_nan_minority_leaves_the_median_finite() {
-    assert_eq!(median(&[1.0, 2.0, 3.0, f64::NAN]), 2.5);
-    assert_eq!(median(&[1.0, 2.0, f64::NAN]), 2.0);
-}
+            #[test]
+            fn the_two_entry_points_agree() {
+                let values: [F; 4] = [7.0, 2.0, 9.0, 4.0];
+                let mut scratch = values;
+                assert_eq!(median::<F>(&values), median_in_place::<F>(&mut scratch));
+            }
 
-/// A NaN majority reaches the middle and propagates, which is the signal every
-/// caller already tests for with `is_finite()` / `is_nan()`.
-#[test]
-fn a_nan_majority_propagates() {
-    assert!(median(&[1.0, f64::NAN, f64::NAN]).is_nan());
-    assert!(median(&[f64::NAN]).is_nan());
-}
+            /// Empty is `NaN`, not `0.0` and not a panic. Three of the merged
+            /// copies already did this; one returned `0.0`, one returned
+            /// `None`, and one only `debug_assert!`ed the non-empty
+            /// precondition and so indexed out of bounds in a release build.
+            #[test]
+            fn an_empty_population_is_nan() {
+                assert!(median::<F>(&[]).is_nan());
+                assert!(median_in_place::<F>(&mut []).is_nan());
+            }
 
-/// `total_cmp` orders `−NaN` below every finite value, unlike `+NaN`. Pinned
-/// so the asymmetry is a documented property rather than a surprise.
-#[test]
-fn a_negative_nan_sorts_below_the_finite_values() {
-    let values = [1.0, 2.0, 3.0, -f64::NAN];
-    assert_eq!(median(&values), 1.5);
-}
+            /// A NaN minority sorts above the finite values and leaves the
+            /// median finite — the robustness the callers pick a median for.
+            /// Previously this was a panic in one copy and an unspecified
+            /// permutation in two others.
+            #[test]
+            fn a_nan_minority_leaves_the_median_finite() {
+                assert_eq!(median::<F>(&[1.0, 2.0, 3.0, F::NAN]), 2.5);
+                assert_eq!(median::<F>(&[1.0, 2.0, F::NAN]), 2.0);
+            }
 
-/// Infinities are ordinary values to `total_cmp` and must not be confused with
-/// the empty/NaN signal; the census and adjacency callers pass populations
-/// that can contain one.
-#[test]
-fn infinities_order_as_ordinary_extremes() {
-    assert_eq!(median(&[f64::NEG_INFINITY, 5.0, f64::INFINITY]), 5.0);
-    assert_eq!(median(&[1.0, f64::INFINITY]), f64::INFINITY);
-}
+            /// A NaN majority reaches the middle and propagates, which is the
+            /// signal every caller already tests for with `is_finite()` /
+            /// `is_nan()`.
+            #[test]
+            fn a_nan_majority_propagates() {
+                assert!(median::<F>(&[1.0, F::NAN, F::NAN]).is_nan());
+                assert!(median::<F>(&[F::NAN]).is_nan());
+            }
 
-/// Sorting must not be order-dependent: every permutation of one population
-/// yields the same median. This is what the invalid `unwrap_or(Equal)`
-/// comparator could not guarantee once a NaN was present.
-#[test]
-fn the_result_is_independent_of_input_order() {
-    let base = [f64::NAN, 4.0, 1.0, 3.0, 2.0];
-    let expected = median(&base);
-    assert_eq!(expected, 3.0);
+            /// `total_cmp` orders `−NaN` below every finite value, unlike
+            /// `+NaN`. Pinned so the asymmetry is a documented property rather
+            /// than a surprise.
+            #[test]
+            fn a_negative_nan_sorts_below_the_finite_values() {
+                let values: [F; 4] = [1.0, 2.0, 3.0, -F::NAN];
+                assert_eq!(median::<F>(&values), 1.5);
+            }
 
-    let permutations = [
-        [1.0, 2.0, 3.0, 4.0, f64::NAN],
-        [4.0, 3.0, 2.0, 1.0, f64::NAN],
-        [2.0, f64::NAN, 1.0, 4.0, 3.0],
-        [3.0, 1.0, f64::NAN, 2.0, 4.0],
-    ];
-    for permutation in permutations {
-        assert_eq!(median(&permutation), expected);
-    }
-}
+            /// Infinities are ordinary values to `total_cmp` and must not be
+            /// confused with the empty/NaN signal; the census and adjacency
+            /// callers pass populations that can contain one.
+            #[test]
+            fn infinities_order_as_ordinary_extremes() {
+                assert_eq!(median::<F>(&[F::NEG_INFINITY, 5.0, F::INFINITY]), 5.0);
+                assert_eq!(median::<F>(&[1.0, F::INFINITY]), F::INFINITY);
+            }
 
-/// Signed zeros are distinct bit patterns to `total_cmp` but must still
-/// compare equal numerically in the result.
-#[test]
-fn signed_zeros_average_to_zero() {
-    assert_eq!(median(&[-0.0, 0.0]), 0.0);
-}
+            /// Sorting must not be order-dependent: every permutation of one
+            /// population yields the same median. This is what the invalid
+            /// `unwrap_or(Equal)` comparator could not guarantee once a NaN was
+            /// present.
+            #[test]
+            fn the_result_is_independent_of_input_order() {
+                let base: [F; 5] = [F::NAN, 4.0, 1.0, 3.0, 2.0];
+                let expected = median::<F>(&base);
+                assert_eq!(expected, 3.0);
 
-/// The two internal paths — full sort below [`SELECT_MIN_LEN`], quickselect at
-/// or above it — must agree with a plain sort at every length, on both parities
-/// and in both orderings. `total_cmp` makes the k-th order statistic unique, so
-/// "agrees" here means bit-identical, not merely close.
-#[test]
-fn the_quickselect_path_matches_a_full_sort_at_every_length() {
-    for len in 1..=(SELECT_MIN_LEN * 2 + 3) {
-        // A shuffled-but-deterministic population; the stride is coprime with
-        // most lengths, so the input order is not already sorted.
-        let ascending: Vec<f64> = (0..len).map(|i| ((i * 37) % len) as f64).collect();
-        let descending: Vec<f64> = ascending.iter().rev().copied().collect();
+                let permutations: [[F; 5]; 4] = [
+                    [1.0, 2.0, 3.0, 4.0, F::NAN],
+                    [4.0, 3.0, 2.0, 1.0, F::NAN],
+                    [2.0, F::NAN, 1.0, 4.0, 3.0],
+                    [3.0, 1.0, F::NAN, 2.0, 4.0],
+                ];
+                for permutation in permutations {
+                    assert_eq!(median::<F>(&permutation), expected);
+                }
+            }
 
-        for population in [&ascending, &descending] {
-            let mut buf = population.clone();
-            assert_eq!(
-                median_in_place(&mut buf),
-                reference_median(population),
-                "len {len}"
-            );
+            /// Signed zeros are distinct bit patterns to `total_cmp` but must
+            /// still compare equal numerically in the result.
+            #[test]
+            fn signed_zeros_average_to_zero() {
+                assert_eq!(median::<F>(&[-0.0, 0.0]), 0.0);
+            }
+
+            /// The two internal paths — full sort below [`SELECT_MIN_LEN`],
+            /// quickselect at or above it — must agree with a plain sort at
+            /// every length, on both parities and in both orderings.
+            /// `total_cmp` makes the k-th order statistic unique, so "agrees"
+            /// here means bit-identical, not merely close.
+            #[test]
+            fn the_quickselect_path_matches_a_full_sort_at_every_length() {
+                for len in 1..=(SELECT_MIN_LEN * 2 + 3) {
+                    // A shuffled-but-deterministic population; the stride is
+                    // coprime with most lengths, so the input order is not
+                    // already sorted.
+                    let ascending: Vec<F> = (0..len).map(|i| ((i * 37) % len) as F).collect();
+                    let descending: Vec<F> = ascending.iter().rev().copied().collect();
+
+                    for population in [&ascending, &descending] {
+                        let mut buf = population.clone();
+                        assert_eq!(
+                            median_in_place::<F>(&mut buf),
+                            reference_median(population),
+                            "len {len}"
+                        );
+                    }
+                }
+            }
+
+            /// The NaN rule has to survive the threshold too: the quickselect
+            /// path orders by the same `total_cmp`, so a NaN minority stays out
+            /// of the middle there as well. Pinned separately because this path
+            /// finds the median by partitioning rather than by sorting, and a
+            /// `max` slip in the even-count branch would skip the NaN instead
+            /// of ordering it.
+            #[test]
+            fn the_quickselect_path_applies_the_same_nan_rule() {
+                for len in [SELECT_MIN_LEN, SELECT_MIN_LEN + 1, SELECT_MIN_LEN * 2] {
+                    for nans in [1_usize, 2, len / 4] {
+                        let mut population: Vec<F> = (0..len - nans).map(|i| i as F).collect();
+                        population.extend(std::iter::repeat_n(F::NAN, nans));
+
+                        let mut buf = population.clone();
+                        let got = median_in_place::<F>(&mut buf);
+                        let want = reference_median(&population);
+                        assert_eq!(got, want, "len {len}, {nans} NaNs");
+                        assert!(got.is_finite(), "a NaN minority must not reach the middle");
+                    }
+                }
+            }
+
+            /// The quantile's exact cases, which hold in either type: ranks
+            /// themselves, a midpoint, and both sides of the `t = 0.5` split
+            /// where the arithmetic is exact.
+            #[test]
+            fn the_quantile_reads_ranks_and_exact_interpolations() {
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, 2.0, 3.0, 4.0], 0.5), 2.5);
+                assert_eq!(
+                    quantile_of_sorted::<F>(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.5),
+                    3.0
+                );
+                assert_eq!(quantile_of_sorted::<F>(&[2.0, 10.0], 0.25), 4.0);
+                assert_eq!(quantile_of_sorted::<F>(&[2.0, 10.0], 0.75), 8.0);
+                assert_eq!(quantile_of_sorted::<F>(&[7.0], 0.3), 7.0);
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, 2.0], 1.0), 2.0);
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, 2.0], 0.0), 1.0);
+            }
+
+            #[test]
+            fn an_empty_quantile_is_nan() {
+                assert!(quantile_of_sorted::<F>(&[], 0.5).is_nan());
+                assert!(quantile::<F>(&[], 0.9).is_nan());
+                assert!(quantile_in_place::<F>(&mut [], 0.1).is_nan());
+            }
+
+            #[test]
+            fn an_infinite_order_statistic_is_not_turned_into_nan() {
+                let inf = F::INFINITY;
+                // At the rank itself, and between two equal infinities.
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, inf], 1.0), inf);
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, inf, inf], 0.75), inf);
+                // An infinite gap, on both sides of the `t >= 0.5` split.
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, inf], 0.25), inf);
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, inf], 0.75), inf);
+                // A finite rank below an infinite neighbour.
+                assert_eq!(quantile_of_sorted::<F>(&[1.0, 2.0, inf], 0.5), 2.0);
+                // `−∞` below a finite value, on both sides of the split (numpy
+                // gives NaN below it and `−∞` above it).
+                assert_eq!(quantile_of_sorted::<F>(&[-inf, 1.0], 0.25), -inf);
+                assert_eq!(quantile_of_sorted::<F>(&[-inf, 1.0], 0.75), -inf);
+                assert_eq!(quantile_of_sorted::<F>(&[-inf, -inf, 1.0], 0.25), -inf);
+                // `−∞` against `+∞` has no answer.
+                assert!(quantile_of_sorted::<F>(&[-inf, inf], 0.5).is_nan());
+                // The `resect_images` trim: `KEEP_FRACTION = 0.6` of four
+                // residuals falls at t = 0.8 between a finite residual and `∞`,
+                // and the bound keeps all.
+                let residuals: [F; 4] = [0.5, 1.0, inf, inf];
+                let bound = quantile::<F>(&residuals, 0.6);
+                assert_eq!(bound, inf);
+                assert_eq!(residuals.iter().filter(|&&r| r <= bound).count(), 4);
+            }
+
+            #[test]
+            fn finite_bounds_whose_gap_overflows_still_interpolate() {
+                let m = F::MAX;
+                assert_eq!(quantile_of_sorted::<F>(&[-m, m], 0.0), -m);
+                assert_eq!(quantile_of_sorted::<F>(&[-m, m], 0.5), 0.0);
+                let r = quantile_of_sorted::<F>(&[-m, m], 0.75);
+                assert!((r / (m * 0.5) - 1.0).abs() < 4.0 * F::EPSILON, "{r}");
+                assert_eq!(quantile_of_sorted::<F>(&[-m, m], 1.0), m);
+            }
+
+            #[test]
+            fn a_signed_zero_keeps_numpys_sign() {
+                // numpy computes `a + 0·t` and `b − 0·(1 − t)`, which give +0.0
+                // here.
+                assert!(quantile_of_sorted::<F>(&[-0.0, 0.0], 0.75).is_sign_positive());
+                assert!(quantile_of_sorted::<F>(&[-0.0, 1.0], 0.0).is_sign_positive());
+            }
+
+            #[test]
+            fn a_nan_minority_stays_above_a_low_quantile() {
+                // `total_cmp` sorts NaN to the top, so it reaches only the
+                // quantiles at the rank it occupies.
+                let values: [F; 5] = [4.0, F::NAN, 1.0, 3.0, 2.0];
+                assert_eq!(quantile::<F>(&values, 0.5), 3.0);
+                assert!(quantile::<F>(&values, 1.0).is_nan());
+                let mut scratch = values.to_vec();
+                assert_eq!(quantile_in_place::<F>(&mut scratch, 0.25), 2.0);
+                assert_eq!(&scratch[..4], &[1.0, 2.0, 3.0, 4.0]);
+            }
+
+            /// Each leave-one-out median is the shared median of the slice
+            /// without that element, for odd and even counts, ties, infinities
+            /// and NaN, and whatever the scratch held before.
+            #[test]
+            fn leave_one_out_medians_are_the_medians_of_the_others() {
+                let mut state = 7u64;
+                let mut order = vec![99, 3];
+                for n in 0..=9 {
+                    for round in 0..20 {
+                        let mut values: Vec<F> =
+                            (0..n).map(|_| (splitmix64(&mut state) % 7) as F).collect();
+                        if round % 5 == 1 && n > 2 {
+                            values[0] = F::NAN;
+                            values[1] = F::INFINITY;
+                        }
+                        let mut out: Vec<F> = vec![-1.0; n];
+                        leave_one_out_medians::<F>(&values, &mut order, &mut out);
+                        for (k, got) in out.iter().enumerate() {
+                            let mut others = values.clone();
+                            others.remove(k);
+                            let expected = median::<F>(&others);
+                            assert_eq!(
+                                got.to_bits(),
+                                expected.to_bits(),
+                                "{values:?} without element {k}"
+                            );
+                        }
+                    }
+                }
+                // A single value has no others, and a short `out` takes what
+                // fits.
+                let mut out: [F; 1] = [0.0];
+                leave_one_out_medians::<F>(&[4.0], &mut order, &mut out);
+                assert!(out[0].is_nan());
+                let mut short: [F; 2] = [0.0; 2];
+                leave_one_out_medians::<F>(&[1.0, 5.0, 9.0], &mut order, &mut short);
+                assert_eq!(short, [7.0, 5.0]);
+            }
         }
-    }
+    };
 }
 
-/// The NaN rule has to survive the threshold too: the quickselect path orders
-/// by the same `total_cmp`, so a NaN minority stays out of the middle there as
-/// well. Pinned separately because this path finds the median by partitioning
-/// rather than by sorting, and a `f64::max` slip in the even-count branch would
-/// skip the NaN instead of ordering it.
-#[test]
-fn the_quickselect_path_applies_the_same_nan_rule() {
-    for len in [SELECT_MIN_LEN, SELECT_MIN_LEN + 1, SELECT_MIN_LEN * 2] {
-        for nans in [1_usize, 2, len / 4] {
-            let mut population: Vec<f64> = (0..len - nans).map(|i| i as f64).collect();
-            population.extend(std::iter::repeat_n(f64::NAN, nans));
-
-            let mut buf = population.clone();
-            let got = median_in_place(&mut buf);
-            let want = reference_median(&population);
-            assert_eq!(got, want, "len {len}, {nans} NaNs");
-            assert!(got.is_finite(), "a NaN minority must not reach the middle");
-        }
-    }
-}
+contract_tests!(f32_contract, f32);
+contract_tests!(f64_contract, f64);
 
 #[test]
-fn the_quantile_matches_numpy_linear_to_the_last_bit() {
+fn the_f64_quantile_matches_numpy_linear_to_the_last_bit() {
     // `np.quantile` reference values (default linear method). numpy returns
     // 3.8499999999999996 here, not 3.85: the `t >= 0.5` branch of its `_lerp`
     // works from the upper order statistic.
@@ -196,18 +345,11 @@ fn the_quantile_matches_numpy_linear_to_the_last_bit() {
         quantile_of_sorted(&[1.0, 2.0, 3.0, 4.0], 0.95),
         3.849_999_999_999_999_6
     );
-    assert_eq!(quantile_of_sorted(&[1.0, 2.0, 3.0, 4.0], 0.5), 2.5);
-    assert_eq!(quantile_of_sorted(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.5), 3.0);
     // The `t >= 0.5` branch: 10 − 8·(1 − 0.9).
     assert_eq!(
         quantile_of_sorted(&[2.0, 10.0], 0.9),
         10.0 - 8.0 * (1.0 - 0.9)
     );
-    // The `t < 0.5` branch.
-    assert_eq!(quantile_of_sorted(&[2.0, 10.0], 0.25), 4.0);
-    assert_eq!(quantile_of_sorted(&[7.0], 0.3), 7.0);
-    assert_eq!(quantile_of_sorted(&[1.0, 2.0], 1.0), 2.0);
-    assert_eq!(quantile_of_sorted(&[1.0, 2.0], 0.0), 1.0);
 }
 
 #[test]
@@ -231,66 +373,46 @@ fn a_quantile_of_counts_is_the_quantile_of_the_values_written_out() {
     assert!(quantile_of_counts(&[], 0.5).is_nan());
 }
 
+/// `np.quantile` of a `float32` array computes the fraction `t` and `1 − t`
+/// in `f64`, rounds them to `f32`, and interpolates in `f32`. The values are
+/// numpy's, as bit patterns; the last two are populations where rounding `t`
+/// first and taking `1 − t` in `f32` gives a different `f32`
+/// (`5034.2397` and `2045.5599`).
 #[test]
-fn an_empty_quantile_is_nan() {
-    assert!(quantile_of_sorted(&[], 0.5).is_nan());
-    assert!(quantile(&[], 0.9).is_nan());
-    assert!(quantile_in_place(&mut [], 0.1).is_nan());
+fn the_f32_quantile_matches_numpy_linear_to_the_last_bit() {
+    let cases: [(&[f32], f64, u32); 6] = [
+        (&[1.0, 2.0, 3.0, 4.0], 0.95, 1081501286),
+        (&[1.0, 2.0, 3.0, 4.0], 0.5, 1075838976),
+        (&[2.0, 10.0], 0.9, 1091777331),
+        (&[2.0, 10.0], 0.25, 1082130432),
+        (&[1392.0, 3576.0, 5312.0], 0.92, 1167938028),
+        (
+            &[
+                388.0, 1152.0, 2156.0, 2528.0, 2600.0, 2960.0, 3056.0, 3240.0,
+            ],
+            0.27,
+            1157607916,
+        ),
+    ];
+    for (sorted, q, bits) in cases {
+        assert_eq!(
+            quantile_of_sorted::<f32>(sorted, q).to_bits(),
+            bits,
+            "{sorted:?} at {q}"
+        );
+    }
 }
 
+/// An `f32` median is the `f32` arithmetic numpy's `float32` median does:
+/// the even-count mean `0.5 · (lo + hi)` rounds once, in `f32`, and gives the
+/// value `f64` arithmetic rounded to `f32` gives, since halving is exact.
 #[test]
-fn an_infinite_order_statistic_is_not_turned_into_nan() {
-    let inf = f64::INFINITY;
-    // At the rank itself, and between two equal infinities.
-    assert_eq!(quantile_of_sorted(&[1.0, inf], 1.0), inf);
-    assert_eq!(quantile_of_sorted(&[1.0, inf, inf], 0.75), inf);
-    // An infinite gap, on both sides of the `t >= 0.5` split.
-    assert_eq!(quantile_of_sorted(&[1.0, inf], 0.25), inf);
-    assert_eq!(quantile_of_sorted(&[1.0, inf], 0.75), inf);
-    // A finite rank below an infinite neighbour.
-    assert_eq!(quantile_of_sorted(&[1.0, 2.0, inf], 0.5), 2.0);
-    // `−∞` below a finite value, on both sides of the split (numpy gives NaN
-    // below it and `−∞` above it).
-    assert_eq!(quantile_of_sorted(&[-inf, 1.0], 0.25), -inf);
-    assert_eq!(quantile_of_sorted(&[-inf, 1.0], 0.75), -inf);
-    assert_eq!(quantile_of_sorted(&[-inf, -inf, 1.0], 0.25), -inf);
-    // `−∞` against `+∞` has no answer.
-    assert!(quantile_of_sorted(&[-inf, inf], 0.5).is_nan());
-    // The `resect_images` trim: `KEEP_FRACTION = 0.6` of four residuals falls
-    // at t = 0.8 between a finite residual and `∞`, and the bound keeps all.
-    let residuals = [0.5, 1.0, inf, inf];
-    let bound = quantile(&residuals, 0.6);
-    assert_eq!(bound, inf);
-    assert_eq!(residuals.iter().filter(|&&r| r <= bound).count(), 4);
-}
-
-#[test]
-fn finite_bounds_whose_gap_overflows_still_interpolate() {
-    let m = f64::MAX;
-    assert_eq!(quantile_of_sorted(&[-m, m], 0.0), -m);
-    assert_eq!(quantile_of_sorted(&[-m, m], 0.5), 0.0);
-    let r = quantile_of_sorted(&[-m, m], 0.75);
-    assert!((r / (m * 0.5) - 1.0).abs() < 1e-15, "{r}");
-    assert_eq!(quantile_of_sorted(&[-m, m], 1.0), m);
-}
-
-#[test]
-fn a_signed_zero_keeps_numpys_sign() {
-    // numpy computes `a + 0·t` and `b − 0·(1 − t)`, which give +0.0 here.
-    assert!(quantile_of_sorted(&[-0.0, 0.0], 0.75).is_sign_positive());
-    assert!(quantile_of_sorted(&[-0.0, 1.0], 0.0).is_sign_positive());
-}
-
-#[test]
-fn a_nan_minority_stays_above_a_low_quantile() {
-    // `total_cmp` sorts NaN to the top, so it reaches only the quantiles at
-    // the rank it occupies.
-    let values = [4.0, f64::NAN, 1.0, 3.0, 2.0];
-    assert_eq!(quantile(&values, 0.5), 3.0);
-    assert!(quantile(&values, 1.0).is_nan());
-    let mut scratch = values.to_vec();
-    assert_eq!(quantile_in_place(&mut scratch, 0.25), 2.0);
-    assert_eq!(&scratch[..4], &[1.0, 2.0, 3.0, 4.0]);
+fn an_f32_median_equals_the_f64_median_rounded() {
+    let values: [f32; 4] = [0.1, 0.7, 0.3, 1e7];
+    let wide: Vec<f64> = values.iter().map(|&v| f64::from(v)).collect();
+    assert_eq!(median(&values), median(&wide) as f32);
+    let mut scratch = values;
+    assert_eq!(median_in_place(&mut scratch), median(&wide) as f32);
 }
 
 /// Every `fn …median…` in the workspace's non-test sources, with why it is not
@@ -398,7 +520,7 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
     (
         "sfmtool-core/src/spherical/photometric_ransac.rs",
         "per_pixel_median",
-        "delegates: the shared median per pixel over an f64 scratch",
+        "delegates: the shared median per pixel over an f32 scratch",
     ),
     (
         "sfmtool-core/src/features/kdforest/build.rs",
@@ -525,7 +647,8 @@ fn unlisted_definitions(words: &[&str], allowlist: &[(&str, &str, &str)]) -> Vec
 /// this test is really asking for.
 ///
 /// Test modules are exempt: an independent reference implementation is how
-/// this file checks the real one (see `reference_median` above).
+/// this file checks the real one (see `reference_median` in
+/// [`contract_tests`]).
 #[test]
 fn the_workspace_has_one_median() {
     let unlisted = unlisted_definitions(&["median"], MEDIAN_ALLOWLIST);
@@ -748,43 +871,4 @@ fn fn_name(line: &str) -> Option<&str> {
     let rest = rest.strip_prefix("fn ")?;
     let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_')?;
     Some(&rest[..end])
-}
-
-/// Each leave-one-out median is the shared median of the slice without that
-/// element, for odd and even counts, ties, infinities and NaN, and whatever
-/// the scratch held before.
-#[test]
-fn leave_one_out_medians_are_the_medians_of_the_others() {
-    let mut state = 7u64;
-    let mut order = vec![99, 3];
-    for n in 0..=9 {
-        for round in 0..20 {
-            let mut values: Vec<f64> = (0..n)
-                .map(|_| (super::splitmix64(&mut state) % 7) as f64)
-                .collect();
-            if round % 5 == 1 && n > 2 {
-                values[0] = f64::NAN;
-                values[1] = f64::INFINITY;
-            }
-            let mut out = vec![-1.0; n];
-            leave_one_out_medians(&values, &mut order, &mut out);
-            for (k, got) in out.iter().enumerate() {
-                let mut others = values.clone();
-                others.remove(k);
-                let expected = median(&others);
-                assert_eq!(
-                    got.to_bits(),
-                    expected.to_bits(),
-                    "{values:?} without element {k}"
-                );
-            }
-        }
-    }
-    // A single value has no others, and a short `out` takes what fits.
-    let mut out = [0.0];
-    leave_one_out_medians(&[4.0], &mut order, &mut out);
-    assert!(out[0].is_nan());
-    let mut short = [0.0; 2];
-    leave_one_out_medians(&[1.0, 5.0, 9.0], &mut order, &mut short);
-    assert_eq!(short, [7.0, 5.0]);
 }

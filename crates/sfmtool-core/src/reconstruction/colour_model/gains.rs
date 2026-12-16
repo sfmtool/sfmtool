@@ -12,9 +12,9 @@
 //! texel. A sum's rounding is bounded by the term count times `6e-8` of its
 //! value: `3.5e-5` for the 576 texels of a 24 × 24 tile, which is `5e-5`
 //! stops, a sixtieth of the 0.003-stop tolerance the calibration stops at.
-//! The medians are taken in `f64` because
-//! [`leave_one_out_medians`] and
-//! [`quantile_in_place`] take `f64`.
+//! The medians and the trim quantile are `f32` too: a median selects its
+//! values and rounds once, in the even-count mean of the two middle ones,
+//! and the quantile interpolates once between two of them.
 
 use crate::numeric::{leave_one_out_medians, median_in_place, quantile_in_place};
 
@@ -193,11 +193,11 @@ pub(super) struct GainScratch {
     all_targets: Vec<f32>,
     /// `[channel][texel]`: the median of all the views.
     consensus: Vec<f32>,
-    column: Vec<f64>,
-    medians: Vec<f64>,
+    column: Vec<f32>,
+    medians: Vec<f32>,
     order: Vec<usize>,
     residuals: Vec<f32>,
-    sorted: Vec<f64>,
+    sorted: Vec<f32>,
 }
 
 /// For each view of `point` and each channel, `y = −log2(gain)`: how many
@@ -308,17 +308,17 @@ pub(super) fn read_point(
         }
         for t in 0..m {
             for v in 0..n {
-                scratch.column[v] = f64::from(scratch.values[v * m + t]);
+                scratch.column[v] = scratch.values[v * m + t];
             }
             leave_one_out_medians(&scratch.column, &mut scratch.order, &mut scratch.medians);
             for v in 0..n {
-                scratch.targets[v * m + t] = scratch.medians[v] as f32;
+                scratch.targets[v * m + t] = scratch.medians[v];
             }
             if reads.regressors {
                 // The median of all the views, from the order the
                 // leave-one-out medians sorted them into.
                 let at = |rank: usize| scratch.column[scratch.order[rank]];
-                scratch.consensus[c * m + t] = (0.5 * (at((n - 1) / 2) + at(n / 2))) as f32;
+                scratch.consensus[c * m + t] = 0.5 * (at((n - 1) / 2) + at(n / 2));
             }
         }
         if reads.levels {
@@ -400,7 +400,7 @@ fn trimmed_gain(
     trim_share: f32,
     kept: Option<&mut [bool]>,
     residuals: &mut Vec<f32>,
-    sorted: &mut Vec<f64>,
+    sorted: &mut Vec<f32>,
 ) -> f32 {
     let mut bound = f32::INFINITY;
     let mut gain = f32::NAN;
@@ -421,9 +421,9 @@ fn trimmed_gain(
         sorted.clear();
         for ((&x, &t), r) in x.iter().zip(t).zip(residuals.iter_mut()) {
             *r = (t - gain * x).abs();
-            sorted.push(f64::from(*r));
+            sorted.push(*r);
         }
-        bound = quantile_in_place(sorted, f64::from(trim_share)) as f32;
+        bound = quantile_in_place(sorted, f64::from(trim_share));
     }
     // The last pass, the one that ended the loop, summed the texels whose
     // residual of the pass before is within that pass's bound.
@@ -514,14 +514,14 @@ pub(super) fn read_gains_against_references(
     scratch.values.resize((n + 1) * m, 0.0);
     let (mut x, mut t) = (Vec::new(), Vec::new());
     for c in 0..3 {
-        let mut own: Vec<f64> = (reference_gains.iter())
-            .map(|y| f64::from(y[c]))
+        let mut own: Vec<f32> = (reference_gains.iter())
+            .map(|y| y[c])
             .filter(|y| y.is_finite())
             .collect();
         if own.len() < 2 {
             continue;
         }
-        let point_term = median_in_place(&mut own) as f32;
+        let point_term = median_in_place(&mut own);
         for (v, view) in references.iter().enumerate() {
             tables.decode_channel(
                 view,
@@ -532,9 +532,9 @@ pub(super) fn read_gains_against_references(
         }
         for texel in 0..m {
             for v in 0..n {
-                scratch.column[v] = f64::from(scratch.values[v * m + texel]);
+                scratch.column[v] = scratch.values[v * m + texel];
             }
-            scratch.targets[texel] = median_in_place(&mut scratch.column[..n]) as f32;
+            scratch.targets[texel] = median_in_place(&mut scratch.column[..n]);
         }
         for (view, gain) in point.views.iter().zip(gains.iter_mut()) {
             let factor = factors(&view.view)[c];
