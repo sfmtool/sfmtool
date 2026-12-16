@@ -572,8 +572,9 @@ Core (`sfmtool-core`, headless):
   point moved; with the tracks alone it is refused with no support and stays
   unposed, as it does when its cluster members agree with nothing; its
   refusal under the clusters names the posed image it shares the most clusters
-  with and how many of them reach no other posed image, or says it shares
-  none; one whose
+  with and how many of them reach no other posed image, the lowest index
+  among equal counts, or says it shares none, and a posed target's refusal
+  names none; one whose
   observations are all bearings is refused rather than given a rotation and no
   translation; one with observations has a point it shares with a single posed
   image re-triangulated at its new pose rather than removed. On the seoul_bull

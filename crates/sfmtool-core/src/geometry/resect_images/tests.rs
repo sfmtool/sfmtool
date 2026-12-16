@@ -1017,6 +1017,43 @@ fn an_unposed_target_s_refusal_names_the_posed_image_it_shares_the_most_clusters
         shared - 4
     );
     assert_eq!(refusal, expected);
+
+    // The same target still posed is refused for the same reason, and its
+    // refusal names no posed image: its pairs come from its tracks.
+    let posed = without_observations_of(orbit(), target);
+    let out = resect_image(
+        &posed,
+        target,
+        ResectSource::TracksAndClusters(&file),
+        &ResectImageOptions::default(),
+    )
+    .expect("a refusal is the target's own, not the call's");
+    assert_eq!(
+        out.report.refusal.as_deref(),
+        Some(
+            "no support: 4 finite correspondences (0 from tracks, 4 from clusters) and 0 \
+             bearings"
+        )
+    );
+}
+
+#[test]
+fn the_busiest_neighbour_is_the_lowest_index_among_equal_counts() {
+    let shared = |clusters| super::clusters::Shared {
+        clusters,
+        only_there: 0,
+    };
+    let support = super::clusters::TargetClusters {
+        shared: [(5, shared(3)), (2, shared(3)), (7, shared(1))]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    assert_eq!(support.busiest_neighbour(), Some((2, shared(3))));
+    assert_eq!(
+        super::clusters::TargetClusters::default().busiest_neighbour(),
+        None
+    );
 }
 
 #[test]
