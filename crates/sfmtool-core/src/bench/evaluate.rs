@@ -255,6 +255,21 @@ pub enum EvaluateError {
         /// What the allocator refused, in bytes.
         bytes: usize,
     },
+    /// Two observations name photographs of different channel counts, as a
+    /// grey and a colour photograph are, so their renders cannot be compared.
+    /// Photographs read from files are decoded to RGB and never differ;
+    /// photographs built in memory can.
+    ChannelCountsDiffer {
+        /// The image of the first observation whose photograph differs from
+        /// the first observation's.
+        image: u32,
+        /// Its photograph's channel count.
+        channels: usize,
+        /// The image of the track's first observation.
+        first_image: u32,
+        /// Its photograph's channel count.
+        first_channels: usize,
+    },
     /// A photograph could not be read.
     Photograph(PhotographReadError),
     /// The caller asked the evaluation to stop.
@@ -289,6 +304,16 @@ impl std::fmt::Display for EvaluateError {
             EvaluateError::OutOfMemory { bytes } => {
                 write!(f, "{bytes} bytes could not be allocated for the reading")
             }
+            EvaluateError::ChannelCountsDiffer {
+                image,
+                channels,
+                first_image,
+                first_channels,
+            } => write!(
+                f,
+                "{}",
+                channel_counts_differ(*image, *channels, *first_image, *first_channels)
+            ),
             EvaluateError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
             EvaluateError::Cancelled => write!(f, "the reading was cancelled"),
         }
@@ -296,6 +321,20 @@ impl std::fmt::Display for EvaluateError {
 }
 
 impl std::error::Error for EvaluateError {}
+
+/// The sentence [`EvaluateError::ChannelCountsDiffer`] and the fit's refusal
+/// of the same name say.
+pub(super) fn channel_counts_differ(
+    image: u32,
+    channels: usize,
+    first_image: u32,
+    first_channels: usize,
+) -> String {
+    format!(
+        "image {image}'s photograph has {channels} channels and image {first_image}'s has \
+         {first_channels}; a track's photographs must have one channel count"
+    )
+}
 
 /// A byte count as a refusal says it: `"512 MB"`, `"1.5 MB"`, `"96 KB"`.
 ///
@@ -1124,7 +1163,9 @@ pub(super) fn evaluated(track: &EditableTrack) -> Vec<usize> {
     (0..track.observations.len()).collect()
 }
 
-/// Every observation names an image the view slice holds.
+/// Every observation names an image the view slice holds, and the
+/// photographs they name have one channel count: the kernels compare the
+/// views' renders with each other and with one bitmap.
 pub(super) fn check_observation_views(
     track: &EditableTrack,
     images: &[ProjectedImage<'_>],
@@ -1136,7 +1177,24 @@ pub(super) fn check_observation_views(
             });
         }
     }
-    Ok(())
+    let channels = |image: u32| images[image as usize].source.channels() as usize;
+    let Some(first) = track.observations.first() else {
+        return Ok(());
+    };
+    let first_channels = channels(first.image);
+    match track
+        .observations
+        .iter()
+        .find(|o| channels(o.image) != first_channels)
+    {
+        Some(differs) => Err(EvaluateError::ChannelCountsDiffer {
+            image: differs.image,
+            channels: channels(differs.image),
+            first_image: first.image,
+            first_channels,
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Where an observation currently is, in its image's pixels: the keypoint a
@@ -2316,8 +2374,9 @@ fn read_reference_view(
     )
     .map_err(|e| {
         e.expect_photograph(
-            "an evaluation checks every observation's image before reading it, and \
-             builds its keypoints, semi-axes and regions parallel to its tiles",
+            "an evaluation checks every observation's image and its channel count \
+             before reading it, and builds its keypoints, semi-axes and regions \
+             parallel to its tiles",
         )
     })?;
     for (k, (i, _)) in tiles.iter().enumerate() {
