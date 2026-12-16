@@ -235,7 +235,8 @@ short-circuits on `bspline_is_inactive` to the corresponding
 | `sfmtool_fisheye_ray_jacobian` | `radial_fisheye_ray_jacobian(…, k1 = 0)` |
 
 The result is **bit-identical arithmetic**, not agreement to a tolerance,
-which is what delivers the format spec's promotion contract.
+which is what delivers the promotion contract
+([../../formats/sfmtool-camera-models.md § Implementations](../../formats/sfmtool-camera-models.md#implementations)).
 
 ## Classification
 

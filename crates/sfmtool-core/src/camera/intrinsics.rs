@@ -204,8 +204,7 @@ pub enum CameraModel {
     /// with `UnknownModelName` on every export path.
     ///
     /// **Beta:** the parameterization — the basis, the knot layout, the
-    /// parameter names — may change, so a `.sfmr` file carrying this model may
-    /// need to be regenerated across releases.
+    /// parameter names — may change; see [`CameraModel::beta_note`].
     SfmtoolFisheye {
         focal_length: f64,
         principal_point_x: f64,
@@ -251,8 +250,7 @@ pub enum CameraModel {
     /// with `UnknownModelName` on every export path.
     ///
     /// **Beta:** the parameterization — the basis, the knot layout, the
-    /// parameter names — may change, so a `.sfmr` file carrying this model may
-    /// need to be regenerated across releases.
+    /// parameter names — may change; see [`CameraModel::beta_note`].
     SfmtoolPinhole {
         focal_length: f64,
         principal_point_x: f64,

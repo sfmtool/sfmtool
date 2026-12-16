@@ -442,7 +442,7 @@ tolerance: an undistorted pinhole skips the 2×2 composition and writes
 `J = diag(fx, fy)·(P·S)` directly, and the general composition rounds
 `fx·rx/rz²` in a different association. The fast-path predicate therefore
 admits a `SFMTOOL_PINHOLE` whose spline is inactive, so the promotion contract
-of [../../formats/sfmtool-camera-models.md](../../formats/sfmtool-camera-models.md)
+([../../formats/sfmtool-camera-models.md § Implementations](../../formats/sfmtool-camera-models.md#implementations))
 holds on the derivative as well as the projection.
 
 ## Classification

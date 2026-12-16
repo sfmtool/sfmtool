@@ -269,9 +269,11 @@ impl CameraModel {
     /// The note a beta model carries, or `None` for a settled one.
     ///
     /// "Beta" here means the *parameterization* is not frozen — the basis, the
-    /// knot layout, the parameter names — so a `.sfmr` carrying the model may
-    /// need to be regenerated across releases. It says nothing about the
-    /// quality of the projection.
+    /// knot layout, the parameter names. A change to it changes the meaning of
+    /// a stored camera, so it comes with a new `.sfmr` version whose reader
+    /// converts an older file and which `sfm ws upgrade` brings files to, as
+    /// `specs/formats/format-versions.md` says for any changed meaning. It
+    /// says nothing about the quality of the projection.
     ///
     /// One string for both of them rather than one apiece: the note is a
     /// statement about the spline parameterization the two share, and two
@@ -292,8 +294,8 @@ impl CameraModel {
 
 /// What [`CameraModel::beta_note`] returns for the two spline models.
 const BETA_NOTE: &str = "Beta: the parameterization — the basis, the knot layout, the parameter \
-                         names — may still change, so a .sfmr file carrying this model may need \
-                         to be regenerated across releases.";
+                         names — may still change. A change comes with a new .sfmr version, \
+                         which sfm ws upgrade converts a file to.";
 
 impl CameraIntrinsics {
     /// This camera's parameters as `(name, value)` pairs in **declaration
