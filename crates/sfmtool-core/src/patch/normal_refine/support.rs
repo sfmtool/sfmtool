@@ -233,7 +233,7 @@ pub(in crate::patch) fn zncc_grid(
     channels: usize,
     n: usize,
     cells: &[[Vec<usize>; 3]; 3],
-) -> [[f64; 3]; 3] {
+) -> [[f32; 3]; 3] {
     let sampled = |at: &[usize]| {
         (0..channels).all(|c| {
             at.iter()
@@ -245,7 +245,7 @@ pub(in crate::patch) fn zncc_grid(
             if sampled(at) {
                 zncc_over(sample, reference, channels, n, |_| 1.0, at)
             } else {
-                f64::NAN
+                f32::NAN
             }
         })
     })
@@ -268,16 +268,16 @@ pub(in crate::patch) struct Parts {
 #[derive(Debug, Clone, Copy)]
 pub(in crate::patch) struct PartZncc {
     /// The windowed ZNCC over the middle square ([`windowed_zncc_at`]).
-    pub middle: f64,
+    pub middle: f32,
     /// The unweighted ZNCC of each cell of the whole square ([`zncc_grid`]).
-    pub grid: [[f64; 3]; 3],
+    pub grid: [[f32; 3]; 3],
 }
 
 impl PartZncc {
     /// No reading: every value `NaN`.
     pub const NAN: PartZncc = PartZncc {
-        middle: f64::NAN,
-        grid: [[f64::NAN; 3]; 3],
+        middle: f32::NAN,
+        grid: [[f32::NAN; 3]; 3],
     };
 }
 
@@ -338,59 +338,66 @@ pub(in crate::patch) fn windowed_zncc_at(
     n: usize,
     weights: &[f64],
     at: &[usize],
-) -> f64 {
-    zncc_over(sample, reference, channels, n, |k| weights[k], at)
+) -> f32 {
+    zncc_over(sample, reference, channels, n, |k| weights[k] as f32, at)
 }
 
 /// [`windowed_zncc_at`] with the weight of support position `k` given by
 /// `weight(k)`.
+///
+/// The arithmetic is `f32`, as the samples are. The moments are two-pass: each
+/// channel's mean is removed before its deviations are squared and multiplied,
+/// so no sum cancels against another, and a running `f32` sum of a part's `n`
+/// terms (at most `R²`, 625 at the cluster refinement's `R = 25`) is off by
+/// at most about `n · 2^-24` of its terms' magnitudes. Against the same
+/// reading in `f64`, on tiles 5 to 64 samples a side whose contrast runs from
+/// under a hundredth to a third of their mean, the reading moved by at most
+/// `5 · 10^-6`. The readings are kept as `f32` ([`PartZncc`]) and compared
+/// with ZNCC bars set in tenths and hundredths, such as the bench's `0.5` and
+/// `0.7`, so `f64` would add no digit their use can see.
 fn zncc_over(
     sample: &[f32],
     reference: &[f32],
     channels: usize,
     n: usize,
-    weight: impl Fn(usize) -> f64,
+    weight: impl Fn(usize) -> f32,
     at: &[usize],
-) -> f64 {
-    let total: f64 = at.iter().map(|&k| weight(k)).sum();
+) -> f32 {
+    let total: f32 = at.iter().map(|&k| weight(k)).sum();
     if at.is_empty() || total <= 0.0 {
-        return f64::NAN;
+        return f32::NAN;
     }
     let moments = |col: &[f32]| {
-        let mean = at
-            .iter()
-            .map(|&k| weight(k) * f64::from(col[k]))
-            .sum::<f64>()
-            / total;
+        let mean = at.iter().map(|&k| weight(k) * col[k]).sum::<f32>() / total;
         let norm_sq = at
             .iter()
-            .map(|&k| weight(k) * (f64::from(col[k]) - mean).powi(2))
-            .sum::<f64>();
+            .map(|&k| weight(k) * (col[k] - mean).powi(2))
+            .sum::<f32>();
         (mean, norm_sq)
     };
-    let (mut sum, mut scored) = (0.0, 0usize);
+    let (mut sum, mut scored) = (0.0f32, 0usize);
     for c in 0..channels {
         let a = &sample[c * n..][..n];
         let b = &reference[c * n..][..n];
         let (mean_b, norm_b) = moments(b);
-        if norm_b < FLAT_NORM_SQ_EPS {
+        if f64::from(norm_b) < FLAT_NORM_SQ_EPS {
             continue;
         }
         scored += 1;
         let (mean_a, norm_a) = moments(a);
-        if norm_a < FLAT_NORM_SQ_EPS {
+        if f64::from(norm_a) < FLAT_NORM_SQ_EPS {
             continue;
         }
-        let cross: f64 = at
+        let cross: f32 = at
             .iter()
-            .map(|&k| weight(k) * (f64::from(a[k]) - mean_a) * (f64::from(b[k]) - mean_b))
+            .map(|&k| weight(k) * (a[k] - mean_a) * (b[k] - mean_b))
             .sum();
         sum += cross / (norm_a * norm_b).sqrt();
     }
     if scored == 0 {
-        f64::NAN
+        f32::NAN
     } else {
-        sum / scored as f64
+        sum / scored as f32
     }
 }
 

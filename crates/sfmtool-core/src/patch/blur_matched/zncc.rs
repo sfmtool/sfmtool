@@ -12,7 +12,16 @@ use super::tiles::TilePlanes;
 /// support has (`MIN_MASK_PIXELS`).
 pub const MIN_WINDOWED_SAMPLES: usize = 8;
 
-/// Weighted sums of one channel of two tiles.
+/// Weighted sums of one channel of two tiles, in `f64`.
+///
+/// They are raw sums of one pass, and [`Self::zncc`] forms each variance as
+/// `Σw·x² − (Σw·x)²/Σw`, which cancels on a tile of low contrast: the two
+/// terms agree to a share `variance / mean²` of their size, about `2 · 10^-5`
+/// for samples spread over 2 grey levels around 128. Measured against a
+/// two-pass `f64` reading on Gaussian-windowed tiles 5 to 64 samples a side,
+/// these `f64` sums moved the ZNCC by at most `7 · 10^-9`; the same sums in
+/// `f32` moved it by up to `0.17` at a spread of 2 grey levels, and at half a
+/// level read some tiles as flat.
 #[derive(Debug, Clone, Copy, Default)]
 struct Moments {
     w: f64,
