@@ -552,6 +552,9 @@ def test_refine_keypoints_explicit_seeds_override_recon_default_on_embedded(
     # keypoint, while the other views keep their explicit seeds.
     projection = _project(recon, np.asarray(recon.positions)[pid], views[0])
     assert projection is not None
+    # The stored keypoint must differ from the projection, or a `None` read as
+    # "use the stored keypoint" would pass the check below.
+    assert not np.allclose(projection, kp_by_obs[(pid, views[0])], atol=1e-3)
     [r] = cloud.refine_keypoints(
         recon,
         images,
