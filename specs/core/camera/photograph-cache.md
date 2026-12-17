@@ -123,9 +123,9 @@ impl PhotographCache {
     /// same way, reporting the phases `decode`, `reduce` and `encode` through
     /// `progress` (§ "Making a mipmap"). An error when the file does not
     /// exist, cannot be read, or has a side over `MAX_JPEG_SIDE` (65535), and
-    /// `Cancelled` when `progress` is cancelled while it waits, decodes or
-    /// builds. Under a budget of 0 the photograph holds every tile of its
-    /// decode.
+    /// `Cancelled` when `progress` is cancelled while it waits, hashes the
+    /// original to check its mipmap, decodes or builds. Under a budget of 0
+    /// the photograph holds every tile of its decode.
     pub fn get(&self, path: &Path, progress: &Progress<'_>)
         -> Result<Arc<TiledPhotograph>, GetError>;
 
@@ -1446,367 +1446,83 @@ reopening the same file reuses the pixels, and the budget bounds the memory
 
 ## Testing
 
-- [photograph_cache/read_totals_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/read_totals_tests.rs),
-  what a detailed operation reports of its reads (§ "What an operation's reads
-  cost"): two in-core photographs read through a cold cache report two whole
-  decodes with their bytes, two reads of kept tiles, two assembled view-region
-  pyramids and four reads of reused regions, and the same reads again through
-  the warm cache report the kept tiles and no whole decode, each operation's
-  totals its own; a run without detail carries no totals, reports no row and
-  no message and reads the same pixels; a call inside another's reports once;
-  a read the pool cannot hold is counted on the tile path and its tile as a
-  kept-tile read; an out-of-core photograph's cold read of two tiles is one
-  tile miss with two tiles decoded, their bytes, one file entry opened, two
-  decodes and two cuts, the same tiles read again are kept, and a read of the
-  coarsest stored level is one tile miss with one coarse level decoded, the
-  bytes of every coarse tile, one decode, one cut and no file opened; and under a
-  budget that keeps one tile, a tile read again after another pushed it out
-  is counted as decoded again and its file entry as opened again.
+Each test file below proves one part of the design; the slot and build-count
+tests hold a decode or build in progress through a hook the test build calls,
+and wait for every thread they start with a time limit, so a caller that
+never returns fails its test rather than hang it. Most tests run with a
+budget and with a budget of 0.
+
 - [photograph_cache/tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/tests.rs):
-  each entry at the `full_levels` depth of its own size, a view shrunk 64 times
-  read at level 6 by `BilinearMip` and `Anisotropic`, one decode per path under
-  contention, every caller sharing its tiles, least-recently-used eviction
-  within the budget of only the tiles the budget needs, finest level first, and
-  a photograph that lost one answered by `get` without a decode and decoded
-  again by a read of the tile it lost, the photograph just decoded kept whole
-  over budget, a photograph whose tiles were evicted decoded again when read,
-  remembered failures, a file that appears or is rewritten being decoded again,
-  `forget` and `clear` releasing bytes,
-  `get_many` order, tally and cancellation, budget 0 keeping nothing,
-  `peek_state` telling a failure from no answer and not waiting on a decode
-  in flight, `keeps_every_tile` answering before and after an eviction takes
-  a tile and leaving the eviction order as it was, where `peek` changes it,
-  a decode into a slot that left the map answered and not charged, `insert`
-  cut as a decode is, the rule both default budgets share, from physical
-  memory and each one's environment variable. The slot's tests hold a decode in progress through a hook the test build
-  calls as a decode starts and as a caller starts to wait, and wait for
-  every thread they start with a time limit, so a caller that never returns
-  fails the test rather than hang it: a maker cancelled during its decode
-  answers `Cancelled` and a caller waiting on it decodes in its place; a
-  `get` and a `get_many` waiting on a held decode stop when they are
-  cancelled, and the decode goes on for its maker; a maker that panics leaves
-  the slot empty for the next caller, with its decode's share given back; and
-  a cancelled decode is not remembered, with a budget or without one. The
-  build budget's tests read the count through the same hook: `reserve_builds`
-  grants what fits and one when none does, a decode larger than the whole
-  budget and absurd sizes included; `try_reserve_build` never takes the count
-  past the budget, from one thread or eight; a `get_many` over 20
-  photographs never has more than three decodes in progress under a build
-  budget of three decodes, the build count holding a reservation for every
-  decode in progress as each starts, with a budget and without one;
-  four `get_many` callers started together on the same 20 photographs never
-  reserve more than the build budget plus one decode each, an invariant that
-  holds whatever order their threads run in; two caches keep separate counts,
-  and a decode adds only its own reservation; and a maker cancelled
-  mid-decode gives its share back, and the `get` or `get_many` that decodes in
-  its place reserves, the `get` holding nothing while it waits and the
-  `get_many` member keeping its share.
+  the cache's core contract: each entry's depth, one decode per path under
+  contention, the eviction order and the photograph just decoded kept whole,
+  remembered failures and a changed file decoded again, `get_many`'s order,
+  tally and cancellation, `insert`, `peek_state` and `keeps_every_tile`, the
+  default budgets, a maker that is cancelled or panics, and the build budget
+  holding under `reserve_builds`, `try_reserve_build` and concurrent
+  `get_many` callers.
 - [photograph_cache/read_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/read_tests.rs):
-  a `get_many` over 20 photographs decoding each once in the read phase,
-  every answer holding no tile, and reads of every answer decoding nothing
-  more when the tiles fit the budget; a `get_many` over 20 photographs under
-  a budget of three holding no tile, the cache within its budget, and reads
-  of the photographs whose tiles went decoding them again with the same
-  pixels; a read after eviction of a photograph whose file was removed
-  failing with `NotFound` and of one whose file was rewritten failing with
-  `Changed`, each naming it; a render cancelled while it decodes an evicted
-  tile stopping with `Cancelled` and the next render reading it; and under a
-  budget of 0 an answer holding every tile, two renders of it decoding the
-  photograph once.
-- [photograph_cache/workspace_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/workspace_tests.rs):
-  a photograph in a workspace whose `mipmap_options` is invalid refused by
-  `get`, `get_many`, `request_layout`, `try_decode_tiles` and `get_tile`
-  with the error naming the key and nothing decoded, with a budget and with a
-  budget of 0; once the file is fixed the next `get` decoding the
-  photograph's own pixels, and once it is broken again that photograph
-  refused by `get`, by `get_many` and by a read through the photograph
-  answered before, its tiles dropped; and the workspace file read once for
-  five photographs of one root, once more when it is written again with the
-  same object, which decodes nothing again, and once more for another
-  object, under which every photograph is decoded again; and, in a
-  workspace without the object and in one whose object holds the retired
-  threshold of 4096 and qualities 80 and 90, a `get_many` reading a 1536 px
-  photograph in core and making the mipmap of a 1537 px one, its files
-  named at the workspace's qualities.
-- [photograph_cache/mipmap_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/mipmap_tests.rs),
-  on 1600 x 200 synthetic JPEGs, over the 1536 px threshold, in a temporary
-  workspace with tiles of 128, their mipmaps made with `build_mipmaps`: every tile,
-  level and region of an out-of-core photograph whose mipmap is current equal
-  to the same pixels of its files, a region-readable original's level 0 its
-  region decode and a restartless one's its `-mip0`, with nothing decoded
-  whole, with a budget and with a budget of 0, and the files counted as
-  entries; the coarse tiles of a 2400 x 200 photograph read with tiles of 256,
-  whose level `K` is 150 px wide, equal to those cut from `decode` of its
-  file, every frame decoded for them at most 128 px wide; the coarse tiles
-  outliving every other entry under a small budget; two reads missing the
-  same tile at once decoding it once, the second waiting for the first, held
-  in its decode, and answered the tile it kept; a read waiting on another's
-  decode of the tile it misses stopping with `Cancelled` when cancelled, the
-  decode going on for its reader; two reads of different tiles of one level
-  that find no file entry opening its file once; a file replaced with
-  another record after a kernel's read first opened it failing `get_tile` and a read through the photograph `get`
-  answered with `Changed` naming it, the next `get_tile` answering
-  `Changed` naming the photograph until a `get` makes the mipmap again,
-  writing nothing over the new files, and reads them, and a changed
-  original failing that
-  read with `Changed` naming the original, under a budget too small to keep
-  a file and under a budget of 0; an in-core photograph of the same
-  workspace read as before; `request_layout` answering `Building` without a
-  current mipmap, `peek_tile` answering `Building` for its tiles with a
-  budget, and the out-of-core layout, of the in-core one's levels, sizes and
-  grid, once a `get_many` has made the mipmap; `request_layout` cancelled
-  while its check hashes the original answering `Cancelled` and keeping no
-  layout, the next request finding the mipmap current, with a budget and
-  with a budget of 0; and a panel's decode of an
-  out-of-core photograph whose mipmap is missing, replaced with another
-  record or missing its level-1 file after its first tiles were answered
-  decoding nothing in core: answering `Changed` and leaving the photograph
-  `Building` (under a budget of 0, reading the rebuilt files as they are),
-  and making no mipmap; and `reads_without_waiting` false before a `get`
-  and while its build or decode runs, true once the slot reads the mipmap's
-  files or keeps the in-core decode's every tile, false for a mipmap held
-  in memory because its directory is blocked, and false under a budget
-  of 0.
-- [photograph_cache/build_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/build_tests.rs),
-  on the same synthetic photographs: `get_tile`, `get_level` and
-  `view_region_pyramid` of a photograph with no mipmap answering `Changed`
-  and making nothing; a `get` making a missing mipmap, and a stale one after
-  its original changed, and answering the pixels of its files with nothing
-  decoded whole, with a budget and with a budget of 0, for a region-readable
-  original and one with a `-mip0`; a panel's decode of a photograph with no
-  mipmap answering `Changed` and leaving it `Building`, and a `get_many`
-  then making the mipmap, reporting no build phase, after which the layout
-  is `Known`; two threads asking for one path making one
-  mipmap, the second waiting with nothing reserved; a maker cancelled during
-  its encodes stopping within one level, the coarsest file not yet written,
-  and the waiter that takes over making only the levels not written; a
-  build's phases reported through the caller's `Progress`; five builds
-  behind a blocked mipmap directory under a budget of three photographs'
-  files, the bytes kept after each `get` within the budget and one
-  photograph's files, no build made again while each is read, a panel's
-  read of a level evicted since answered from a decode in core and making
-  nothing, a kernel's read of it making the build again once and reading
-  the same pixels, and one warning for each photograph; and a photograph
-  whose slot left the map making its in-memory build again once and
-  holding it for its later reads; under a budget of 0, a panel's read of a
-  photograph whose build was held in memory answered its in-core layout and
-  tiles from a decode in core, three times, with one build; and a file a
-  read found missing made again by the next `get_many` rather than taken as
-  current from the coarsest file, twice when it is deleted twice, and twice
-  when it is rewritten twice with the same bytes that do not open as the
-  level, the photograph readable after each; and a file left as it was by the build,
-  its record current and its scan spoiled, found not current again making
-  the photograph unreadable, with no further build, until `forget` drops
-  it; each under a budget too small to keep a file and under a budget of 0.
-  A build held once it has published the coarsest level answering
-  `layout` as `Building` with that level, before any file is written: the
-  layout the finished mipmap is read under and one tile of each of levels
-  `K` to the last, equal to the coarse tiles the written files give and
-  kept through a panel's header read and tile ask meanwhile, the
-  value `COARSEST_PUBLISHED` reported once through `get_many`'s `Progress`,
-  and the photograph `Known` with no coarsest level once the build ends,
-  with a budget and with a budget of 0. `get_many`'s counts of `images` and
-  values `mipmaps_made` arriving in order from four workers making four
-  mipmaps, through a sink that holds an earlier one longer than a later
-  one.
-  The `get_many` tests, on smaller 96 x 64
-  photographs where they make many mipmaps: a `get_many` over 20
-  photographs with no mipmap making them in groups that never pass a build
-  budget of three builds, every build reserved as it starts, its tally and
-  its `Progress` value `mipmaps_made` counting the 20, with a budget and
-  with one of 0; a `get_many` over a photograph whose mipmap is current, one
-  with none, an in-core photograph and a missing file reading the first from
-  its files with nothing reserved on the build count, counting one of each
-  in its tally, and a second call reusing all three, or under a budget of 0
-  reading both out-of-core ones from their files and decoding the in-core
-  one again; and a `get_many` that finds a build in progress by another
-  caller waiting on the slot, keeping its share, rather than start a second,
-  and counting the photograph as reused. `build_mipmaps` over a photograph
-  with no mipmap, one whose mipmap is current, an in-core photograph and a
-  missing file making the one mipmap, naming each path in its list of the
-  report and decoding nothing whole, the in-core photograph included, then
-  finding both mipmaps current on a second call, with a budget and with one
-  of 0; a photograph over the threshold in no workspace named in core with
-  no mipmap directory written; and a cancelled call answering
-  `Cancelled` and making nothing.
-- [photograph_cache/pixels/tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/pixels/tests.rs),
-  on the same synthetic photographs, one in core, one region-readable and
-  one with no restart markers: `read_layout` answering the layout `get`
-  answers and the region answer, before the mipmap is made and after,
-  making none, and a photograph outside every workspace in core;
-  `read_layout` reading the original of a missing mipmap as the phase
-  `read original` and no phase once the mipmap is current, and answering
-  `Cancelled` when cancelled before the call or during that phase; every level
-  read whole, its first and last tiles and a region across four tiles equal
-  to what a kernel samples from the same file through another cache, a
-  `Bilinear` render at level 0 and a `BilinearMip` render pinned to each
-  level by its scale, with a budget and with one of 0, and in core level 0
-  the file's own decode; a read making a missing mipmap and reporting
-  `mipmaps_made` once, a second read of the current files making nothing;
-  and a level, rectangle or tile the photograph does not have and an empty
-  rectangle refused as `OutOfRange` naming it, a missing file as `NotFound`
-  to the reads and to `read_layout`, an invalid `mipmap_options` as
-  `Workspace` to both, and a cancelled read as `Cancelled`.
-- [bench/tests/bulk_budget.rs](../../../crates/sfmtool-core/src/bench/tests/bulk_budget.rs),
-  bulk kernels on one thread over six photographs written to a temporary
-  directory: *Refit all points* under a budget of one photograph and under
-  one smaller than a photograph's level 0 completing with the answer of a
-  budget every tile fits in, the cache counting every decode; under a budget
-  of four photographs, each photograph decoded once in the read phase and at
-  most once more for each reference image whose points it sees, the points by
-  index decoding more; and a render's decode kept whole only under half the
-  budget: the stored bitmaps' whole-cloud render under a budget of two and a
-  half photographs decoding each photograph at most once in its renders, and
-  the refit under a budget of one decoding fewer times than there are
-  observations.
+  a read through a photograph `get_many` answered (§ "Reads through the
+  cache"), decoding nothing while its tiles are kept, decoding the same
+  pixels again once they are evicted, and failing with `NotFound`,
+  `Changed` or `Cancelled` as that section says.
+- [photograph_cache/read_totals_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/read_totals_tests.rs):
+  the totals a detailed operation reports of its reads, in core and out of
+  core, cold and warm (§ "What an operation's reads cost").
 - [photograph_cache/tiles/tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/tiles/tests.rs):
-  a layout read from the header with nothing decoded, and every tile of
-  every level, a region and every level equal to the pixels of the pyramid
-  the cache decoded the photograph into before it kept tiles, each tile with
-  its border as Image Detail cut it, through a panel's decode, a peek and a
-  kernel's read, the photograph `peek` answers being made of the tiles the
-  cache keeps and the one `get` answers reading them, with the cache's
-  layout and tile size; a request
-  for one tile decoding the photograph once and keeping its other tiles as
-  unused, which a kernel's read of another tile is answered from and which
-  go first when the budget needs room, before tiles asked for earlier; a
-  tile evicted and asked for again decoding its photograph again, counted
-  as a miss and a decode, with the same pixels; under a budget of 0 and one
-  smaller than the photograph's level 0, a panel's request answered its
-  tiles, kept over the budget and answered again with no decode under the
-  smaller budget; a key, level or region the photograph
-  does not have refused with `OutOfRange`, a panel's decode refusing it
-  before it reserves or decodes; an unreadable photograph answered and
-  remembered, and `forget` and `clear` dropping a layout; the layout of a
-  held photograph following its decode, and a cache of budget 0
-  keeping layouts; a panel's decode refused by `try_reserve_build` decoding
-  and reserving nothing and decoding once the other reservation is given
-  back, with a budget and without one, and under a build budget of 0 a panel
-  decode refused while another decode is reserved and granted when the
-  count is idle; a panel's decode answering `Busy` at once, with no
-  wait and no reservation, while another caller's decode of the same path is
-  held in progress (the test bounds that thread with a time limit); one that
-  loses the slot after it reserved giving the reservation back; and panel
-  decodes from eight threads over 20 photographs never taking the count past
-  a build budget of three decodes, with a budget and without one; and each
-  of the four calls that can decode a whole photograph, cancelled during its
-  decode, answering `Cancelled` with nothing reserved or remembered, the next
-  call decoding, with a budget and without one; and a held photograph's
-  layout answered as the same `Arc` while its size stays the same and as a new
-  one once a photograph of another size is held.
+  the layout and tile requests of § "Layouts and tiles": tiles equal to the
+  pyramid's pixels, a panel's decode bounded by the build budget and never
+  waiting, refusals with `OutOfRange`, and the four calls that can decode a
+  whole photograph cancelled with nothing reserved or remembered.
+- [photograph_cache/workspace_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/workspace_tests.rs):
+  the workspace setting of § "A changed file and remembered failures": an
+  invalid `mipmap_options` refused by every request, the workspace file read
+  once per root and again only when it changes, and photographs read in core
+  or out of core by the setting.
+- [photograph_cache/mipmap_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/mipmap_tests.rs):
+  reads of an out-of-core photograph whose mipmap is current (§ "Out-of-core
+  photographs"), equal to the pixels of its files with nothing decoded
+  whole, one decode of a tile and one open of a file at a time, a changed
+  file or original failing with `Changed`, and `request_layout`,
+  `peek_tile` and `reads_without_waiting` before and after the mipmap is
+  made.
+- [photograph_cache/build_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/build_tests.rs):
+  making a mipmap in the slot (§ "Making a mipmap"): one build per path, a
+  cancelled maker and the waiter that takes over, a build held in memory
+  behind a blocked directory, a file found not current made again, the
+  coarsest level published early, `get_many`'s groups within the build
+  budget and its reports in order, and `build_mipmaps`' report.
+- [photograph_cache/pixels/tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/pixels/tests.rs):
+  the blocking reads of § "Layouts and pixels for a script", equal to what a
+  kernel samples from the same file, `read_layout`'s phase and cancellation,
+  and each refusal.
+- [bench/tests/bulk_budget.rs](../../../crates/sfmtool-core/src/bench/tests/bulk_budget.rs):
+  bulk kernels under budgets of one photograph or less completing with the
+  answer of a budget every tile fits in, and a read's decode spared only
+  under half the budget (§ "Budget and eviction").
 - [view_selection/tests.rs](../../../crates/sfmtool-core/src/patch/view_selection/tests.rs):
-  the cull on a camera behind the patch, one the patch faces away from, a
-  footprint off frame or partly in frame, a point at infinity, a footprint that
-  does not fully project, a view that only a surface's heights bring into
-  frame, and a selection that is identical when the culled views are
-  placeholders.
-- In the viewer: [bench/tests.rs](../../../crates/sfm-explorer/src/bench/tests.rs)
-  (the geometry search reads only the images that could see the patch, and,
-  for a measured track, an image that only its surface reaches into),
+  the geometric cull rejects only views the selection would reject.
+- In the viewer:
+  [bench/tests.rs](../../../crates/sfm-explorer/src/bench/tests.rs) (the
+  geometry search reads only the images that could see the patch),
   [state/edits/tests.rs](../../../crates/sfm-explorer/src/state/edits/tests.rs)
-  (a second step reads nothing from disk, an unreadable photograph refuses the
-  step, deleting an image keeps the decoded photographs, and the conversion to
-  embedded patches failing with the read's error, naming the file, and
-  pushing no version when a photograph is removed after its tiles were
-  evicted),
-  [state/open/tests.rs](../../../crates/sfm-explorer/src/state/open/tests.rs)
-  (a second open reads the photographs from the cache, and an open fails
-  with the read's error, naming the file, when a photograph is removed after
-  its tiles were evicted),
+  and [state/open/tests.rs](../../../crates/sfm-explorer/src/state/open/tests.rs)
+  (a second step or open reads nothing from disk, and a photograph removed
+  after its tiles were evicted fails the step or open naming the file),
   [state/photograph_requests/tests.rs](../../../crates/sfm-explorer/src/state/photograph_requests/tests.rs)
-  (Image Detail's layout and tiles each read once, off the calling thread,
-  with a budget and with a budget of 0, their tasks run from a queue the
-  test steps on a thread of its own bounded by a time limit; a decode
-  refused by the build budget ending at once while the other reservation is
-  held, asked again on the next look and decoding once it is given back; a
-  failed decode answered as unreadable and not decoded again until its file
-  changes, five such photographs looked at in turn under a budget of 0
-  neither decoded again nor repainted for; tiles answered for a view that
-  moved on dropped; a key the photograph does not have reading the
-  layout again; tiles asked for ahead handed over with no second decode; the
-  3D background's level read once, off the calling thread, with a budget and
-  with a budget of 0, built from the tiles with one call to the cache and
-  equal to the level of the pyramid the cache decodes; a level read
-  answering `Busy` asked again on a later frame and read once the
-  reservation is given back; a level read waiting behind a
-  tile decode of the same photograph, and a level not taken dropped when
-  another is asked for; a level read against a layout the file no longer
-  has reading the layout again; a failed level read not decoded again; a
-  render from peeked tiles run once they are all there, nothing decoded on
-  the calling thread, with a budget and with a budget of 0; a render
-  that asks for nothing starting no read and no check of a failed file;
-  Image Detail, Track View and the 3D background, asking over many looks
-  for an out-of-core photograph whose mipmap is missing and for one whose
-  level-1 file is removed after Image Detail's tiles were answered, under a
-  budget of 0 and one smaller than the photograph, asking for no tile of it
-  while it is `Building`, queueing it once for *Build mipmaps*, no task of
-  theirs making a mipmap, each drawing it once one run of the task has made
-  it, none answered as unreadable, and the looks starting no more tasks and
-  repaints than the reads need; twenty panels adding their twenty
-  photographs to the one list, each once and at the front, with nothing
-  decoded or made; a photograph *Build mipmaps* cannot make answered as
-  unreadable and not queued again until its file changes, under a budget of
-  0; a render of an out-of-core photograph without a mipmap answered as
-  `Building`, asking for no tile, queued once by a read that asks and not by
-  one that only looks, and run once the task has made the mipmap; and a
-  photograph of a workspace whose `mipmap_options` is invalid answered as a
-  workspace file error naming the key, found by the header read and by a
-  decode of a photograph read before the file broke, decoded no more and
-  repainted for no more, and read again once the file is fixed, and one
-  queued for *Build mipmaps* whose workspace file breaks before its build
-  runs answered the same way and read, queued and made once the file is
-  fixed, with a
-  budget smaller than the photograph and one of 0),
+  (the panels' layout, tile and level reads run off the calling thread, once
+  each, and a photograph that is unreadable, waiting for its mipmap or in a
+  broken workspace asked for no more than its state needs),
   [state/build_mipmaps/tests.rs](../../../crates/sfm-explorer/src/state/build_mipmaps/tests.rs)
-  (the task in the fast queue, one chunk of as many photographs as the build
-  budget fits a run, queued again while its list is not empty, running while
-  a slow task locks the node on screen and pushing no version; a run
-  displaced by an asked-for task putting its chunk back at the front,
-  holding nothing on the build count, and taking it first once queued again;
-  a kernel's `get_many` and a run over the same photographs making each
-  mipmap once between them; and a run waking the viewer once for each
-  coarsest level it publishes, and not at all over current mipmaps),
-  [image_detail/tests.rs](../../../crates/sfm-explorer/src/image_detail/tests.rs)
-  (the spinner with *Building mipmap…* drawn while the photograph waits,
-  with no tile asked for and the photograph queued once, and the photograph
-  drawn once the task has made it; a run held once its build has published
-  the coarsest level, the panel drawing that level under the spinner over
-  the level-0 pixels it covers, uploaded once, asking for no tile, under a
-  budget smaller than the photograph and one of 0; and a click on that
-  level selecting the point under it and a right-click opening the menu at
-  its level-0 pixel, as on the photograph; and a photograph of a workspace
-  whose `mipmap_options` is invalid drawn as *Workspace file error:* over
-  the error naming the file and the key, asking for nothing and repainting
-  nothing, with a budget smaller than the photograph and one of 0),
-  [image_detail/photograph_tiles/tests.rs](../../../crates/sfm-explorer/src/image_detail/photograph_tiles/tests.rs)
-  (two panels showing one photograph ask for its layout and its tiles once,
-  neither decoding as it draws, with a budget and with a budget of 0; the tiles
-  asked for ahead of an image switch are the ones the next image draws; a
-  switch keeps drawing the previous image until the new one's overview has
-  landed, and the first image says it is loading until then),
-  [scene_renderer/upload/tests.rs](../../../crates/sfm-explorer/src/scene_renderer/upload/tests.rs)
-  (the camera-view background's photograph read off the calling thread and
-  drawn once it lands, with a budget and with a budget of 0, and an
-  unreadable one's header read once; and the coarsest level a held run of
-  *Build mipmaps* has published drawn as the background, its texture
-  coordinates scaled for it, copied into a texture once and kept while the
-  photograph's own level loads once the run ends, under a budget smaller
-  than the photograph and one of 0),
-  [track_table_panel/tests/crop.rs](../../../crates/sfm-explorer/src/track_table_panel/tests/crop.rs)
-  and [measurement_view/tests/crops.rs](../../../crates/sfm-explorer/src/measurement_view/tests/crops.rs)
-  (a crop whose tiles are not there drawn as loading, its photograph asked
-  for once and nothing decoded as it draws, with a budget and with a budget
-  of 0 for Measurement View, and drawn once they land; and a crop whose
-  photograph waits for its mipmap drawn as a spinner with *Building
-  mipmap…*, which the Track Table's hover says too, asking for no tile and
-  queueing the photograph once, and cut once the task has made the mipmap,
-  under a budget smaller than a photograph and one of 0),
-  [track_view/body/tests/region_reads.rs](../../../crates/sfm-explorer/src/track_view/body/tests/region_reads.rs)
-  (rows whose photographs wait for their mipmaps drawing a spinner with
-  *Building mipmap…* in their tile and crop cells and on hover, asking for
-  no tile and queueing each photograph once, then read with a few reads
-  once the task has made the mipmaps, under a budget smaller than a
-  photograph and one of 0), and
+  (the *Build mipmaps* task's chunks, queueing and wake-ups),
+  [image_detail/tests.rs](../../../crates/sfm-explorer/src/image_detail/tests.rs),
+  [image_detail/photograph_tiles/tests.rs](../../../crates/sfm-explorer/src/image_detail/photograph_tiles/tests.rs),
+  [scene_renderer/upload/tests.rs](../../../crates/sfm-explorer/src/scene_renderer/upload/tests.rs),
+  [track_table_panel/tests/crop.rs](../../../crates/sfm-explorer/src/track_table_panel/tests/crop.rs),
+  [measurement_view/tests/crops.rs](../../../crates/sfm-explorer/src/measurement_view/tests/crops.rs)
+  and [track_view/body/tests/region_reads.rs](../../../crates/sfm-explorer/src/track_view/body/tests/region_reads.rs)
+  (each panel draws what has landed, decodes nothing as it draws, and shows
+  *Building mipmap…*, the published coarsest level or a workspace file error
+  while the photograph waits), and
   [scene_graph/tests.rs](../../../crates/sfm-explorer/src/scene_graph/tests.rs)
   (closing everything keeps the photographs).
 
