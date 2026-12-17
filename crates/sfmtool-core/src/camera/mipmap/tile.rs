@@ -338,27 +338,12 @@ impl OriginalRegions {
     /// Pixels `x0..x1` by `y0..y1` of the original as RGB, equal to the same
     /// pixels of `ImageU8::read_rgb` of the file.
     ///
-    /// Each small JPEG keeps the original's layout: its columns are MCU
-    /// columns from an interval boundary to an interval boundary, its rows
-    /// the rectangle's MCU rows with a margin, and it is decoded to RGB by
-    /// the `jpeg-decoder` path `read_rgb` takes, then cropped. One MCU above,
-    /// below and to the left holds the neighbours chroma upsampling reads,
-    /// and one MCU on the right also keeps the cropped pixels out of the last
-    /// 8 px of a line, which the decoder converts with its scalar formula
-    /// rather than its SIMD one: a frame a whole number of MCUs wide leaves it
-    /// exactly those. Such a frame ends at least one MCU before the image's
-    /// last, so in the whole decode, whose scalar part is the last 8 to 15 px,
-    /// the cropped pixels are converted by the SIMD formula too. Where a
-    /// frame reaches the image's right or bottom edge it ends at that edge,
-    /// so the edge is padded as in the whole decode, and, the frame starting
-    /// on a multiple of 8 px, the scalar part of each line falls on the same
-    /// pixels in both.
-    ///
-    /// The columns are decoded in strips, each a frame no wider than 128 px
-    /// (`DECODED_ON_THE_CALLING_THREAD`), whenever the restart interval is
-    /// narrow enough for frames that wide to cover them with their margins,
-    /// so the decode runs on the calling thread and starts none of its own;
-    /// otherwise in one frame as wide as the rectangle and its margins.
+    /// The rectangle's intervals are copied into small JPEG frames that keep
+    /// the original's layout, decoded on the calling thread in strips no
+    /// wider than `DECODED_ON_THE_CALLING_THREAD` when the restart interval
+    /// allows, and cropped. The frames, their margins and why they make every
+    /// pixel equal the whole decode's are in `specs/core/camera/mipmaps.md`
+    /// § "A region of a region-readable original".
     ///
     /// # Errors
     ///
@@ -519,14 +504,10 @@ impl Strip {
 }
 
 /// The widest frame, in pixels, that `jpeg-decoder` 0.3.2 decodes on the
-/// calling thread. For a wider frame its `Decoder::decode` starts one OS
-/// thread per colour component (`select_worker` in its `decoder.rs`, which
-/// compares the frame's width squared with `128 * 128`). While a kernel keeps
-/// every core busy those threads wait their turn to run, and the thread that
-/// asked for the decode waits for them: a tile of a 16320 x 12240 original
-/// that decodes in 3 ms alone took about 200 ms inside `sfm xform
-/// --refine-normals`. A mip level file's frames are never wider, and an
-/// original's are not when its restart interval allows.
+/// calling thread rather than on one new thread per colour component
+/// (`select_worker` in its `decoder.rs`). Why a region is decoded in strips
+/// this wide is in `specs/core/camera/mipmaps.md` § "A region of a
+/// region-readable original".
 pub(crate) const DECODED_ON_THE_CALLING_THREAD: u32 = 128;
 
 #[cfg(test)]
