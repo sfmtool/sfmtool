@@ -4719,42 +4719,10 @@ describes. Other parts of this spec are implemented by:
   rates, which neither COLMAP nor nerfstudio holds; `sfm undistort` removes
   both with the distortion
   ([undistort-command.md](../cli/image-processing/undistort-command.md)).
-- The reprojection errors: which writer scores which points.
-
-  - **Every point scored from the observations.**
-    `SfmrReconstruction::recompute_point_errors`, which the Python
-    `SfmrReconstruction.from_data` runs, so every `sfm solve` (incremental,
-    global and rig), `sfm from-colmap-bin`, `sfm densify` and `sfm undistort`
-    stores the RMS. A COLMAP import does not keep COLMAP's per-point error,
-    which is the mean of the observation errors: `colmap_binary_to_rust_sfmr` and
-    `pycolmap_to_rust_sfmr` pass zeros, and `from_data` scores every point.
-    Both then drop the repeat observations of each point and score the points
-    that lost one again over the observations they keep
-    ([drop-repeat-observations.md](../core/reconstruction/drop-repeat-observations.md)).
-    `sfm xform --bundle-adjust` through pycolmap recomputes every point after the
-    solve. `sfm embed-patches` and `sfm xform --localize-keypoints` score every
-    point on the keypoints written, in `compact_to_embedded_patches`, and so does
-    `sfm xform --refine-keypoints` once it moves the keypoints. `sfm merge`
-    scores every point once the merged poses are refined, replacing the average
-    of the merged points' stored errors that the point merge carries.
-  - **The points an edit touches, scored again.** The points that
-    `classify_points_at_infinity` changes and the bearings `find_points_at_infinity`
-    adds; `materialize_points_at_infinity`, for the bearings it places; the
-    bench's commit, Refit All Points and Refine All Normals; Switch Camera Model,
-    for the points its cameras see; sfmtool's own bundle adjustment, for the
-    points it solves; Move
-    Camera, for every track the moved image observes, moved or kept; Resect
-    Image, for every point a target image observes; Retriangulate, for the points
-    it moves; Add Image to Tracks, for the points that gain an observation; Prune
-    Covered Observations and an image subset (`sfm xform`'s image filters, the
-    `--range` options, Delete Image), for the points that lose one. Each scores
-    from the inline `keypoints_xy` column; a `sift_files` value without that
-    column keeps the errors it had, since these edits read no `.sift` file.
-  - **Nothing a point's error depends on changes, so it is kept.** A similarity
-    transform of the whole reconstruction (`sfm xform`'s rotate, scale,
-    translate and alignment operations, `sfm align`) moves points and cameras
-    together. A point filter or a delete removes whole points with their tracks.
-    `to_embedded_patches` and `to_minimal` carry the keypoints as they are.
+- The reprojection errors: how the library computes a point's value
+  (`SfmrReconstruction::recompute_point_errors` and the per-point rescoring
+  the edits share) and which writer scores which points are in
+  [../core/reconstruction/reprojection-errors.md](../core/reconstruction/reprojection-errors.md).
 
   The names the column goes by outside the file. The entry's name, and the
   keys that copy it field for field, stay `reprojection_errors`, because the

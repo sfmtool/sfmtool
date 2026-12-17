@@ -647,13 +647,10 @@ pub(crate) fn rms_reprojection_error_px(
 /// [`CameraIntrinsics::ray_to_pixel`] and that function's `None` is the
 /// domain: the cheirality half-space plus the distortion polynomial's
 /// invertible branch for the perspective family, the imaged sphere for an
-/// equidistant map. This function used to re-implement the perspective
-/// decision as a hard-coded `z ≥ 0` rejection and gnomonic projection for
-/// every model, so every observation past 90° off axis returned `None` and
-/// dropped out of the point's stored error — silently biasing the stored error that
-/// the points-at-infinity classifier calibrates its angular noise from — and
-/// a distorted perspective ray beyond the polynomial's principal branch
-/// scored a residual against its ghost projection instead of being rejected.
+/// equidistant map. So a fisheye observation past 90° off axis is scored like
+/// any other, and a distorted perspective ray beyond the polynomial's
+/// principal branch is rejected rather than scored against its ghost
+/// projection.
 pub(crate) fn observation_reprojection_error(
     rotation: &UnitQuaternion<f64>,
     translation: &Vector3<f64>,
