@@ -7,11 +7,15 @@
 //! `specs/core/analysis/frame-pair-matching.md`.
 //!
 //! Precision: positions stay `f32`, as a `.sift` file stores them, and
-//! descriptors `u8`. A match's displacement is computed in `f64`, from the
-//! two positions widened, as the step it gives is `f64`; widening an `f32`
-//! is exact, and the per-match arithmetic is a few thousand values per pair.
-//! The forest's squared descriptor distances are `f32`, and exact: the
-//! largest, `128 · 255²`, is below `2²⁴`.
+//! descriptors `u8`. A match's displacement length and the lengths' median
+//! are computed in `f32`. The subtraction, `hypot` and the median's average
+//! of two middle lengths each round by about `10⁻⁷` of the value, a few
+//! thousandths of a pixel together for a length of 10,000 pixels, far below
+//! the bands `pick-images` compares a step with, such as its default step
+//! band of 30 % of the target. Only the median is widened to `f64`, for the
+//! percent of the long side; the essential split widens the positions, as
+//! its rays are `f64`. The forest's squared descriptor distances are `f32`,
+//! and exact: the largest, `128 · 255²`, is below `2²⁴`.
 
 use sfmtool_sift_format::{SiftMetadata, SiftPositionsDescriptors, DESCRIPTOR_DIM};
 
@@ -335,14 +339,11 @@ pub(super) fn match_frame_pair_positions(
         b: pairs.iter().map(|&(_, j)| b.positions_xy[j]).collect(),
     };
     let long_side = f64::from(a.width.max(a.height));
-    let lengths: Vec<f64> = positions
+    let lengths: Vec<f32> = positions
         .a
         .iter()
         .zip(&positions.b)
-        .map(|(&p, &q)| {
-            let (p, q) = (widen(p), widen(q));
-            (q[0] - p[0]).hypot(q[1] - p[1])
-        })
+        .map(|(&p, &q)| (q[0] - p[0]).hypot(q[1] - p[1]))
         .collect();
     let essential_split = match &options.essential_split {
         None => None,
@@ -350,7 +351,7 @@ pub(super) fn match_frame_pair_positions(
     };
     let stats = FramePairStats {
         matches: pairs.len(),
-        step_percent: 100.0 * median(&lengths) / long_side,
+        step_percent: 100.0 * f64::from(median(&lengths)) / long_side,
         essential_split,
     };
     Ok((stats, positions))
