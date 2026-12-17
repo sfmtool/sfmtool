@@ -2441,11 +2441,14 @@ channel, taken as the mean difference of the records both calibrated
 jointly. The figure is the largest of the three channels' differences,
 and the images are named by index, from 0. The joint calibrations keep
 `dino_dog_toy`'s response and refuse `seoul_bull_sculpture`'s, both with
-the images withheld and without (measured on 2026-12-16).
+the images withheld and without. `seoul_bull_sculpture`'s camera keeps its
+vignetting in the joint calibration of all seventeen and not in the one
+with three withheld (`NotDetermined`, at a `p` of 0.096); both of
+`dino_dog_toy`'s keep it (measured on 2026-12-16).
 
 | Dataset | Withheld | Views fitted on | Stops from the joint record | The other images' records between the two joint calibrations |
 |---|---|---|---|---|
-| `seoul_bull_sculpture`, first ground truth | images 2, 9, 14 of 17 | 100, 56, 73 | 0.036, 0.008, 0.037 | up to 0.041 |
+| `seoul_bull_sculpture`, first ground truth | images 2, 9, 14 of 17 | 100, 56, 73 | 0.025, 0.004, 0.028 | up to 0.048 |
 | `dino_dog_toy` ground truth | images 5, 30, 60, 80 of 85 | 479, 324, 164, 121 | 0.002, 0.004, 0.015, 0.010 | up to 0.013 |
 
 The added records differ from their joint records by about as much as the
@@ -2457,10 +2460,13 @@ records of images 0 to 8 by about −0.025 stops and those of images 10 to
 The standard errors of the seven records are 0.008 to 0.029 stops. On
 `dino_dog_toy` the calibration of the four takes 0.56 s after the
 photographs are decoded, where the joint calibration of the 85, which keeps
-the response, takes 14.2 s, and one that fits no response 3.5 s (each the
-best of three runs, on the same day). [Implementation
-notes](#implementation-notes) gives 12.9 s for the same joint calibration,
-measured the day before: the times vary by about a tenth between days.
+the response, takes 14.2 s, and one that fits no response 7.1 s, since it
+too runs the fit on every point and the refits that judge the vignetting
+(each the best of three runs, measured on 2026-12-16). [What is
+kept](#what-is-kept) gives 12.99 s and [Implementation
+notes](#implementation-notes) 12.9 s for the same joint calibration,
+measured at other times: the time of a calibration varies by a tenth or
+more between sets of runs.
 
 ## Implementation notes
 
