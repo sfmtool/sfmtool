@@ -239,6 +239,37 @@ the [file layout](#what-the-sfmr-file-stores) and the
 
 ### Stage 2: masking and judging through the colour model
 
+**Built in core: the test that clears visibility bits.**
+`clear_inconsistent_colour`
+([core/reconstruction/clear-inconsistent-colour.md](../core/reconstruction/clear-inconsistent-colour.md))
+is the colour test of this stage as a step over a whole reconstruction. It
+departs from the proposal below where a measurement study and the
+maintainer's rulings that followed it decided otherwise, and the standing
+spec is what holds:
+
+- the difference is the part of a view's value outside the range its
+  consensus takes within one texel, with no registration or blur term in the
+  expected error, and the views are matched in blur before they are compared;
+- the consensus of a view leaves that view out;
+- a flag is a connected region of texels over a bar, with the bar and the
+  minimum region read from the reconstruction's near-identical view pairs,
+  not a window mean of `min(q, c)` against a quantile over clean views;
+- a view flagged over a limit has its observation retired, at 0.33 of its
+  read texels on a point with a measured patch surface and at 0.5 on a flat
+  point, and a flat point holds no cleared bit;
+- a judged view's bits are made from scratch on every run from the stored
+  surface's geometry and the flags, so the cell-shift test's bits do not
+  outlast the step on the views it judges;
+- a flagged reference view is replaced by the reference-view rule's choice
+  among the views with no flag.
+
+Not built: a binding, a command and a viewer edit for the step; the format
+version in which `applied_to.visibility_bits` is `true`; the colour reading
+of a view against the stored bitmap, its bars and Track View's display of
+it; and the masked-plane normal reading through the colour model. The rest
+of this section is the proposal for those, as it stood before the step was
+built.
+
 At stage 2 the readings that judge a view, and the test that clears
 visibility bits, are computed on tiles in the common colour space, compared
 as they are, with no tile-specific adjustment made after the colour model is

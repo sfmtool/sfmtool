@@ -1,0 +1,151 @@
+# Clear Inconsistent Colour Measurements
+
+This file records measurements behind clearing inconsistent colour
+([clear-inconsistent-colour.md](clear-inconsistent-colour.md)), the step that
+clears a view's visibility bits where its colour differs from what its
+point's other views agree on. They bear on three things: whether the step
+in `sfmtool-core` is the rule its design study measured, what the step does
+to the visibility bits the masked-plane normal's cell-shift test cleared,
+and what a second run does.
+
+All of them are of 2026-12-17, on the branch that added the step, cut from
+`main` at `2c666d065`, on copies of the checked-in files under
+`test-data/images/` in a scratch directory. Each file was calibrated first
+by `calibrate_colour_model` with default options, then given to
+`clear_inconsistent_colour` with default options. No file was passed
+through the position bars first; the study's files were not either.
+
+## Against the study's prototype
+
+*Question:* is the step the rule the study measured? The study
+(2026-12-16, the maintainer's normal-generation study record) built the
+rule as a numpy prototype that applied the colour model outside the
+product. The step uses the product's own `tile_in_common_colour`. If the two
+agree on the bar, the minimum region and the views flagged on the same
+files, the port is the method.
+
+Bar on `q` / minimum region in texels, then views flagged / over 0.33 /
+over 0.5 of their read texels. Every checked-in file is flat (it holds no
+measured patch surface), so a view over 0.5 is retired and the rest of the
+flagged views are kept whole.
+
+| File | Views judged | Step: bar / region | Step: flagged / > 0.33 / > 0.5 | Study: bar / region | Study: flagged / > 0.33 / > 0.5 |
+|---|---|---|---|---|---|
+| `dino_dog_toy` ground truth v01 | 23,432 | 6.84 / 19 | 1,603 / 544 / 419 | 6.9 / 19 | 6.7% of 23,410 flagged, 1.8% over a half (position guard on) |
+| `seoul_bull_sculpture` ground truth v01 | 1,277 | 75.7 / 16 | 36 / 0 / 0 | 74.7 / 14 | 43 / 0 / 0 of 1,235 |
+| `kerry_park` ground truth v01 | 3,767 | 84.8 / 42 | 75 / 10 / 6 | 84.3 / 47 | 72 / 11 / 6 |
+| `seattle_backyard` ground truth v01 | 2,377 | 10.40 / 8 | 340 / 6 / 0 | 10.31 / 8 | 343 / 6 / 0 of 2,365 |
+| `dino_dog_toy` solve file | 29,960 | 12.21 / 23 | 895 / 199 / 127 | 12.23 / 23 | 890 / 195 / 124 of 29,961 |
+| `seoul_bull_sculpture` solve file | 1,824 | 116.3 / 37 | 61 / 11 / 8 | 117.7 / 37 | 60 / 11 / 7 |
+| `seattle_backyard` solve file | 3,971 | 52.7 / 19 | 65 / 1 / 0 | 51.9 / 19 | 65 / 1 / 0 |
+
+The step's dino ground-truth figures are 6.84% flagged and 1.79% over a
+half. No view of any file was not judged, but one of the dino solve file's
+with no texel read.
+
+*Result:* the bars agree to within 1.5%, the minimum regions to within two
+texels but for `kerry_park` (42 against 47), and the flagged views to within
+a few views on every file. The step is the study's rule. The differences
+have known sources: the study rendered only points with three or more views
+on three files (1,235 of bull's 1,277 views), rebuilt each sample's
+photograph position without the rolling shutter, sampled 1.5 million texel
+rows for the noise floors where the step samples 500,000, and on the dino
+ground truth was run with its position guard, which the step does not have.
+
+Near-identical pairs found: 5,006 (dino ground truth), 318, 1,441, 1,445,
+4,287, 364 and 2,056, in the table's order.
+
+The dino ground truth with the views the bench's geometry search brings
+back, which the study measured as its main population, was not measured:
+that reconstruction was built by the study's scripts through the Python
+binding from tiles it had saved, and the step has no binding to hand it to.
+
+## The cell-shift test's bits
+
+*Question:* the step makes a judged view's bits from the stored surface's
+geometry and its own flags, so a bit the masked-plane normal's cell-shift
+test cleared ([masked-plane-normal.md § Visibility
+bits](../bench/masked-plane-normal.md#visibility-bits), rule 3) is set again
+unless the colour test flags the texel. How much of what the cell-shift
+test cleared does the colour test also find?
+
+The file is the maintainer's local `dino_dog_toy_solve_v01-with-surfaces.sfmr`
+(not checked in; 6,156 points, 28,456 observations, 85 images, patch
+surfaces measured by the masked-plane normal), read as it stands. The step
+was run with both limits at 1, so that no view was retired and every
+judged view's row could be compared before and after. A texel counts as
+cleared by the cell-shift test where the stored bit is `0` and the
+geometric rules, computed again, give `1`.
+
+| | |
+|---|---|
+| Judged views of measured points | 28,200 |
+| Included texels of those views | 15,947,970 |
+| of them not seen by geometry | 47,293 |
+| of them seen by geometry and stored cleared (the cell-shift test) | 61,623, 0.39% of the seen texels, in 6,962 views |
+| of them not seen by geometry and stored set | 0 |
+| Texels the colour test flags | 110,581, in 791 views |
+| Texels both cleared and flagged | 1,221, 2.0% of the cell-shift test's |
+| Views with a cell-shift clear that are also colour-flagged | 362 of 6,962 |
+
+Of the 6,962 views, 6,691 have at most 5% of their seen texels cleared by
+the cell-shift test, 262 between 5% and 15%, 9 between 15% and 33%, and
+none more. No stored bit is set where the geometric rules computed again
+give `0`, so the step's geometry does not contradict what the masked-plane
+normal wrote.
+
+*Result:* the two tests find different texels. The colour test flags 2% of
+what the cell-shift test cleared, so on the views it judges the step sets
+98% of those bits again: 0.39% of the texels those views see, a few percent
+of a view at most. That is the cost of making the bits from scratch with one
+bit array in the file. It is what a view displaced by under a texel reads
+as: a shift of its cell against the surface, and no colour difference
+outside the one-texel tolerance. Keeping both would take a record in the
+file of which rule cleared a bit.
+
+With the default limits on the same file: 28,200 views of measured points
+judged and 3 not judged, with no texel read; 552 cleared and 239 retired;
+253 views of its flat points judged, 22 kept whole and 2 retired; 7,152
+visibility rows changed; 10 points removed; 151 points whose reference view
+was flagged, every one given another reference by the rule among its views
+with no flag.
+
+## A second run
+
+*Question:* is the step's result a fixed point of the step?
+
+The step run again on its own result, with the same colour model:
+
+| File | First run: bar, flagged, retired | Second run: bar, flagged, retired |
+|---|---|---|
+| `seoul_bull_sculpture` ground truth | 75.7, 36, 0 | 75.7, 36, 0 |
+| `seattle_backyard` ground truth | 10.40, 340, 0 | 10.40, 340, 0 |
+| `seattle_backyard` solve file | 52.7, 65, 0 | 52.7, 65, 0 |
+| `kerry_park` ground truth | 84.8, 75, 6 | 75.8, 85, 0 |
+| `seoul_bull_sculpture` solve file | 116.3, 61, 8 | 115.5, 53, 0 |
+| `dino_dog_toy` ground truth | 6.84, 1,603, 419 | 6.20, 1,447, 36 |
+| `dino_dog_toy` solve file | 12.21, 895, 127 | 11.18, 982, 37 |
+| dino with surfaces | 11.53, 815, 241 | 9.42, 916, 104; 782 rows changed |
+
+*Result:* where the first run retires nothing the second reports the same
+decisions and changes nothing.
+Where it retires views, the second run reads a population without them:
+the bar falls, and it flags and retires more. The step is run once between
+two calibrations.
+
+## Wall time
+
+On the development machine (Windows), with the photographs already decoded
+by the calibration before it, while nothing else ran:
+
+| File | Views | Calibration | Step |
+|---|---|---|---|
+| `dino_dog_toy` ground truth | 23,432 | 13.1 s | 3.5 s |
+| `dino_dog_toy` solve file | 29,961 | 21.2 s | 2.9 s |
+| dino with surfaces | 28,456 | 21.3 s | 3.3 s |
+| `kerry_park` ground truth | 3,767 | 5.2 s | 0.8 s |
+| `seattle_backyard` ground truth | 2,377 | 1.0 s | 0.6 s |
+| `seoul_bull_sculpture` ground truth | 1,277 | 0.5 s | 0.4 s |
+
+With other jobs running on the machine the same calls took three to four
+times as long: 51.3 s and 12.3 s on the dino ground truth.

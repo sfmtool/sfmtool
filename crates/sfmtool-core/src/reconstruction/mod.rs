@@ -17,6 +17,7 @@ mod embed;
 pub mod image_adjustment_statistics;
 mod image_file_hashes;
 pub mod image_readings;
+pub mod inconsistent_colour;
 pub mod measurement_endpoint;
 pub mod measurement_scale;
 pub mod minimal;
