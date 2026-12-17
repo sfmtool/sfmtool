@@ -367,14 +367,18 @@ empty-handed". Name the thing and say what it does.
   open report findings and runs `implement-change` for each, one branch per
   finding.
 - `.github/workflows/` — `ci.yml` (Linux runs `scripts/coverage.sh` as
-  parallel jobs, `test-linux-rust` and `test-linux-python`, the latter as
-  three shards that each run about a third of pytest's modules
-  (`SFMTOOL_TEST_SHARD=k/3`, read by a hook in `tests/conftest.py`;
+  parallel jobs, `test-linux-rust` and `test-linux-python`, the former as
+  two jobs that divide sfmtool-core's lib tests by module
+  (`coverage.sh rust bench-and-geometry-bundle-adjust` and `rust
+  all-but-bench-and-geometry-bundle-adjust`, the second with every other
+  crate's tests and the doctests), the latter as three shards that each run
+  about a third of pytest's modules (`SFMTOOL_TEST_SHARD=k/3`, read by a hook
+  in `tests/conftest.py`;
   `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally); each of the
-  four uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
-  waits for all four. On pushes to main only, `viewer-coverage` runs
+  five uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
+  waits for all five. On pushes to main only, `viewer-coverage` runs
   `scripts/coverage.sh viewer` for `sfm-explorer` (instrumented lib tests and `ui_basic`,
-  about 20-35 min) and uploads a fifth report under the `viewer` flag, which
+  about 20-35 min) and uploads a sixth report under the `viewer` flag, which
   pull requests carry forward;
   Windows and macOS run the same suites without instrumentation, split across
   two matrix jobs that share nothing and so run in parallel — `test-os-rust`

@@ -889,13 +889,16 @@ worth more than a paragraph.
     The `test` task in `pixi.toml` runs `pytest -n auto --dist worksteal`,
     so these are the times of a normal `pixi run test`, the run the
     standard's 5-second limit is stated for. For Rust, read the "has been
-    running for over 60 seconds" lines of the `test-linux-rust` job in the
+    running for over 60 seconds" lines of the two `test-linux-rust` jobs,
+    `test-linux-rust (bench-and-geometry-bundle-adjust)` and
+    `test-linux-rust (all-but-bench-and-geometry-bundle-adjust)`, in the
     latest successful CI run on `main`:
 
     ```bash
     run=$(gh run list --repo sfmtool/sfmtool --workflow ci.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-    job=$(gh run view "$run" --repo sfmtool/sfmtool --json jobs --jq '.jobs[] | select(.name == "test-linux-rust") | .databaseId')
-    gh run view --repo sfmtool/sfmtool --job "$job" --log | grep "has been running for over 60 seconds"
+    for job in $(gh run view "$run" --repo sfmtool/sfmtool --json jobs --jq '.jobs[] | select(.name | startswith("test-linux-rust (")) | .databaseId'); do
+      gh run view --repo sfmtool/sfmtool --job "$job" --log | grep "has been running for over 60 seconds"
+    done
     ```
 
     Report the number of Python phases over 5 seconds with their summed

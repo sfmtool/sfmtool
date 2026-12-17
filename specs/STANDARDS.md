@@ -800,7 +800,7 @@ of them, and `--durations-min=5` those of 5 seconds or more). A test, or a
 fixture's setup, that takes more than 5 seconds in `pixi run test` on a
 developer machine gets a closer look, and so does a Rust test that `cargo
 test` reports as "has been running for over 60 seconds" in CI's
-`test-linux-rust` job. Look for:
+`test-linux-rust` jobs. Look for:
 
 - Phases over 5 seconds in the durations list.
 - Several tests that run the same expensive call on the same input.

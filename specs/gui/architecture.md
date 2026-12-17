@@ -1137,7 +1137,7 @@ two suites take about 20-35 min, against about 4 min for `ui-test-linux`, so
 pull requests run only the latter and Codecov carries the `viewer` flag's
 coverage forward from main. That run builds in a target
 directory of its own, `target/llvm-cov-viewer`, so its objects never mix with
-a plain build's or with those of the `test-linux-rust` coverage job, which
+a plain build's or with those of the `test-linux-rust` coverage jobs, which
 excludes `sfm-explorer`. It uses llvm-cov's continuous mode, in which the
 counters are written to a memory-mapped `.profraw` file as they change: a
 `ui_basic` test ends its viewer with `Child::kill`, and a killed process runs

@@ -286,10 +286,11 @@ The GPU tests in
 compare GPU and CPU output on synthetic and checked-in images. On a machine
 with no GPU adapter each test prints a skip message and passes without
 running. Setting `SFMTOOL_REQUIRE_GPU` (to anything but empty or `0`) makes a
-missing adapter a test failure instead. The Linux `test-linux-rust` CI job
-installs `mesa-vulkan-drivers`, so the tests run on lavapipe, Mesa's software
-Vulkan driver, and sets that variable so the job cannot pass by skipping
-them. On a Linux machine without a GPU, installing the same package is enough
+missing adapter a test failure instead. The Linux
+`test-linux-rust (all-but-bench-and-geometry-bundle-adjust)` CI job, which
+runs the tests under `features::`, installs `mesa-vulkan-drivers`, so the
+tests run on lavapipe, Mesa's software Vulkan driver, and sets that variable
+so the job cannot pass by skipping them. On a Linux machine without a GPU, installing the same package is enough
 to run them.
 
 ## Jacobi Kernel — the binding contract

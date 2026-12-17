@@ -29,10 +29,10 @@ env:
 # than at GitHub's default of 6 hours. Each limit is about twice the slowest
 # successful run seen for that job, cold caches and slow runners included,
 # rounded to a plain number. A job that takes a minute or less gets 5 to 15
-# minutes, and the matrix legs that test-linux-python and test-os-rust were
-# split into kept the limit of the job before the split, which leaves them
-# more room than twice. Give a new job one too, chosen the same way, and
-# raise a limit when a job's normal runs come near it. The other workflows
+# minutes, and the matrix legs that test-linux-rust, test-linux-python and
+# test-os-rust were split into kept the limit of the job before the split, which
+# leaves them more room than twice. Give a new job one too, chosen the same way,
+# and raise a limit when a job's normal runs come near it. The other workflows
 # follow the same rule. GitHub cancels a job that reaches its limit, with an
 # annotation saying it exceeded the maximum execution time; ci-ok fails on it,
 # and rerun-no-runner.yml does not re-run it, since steps of it had run.
@@ -309,17 +309,64 @@ jobs:
   # that finished CI last in 61% of runs, at a median of 19.6 min; the Rust half
   # (~6 min: 4.2 to build the test profile, 1.3 to run) needs nothing from the
   # Python half (~14 min), so running it alongside takes it off the critical
-  # path. test-linux-python is itself three shards (see there). Each job uploads
+  # path. Each is itself split in parallel jobs: test-linux-rust in two (see
+  # below), test-linux-python in three shards (see there). Each job uploads
   # its own reports and Codecov merges the uploads for a commit; codecov.yml
-  # waits for all four before it reports.
+  # waits for all five before it reports.
   #
   # The two build disjoint trees -- `cargo test` fills target/debug, `maturin
   # develop --release` fills target/release -- so, like test-os-rust and
   # test-os-python, they cache under different prefixes and neither overwrites
   # the other. Together they hold what the one combined entry held.
+  #
+  # test-linux-rust is itself split in two jobs that run side by side, one per
+  # half of `scripts/coverage.sh rust` (see the Rust tests section there). As
+  # one job it set the wall clock of CI. Over main's push runs its median went
+  # from 15.7 min (2026-11-15 to 11-30) to 20.4 (12-01 to 12-07), 19.5 (12-08
+  # to 12-11) and 23.3 (12-12 to 12-16), at most 38.5, nearly all of it the
+  # coverage step. It was the longest job in 19 of the 30 successful main runs
+  # of 12-12 to 12-16, when a pull request's CI took a median of 27.0 min (p90
+  # 36.8); the next longest were test-os-rust (windows, core) at 17.5 and
+  # test-os-python (windows) at 17.3. In the last of those runs the step took
+  # 6.7 min to build the tests (from a warm target cache), 13.75 min to run
+  # sfmtool-core's 4458 lib tests, and 30 s for everything else: every other
+  # crate's tests, sfmtool-core's integration tests and all the doctests.
+  #
+  # So the split is of sfmtool-core's lib tests, by module, not by crate as
+  # test-os-rust's is: this job excludes sfm-explorer, so every crate but
+  # sfmtool-core is a few seconds of tests. `bench-and-geometry-bundle-adjust`
+  # runs the tests under `bench::` and `geometry::bundle_adjust::`;
+  # `all-but-bench-and-geometry-bundle-adjust` runs every other test and the
+  # doctests. The modules were chosen by timing each lib test under
+  # coverage.sh's instrumentation and RAYON_NUM_THREADS=1 at 4 test threads,
+  # CI's shape, on a Windows developer machine (2026-12-16), which ran them
+  # about 2.7 times slower than CI: of 8956 s summed over the tests, `bench::`
+  # took 3944 (44%), `reconstruction::` 1910, `analysis::` 1099, `patch::` 917,
+  # `geometry::` 868 (`geometry::bundle_adjust::` 470) and `features::` 151, so
+  # the first job's tests sum to 4413 s (49%) and the second's to 4543 s. Taking
+  # whole top-level modules, `bench::`, `features::` and `geometry::` made it
+  # 55% to 45%. Of the 13.75 min above, that is about 7 min of tests for each
+  # job after its build, the second also running the 30 s of everything else.
+  #
+  # Both build the same instrumented crates, so they restore one target cache,
+  # and only one saves it and prunes, as only shard 1 of test-linux-python does:
+  # `all-but-bench-and-geometry-bundle-adjust`, whose doctests also build
+  # sfmtool-colmap's library, which the other job's tests never link. Each
+  # uploads its own report, under the same flag as the rest of the Linux
+  # coverage.
   test-linux-rust:
+    # Without a name GitHub would list the matrix value bare.
+    name: test-linux-rust (${{ matrix.half }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # The argument after `rust` in the coverage step. codecov.yml's
+        # after_n_builds counts one upload per entry.
+        half:
+          - bench-and-geometry-bundle-adjust
+          - all-but-bench-and-geometry-bundle-adjust
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -362,7 +409,8 @@ jobs:
           # hits outright whenever neither has moved, and the Save step below
           # then leaves the existing entry alone. The prefix fallback warms a
           # pull request whose key has moved; main does without it, so each
-          # generation it saves holds only what that key builds.
+          # generation it saves holds only what that key builds. The two jobs
+          # build the same tree, so they share the key.
           key: ${{ runner.os }}-cargo-coverage-rust-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
           restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-cargo-coverage-rust-target-', runner.os) || '' }}
       - uses: prefix-dev/setup-pixi@v0.11.2
@@ -374,8 +422,11 @@ jobs:
 
       # lavapipe, Mesa's software Vulkan driver, gives the GPU optical flow
       # tests in sfmtool-core an adapter to run on. Without one they return
-      # early and pass without testing anything.
+      # early and pass without testing anything. They are under `features::`,
+      # so only `all-but-bench-and-geometry-bundle-adjust` runs them and
+      # installs the driver.
       - name: Install Vulkan driver
+        if: matrix.half == 'all-but-bench-and-geometry-bundle-adjust'
         run: |
           sudo apt-get update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y \
@@ -387,10 +438,14 @@ jobs:
         # unambiguous locally (see the task-feature note in pixi.toml).
         # `test-ci` carries every dependency it needs, just not the name.
         # SFMTOOL_REQUIRE_GPU turns a missing adapter into a test failure, so
-        # this job cannot go green by skipping the GPU tests.
+        # `all-but-bench-and-geometry-bundle-adjust` cannot go green by
+        # skipping the GPU tests. It is set in the other job too, where it
+        # changes nothing today but makes a GPU test added under `bench::` or
+        # `geometry::bundle_adjust::` fail there until that job installs the
+        # driver.
         env:
           SFMTOOL_REQUIRE_GPU: "1"
-        run: pixi run -e test-ci bash scripts/coverage.sh rust
+        run: pixi run -e test-ci bash scripts/coverage.sh rust ${{ matrix.half }}
 
       - name: Upload coverage
         if: always()
@@ -405,7 +460,10 @@ jobs:
         # entry is scoped to its merge ref, where nothing else can restore it.
         # The key is the one the restore step computed, not a fresh
         # hashFiles, so what is saved is always what was asked for.
-        if: ${{ always() && github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true' }}
+        # `all-but-bench-and-geometry-bundle-adjust` only: the two jobs build
+        # the same tree, that job's doctests adding one library to it, and
+        # both would save the one key at once.
+        if: ${{ always() && matrix.half == 'all-but-bench-and-geometry-bundle-adjust' && github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -416,7 +474,9 @@ jobs:
       - name: Prune superseded Rust caches
         # Delete the previous generation of what this job just saved, now,
         # rather than when the slowest job finishes. See "Rust caches".
-        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        # `all-but-bench-and-geometry-bundle-adjust` only, as it is the one
+        # that saves.
+        if: ${{ always() && matrix.half == 'all-but-bench-and-geometry-bundle-adjust' && github.ref == 'refs/heads/main' }}
         continue-on-error: true
         shell: bash
         env:
@@ -436,8 +496,8 @@ jobs:
   # reads SFMTOOL_TEST_SHARD=k/N and deselects every module not in shard k; it
   # keeps a module's tests together and places the few slowest modules by
   # their measured times (see `SLOW_MODULE_SECONDS` there). Each shard
-  # uploads its own reports and Codecov merges them with test-linux-rust's;
-  # codecov.yml waits for all four uploads.
+  # uploads its own reports and Codecov merges them with test-linux-rust's
+  # two; codecov.yml waits for all five uploads.
   #
   # All three restore the same target cache, since they build the same
   # extension. Only shard 1 saves it and prunes, so the three do not race to
@@ -490,7 +550,7 @@ jobs:
           path: |
             target
             !target/**/incremental/**
-          # A prefix of its own, not test-linux-rust's: that job fills
+          # A prefix of its own, not test-linux-rust's: those jobs fill
           # target/debug and this one target/release. See test-linux-rust above
           # and "Rust caches" above prune-caches.
           key: ${{ runner.os }}-cargo-coverage-python-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
@@ -733,12 +793,11 @@ jobs:
       # Cargo.toml turns off because it does not link. `--examples` keeps
       # sfmtool-core's examples compiled on these two OSes, as a plain `cargo
       # test` compiles them; they are built as test executables and hold no
-      # tests. The doctests run in test-linux-rust, whose `cargo test
-      # --workspace --exclude sfm-explorer` runs every crate's but
-      # sfm-explorer's, and none of them depends on the OS. Here they took
-      # about 56 s at the end of the step on Windows, 49 s of it
-      # sfmtool-core's 141. sfm-explorer's only doctest is an `ignore` block,
-      # which no job runs.
+      # tests. The doctests run in test-linux-rust, whose
+      # `all-but-bench-and-geometry-bundle-adjust` job runs every crate's but
+      # sfm-explorer's, and none of them depends on the OS. Here they took about
+      # 56 s at the end of the step on Windows, 49 s of it sfmtool-core's 141.
+      # sfm-explorer's only doctest is an `ignore` block, which no job runs.
       #
       # test-linux-rust excludes sfm-explorer (see scripts/coverage.sh), so on
       # a pull request these jobs are the only ones that *execute* its lib
