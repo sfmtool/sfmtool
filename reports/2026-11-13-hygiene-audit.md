@@ -559,6 +559,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-16): **Done** — `grid_plane_normal`'s and `grown_plane_normal`'s docstrings in `crates/sfmtool-py/src/bench/normal.rs` now open with a short summary of the step and its contract with the caller (the keypoints it trusts and leaves in place, when the normal is left unchanged), point at `specs/core/bench/editable-track.md` § "Estimating the normal" and `specs/core/bench/grown-plane-normal.md` for the algorithm, and give an `Args:` reference of every keyword with its default, followed by the report keys as before; the retold rungs, joint growths, robust mean, pairs and whole-grid rounds are gone. Branch `fix-1216-25-bench-normal-docstrings`._
+
 **Use one name per CLI setting across sibling commands**
 - Location (check 6): `src/sfmtool/_commands/`.
 - Problem: `camrig spherical-tiles --n` against `panorama --n-tiles`, both binding `n_tiles`; `densify --filter-max-reproj-error` against `xform --filter-by-reprojection-error`; `explorer-call --out-dir` against `align --output-dir`; `solve --seq-overlap` (`WINDOW,OVERLAP`) against `match --sequential-overlap` (a pair count), one name for two different settings; `embed-patches --max-obliquity-deg` against the glossary's "viewing angle" used by its siblings. No implementation suffix appears among 388 flag uses, and 0 Python-visible names end in `_py`, `_rs`, `_impl` or `_inner`.

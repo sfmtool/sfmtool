@@ -841,36 +841,50 @@ fn finite_difference_normal(
 /// Turn a track-stage `track`'s patch to the plane through the nine cells of
 /// its ZNCC grid, each registered in every ``in`` view.
 ///
-/// Each ``in`` view is rendered once per iteration through the patch's plane,
-/// and each cell is registered against the reference view's by a shift search
-/// within ``cell_shift_bound_px`` (grid px of the working grid, default 2.0).
-/// A cell is refused in a view when its peak is flatter than
-/// ``min_cell_curvature`` (ZNCC per grid px², default 0.02), its ZNCC at the
-/// optimum is below ``min_cell_zncc`` (default 0.6), its best shift lies on
-/// the bound, or the view's robust affine fit gives it no weight. The
-/// surviving cells are triangulated and a weighted, robust plane fitted
-/// through them; the patch is turned toward it and measured again, until a
-/// turn moves no cell centre by more than ``update_tolerance_px`` (grid px,
-/// default 0.05) or ``max_iterations`` renders (default 5) are made.
-/// ``acceptance`` is the rule a rendered turn is kept by:
-/// ``"windowed_zncc"`` (the default), kept only when the views' mean windowed
-/// ZNCC against the reference falls by no more than a small tolerance and
-/// not below its starting value, or ``"none"``, every turn kept.
-/// ``max_normal_precision_deg`` (default ``None``) is a bar on the plane's
-/// predicted precision in degrees: a plane predicted less precise proposes
-/// no turn, and the step ends ``"undetermined"``. ``working_resolution`` is
-/// the side of the working grid in samples, at most 2048; the
-/// default ``None`` follows the reference view's footprint of the patch,
-/// about one sample per photograph pixel, clamped to ``R`` to ``2R`` for
-/// ``R`` the bitmap's resolution. Every default is the Rust step's, and a
-/// setting outside what the step takes is refused before the photographs are
-/// decoded.
-///
-/// Only a loop that converges with at least one axis fixed turns the patch
+/// Each pass registers every cell of each ``in`` view against the reference
+/// view's, fits a robust plane through the triangulated cells and turns the
+/// patch toward it, until a turn moves no cell centre by more than
+/// ``update_tolerance_px`` or ``max_iterations`` renders are made. Only a
+/// loop that converges with at least one axis fixed turns the patch
 /// (``outcome`` ``"turned"``); every other ending leaves the normal as it was
-/// given and is reported, not refused. The centre does not move. ``images``
-/// and the last four keywords are :func:`fit`'s, and set the reading the step
-/// ends with.
+/// given and is reported, not refused. The centre does not move. See
+/// ``specs/core/bench/editable-track.md`` § "Estimating the normal" for the
+/// algorithm.
+///
+/// Args:
+///     track: The track-stage track whose patch is turned.
+///     edited: The reconstruction the track belongs to.
+///     images: The photographs, as :func:`fit` takes them.
+///     working_resolution: The side of the working grid in samples, at most
+///         2048. ``None`` (the default) follows the reference view's
+///         footprint of the patch, about one sample per photograph pixel,
+///         clamped to ``R`` to ``2R`` for ``R`` the bitmap's resolution.
+///     cell_shift_bound_px: The bound of each cell's shift search, grid px of
+///         the working grid (default 2.0); a best shift on the bound refuses
+///         the cell.
+///     min_cell_zncc: The ZNCC a cell needs at its optimum (default 0.6).
+///     min_cell_curvature: The curvature a cell's peak needs, ZNCC per grid
+///         px² (default 0.02).
+///     update_tolerance_px: The loop converges when a turn moves no cell
+///         centre by more than this, grid px (default 0.05).
+///     max_iterations: The most renders the loop makes (default 5).
+///     acceptance: The rule a rendered turn is kept by: ``"windowed_zncc"``
+///         (the default), kept only when the views' mean windowed ZNCC
+///         against the reference falls by no more than a small tolerance and
+///         not below its starting value, or ``"none"``, every turn kept.
+///     max_normal_precision_deg: A bar on the plane's predicted precision in
+///         degrees: a plane predicted less precise proposes no turn, and the
+///         step ends ``"undetermined"``. ``None`` (the default) sets no bar.
+///     max_seed_offset_px: :func:`fit`'s, for the reading the step ends with.
+///     max_cache_bytes: :func:`fit`'s, for the reading the step ends with.
+///     sigma_px: :func:`fit`'s, for the reading the step ends with.
+///     depth_likelihood_ratio_threshold: :func:`fit`'s, for the reading the
+///         step ends with.
+///     record_detail: Add ``detail`` to the report's ``estimate`` (default
+///         ``False``); the result is the same either way.
+///
+/// Every default is the Rust step's, and a setting outside what the step
+/// takes is refused before the photographs are decoded.
 ///
 /// Returns ``(EditableTrack, report)``. Every normal step's report carries
 /// ``normal`` (the one the patch now shows), ``estimate`` (a dict whose
@@ -893,7 +907,7 @@ fn finite_difference_normal(
 /// ``view_cells`` (per observation, ``[row][col]`` registration words:
 /// ``"fitted"``, ``"refused_curvature"``, ``"refused_zncc"``,
 /// ``"not_attempted"``, ``"refused_bound"``, ``"refused_outlier"``),
-/// ``plane_rms`` and ``plane_offset`` (world units, ``NaN`` where there is no
+/// ``plane_rms`` and ``plane_offset`` (scene units, ``NaN`` where there is no
 /// plane), ``working_resolution``, ``iterations`` (renders made), and
 /// ``score_before`` and ``score_after`` (the acceptance score at the start
 /// and at the last render kept), ``normal_precision_deg`` (the last kept
@@ -1029,104 +1043,89 @@ fn grid_plane_normal(
 /// Turn a track-stage `track`'s patch to the one plane its ``in`` views agree
 /// on, fitted directly to the photographs.
 ///
-/// The reference and the working grid are :func:`grid_plane_normal`'s. A view
-/// is grown against the reference from the starting plane: a
-/// ``spot_window``-sample window (default 7, 1 to 2048) at the grid's centre starts from
-/// the shift the view's keypoint implies; the window then grows through
-/// half-widths of ``window_fractions`` of the grid's side (default
-/// ``[1/8, 1/5, 1/3, 1/2]``, ``1/2`` covering the whole grid), with tilt and
-/// shift fitted by Levenberg-Marquardt at each size (``max_iterations``,
-/// default 20, ``initial_damping``, default 1e-3, and ``min_improvement``,
-/// default 1e-6), on a Jacobian read from the image gradients of the render
-/// it is linearised at. Each growth gives the view's own plane and its
-/// information about the tilt. The step trusts the keypoints it is given and
-/// searches for no other shift: a view whose keypoint is off by more than the
-/// growth recovers is left out, so a caller whose keypoints may be off runs
-/// :func:`fit` first. A view with no keypoint, or whose anchor does not
-/// project into it, is left out with reason ``"no_keypoint"`` and never
-/// grown.
+/// The step grows a selection of views against the reference view, fitting a
+/// tilt of the patch's plane and an image shift to the photographs on growing
+/// windows, combines their planes and those of the widest pairs of views by a
+/// robust information-weighted mean, and turns the patch about its centre to
+/// the result. It trusts the keypoints it is given: a view whose keypoint is
+/// off by more than the growth recovers is left out, so a caller whose
+/// keypoints may be off runs :func:`fit` first. It moves no keypoint and not
+/// the centre; a caller who wants the keypoints relocalized against the
+/// turned patch runs :func:`fit` afterwards. When no view joined, or the turn
+/// is a large one on weak evidence, the track is given back as it was, read
+/// again. See ``specs/core/bench/grown-plane-normal.md`` for the algorithm,
+/// and its § "Parameters" for each setting in full.
 ///
-/// The views grown are a selection, picked one at a time near to far by
-/// their angle from the reference, in rungs, until the combined weakest ``σ``
-/// is at most ``target_sigma_deg`` (default 2.75) or ``max_selected_views``
-/// (default 6) have passed the floor: a growth whose own score reaches
-/// ``min_held_zncc`` (default 0.5). The first rung is the view nearest
-/// ``first_rung_deg`` (default 15.0) within ``first_rung_min_deg`` (default
-/// 10.0) to ``first_rung_max_deg`` (default 20.0), grown from the starting
-/// plane; each later rung aims at ``rung_ratio`` (default 1.6) times the
-/// widest angle kept, out to the widest views, and within a rung the pick is
-/// the view whose information, predicted from its geometry, most raises the
-/// weakest measured so far. Where another view is left in the pick's range,
-/// the pick is grown jointly with a partner from it, the view that most
-/// constrains the tilt along the axis the pick leaves weakest, one plane and
-/// a shift for each view, each view compared with the reference only; the
-/// joint growth is taken when its mean score and each view's own score reach
-/// ``min_held_zncc``, and otherwise the view that does is grown alone. Where
-/// the views kept before it have a combined plane, each view's own plane, one
-/// Gauss-Newton step of its residual alone from the joint plane, must also lie
-/// within ``max_agreement_distance`` of that plane, or both views are grown
-/// alone. With no other view in the range, as on a track of two views, the
-/// pick is grown alone. A joint growth counts as two views towards ``max_selected_views``.
-/// Each later pick is grown from the combined plane
-/// so far; a pick of the second rung refused there is grown again from the
-/// starting plane, at the same keypoint-implied shift, and a pick of a later
-/// rung is not. Their planes are combined by a robust
-/// information-weighted mean, a joint growth's plane as one estimate, leaving
-/// out the furthest estimate past ``max_agreement_distance`` (default 3.0)
-/// by the Mahalanobis distance until none is, and then any view under
-/// ``min_held_zncc`` at the mean. Up to ``max_pairs`` (default 3) of the
-/// widest pairs of kept views are then matched against each other and
-/// combined with the views' planes by the robust mean, and the shift alone
-/// of every view not picked is fitted at the final plane from its
-/// keypoint-implied shift. ``zncc_tolerance``
-/// (default 0.01) turns information into a covariance, ``min_coverage``
-/// (default 0.6) is the share of a ZNCC's samples that must land on the
-/// photograph, and
-/// ``low_confidence_sigma_deg`` (default 3.67) is the weakest-direction ``σ``,
-/// with each pair's information halved, above which the plane is reported as
-/// low confidence. A turn from the starting normal of at least
-/// ``weak_turn_deg`` (default 70.0) that is under ``min_turn_sigma_ratio``
-/// (default 3.0) times the weakest-direction ``σ`` (every kept estimate's
-/// information summed; a ``σ`` that is not finite counts as no evidence) is
-/// a large turn on weak evidence, and is not made. ``working_resolution`` is
-/// :func:`grid_plane_normal`'s. ``resolution`` (default 24, 2 to 1024) is
-/// the patch resolution ``R`` the step works at where the reconstruction
-/// stores no patch bitmaps: the ``R`` that a ``working_resolution`` of
-/// ``None`` clamps the working grid's side to ``R ..= 2R`` by, the
-/// resolution the reference view is picked at, and the resolution the
-/// reading the step ends with renders its bitmap and reads at. A
-/// reconstruction that stores patch bitmaps is worked at their resolution
-/// whatever ``resolution`` says.
+/// Args:
+///     track: The track-stage track whose patch is turned.
+///     edited: The reconstruction the track belongs to.
+///     images: The photographs, as :func:`fit` takes them.
+///     resolution: The patch resolution ``R`` the step works at where the
+///         reconstruction stores no patch bitmaps (default 24, 2 to 1024); one
+///         that stores them is worked at theirs.
+///     working_resolution: :func:`grid_plane_normal`'s.
+///     spot_window: The side of the first window, centred on the working
+///         grid's centre, in samples (default 7, 1 to 2048).
+///     window_fractions: The later windows' half-widths as fractions of the
+///         grid's side (default ``[1/8, 1/5, 1/3, 1/2]``, ``1/2`` covering
+///         the whole grid).
+///     zncc_tolerance: The ZNCC difference noise can produce, which turns
+///         information into a covariance (default 0.01).
+///     max_agreement_distance: The largest Mahalanobis distance of an
+///         estimate's plane from the combined plane (default 3.0).
+///     min_held_zncc: The robust grid score a growth, a view at the combined
+///         plane and a pair need (default 0.5).
+///     low_confidence_sigma_deg: The weakest-direction ``σ``, each pair's
+///         information halved, above which the plane is reported as low
+///         confidence (default 3.67).
+///     weak_turn_deg: The smallest turn from the starting normal, degrees,
+///         that can be a large turn on weak evidence (default 70.0).
+///     min_turn_sigma_ratio: The ratio to the weakest-direction ``σ`` that a
+///         turn of at least ``weak_turn_deg`` needs to be made (default 3.0).
+///     max_pairs: The most pairs of kept views matched against each other
+///         (default 3).
+///     target_sigma_deg: The selection stops once the combined weakest ``σ``
+///         is at most this, degrees (default 2.75).
+///     max_selected_views: The selection stops once this many views have
+///         reached ``min_held_zncc``, a joint growth counting two (default 6).
+///     first_rung_deg: The first pick is the view nearest this angle from the
+///         reference, degrees (default 15.0), within the range the next two
+///         set.
+///     first_rung_min_deg: The narrowest angle of the first rung (default
+///         10.0).
+///     first_rung_max_deg: The widest angle of the first rung (default 20.0).
+///     rung_ratio: Each later rung aims at this times the widest angle kept
+///         (default 1.6).
+///     min_coverage: The share of a ZNCC's samples that must land on the
+///         photograph (default 0.6).
+///     max_iterations: The most Levenberg-Marquardt iterations per stage
+///         (default 20).
+///     initial_damping: The damping each fit starts from (default 1e-3).
+///     min_improvement: A stage stops once a kept step raises its score by
+///         less (default 1e-6).
+///     turned_support: Lay the working grid again on the square turned to the
+///         plane reached, at every fitted window stage and whole-grid round
+///         (default ``True``); ``False`` lays one grid on the starting
+///         square, with no cap and one whole-grid round, and reads none of
+///         the next three.
+///     stage_turn_cap_deg: The most a window stage, and the first whole-grid
+///         round, may turn the plane, degrees (default 12.0, above 0 and
+///         under 90, or infinite for no cap).
+///     min_stage_turn_cap_deg: The whole-grid rounds, whose cap halves when
+///         a round turns back against the one before, stop once the cap
+///         would fall under this, degrees, or after a round that turned less
+///         than half of it (default 0.5, at most ``stage_turn_cap_deg``).
+///     max_grid_rounds: The most whole-grid rounds (default 16).
+///     max_seed_offset_px: :func:`fit`'s, for the reading the step ends with.
+///     max_cache_bytes: :func:`fit`'s, for the reading the step ends with.
+///     sigma_px: :func:`fit`'s, for the reading the step ends with.
+///     depth_likelihood_ratio_threshold: :func:`fit`'s, for the reading the
+///         step ends with.
+///     progress: A :class:`sfmtool.progress.Progress` for the step's phases
+///         and to cancel it, as the paragraph below says.
 ///
-/// With ``turned_support`` (default ``True``) the working grid and the
-/// reference's template are laid again, at the start of every fitted window
-/// stage and of every whole-grid round, on the starting square turned to the
-/// plane the growth has reached, and every whole grid read at a plane (a
-/// growth's own score and information, the held scores, the pairs and the
-/// shift-only fits) is read on the grid laid there. A window stage, and the
-/// first whole-grid round, may turn the plane at most
-/// ``stage_turn_cap_deg`` (default 12.0, above 0 and under 90, or infinite
-/// for no cap) from where it began; the whole-grid stage repeats as rounds
-/// whose cap halves whenever a round turns back against the one before,
-/// stopping once the cap would fall under ``min_stage_turn_cap_deg``
-/// (default 0.5, at most ``stage_turn_cap_deg``), after a round that turned
-/// less than half of it, or after ``max_grid_rounds`` (default 16) rounds.
-/// ``turned_support=False`` is the step with one grid laid on the starting
-/// square, no cap and one whole-grid stage, and does not read the other
-/// three.
 /// Every default is the Rust step's, and a setting outside what the step
 /// takes is refused before the photographs are decoded.
-///
-/// The patch is turned about its centre to the final plane whenever a view
-/// joined and the turn is not a large one on weak evidence; when no view
-/// joined, or the turn is a large one on weak evidence, the track is given
-/// back as it was, read again, and in the second case no view has its shift
-/// alone fitted. The centre does not move and **no keypoint is written**:
-/// every keypoint stays where it was given, and the shifts the fit solved
-/// for are only reported. A caller who wants the keypoints relocalized
-/// against the turned patch runs :func:`fit` afterwards. ``images`` and the
-/// last four keywords are :func:`fit`'s, and set the reading the step ends
-/// with.
 ///
 /// Returns ``(EditableTrack, report)``, the report described under
 /// :func:`grid_plane_normal`. Here ``estimate`` has ``kind`` ``"grown_plane"``
