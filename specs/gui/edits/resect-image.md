@@ -333,11 +333,12 @@ The tracks lead and the clusters support them.
   4. the triangulated position **agrees with its own members**: projected into
      each counted member's image at its stored pose, it lands within
      `ResectImageOptions::max_cluster_residual_px` (default 1.5 px) of that
-     member's refined position. A position behind a member's camera (judged
-     along the member's ray, as the triangulation judges "in front"), or one
-     that projects outside the member's frame, does not agree. A cluster that
-     fails is dropped whole and contributes nothing; no member is removed and
-     the rest re-triangulated.
+     member's refined position. A position the member's camera does not see,
+     by the rule every pose residual reads
+     ([absolute-pose.md](../../core/geometry/absolute-pose.md) § Definitions),
+     or one that projects outside the member's frame, does not agree. A
+     cluster that fails is dropped whole and contributes nothing; no member is
+     removed and the rest re-triangulated.
 
   The pair is the target member's refined position against that triangulated
   position. A cluster reaching several targets is triangulated once.
