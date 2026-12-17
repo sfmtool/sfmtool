@@ -9,6 +9,7 @@
 
 mod keep_rule;
 mod operations;
+mod own_texels;
 mod response;
 mod stored;
 
@@ -197,6 +198,7 @@ fn synthetic_tiles_of_brightness(
             point: point as u32,
             texels: TEXELS,
             views,
+            own: Vec::new(),
         });
     }
     Rendered {
@@ -1715,6 +1717,7 @@ fn referenced(rendered: &Rendered, settled: &SettledColourCalibration<'_>) -> Re
                 views: (references.iter())
                     .map(|&k| point.views[k].clone())
                     .collect(),
+                own: Vec::new(),
             },
             set,
             views: (uncalibrated.iter())

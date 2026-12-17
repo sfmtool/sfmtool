@@ -144,7 +144,7 @@ ground truth with no value:
     ...done (0.1s)
   calibrated, 17 of 17 images
   Calibrated 17 of 17 images from 259 points and 1235 observations in 3 rounds
-  Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.048); R 3.1, G 2.5, B 3.2 stored levels
+  Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.047); R 3.0, G 2.5, B 3.2 stored levels
   Vignetting kept: camera 0 to radius 0.83
   Response calibrated: by no camera
   Response not calibrated: camera 0 (not better: held-out leftover 2.95 stored levels with the response, not below 2.94 without)

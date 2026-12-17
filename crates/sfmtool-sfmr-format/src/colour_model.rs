@@ -305,8 +305,7 @@ pub fn colour_response_is_increasing(coefficient: f32, covered_level: f32) -> bo
 pub struct StoredColourCalibrationOptions {
     /// The fewest views a point needed to be used. At least 2.
     pub min_observations: u32,
-    /// The fewest texels a point needed that every one of its views saw and
-    /// none clipped. At least 1.
+    /// The fewest texels the fit read of a point in a view. At least 1.
     pub min_texels: u32,
     /// The share of a tile's texels a view's gain was fitted on, in
     /// `(0, 1]`.
