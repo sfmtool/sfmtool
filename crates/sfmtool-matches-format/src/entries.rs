@@ -1,44 +1,16 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Archive entry names — the single source of truth for `.matches` ZIP paths.
+//! Archive entry names for `.matches` ZIP paths, one function per entry.
 //!
-//! Every entry in a `.matches` archive encodes its shape and dtype in its own
-//! name (`image_pairs/match_counts.{pair_count}.uint32.zst`), so the name is not
-//! decoration: [`read`](crate::read) looks entries up by exact name,
-//! [`write`](crate::write) creates them, and [`verify`](crate::verify) rehashes
-//! them in lexicographic order. A name written three times is a name that can
-//! disagree three ways, and a mismatch surfaces only as a failed lookup or a
-//! wrong section hash.
-//!
-//! One function per entry, so the template exists once. Callers pass the
-//! dimension tokens; the function owns the layout.
-//!
-//! Dimension parameters are `impl Display` rather than `usize` because the same
-//! conceptual count reaches these functions in different integer types — a
-//! `usize` local in [`read`](crate::read) and [`write`](crate::write), a `u32`
-//! deserialized from section metadata in [`verify`](crate::verify). The token is
-//! only ever interpolated, so widening the parameter is preferable to `as usize`
-//! casts at the call sites. The trade-off is that `Display` is wider than the
-//! intent — it would also accept a float or a signed value — so it documents
-//! less than a concrete type would.
+//! Callers pass the dimension counts (`impl Display`) and the function lays
+//! out the name. Why the names live here, why the parameters are `impl
+//! Display` and how the tests pin them is the note "A format crate spells each
+//! entry name once" in `specs/formats/archive-io-crate.md` § "Implementation
+//! notes".
 //!
 //! No `.matches` entry has been renamed across format versions, so every
 //! function here has a single spelling.
-//!
-//! ## How the tests use this module
-//!
-//! `tests::entry_names_are_pinned` calls these functions and compares each
-//! result against a literal spelled out in `tests.rs`. Everywhere else, tests
-//! that name an archive entry spell it literally rather than calling in here —
-//! routing them through this module would make them agree with whatever these
-//! functions produce, which is the property under test.
-//!
-//! That pin covers spelling and shape only. Which count a given entry is sized
-//! by is decided at the call sites, not here, so a caller passing
-//! `member_count` where `cluster_count` belongs is invisible to it;
-//! `tests::archive_entry_names_pin_call_sites` pins the written archives'
-//! listings to cover that.
 
 pub(crate) use sfmtool_archive_io::entry_stem as stem;
 

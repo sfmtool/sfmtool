@@ -202,6 +202,8 @@ All seven files (`write.rs`, `read.rs`, `types.rs`, `select.rs`, `cells.rs`, `en
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-16): **Done** — the rationale (one function per entry, `impl Display` dimension parameters, how `entry_names_are_pinned` and `archive_entry_names_pin_call_sites` pin the names) is stated once, as the implementation note "A format crate spells each entry name once" in `specs/formats/archive-io-crate.md`; each `entries.rs` keeps a short pointer to it, and `.matches` keeps its line that no entry has been renamed (sfmr's rename table is already gone), branch `fix-1216-27-entries-rationale`._
+
 **Move the legend code out of `types.rs` and the accessors out of `select.rs`**
 - Location: `types.rs:567-721` (`parse_legend`, `legend_names`, `normalize_codes`, `read_member_status_legend`, 155 lines), `types.rs:54-86`, `select.rs:434-493`.
 - Problem: `types.rs` (867 lines) holds read and verify logic for the status legend, while the parallel cell legend is in `cells.rs:286-327`. The 34-line doc on `MATCHES_FORMAT_VERSION` restates versions 7-10, which the format spec's "Versioning and Migration" holds. `select.rs` holds four accessors unrelated to selection (`member_positions`, `member_affine_shapes`, `cluster_worst_consistency`, `ClusterPatchData::refine_radius`).

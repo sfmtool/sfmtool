@@ -428,7 +428,9 @@ Note the entry names: the crate treats them as opaque strings, so the
 `{field}.{dims…}.{dtype}.zst` convention is enforced by each format crate
 building its own names (`sfmtool-sfmr-format`'s and `sfmtool-matches-format`'s
 `entries` modules do this from the counts in the metadata), and by the reader
-passing the element count it expects.
+passing the element count it expects. Why those modules are shaped as they
+are is the [implementation note](#implementation-notes) "A format crate spells
+each entry name once".
 
 ## Implementation notes
 
@@ -523,6 +525,37 @@ read, a name that is not one; the rule is defined in the `.sfmr` format's
 keeps a name one format accepts from being one another refuses. It returns the
 reason as a `String`, as `sfmtool_camrig_format::validate_pattern` does, and
 each format crate wraps it in its own `InvalidFormat` error.
+
+**A format crate spells each entry name once.** `sfmtool-sfmr-format` and
+`sfmtool-matches-format` each hold an `entries` module with one function per
+archive entry, which returns that entry's name.
+An entry name carries the entry's shape and element type
+(`tracks/keypoints_xy.{observation_count}.2.float32.zst`), so it is not a
+label: the reader looks entries up by exact name, the writer creates them and
+the verifier rehashes them. If each of the three wrote the name out, the three
+copies could disagree, and a disagreement would show only as a failed lookup or
+a wrong content hash. With one function per entry the template is written
+once; callers pass the dimension counts and the function lays out the name.
+
+A dimension parameter is `impl Display`, not `usize`, because the same count
+reaches these functions in different integer types: a `usize` local in the
+reader and writer, a `u32` read from section metadata, such as the rig
+`sensor_count` the `.sfmr` verifier passes. The count is only
+interpolated into the name, so a wider parameter type is simpler than an
+`as usize` cast at each call site. The cost is that `Display` also accepts a
+float or a signed value, so the signature says less about the intended
+argument than a concrete type would.
+
+Because read, write and verify all take their names from one module, a wrong
+name there is wrong in all three alike, and every round-trip test still
+passes. Two tests in each crate cover this. `entry_names_are_pinned` calls each
+function and compares the result with a name spelled out literally in the
+test; every other test that names an entry also spells it literally rather
+than calling the module, since calling it would make the test agree with
+whatever the module produces. That pin covers spelling and shape, but which
+count sizes an entry is chosen at the call sites, so passing one count where
+another belongs escapes it; `archive_entry_names_pin_call_sites` pins the
+entry listing of archives the writer produces to catch that.
 
 ## Testing
 
