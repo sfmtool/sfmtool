@@ -211,5 +211,5 @@ observations and points are the input's less those the report retires and
 drops, and prints the summary of the binding's report of the same run; the
 summary's lines for given reports, each optional line among them, and each
 count for one and for many; that a model with no calibrated image is refused
-with the binding's sentence, and a setting out of range with the binding's
-message, with nothing written; and that `--help` lists the step.
+with the binding's sentence, also where the photographs are gone, and a
+setting out of range with the binding's message, with nothing written; and that `--help` lists the step.
