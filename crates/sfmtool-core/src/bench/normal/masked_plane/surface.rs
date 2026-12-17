@@ -64,6 +64,7 @@ use super::cells::{components, quad, rank, Analysis, CellGrid};
 use super::report::MaskedPlaneCellClass as Class;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
+use crate::reconstruction::data::surface_seen_texels;
 
 mod membership;
 
@@ -111,11 +112,6 @@ pub(crate) const CONTINUITY_SIGMAS: f64 = 2.0;
 /// stride times the cotangent of the widest rendered view's angle, capped
 /// here so a grazing view does not make it zero.
 pub(crate) const CONTINUITY_MAX_ANGLE_DEG: f64 = 85.0;
-
-/// How far, in patch half-extents, the ray from a texel to a camera may pass
-/// under the stored surface before the surface hides the texel from that
-/// camera. A first choice, not tuned.
-pub(crate) const HIDDEN_TOLERANCE: f64 = 0.02;
 
 /// How many times the masked-plane normal's `max_chi2` a view's χ² per
 /// degree of freedom against a cell's height must exceed for its measured
@@ -875,10 +871,8 @@ impl SurfaceCells {
 
     /// Where `view` sees a surface of heights `heights` (half-extents along
     /// `patch_frame`'s normal, `NaN` off the surface) whose texels lie at
-    /// `world`: at a texel on the surface that projects inside the
-    /// photograph and that the surface does not hide from the camera (the
-    /// ray to the camera, marched across the square in half-texel steps,
-    /// never passes more than [`HIDDEN_TOLERANCE`] half-extents under it).
+    /// `world`: [`surface_seen_texels`], the rule every reader of a stored
+    /// surface's geometric coverage shares.
     fn seen_row(
         &self,
         patch_frame: &OrientedPatch,
@@ -887,88 +881,14 @@ impl SurfaceCells {
         world: &[Vector3<f64>],
         view: &ProjectedImage<'_>,
     ) -> Vec<bool> {
-        let c = patch_frame.center.coords;
-        let (u, v, nf, e) = (
-            patch_frame.u_axis,
-            patch_frame.v_axis,
-            patch_frame.normal(),
-            patch_frame.half_extent[0],
-        );
-        let camera = view
-            .cam_from_world
-            .rotation
-            .camera_center(&view.cam_from_world.translation);
-        let top = decoded
-            .iter()
-            .filter(|h| h.is_finite())
-            .fold(f64::NEG_INFINITY, |m, &h| m.max(h));
-        // The surface's height at frame coordinates `s`, `t`, bilinear over
-        // the texel centres on it.
-        let surface_at = |s: f64, t: f64| -> Option<f64> {
-            let fx = ((s + 1.0) * r as f64 - 1.0) / 2.0;
-            let fy = ((1.0 - t) * r as f64 - 1.0) / 2.0;
-            let (x0, y0) = (fx.floor(), fy.floor());
-            let (wx, wy) = (fx - x0, fy - y0);
-            let (mut sum, mut weight) = (0.0, 0.0);
-            for (dy, ky) in [(0.0, 1.0 - wy), (1.0, wy)] {
-                for (dx, kx) in [(0.0, 1.0 - wx), (1.0, wx)] {
-                    let (x, y) = (x0 + dx, y0 + dy);
-                    if x < 0.0 || y < 0.0 || x >= r as f64 || y >= r as f64 {
-                        continue;
-                    }
-                    let h = decoded[y as usize * r + x as usize];
-                    if h.is_finite() && kx * ky > 0.0 {
-                        sum += kx * ky * h;
-                        weight += kx * ky;
-                    }
-                }
-            }
-            (weight > 0.0).then(|| sum / weight)
-        };
-        // A step moves half a texel across the square, so the ray leaves the
-        // square within `4 · R` steps.
-        let max_steps = 4 * r + 4;
-        let hidden = |i: usize| -> bool {
-            let p = world[i];
-            let d = (camera - p).normalize();
-            let (ds, dt, dz) = (d.dot(&u) / e, d.dot(&v) / e, d.dot(&nf) / e);
-            if dz <= 0.0 {
-                // A ray that leaves the surface downward, toward a camera
-                // behind the frame or at its grazing edge, passes under it.
-                return true;
-            }
-            let across = ds.hypot(dt);
-            if across < 1e-12 {
-                return false;
-            }
-            let q = p - c;
-            let (s0, t0, z0) = (q.dot(&u) / e, q.dot(&v) / e, q.dot(&nf) / e);
-            let step = (1.0 / r as f64) / across;
-            for k in 1..=max_steps {
-                let lam = step * k as f64;
-                let (s, t, z) = (s0 + ds * lam, t0 + dt * lam, z0 + dz * lam);
-                if s.abs() > 1.0 || t.abs() > 1.0 || z > top + HIDDEN_TOLERANCE {
-                    return false;
-                }
-                if surface_at(s, t).is_some_and(|h| z < h - HIDDEN_TOLERANCE) {
-                    return true;
-                }
-            }
-            false
-        };
-        let inside = |i: usize| {
-            view.camera
-                .project_homogeneous(view.cam_from_world, world[i], 1.0)
-                .is_some_and(|[px, py]| {
-                    px >= 0.0
-                        && py >= 0.0
-                        && px < f64::from(view.camera.width)
-                        && py < f64::from(view.camera.height)
-                })
-        };
-        (0..r * r)
-            .map(|i| decoded[i].is_finite() && inside(i) && !hidden(i))
-            .collect()
+        surface_seen_texels(
+            patch_frame,
+            r,
+            decoded,
+            world,
+            view.camera,
+            view.cam_from_world,
+        )
     }
 }
 

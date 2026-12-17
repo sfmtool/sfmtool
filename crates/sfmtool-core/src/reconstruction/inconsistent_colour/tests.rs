@@ -1,0 +1,1206 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Clearing inconsistent colour: the statistic and the rule on constructed
+//! tiles, and the step on the demo scene's five-view points with blocks
+//! painted into its photographs.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
+use super::rule::{bars, largest_region, near_identical_pairs, regions_at_least};
+use super::statistic::{compare, MIN_FIT_ROWS};
+use super::*;
+use crate::camera::image::ImageU8;
+use crate::camera::sampler::test_pool;
+use crate::numeric::splitmix64;
+use crate::patch::stored_bitmap::render_patch_bitmap;
+use crate::progress::Event;
+use crate::reconstruction::colour_model::ColourCalibrationOptions;
+use crate::reconstruction::data::default_demo_scene;
+
+// ---- Constructed tiles ----
+
+/// The side of the constructed tiles and of the demo scene's patches.
+const R: usize = 24;
+
+/// An expected error of one stored level in every plane and nothing else.
+const UNIT_MODEL: ErrorModel = ErrorModel {
+    floors: [[1.0, 0.0]; 3],
+    common_stops: 0.0,
+    chromatic_stops: 0.0,
+};
+
+/// A view read at every texel, at one photograph pixel per texel, whose
+/// colour at row `y` and column `x` is `colour(y, x)`.
+fn tile(row: usize, colour: impl Fn(usize, usize) -> [f32; 3]) -> View {
+    View {
+        row,
+        read: vec![true; R * R],
+        base: None,
+        encoded: (0..R * R).map(|k| colour(k / R, k % R)).collect(),
+        slope2: vec![1.0; R * R],
+        scale: 1.0,
+        direction: [0.0, 0.0, 1.0],
+        record_variance: [0.0; 3],
+    }
+}
+
+/// A grey step edge: 60 left of column `column`, 180 from it on.
+fn edge(row: usize, column: usize) -> View {
+    tile(
+        row,
+        move |_, x| if x < column { [60.0; 3] } else { [180.0; 3] },
+    )
+}
+
+fn count(flags: &[bool]) -> usize {
+    flags.iter().filter(|&&f| f).count()
+}
+
+#[test]
+fn a_view_displaced_by_one_texel_is_not_flagged_at_a_sharp_edge() {
+    // Three views with the edge at column 12 and one with it a texel over.
+    // Its column 12 holds 60 where the others hold 180, a difference of 120
+    // levels in each channel, and the consensus takes 60 one texel away, so
+    // the difference outside that range is nothing.
+    let views = [edge(0, 12), edge(1, 12), edge(2, 12), edge(3, 13)];
+    let refs: Vec<&View> = views.iter().collect();
+    let flagged = flag_point(&refs, R, &UNIT_MODEL, 1.0, 1);
+    for (j, flags) in flagged.flag.iter().enumerate() {
+        assert_eq!(count(flags), 0, "view {j}");
+    }
+    assert!(flagged.compared[3].q.iter().all(|&q| q == 0.0));
+    assert_eq!(count(&flagged.compared[3].ok), R * R);
+
+    // Three texels over, columns 13 and 14 are further than a texel from any
+    // consensus texel that holds 60, and are flagged, darker.
+    let views = [edge(0, 12), edge(1, 12), edge(2, 12), edge(3, 15)];
+    let refs: Vec<&View> = views.iter().collect();
+    let flagged = flag_point(&refs, R, &UNIT_MODEL, 1.0, 1);
+    let expected: Vec<bool> = (0..R * R).map(|k| k % R == 13 || k % R == 14).collect();
+    assert_eq!(flagged.flag[3], expected);
+    assert!((0..R * R)
+        .filter(|&k| expected[k])
+        .all(|k| flagged.compared[3].level[k] < -50.0));
+    for j in 0..3 {
+        assert_eq!(count(&flagged.flag[j]), 0, "view {j}");
+    }
+}
+
+#[test]
+fn the_difference_is_over_the_expected_error_of_the_floors_and_the_view_count() {
+    // One view 10 levels brighter in every channel over a block, against
+    // three that agree: the level plane differs by 10·√3, the chroma planes
+    // by nothing, and the expected variance is the floor of 4 levels² times
+    // 1 + (π/2)/3 for a median of three others.
+    let block = |y: usize, x: usize| (4..12).contains(&y) && (4..12).contains(&x);
+    let views = [
+        tile(0, |_, _| [100.0; 3]),
+        tile(1, |_, _| [100.0; 3]),
+        tile(2, |_, _| [100.0; 3]),
+        tile(3, |y, x| if block(y, x) { [110.0; 3] } else { [100.0; 3] }),
+    ];
+    let refs: Vec<&View> = views.iter().collect();
+    let read: Vec<&[bool]> = views.iter().map(|v| v.read.as_slice()).collect();
+    let model = ErrorModel {
+        floors: [[4.0, 0.0]; 3],
+        ..UNIT_MODEL
+    };
+    let compared = compare(&refs, &read, &read, R, &model);
+    let expected = 300.0 / (4.0 * (1.0 + std::f32::consts::FRAC_PI_2 / 3.0));
+    let inside = 6 * R + 6;
+    assert!((compared[3].q[inside] - expected).abs() < 1e-3 * expected);
+    assert!(compared[3].level[inside] > 0.0);
+    assert_eq!(compared[3].q[0], 0.0);
+    // The others are compared with a median the one view does not move.
+    assert!(compared[0].q.iter().all(|&q| q == 0.0));
+    // Where the other views are at a quarter of a photograph pixel per
+    // texel their blur is two texels, and the sharp view is blurred up to it
+    // before it is compared: the block's edge is spread, so its corner
+    // texel differs by a quarter of what it did and a texel in its middle by
+    // most of it.
+    let mut soft = views.clone();
+    for view in &mut soft[..3] {
+        view.scale = 0.25;
+    }
+    let refs: Vec<&View> = soft.iter().collect();
+    let blurred = compare(&refs, &read, &read, R, &model);
+    assert!(blurred[3].q[4 * R + 4] < 0.25 * compared[3].q[4 * R + 4]);
+    assert!(blurred[3].q[7 * R + 7] > 0.6 * expected);
+    assert!(blurred[3].q[7 * R + 7] < expected);
+}
+
+#[test]
+fn regions_are_four_connected_and_counted_by_size() {
+    // An L of five texels, a single texel touching it only at a corner, and
+    // a pair elsewhere.
+    let r = 6;
+    let mut mask = vec![false; r * r];
+    for k in [0, 6, 12, 13, 14, 21, 34, 35] {
+        mask[k] = true;
+    }
+    assert_eq!(largest_region(&mask, r), 5);
+    let big = regions_at_least(&mask, r, 2);
+    assert_eq!(count(&big), 7);
+    assert!(
+        !big[21],
+        "a texel that meets the L at a corner is not part of it"
+    );
+    assert_eq!(count(&regions_at_least(&mask, r, 6)), 0);
+    assert_eq!(largest_region(&vec![false; r * r], r), 0);
+}
+
+/// A null view on a 4 × 4 grid: `q` of 1 everywhere, and 10 over the 2 × 2
+/// block at the top left where `block`.
+fn null_view(block: bool) -> NullView {
+    NullView {
+        q: (0..16)
+            .map(|k| {
+                if block && k % 4 < 2 && k / 4 < 2 {
+                    10.0
+                } else {
+                    1.0
+                }
+            })
+            .collect(),
+        ok: vec![true; 16],
+    }
+}
+
+#[test]
+fn the_bar_and_the_minimum_region_are_quantiles_of_the_null_views() {
+    // A hundred null views, ten with a block of four texels at 10: 40 of
+    // 1600 texels, 2.5%.
+    let null: Vec<NullView> = (0..100).map(|k| null_view(k < 10)).collect();
+    let options = |texel_quantile: f64, view_quantile: f64| ClearInconsistentColourOptions {
+        texel_quantile,
+        view_quantile,
+        ..Default::default()
+    };
+    // At 0.95 the bar is the bulk's 1, the blocks are over it, and the
+    // largest region is 4 in a tenth of the views and 0 in the rest.
+    assert_eq!(bars(&null, 4, &options(0.95, 0.8)), (1.0, 1));
+    assert_eq!(bars(&null, 4, &options(0.95, 0.95)), (1.0, 5));
+    // At 0.99 the bar is the blocks' own 10, and nothing is over it.
+    assert_eq!(bars(&null, 4, &options(0.99, 0.95)), (10.0, 1));
+    // A texel that was not compared is not part of the null.
+    let mut masked = null.clone();
+    for view in &mut masked {
+        for k in [0, 1, 4, 5] {
+            view.ok[k] = false;
+        }
+    }
+    assert_eq!(bars(&masked, 4, &options(0.999, 0.95)), (1.0, 1));
+    // With no null view nothing can be flagged.
+    let (bar, min_region) = bars(&[], 4, &options(0.95, 0.95));
+    assert!(bar.is_infinite() && min_region > 16);
+}
+
+/// A view seen from `degrees` off the z axis, in the x–z plane, at `scale`.
+fn seen_from(degrees: f64, scale: f32) -> View {
+    let mut view = tile(0, |_, _| [100.0; 3]);
+    view.direction = [degrees.to_radians().sin(), 0.0, degrees.to_radians().cos()];
+    view.scale = scale;
+    view
+}
+
+#[test]
+fn near_identical_pairs_are_nearest_views_within_the_angle_and_the_scale_ratio() {
+    let options = ClearInconsistentColourOptions::default();
+    let pairs = |views: &[View]| {
+        let refs: Vec<&View> = views.iter().collect();
+        near_identical_pairs(&refs, &options)
+    };
+    // Two views 3° apart pair once. A third near them at 1.3 times the
+    // scale pairs with neither, and a fourth 40° off has no view within 5°.
+    assert_eq!(
+        pairs(&[
+            seen_from(0.0, 1.0),
+            seen_from(3.0, 1.0),
+            seen_from(3.5, 1.3),
+            seen_from(40.0, 1.0)
+        ]),
+        vec![(0, 1)]
+    );
+    // A chain: the first's nearest is the second, whose nearest is the
+    // third, and the third's nearest is the second again, which is the pair
+    // already counted.
+    assert_eq!(
+        pairs(&[
+            seen_from(0.0, 1.0),
+            seen_from(3.0, 1.0),
+            seen_from(5.5, 1.0)
+        ]),
+        vec![(0, 1), (1, 2)]
+    );
+    // 6° apart is not near-identical.
+    assert_eq!(pairs(&[seen_from(0.0, 1.0), seen_from(6.0, 1.0)]), vec![]);
+    // A scale ratio of 1.1 is within the limit.
+    assert_eq!(
+        pairs(&[seen_from(0.0, 1.0), seen_from(1.0, 1.1)]),
+        vec![(0, 1)]
+    );
+}
+
+/// A standard normal number, by Box and Muller's transform.
+fn normal(state: &mut u64) -> f32 {
+    let mut uniform = || (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64;
+    let (a, b) = (uniform().max(1e-300), uniform());
+    ((-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()) as f32
+}
+
+#[test]
+fn the_noise_floors_are_fitted_to_the_views_own_differences() {
+    // Five views of one grey, each texel and channel with noise of 3 stored
+    // levels. In the orthonormal basis each plane's noise is 3 levels too,
+    // and both floors' regressors are the same at one pixel per texel, so
+    // their sum is what the fit determines.
+    let mut state = 11;
+    let views: Vec<View> = (0..5)
+        .map(|row| {
+            let noise: Vec<[f32; 3]> = (0..R * R)
+                .map(|_| [0; 3].map(|_| 100.0 + 3.0 * normal(&mut state)))
+                .collect();
+            tile(row, |y, x| noise[y * R + x])
+        })
+        .collect();
+    let refs: Vec<&View> = views.iter().collect();
+    let model = ErrorModel {
+        floors: [[0.0; 2]; 3],
+        ..UNIT_MODEL
+    };
+    let rows = fit_rows(7, &refs, R, &model, 1.0);
+    assert_eq!(rows.len(), 5 * R * R);
+    let floors = fit_noise_floors(&rows).unwrap();
+    for (p, floor) in floors.iter().enumerate() {
+        let levels = (floor[0] + floor[1]).sqrt();
+        assert!((2.4..3.6).contains(&levels), "plane {p}: {levels}");
+    }
+    // A share of the texels is a share of the rows, the same ones each time.
+    let some = fit_rows(7, &refs, R, &model, 0.25);
+    assert!((500..940).contains(&some.len()), "{}", some.len());
+    assert_eq!(some.len(), fit_rows(7, &refs, R, &model, 0.25).len());
+    // Too few rows fit nothing.
+    let few = fit_rows(
+        7,
+        &refs,
+        R,
+        &model,
+        (MIN_FIT_ROWS / 4) as f64 / (5 * R * R) as f64,
+    );
+    assert!(few.len() < MIN_FIT_ROWS);
+    assert_eq!(fit_noise_floors(&few), None);
+    assert_eq!(fit_rows(7, &refs[..1], R, &model, 1.0).len(), 0);
+}
+
+/// One point read as `views`, with `reference` among them.
+fn point_read(views: Vec<View>, reference: Option<usize>) -> PointRead {
+    PointRead {
+        point: 0,
+        measured: false,
+        reference,
+        views,
+        not_judged: Vec::new(),
+    }
+}
+
+#[test]
+fn in_a_two_view_point_the_flag_goes_to_the_view_that_is_not_the_reference() {
+    // Two views that differ over a 6 × 6 block. Nothing says which of the
+    // two is right, and the rule alone flags the view with the block, whose
+    // region is the stronger. Whichever view is the reference, the other
+    // takes every flagged texel.
+    let block = |y: usize, x: usize| (8..14).contains(&y) && (8..14).contains(&x);
+    let views = || {
+        vec![
+            tile(0, |_, _| [100.0; 3]),
+            tile(1, |y, x| if block(y, x) { [200.0; 3] } else { [100.0; 3] }),
+        ]
+    };
+    let options = ClearInconsistentColourOptions::default();
+    for reference in [0, 1] {
+        let point = point_read(views(), Some(reference));
+        let judged = judge_point(&point, R, &UNIT_MODEL, 1.0, 1, &options);
+        let of = |row: usize| judged.views.iter().find(|v| v.row == row).unwrap();
+        let (kept, other) = (of(reference), of(1 - reference));
+        assert_eq!(
+            kept.decision,
+            ColourDecision::Clean,
+            "reference {reference}"
+        );
+        assert_eq!(kept.flagged_texels, 0);
+        assert_eq!(other.decision, ColourDecision::KeptWhole);
+        assert_eq!(other.flagged_texels, 36, "reference {reference}");
+        assert!(other.read_texels >= other.flagged_texels);
+        // The view with the block is brighter, and the one without darker.
+        let expected = if reference == 0 {
+            ColourDirection::Brighter
+        } else {
+            ColourDirection::Darker
+        };
+        assert_eq!(other.direction, Some(expected));
+    }
+    // A single view has nothing to be compared with.
+    let alone = judge_point(
+        &point_read(views().split_off(1), None),
+        R,
+        &UNIT_MODEL,
+        1.0,
+        1,
+        &options,
+    );
+    assert!(alone.views.is_empty());
+    assert_eq!(
+        alone.not_judged,
+        vec![(1, NotJudgedReason::TooFewCalibratedViews)]
+    );
+}
+
+#[test]
+fn a_view_is_retired_over_its_point_s_limit_and_cleared_or_kept_whole_under_it() {
+    // One view of four differs over a block of 12 × 12 texels, a quarter of
+    // the tile.
+    let block = |y: usize, x: usize| y < 12 && x < 12;
+    let views = || {
+        let mut views: Vec<View> = (0..3).map(|row| tile(row, |_, _| [100.0; 3])).collect();
+        views.push(tile(
+            3,
+            |y, x| {
+                if block(y, x) {
+                    [40.0; 3]
+                } else {
+                    [100.0; 3]
+                }
+            },
+        ));
+        views
+    };
+    let decide = |measured: bool, surface: f32, flat: f32| {
+        let mut point = point_read(views(), Some(0));
+        point.measured = measured;
+        if measured {
+            for view in &mut point.views {
+                view.base = Some(vec![true; R * R]);
+            }
+        }
+        let options = ClearInconsistentColourOptions {
+            max_flagged_share_surface: surface,
+            max_flagged_share_flat: flat,
+            ..Default::default()
+        };
+        let mut judged = judge_point(&point, R, &UNIT_MODEL, 1.0, 1, &options);
+        assert!(judged.not_judged.is_empty());
+        let view = judged.views.pop().unwrap();
+        assert_eq!((view.read_texels, view.flagged_texels), (576, 144));
+        assert_eq!(view.direction, Some(ColourDirection::Darker));
+        for other in &judged.views {
+            assert_eq!(other.decision, ColourDecision::Clean);
+        }
+        (view.decision, view.bits)
+    };
+    // The defaults are the two chosen limits.
+    let defaults = ClearInconsistentColourOptions::default();
+    assert_eq!(
+        defaults.max_flagged_share_surface,
+        MAX_FLAGGED_SHARE_SURFACE
+    );
+    assert_eq!(defaults.max_flagged_share_flat, MAX_FLAGGED_SHARE_FLAT);
+    assert_eq!(
+        (MAX_FLAGGED_SHARE_SURFACE, MAX_FLAGGED_SHARE_FLAT),
+        (0.33, 0.5)
+    );
+    // A quarter is under both, so the view stays: cleared on a measured
+    // point, with exactly the block's bits gone, and whole on a flat one,
+    // which is given no bits.
+    let (decision, bits) = decide(true, 0.33, 0.5);
+    assert_eq!(decision, ColourDecision::Cleared);
+    let expected: Vec<bool> = (0..R * R).map(|k| !block(k / R, k % R)).collect();
+    assert_eq!(bits, Some(expected));
+    assert_eq!(decide(false, 0.33, 0.5), (ColourDecision::KeptWhole, None));
+    // Each state reads its own limit: a limit under a quarter retires the
+    // view of the state it is the limit of, and only that one.
+    assert_eq!(decide(true, 0.2, 0.5), (ColourDecision::Retired, None));
+    assert_eq!(decide(false, 0.33, 0.2), (ColourDecision::Retired, None));
+    assert_eq!(decide(true, 0.33, 0.2).0, ColourDecision::Cleared);
+    assert_eq!(decide(false, 0.2, 0.5).0, ColourDecision::KeptWhole);
+    // At the limit is not over it.
+    assert_eq!(decide(true, 0.25, 0.5).0, ColourDecision::Cleared);
+    assert_eq!(decide(false, 0.33, 0.25).0, ColourDecision::KeptWhole);
+}
+
+#[test]
+fn options_out_of_range_are_errors() {
+    let bad = |change: fn(&mut ClearInconsistentColourOptions)| {
+        let mut options = ClearInconsistentColourOptions::default();
+        change(&mut options);
+        matches!(
+            options.validate(),
+            Err(ClearInconsistentColourError::Options(_))
+        )
+    };
+    assert!(ClearInconsistentColourOptions::default().validate().is_ok());
+    assert!(bad(|o| o.texel_quantile = 1.0));
+    assert!(bad(|o| o.texel_quantile = f64::NAN));
+    assert!(bad(|o| o.view_quantile = 0.0));
+    assert!(bad(|o| o.max_flagged_share_surface = 1.5));
+    assert!(bad(|o| o.max_flagged_share_flat = -0.1));
+    assert!(bad(|o| o.max_flagged_share_flat = f32::NAN));
+    assert!(bad(|o| o.pair_max_angle_deg = 0.0));
+    assert!(bad(|o| o.pair_max_scale_ratio = 0.9));
+    assert!(bad(|o| o.pair_max_scale_ratio = f64::INFINITY));
+    assert!(bad(|o| o.sampler = SamplerChoice::PerView {
+        anisotropic_threshold: f64::NAN
+    }));
+}
+
+// ---- The step on the demo scene ----
+
+/// A photograph's width, height and interleaved RGB bytes.
+type Pixels = (u32, u32, Vec<u8>);
+
+/// The demo scene's five photographs.
+fn demo_pixels() -> Vec<Pixels> {
+    default_demo_scene()
+        .photographs()
+        .iter()
+        .map(|p| (p.width(), p.height(), p.data().to_vec()))
+        .collect()
+}
+
+/// `pixels` with a square of side `size` at `(x0, y0)` of photograph `image`
+/// set to the grey `value`.
+fn painted(pixels: &[Pixels], image: usize, x0: i64, y0: i64, size: i64, value: u8) -> Vec<Pixels> {
+    let mut pixels = pixels.to_vec();
+    let (w, h, data) = &mut pixels[image];
+    for y in y0.max(0)..(y0 + size).min(i64::from(*h)) {
+        for x in x0.max(0)..(x0 + size).min(i64::from(*w)) {
+            let k = (y * i64::from(*w) + x) as usize * 3;
+            data[k..k + 3].fill(value);
+        }
+    }
+    pixels
+}
+
+/// A reconstruction's cameras and poses with photographs for them.
+struct Photographs {
+    cameras: Vec<crate::camera::CameraIntrinsics>,
+    poses: Vec<RigidTransform>,
+    sources: Vec<TiledPhotograph>,
+}
+
+impl Photographs {
+    fn new(recon: &SfmrReconstruction, pixels: &[Pixels]) -> Self {
+        Self {
+            cameras: (recon.image_set.all_image_intrinsics().into_iter())
+                .map(std::borrow::Cow::into_owned)
+                .collect(),
+            poses: image_poses(recon),
+            sources: pixels
+                .iter()
+                .map(|(w, h, data)| {
+                    TiledPhotograph::from_image(ImageU8::new(*w, *h, 3, data.clone()).unwrap())
+                })
+                .collect(),
+        }
+    }
+
+    fn views(&self) -> Vec<Option<ProjectedImage<'_>>> {
+        (0..self.cameras.len())
+            .map(|i| {
+                Some(ProjectedImage {
+                    camera: &self.cameras[i],
+                    cam_from_world: &self.poses[i],
+                    source: &self.sources[i],
+                })
+            })
+            .collect()
+    }
+}
+
+/// The demo scene's points that all five cameras see, 79 points and 395
+/// observations on flat patches, with the colour model calibrated on the
+/// scene's photographs. Built once.
+fn demo() -> &'static SfmrReconstruction {
+    static RECON: OnceLock<SfmrReconstruction> = OnceLock::new();
+    RECON.get_or_init(|| {
+        let recon = default_demo_scene()
+            .reconstruction(&Progress::none())
+            .unwrap();
+        let photographs = Photographs::new(&recon, &demo_pixels());
+        let (recon, calibration) = recon
+            .calibrate_colour_model(
+                &photographs.views(),
+                test_pool(),
+                &ColourCalibrationOptions::default(),
+                &Progress::none(),
+            )
+            .unwrap();
+        assert!(calibration.model.images().iter().all(|r| r.calibrated));
+        let offsets = &recon.point_set.observation_offsets;
+        let five: Vec<bool> = (0..recon.point_count())
+            .map(|p| offsets[p + 1] - offsets[p] == 5)
+            .collect();
+        let recon = recon.filter_points_by_mask(&five);
+        assert_eq!(
+            (recon.point_count(), recon.point_set.tracks.len()),
+            (79, 395)
+        );
+        recon
+    })
+}
+
+/// [`demo`] holding patch surfaces, every point measured with a flat surface
+/// that every observation sees all of.
+fn measured() -> SfmrReconstruction {
+    let mut recon = demo().to_patch_surfaces(&Progress::none()).unwrap();
+    let mut surface = (**recon.point_set.patch_surface.as_ref().unwrap()).clone();
+    surface
+        .status
+        .fill(sfmtool_sfmr_format::PatchSurfaceStatus::Measured.code());
+    recon.point_set.patch_surface = Some(Arc::new(surface));
+    recon.point_set.validate_patch_surface().unwrap();
+    recon
+}
+
+/// Options under which the demo scene's five cameras give near-identical
+/// pairs: each view pairs with the view nearest it, whatever the angle.
+fn wide() -> ClearInconsistentColourOptions {
+    ClearInconsistentColourOptions {
+        pair_max_angle_deg: 180.0,
+        pair_max_scale_ratio: 1e6,
+        min_null_pairs: 1,
+        ..Default::default()
+    }
+}
+
+/// [`wide`] with no view of a measured point retired, so every run judges
+/// the same views.
+fn wide_keeping() -> ClearInconsistentColourOptions {
+    ClearInconsistentColourOptions {
+        max_flagged_share_surface: 1.0,
+        ..wide()
+    }
+}
+
+fn run(
+    recon: &SfmrReconstruction,
+    pixels: &[Pixels],
+    options: &ClearInconsistentColourOptions,
+) -> (SfmrReconstruction, ClearInconsistentColourReport) {
+    let photographs = Photographs::new(recon, pixels);
+    clear_inconsistent_colour_at_views(
+        recon,
+        &photographs.views(),
+        test_pool(),
+        options,
+        &Progress::none(),
+    )
+    .unwrap()
+}
+
+/// The point the tests paint over: the first, whose views are its rows 0 to
+/// 4 in images 0 to 4, with the view in image 1 its reference.
+const POINT: usize = 0;
+/// The row of [`POINT`]'s view that is not its reference, in image 0.
+const OTHER_ROW: usize = 0;
+/// The row of [`POINT`]'s reference view, in image 1.
+const REFERENCE_ROW: usize = 1;
+
+/// The whole pixel under the keypoint of observation `row`.
+fn keypoint_pixel(recon: &SfmrReconstruction, row: usize) -> (i64, i64) {
+    let keypoints = recon.keypoints_xy().unwrap();
+    (keypoints[[row, 0]] as i64, keypoints[[row, 1]] as i64)
+}
+
+/// The scene's photographs with a square of `size` pixels of the grey
+/// `value` over the lower right of the tile of observation `row`, starting a
+/// pixel up and left of its keypoint. A side of 12 covers about a fifth of
+/// the tile.
+fn with_block(row: usize, size: i64, value: u8) -> Vec<Pixels> {
+    let recon = demo();
+    let image = recon.point_set.tracks[row].image_index as usize;
+    let (x, y) = keypoint_pixel(recon, row);
+    painted(&demo_pixels(), image, x - 1, y - 1, size, value)
+}
+
+/// The scene's photographs with a square of 40 pixels of the grey `value`
+/// centred on the keypoint of observation `row`, which covers its tile.
+fn with_cover(row: usize, value: u8) -> Vec<Pixels> {
+    let recon = demo();
+    let image = recon.point_set.tracks[row].image_index as usize;
+    let (x, y) = keypoint_pixel(recon, row);
+    painted(&demo_pixels(), image, x - 20, y - 20, 40, value)
+}
+
+fn all_set(recon: &SfmrReconstruction, row: usize) -> bool {
+    stored_bits(recon, row).unwrap().iter().all(|&bit| bit)
+}
+
+#[test]
+fn the_test_point_is_the_one_the_tests_assume() {
+    let set = &demo().point_set;
+    assert_eq!(set.observation_offsets[POINT..POINT + 2], [0, 5]);
+    let images: Vec<u32> = set.tracks[0..5].iter().map(|t| t.image_index).collect();
+    assert_eq!(images, [0, 1, 2, 3, 4]);
+    assert_eq!(set.reference_observation_row(POINT), Some(REFERENCE_ROW));
+    assert_ne!(OTHER_ROW, REFERENCE_ROW);
+}
+
+#[test]
+fn a_block_in_one_photograph_is_flagged_and_cleared_in_that_view_only_brighter_or_darker() {
+    let recon = measured();
+    // Without a block every view of the point is clean.
+    let (_, clean) = run(&recon, &demo_pixels(), &wide());
+    for row in 0..5 {
+        assert_eq!(clean.observations[row].decision, ColourDecision::Clean);
+    }
+    for (value, direction) in [
+        (235, ColourDirection::Brighter),
+        (20, ColourDirection::Darker),
+    ] {
+        let (out, report) = run(&recon, &with_block(OTHER_ROW, 12, value), &wide());
+        let view = report.observations[OTHER_ROW];
+        assert_eq!(view.decision, ColourDecision::Cleared, "{value}");
+        assert_eq!(view.direction, Some(direction));
+        assert_eq!(view.read_texels, 576);
+        assert!((50..=180).contains(&view.flagged_texels), "{view:?}");
+        // Its flagged texels' bits are cleared, and no other.
+        let bits = stored_bits(&out, OTHER_ROW).unwrap();
+        assert_eq!(
+            bits.iter().filter(|&&bit| !bit).count(),
+            view.flagged_texels as usize
+        );
+        // The point's other views are clean and see every texel.
+        for row in (0..5).filter(|&row| row != OTHER_ROW) {
+            let other = report.observations[row];
+            assert_eq!(other.decision, ColourDecision::Clean, "row {row}");
+            assert_eq!((other.read_texels, other.flagged_texels), (576, 0));
+            assert!(all_set(&out, row));
+        }
+        assert_eq!(out.point_set.observation_offsets[POINT + 1], 5);
+        assert!(report.reference_changes.iter().all(|c| c.point != 0));
+        assert_eq!(
+            out.point_set.reference_observation_row(POINT),
+            Some(REFERENCE_ROW)
+        );
+        out.point_set.validate_patch_surface().unwrap();
+        assert!(report.changed && report.rows_changed >= 1);
+        assert_eq!(report.surface.judged, 395);
+        assert_eq!(report.flat.judged, 0);
+        assert_eq!(
+            (0..5).map(|i| report.images[i].flagged()).sum::<usize>(),
+            report.counts.flagged()
+        );
+        assert!(report.images[0].flagged() >= 1);
+    }
+}
+
+#[test]
+fn a_view_covered_by_a_block_is_retired_on_a_flat_and_on_a_measured_point() {
+    for recon in [demo().clone(), measured()] {
+        let (out, report) = run(&recon, &with_cover(OTHER_ROW, 235), &wide());
+        let view = report.observations[OTHER_ROW];
+        assert_eq!(view.decision, ColourDecision::Retired);
+        assert!(view.flagged_share() > 0.9, "{view:?}");
+        // Its observation is gone and the point's four others stay.
+        let set = &out.point_set;
+        assert_eq!(set.observation_offsets[POINT + 1], 4);
+        let images: Vec<u32> = set.tracks[0..4].iter().map(|t| t.image_index).collect();
+        assert_eq!(images, [1, 2, 3, 4]);
+        assert_eq!(set.tracks.len(), 395 - report.counts.retired);
+        assert!(report.counts.retired >= 1);
+        let point = report.points[POINT];
+        assert_eq!(
+            (
+                point.observations_before,
+                point.observations_after,
+                point.retired
+            ),
+            (5, 4, 1)
+        );
+        assert!(!point.dropped && report.dropped_points.is_empty());
+        set.validate_patch_surface().unwrap();
+        assert_eq!(set.reference_observation_row(POINT), Some(0));
+    }
+}
+
+#[test]
+fn a_flat_point_is_given_no_cleared_bit() {
+    // The same block that is cleared on a measured point: on a point with no
+    // patch surface, and on an unmeasured point of a reconstruction that
+    // holds patch surfaces, the view is kept whole.
+    let pixels = with_block(OTHER_ROW, 12, 235);
+    let (out, report) = run(demo(), &pixels, &wide());
+    let view = report.observations[OTHER_ROW];
+    assert_eq!(view.decision, ColourDecision::KeptWhole);
+    assert!((50..=180).contains(&view.flagged_texels), "{view:?}");
+    assert_eq!(view.direction, Some(ColourDirection::Brighter));
+    assert!(out.point_set.patch_surface().is_none());
+    assert_eq!(out.point_set.tracks.len(), 395 - report.counts.retired);
+    assert_eq!((report.rows_changed, report.counts.cleared), (0, 0));
+    assert_eq!((report.flat.judged, report.surface.judged), (395, 0));
+    assert!(report.counts.kept_whole >= 1);
+
+    let unmeasured = demo().to_patch_surfaces(&Progress::none()).unwrap();
+    let (out, held) = run(&unmeasured, &pixels, &wide());
+    assert_eq!(held.observations, report.observations);
+    assert_eq!((held.rows_changed, held.counts.cleared), (0, 0));
+    // Every row is still the default row, which is what the format requires
+    // of an unmeasured point.
+    out.point_set.validate_patch_surface().unwrap();
+    for row in 0..out.point_set.tracks.len() {
+        assert!(all_set(&out, row), "row {row}");
+    }
+}
+
+/// `recon` with the 8 × 8 block of texels at the top left cleared in the
+/// visibility bits of observation `row`.
+fn with_cleared_block(recon: &SfmrReconstruction, row: usize) -> SfmrReconstruction {
+    let mut recon = recon.clone();
+    let mut surface = (**recon.point_set.patch_surface.as_ref().unwrap()).clone();
+    for k in (0..R * R).filter(|k| k / R < 8 && k % R < 8) {
+        surface.visibility_y_x_bits[[row, k / 8]] &= !(1 << (k % 8));
+    }
+    recon.point_set.patch_surface = Some(Arc::new(surface));
+    recon.point_set.validate_patch_surface().unwrap();
+    recon
+}
+
+/// `recon` with only the images `calibrated` marks calibrated.
+fn calibrated_only(recon: &SfmrReconstruction, calibrated: [bool; 5]) -> SfmrReconstruction {
+    let images: Vec<Option<usize>> = (0..5).map(|i| calibrated[i].then_some(i)).collect();
+    let stored = recon
+        .colour_model()
+        .rearranged(&images, &[Some(0)])
+        .unwrap();
+    recon.with_colour_model(stored).unwrap()
+}
+
+#[test]
+fn a_view_that_is_not_judged_keeps_its_observation_and_bits_and_is_reported_as_not_judged() {
+    // The view of the point in image 2 holds cleared bits, and its
+    // photograph has a block over all of its tile. Image 2 is not
+    // calibrated.
+    const ROW: usize = 2;
+    let recon = calibrated_only(
+        &with_cleared_block(&measured(), ROW),
+        [true, true, false, true, true],
+    );
+    let before = stored_bits(&recon, ROW).unwrap();
+    assert_eq!(before.iter().filter(|&&bit| !bit).count(), 64);
+    let pixels = with_cover(ROW, 235);
+    let (out, report) = run(&recon, &pixels, &wide());
+    let reason = NotJudgedReason::ImageNotCalibrated;
+    for o in report.observations.iter().filter(|o| o.image == 2) {
+        assert_eq!(o.decision, ColourDecision::NotJudged(reason));
+        assert_eq!((o.read_texels, o.flagged_texels, o.direction), (0, 0, None));
+    }
+    assert_eq!(report.counts.not_judged, [79, 0, 0, 0, 0, 0]);
+    assert_eq!(report.counts.judged, 316);
+    assert_eq!(
+        report.counts.clean + report.counts.flagged() + report.counts.not_judged_total(),
+        395
+    );
+    assert_eq!(
+        (report.images[2].judged, report.images[2].clean),
+        (0, 0),
+        "a view not judged is not counted as clean"
+    );
+    assert_eq!(report.images[2].not_judged_total(), 79);
+    assert_eq!(report.points[POINT].judged, 4);
+    // The observation and its bits are as they were.
+    assert_eq!(out.point_set.observation_offsets[POINT + 1], 5);
+    assert_eq!(stored_bits(&out, ROW).unwrap(), before);
+    // The same view, calibrated, is retired for the block.
+    let (_, judged) = run(&with_cleared_block(&measured(), ROW), &pixels, &wide());
+    assert_eq!(judged.observations[ROW].decision, ColourDecision::Retired);
+
+    // An image with no photograph is not judged either, and says so.
+    let photographs = Photographs::new(&recon, &demo_pixels());
+    let mut views = photographs.views();
+    views[3] = None;
+    let (_, report) =
+        clear_inconsistent_colour_at_views(&recon, &views, test_pool(), &wide(), &Progress::none())
+            .unwrap();
+    assert_eq!(report.counts.not_judged, [79, 79, 0, 0, 0, 0]);
+    assert_eq!(report.counts.judged, 237);
+    for o in report.observations.iter().filter(|o| o.image == 3) {
+        let reason = NotJudgedReason::NoPhotograph;
+        assert_eq!(o.decision, ColourDecision::NotJudged(reason));
+    }
+
+    // With one calibrated image no point has two views to compare: nothing
+    // is judged, nothing is flagged and nothing changes.
+    let one = calibrated_only(&recon, [true, false, false, false, false]);
+    let (out, report) = run(&one, &pixels, &wide());
+    assert_eq!(report.counts.not_judged, [316, 0, 0, 0, 79, 0]);
+    assert_eq!((report.counts.judged, report.null_view_count), (0, 0));
+    assert!(report.bar.is_infinite() && !report.noise_floors_fitted);
+    assert!(!report.changed);
+    assert_eq!(stored_bits(&out, ROW).unwrap(), before);
+    assert_eq!(out.point_set.tracks.len(), 395);
+    // With none, there is no colour to judge by.
+    let none = recon
+        .with_colour_model(crate::reconstruction::colour_model::StoredColourModel::identity(5, 1))
+        .unwrap();
+    let photographs = Photographs::new(&none, &pixels);
+    assert!(matches!(
+        clear_inconsistent_colour_at_views(
+            &none,
+            &photographs.views(),
+            test_pool(),
+            &wide(),
+            &Progress::none()
+        ),
+        Err(ClearInconsistentColourError::NotCalibrated)
+    ));
+}
+
+#[test]
+fn a_flagged_reference_view_is_replaced_by_the_rule_s_choice_among_the_unflagged_views() {
+    let recon = demo();
+    let pixels = with_block(REFERENCE_ROW, 12, 235);
+    let (out, report) = run(recon, &pixels, &wide());
+    let view = report.observations[REFERENCE_ROW];
+    assert_eq!(view.decision, ColourDecision::KeptWhole);
+    for row in (0..5).filter(|&row| row != REFERENCE_ROW) {
+        assert_eq!(report.observations[row].decision, ColourDecision::Clean);
+    }
+    // What the reference-view rule picks among the four views with no flag.
+    let photographs = Photographs::new(recon, &pixels);
+    let views: Vec<ProjectedImage<'_>> = photographs.views().into_iter().flatten().collect();
+    let cloud = PatchCloud::from_stored_patch_frames(recon)
+        .unwrap()
+        .unwrap();
+    let keypoints = recon.keypoints_xy().unwrap();
+    let rows = [0, 2, 3, 4];
+    let expected = render_patch_bitmap(
+        cloud.patch(POINT),
+        &views,
+        test_pool(),
+        &rows.map(|row| row as u32),
+        &rows.map(|row| {
+            [
+                f64::from(keypoints[[row, 0]]),
+                f64::from(keypoints[[row, 1]]),
+            ]
+        }),
+        |_| None,
+        &KeypointSubpixelParams::default(),
+        &Progress::none(),
+    )
+    .unwrap()
+    .unwrap();
+    let chosen = rows[expected.reference];
+    let change = *(report.reference_changes.iter())
+        .find(|c| c.point == POINT as u32)
+        .unwrap();
+    assert_eq!(
+        change,
+        ReferenceChange {
+            point: POINT as u32,
+            from_image: 1,
+            from_flagged_share: view.flagged_share(),
+            to_image: Some(chosen as u32),
+            outcome: ReferenceOutcome::ReplacedByUnflagged,
+        }
+    );
+    assert!(report.points[POINT].reference_flagged);
+    assert_eq!(out.point_set.reference_observation_row(POINT), Some(chosen));
+    // The stored bitmap is made again: it is the new reference's render.
+    assert_eq!(report.remade, RemadeBitmaps::RenderedAgain);
+    let bitmaps = out.point_set.patch_bitmaps_y_x_rgba.as_ref().unwrap();
+    let stored: Vec<u8> = (bitmaps.index_axis(ndarray::Axis(0), POINT).iter())
+        .copied()
+        .collect();
+    assert_eq!(stored, expected.rgba);
+    let was = recon.point_set.patch_bitmaps_y_x_rgba.as_ref().unwrap();
+    assert_ne!(
+        stored,
+        (was.index_axis(ndarray::Axis(0), POINT).iter())
+            .copied()
+            .collect::<Vec<u8>>()
+    );
+    // A point whose reference has no flag keeps it.
+    assert!(report.reference_changes.iter().all(|c| {
+        report.observations[recon
+            .point_set
+            .reference_observation_row(c.point as usize)
+            .unwrap()]
+        .flagged_texels
+            > 0
+    }));
+}
+
+#[test]
+fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
+    let recon = demo();
+    let photographs = Photographs::new(recon, &demo_pixels());
+    let views = photographs.views();
+    let cloud = PatchCloud::from_stored_patch_frames(recon)
+        .unwrap()
+        .unwrap();
+    let context = Context {
+        recon,
+        cloud: &cloud,
+        views: &views,
+        pool: test_pool(),
+        records: vec![None; 5],
+        record_variances: vec![[0.0; 3]; 5],
+        keypoints: recon.keypoints_xy().unwrap(),
+        resolution: R,
+        sampler: SamplerChoice::default(),
+    };
+    // Every view of every point judged and clean, but the test point's,
+    // which are flagged over `flagged` texels of 576.
+    let decisions = |flagged: [u32; 5], retired: [bool; 5]| {
+        let mut observations: Vec<ObservationColourDecision> = (recon.point_set.tracks.iter())
+            .map(|t| ObservationColourDecision {
+                point: t.point_index,
+                image: t.image_index,
+                decision: ColourDecision::Clean,
+                read_texels: 576,
+                flagged_texels: 0,
+                direction: None,
+            })
+            .collect();
+        let mut gone = vec![false; observations.len()];
+        for row in 0..5 {
+            observations[row].flagged_texels = flagged[row];
+            observations[row].decision = match (flagged[row], retired[row]) {
+                (0, _) => ColourDecision::Clean,
+                (_, true) => ColourDecision::Retired,
+                (_, false) => ColourDecision::KeptWhole,
+            };
+            gone[row] = retired[row];
+        }
+        let changes =
+            choose_references(&context, recon, &observations, &gone, &Progress::none()).unwrap();
+        assert_eq!(changes.len(), 1);
+        (changes[0].to_image, changes[0].outcome)
+    };
+    let kept = [false; 5];
+    assert_eq!(
+        decisions([300, 400, 50, 200, 120], kept),
+        (Some(2), ReferenceOutcome::ReplacedByLeastFlagged)
+    );
+    // The reference itself can be the least flagged, and stays.
+    assert_eq!(
+        decisions([300, 40, 50, 200, 120], kept),
+        (Some(1), ReferenceOutcome::Kept)
+    );
+    // A retired view is not a candidate.
+    assert_eq!(
+        decisions(
+            [300, 400, 500, 200, 120],
+            [false, false, true, false, false]
+        ),
+        (Some(4), ReferenceOutcome::ReplacedByLeastFlagged)
+    );
+    // One view with no flag is chosen whatever the others' shares.
+    assert_eq!(
+        decisions([300, 400, 50, 0, 120], kept),
+        (Some(3), ReferenceOutcome::ReplacedByUnflagged)
+    );
+    // With every view but one retired the point is dropped and has no
+    // reference.
+    assert_eq!(
+        decisions([300, 400, 500, 200, 120], [true, true, true, false, true]),
+        (None, ReferenceOutcome::NoReference)
+    );
+}
+
+#[test]
+fn a_second_run_writes_the_same_bits_and_a_view_that_no_longer_differs_gets_its_texels_back() {
+    let recon = measured();
+    let options = wide_keeping();
+    let pixels = with_block(OTHER_ROW, 12, 235);
+    let (first, report) = run(&recon, &pixels, &options);
+    let view = report.observations[OTHER_ROW];
+    assert_eq!(view.decision, ColourDecision::Cleared);
+    assert_eq!(report.counts.retired, 0);
+    let cleared = stored_bits(&first, OTHER_ROW).unwrap();
+    assert_eq!(
+        cleared.iter().filter(|&&bit| !bit).count(),
+        view.flagged_texels as usize
+    );
+
+    // Again on its own result: the same views are flagged over the same
+    // texels and nothing is written, though the cleared texels' bits are
+    // already clear.
+    let (second, again) = run(&first, &pixels, &options);
+    assert_eq!(again.observations, report.observations);
+    assert_eq!(
+        (again.bar, again.min_region_texels),
+        (report.bar, report.min_region_texels)
+    );
+    assert_eq!((again.rows_changed, again.changed), (0, false));
+    assert_eq!(stored_bits(&second, OTHER_ROW).unwrap(), cleared);
+
+    // With the block gone from the photograph the view is clean, and its
+    // cleared bits are set again.
+    let (restored, clean) = run(&first, &demo_pixels(), &options);
+    assert_eq!(
+        clean.observations[OTHER_ROW].decision,
+        ColourDecision::Clean
+    );
+    assert!(clean.rows_changed >= 1);
+    assert!(all_set(&restored, OTHER_ROW));
+    assert_eq!(restored.point_set.tracks.len(), 395);
+}
+
+#[test]
+fn a_view_whose_keypoint_is_put_right_gets_back_the_texels_its_wrong_place_lost() {
+    // A block beside the test point's tile in image 0, five pixels clear of
+    // it. With the view's keypoint 16 pixels towards the block its tile
+    // takes the block in, and is cleared there. The keypoint put back, the
+    // same step sets the bits again.
+    let (x, y) = keypoint_pixel(demo(), OTHER_ROW);
+    let pixels = painted(&demo_pixels(), 0, x + 18, y - 7, 14, 235);
+    let options = wide_keeping();
+    let recon = measured();
+    let (_, right) = run(&recon, &pixels, &options);
+    assert_eq!(
+        right.observations[OTHER_ROW].decision,
+        ColourDecision::Clean
+    );
+
+    let mut misplaced = recon.clone();
+    misplaced.point_set.keypoints_xy.as_mut().unwrap()[[OTHER_ROW, 0]] += 16.0;
+    let (out, wrong) = run(&misplaced, &pixels, &options);
+    let view = wrong.observations[OTHER_ROW];
+    assert_eq!(view.decision, ColourDecision::Cleared);
+    let lost = stored_bits(&out, OTHER_ROW).unwrap();
+    assert!(lost.iter().filter(|&&bit| !bit).count() >= 40, "{view:?}");
+    assert_eq!(out.point_set.tracks.len(), 395);
+
+    let mut fixed = out.clone();
+    fixed.point_set.keypoints_xy = recon.point_set.keypoints_xy.clone();
+    let (out, after) = run(&fixed, &pixels, &options);
+    assert_eq!(
+        after.observations[OTHER_ROW].decision,
+        ColourDecision::Clean
+    );
+    assert!(all_set(&out, OTHER_ROW));
+}
+
+#[test]
+fn the_bars_come_from_near_identical_pairs_and_from_every_view_where_there_are_too_few() {
+    let recon = demo();
+    let pixels = demo_pixels();
+    // The scene's five cameras are far more than 5° apart: no pair, and the
+    // bars are read from all 395 views.
+    let (_, fallback) = run(recon, &pixels, &ClearInconsistentColourOptions::default());
+    assert_eq!(fallback.null, NullSource::AllViews);
+    assert_eq!(
+        (fallback.null_pair_count, fallback.null_view_count),
+        (0, 395)
+    );
+    assert!(fallback.noise_floors_fitted);
+    // With any angle allowed each view pairs with its nearest.
+    let (_, pairs) = run(recon, &pixels, &wide());
+    assert_eq!(pairs.null, NullSource::NearIdenticalPairs);
+    assert!(
+        (100..395).contains(&pairs.null_pair_count),
+        "{}",
+        pairs.null_pair_count
+    );
+    assert_eq!(pairs.null_view_count, pairs.null_pair_count);
+    assert!(pairs.bar.is_finite() && pairs.bar > 0.0);
+    assert!((1..=576).contains(&pairs.min_region_texels));
+    // Asked for more pairs than there are, it falls back and says so.
+    let (_, short) = run(
+        recon,
+        &pixels,
+        &ClearInconsistentColourOptions {
+            min_null_pairs: 1000,
+            ..wide()
+        },
+    );
+    assert_eq!(short.null, NullSource::AllViews);
+    assert_eq!(
+        (short.null_pair_count, short.null_view_count),
+        (pairs.null_pair_count, 395)
+    );
+    assert_eq!(
+        (short.bar, short.min_region_texels),
+        (fallback.bar, fallback.min_region_texels)
+    );
+    assert_ne!(short.bar, pairs.bar);
+}
+
+#[test]
+fn bad_views_and_a_cancelled_call_are_errors_and_the_phases_are_reported_in_order() {
+    let recon = demo();
+    let photographs = Photographs::new(recon, &demo_pixels());
+    let views = photographs.views();
+    let call = |recon: &SfmrReconstruction,
+                views: &[Option<ProjectedImage<'_>>],
+                progress: &Progress<'_>| {
+        clear_inconsistent_colour_at_views(recon, views, test_pool(), &wide(), progress)
+            .map(|(_, report)| report)
+    };
+    assert!(matches!(
+        call(recon, &views[..4], &Progress::none()),
+        Err(ClearInconsistentColourError::ViewCount {
+            views: 4,
+            images: 5
+        })
+    ));
+    let mut no_keypoints = recon.clone();
+    no_keypoints.point_set.keypoints_xy = None;
+    assert!(matches!(
+        call(&no_keypoints, &views, &Progress::none()),
+        Err(ClearInconsistentColourError::NoInlineKeypoints)
+    ));
+    let bad = ClearInconsistentColourOptions {
+        texel_quantile: 2.0,
+        ..wide()
+    };
+    assert!(matches!(
+        clear_inconsistent_colour_at_views(recon, &views, test_pool(), &bad, &Progress::none()),
+        Err(ClearInconsistentColourError::Options(_))
+    ));
+
+    let events = std::sync::Mutex::new(Vec::<String>::new());
+    let flag = AtomicBool::new(false);
+    let cancel_at_judging = AtomicBool::new(false);
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase, .. } = event {
+            events.lock().unwrap().push(phase.to_owned());
+            if phase == "judge views" && cancel_at_judging.load(Ordering::Relaxed) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    };
+    let progress = Progress::to(&sink).cancelled_by(&flag);
+    call(recon, &views, &progress).unwrap();
+    {
+        let events = events.lock().unwrap();
+        let at = |name: &str| events.iter().position(|e| e == name).unwrap();
+        let order = [
+            "read noise floors",
+            "read null views",
+            "judge views",
+            "choose references",
+            "write back",
+        ]
+        .map(at);
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{events:?}");
+    }
+    // Cancelled as the judging begins, and before anything.
+    events.lock().unwrap().clear();
+    cancel_at_judging.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        call(recon, &views, &progress),
+        Err(ClearInconsistentColourError::Cancelled)
+    ));
+    assert!(events.lock().unwrap().iter().all(|e| e != "write back"));
+    events.lock().unwrap().clear();
+    assert!(matches!(
+        call(recon, &views, &progress),
+        Err(ClearInconsistentColourError::Cancelled)
+    ));
+    assert!(events.lock().unwrap().is_empty());
+}

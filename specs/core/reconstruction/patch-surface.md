@@ -613,7 +613,10 @@ surface adds no case of its own:
   point they write that the carry rule leaves measured, with its bitmap
   (`follow_measured_surfaces`); and `drop_patch_surfaces`, for each point it
   leaves unmeasured that was measured, on its flat tile. Each of these reads an
-  unmeasured point on the flat tile, as without a surface.
+  unmeasured point on the flat tile, as without a surface. Clearing
+  inconsistent colour reads again, with its bitmap, each point whose
+  visibility bits or reference observation it changed
+  ([clear-inconsistent-colour.md § What is written](clear-inconsistent-colour.md#what-is-written)).
 - **Written from the bench's evaluation**: a commit from the bench writes the
   rows its evaluation read, through the track's surface where that surface,
   read in the track's frame, is measured and through the flat square where it

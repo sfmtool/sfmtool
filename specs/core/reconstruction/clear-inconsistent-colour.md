@@ -1,0 +1,437 @@
+# Clear Inconsistent Colour
+
+A point of a reconstruction is seen in several photographs, and a surface
+that scatters light evenly has the same colour in all of them once each
+photograph's exposure, white balance, vignetting and tone curve are taken
+out. Where one photograph shows a different colour at part of the point's
+patch, that photograph is not showing the same surface there: something
+stands in front of it, a highlight or sheen lies on it, or a shadow moved.
+This step finds those places. It compares each view of each point with what
+the point's other views agree on, texel by texel, through the
+reconstruction's colour model, and where a view differs by more than the
+reconstruction's own photographs differ between two nearly identical views
+it marks that view as not showing the surface there. A view that differs
+over too much of its patch has its observation removed.
+
+The step does not say why a texel differs. An occluder, a highlight, sheen
+and a shadow that moved are one case, in either direction: brighter, darker
+or a shift in hue.
+
+It is not a test of position and searches for none. It reads every view at
+its stored keypoint and tolerates a displacement of one texel, so that a
+sharp edge a fraction of a texel off does not read as a colour difference;
+the bench's *Shift* reading is the product's report of position. It runs
+after the position bars (the ZNCC and shift bars) have removed wrong and
+mislocalized observations. A wrong match on repeated texture is consistent
+in colour and passes: the step is not a match test.
+
+## Rust API
+
+The step lives in
+[inconsistent_colour.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs),
+with its statistic in
+[inconsistent_colour/statistic.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/statistic.rs)
+and its rule in
+[inconsistent_colour/rule.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/rule.rs).
+It has no binding, command or viewer edit.
+
+```rust
+pub const MAX_FLAGGED_SHARE_SURFACE: f32 = 0.33;
+pub const MAX_FLAGGED_SHARE_FLAT: f32 = 0.5;
+pub const POSITION_TOLERANCE_TEXELS: usize = 1;
+
+pub struct ClearInconsistentColourOptions {
+    pub texel_quantile: f64,            // 0.9973
+    pub view_quantile: f64,             // 0.99
+    pub max_flagged_share_surface: f32, // MAX_FLAGGED_SHARE_SURFACE
+    pub max_flagged_share_flat: f32,    // MAX_FLAGGED_SHARE_FLAT
+    pub min_null_pairs: usize,          // 100
+    pub pair_max_angle_deg: f64,        // 5
+    pub pair_max_scale_ratio: f64,      // 1.15
+    pub sampler: SamplerChoice,         // the sampler rule, per view
+}
+
+pub fn clear_inconsistent_colour(
+    recon: &SfmrReconstruction,
+    photographs: &PhotographCache,
+    pool: &RegionPool,
+    options: &ClearInconsistentColourOptions,
+    progress: &Progress<'_>,
+) -> Result<(SfmrReconstruction, ClearInconsistentColourReport), ClearInconsistentColourError>;
+
+pub fn clear_inconsistent_colour_at_views(
+    recon: &SfmrReconstruction,
+    views: &[Option<ProjectedImage<'_>>],
+    pool: &RegionPool,
+    options: &ClearInconsistentColourOptions,
+    progress: &Progress<'_>,
+) -> Result<(SfmrReconstruction, ClearInconsistentColourReport), ClearInconsistentColourError>;
+
+pub enum ColourDecision { Clean, KeptWhole, Cleared, Retired, NotJudged(NotJudgedReason) }
+
+pub enum NotJudgedReason {
+    ImageNotCalibrated, NoPhotograph, NoPatch, PointConstrained,
+    TooFewCalibratedViews, NoTexelRead,
+}
+
+pub struct ClearInconsistentColourReport {
+    pub bar: f32,
+    pub min_region_texels: usize,
+    pub null: NullSource,                 // NearIdenticalPairs or AllViews
+    pub null_pair_count: usize,
+    pub null_view_count: usize,
+    pub noise_floors_levels: [[f32; 2]; 3],
+    pub noise_floors_fitted: bool,
+    pub observations: Vec<ObservationColourDecision>,
+    pub counts: ColourDecisionCounts,
+    pub flat: ColourDecisionCounts,
+    pub surface: ColourDecisionCounts,
+    pub images: Vec<ColourDecisionCounts>,
+    pub points: Vec<PointColourCounts>,
+    pub reference_changes: Vec<ReferenceChange>,
+    pub dropped_points: Vec<u32>,
+    pub rows_changed: usize,
+    pub remade: RemadeBitmaps,
+    pub changed: bool,
+}
+```
+
+**Why it is shaped this way.**
+
+- The two functions are the pair the colour calibration has
+  ([colour-model.md](colour-model.md)): one reads the photographs through a
+  photograph cache, the other takes each image's view, so a caller that
+  already holds the photographs, and a test, pass them directly. Both take
+  one options struct, the region pool of the call and a `&Progress`.
+- The result is a new reconstruction and a report, with the input left as it
+  was. A reconstruction the step leaves unchanged comes back as the input's
+  clone, with its content hash.
+- `report.observations` has one entry per observation of the input, in
+  track order, so a caller can show any view's decision, its read and
+  flagged texel counts and its direction beside the view. The counts are
+  the same decisions summed: over everything, over the views of flat points
+  and of points with a measured patch surface, per image and per point.
+  `ColourDecisionCounts::flagged_share_of_judged` of an image is the figure
+  to look at for a photograph most of whose views differ from the others.
+- **A view that is not judged is reported as not judged, with its reason,
+  and never as clean.** `NotJudged` is a decision of its own and the counts
+  keep it apart from `clean`. Such a view keeps its observation and its
+  visibility bits.
+- `dropped_points` with the input's point count is the map from the input's
+  points to the result's (`RowMap::by_removal`), which an edit that knows
+  what it dropped states rather than has guessed.
+- The two limits are named constants and options. The constants are chosen
+  values, not measured ones, and say so; the options let a caller, and a
+  test, run the step at another limit.
+- Errors are an enum: an option out of its range, a colour model with no
+  calibrated image, a reconstruction with no inline keypoints or unreadable
+  patch frames, a wrong view count, a cancelled call, a photograph read
+  that failed. No input panics.
+
+```rust
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
+use sfmtool_core::progress::Progress;
+use sfmtool_core::reconstruction::inconsistent_colour::{
+    clear_inconsistent_colour, ClearInconsistentColourOptions, ColourDecision,
+};
+use sfmtool_core::SfmrReconstruction;
+
+let recon = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
+let photographs = PhotographCache::new(PhotographCacheOptions::default());
+let (cleared, report) = clear_inconsistent_colour(
+    &recon,
+    &photographs,
+    &RegionPool::for_kernel_call(),
+    &ClearInconsistentColourOptions::default(),
+    &Progress::none(),
+)?;
+for o in report.observations.iter().filter(|o| o.decision == ColourDecision::Retired) {
+    println!("point {} image {}: {:.0}% flagged", o.point, o.image, 100.0 * o.flagged_share());
+}
+```
+
+## What is judged
+
+Every view is judged that is of a calibrated image with a photograph, at a
+point that stores a patch frame, is not held or ranged by a constraint, and
+has at least two such views. Every other view is **not judged**:
+
+| Reason | The view |
+|---|---|
+| `image_not_calibrated` | is of an image the colour model holds as not calibrated |
+| `no_photograph` | is of an image with no photograph to hand, or one that is not the size its camera says |
+| `no_patch` | is of a point that stores no patch frame |
+| `point_constrained` | is of a point held or ranged by a constraint, whose observations the prune step also leaves ([prune-covered-observations.md](prune-covered-observations.md)) |
+| `too_few_calibrated_views` | is the only view of its point in a calibrated image with a photograph |
+| `no_texel_read` | has no texel that it and another view both read |
+
+A point at infinity with a patch is judged like any other, since the
+comparison is between tiles. Where it has a measured surface, its geometric
+bits are every included texel: the two geometric rules are computed for a
+finite patch only.
+
+A judged view is rendered at its stored keypoint, at the patch resolution,
+through the point's measured surface where it has one and on the flat square
+otherwise, and taken into the common colour space by the colour model
+(`tile_in_common_colour`). A texel is **read** in a view where its tile
+carries data, no photograph pixel under it is clipped (the calibration's
+rule, per view), and, for a measured point, the stored surface's geometry
+lets the camera see it. The visibility bits the view holds are not read.
+
+## The statistic
+
+Per point, over its judged views. The values are the common colour space's,
+encoded with the sRGB encode to stored levels and not clamped, and
+differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
+`C1 = (R−B)/√2`, `C2 = (R−2G+B)/√6`.
+
+1. **Blur matching.** A view's blur is half a texel where its photograph has
+   at least one pixel per texel and half a photograph pixel where it has
+   fewer, `0.5 · max(1, 1/s)` texels for `s` photograph pixels per grid
+   pixel, rounded to one of eight levels. A view and the others are compared
+   at the larger of the view's own blur and the median blur of the others,
+   each one that is sharper blurred up to it by a Gaussian over its read
+   texels. Without this a far view is flagged for being soft and a close
+   one for being sharp.
+2. **The consensus** of a view is the per-texel, per-channel median of the
+   point's other views over their read texels that are not flagged: with one
+   other view that view, with two their mean. It leaves the view itself
+   out, so the view's own noise is not in what it is compared with.
+3. **The position-tolerant difference.** Per plane, the part of the view's
+   value outside the range the consensus takes within
+   `POSITION_TOLERANCE_TEXELS` of the texel (its 3 × 3 neighbourhood): zero
+   inside the range, the signed distance to it outside. A displacement of up
+   to one texel cannot produce it. Nothing is fitted to the tile.
+4. **The expected error** of the difference, per plane `p`:
+
+   ```
+   σ_p² = f(m) · [ (n_a,p² + n_b,p² · min(1, 1/s²)) · J²  +  κ_c² · A_p  +  κ_x² · B_p ]  +  S_p
+   ```
+
+   `f(m)`, for `m` other views read at the texel, is the variance of a view
+   less a median of `m` others over the variance of one view: 2, 1.5, then
+   `1 + (π/2)/m`. It is what carries a point with two or three views: its
+   differences are judged against a wider error, not by another rule.
+   `κ_c` and `κ_x` are the calibration's held-out leftover, common and
+   chromatic, in stops, and `A_p` and `B_p` turn a stop of gain at the
+   consensus colour into levels of plane `p`. `n_a` and `n_b` are two noise
+   floors in stored levels, one that does not depend on the view's scale
+   and one that falls as the sampler averages photograph pixels; `J²` is
+   the squared slope of the encoded common colour against the stored value
+   at the texel, which carries the noise through the record and the
+   response. `S_p` is the standard error of the record of the view's image
+   through the same slopes. No term is per tile.
+5. **`q`** is the sum over the three planes of the squared difference over
+   its expected error. The **direction** of a view's flagged texels is read
+   from the level plane: brighter, darker, or mostly chroma where their mean
+   level difference is within one expected error. It is reported and
+   decides nothing.
+
+**The noise floors** are fitted once per run to the reconstruction's own
+differences: per plane, a non-negative least-squares fit of each texel's
+squared plain difference (no blur matching, no tolerance), less the terms
+that are not fitted, on five regressors: the two floors' and three that take
+up what registration error and blur add (the consensus's squared gradient,
+the same over `s²`, and its squared Laplacian). The tolerant statistic then
+leaves those three out. Each of eight rounds drops the texels whose squared
+difference is over 6.635 times the round's prediction. The fit reads at
+most 500,000 texel rows, sampled evenly by a hash of the point, the view
+and the texel. With fewer than 200 rows the floors are one stored level and
+zero, and the report says they were not fitted.
+
+`q` is not χ² distributed and the step does not assume it is: every bar is a
+quantile of the reconstruction's own null, so the expected error only has
+to rank texels correctly within a reconstruction.
+
+## The region rule
+
+1. **The null: near-identical pairs.** Two views of one point whose viewing
+   directions are within `pair_max_angle_deg` and whose scales are within
+   `pair_max_scale_ratio` see an occluder, a highlight or sheen alike, so
+   those cancel in their difference, and what is left is what two
+   photographs differ by when they show the same thing. Each view is paired
+   with the view nearest it in direction among those within the scale
+   ratio, a pair that is each other's nearest once, and the statistic is
+   read for the first view of the pair exactly as for a view with one other
+   view. A pair read on fewer than 100 of 576 texels is left out.
+2. **The bar** on `q` is the `texel_quantile` quantile of `q` over the null
+   views' read texels.
+3. **The minimum region** is one texel more than the `view_quantile`
+   quantile, over the null views, of the largest 4-connected region of
+   texels over the bar: at 0.99, one null view in a hundred has a region
+   that large.
+4. **Flagged texels** of a view are those in 4-connected regions of at
+   least the minimum region among its read texels with `q` over the bar.
+   `q` is unsigned, so either direction is flagged.
+5. **Order.** Views are flagged a few at a time, the strongest first (by the
+   sum of `min(q, 50)` over the new region, with every view at least half as
+   strong, and never more than a third of the point's views at once), and
+   the consensus is rebuilt without the flagged texels before the rest are
+   read. Then every view is read twice more against the consensus of the
+   texels that are not flagged, and a view's flags are those of the last
+   reading alone. With few views this keeps one view's difference from being
+   charged to the others.
+6. **Two-view points.** With two views nothing says which one differs.
+   Every texel the rule flags in either view is flagged in the view that is
+   not the point's reference view, and in that one alone, which leaves the
+   stored bitmap whole. Where neither of the two judged views is the
+   point's reference view, each keeps the flags the rule gives it.
+7. **Fewer than `min_null_pairs` null views from pairs.** The bar and the
+   minimum region are then the same quantiles over every view read against
+   the consensus of all its point's other views. Those are higher, since
+   that population holds what the step looks for, so the step flags less.
+   The report's `null` says which was used.
+
+The texel quantile 0.9973 is the masked-plane normal's
+`AGREEMENT_QUANTILE`, and the view quantile 0.99 is a chosen value. A lower
+texel quantile gives a lower bar and a larger minimum region and finds
+whole-tile differences only; 0.9973 also finds small strong regions, which
+is what a partial occluder is. The pair limits, 5° and 15%, are chosen
+values.
+
+Where a reconstruction has more than 50,000 judged views, the null is read
+from an evenly thinned share of its points.
+
+## What is written
+
+**Clear or retire.** A view's **flagged share** is its flagged texels over
+its read texels.
+
+| The view's point | Flagged share | Decision |
+|---|---|---|
+| has a measured patch surface | 0 | `clean`: its bits are the surface's geometric bits |
+| | over 0, at most `max_flagged_share_surface` (0.33) | `cleared`: its bits are the geometric bits less the flagged texels |
+| | over `max_flagged_share_surface` | `retired`: its observation is removed |
+| is flat (no measured patch surface) | 0 | `clean` |
+| | over 0, at most `max_flagged_share_flat` (0.5) | `kept_whole`: nothing is written |
+| | over `max_flagged_share_flat` | `retired` |
+
+Both limits are chosen values. The flagged share has no gap to read a limit
+from on any capture measured. 0.33 is the maintainer's choice from views
+judged by eye. A flat point is an intermediate state on the way to a
+surface, and its flat render disagrees for reasons a later surface
+explains, so it is judged more leniently, at 0.5.
+
+**A flat point holds no cleared bit.** The format's rule that an unmeasured
+point holds the default rows stands
+([sfmr-file-format.md § The visibility bits](../../formats/sfmr-file-format.md#the-visibility-bits)):
+on a flat point the step keeps or retires a view and writes no bit.
+
+**A point left with fewer than two observations is dropped**, and the
+points that lost an observation have their stored errors measured again
+from the observations they keep.
+
+**The bits are made from scratch on every run.** A judged view of a
+measured point that keeps its observation holds, after the step, exactly
+the bits the stored surface's geometry gives it less its flagged texels,
+whatever it held before. The geometric bits are rules 1 and 2 of the
+masked-plane normal's visibility bits
+([masked-plane-normal.md § Visibility bits](../bench/masked-plane-normal.md#visibility-bits)):
+the texel's place on the stored surface projects inside the photograph and
+the surface does not hide it from the camera. Both are computed again from
+the stored height field, the frame and the pose, by the function the
+masked-plane normal computes them with. So a texel cleared by an earlier
+run comes back when its view no longer differs there, as after a refit that
+moved a keypoint onto its place.
+
+The same holds for a bit cleared by the masked-plane normal's third rule,
+the cell-shift test: a judged view's bit there is set again unless the
+colour test flags the texel. The colour test stands in for the cell-shift
+test on the views it judges, and does not reproduce it: on a file of
+measured surfaces the cell-shift test had cleared 0.39% of the texels the
+judged views see, and the colour test flags 2% of those
+([clear-inconsistent-colour-measurements.md § The cell-shift test's
+bits](clear-inconsistent-colour-measurements.md#the-cell-shift-tests-bits)).
+The step cannot keep those bits and still make its own from scratch,
+because the file holds one bit per texel and observation and no record of
+which rule cleared it. A view that is not judged keeps every bit it holds,
+the cell-shift test's included. In the other order, a masked-plane normal
+turned on a point after the step writes that point's rows by its own three
+rules, and the bits this step cleared there are set again where those rules
+hold.
+
+**The reference view.** Where a point's reference view has a flagged texel,
+whatever its share, the step looks for a better reference: the
+reference-view rule ([reference-view.md](../patch/reference-view.md),
+`ReferenceViewOptions::default()`) chooses among the point's judged views
+that keep their observation and have no flagged texel, rendered through the
+bits the step wrote. Where every judged view left has a flagged texel, the
+least flagged is the reference. Where every judged view was retired, the
+rule chooses among the views that were not judged. The report's
+`reference_changes` lists each such point with the outcome.
+
+**Bitmaps and readings.** The stored bitmap, the colour and the observation
+readings of each point whose bits or reference changed are rendered and
+read again, from its reference view through its surface and its new bits,
+by the pass a commit of measured surfaces uses
+([patch-surface.md § The stored bitmap](patch-surface.md#the-stored-bitmap)).
+That pass needs every image's photograph. Where one is missing, the bitmap
+column is dropped, the reference observations kept, and those points'
+readings cleared to nothing measured, as dropping patch surfaces without
+photographs does. `report.remade` says which happened.
+
+**Running it again.** On a reconstruction where the first run retired no
+view, a second run reads the same views, derives the same bars and writes
+the same bits. Where the first run retired views, the second reads a
+population without them: its bars are lower and its consensus is of fewer
+views, so it flags, and can retire, more
+([clear-inconsistent-colour-measurements.md § A second
+run](clear-inconsistent-colour-measurements.md#a-second-run)). The step is
+meant to run once between two calibrations of the colour model.
+
+The step does not record in the reconstruction that it ran. A file's
+`applied_to.visibility_bits` flag is `false` in every format version that
+exists
+([image-photometric-model.md](../../drafts/image-photometric-model.md#stage-2-masking-and-judging-through-the-colour-model)).
+
+## Implementation notes
+
+- **Three passes over the points, each rendering again.** The noise floors
+  are fitted before the null is read, and the bars are read before any view
+  is judged, so each needs every point's tiles. The tiles are not held
+  between passes: a judged view's tile, its slopes and its masks are about
+  9 KB, and holding them would cost that for every view of the
+  reconstruction at once. Each pass renders a point, uses it and drops it,
+  and the photograph reads go through the region pool. A reconstruction
+  with fewer near-identical pairs than `min_null_pairs` is rendered a
+  fourth time, for the null over all views.
+- **The geometric bits have one implementation.** `surface_seen_texels` in
+  [patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs)
+  is what the masked-plane normal writes rules 1 and 2 with and what this
+  step makes its rows from, so the two cannot disagree on a view's
+  geometric coverage. The step places each texel at its centre on the
+  frame's square raised by its decoded height, where the masked-plane
+  normal places it at the unquantised height it then encodes; the two differ
+  by the height code's rounding.
+- **Medians and quantiles** are `sfmtool_core::numeric`'s: the consensus is
+  `leave_one_out_medians`, and the bar and the minimum region are
+  `quantile`, whose arithmetic is numpy's.
+
+## Determinism and precision
+
+The statistic is computed in `f32`: its inputs are 8-bit stored values, and
+`q` is compared with a bar read from the same arithmetic. The noise-floor
+fit accumulates its normal equations in `f64`, since they sum up to 500,000
+rows of fourth powers of level differences. Points are processed in
+parallel and their results collected in point order, and the texel sample
+of the fit is chosen by a hash, not by a thread's random state, so a run's
+report and result are the same for every thread count.
+
+## Limits
+
+- **A surface that is not diffuse anywhere** has views that do not agree,
+  and the step is right about them; retiring them can remove the only views
+  of a surface. The limits bound it.
+- **A photograph most of whose views are under one highlight** takes the
+  highlight into its colour record, and its views read as consistent.
+  The per-image flagged share in the report is the check.
+- **The bar rises with bad observations.** A wrong or mislocalized view
+  differs from its near-identical neighbour, and the null takes that as
+  noise, so the step flags less. This is why it runs after the position
+  bars.
+- **One photograph can set the bar,** which is a far-tail quantile pooled
+  over every pair's texels.
+- **A thin occluder** narrower than the minimum region is not found.
+- **A view below half a photograph pixel per texel** is flagged more often
+  than the rest: blur from the scale alone does not cover it.

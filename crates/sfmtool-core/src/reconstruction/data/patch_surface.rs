@@ -36,10 +36,12 @@ use crate::progress::{Cancelled, Progress};
 mod heights;
 mod march;
 mod resample;
+mod seen;
 
 pub use heights::PatchSurfaceHeights;
 pub use march::march_patch_surface;
 pub(crate) use march::{mirrored_patch_codes, ray_box_entry, MARCH_BOX_PADDING};
+pub(crate) use seen::{stored_surface_seen_texels, surface_seen_texels, texel_world};
 
 /// The largest displacement, in texel widths of the new frame, at which a
 /// patch whose frame changed keeps its rows unchanged rather than being

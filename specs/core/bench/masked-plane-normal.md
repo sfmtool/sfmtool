@@ -765,6 +765,15 @@ photograph's geometric coverage of the surface and the bitmap is not holed by
 a per-cell match against another view. An excluded texel's bit is `0` in
 every row.
 
+The first two rules are geometry alone, and are one function,
+`surface_seen_texels` in
+[patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs),
+which holds `HIDDEN_TOLERANCE`. Clearing inconsistent colour computes them
+again from a stored surface and writes each view it judges the bits they
+give less the texels its colour test flags, so on those views the third
+rule's bits do not outlast it
+([../reconstruction/clear-inconsistent-colour.md § What is written](../reconstruction/clear-inconsistent-colour.md#what-is-written)).
+
 ### Status
 
 A patch with rows is measured. Every other patch the step turns is
@@ -810,7 +819,7 @@ none has been varied one at a time.
 | `OCCLUDER_MIN_VIEWS` | 2 | the views that must have measured such a cell |
 | `CONTINUITY_SIGMAS` | 2 | the noise a height step between neighbours may hold beyond its geometric part |
 | `CONTINUITY_MAX_ANGLE_DEG` | 85° | the widest view angle the geometric part is read at |
-| `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel |
+| `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel; it lives with the function that reads it, in `patch_surface/seen.rs` |
 | `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface |
 | `AGREEMENT_QUANTILE` | 0.9973 | the quantile of the scrambled renders' `F` a texel's `F` must reach for the views to agree there, and of the agreeing texels' residuals a texel's residual may reach: the coverage of 3σ in one dimension, not set on any data |
 | `NULL_DRAWS` | 4 | the most scrambles the bar on `F` is read over, each placing the views in other slots of the lattice (three for two views) |

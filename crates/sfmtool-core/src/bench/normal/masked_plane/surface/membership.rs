@@ -21,8 +21,6 @@
 
 use std::collections::VecDeque;
 
-use nalgebra::Vector3;
-
 use sfmtool_sfmr_format::{
     centre_texels, decode_patch_height, encode_patch_height, PATCH_HEIGHT_EXCLUDED,
 };
@@ -32,12 +30,12 @@ use super::{CellSurface, MeasuredRows, SurfaceCells, SurfaceHeights};
 use crate::bench::normal::NormalError;
 use crate::camera::sampler::RegionPool;
 use crate::numeric::quantile;
-use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::texel_agreement::{
     render_view, RenderError, TexelAgreementOptions, TexelAgreementView, ViewRender,
 };
 use crate::progress::Progress;
+use crate::reconstruction::data::texel_world;
 
 /// The quantile of the scrambled views' agreement a texel's agreement must
 /// reach for the views to share structure there, and the quantile of the
@@ -637,31 +635,6 @@ fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
     }
     let kept: Vec<bool> = (0..texels).map(|i| dist[i] != usize::MAX).collect();
     component_of(&kept, centre, r)
-}
-
-/// Each texel's place in the world at `heights` (half-extents along
-/// `patch_frame`'s normal; its plane where a height is `NaN`).
-fn texel_world(patch_frame: &OrientedPatch, r: usize, heights: &[f64]) -> Vec<Vector3<f64>> {
-    let c = patch_frame.center.coords;
-    let (u, v, nf, e) = (
-        patch_frame.u_axis,
-        patch_frame.v_axis,
-        patch_frame.normal(),
-        patch_frame.half_extent[0],
-    );
-    (0..r * r)
-        .map(|i| {
-            let (x, y) = (i % r, i / r);
-            let s = (2 * x + 1) as f64 / r as f64 - 1.0;
-            let t = 1.0 - (2 * y + 1) as f64 / r as f64;
-            let h = if heights[i].is_finite() {
-                heights[i]
-            } else {
-                0.0
-            };
-            c + (u * s + v * t + nf * h) * e
-        })
-        .collect()
 }
 
 #[cfg(test)]
