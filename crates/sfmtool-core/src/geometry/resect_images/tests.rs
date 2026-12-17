@@ -973,6 +973,116 @@ fn an_unposed_target_with_bearings_only_is_refused_rather_than_left_without_a_tr
 }
 
 #[test]
+fn an_unposed_target_s_refusal_names_the_posed_image_it_shares_the_most_clusters_with() {
+    let truth = orbit();
+    let (target, neighbour, third) = (1, 2, 3);
+    // Every cluster keeps its members in the target and the neighbour alone,
+    // except the first four, which keep one in a third posed image too: the
+    // target is well matched to one posed image and to no structure.
+    let clusters: Vec<Vec<Member>> = clusters_like_tracks(&truth)
+        .into_iter()
+        .filter(|c| {
+            [target, neighbour, third]
+                .iter()
+                .all(|&i| c.iter().any(|m| m.0 == i))
+        })
+        .enumerate()
+        .map(|(k, c)| {
+            c.into_iter()
+                .filter(|m| m.0 == target || m.0 == neighbour || (k < 4 && m.0 == third))
+                .collect()
+        })
+        .collect();
+    let shared = clusters.len();
+    assert!(shared > 8, "the fixture's clusters: {shared}");
+    let file = cluster_file(&truth, &clusters);
+    let source = as_added(truth, target);
+
+    let out = resect_image(
+        &source,
+        target,
+        ResectSource::TracksAndClusters(&file),
+        &ResectImageOptions::default(),
+    )
+    .expect("a refusal is the target's own, not the call's");
+    let r = &out.report;
+    assert!(!r.accepted && !r.registered);
+    assert_eq!(r.cluster_correspondences, 4, "{r:?}");
+    let refusal = r.refusal.as_deref().expect("a reason");
+    let expected = format!(
+        "no support: 4 finite correspondences (0 from tracks, 4 from clusters) and 0 \
+         bearings; it shares the most clusters, {shared}, with the posed image {}, and {} \
+         of them have a kept member in no other posed image, so they give no correspondence",
+        source.image_set.images[neighbour].name,
+        shared - 4
+    );
+    assert_eq!(refusal, expected);
+
+    // The same target still posed is refused for the same reason, and its
+    // refusal names no posed image: its pairs come from its tracks.
+    let posed = without_observations_of(orbit(), target);
+    let out = resect_image(
+        &posed,
+        target,
+        ResectSource::TracksAndClusters(&file),
+        &ResectImageOptions::default(),
+    )
+    .expect("a refusal is the target's own, not the call's");
+    assert_eq!(
+        out.report.refusal.as_deref(),
+        Some(
+            "no support: 4 finite correspondences (0 from tracks, 4 from clusters) and 0 \
+             bearings"
+        )
+    );
+}
+
+#[test]
+fn the_busiest_neighbour_is_the_lowest_index_among_equal_counts() {
+    let shared = |clusters| super::clusters::Shared {
+        clusters,
+        only_there: 0,
+    };
+    let support = super::clusters::TargetClusters {
+        shared: [(5, shared(3)), (2, shared(3)), (7, shared(1))]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    assert_eq!(support.busiest_neighbour(), Some((2, shared(3))));
+    assert_eq!(
+        super::clusters::TargetClusters::default().busiest_neighbour(),
+        None
+    );
+}
+
+#[test]
+fn an_unposed_target_s_refusal_says_when_it_shares_no_cluster_with_a_posed_image() {
+    let truth = orbit();
+    let target = 1;
+    let clusters: Vec<Vec<Member>> = clusters_like_tracks(&truth)
+        .into_iter()
+        .map(|c| c.into_iter().filter(|m| m.0 != target).collect())
+        .collect();
+    let file = cluster_file(&truth, &clusters);
+    let source = as_added(truth, target);
+
+    let out = resect_image(
+        &source,
+        target,
+        ResectSource::TracksAndClusters(&file),
+        &ResectImageOptions::default(),
+    )
+    .expect("a refusal is the target's own, not the call's");
+    let refusal = out.report.refusal.as_deref().expect("a reason");
+    assert_eq!(
+        refusal,
+        "no support: 0 finite correspondences (0 from tracks, 0 from clusters) and 0 \
+         bearings; it shares no cluster with a posed image"
+    );
+}
+
+#[test]
 fn an_unposed_target_s_own_observations_join_the_re_triangulation() {
     // A point seen by the unposed target and one posed image has no held-out
     // position; at the target's new pose its two rays place it, where the

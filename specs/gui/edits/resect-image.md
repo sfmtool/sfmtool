@@ -480,6 +480,22 @@ does the right thing with it:
   image, which the hold-out could not place.
 - **A refusal leaves it unposed**, as one leaves a posed target at its stored
   pose; the single-target action pushes no version.
+- **Its refusal names the posed image it shares the most clusters with.**
+  Under `TracksAndClusters`, an unposed target's refusal is followed by the
+  non-target posed image, tracked or not, that has a kept member in the most
+  of the clusters with a kept member in the target, whether or not the
+  member rules set them aside, and by how many of those clusters have a kept
+  member in no other non-target posed image. Such a cluster gives no pair,
+  because a pair needs two posed images:
+  `the best pose hypothesis has 3 inliers (8 needed); it shares the most
+  clusters, 721, with the posed image 20261122_155149.jpg, and 717 of them
+  have a kept member in no other posed image, so they give no correspondence`.
+  A target well matched to one posed image and to no structure then reads as
+  that, rather than as bad matches, and the person knows to build tracks
+  there first. The lowest image index breaks a tie; with no cluster shared
+  with a posed image the refusal ends `it shares no cluster with a posed
+  image`. A posed target's refusal does not carry it, since its pairs come
+  from its tracks.
 
 On the seoul_bull ground truth, each of its 17 images made unposed and stripped
 of its observations in turn, with clusters made from the ground truth's own
@@ -555,7 +571,11 @@ Core (`sfmtool-core`, headless):
 - Unposed targets: one with no observations is registered from the clusters,
   with NaN deltas, `registered` in the report and in the provenance, and no
   point moved; with the tracks alone it is refused with no support and stays
-  unposed, as it does when its cluster members agree with nothing; one whose
+  unposed, as it does when its cluster members agree with nothing; its
+  refusal under the clusters names the posed image it shares the most clusters
+  with and how many of them reach no other posed image, the lowest index
+  among equal counts, or says it shares none, and a posed target's refusal
+  names none; one whose
   observations are all bearings is refused rather than given a rotation and no
   translation; one with observations has a point it shares with a single posed
   image re-triangulated at its new pose rather than removed. On the seoul_bull

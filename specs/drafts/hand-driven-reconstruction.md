@@ -449,6 +449,12 @@ image shows its **cluster support**:
 - the posed image it shares the most clusters with, and how many, whether or
   not those clusters pass the rules.
 
+The second line is what *Resect Image*'s refusal of an unposed target already
+names, with how many of those clusters reach no other posed image
+([../gui/edits/resect-image.md](../gui/edits/resect-image.md) § "An unposed
+target"); the count shows it before the step is tried, for every unposed
+image at once.
+
 For `20261122_155155.jpg` the second line reads 721 clusters through
 `20261122_155149.jpg` against a first line of at most 4, which tells the person
 both that the clusters cannot register it and where to build tracks that can

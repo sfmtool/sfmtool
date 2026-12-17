@@ -753,7 +753,12 @@ pub fn resect_images(
                 inlier_fraction: estimate.inlier_fraction,
                 accepted: estimate.accepted,
                 registered: estimate.accepted && !posed[t],
-                refusal: estimate.refusal.clone(),
+                refusal: estimate.refusal.as_ref().map(|reason| {
+                    match cluster_support.as_ref().filter(|_| !posed[t]) {
+                        Some(support) => with_cluster_neighbour(recon, reason, &support[&t]),
+                        None => reason.clone(),
+                    }
+                }),
                 rotation_deg,
                 translation: centre_delta,
                 translation_scene: if posed[t] {
@@ -1192,6 +1197,29 @@ impl Estimate {
             if bearings == 1 { "" } else { "s" }
         );
         Estimate::refused(recon, image_index, false, pairs, reason)
+    }
+}
+
+/// An unposed target's refusal, followed by the posed image it shares the most
+/// clusters with and how many of those clusters have a kept member in no other
+/// posed image.
+///
+/// An image that Add Images added has no track pairs, so its refusal otherwise
+/// reads as bad matches even when it is well matched to one posed image and
+/// the clusters it shares with that image reach no other: they place no point,
+/// and the person has to build structure there first.
+fn with_cluster_neighbour(
+    recon: &SfmrReconstruction,
+    reason: &str,
+    support: &clusters::TargetClusters,
+) -> String {
+    match support.busiest_neighbour() {
+        Some((image, shared)) => format!(
+            "{reason}; it shares the most clusters, {}, with the posed image {}, and {} of \
+             them have a kept member in no other posed image, so they give no correspondence",
+            shared.clusters, recon.image_set.images[image].name, shared.only_there
+        ),
+        None => format!("{reason}; it shares no cluster with a posed image"),
     }
 }
 
