@@ -23,13 +23,15 @@ two-dimensional residual whose two axes each have standard deviation `σ` is
 carry much of the sum of squares. Beside it, the reconstruction's RMS
 reprojection noise (`reprojection_noise_px`), which is what the bench's fits
 weight their rays by.
+[`scripts/fill_surface_gaps_measurements.py`](../../../scripts/fill_surface_gaps_measurements.py)
+prints the table when given `noise`.
 
 | Reconstruction | Observations | Per-axis `σ` from the median, px | RMS noise, px |
 |---|---|---|---|
 | `dino_dog_toy_ground_truth_v01.sfmr` | 23,432 | 0.095 | 0.119 |
-| `seoul_bull_sculpture_ground_truth_v02.sfmr` | 1,220 | 0.086 | 0.140 |
-| `seattle_backyard_ground_truth_v01.sfmr` | 2,377 | 0.049 | 0.063 |
-| `seoul_bull_sculpture_ground_truth_v01.sfmr` | 1,277 | 0.218 | 0.468 |
+| `seoul_bull_sculpture_ground_truth_v02.sfmr` | 1,218 | 0.086 | 0.140 |
+| `seattle_backyard_ground_truth_v01.sfmr` | 2,377 | 0.048 | 0.063 |
+| `seoul_bull_sculpture_ground_truth_v01.sfmr` | 1,233 | 0.213 | 0.468 |
 
 **What it decided.**
 
@@ -38,7 +40,7 @@ weight their rays by.
   0.1, the upper end.
 - **The reconstruction's own residual is not the keypoint noise.** The two
   seoul_bull files are the same 17 photographs. The older one, whose camera
-  is a `SIMPLE_RADIAL` with no per-image adjustment, reads 0.218 px, two and
+  is a `SIMPLE_RADIAL` with no per-image adjustment, reads 0.213 px, two and
   a half times the newer one's 0.086: the difference is the lens and pose
   error of the older solve, not the photographs. A bar read from the file
   would be loosest for the file whose surfaces disagree most, so the value
@@ -66,6 +68,12 @@ sfm xform dino_dog_toy_ground_truth_v01.sfmr dino_gt_surf.sfmr \
 gives 1,243 points, 1,239 of them with a measured patch surface. Then
 `sfmtool.bench.fill_surface_gaps(recon, ImagePyramidSet.read(recon))` at its
 defaults, on 8 threads of a machine shared with other work.
+[`scripts/fill_surface_gaps_measurements.py`](../../../scripts/fill_surface_gaps_measurements.py)
+makes the copy, runs these steps and prints the tables of this section and
+of § "A second run" when given `dino --work DIR`, and with
+`--site-search-time` also the timing run of § "Time". The tables here are
+of the tree at #1549; a run on a later tree prints that tree's figures,
+which move with the normal refinement and the bench steps.
 
 | | |
 |---|---|
