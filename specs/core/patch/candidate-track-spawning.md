@@ -188,7 +188,9 @@ excludes.
 Seeding at a point's stored observations rather than at its projection lets
 a caller localize a point whose 3D position is wrong: both the search
 window and the `max_shift_px` gate are then centred on the observations the
-caller trusts.
+caller trusts. A `None` entry serves a point whose patch views mix observed
+views with expansion candidates: a candidate view has no observation, and so
+no keypoint, and takes the projection while the observed views keep theirs.
 
 ## Testing
 
