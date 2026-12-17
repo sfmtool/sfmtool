@@ -129,7 +129,7 @@ class AddThumbnailsTransform:
 
         from ..fileio import read_image_rgb
         from ..sift.extract_sfmtool import thumbnail_of_rgb
-        from ..sift.file import xxh128_of_file
+        from .._sfmtool.sift import xxh128_of_file
 
         workspace = Path(recon.workspace_dir)
         embedded = recon.feature_source == "embedded_patches"

@@ -46,7 +46,7 @@ later applies to it, so what `create` scans is exactly what `solve` covers.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `IMAGE_PATTERN` | pattern | required | `.camrig` image pattern identifying the images, relative to the rig root (e.g. `*.jpg`, `images/**/*.png`, `cam_%04d.jpg`). Stored verbatim as the sensor's image pattern. |
+| `IMAGE_PATTERN` | pattern | required | `.camrig` image pattern identifying the images, relative to the rig root (e.g. `*.jpg`, `images/**/*.png`, `cam_%04d.jpg`). Stored as the sensor's image pattern with each `\` written as `/` and surrounding whitespace removed. |
 | `OUTPUT_FILE` | path | required | Path of the `.camrig` file to write. Its directory is the rig root. |
 | `--camera-model` | choice | — | COLMAP camera model. Overrides the EXIF-inferred model; required with `--params`. |
 | `--resolution` | `WxH` | — | Image resolution as `WIDTHxHEIGHT`. Every matched image must have it. |
@@ -153,7 +153,7 @@ rig — use `--sensors`); `--sensors` is rejected for a `.sfmr` source (use
 | `--rig` | int | — | `.sfmr` or `rig_config.json` only. Index of the rig to copy. |
 | `--camera` | int | — | Index into the source's camera pool. Copies that one camera as a single-sensor rig. |
 | `--sensors` | range | — | `.camrig` only. Sensor indices to keep, as an integer range expression (e.g. `0-2`, `0,2,4`). |
-| `--pattern` | pattern | — | Image pattern for the output sensor. Only valid with `--camera` (single-sensor output); for multi-sensor results the per-sensor patterns are inferred (see below). |
+| `--pattern` | pattern | — | Image pattern for the output sensor, stored with each `\` written as `/` and surrounding whitespace removed. Only valid with `--camera` (single-sensor output); for multi-sensor results the per-sensor patterns are inferred (see below). |
 | `--name` | str | (see below) | Rig name stored in the file. Defaults to the source rig's name, then to the output file stem (a `rig_config.json` names no rigs, so its rigs take the stem). |
 
 ### Image patterns

@@ -20,7 +20,7 @@ import numpy as np
 import pycolmap
 
 from .camera.cameras import colmap_camera_from_intrinsics
-from ._image_pair_graph import (
+from ._sfmtool.analysis import (
     build_covisibility_pairs,
     build_frustum_intersection_pairs,
 )

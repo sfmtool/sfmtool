@@ -11,7 +11,8 @@ import numpy as np
 from sfmtool.fileio import read_image_rgb
 from sfmtool._sfmtool import THUMBNAIL_SIZE
 from sfmtool.sift.extract import SiftExtractionError, _image_readings_fields
-from sfmtool.sift.file import feature_size, xxh128_of_file
+from sfmtool._sfmtool.sift import xxh128_of_file
+from sfmtool.sift.file import feature_size
 from sfmtool.workspace import tool_image_to_gray
 
 __all__ = [

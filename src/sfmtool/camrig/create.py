@@ -56,21 +56,17 @@ def parse_resolution(text: str) -> tuple[int, int]:
 def normalize_pattern(pattern: str) -> str:
     """Validate the `.camrig` image pattern and return it in forward-slash form.
 
-    Backslashes are accepted on input and normalized to `/`. The rest of the
-    grammar — a relative path with no leading `/` and no `..` component, at
-    most one frame field (`%d`, `%0Nd`), and every `**` a whole path segment —
-    is checked by the `sfmtool-camrig-format` crate via `validate_camrig_pattern`, the
-    same rule the format's `validate()` enforces (see
-    `specs/formats/camrig-file-format.md`).
+    `validate_camrig_pattern` writes each backslash as `/`, removes the
+    surrounding whitespace and checks the result against the rule the format's
+    `validate()` enforces (see `specs/formats/camrig-file-format.md`); its
+    refusal is raised here as a `CamrigCreateError`.
     """
     from .._sfmtool.fileio import validate_camrig_pattern
 
-    normalized = pattern.replace("\\", "/").strip()
     try:
-        validate_camrig_pattern(normalized)
+        return validate_camrig_pattern(pattern)
     except ValueError as e:
         raise CamrigCreateError(str(e)) from None
-    return normalized
 
 
 def find_images(rig_root: Path, pattern: str) -> list[str]:

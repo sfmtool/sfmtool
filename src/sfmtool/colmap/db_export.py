@@ -11,7 +11,7 @@ from pathlib import Path
 from ..camera.cameras import colmap_camera_from_intrinsics, get_intrinsic_matrix
 from .._filenames import normalize_workspace_path
 from .._workspace import require_version_2_workspace
-from .._image_pair_graph import build_covisibility_pairs
+from .._sfmtool.analysis import build_covisibility_pairs
 from ..fileio import SiftFile
 from ..sift.extract import image_files_to_sift_files
 from .._sfmtool.geometry import RotQuaternion

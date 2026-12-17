@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import xxhash
 
 if TYPE_CHECKING:
     from sfmtool._sfmtool.reconstruction import SfmrReconstruction
@@ -22,33 +21,11 @@ __all__ = [
     "get_sift_path_for_image",
     "get_sift_path_from_recon",
     "get_used_features_from_reconstruction",
-    "xxh128_of_file",
     "compute_orientation",
     "feature_size",
     "feature_size_x",
     "feature_size_y",
 ]
-
-
-# ---------------------------------------------------------------------------
-# Hashing utilities (previously in _sift_utils.py)
-# ---------------------------------------------------------------------------
-
-
-def xxh128_of_file(filename: str | Path) -> str:
-    """Compute XXH128 hash of a file.
-
-    Args:
-        filename: Path to the file to hash
-
-    Returns:
-        Hexadecimal string representation of the XXH128 hash
-    """
-    xxh128 = xxhash.xxh3_128()
-    with open(filename, "rb") as fh:
-        for b in iter(lambda: fh.read(2**16), b""):
-            xxh128.update(b)
-    return xxh128.hexdigest()
 
 
 # ---------------------------------------------------------------------------

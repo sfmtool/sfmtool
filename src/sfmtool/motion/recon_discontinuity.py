@@ -237,7 +237,7 @@ def _covisibility_lookup(recon) -> dict[tuple[int, int], int]:
     the two images both observe, points at infinity included, and leaves out
     pairs whose viewing directions differ by more than 90°.
     """
-    from .._image_pair_graph import build_covisibility_pairs
+    from .._sfmtool.analysis import build_covisibility_pairs
 
     lookup: dict[tuple[int, int], int] = {}
     for i, j, count in build_covisibility_pairs(recon):

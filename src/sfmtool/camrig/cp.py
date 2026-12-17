@@ -73,12 +73,10 @@ def _normalize_pattern(pattern: str) -> str:
     """Validate an explicit `--pattern` and return it in forward-slash form."""
     from .._sfmtool.fileio import validate_camrig_pattern
 
-    normalized = pattern.replace("\\", "/").strip()
     try:
-        validate_camrig_pattern(normalized)
+        return validate_camrig_pattern(pattern)
     except ValueError as e:
         raise CamrigCpError(f"invalid --pattern: {e}") from None
-    return normalized
 
 
 def _compact_pool(

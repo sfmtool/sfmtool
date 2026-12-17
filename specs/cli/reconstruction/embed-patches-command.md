@@ -334,9 +334,9 @@ which drives the Rust patch kernels through the `sfmtool._sfmtool` bindings.
   `sfmtool-core`.
 - `src/sfmtool/_patch_compaction.py` — the write/compaction tail
   (`compact_to_embedded_patches`, shared with the `xform localize-keypoints` op)
-  plus the `image_file_hashes_from_sift` / `image_file_hashes_from_images`
-  identity-hash helpers (available standalone; the orchestration itself sources
-  hashes from the embedded recon, not these).
+  plus the `image_file_hashes_from_images` identity-hash helper, which hashes
+  the image bytes (the orchestration itself sources hashes from the embedded
+  recon, not this).
 - `src/sfmtool/_progress.py` — `_StageEcho`, the `on_event` handler of the
   `sfmtool.progress.Progress` the command passes `embed_patches`
   ([python-progress.md](../../python-progress.md)). `embed_patches` runs each

@@ -28,10 +28,24 @@ from `compute_camera_directions`: for the canonical −Z-forward camera,
 Both builders live in
 [image_pair_graph.rs](../../../crates/sfmtool-core/src/analysis/image_pair_graph.rs),
 with the frustum geometry in
-[frustum.rs](../../../crates/sfmtool-core/src/camera/frustum.rs); they are
-bound as `sfmtool.analysis.build_covisibility_pairs` and
-`build_frustum_intersection_pairs`, and wrapped for Python callers by
-[_image_pair_graph.py](../../../src/sfmtool/_image_pair_graph.py).
+[frustum.rs](../../../crates/sfmtool-core/src/camera/frustum.rs). Each takes
+flat per-image and per-observation slices, and has a form that takes an
+`SfmrReconstruction` and reads those slices from it:
+
+```rust
+let covisible = reconstruction_covisibility_pairs(&recon, 90.0)?;
+let overlapping =
+    reconstruction_frustum_intersection_pairs(&recon, &FrustumIntersectionOptions::default())?;
+```
+
+The reconstruction forms are bound as
+`sfmtool.analysis.build_covisibility_pairs(recon, angle_threshold_deg=90.0)`
+and `build_frustum_intersection_pairs(recon, near_percentile=5.0,
+far_percentile=95.0, num_samples=100, angle_threshold_deg=90.0, seed=42)`,
+which return lists of `(i, j, value)` tuples
+([analysis/image_pair_graph.rs](../../../crates/sfmtool-py/src/analysis/image_pair_graph.rs)).
+`FrustumIntersectionOptions` holds the frustum form's settings, with those
+defaults.
 
 Input: per-observation `track_point_indexes` / `track_image_indexes` plus
 the image quaternions.
@@ -45,7 +59,7 @@ the image quaternions.
 It returns an `ImagePairGraphError` when the quaternions do not hold four
 values per image (`ArrayLength`), the two track columns differ in length
 (`TrackColumnLength`), or an observation names an image past the end
-(`ImageIndexOutOfRange`); the binding raises each as `ValueError`.
+(`ImageIndexOutOfRange`).
 
 ## Frustum-intersection pairs (`build_frustum_intersection_pairs`)
 
@@ -81,10 +95,18 @@ estimated overlap, sorted by volume descending. The pair loop is
 rayon-parallel over the first image index, with a deterministic per-row RNG
 (`seed + i`), so results are reproducible for a fixed `seed`.
 
-It returns `ImagePairGraphError::ArrayLength`, raised as `ValueError` by the
-binding, when an input does not hold its share for each image: four quaternion
-values, three translation values, one value of each intrinsic, width, height
-and histogram bound, and `num_bins` histogram counts.
+It returns `ImagePairGraphError::ArrayLength` when an input does not hold its
+share for each image: four quaternion values, three translation values, one
+value of each intrinsic, width, height and histogram bound, and `num_bins`
+histogram counts.
+
+`reconstruction_frustum_intersection_pairs` reads each image's intrinsics
+with its per-image adjustment applied, takes `fx, fy, cx, cy` from their
+intrinsic matrix (the distortion is ignored), and gives an image whose depth
+statistics hold no histogram range `min_z = NaN`. It returns
+`ImagePairGraphError::NoDepthStatistics`, raised as `ValueError` by the
+binding, when no image has a range. A reconstruction whose columns agree
+gives neither form any of the other errors.
 
 ## CLI surface
 

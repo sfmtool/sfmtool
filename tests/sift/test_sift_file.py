@@ -14,7 +14,6 @@ from sfmtool.sift.file import (
     feature_size_x,
     feature_size_y,
     get_sift_path_for_image,
-    xxh128_of_file,
 )
 from sfmtool.sift.extract import (
     SiftExtractionError,
@@ -328,22 +327,6 @@ def test_get_sift_path_for_image_default(tmp_path):
     path = get_sift_path_for_image(image_path)
     assert "sift-colmap-" in str(path)
     assert path.name == "image.jpg.sift"
-
-
-# ---------------------------------------------------------------------------
-# Hashing utility tests
-# ---------------------------------------------------------------------------
-
-
-def test_xxh128_of_file(tmp_path):
-    """xxh128_of_file returns a 32-char hex string."""
-    f = tmp_path / "test.bin"
-    f.write_bytes(b"hello world")
-    result = xxh128_of_file(f)
-    assert isinstance(result, str)
-    assert len(result) == 32
-    # Same content → same hash
-    assert xxh128_of_file(f) == result
 
 
 # ---------------------------------------------------------------------------

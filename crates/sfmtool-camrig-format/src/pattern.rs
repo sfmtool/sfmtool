@@ -211,6 +211,19 @@ pub fn validate_pattern(pattern: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The `.camrig` image pattern a user typed, in the form a `.camrig` stores:
+/// each `\` written as `/` and surrounding whitespace removed, then checked
+/// by [`validate_pattern`].
+///
+/// This is how tooling turns a pattern given on a command line into a stored
+/// one; a pattern read from a `.camrig` is checked as it stands by
+/// [`validate_pattern`]. Returns the human-readable reason on failure.
+pub fn normalize_pattern(pattern: &str) -> Result<String, String> {
+    let normalized = pattern.replace('\\', "/").trim().to_string();
+    validate_pattern(&normalized)?;
+    Ok(normalized)
+}
+
 /// One token of a compiled image pattern.
 enum Tok {
     /// A literal byte that must appear verbatim.

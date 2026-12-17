@@ -684,7 +684,7 @@ Each entry in `discontinuities` (one per `core_edge` after clustering):
 | `step_ratio` | Step-size ratio at this edge, or `null` near sequence ends. |
 | `overlap_drop` | Covisibility drop factor at this edge, or `null` near ends. |
 | `obs_z_a`, `obs_z_b` | Per-frame obs z-scores for the two endpoints, or `null`. |
-| `shared_points` | Number of 3D points observed in both endpoint images. The counts come from `build_covisibility_pairs` in [`_image_pair_graph.py`](../../../src/sfmtool/_image_pair_graph.py), which drops pairs whose viewing directions differ by more than 90°, so `0` means either no shared points or a pair removed by that angle filter. |
+| `shared_points` | Number of 3D points observed in both endpoint images. The counts come from `sfmtool.analysis.build_covisibility_pairs` ([image_pair_graph.rs](../../../crates/sfmtool-core/src/analysis/image_pair_graph.rs)), which drops pairs whose viewing directions differ by more than 90°, so `0` means either no shared points or a pair removed by that angle filter. |
 | `reproj_error_a`, `reproj_error_b` | Mean reprojection error (pixels) for each endpoint image, or `null` if not available. |
 | `signals` | Array of fired primary codes (subset of `["P", "S", "C", "O"]`, sorted). `P` aggregates the four pose-residual flags. |
 | `confidence` | `"high"` if `len(signals) >= 2`, else `"low"`: the console's "found by two or more signals" and "found by one signal". It says how many signals agree that the motion is irregular, not whether the edge is a break, which `is_break` says. |
@@ -924,7 +924,7 @@ verdict:
 | Reconstruction console output | [`motion/_recon_console.py`](../../../src/sfmtool/motion/_recon_console.py) |
 | `--json` report | [`motion/report.py`](../../../src/sfmtool/motion/report.py) |
 | Sequence detection | [`_path_summary.py`](../../../src/sfmtool/_path_summary.py) (`summarize_paths_by_sequence`) |
-| Shared point counts | [`_image_pair_graph.py`](../../../src/sfmtool/_image_pair_graph.py) (`build_covisibility_pairs`) |
+| Shared point counts | [`image_pair_graph.rs`](../../../crates/sfmtool-core/src/analysis/image_pair_graph.rs) (`reconstruction_covisibility_pairs`, bound as `sfmtool.analysis.build_covisibility_pairs`) |
 
 ## Open Questions
 
