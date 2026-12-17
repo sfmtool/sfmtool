@@ -509,6 +509,15 @@ against, so it sits the solve out and its observations do not enter; a point lef
 with no observation in the solve is not in the solve either, and comes back
 exactly as it went in.
 
+Which of those observations each round solves over is the kernel's decision,
+made by the trim of `options.schedule` (by default `DEFAULT_SCHEDULE`, trims
+of 50, 12 and 4 px); a point the trims leave with too few observations is
+deleted in step 5.
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+proposes replacing the schedule with steps run between solves that decide
+which observations, points and images take part, in units of the measured
+noise, and list what they set aside.
+
 The cameras of the solve are the image set's cameras the posed images use, in
 camera index order, and each posed image's index into that list goes to the kernel as
 its image-to-camera column. The posed images may use any number of cameras; each
