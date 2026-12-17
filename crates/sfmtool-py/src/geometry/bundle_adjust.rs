@@ -265,16 +265,16 @@ fn check_releases(
 ///         ``opt_k1``.
 ///     opt_pp: Release each camera's principal point, on any model.
 ///     opt_image_f: Release each image's focal scale, on the models ``opt_f``
-///         admits. The camera's focal takes the images' geometric mean of
-///         ``1 + focal`` after every round.
+///         admits. The images' mean scale, the geometric mean of
+///         ``1 + focal``, is moved into the camera's focal after every round.
 ///     opt_image_pp: Release each image's principal-point offset, on any
-///         model. The camera's principal point takes the images' mean after
-///         every round.
+///         model. The images' mean offset is moved into the camera's
+///         principal point after every round.
 ///     opt_image_radial_bspline: Release each image's radial correction.
 ///         Every camera must be SFMTOOL_PINHOLE with a positive, finite
 ///         ``bspline_rho_max`` and a spline that is empty or has at least two
-///         coefficients. The camera's spline takes the images' mean
-///         correction after every round.
+///         coefficients. The images' mean correction is moved into the
+///         camera's spline after every round.
 ///     opt_image_rolling_shutter: Release each image's rolling-shutter rates.
 ///         Every camera must be SFMTOOL_PINHOLE and have a
 ///         ``rolling_shutter_scanlines`` entry. The mean of the camera's
