@@ -821,7 +821,7 @@ fn a_member_with_a_reprojection_residual_recovers_when_anchored_at_its_keypoint(
     // Where member 2's feature really is (its stored keypoint).
     let kp2 = project_center(&patch, &truth[2]);
 
-    // Same camera, same image, centre displaced by 0.046 world units ~ 3 px at
+    // Same camera, same image, centre displaced by 0.046 scene units ~ 3 px at
     // this depth — ~11% of the patch's 26 px half-width.
     let bad_pose =
         RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [0.6 - 0.046, 0.2, 0.3]);

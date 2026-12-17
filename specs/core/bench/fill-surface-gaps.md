@@ -297,7 +297,7 @@ How far apart two surfaces may be and still be one surface is set by how
 precisely the photographs place a surface, stated as pixels of parallax.
 
 **The parallax rate** `k` at a place on a surface with normal `n` is the
-pixels a point of the surface moves in one image per world unit the surface
+pixels a point of the surface moves in one image per scene unit the surface
 is displaced along `n`, when the point is held on another image's line of
 sight. For an ordered pair of images `(i, j)`, a displacement `δ` along `n`
 moves the surface point seen along `i`'s line of sight by `δ / |cos θ_i|`

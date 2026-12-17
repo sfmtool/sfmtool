@@ -626,8 +626,8 @@ fn the_open_dialogs_start_beside_the_open_file_else_beside_the_sfmr() {
     // With both files beside the `.sfmr`, an index opened by hand from another
     // directory moves the SIFT Index row's dialog there and leaves the Cluster
     // Patches row's beside the `.sfmr`. Opening adopts a file whatever its
-    // state, so a four-descriptor index and cluster patches laid over the
-    // node's tracks do.
+    // state, so a SIFT index of four descriptors and cluster patches laid over
+    // the node's tracks do.
     let index = state.sift_index_path(id).expect("a saved node");
     let descriptors: Vec<u8> = (0..4u8).flat_map(|i| [i * 60; DESCRIPTOR_DIM]).collect();
     KdForestU8::build(

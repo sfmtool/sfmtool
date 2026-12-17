@@ -761,7 +761,7 @@ pub struct TrackSource {
     pub content_xxh128: Option<String>,
     /// The point's index in the source reconstruction, where it has one.
     pub point_index: Option<u64>,
-    /// The source's world unit, or `None` where it declares none.
+    /// The source's world-space unit, or `None` where it declares none.
     pub world_space_unit: Option<String>,
 }
 

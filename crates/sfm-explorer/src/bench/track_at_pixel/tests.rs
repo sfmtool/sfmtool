@@ -55,7 +55,7 @@ fn pinhole() -> CameraIntrinsics {
     }
 }
 
-/// The plane's texture, in world units: three sinusoids at different periods
+/// The plane's texture, in scene units: three sinusoids at different periods
 /// and directions, so every patch of it registers in two dimensions. On a
 /// plane at `depth` the periods grow with it, so each photograph shows the
 /// same pattern whatever the depth.

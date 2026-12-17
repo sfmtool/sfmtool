@@ -541,7 +541,7 @@ pub struct GrownPlanePick {
     /// The unit direction of its offset from the reference in the starting
     /// patch frame's `(u, v)`, along which its predicted information lies.
     pub offset_direction: [f64; 2],
-    /// Its photograph px per world unit at the anchor, the square root of
+    /// Its photograph px per scene unit at the anchor, the square root of
     /// the projection's area scale there.
     pub scale_px: f64,
     /// The smallest eigenvalue of the information predicted with it added to
@@ -1358,7 +1358,7 @@ struct Candidate<'a> {
     /// The unit direction of its offset from the reference in the starting
     /// patch frame's `(u, v)`; zero where it has none.
     offset_direction: [f64; 2],
-    /// Photograph px per world unit at the anchor; `NaN` where the anchor
+    /// Photograph px per scene unit at the anchor; `NaN` where the anchor
     /// does not project.
     scale_px: f64,
 }

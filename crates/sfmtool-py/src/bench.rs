@@ -2101,11 +2101,12 @@ fn fit(
 /// Setting the stage a track is already at gives the track back unchanged, with
 /// ``changed`` false, and the caller pushes no version for it.
 ///
-/// The upgrade puts the triangulated rays through the same finite-versus-
-/// infinity test a fit does, so a cluster whose sightings only ever stated a
-/// direction becomes a ``w = 0`` track rather than a point at a depth they
-/// never carried. ``sigma_px`` and ``depth_likelihood_ratio_threshold`` are that
-/// test's, exactly as on :func:`fit`.
+/// The upgrade puts the triangulated rays through the same classification, as
+/// finite or at infinity, that a fit does, so a cluster whose sightings only
+/// ever stated a direction becomes a ``w = 0`` track rather than a point at a
+/// depth they never carried. ``sigma_px`` and
+/// ``depth_likelihood_ratio_threshold`` are that classification's, exactly as
+/// on :func:`fit`.
 ///
 /// Returns ``(EditableTrack, report)``, whose report carries ``from``, ``to``,
 /// ``changed``, the upgrade's ``fit`` report (``classification`` inside it) and

@@ -512,7 +512,7 @@ grid px, and raised their score by a median of 0.025 (p90 0.062, at most
 The reference is chosen for its sharpness, so it is the sharper tile of a pair
 about twice as often as a view of the track is over all its pairs (about one
 pair in twenty). Scoring costs a median of 0.043 ms per track (p90 0.11 ms),
-0.7% of an evaluation, about 7 µs an observation; the `bitmap scores` phase of
+0.7% of an evaluation, about 7 µs an observation; the `scores` phase of
 an evaluation times it, and its note gives how many observations had the
 bitmap blurred and how many are sharper than it.
 

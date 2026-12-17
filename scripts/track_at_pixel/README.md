@@ -28,7 +28,7 @@ reconstruction:
   the reconstructed points around the pixel for depth, normal and size. This
   is a reconstruction that already has many tracks and is being filled in.
 - **`empty`**: every point is removed. The candidate has the cameras, the
-  photographs, the descriptor index, the `.sift` keypoints and the
+  photographs, the SIFT index, the `.sift` keypoints and the
   cluster-patches clusters, and no reconstructed point:
   `observations_near`, `points_near` and `scene_depths` return nothing, and
   `edited` holds no points. This is a reconstruction early on, when a track has

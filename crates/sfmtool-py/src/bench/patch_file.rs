@@ -131,7 +131,7 @@ fn raise_warnings(py: Python<'_>, warnings: Vec<String>) -> PyResult<()> {
 /// `edited`.
 ///
 /// The file holds the track's ``in`` observations, in track order, with the
-/// context's camera poses, image names, world unit and patch columns. Its
+/// context's camera poses, image names, world-space unit and patch columns. Its
 /// ``source`` is the track's provenance where it has one -- the point it was
 /// benched from, or the file it was loaded from -- and otherwise a value read
 /// from no file at the track's origin index, or `0` without one.

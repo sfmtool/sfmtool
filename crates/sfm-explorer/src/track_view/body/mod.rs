@@ -3096,7 +3096,7 @@ const LOCK_HELD_BY_SURFACE_TILING: &str = "Surface Tiling Mode holds Lock on: dr
 const SEARCH_DESCRIPTORS_LABEL: &str = "Find matches by SIFT query";
 
 /// The track-stage geometry search entry. It is separate from the SIFT label
-/// because it reads poses and photographs, and requires no descriptor index.
+/// because it reads poses and photographs, and requires no SIFT index.
 const SEARCH_GEOMETRY_LABEL: &str = "Find matches by geometry";
 
 /// What the toolbar says while an evaluation of the focused item's current

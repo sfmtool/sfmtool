@@ -268,11 +268,11 @@ pub struct GridPlaneCells {
     /// photograph; a row that is not `in`, repeats an image, or could not be
     /// rendered reads [`CellStatus::NotAttempted`] throughout.
     pub view_cells: Vec<[CellStatus; 9]>,
-    /// The weighted rms distance of the cells from their plane, world units;
+    /// The weighted rms distance of the cells from their plane, scene units;
     /// `NaN` when no plane was fitted.
     pub plane_rms: f64,
     /// Signed distance of the fitted plane from the patch centre along the
-    /// fitted normal, world units; `NaN` when the cells fixed no axis. The
+    /// fitted normal, scene units; `NaN` when the cells fixed no axis. The
     /// step does not move the centre.
     pub plane_offset: f64,
     /// The side of the working grid every render was made on, in samples.

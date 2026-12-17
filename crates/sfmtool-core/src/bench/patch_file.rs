@@ -241,7 +241,7 @@ pub struct LoadedObservation {
     /// Its index in the target.
     pub image_index: u32,
     /// The distance between the file's camera centre and the target's, in
-    /// world units, or `None` where the target's image has no pose.
+    /// scene units, or `None` where the target's image has no pose.
     pub camera_center_distance: Option<f64>,
     /// The pixel distance between the file's keypoint and where the file's
     /// patch centre projects through the target's camera, or `None` where it
@@ -329,9 +329,9 @@ pub struct LoadPatchOptions {
 /// `edited`.
 ///
 /// `edited` supplies the camera poses, the image names and intrinsics, the
-/// world unit and the columns a source reconstruction holds; `track` supplies
-/// the patch. The observations are the track's `in` observations, in track
-/// order, so saving a track writes what a commit of it would write. Each
+/// world-space unit and the columns a source reconstruction holds; `track`
+/// supplies the patch. The observations are the track's `in` observations, in
+/// track order, so saving a track writes what a commit of it would write. Each
 /// observation's texel pixels are where each texel centre of the patch, slid
 /// onto that observation's keypoint as its tile is cut
 /// ([`OrientedPatch::seen_at_keypoint`]), lands in the photograph through the
@@ -795,7 +795,7 @@ pub fn track_from_patch(
     if let (Some(max), Some(tolerance)) = (max_distance, center_tolerance) {
         if max > tolerance {
             warnings.push(format!(
-                "the target's camera centres are up to {max:.6} world units from the file's, \
+                "the target's camera centres are up to {max:.6} scene units from the file's, \
                  past the tolerance of {tolerance:.6}: the target's world coordinates differ \
                  from the file's source"
             ));

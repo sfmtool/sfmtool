@@ -32,7 +32,7 @@ struct Uniforms {
     proj: mat4x4<f32>,
     screen_size: vec2<f32>,
     near: f32,
-    // World units: how far behind the scene the figure fades to the floor.
+    // Scene units: how far behind the scene the figure fades to the floor.
     fog_distance: f32,
     // Physical pixels to a panel point.
     pixels_per_point: f32,
@@ -397,7 +397,7 @@ fn vs_disc(in: DiscInput) -> VertexOutput {
 //
 // Reversed-Z: near = 1, far = 0, cleared to 0 where there is no geometry. Under
 // the infinite reversed-Z projection ndc_z = near / view_depth, so dividing the
-// two depths back out states the gap in world units and the fog distance is the
+// two depths back out states the gap in scene units and the fog distance is the
 // patch's own size rather than a slice of the depth range.
 //
 // A piece that does not fade, a measurement's or a track ray's, is drawn at

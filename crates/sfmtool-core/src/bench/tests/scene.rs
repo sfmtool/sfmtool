@@ -60,7 +60,7 @@ fn pinhole() -> CameraIntrinsics {
     }
 }
 
-/// The plane's texture, in world units, at a frequency scaled for a plane
+/// The plane's texture, in scene units, at a frequency scaled for a plane
 /// `depth` away.
 ///
 /// The frequencies are divided by the depth so that one period always spans the

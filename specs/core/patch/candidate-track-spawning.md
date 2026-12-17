@@ -48,7 +48,7 @@ Per request `(parent p, du, dv)`:
   searched, so a view that never sees the spot costs time and can be the
   one the rule picks.
 
-Candidates are finite: the offsets displace the frame in world units and the
+Candidates are finite: the offsets displace the frame in scene units and the
 output is a triangulated position, neither of which a point at infinity has, so
 an infinity parent is rejected rather than gated.
 

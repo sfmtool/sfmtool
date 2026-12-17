@@ -416,7 +416,7 @@ impl Grid {
         out
     }
 
-    /// `view`'s photograph px per world unit at the view's slid centre (the
+    /// `view`'s photograph px per scene unit at the view's slid centre (the
     /// anchor moved by the view's offset): the square root of the area scale
     /// of the projection of the starting patch frame there, read
     /// by a central difference of a hundredth of the patch frame's half-extent
@@ -441,7 +441,7 @@ impl Grid {
         (du[0] * dv[1] - du[1] * dv[0]).abs().sqrt()
     }
 
-    /// The working grid's samples per world unit on the starting patch frame.
+    /// The working grid's samples per scene unit on the starting patch frame.
     pub(super) fn density(&self) -> f64 {
         self.side as f64 / (2.0 * self.anchored_patch_frame.half_extent[0])
     }
@@ -1036,8 +1036,9 @@ pub(super) fn textured(reference: &Samples, rows: &[usize]) -> bool {
     })
 }
 
-/// The robust combination of the cells' ZNCC: `None` for a flat cell. Returns
-/// the score and each cell's weight; the score is `−1` with no live cell.
+/// The robust combination of the cells' ZNCC: `None` for an untextured cell.
+/// Returns the score and each cell's weight; the score is `−1` with no live
+/// cell.
 ///
 /// One-sided Tukey: `m` is the median of the live cells' ZNCC, the scale is
 /// `1.4826` times the median absolute deviation from `m` of the cells at or

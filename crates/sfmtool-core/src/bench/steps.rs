@@ -230,8 +230,8 @@ pub fn create_track(
 /// [`refit_points`](super::refit_points::refit_points) does, passes `None`,
 /// since nothing it calls reads the origin. The track's `source` is separate:
 /// it records the point's index, the base's content hash for a live base row
-/// and the world unit, whether or not an origin was given, so a save of the
-/// track names where it came from.
+/// and the world-space unit, whether or not an origin was given, so a save of
+/// the track names where it came from.
 ///
 /// # Example
 ///

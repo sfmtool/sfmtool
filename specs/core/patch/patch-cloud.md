@@ -88,7 +88,7 @@ pub struct OrientedPatch {
     pub center: Point3<f64>,
     pub u_axis: Vector3<f64>,     // unit, in-plane
     pub v_axis: Vector3<f64>,     // unit, in-plane, ⟂ u_axis
-    pub half_extent: [f64; 2],    // world units (or angular at infinity), along (u, v)
+    pub half_extent: [f64; 2],    // scene units (or angular at infinity), along (u, v)
     pub w: f64,                   // 1.0 finite, 0.0 at infinity
 }
 
@@ -183,7 +183,7 @@ impl OrientedPatch {
         keypoint: [f64; 2],
     ) -> Option<OrientedPatch>;
 
-    /// The move `anchored_at_keypoint` makes, `q − c`, in world units.
+    /// The move `anchored_at_keypoint` makes, `q − c`, in scene units.
     pub fn keypoint_slide_offset(
         &self,
         camera: &CameraIntrinsics,
@@ -231,7 +231,7 @@ The `up_hint` resolves the one remaining degree of freedom (rotation about the
 normal). For visualization a stable, view-independent choice (e.g. world up, or
 the first observing camera's up axis) keeps a track's patches mutually aligned.
 
-`anchored_at_keypoint` is stated in world units, with no grid resolution in the
+`anchored_at_keypoint` is stated in scene units, with no grid resolution in the
 signature, because the callers that need it are otherwise unrelated: keypoint
 localization renders each view's search through the frame it returns
 (`seed_frame`) and states its offsets from that frame's centre, while the
@@ -508,7 +508,7 @@ nothing in either branches on projection family.
 `PatchExtent::PixelRadius` sizes a patch in a view through that view's camera
 Jacobian. Let `J = ∂(u, v)/∂p_cam` be the 2×3 pixel Jacobian at the point in
 camera space and `σ_min` its smaller singular value — the local pixel scale, in
-pixels per world unit. The per-view world half-size is
+pixels per scene unit. The per-view world half-size is
 
 ```text
 half = radius_px / σ_min
@@ -516,7 +516,7 @@ half = radius_px / σ_min
 
 Every camera model projects by direction alone, so `J·p_cam = 0`: the null space
 of `J` is the viewing ray, and its two singular values are the
-pixels-per-world-unit along the two tangent directions at the point (both
+pixels-per-scene-unit along the two tangent directions at the point (both
 `∝ 1/‖p_cam‖`). `σ_min` is the smaller of them, so a tangent offset `δ` moves the
 projection by at least `σ_min·‖δ‖` pixels whichever way it points, and
 `radius_px / σ_min` is the world size that meets the pixel budget however the

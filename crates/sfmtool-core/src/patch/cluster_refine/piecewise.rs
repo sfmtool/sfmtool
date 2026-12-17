@@ -77,8 +77,8 @@ pub const DEFAULT_MIN_CELL_ZNCC: f32 = 0.8;
 ///
 /// Provisional: chosen on the synthetic tests, not measured on captures. A
 /// texture whose ZNCC falls by `0.01` one grid px from its peak along its
-/// flattest direction reads `0.02`. A flat cell reads `0`, and a straight edge
-/// reads near `0` along the edge.
+/// flattest direction reads `0.02`. An untextured cell reads `0`, and a straight
+/// edge reads near `0` along the edge.
 pub const DEFAULT_MIN_CELL_CURVATURE: f32 = 0.02;
 
 /// Tunables of the piecewise refinement that follows the affine cascade for

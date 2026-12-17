@@ -116,8 +116,8 @@ report. `load_patch_on_bench` puts that track on a bench under `label` or
 that already has the track.
 
 A loaded track's `source` is the file's `source`: its content hash, point
-index and world unit, kept as provenance for saving it again. Its `origin` is
-`None` unless `LoadPatchOptions::origin_version` names the version the file
+index and world-space unit, kept as provenance for saving it again. Its
+`origin` is `None` unless `LoadPatchOptions::origin_version` names the version the file
 came from. The source point index is not an origin: a commit of the default
 load appends a point rather than replacing whatever point the target happens
 to hold at that index. A caller that can identify the version can set
@@ -165,8 +165,8 @@ observations through whose camera the point projects, rather than copied from
 the point's stored error, which an edit may have left stale; loading compares
 against it. The source is the track's `TrackSource` where it has one, and
 otherwise a value read from no file at the origin's point index, or `0` with
-no origin; the world unit is the source's, or the context's where the track
-has no source.
+no origin; the world-space unit is the source's, or the context's where the
+track has no source.
 
 ## Loading
 

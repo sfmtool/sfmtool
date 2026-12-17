@@ -12,7 +12,7 @@ that either returns a track-stage :class:`EditableTrack` centred at (or very
 near) ``pixel`` in ``image``, or raises :class:`TrackAtPixelError` saying which
 stage refused and why. ``ctx`` is everything the function may read: the
 reconstruction with the track under test removed, the photographs, the
-descriptor index, the cluster-patches ``.matches`` file and the neighbourhood
+SIFT index, the cluster-patches ``.matches`` file and the neighbourhood
 queries (see ``context.py``). It must not read the held-out point any other
 way; the harness is only honest while that holds.
 """

@@ -372,7 +372,7 @@ pub(crate) fn shifted_center(
 /// Render one view's context tile / cache with the patch centre at in-plane
 /// offset `(au, av)` (patch-grid px). The context patch spans `context_res / R`
 /// times the core extent, rendered at `context_res`, so each context pixel equals
-/// one core pixel in world units. The localizer calls it **once per view**, on
+/// one core pixel in scene units. The localizer calls it **once per view**, on
 /// the view's frame slid onto its starting keypoint (`seed_frame`) with
 /// `(au, av) = (0, 0)`: the core at shift `(0, 0)`
 /// then sits at tile offset `(context_res − R) / 2`.

@@ -2709,7 +2709,7 @@ In Edited mode only:
 - **Right-click a row**: the searches the stage offers. *Find matches by SIFT
   query* runs the descriptor search from that observation
   ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
-  "Searching the descriptor index") and adds what it finds, unpinned and `out`,
+  "Searching the SIFT index") and adds what it finds, unpinned and `out`,
   with `search (N)` in *From*; it is a row gesture because what a search searches
   from is one sighting's patch. With no index beside the node, or a stale one,
   the entry is the remedy instead, *Build Index Files* or *Rebuild Index

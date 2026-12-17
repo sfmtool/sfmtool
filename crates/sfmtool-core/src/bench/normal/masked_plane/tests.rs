@@ -28,14 +28,14 @@ fn grid() -> CellGrid {
     )
 }
 
-/// Three views' parallax directions, samples per world unit: wide enough
+/// Three views' parallax directions, samples per scene unit: wide enough
 /// apart that a height is fixed along two directions.
 const PARALLAX: [[f64; 2]; 3] = [[8.0, 0.0], [0.0, 8.0], [-6.0, 6.0]];
 
 /// Strong texture in both directions: a shift known to 0.1 samples.
 const TEXTURED: [f64; 3] = [100.0, 0.0, 100.0];
 
-/// Three views reading every cell, each cell at `height(k)` world units above
+/// Three views reading every cell, each cell at `height(k)` scene units above
 /// the plane, with the information `information(k)`.
 fn views(
     grid: &CellGrid,
@@ -136,7 +136,7 @@ fn a_cell_on_another_plane_is_classed_off_and_left_out_of_the_mask() {
 #[test]
 fn a_height_under_the_parallax_bar_stays_a_member() {
     let grid = grid();
-    // 0.05 world units is 0.4 samples, 0.4 px, of parallax in the widest
+    // 0.05 scene units is 0.4 samples, 0.4 px, of parallax in the widest
     // view: measured well beyond 3 σ, but under the 1 px bar.
     let views = views(
         &grid,
@@ -150,8 +150,9 @@ fn a_height_under_the_parallax_bar_stays_a_member() {
 #[test]
 fn an_untextured_cell_is_unknown_and_joins_the_mask_only_where_enclosed() {
     let grid = grid();
-    // A flat cell inside the patch, enclosed by members, and a flat column
-    // along the read square's left edge, which touches its border.
+    // An untextured cell inside the patch, enclosed by members, and an
+    // untextured column along the read square's left edge, which touches its
+    // border.
     let inside = at(&grid, 4, 5);
     let edge = |k: usize| k.is_multiple_of(grid.per_side);
     let flat = |k: usize| k == inside || edge(k);

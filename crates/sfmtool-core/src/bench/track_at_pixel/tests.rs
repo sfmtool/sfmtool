@@ -140,7 +140,7 @@ fn the_observation_index_does_not_see_a_deleted_point() {
     assert!(near
         .windows(2)
         .all(|w| w[0].distance_px <= w[1].distance_px));
-    // The four grid neighbours at 0.3 world units, 12 px away, come first.
+    // The four grid neighbours at 0.3 scene units, 12 px away, come first.
     assert_eq!(near.len(), 8);
     for o in &near[..4] {
         assert!((o.distance_px - 12.0).abs() < 1e-3);
@@ -605,7 +605,7 @@ fn the_returned_track_carries_a_bitmap_on_the_reconstructions_grid() {
         if Some(i) == payload.reference {
             assert_eq!(measured.plain_zncc, Some(1.0), "row {i}");
         } else if measured.keypoint.is_some() {
-            assert!(measured.plain_zncc.is_some(), "row {i} has no bitmap score");
+            assert!(measured.plain_zncc.is_some(), "row {i} has no score");
         }
     }
 

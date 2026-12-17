@@ -470,7 +470,7 @@ impl std::fmt::Display for FitReport {
 ///
 /// `progress` names the phases the batch kernels carry: `localize`, `refine` and
 /// `bitmap` for the fit itself, then `localize`, `self-similarity`, `reference
-/// view` and `bitmap scores` for the reading; `refine` and `self-similarity` at
+/// view` and `scores` for the reading; `refine` and `self-similarity` at
 /// the cluster stage.
 ///
 /// # Example
@@ -569,7 +569,7 @@ pub fn fit(
 /// surface where it is measured in the track's frame, as every tile the bench
 /// reads does (`specs/core/bench/editable-track.md` § "The patch surface").
 ///
-/// The rows' bitmap scores are not touched: a caller scores them against the
+/// The rows' scores are not touched: a caller scores them against the
 /// new bitmap with [`score_bitmap`](super::evaluate::score_bitmap), or runs
 /// [`evaluate_rendering_bitmap`](super::evaluate::evaluate_rendering_bitmap),
 /// which reads, renders and scores in one call.

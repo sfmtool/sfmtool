@@ -125,7 +125,7 @@ pub(crate) struct CellPlaneRecord {
     /// [`CellPlaneParams::ray_noise_floor_px`].
     pub(crate) sigma_px: [f64; 9],
     /// Each cell's position variance along the normal its final weight was
-    /// computed with, world units squared.
+    /// computed with, scene units squared.
     pub(crate) normal_variance: [f64; 9],
     /// Each cell's precision weight, the inverse of that variance; `0` where
     /// the variance is not positive and finite.
@@ -162,7 +162,7 @@ struct CellPoint {
     position: Vector3<f64>,
     /// The `σ` the covariance was scaled by, pixels.
     sigma_px: f64,
-    /// Position covariance, world units squared.
+    /// Position covariance, scene units squared.
     cov: Matrix3<f64>,
     /// Sum of unit directions from the point to the rays' cameras.
     toward_cameras: Vector3<f64>,
@@ -552,7 +552,7 @@ fn combined_weights(pts: &[&CellPoint], normal: &Vector3<f64>, robust: &[f64]) -
         .collect()
 }
 
-/// A cell's position variance along `normal`, world units squared.
+/// A cell's position variance along `normal`, scene units squared.
 fn normal_variance(p: &CellPoint, normal: &Vector3<f64>) -> f64 {
     normal.dot(&(p.cov * normal))
 }

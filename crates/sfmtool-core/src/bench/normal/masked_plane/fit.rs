@@ -4,7 +4,7 @@
 //! The masked fit's tilt: one height gradient across the selected cells, with
 //! a free offset per view, fitted to the views' residual shifts.
 //!
-//! Each view `k` and selected cell at in-plane position `p` (world units
+//! Each view `k` and selected cell at in-plane position `p` (scene units
 //! along the grid's axes) gives the two equations `e_k(p) = o_k + (g · p) b_k(p)`:
 //! the residual shift `e` is the view's own offset `o_k` plus the parallax
 //! `b_k` of the height `g · p` the tilted plane puts the cell at. The

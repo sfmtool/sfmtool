@@ -431,8 +431,8 @@ impl Sequence<'_, '_> {
     /// unit direction of its offset from the reference in the starting patch
     /// frame, `e` the direction across it, and the geometric gain
     /// `g = (s / ρ)² · sin²θ`: `θ` its angle from the reference, `s` its
-    /// photograph px per world unit at the anchor capped at the working
-    /// grid's samples per world unit `ρ` (the grid samples no finer). `α` and
+    /// photograph px per scene unit at the anchor capped at the working
+    /// grid's samples per scene unit `ρ` (the grid samples no finer). `α` and
     /// `β` are read from the views matched so far, each the median over them
     /// of their measured information along `d` or across it divided by `g`;
     /// a model with `β` zero is the rank-one prediction along the offset.

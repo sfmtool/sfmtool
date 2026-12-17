@@ -1675,7 +1675,7 @@ fn a_descriptor_search_seeds_a_candidate_at_the_warped_pixel_and_shape() {
     );
 }
 
-/// The search needs no descriptor index, comes home as one version and one
+/// The search needs no SIFT index, comes home as one version and one
 /// `Bench` row, and finds what the photographs show.
 ///
 /// On the demo scene, a point of the cube's `-b` face with the observation in
@@ -1714,7 +1714,7 @@ fn a_geometry_search_needs_no_sift_index_and_finds_the_sighting_the_track_lacks(
         .expect("a live point");
     assert!(
         state.sift_index(id).is_none(),
-        "the fixture unexpectedly has a descriptor index"
+        "the fixture unexpectedly has a SIFT index"
     );
     state.action_log.clear();
     let before = versions(&state, id);

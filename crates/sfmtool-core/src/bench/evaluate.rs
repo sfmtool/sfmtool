@@ -566,7 +566,7 @@ impl std::fmt::Display for EvaluateReport {
 ///
 /// `progress` is where the call names its phases, the names the batch kernels
 /// carry: `refine` and `self-similarity` at the cluster stage, and `localize`,
-/// `self-similarity`, `reference view` and `bitmap scores` at the track stage,
+/// `self-similarity`, `reference view` and `scores` at the track stage,
 /// `reference view` holding member coherence's render detail phases. A
 /// detailed `progress` also records a `walked tiles` detail phase between
 /// `self-similarity` and `reference view`, holding the renders at the pixels a
@@ -2415,7 +2415,7 @@ fn read_reference_view(
 /// to walk rows to ([`walked_tiles`]), scored the same way into each row's
 /// `walked_plain_zncc` and `walked_blur_matched_zncc` with their middle and
 /// grid readings. Timed as the
-/// `bitmap scores` phase of `progress`, with a note of how many observations
+/// `scores` phase of `progress`, with a note of how many observations
 /// had the bitmap blurred and how many are sharper than it.
 fn score_against_bitmap(
     next: &mut EditableTrack,
@@ -2452,7 +2452,7 @@ fn score_against_bitmap(
         }
         return;
     };
-    let mut phase = progress.phase("bitmap scores");
+    let mut phase = progress.phase("scores");
     let window = MemberCoherenceParams::default().window;
     let mut scorer = BitmapScorer::for_render(&planes, window, render);
     let (mut blurred, mut sharper) = (0usize, 0usize);
@@ -2538,7 +2538,7 @@ fn settle_reason(measurement: &mut super::track::TrackMeasurement, missing: Opti
 
 /// Score `track`'s observations against the stored bitmap it holds, rendering
 /// each observation's tile at its keypoint over the track's patch frame, and
-/// return the track with those bitmap scores written into its rows.
+/// return the track with those scores written into its rows.
 ///
 /// [`evaluate`] scores against the bitmap a track holds when it is read. A
 /// caller that renders the bitmap after the evaluation, as Track at Pixel does
@@ -2723,7 +2723,7 @@ fn walked_tiles(
 /// under the new one.
 /// A row turned `in` since the reading has no pair readings and no standing
 /// until then, because the rule has not read it. So the reference view is
-/// always an `in` row, and there is at most one. The bitmap scores stay: they
+/// always an `in` row, and there is at most one. The scores stay: they
 /// are read against the bitmap, which a verdict does not change -- except
 /// where the observation the bitmap is the render of turned `out`, when the
 /// bitmap is dropped with its reference ([`TrackPayload::reference`]), every

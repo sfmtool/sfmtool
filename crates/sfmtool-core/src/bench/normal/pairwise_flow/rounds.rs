@@ -43,7 +43,7 @@ pub(super) struct Point<'a, 'v> {
     pub(super) point: Point3<f64>,
     /// The patch's in-plane axes, which set the crops' axes.
     pub(super) axes: [Vector3<f64>; 2],
-    /// The patch's half-extent, world units.
+    /// The patch's half-extent, scene units.
     pub(super) half_extent: f64,
     /// How many observations the track holds.
     pub(super) observations: usize,
