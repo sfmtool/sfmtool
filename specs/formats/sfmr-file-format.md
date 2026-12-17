@@ -4054,9 +4054,10 @@ and a reader takes the nearest `float32` of the number it reads.)
     `held_out_leftover_levels_rgb` (version 20+) is the **held-out leftover
     in stored levels** per channel, the same reading on the photographs'
     own scale, in steps of the stored 8-bit value: for each view of a point
-    the fit did not use, the mean over the point's texels of what the view
-    stores less what the model predicts it stores, from the point's other
-    views, through its image's record, its camera's vignetting and its
+    the fit did not use, the mean over the texels the view was read on of
+    what the view stores less what the model predicts it stores, from the
+    point's other views, through its image's record, its camera's
+    vignetting and its
     camera's response ([the inverse](#the-response)); then the robust
     standard deviation, per channel, of each view's mean about the point's
     median. It compares between files whatever their decodes. It is a list
@@ -4065,7 +4066,7 @@ and a reader takes the nearest `float32` of the number it reads.)
     version 19. Each leftover is finite and not negative. `options` are the
     settings of the fit: the
     fewest views a point needed (`min_observations`, at least `2`), the
-    fewest texels it needed that every view saw and none clipped
+    fewest texels the fit read of a point in a view
     (`min_texels`, at least `1`), the share of a tile's texels a view's
     brightness was fitted on (`trim_share`, in `(0, 1]`), the most rounds a
     fit ran (`max_rounds`, at least `1`), the change in stops under which a

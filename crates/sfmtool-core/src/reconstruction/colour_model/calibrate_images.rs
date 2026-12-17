@@ -16,10 +16,10 @@ use crate::patch::{PatchCloud, PatchCounter};
 use crate::progress::Progress;
 use crate::{progress_note, SfmrReconstruction};
 
-use super::calibrate::{render_view, ReadViews, RenderedView};
+use super::calibrate::{point_tiles, render_view, seen_and_clipped, ReadViews, RenderedView};
 use super::fit::{huber_location, robust_sd};
 use super::gains::{
-    read_gains_against_references, GainScratch, PointTiles, ReferencedPoint, ResponseTables,
+    own_texels, read_gains_against_references, GainScratch, ReferencedPoint, ResponseTables,
     UncalibratedView,
 };
 use super::{ColourCalibrationError, ColourCalibrationOptions, ColourModel, ImageColourRecord};
@@ -77,7 +77,8 @@ pub enum UncalibratedImageReason {
     /// No view of the image could be compared with calibrated views: none
     /// of its observations is of a point with enough calibrated views of
     /// one connected set, with their photographs to hand, and enough
-    /// texels they and the view all see unclipped. No record was fitted.
+    /// texels the view and enough of them see unclipped. No record was
+    /// fitted.
     NoComparableView,
     /// A record was fitted, and its standard error is not below the
     /// held-out leftover in at least one channel. `channel` (0, 1, 2 for R,
@@ -131,10 +132,12 @@ pub struct UncalibratedImageCalibration {
     pub observation_count: usize,
     /// Over the views of images that were not calibrated, at points with
     /// enough calibrated views in one connected set: the texels the view
-    /// and every calibrated view of its point see.
+    /// sees that as many of the point's calibrated views see as a point
+    /// needs calibrated views.
     pub common_texel_count: u64,
     /// Of those, the texels left out because the photograph is clipped
-    /// under the sample in the view or in a calibrated view of the point.
+    /// under the sample in the view or in a calibrated view of the point
+    /// that sees the texel.
     pub clipped_texel_count: u64,
     /// Per image and channel, the standard error of the record fitted
     /// (`Δt + c_ch`), in stops: `max(s, L) / sqrt(n)`, with `n` the views
@@ -264,10 +267,13 @@ pub fn calibrate_uncalibrated_images(
 /// two, all of one connected set: as many views to compare with as a view
 /// has in the joint calibration. A point seen only by images that are not
 /// calibrated is not used, and neither is a view of another image that is
-/// not calibrated: its colours can be stops off. Of the point's texels, those the
-/// observation and every one of those calibrated views see are kept, less
-/// those where the photograph is clipped under the sample in any of them;
-/// an observation left with fewer than
+/// not calibrated: its colours can be stops off. The calibrated views have
+/// their own texels among themselves as the views of a point have in the
+/// joint calibration, a texel being read where as many of them see it as
+/// the point needs calibrated views, and none that sees it clips it. Of
+/// those texels the observation is read on the ones it sees and does not
+/// clip, each against the calibrated views that have it; an observation
+/// left with fewer than
 /// [`min_texels`](ColourCalibrationOptions::min_texels) is not used. Where
 /// an image's usable observations compare with calibrated views of more
 /// than one connected set, those of the set with the most are used.
@@ -275,10 +281,11 @@ pub fn calibrate_uncalibrated_images(
 /// **What is fitted.** Per view and channel, `y`: `−log2` of the trimmed
 /// gain that maps the view's linear tile, divided by its camera's
 /// vignetting as held, onto the per-texel median of the point's calibrated
-/// views, each divided by its record and vignetting. From it the point's
-/// own term is taken: the median of the same `y` of each calibrated view
-/// against the other calibrated views, which is what a gain read against a
-/// median of views is off by at this point when the record is right. The
+/// views that have the texel, each divided by its record and vignetting.
+/// From it the point's own term is taken: the median of the same `y` of
+/// each calibrated view against the other calibrated views, which is what a
+/// gain read against a median of views is off by at this point when the
+/// record is right. The
 /// difference is the image's `Δt + c_ch` as one view measures it. It is
 /// fitted with no factor, since the view is in no median it is compared
 /// with, and reading it again through the fitted record would give the
@@ -502,8 +509,9 @@ fn render_points(
 }
 
 /// Render the calibrated views of point `point` and its views by images
-/// that are not calibrated, and keep for each of the latter the texels it
-/// and every calibrated view see and none of them clips.
+/// that are not calibrated, and keep for each of the calibrated views its
+/// own texels among them ([`own_texels`]) and for each of the others the
+/// texels it sees and does not clip of those.
 #[allow(clippy::too_many_arguments)]
 fn render_point(
     patch: &crate::patch::cloud::OrientedPatch,
@@ -549,36 +557,43 @@ fn render_point(
     };
     let resolution = set.default_bitmap_resolution() as usize;
     let samples = resolution * resolution;
-    // Per sample: whether every calibrated view sees it, and whether any
-    // clips it.
-    let mut common = vec![true; samples];
-    let mut clipped = vec![false; samples];
     let mut reference_views = Vec::with_capacity(references.len());
     for &k in &references {
-        let view = render(k)?;
-        for s in 0..samples {
-            common[s] &= view.seen[s];
-            clipped[s] |= view.clipped[s];
-        }
-        reference_views.push(view);
+        reference_views.push(render(k)?);
     }
+    let uncalibrated_views = (uncalibrated.iter())
+        .map(|&k| render(k))
+        .collect::<Result<Vec<_>, _>>()?;
+    // A texel is compared where at least as many calibrated views see it as
+    // a point needs calibrated views.
+    let min_views = (options.min_observations - 1).max(MIN_REFERENCES);
+    let (having, clipped) = seen_and_clipped(&reference_views);
+    for view in &uncalibrated_views {
+        for k in (0..samples).filter(|&k| view.seen[k] && having[k] >= min_views) {
+            out.common += 1;
+            out.clipped += u64::from(clipped[k] || view.clipped[k]);
+        }
+    }
+    let mut own: Vec<Vec<bool>> = (reference_views.iter())
+        .map(|view| view.unclipped(&clipped))
+        .collect();
     // The texels the reference is read on, and each sample's place in them.
-    let texels: Vec<usize> = (0..samples).filter(|&s| common[s] && !clipped[s]).collect();
+    let texels = own_texels(&mut own, min_views, options.min_texels);
+    let kept_references: Vec<usize> = (0..reference_views.len())
+        .filter(|&v| own[v].iter().any(|&own| own))
+        .collect();
+    if kept_references.len() < min_views {
+        return Ok(out);
+    }
     let mut place = vec![u32::MAX; samples];
     for (at, &s) in texels.iter().enumerate() {
         place[s] = at as u32;
     }
     let mut kept = Vec::new();
-    for &k in &uncalibrated {
-        let view = render(k)?;
-        let shared: Vec<usize> = (0..samples)
-            .filter(|&s| common[s] && view.seen[s])
+    for view in &uncalibrated_views {
+        let own: Vec<usize> = (texels.iter().copied())
+            .filter(|&s| view.seen[s] && !view.clipped[s])
             .collect();
-        let own: Vec<usize> = (shared.iter().copied())
-            .filter(|&s| !clipped[s] && !view.clipped[s])
-            .collect();
-        out.common += shared.len() as u64;
-        out.clipped += (shared.len() - own.len()) as u64;
         if own.len() < options.min_texels {
             continue;
         }
@@ -589,13 +604,14 @@ fn render_point(
     }
     if !kept.is_empty() {
         out.tiles = Some(ReferencedPoint {
-            reference: PointTiles {
+            reference: point_tiles(
                 point,
-                texels: texels.len(),
-                views: (reference_views.iter())
-                    .map(|view| view.on_texels(&texels, &texels, recon))
-                    .collect(),
-            },
+                &reference_views,
+                &own,
+                &kept_references,
+                &texels,
+                recon,
+            ),
             set: connected_set,
             views: kept,
         });

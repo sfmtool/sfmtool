@@ -3,11 +3,12 @@
 
 //! Calibrating a reconstruction's colour model from its own tracks: the
 //! tiles of every usable point are rendered, each view's gain against the
-//! point's other views is measured, and the model is fitted to those gains
-//! in rounds. A held-out half of the points proposes each camera's response,
-//! decides which images are calibrated and measures what the model leaves,
-//! and fits that each leave out a group of photographs decide which
-//! cameras keep their vignetting and their response.
+//! point's other views is measured on the view's own texels, and the model
+//! is fitted to those gains in rounds. A held-out half of the points
+//! proposes each camera's response, decides which images are calibrated and
+//! measures what the model leaves, and fits that each leave out a group of
+//! photographs decide which cameras keep their vignetting and their
+//! response.
 
 use std::cmp::Ordering::{self, Less};
 use std::path::{Path, PathBuf};
@@ -29,8 +30,8 @@ use crate::{progress_note, SfmrReconstruction};
 
 use super::fit::{fit_increment, robust_sd, FitRow, FitTerms};
 use super::gains::{
-    read_point, GainScratch, GainTexels, PointReading, PointReads, PointTiles, ResponseTables,
-    TileView,
+    own_texels, read_point, GainScratch, GainTexels, PointReading, PointReads, PointTiles,
+    ResponseTables, TileView,
 };
 use super::significance::curve_significance;
 use super::{
@@ -97,10 +98,10 @@ const VIGNETTING_JACKKNIFE_MIN_GROUPS: usize = 4;
 /// read from data: the checked-in reconstructions show no gap to put a bar
 /// in. The demo scene, whose photographs have no vignetting, reads a `p` of
 /// 0.078. Of the eleven cameras of the nine checked-in reconstructions,
-/// five read from 0.027 to 0.044, within a factor of two of the bar
+/// four read from 0.026 to 0.039, within a factor of two of the bar
 /// (`seoul_bull_sculpture`'s first ground truth, `dino_dog_toy`'s ground
-/// truth, both cameras of `kerry_park`'s first ground truth and camera 1
-/// of its second), and the other six from 0.012 down to under 0.0001
+/// truth and camera 1 of each of `kerry_park`'s ground truths), and the
+/// other seven from 0.016 down to under 0.0001
 /// (`specs/core/reconstruction/colour-model.md` § "What is kept").
 pub const VIGNETTING_MAX_P: f32 = 0.05;
 
@@ -254,10 +255,12 @@ impl VignettingNotKeptReason {
 pub struct ColourCalibrationOptions {
     /// The fewest views a point needs, among those whose photographs were
     /// read, to be used: 3. At least 2, since a view is compared with the
-    /// point's other views.
+    /// point's other views. It is also the fewest of a point's views that
+    /// must see a texel for the texel to be read in any of them.
     pub min_observations: usize,
-    /// The fewest texels a point needs that every one of its views sees and
-    /// none clips: 20. At least 1.
+    /// The fewest texels of its own a view needs at a point, those it sees
+    /// that enough of the point's views see and none of them clips: 20. A
+    /// view with fewer is not used at that point. At least 1.
     pub min_texels: usize,
     /// The share of a tile's texels, those with the smallest residuals, that
     /// a view's gain is fitted on: 0.8. In `(0, 1]`.
@@ -365,15 +368,19 @@ pub struct ColourCalibration {
     pub image_connected_sets: Vec<u32>,
     /// Per image, how many of its observations were used.
     pub image_observation_counts: Vec<u32>,
-    /// The points used: those with a patch, enough views and enough texels.
+    /// The points used: those with a patch and enough views that have
+    /// enough texels of their own.
     pub point_count: usize,
-    /// The observations of those points that were used.
+    /// The observations of those points that were used: the views with
+    /// enough texels of their own.
     pub observation_count: usize,
-    /// Over the points with enough views, the texels that every view of the
-    /// point sees.
+    /// Over the points with enough views, the texels that at least
+    /// [`min_observations`](ColourCalibrationOptions::min_observations) of
+    /// the point's views see, each counted once whatever the number of
+    /// views that see it.
     pub common_texel_count: u64,
     /// Of those, the texels left out of the fit because the photograph is
-    /// clipped under the sample in at least one view.
+    /// clipped under the sample in at least one view that sees it.
     pub clipped_texel_count: u64,
     /// The held-out leftover per channel, in stops: the robust standard
     /// deviation of the gains of held-out points about their per-point
@@ -392,9 +399,10 @@ pub struct ColourCalibration {
     pub held_out_leftover_chromatic_stops: f32,
     /// The held-out leftover per channel in stored levels, steps of the
     /// stored 8-bit value. For a held-out view and channel, the mean over
-    /// its point's used texels of the view's stored value less what its
+    /// the view's own texels of the view's stored value less what its
     /// photograph stores for the per-texel median of the point's other
-    /// views, read through a model fitted on the other half of the points;
+    /// views that have the texel, read through a model fitted on the other
+    /// half of the points;
     /// the view's residual is that mean less its median over the point's
     /// views; and the figure is the robust standard deviation of the
     /// residuals, over the same views and half fits as
@@ -773,14 +781,19 @@ impl<'r> ReadViews<'r> {
 /// observations in images with a view. Each such observation is rendered at
 /// its stored keypoint, at the patch resolution, through the point's measured
 /// surface with its stored visibility bits where it has one and on the flat
-/// square otherwise ([`render_observation_tile`]). Of a point's texels, those
-/// that every one of its views sees are kept, less those where the
-/// photograph is clipped under the sample in any view
-/// ([`source_clipped_samples`]); a point left with fewer than
-/// [`min_texels`](ColourCalibrationOptions::min_texels) is not used.
+/// square otherwise ([`render_observation_tile`]). Each view is read on its
+/// own texels: those it sees that at least
+/// [`min_observations`](ColourCalibrationOptions::min_observations) of the
+/// point's views see, less those where the photograph is clipped under the
+/// sample in any view that sees it ([`source_clipped_samples`]). A texel one
+/// view does not see stays in the views that see it. A view left with fewer
+/// than [`min_texels`](ColourCalibrationOptions::min_texels) is not used at
+/// the point, the texels are counted again without it, and a point left
+/// with fewer than `min_observations` views is not used.
 ///
 /// **What is fitted.** Per view and channel, the gain that maps the view's
-/// linear tile onto the per-texel median of the point's other views; then
+/// linear tile, over its own texels, onto the per-texel median of the
+/// point's other views that have the texel; then
 /// the model, to `−log2` of those gains with one term per point and channel,
 /// by iteratively reweighted least squares with a Huber loss; repeated in
 /// rounds, each reading the gains again through the model so far, until a
@@ -942,7 +955,7 @@ struct RenderedPoint {
 
 /// Render every point of `cloud` with enough views, in parallel across
 /// points.
-fn render_points(
+pub(super) fn render_points(
     cloud: &PatchCloud,
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
@@ -984,8 +997,8 @@ fn render_points(
     Ok(out)
 }
 
-/// Render the views of point `point` and keep the texels every view sees and
-/// none clips.
+/// Render the views of point `point` and keep, for each, its own texels
+/// ([`own_texels`]).
 fn render_point(
     patch: &crate::patch::cloud::OrientedPatch,
     point: u32,
@@ -1015,45 +1028,84 @@ fn render_point(
     {
         return Ok(unused);
     }
-    let resolution = set.default_bitmap_resolution() as usize;
-    let samples = resolution * resolution;
-    // Per sample: whether every view sees it, and whether any view clips it.
-    let mut common = vec![true; samples];
-    let mut clipped = vec![false; samples];
     let mut rendered: Vec<RenderedView> = Vec::new();
     for j in observations {
         let Some(view) = with_view(j) else {
             continue;
         };
-        let view = render_view(patch, p, j, view, recon, keypoints, pool, options, progress)?;
-        for k in 0..samples {
-            common[k] &= view.seen[k];
-            clipped[k] |= view.clipped[k];
-        }
-        rendered.push(view);
+        rendered.push(render_view(
+            patch, p, j, view, recon, keypoints, pool, options, progress,
+        )?);
     }
-    let common_count = common.iter().filter(|&&c| c).count() as u64;
-    let used: Vec<usize> = (0..samples).filter(|&k| common[k] && !clipped[k]).collect();
+    let (having, clipped) = seen_and_clipped(&rendered);
+    let min_views = options.min_observations;
+    let enough = |k: &usize| having[*k] >= min_views;
     let counts = RenderedPoint {
         tiles: None,
-        common: common_count,
-        clipped: common_count - used.len() as u64,
+        common: (0..having.len()).filter(enough).count() as u64,
+        clipped: (0..having.len())
+            .filter(enough)
+            .filter(|&k| clipped[k])
+            .count() as u64,
     };
-    if used.len() < options.min_texels {
+    let mut own: Vec<Vec<bool>> = (rendered.iter())
+        .map(|view| view.unclipped(&clipped))
+        .collect();
+    let texels = own_texels(&mut own, min_views, options.min_texels);
+    // A view left with no texel of its own is not used.
+    let kept: Vec<usize> = (0..rendered.len())
+        .filter(|&v| own[v].iter().any(|&own| own))
+        .collect();
+    if kept.len() < options.min_observations {
         return Ok(counts);
     }
-    let views = rendered
-        .iter()
-        .map(|view| view.on_texels(&used, &used, recon))
-        .collect();
     Ok(RenderedPoint {
-        tiles: Some(PointTiles {
-            point,
-            texels: used.len(),
-            views,
-        }),
+        tiles: Some(point_tiles(point, &rendered, &own, &kept, &texels, recon)),
         ..counts
     })
+}
+
+/// Per sample of the tiles of `views`: how many of the views see it, and
+/// whether the photograph is clipped under it in a view that sees it.
+pub(super) fn seen_and_clipped(views: &[RenderedView]) -> (Vec<usize>, Vec<bool>) {
+    let samples = views.first().map_or(0, |view| view.seen.len());
+    let (mut having, mut clipped) = (vec![0_usize; samples], vec![false; samples]);
+    for view in views {
+        for k in (0..samples).filter(|&k| view.seen[k]) {
+            having[k] += 1;
+            clipped[k] |= view.clipped[k];
+        }
+    }
+    (having, clipped)
+}
+
+/// The views `kept` of `rendered` as one point's tiles on the samples
+/// `texels`, each with the texels `own` gives it.
+pub(super) fn point_tiles(
+    point: u32,
+    rendered: &[RenderedView],
+    own: &[Vec<bool>],
+    kept: &[usize],
+    texels: &[usize],
+    recon: &SfmrReconstruction,
+) -> PointTiles {
+    let mut flags = Vec::with_capacity(kept.len() * texels.len());
+    let mut views = Vec::with_capacity(kept.len());
+    for &v in kept {
+        let its: Vec<usize> = texels.iter().copied().filter(|&k| own[v][k]).collect();
+        flags.extend(texels.iter().map(|&k| own[v][k]));
+        views.push(rendered[v].on_texels(texels, &its, recon));
+    }
+    // Every texel being every view's own is said by no flags at all.
+    if flags.iter().all(|&own| own) {
+        flags.clear();
+    }
+    PointTiles {
+        point,
+        texels: texels.len(),
+        views,
+        own: flags,
+    }
 }
 
 /// One observation's tile as the calibration reads it.
@@ -1122,6 +1174,14 @@ pub(super) fn render_view(
 }
 
 impl RenderedView {
+    /// Per sample, whether the view sees it and `clipped` does not mark
+    /// it: the samples that can be the view's own texels.
+    pub(super) fn unclipped(&self, clipped: &[bool]) -> Vec<bool> {
+        (self.seen.iter().zip(clipped))
+            .map(|(&seen, &clipped)| seen && !clipped)
+            .collect()
+    }
+
     /// The view on the samples `texels` of its tile, with its mean radius
     /// powers taken over the samples `own`, each of which the view sees.
     pub(super) fn on_texels(
@@ -1335,20 +1395,14 @@ pub(super) fn jackknife_group(image: u32) -> usize {
 }
 
 /// The points `points` with every view of an image in group `group` left
-/// out, less those left with fewer than two views.
+/// out, less those left with fewer than two views. A view left keeps its
+/// own texels, and is read on those another view left has.
 fn without_group(points: &[PointTiles], group: usize) -> Vec<PointTiles> {
     points
         .iter()
         .filter_map(|point| {
-            let views: Vec<TileView> = (point.views.iter())
-                .filter(|view| jackknife_group(view.image) != group)
-                .cloned()
-                .collect();
-            (views.len() >= 2).then_some(PointTiles {
-                point: point.point,
-                texels: point.texels,
-                views,
-            })
+            let left = point.with_views(|view| jackknife_group(view.image) != group);
+            (left.views.len() >= 2).then_some(left)
         })
         .collect()
 }
@@ -1481,9 +1535,10 @@ pub(super) fn calibrate_from_tiles_with(
     let mut bright_in_half = vec![[false; 2]; camera_count];
     for point in points {
         let half = usize::from(!in_first_half(point.point));
-        for view in &point.views {
+        for (v, view) in point.views.iter().enumerate() {
             let counts = &mut brightest[view.camera as usize];
-            for texel in view.rgb.as_chunks::<3>().0 {
+            let texels = view.rgb.as_chunks::<3>().0.iter().enumerate();
+            for (_, texel) in texels.filter(|&(t, _)| point.is_own(v, t)) {
                 let value = texel[0].max(texel[1]).max(texel[2]);
                 counts[usize::from(value)] += 1;
                 if f32::from(value) > RESPONSE_START_LEVEL {
@@ -2227,7 +2282,10 @@ impl Fitter<'_, '_> {
                 // surface, so it overstates the view's own offset: against
                 // the mean of `n - 1` others by `n / (n - 1)`. Scaled back,
                 // one fit removes an offset where the unscaled `y` would
-                // leave `-1 / (n - 1)` of it for the next round.
+                // leave `-1 / (n - 1)` of it for the next round. Where the
+                // point's views have different texels the same factor takes
+                // an offset in full on average over the views
+                // (`specs/core/reconstruction/colour-model.md` § "The fit").
                 let n = gains.iter().filter(|y| usable(y)).count() as f64;
                 let scale = if n > 1.0 { (n - 1.0) / n } else { 1.0 };
                 for (v, (view, y)) in self.points[p].views.iter().zip(gains).enumerate() {

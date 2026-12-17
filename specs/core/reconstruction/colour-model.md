@@ -1223,10 +1223,111 @@ The rule of each operation:
    the point's measured surface with the observation's stored visibility
    bits where the point has one, and on the flat square otherwise
    (`render_observation_tile`).
-3. **Texels.** Of a point's texels, those every one of its views sees
-   (`common_texel_count` sums them over the points with enough views), less
-   those that are clipped in any view (`clipped_texel_count` sums those). A
-   point left with fewer than `min_texels` is not used.
+3. **Texels.** Each view has its **own texels** at a point, which are the
+   texels the calibration reads of it. A view **sees** a texel where its
+   tile carries data there and the sample has a position on the photograph:
+   for a measured point, where the observation's visibility bit is set. A
+   texel is a view's own where the view sees it, at least
+   `min_observations` of the point's views see it, and the photograph is
+   clipped under the sample in none of the views that see it. A view left
+   with fewer than `min_texels` texels of its own is not used at the point.
+   The views that see each texel are then counted again without it, which
+   can take a texel from the views that are left, and this repeats until no
+   view is taken out. A point left with fewer than `min_observations` views
+   is not used. `common_texel_count` sums, over the points with enough
+   views, the texels at least `min_observations` of the point's views see,
+   each texel once, and `clipped_texel_count` those of them that are
+   clipped in a view that sees them.
+
+   - **A texel one view does not see stays in the views that see it.**
+     What a view says about its photograph is in the texels it sees,
+     compared with the point's other views that see the same texels.
+     Whether a view sees a texel is stated per observation, so a texel that
+     an occluder hides in one view is still the same surface in the others.
+     A rule that keeps only the texels every view of a point sees drops
+     such a texel from all of them. Measured on 2026-12-16 on a copy of
+     `dino_dog_toy`'s ground truth in which every point has a measured flat
+     surface and a 12 × 12 block of its 24 × 24 texels is cleared in one
+     view, 1.3% of the visibility bits: that rule reads 25.1% fewer texels
+     than with no bit cleared (7,089,482 for 9,468,325, a texel counted
+     once for each view it is read in), uses 3 points and 30 observations
+     fewer, and fits records 0.0025 stops rms from those it fits with no
+     bit cleared. With each view read on its own texels the calibration
+     reads 1.4% fewer (9,358,029 for 9,490,008), uses every point and 3
+     observations fewer, and fits records 0.0007 stops rms from those with
+     no bit cleared. On `seoul_bull_sculpture`'s second ground truth, whose
+     points have between four and five views on average, with an 8 × 8
+     block cleared (2.3% of the bits), the first rule reads 11.2% fewer
+     texels (579,808 for 652,654) and moves the records by 0.0035 stops
+     rms, and the calibration 3.8% fewer (628,624 for 653,228) and
+     0.0014.
+   - **Why `min_observations` views for a texel.** A texel that fewer
+     views see would be compared across fewer views than a point may have:
+     with the default of 3, a texel two views see would be read as a point
+     of two views is, which the option rules out. So at a point of exactly
+     `min_observations` views, a texel one of them does not see is read in
+     none of them. That is why `seoul_bull_sculpture` above loses 3.8% for
+     2.3% cleared; with two views enough for a texel it loses 2.3% and its
+     records are 0.0012 stops rms from those with no bit cleared, for
+     0.0014.
+   - **Clipping is taken per texel, not per view.** By the argument of the
+     first bullet a clipped sample speaks against its own view only, and
+     the other views could keep the texel. Measured on 2026-12-16, that
+     keeps much more: on `dino_dog_toy`'s ground truth the calibration
+     would read 12.95 million texels, a texel counted once for each view,
+     where it reads 9.49 million. The texels it adds are those that some
+     view of the point stores at `0` or `255`, which the other views store
+     near the top of their own range, and they change what the responses
+     are fitted on. On `kerry_park`'s first ground truth the covered levels
+     rise from 227 and 211 to 246 and 245, the curves' values there go from
+     −2.76 and −2.46 stops to −3.93 and −4.15, `z` falls from 15.6 and 15.8
+     to 10.0 and 11.1, the records move by 0.06 stops rms, and the held-out
+     leftover rises from 0.183, 0.183 and 0.210 stops to 0.189, 0.189 and
+     0.219, and from 3.88, 4.10 and 4.65 stored levels to 4.08, 4.35 and
+     4.80; its second ground truth goes the same way, `z` from 11.8 and
+     12.1 to 8.2 and 8.7. On `seattle_backyard`'s ground truth it goes the
+     other way: 275 points are used for 263, and the leftover falls from
+     2.04, 1.98 and 1.48 stored levels to 1.79, 1.80 and 1.45. On
+     `dino_dog_toy`'s ground truth `z` rises from 9.60 to 10.05 and the
+     leftover in red from 0.138 to 0.141 stops. Whether texels that near
+     the top of the range are good data for a response of one coefficient
+     has not been judged, so a clipped texel stays out of every view
+     ([drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md#choices-that-can-still-be-overruled)).
+   - **On the nine checked-in reconstructions a view lacks a texel only at
+     the edge of its photograph**: none of them holds a patch surface, so
+     no visibility bit is cleared, and each view's own texels add 0.04% to
+     1.1% to the texels read. Against the rule that keeps the texels every
+     view sees, measured on 2026-12-16, each calibration uses the same
+     points and observations, its records differ by 0.0002 to 0.0014 stops
+     rms and by 0.006 at most, every camera keeps its vignetting under
+     both and every response is calibrated or not under both. Two figures
+     move by more than the records do. `seattle_backyard`'s ground truth,
+     whose camera's leftover in stored levels is lower with the response
+     by 0.006 of a level under that rule, so that it is refused there for
+     `z`, is higher by 0.011 here and is refused by condition 2
+     ([What is kept](#what-is-kept)). And the `p` of the vignetting of
+     camera 0 of `kerry_park`'s first ground truth is 0.016 for 0.044,
+     with 1,138 texels more in 1.85 million and a curve that differs by
+     0.0003 stops: its `F` is read from a covariance of three values over
+     eight refits, which a small change of the data moves. Neither comes
+     from the fits' tolerance: with the tolerance a hundredth of the
+     default each rule gives its own reading again, a `p` of 0.015 and of
+     0.043, and a response refused by condition 2 and refused for `z`. The
+     demo scene's views all see every texel of their points, and its
+     calibration is the same to the bit.
+   - **Which measurements in this spec are of the calibration as
+     described here**: those dated 2026-12-17; and of those dated
+     2026-12-16, the ones in this section, in
+     [The response regressor](#the-response-regressor), in the table of
+     rounds of [The fit](#the-fit), in the table of the vignetting of
+     [What is kept](#what-is-kept), in
+     [The held-out leftover](#the-held-out-leftover) the figures of
+     `seoul_bull_sculpture`'s first ground truth, the response table but
+     for its ranges of `z`, and the leftovers under it, and in
+     [Implementation notes](#implementation-notes) the comparison to the
+     bit. The others were made with every view read on the texels all the
+     views of its point see, and their figures differ from this
+     calibration's by what the comparison above shows.
 4. **Clipping** is read on the photograph, not on the tile, since the
    sampler's blending moves a clipped value off the limit. A sample is
    clipped where any full-resolution pixel under its footprint is `0` or
@@ -1242,10 +1343,17 @@ The rule of each operation:
 Per channel, with every view first read through the model so far (each
 texel decoded, divided by the response of the view's camera at the texel's
 brightest stored value, and divided by the view's record and vignetting):
-the gain `a` that maps the view's linear values `x` onto `t`, the
-per-texel median of the point's other views, by least squares,
+the gain `a` that maps the view's linear values `x` onto `t` over the
+view's own texels, `t` being the per-texel median of the point's other
+views that have the texel as their own, by least squares,
 `a = Σ x·t / Σ x²`. It is fitted three times, the second and third over the
-`trim_share` of texels with the smallest `|t − a·x|` of the fit before. The
+`trim_share` of those texels with the smallest `|t − a·x|` of the fit
+before. A texel is read in a view only where another view has it too. Every
+own texel is such a texel in a fit on the views the render kept, since
+`min_observations` is at least 2; in a refit that leaves a group of
+photographs out ([What is kept](#what-is-kept)) a texel can be left with
+one view, and is then read in none. A view with no texel to read has no
+gain. The
 measurement is `y = −log2 a`: how many stops brighter the view is than the
 others. Within a fit, from its seventh round on, the gain is read over a set
 of texels held from its sixth instead
@@ -1264,7 +1372,7 @@ stored and no reading uses it.
 
 with `s_p,ch` one term per point and channel, the surface's own level, `n`
 the number of the point's views that have a gain, the radius powers
-averaged over the view's used texels, `δb_k` the increment of the
+averaged over the view's own texels, `δb_k` the increment of the
 coefficient of camera `k`'s response, where the fit holds that camera's
 response, and `φ_ch` the view's **response regressor**
 ([below](#the-response-regressor)). The fit is
@@ -1405,24 +1513,79 @@ of its half fits without a response does. Without it the same fit takes
 five rounds and each half fit with vignetting at least six, the cap when
 that was measured; the held-out leftover differs by under 0.002 stops.
 
+**The factor where the views of a point have different texels** is the
+same `(n − 1) / n`, with `n` the number of the point's views that have a
+gain. It is then right on average over the point's views and not for each
+one. At a texel `t` that `n_t` views have, view `j` is compared with the
+mean of the `n_t − 1` others, so to first order in the offsets
+
+```
+y_j = a_j − Σ_u c_ju · a_u        over the other views u,   Σ_u c_ju = 1
+```
+
+with `c_ju` the sum, over the texels of view `j` that view `u` has too, of
+the texel's weight in the gain over `n_t − 1`. Whatever the texels, a view's
+`y` moves one for one with its own offset and by minus one in all with the
+others'. The fit reads `κ · y_j = s_p + a_j`. Give one view an offset `a_j`
+and the others none: then `y_j = a_j` and `y_u = −c_uj · a_j`, the point's
+term takes the mean of the scaled rows, and the fit puts view `j` at
+
+```
+κ · a_j · (n − 1 + C_j) / n        C_j = Σ_u c_uj
+```
+
+from the point's mean, where it is `a_j · (n − 1) / n`. `C_j` is how much
+the other views' targets lean on view `j`. So with `κ = (n − 1) / n` a round
+takes `(n − 1 + C_j) / n` of the offset.
+
+- **Where every view has the same texels** each `c` is `1 / (n − 1)`,
+  `C_j = 1`, and the round takes all of it: the case above.
+- **Whatever the texels, the `C_j` of a point's views sum to `n`**, because
+  each view's `c_ju` sum to 1. So the share a round takes averages 100%
+  over the point's views: a view the others lean on more than evenly is
+  overshot, one they lean on less falls short, and the next round takes
+  what is left. For three views of which the third has half the texels,
+  which a point can have where two views are enough for a texel
+  (`min_observations` of 2, or a refit that leaves a group out), `C` is
+  `5/4`, `5/4` and `1/2`, and a round takes 108% of an offset of the first
+  or the second view and 83% of one of the third.
+- **No factor per view does better for every set of offsets.** The form
+  holds exactly only where `κ_j + κ_u · c_uj = 1` for every pair of views,
+  `n (n − 1)` conditions on `n` numbers. A factor from each view's own
+  texels was set aside: dividing a view's `y` by the mean of
+  `n_t / (n_t − 1)` over its texels makes the scaled `y` the view's offset
+  from a mean of the views it was compared with, texel by texel, but every
+  round then falls short wherever a texel has fewer views than the point:
+  95% and 81% in the example, and 75% for nine views that share their
+  texels in three disjoint groups of three, where `(n − 1) / n` takes 100%
+  of each view's. In the test of six-view points of which three views have
+  a sixteenth of the texels, the fit ends in three rounds with
+  `(n − 1) / n` and in five with no factor.
+- **How far a round can overshoot.** A texel has `min_observations` views
+  or more, so with the default of 3 no `c` is over `1/2`, `C_j` is at most
+  `(n − 1) / 2` and a round takes at most `1.5 · (n − 1) / n` of an offset,
+  which would need every other view to be compared with view `j` and one
+  more on all its texels. In a refit that leaves a group of photographs
+  out a texel can be left with two views
+  ([What is kept](#what-is-kept)), and the bound there is `2 (n − 1) / n`.
+
 **The rounds on the checked-in ground truths**, with the default options:
 
 | Ground truth | Fit on every point | Half fits with the responses |
 |---|---|---|
 | `dino_dog_toy` | 6, with the response it keeps (3 with none) | 6 and 6 |
 | `seoul_bull_sculpture` (first) | 3 | 6 and 3 |
-| `seattle_backyard` | 6 | 13 and 6 |
+| `seattle_backyard` | 4 | 13 and 7 |
 | `kerry_park` (first) | 7, with the responses it keeps | 7 and 7 |
-| `kerry_park` (second) | 7, with the responses it keeps | 7 and 7 |
+| `kerry_park` (second) | 6, with the responses it keeps | 7 and 7 |
 
 Every fit of these calibrations converges, the fit of the candidate terms
 on every point and its refits included
-([What is kept](#what-is-kept)). On `seattle_backyard` that fit takes 10
-rounds with the response, which the first pass drops, and the model is the
-second pass's, of 6 rounds; on `seoul_bull_sculpture` the response is
-refused before the passes, which hold none. The
+([What is kept](#what-is-kept)). On `seattle_backyard` and on
+`seoul_bull_sculpture` the response is refused before the passes, which
+hold none. The
 half fit of `seattle_backyard` that takes 13 rounds puts its coefficient at
-−2.795; that response is not kept. The rounds are slowed through the
+−2.773; that response is not kept. The rounds are slowed through the
 trimmed gain: before the hold, with a `trim_share` of 1, the same three fits
 of `seattle_backyard` took 7, 4 and 7 rounds.
 
@@ -1430,11 +1593,12 @@ of `seattle_backyard` took 7, 4 and 7 rounds.
 
 `φ` is what multiplies the increment of a camera's coefficient in the
 fitted form: to first order, reading a view through a coefficient larger by
-`δb` lowers its `y` by `δb · φ`. Per view and channel, over the point's used
-texels `t`:
+`δb` lowers its `y` by `δb · φ`. Per view and channel, over the texels `t`
+of the point that two or more of its views have, whether or not the view
+has them itself:
 
 ```
-c_t,ch  = the median, over all n views of the point, of their values at t in the common colour space
+c_t,ch  = the median, over the views of the point that have t, of their values at t in the common colour space
 ĉ_t,ch  = c_t,ch · 2^(Δt_i + c_i,ch + log2 v_k,ch)    the light the view's camera recorded for it, by the model so far
 m̂_t     = the brightest stored value camera k stores for ĉ_t, held to 128 ..= M_k
 q_t     = (m̂_t − 128) / 127
@@ -1477,12 +1641,42 @@ zero.
   views' own values has a positive covariance
   ([Testing](#testing)). On a point of few views the bias of the other two
   is large: `seoul_bull_sculpture`'s points have about five views each.
-- **Why over every used texel, and not only those the trimmed gain kept.**
+- **Why over every such texel, and not only those the trimmed gain kept.**
   Which texels a trimmed pass keeps depends on the view's own noise, so a
   regressor taken over them follows the view's own deviation, which is the
   bias the median of all the views avoids. Taken over the kept texels, the
   fit on `seattle_backyard` started with a coefficient of the wrong sign and
   its rounds did not settle.
+- **Why over the texels of every view, and not only the view's own.** A
+  view's `y` is its own level less that of the views it is compared with,
+  so a larger coefficient moves it by the view's `φ` less the mean `φ` of
+  those views, both taken over the texels the view is read on. The fit
+  reads that difference from the rows: the point's term takes the mean of
+  its views' `δb · φ`, and what is left to a view is `δb` times its `φ`
+  less the point's mean `φ`. With one set of texels for every view of the
+  point, two views of one camera with equal records have equal regressors
+  and the difference is zero, as the true change is. With each view's
+  regressor over its own texels, a view that lacks a bright part of the
+  tile has a smaller `φ` than the others of its point, and the fit reads
+  the difference as evidence on the coefficient, though that view's `y`
+  changes by nothing of the kind: it is compared on its own texels only.
+  The regressor over every texel is the first-order change where every
+  view has every texel, and elsewhere it differs from it by what the
+  texels a view lacks would add, which the rounds take up as they take up
+  the higher orders. Measured on 2026-12-16 on the nine checked-in
+  reconstructions, where the views differ only at the edges of the
+  photographs and each view's own texels add 1.1% at most to the texels
+  read:
+  with the regressor over each
+  view's own texels the pair of half fits with the responses takes 10 and
+  9 rounds on `seoul_bull_sculpture`'s first ground truth, 8 and 8 on its
+  second and on its solve file and 7 and 7 on `dino_dog_toy`'s ground
+  truth, where with the regressor over every texel they take 6 and 3, 5
+  and 5, 6 and 6, and 6 and 6, which are the rounds of the calibration
+  that keeps only the texels every view sees. The two give every camera
+  the same verdict, each `z` within 0.4 of the other's
+  (`seattle_backyard`'s solve file, 6.2 for 5.8; 0.1 on the others) and
+  each channel's held-out leftover within 0.001 stops.
 - **A view past the covered level** enters as the curve applies: `m̂_t` is
   held at `M_k`, where `q` stops growing.
 
@@ -1607,35 +1801,38 @@ leave out a group of photographs, in one pass or two; then the images.
     passes no condition.
   - **The bar is a chosen value.** 0.05 is the conventional level of a
     test. It is not read from the checked-in files, which show no gap to
-    put a bar in (the table below): five of their eleven cameras are
+    put a bar in (the table below): four of their eleven cameras are
     within a factor of two under it, and the demo scene, whose photographs
     have no vignetting, is a factor of 1.6 over it.
 
   **The vignetting on the nine checked-in reconstructions and the demo
   scene**, each calibrated with the default options, measured on
-  2026-12-15. Every camera's views are in all eight groups, and the demo
+  2026-12-16. Every camera's views are in all eight groups, and the demo
   scene's five photographs in five. The values are `v_k` with its standard
   errors, in stops, in R, G and B:
 
   | File, camera | `v_k` ± standard error | `F_k` | `p_k` | Vignetting |
   |---|---|---|---|---|
-  | `seoul_bull_sculpture`, first ground truth | −0.146 ± 0.073, −0.103 ± 0.055, −0.229 ± 0.059 | 7.27 | 0.029 | kept |
-  | `seoul_bull_sculpture`, second ground truth | −0.204 ± 0.077, −0.137 ± 0.047, −0.274 ± 0.079 | 11.18 | 0.012 | kept |
-  | `seoul_bull_sculpture`, solve file | −0.331 ± 0.059, −0.250 ± 0.061, −0.380 ± 0.093 | 12.92 | 0.0086 | kept, in the second pass |
-  | `seattle_backyard`, ground truth | −0.878 ± 0.062, −0.775 ± 0.057, −0.937 ± 0.058 | 70.7 | 0.0002 | kept, in the second pass |
-  | `seattle_backyard`, solve file | −0.740 ± 0.044, −0.581 ± 0.064, −0.813 ± 0.083 | 141.8 | 0.00003 | kept |
-  | `kerry_park`, first ground truth, camera 0 | +0.050 ± 0.046, +0.148 ± 0.037, +0.169 ± 0.046 | 5.84 | 0.044 | kept |
-  | the same, camera 1 | +0.074 ± 0.044, +0.208 ± 0.058, +0.262 ± 0.054 | 7.49 | 0.027 | kept |
-  | `kerry_park`, second ground truth, camera 0 | +0.060 ± 0.034, +0.168 ± 0.027, +0.169 ± 0.043 | 21.56 | 0.0027 | kept |
-  | the same, camera 1 | +0.060 ± 0.042, +0.208 ± 0.046, +0.252 ± 0.054 | 7.25 | 0.029 | kept |
-  | `dino_dog_toy`, ground truth | +0.194 ± 0.060, +0.077 ± 0.051, −0.075 ± 0.098 | 6.21 | 0.039 | kept |
-  | `dino_dog_toy`, solve file | −0.000 ± 0.023, −0.216 ± 0.022, −0.623 ± 0.066 | 42.6 | 0.0006 | kept |
+  | `seoul_bull_sculpture`, first ground truth | −0.146 ± 0.073, −0.103 ± 0.055, −0.228 ± 0.059 | 7.11 | 0.030 | kept |
+  | `seoul_bull_sculpture`, second ground truth | −0.204 ± 0.077, −0.136 ± 0.047, −0.274 ± 0.078 | 11.08 | 0.012 | kept |
+  | `seoul_bull_sculpture`, solve file | −0.334 ± 0.058, −0.251 ± 0.061, −0.377 ± 0.092 | 12.72 | 0.0089 | kept, in the second pass |
+  | `seattle_backyard`, ground truth | −0.878 ± 0.062, −0.776 ± 0.056, −0.940 ± 0.058 | 72.0 | 0.0002 | kept |
+  | `seattle_backyard`, solve file | −0.750 ± 0.045, −0.587 ± 0.066, −0.820 ± 0.086 | 207.0 | 0.00001 | kept |
+  | `kerry_park`, first ground truth, camera 0 | +0.050 ± 0.046, +0.148 ± 0.033, +0.169 ± 0.046 | 9.58 | 0.016 | kept |
+  | the same, camera 1 | +0.073 ± 0.043, +0.208 ± 0.057, +0.261 ± 0.054 | 7.61 | 0.026 | kept |
+  | `kerry_park`, second ground truth, camera 0 | +0.060 ± 0.029, +0.168 ± 0.027, +0.168 ± 0.044 | 14.38 | 0.0068 | kept |
+  | the same, camera 1 | +0.060 ± 0.041, +0.209 ± 0.046, +0.253 ± 0.054 | 7.50 | 0.027 | kept |
+  | `dino_dog_toy`, ground truth | +0.194 ± 0.060, +0.077 ± 0.051, −0.075 ± 0.098 | 6.20 | 0.039 | kept |
+  | `dino_dog_toy`, solve file | −0.001 ± 0.023, −0.217 ± 0.022, −0.625 ± 0.066 | 42.2 | 0.0006 | kept |
   | the demo scene | +0.013 ± 0.008, +0.012 ± 0.005, −0.026 ± 0.009 | 11.94 | 0.078 | `NotDetermined` |
 
-  - Every real camera keeps its vignetting. Five are within a factor of
+  - Every real camera keeps its vignetting. Four are within a factor of
     two of the bar: `seoul_bull_sculpture`'s first ground truth,
-    `dino_dog_toy`'s ground truth, both cameras of `kerry_park`'s first
-    ground truth and camera 1 of its second.
+    `dino_dog_toy`'s ground truth, and camera 1 of each of `kerry_park`'s
+    ground truths. A `p` this near the bar is not settled by the data:
+    that of camera 0 of `kerry_park`'s first ground truth is 0.016 here
+    and 0.044 with 0.06% fewer texels read
+    ([What is used](#what-is-used)).
   - `kerry_park`'s two cameras get the same verdict on its two ground
     truths, which are of the same 48 photographs, and their curves there
     agree within a standard error. Its cameras' curves are also alike, as
@@ -1660,7 +1857,7 @@ leave out a group of photographs, in one pass or two; then the images.
     of leftovers did.
 - **A camera's covered radius** is the `COVERED_RADIUS_QUANTILE` (0.99)
   quantile of the radii of its used views, a view's radius being the root
-  mean square of its used texels' radii. It is taken from the views before
+  mean square of its own texels' radii. It is taken from the views before
   any fit, so every fit holds the curve at the same radius, and it is set
   whether or not the camera keeps its vignetting. A quantile and not the
   largest radius, so that a stray view at a corner does not extend the
@@ -1671,9 +1868,9 @@ leave out a group of photographs, in one pass or two; then the images.
   as every camera of the identity model does, which is what a calibration
   that calibrates no image returns.
 - **A camera's covered level** is the `COVERED_LEVEL_QUANTILE` (0.99)
-  quantile of the brightest stored values of its used texels over its used
-  views, a texel's brightest value being the largest of its three stored
-  channels (`numeric::quantile_of_counts` of a histogram of the 256 values).
+  quantile of the brightest stored values of its used views' own texels, a
+  texel's brightest value being the largest of its three stored channels
+  (`numeric::quantile_of_counts` of a histogram of the 256 values).
   Like the covered radius it is read before any fit, the same for every
   fit, set whether or not the camera's response is calibrated, and `0` for a
   camera with no used view; and for the same reason it is a quantile: the
@@ -1737,8 +1934,11 @@ leave out a group of photographs, in one pass or two; then the images.
        modulo 8, so the grouping is the same on every run and follows no
        pattern in the order of the images.
      - For each group `g` the terms are fitted again with every view of the
-       group's images left out. A point keeps its other views, and a point
-       left with fewer than two gives no row. A refit starts from the fit on
+       group's images left out. A point keeps its other views, each with
+       its own texels, and a point left with fewer than two gives no row.
+       A texel left with one view is read in none
+       ([The gain of a view](#the-gain-of-a-view)). A refit starts from the
+       fit on
        every point (its records, vignetting and coefficients, recentred over
        the images the refit fits) rather than from the identity, and runs in
        rounds to its tolerance. A group that holds no used view at all is
@@ -1867,8 +2067,8 @@ leave out a group of photographs, in one pass or two; then the images.
     that is the curve to judge.
   - **What the passes cost.** The first pass is nine fits. The second is
     nine more, and runs on the files whose response reaches condition 3
-    and fails it: `seoul_bull_sculpture`'s solve file and
-    `seattle_backyard`'s ground truth, of the nine. Measured on 2026-12-16
+    and fails it: `seoul_bull_sculpture`'s solve file, of the nine.
+    Measured on 2026-12-16
     against the rule this one replaced, which ran the fit on every point
     and the refits only for a response and compared two more half fits
     for the vignetting, a calibration from decoded photographs takes 0.51 s
@@ -1992,10 +2192,10 @@ so the figure compares models with one decode only
 **The held-out leftover in stored levels**, `held_out_leftover_levels_rgb`,
 is the same reading on the photographs' own scale, in steps of the stored
 8-bit value, on the same views of the same pair of half fits. For a held-out
-view of camera `k` and its point's used texels `t`:
+view of camera `k` and its own texels `t`:
 
 ```
-ĉ_t,ch = (the median of the point's other views' values at t in the common colour space)
+ĉ_t,ch = (the median of the values at t, in the common colour space, of the point's other views that have t)
          · 2^(Δt_i + c_i,ch + log2 v_k,ch)        through the model of the other half
 Ŝ_t,ch = ResponseCurve::encode of ĉ_t through camera k's response, per channel, not clamped
 e_ch   = the mean over t of (S_t,ch − Ŝ_t,ch)     S_t,ch the view's stored value
@@ -2018,7 +2218,7 @@ channel both in stops and in stored levels.
   and colour and not noise or misregistration.
 - **It shows the channels alike.** On `dino_dog_toy`'s ground truth, whose
   camera keeps its response, the leftover in stops is 0.138, 0.165 and
-  0.255 in R, G and B, and in stored levels 4.65, 4.98 and 6.01: blue's
+  0.254 in R, G and B, and in stored levels 4.65, 4.97 and 6.01: blue's
   stops are nearly twice red's because the scene's blue values are low,
   where a level is more stops.
 
@@ -2032,44 +2232,49 @@ determine.
 Measured on `seoul_bull_sculpture`'s first ground truth (17 photographs, 259
 points and 1,235 observations used) with the default options: the held-out
 leftover is 0.086, 0.075 and 0.113 stops in R, G and B, 0.084 common and
-0.048 chromatic, where the gains spread by 0.153, 0.139 and 0.176 stops
+0.047 chromatic, where the gains spread by 0.154, 0.139 and 0.176 stops
 with no model. The exposure offsets run from −0.42 to +0.66 stops and no
 channel offset is past 0.12. All seventeen images are calibrated, the
 largest standard error being 0.023 stops, under a quarter of its channel's
-leftover; the camera keeps its vignetting, at a `p` of 0.029, with a
-covered radius of 0.83, and 5,969 of the 148,985 texels every view of a point sees are left out as
-clipped. The leftover in stored levels is 3.06, 2.52 and 3.15. The camera's
+leftover; the camera keeps its vignetting, at a `p` of 0.030, with a
+covered radius of 0.83, and 5,969 of the 149,062 texels that three or more
+views of a point see are left out as clipped (measured on 2026-12-16). The
+leftover in stored levels is 3.05, 2.52 and 3.15. The camera's
 response is not calibrated, for the reason `NotBetter` (below), so the
 model and every figure in stops are those of a calibration that fits no
 response, bit for bit. Every image of `seattle_backyard`'s
-ground truth is calibrated too, with a largest standard error of 0.047
+ground truth is calibrated too, with a largest standard error of 0.046
 stops; its response is not calibrated either.
 
 **The response on the eight checked-in reconstructions**, the four ground
 truths and the three solve files beside them, each calibrated on a copy with
-the default options, measured on 2026-12-15. `b` is the coefficient of the
+the default options, measured on 2026-12-16. `b` is the coefficient of the
 fit of the response terms on every point and `log2 w(M)` its value at the
 covered level `M`. `z` is under the default grouping, then its range under
 the default and six other hashes of the image index, then `z` with a refit
 per photograph; the last two are measurements, not what the calibration
-runs. The camera's leftover in stored levels is condition 2's, pooled
-over its three channels:
+runs, and were made on 2026-12-15 with every view read on the texels all
+the views of its point see ([What is used](#what-is-used)). The camera's
+leftover in stored levels is condition 2's, pooled over its three channels:
 
 | File (points, observations used) | Response | `b`, `M`, `log2 w(M)` | `z`: default (seven groupings; per photograph) | Camera's leftover in stored levels, pooled, without → with |
 |---|---|---|---|---|
-| `dino_dog_toy`, ground truth (1231, 23400) | calibrated | −1.765, 236, −1.277 | 9.60 (9.46–18.95; 12.55) | 5.701 → 5.181 |
-| `dino_dog_toy`, solve file (5950, 28596) | calibrated | −1.699, 238, −1.274 | 5.93 (5.38–11.39; 6.98) | 3.534 → 3.436 |
-| `seoul_bull_sculpture`, first ground truth (259, 1235) | `NotBetter` | −0.450, 208, −0.179 \* | 0.82 (0.63–2.37; 0.73) \* | 2.943 → 2.952 |
-| `seoul_bull_sculpture`, solve file (404, 1386) | `NotDetermined` | −0.724, 217, −0.355 | 2.54 (1.53–3.33; 1.81) | 2.352 → 2.316 |
-| `seattle_backyard`, ground truth (263, 2265) | `NotDetermined` | −1.420, 215, −0.666 | 1.37 (1.09–1.48; 1.32) | 1.834 → 1.828 |
-| `seattle_backyard`, solve file (928, 3888) | calibrated | −4.133, 221, −2.216 | 5.68 (3.85–7.88; 5.48) | 1.600 → 1.558 |
-| `kerry_park`, first ground truth (380, 3745), camera 0 | calibrated | −4.549, 227, −2.764 | 15.48 (8.85–15.02; 18.67) † | 4.874 → 3.729 |
-| the same, camera 1 | calibrated | −5.749, 211, −2.455 | 15.69 (9.30–15.49; 14.94) † | 5.352 → 4.778 |
-| `kerry_park`, second ground truth (376, 3580), camera 0 | calibrated | −4.427, 228, −2.745 | 11.81 (9.80–13.30; 20.05) | 4.859 → 3.589 |
-| the same, camera 1 | calibrated | −5.583, 211, −2.385 | 12.06 (9.03–12.28; 14.80) | 5.250 → 4.471 |
+| `dino_dog_toy`, ground truth (1231, 23400) | calibrated | −1.764, 236, −1.276 | 9.60 (9.46–18.95; 12.55) | 5.701 → 5.181 |
+| `dino_dog_toy`, solve file (5950, 28596) | calibrated | −1.700, 238, −1.276 | 5.94 (5.38–11.39; 6.98) | 3.534 → 3.441 |
+| `seoul_bull_sculpture`, first ground truth (259, 1235) | `NotBetter` | −0.450, 208, −0.179 \* | 0.82 (0.63–2.37; 0.73) \* | 2.938 → 2.951 |
+| `seoul_bull_sculpture`, solve file (404, 1386) | `NotDetermined` | −0.708, 217, −0.348 | 2.56 (1.53–3.33; 1.81) | 2.353 → 2.332 |
+| `seattle_backyard`, ground truth (263, 2265) | `NotBetter` | −1.420, 215, −0.666 \* | 1.37 (1.09–1.48; 1.32) \* | 1.830 → 1.841 |
+| `seattle_backyard`, solve file (928, 3888) | calibrated | −4.277, 221, −2.293 | 6.20 (3.85–7.88; 5.48) | 1.588 → 1.555 |
+| `kerry_park`, first ground truth (380, 3745), camera 0 | calibrated | −4.548, 227, −2.764 | 15.64 (8.85–15.02; 18.67) † | 4.860 → 3.725 |
+| the same, camera 1 | calibrated | −5.748, 211, −2.455 | 15.76 (9.30–15.49; 14.94) † | 5.347 → 4.760 |
+| `kerry_park`, second ground truth (376, 3580), camera 0 | calibrated | −4.431, 228, −2.747 | 11.82 (9.80–13.30; 20.05) | 4.858 → 3.583 |
+| the same, camera 1 | calibrated | −5.588, 211, −2.387 | 12.05 (9.03–12.28; 14.80) | 5.247 → 4.467 |
 
 \* Refused by condition 2, so the calibration fits its response on every
-point in no pass: these figures are from the measurement, which did.
+point in no pass: these figures are from the measurements of 2026-12-15,
+which did, and for `seattle_backyard`'s ground truth `b` and the default
+`z` are those of its calibration on the texels every view sees, which
+passed condition 2 there.
 
 † The seven groupings and the refit per photograph were measured with
 camera 1's vignetting out of the model, where the default grouping gave 15.02
@@ -2078,10 +2283,11 @@ and 15.49.
 The model returned holds `b = 0` for every camera not calibrated. Every fit
 of these calibrations meets its tolerance. The held-out leftover of the
 model returned is, in stops R / G / B and in stored levels R / G / B,
-0.138 / 0.165 / 0.255 and 4.65 / 4.98 / 6.01 on `dino_dog_toy`'s ground
-truth (0.106 / 0.136 / 0.223 and 5.52 / 5.45 / 6.16 without the response),
-0.180 / 0.175 / 0.200 and 3.65 / 3.91 / 4.44 on `kerry_park`'s second
-ground truth, and 0.183 / 0.182 / 0.210 and 3.88 / 4.11 / 4.66 on its
+0.138 / 0.165 / 0.254 and 4.65 / 4.97 / 6.01 on `dino_dog_toy`'s ground
+truth (0.106 / 0.136 / 0.223 and 5.52 / 5.45 / 6.16 without the response,
+measured on 2026-12-15),
+0.180 / 0.176 / 0.200 and 3.64 / 3.92 / 4.45 on `kerry_park`'s second
+ground truth, and 0.183 / 0.183 / 0.210 and 3.88 / 4.10 / 4.65 on its
 first.
 
 - On `dino_dog_toy`, where the photographs' exposures differ by more than
@@ -2089,8 +2295,8 @@ first.
   channel, most in red, and raises the leftover in stops: a stored level in
   the highlights is more stops under the calibrated curve. Its exposure
   offsets move with it ([The gauge](#the-gauge)). Its solve file fits the
-  same curve, −1.274 stops at its covered level against −1.277, and both
-  are kept, at `z` of 5.9 and 9.6.
+  same curve, −1.276 stops at its covered level as at the ground truth's,
+  and both are kept, at `z` of 5.9 and 9.6.
 - On `kerry_park` the two ground truths are of the same 48 photographs and
   give the same curves, coefficients within 0.17 of each other and values
   at the covered levels within 0.07 stops, and both keep both, at `z` of 12
@@ -2101,13 +2307,17 @@ first.
   judged by looking at the corrected tiles
   ([drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md)).
 - `seoul_bull_sculpture`'s ground truth is higher with the response, by
-  0.008 of a stored level, and is refused there. Its solve file is lower,
-  by 0.04, and is refused for `z`: 2.54 under the default grouping, from
-  1.5 to 3.3 under the others, the one camera of the eight files whose
-  verdict the grouping decides.
-- `seattle_backyard`'s ground truth is lower with the response by 0.006 of
-  a stored level and is refused for `z`, 1.37. Its solve file keeps a curve
-  of −2.2 stops at 221, at a `z` of 5.7, lower by 0.04.
+  0.012 of a stored level, and is refused there. Its solve file is lower,
+  by 0.02, and is refused for `z`: 2.56 under the default grouping, and
+  from 1.5 to 3.3 under the seven of the measurement, the one camera of
+  the eight files whose verdict the grouping decides.
+- `seattle_backyard`'s ground truth is higher with the response, by 0.011
+  of a stored level, and is refused there. With every view read on the
+  texels all the views of its point see it was lower by 0.006 and was
+  refused for `z`, 1.37: its verdict is the same and the condition that
+  gives it is not settled by the data
+  ([What is used](#what-is-used)). Its solve file keeps a curve of −2.3
+  stops at 221, at a `z` of 6.2, lower by 0.03.
 
 ### The limits of the response, as measured
 
@@ -2274,13 +2484,24 @@ views against one another ([below](#the-record-of-an-image)).
   exposures relative to one another are unknown, so a point that has them
   is not used.
 - **Texels.** The observation is rendered as in the joint calibration, as
-  are the point's calibrated views. The texels kept are those the
-  observation and every one of those calibrated views see, less those
-  clipped in any of them by the photograph rule. `common_texel_count` sums
-  the first over the observations and `clipped_texel_count` the texels
-  left out as clipped. An observation left with fewer than `min_texels` is
-  not used. The texels are taken per observation, not per point, so a
-  blown-out added image costs another added image no texel.
+  are the point's calibrated views. The calibrated views have their own
+  texels among themselves by the joint calibration's rule
+  ([What is used](#what-is-used)), with the number of calibrated views a
+  point needs in place of `min_observations`: a texel is a calibrated
+  view's own where the view sees it, that many calibrated views see it and
+  none that sees it clips it; a calibrated view left with fewer than
+  `min_texels` is taken out and the texels counted again; and a point left
+  with fewer calibrated views than it needs is not used. The observation is
+  read on the texels it sees and does not clip of those that enough
+  calibrated views have, each against the median of the calibrated views
+  that have it. So a texel that one calibrated view does not see is still
+  compared, where enough others see it. `common_texel_count` sums, over the
+  observations, the texels the observation sees that enough calibrated
+  views see, and `clipped_texel_count` those of them that are clipped in
+  the observation or in a calibrated view that sees them. An observation
+  left with fewer than `min_texels` is not used. The texels are taken per
+  observation, not per point, so a blown-out added image costs another
+  added image no texel.
 - **An image whose usable observations compare with more than one
   connected set** is fitted on those of the set that has the most of
   them, the lowest-numbered of several with as many, and
@@ -2302,12 +2523,12 @@ with `a` the trimmed gain of [The gain of a view](#the-gain-of-a-view),
 which maps the view's linear values `x` onto `t`. Here `x` is the view
 read through its camera's response and divided by its camera's vignetting
 as held, at the tile's mean radius powers, and `t` is the per-texel median
-of the point's calibrated views, each read through its camera's response
-and divided by its record and its vignetting. `s_p,ch` is the point's own
-term: the median, over the point's calibrated views, of the `y` of each
-one against the other calibrated views, read as the joint calibration
-reads a point of those views alone, on the texels the calibrated views
-share, whether or not the added view sees them.
+of the point's calibrated views that have the texel, each read through its
+camera's response and divided by its record and its vignetting. `s_p,ch` is
+the point's own term: the median, over the point's calibrated views, of the
+`y` of each one against the other calibrated views, read as the joint
+calibration reads a point of those views alone, each on its own texels
+among them, whether or not the added view sees them.
 
 The image's record in a channel, `u_i,ch = Δt_i + c_i,ch`, is the **Huber
 estimate of the location** of the `z` of its views that have one in every
@@ -2464,7 +2685,7 @@ the response, takes 14.2 s, and one that fits no response 7.1 s, since it
 too runs the fit on every point and the refits that judge the vignetting
 (each the best of three runs, measured on 2026-12-16). [What is
 kept](#what-is-kept) gives 12.99 s and [Implementation
-notes](#implementation-notes) 12.9 s for the same joint calibration,
+notes](#implementation-notes) 13.5 s for the same joint calibration,
 measured at other times: the time of a calibration varies by a tenth or
 more between sets of runs.
 
@@ -2506,9 +2727,31 @@ more between sets of runs.
   leave-one-out median taken from the sorted order
   (`numeric::leave_one_out_medians`), so a point of `n` views costs
   `n log n` per texel where a median per view would cost `n²`.
-- **The tiles are kept as stored bytes** on the used texels, three per
-  texel and view, and decoded through a 256-entry table each round, so the
-  memory is a quarter of what linear `f32` tiles would take.
+- **The tiles are kept as stored bytes** on the point's texels, those that
+  are some view's own, three per texel and view, and decoded through a
+  256-entry table each round, so the memory is a quarter of what linear
+  `f32` tiles would take. Where a point's views do not all have every one
+  of those texels the point carries one flag per view and texel, and what a
+  view stores on a texel that is not its own is not read. A point whose
+  views all have every texel carries no flags.
+- **One reading serves a point with flags and a point without.** With
+  flags, the views that have a texel are gathered before the sort that
+  gives the medians, and a view's values and targets are gathered onto the
+  texels it is read on before its gain is fitted; the arithmetic and its
+  order are otherwise those of a point without flags.
+  So a point with every flag set reads the same to the bit as a point with
+  none, which a test checks, and a reconstruction whose views all see every
+  texel of their points is calibrated to the same bits as under a rule
+  that keeps the texels every view sees. Measured on 2026-12-16: given the
+  texels that rule keeps, the calibration returns the model of the
+  calibration that kept them, to the bit, on the nine checked-in
+  reconstructions and the demo scene, and the same report but for
+  `common_texel_count` and `clipped_texel_count`, which count the texels
+  enough views see and not those every view sees; on the demo scene those
+  two are the same as well.
+- **A view's own texels are decided once, at the render.** No fit changes
+  them. A refit that leaves a group of photographs out reads each view
+  left on its own texels that another view left has too.
 - **The response is applied from tables made once per model.** At the
   start of each reading of the gains, each camera whose response is not
   zero gets a table of `1 / w(m)` for the 256 brightest stored values and
@@ -2532,19 +2775,34 @@ more between sets of runs.
   one inverse per texel and view for the leftover in stored levels, and the
   read of the spread with no model, whose figure in stored levels nothing
   uses, takes none. The calibration runs the pair of half fits with the
-  responses and, where some camera passes the keep rule's first two
-  conditions, the fit of those terms on every point and the eight refits
-  of the jackknife; a fit with a response takes more rounds
-  ([The fit](#the-fit)), and a refit starts from the fit on every point and
-  takes two to seven rounds on the checked-in datasets. With the
-  photographs decoded beforehand, rendering the tiles and calibrating
-  takes 12.9 s on `dino_dog_toy`'s ground truth, 4.7 s on `kerry_park`'s
-  second and 2.2 s on `seattle_backyard`'s, where the jackknife runs, and
-  0.30 s on `seoul_bull_sculpture`'s first, whose camera is refused by
-  condition 2 so that it does not; reading the jackknife for every camera
-  with data, as the calibration did before the order of the conditions,
-  `seoul_bull_sculpture`'s took 0.93 s (each the best of three runs,
-  measured on 2026-12-15).
+  responses where some camera has data for one. The fit of the candidate
+  terms on every point and the refits of the jackknife, eight where every
+  group holds a used view, run in every calibration that has a used view,
+  whether or not a response is a candidate, since they judge every
+  camera's vignetting as well ([What is kept](#what-is-kept)); a fit with a
+  response takes more rounds ([The fit](#the-fit)), and a refit starts from
+  the fit on every point and takes two to seven rounds on the checked-in
+  datasets. With the photographs decoded beforehand, rendering the tiles
+  and calibrating takes 13.5 s on `dino_dog_toy`'s ground truth and
+  4.8 s on `kerry_park`'s second, whose passes hold the responses, and
+  1.3 s on `seattle_backyard`'s ground truth and 0.53 s on
+  `seoul_bull_sculpture`'s first, whose responses are refused by
+  condition 2, so that only the pair of half fits holds one; each runs 13
+  fits (each the best of three runs, measured on 2026-12-17; three such
+  sets of runs gave 13.5 to 13.8 s, 4.8 to 4.9 s, 1.26 to 1.32 s and 0.53
+  to 0.55 s).
+- **What a view's own texels cost.** In the same sets of runs the
+  calibration that read every view on the texels all the views of its
+  point see took 12.9 to 13.0 s on `dino_dog_toy`'s ground truth, 5% less,
+  and 4.8 to 4.9 s on `kerry_park`'s second and 0.51 to 0.55 s on
+  `seoul_bull_sculpture`'s first, the same within the runs; on
+  `seattle_backyard`'s ground truth it took 3.0 to 3.3 s, in the 22 fits
+  of a response that reaches the passes and is dropped there. The 5% on
+  `dino_dog_toy` is in the fits, the render taking 1.0 s in both; where in
+  them it goes was not found. A copy of `dino_dog_toy`'s ground truth with
+  a 12 × 12 block cleared in one view of every point, so that every point
+  carries flags, takes 14.4 s where the copy with nothing cleared takes
+  13.9 s.
 - **The sample positions are the render's.** `view_tile_sample_positions`
   and `render_view_tile_on_surface` build their warp with one function, and
   a test reads the photograph bilinearly at the returned positions and
@@ -2575,9 +2833,9 @@ more between sets of runs.
   thirty-two. A count is reported once, so the counts rise strictly. On
   the checked-in reconstructions 13 fits run where a response is kept
   (`dino_dog_toy`, `kerry_park`, `seattle_backyard`'s solve file) and
-  where none is proposed (`seoul_bull_sculpture`'s ground truths), and 22
-  where a response is proposed and then dropped (`seoul_bull_sculpture`'s
-  solve file, `seattle_backyard`'s ground truth).
+  where none is proposed (the ground truths of `seoul_bull_sculpture` and
+  `seattle_backyard`), and 22 where a response is proposed and then
+  dropped (`seoul_bull_sculpture`'s solve file).
 
 ## Determinism and precision
 
@@ -2926,6 +3184,68 @@ holds the rule that keeps a camera's vignetting, and the passes:
   judged, to the bit, where it is kept and zero where it is not. The
   verdict itself is not asserted: it is not stable under small changes of
   the photographs ([What is kept](#what-is-kept)).
+
+[colour_model/tests/own_texels.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/own_texels.rs)
+holds the tests of the texels each view is read on
+([What is used](#what-is-used)):
+
+- **Which texels are a view's own**, on flags written out: a texel kept
+  for the views that have it where three views have it, or two with two
+  needed, and for none where one has it; a view with too few texels taken
+  out and the texels counted again, which costs the other views nothing in
+  one case and takes every view out in another; and no view and views of
+  no texel giving nothing.
+- **Reading a point**: a point with every flag set reads as one with no
+  flags, to the bit, gains, regressors, levels and trimmed texels, and
+  again held to those texels; a view with half the texels has the gain and
+  the levels it has at the point of those texels alone, to the bit, the
+  other views' gains are those computed in the test from the stored bytes
+  with the medians over the views that have each texel, and every view's
+  regressor is one number that is not the regressor of the half; what a
+  view stores on a texel that is not its own changes no figure; texels
+  that one view alone has give every view the reading of the point without
+  them, to the bit; a view with no texel has no gain and no levels, and
+  the other two read as the point of those two; and two views that share
+  no texel have no gain.
+- **A calibration of tiles with glare**: three of ten images store 26 of
+  their 64 texels a stop brighter. Read with no flags the records are over
+  a tenth of a stop from those of the clean tiles; with the glare flagged
+  in the views that have it they are within 0.01 stops, as they are with
+  it flagged in every view of those points, and the flags cost exactly
+  the texels flagged where flagging every view costs those texels in all
+  six views of each point. Other bytes on the flagged texels give the same
+  calibration, report and all, and tiles with every flag set give that of
+  tiles with none.
+- **The factor**: points of six views of which three have a sixteenth of
+  the texels, with no noise; the fit ends within three rounds and within
+  0.01 stops of the truth.
+- **A point with views left out**, as a refit leaves them out, keeps each
+  other view's flags, and carries none where the views left have every
+  texel.
+- **The render**, on the demo scene: where every view sees every texel
+  (one image is 2.6 stops over, which clips over 10,000 texels) the tiles
+  and the counts are those of the rule that keeps the texels every view
+  sees, computed in the test, every byte and every radius power; with an
+  8 × 8 block of visibility bits cleared in one view of every point, the
+  block is not that view's own and is every other view's at a point of
+  four views or more, whose other views' bytes and radius powers are as
+  with nothing cleared, and at a point of three views it is read in none;
+  `common_texel_count` falls by 64 for each point of three views; an
+  observation with every bit cleared is not used, nor is a point it leaves
+  with two views; the calibration of the cleared copy uses the
+  observations of the flat one and moves no record by 0.005 stops; and
+  with one image 2.6 stops over and every bit of its observations cleared,
+  the tiles and the counts are those rendered with no photograph of that
+  image, since a view clips a texel only where it sees it.
+- **The images that are not calibrated**: on synthetic tiles, glare in the
+  reference views of two images moves the added image's record by over
+  0.015 stops with no flags and by under 0.005 with the glare flagged, and
+  other bytes on the flagged texels give the same result; on the demo
+  scene, with the block cleared in every observation of one calibrated
+  image, the added image keeps all 247 of its observations,
+  `common_texel_count` falls by 64 for each of the 96 whose point has
+  exactly two calibrated views with that image one of them, and its record
+  moves by under 0.005 stops.
 
 [colour_model/tests/stored.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/stored.rs)
 holds the stored model and the reconstruction's handling of it:

@@ -109,6 +109,32 @@ alternative set aside is named, with what would change the choice.
 10. **The version label stays in stops**, with the leftover in stored
     levels in the summary and the Action Log entry. Set aside: stored
     levels in the label, the figure that compares across files.
+11. **A texel clipped in one view is read in no view of its point**
+    ([What is used](../core/reconstruction/colour-model.md#what-is-used)),
+    though a texel that one view does not see is read in the others. Set
+    aside: taking a clipped texel out of the clipping view alone, which the
+    same argument supports. Measured on 2026-12-16, with a texel counted
+    once for each view that sees it: `dino_dog_toy`'s ground truth has
+    13.48 million, of which 3.99 million are at a texel some view clips and
+    0.53 million are clipped in their own view; `seattle_backyard`'s ground
+    truth has 1.36 million, 0.60 million and 0.22 million, and under the
+    rule set aside it uses 275 points and 2,359 observations for 263 and
+    2,265. The texels it adds are stored near the top of the range by the
+    views that keep them, and the rule set aside changes what the
+    responses are fitted on. On `kerry_park`'s first ground truth the
+    covered levels go from 227 and 211 to 246 and 245 and the curves'
+    values there from −2.76 and −2.46 stops to −3.93 and −4.15; `z` goes
+    from 15.6 and 15.8 to 10.0 and 11.1 there, from 11.8 and 12.1 to 8.2
+    and 8.7 on its second, from 6.2 to 6.0 on `seattle_backyard`'s solve
+    file and from 9.60 to 10.05 on `dino_dog_toy`'s ground truth, each
+    response still kept. The held-out leftover in stops rises by 3% to 4%
+    in every channel on `kerry_park`'s first ground truth and by 2% to 4%
+    on its second, and its records move by 0.06 stops rms; it rises by
+    2.6% in red on `dino_dog_toy`'s ground truth; and it falls by 2% to 7%
+    on `seattle_backyard`'s ground truth, whose leftover in stored levels
+    falls by 12% in red. What would decide it: the corrected tiles of
+    those texels judged by eye, with the leftover read on one fixed set of
+    views under both rules.
 
 ## Results to judge by eye
 
