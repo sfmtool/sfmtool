@@ -97,15 +97,8 @@ impl PyPatchCloud {
     ///         absent from the map (and every point when this is ``None``, the
     ///         default) seeds each of its views at the point's own projection
     ///         ``project_i(X_p)``, as does an all-``None`` list.
-    ///
-    ///         Seeding localization around the caller's own keypoints rather
-    ///         than around the projection starts the search from the appearance
-    ///         the caller trusts (the observation that was actually matched)
-    ///         rather than from a position carrying the point's reprojection
-    ///         residual. The per-view ``None`` is what makes that usable on
-    ///         patch views that mix observed views with expansion candidates: the
-    ///         candidates have no observation, hence no keypoint, and take the
-    ///         projection.
+    ///         Why: ``specs/core/patch/candidate-track-spawning.md`` § "Seeding
+    ///         localization with ``patch_keypoints``".
     ///     search_strategy: ``"exhaustive"`` (default: score every shift in the
     ///         window and take the best) or ``"plus_descent"`` (climb from the
     ///         starting keypoint to the nearest correlation peak).

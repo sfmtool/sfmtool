@@ -320,6 +320,8 @@ All 16 files (4,369 lines) were read in full, with Python probes against the reb
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-16): **Done** — the `self_bar_k` and `exoneration_ratio` entries keep their meaning, default, formulas and what `0` does, and point to the spec's § "The self-normalized admission bar" and § "Multi-scale exoneration" for the reasoning; the paragraph on the compromise blend is cut, since the spec's overview holds it. The `patch_keypoints` entry of `localize_keypoints` drops its paragraph on why to seed at keypoints and points to `specs/core/patch/candidate-track-spawning.md` § "Seeding localization with `patch_keypoints`", which now also says why a `None` entry exists, branch `fix-1216-24-member-coherence-docstring`._
+
 Not flagged, read in full on 2026-11-13: `oriented_patch.rs` and `view_tile.rs` (resolution guard 2..=1024; a zero-axis patch renders with coverage 0); no `PanicException` from probes with resolution 0 or 1, `search` NaN, -1 or 1e7, `window_sigma=0`, spawn with `search=NaN`, mismatched `from_halfvec_arrays`, or an empty self-similarity stack; doc overlap with core doc comments is small (member coherence 30 of 1,347 eight-word phrases, localize 13 of 1,027, blur_matched 0 of 1,079); 16 of 16 license headers; lowercase errors; every file 464 lines or fewer and one concern (`render_bitmaps.rs` also holds `read_observations`, which `mod.rs:10-13` does not list); `parse_patch_window` is no longer inlined (0 inline parsers outside `args.rs`, 9 files use the helpers); `consensus_atlas.rs` and `photometric_ransac.rs` use `value_err`.
 
 ### `crates/sfmtool-core/src/bench/nearby/find` (read in full)

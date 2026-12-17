@@ -37,10 +37,6 @@ impl PyPatchCloud {
     /// read a verdict off that matrix. See
     /// ``specs/core/patch/member-coherence-validation.md``.
     ///
-    /// The pairwise matrix sees a member that images a different surface even
-    /// when the fused cross-view consensus does not — on a balanced split the
-    /// consensus is a compromise blend that flatters both sides.
-    ///
     /// Args:
     ///     recon: The reconstruction the cloud was built from (provides cameras,
     ///         poses, and the per-point member lists via ``point_indexes``),
@@ -56,36 +52,19 @@ impl PyPatchCloud {
     ///         bound — ``self_bar_k`` lowers it per track, see below.
     ///     self_bar_k: Strength of the **self-normalized admission bar** (default
     ///         1.5): how many units of a track's own core scatter the effective
-    ///         bar sits below its core centre. ``bar`` and ``margin_gate`` are
-    ///         absolute and catch a member imaging a *different* surface (0.2-0.5
-    ///         against the core); they do not catch a member imaging an
-    ///         *occluder in front of the same repeating texture*, which shares the
-    ///         core's structure at 0.85-0.95 while the core agrees with itself at
-    ///         0.99. So each track re-derives its own thresholds from the
-    ///         intra-block agreement of the block admitted at ``bar``:
-    ///         ``effective_bar = max(bar, min(centre - self_bar_k * scatter,
-    ///         0.99))`` and ``effective_margin_gate = min(margin_gate, scatter)``,
-    ///         one tighten pass, never iterated. A noisy or drifting track has a
-    ///         large scatter and collapses back to the absolute pair. ``0``
-    ///         disables the relative term entirely (the absolute rule, bit for
-    ///         bit); a block of three or fewer members has too few pairs to
-    ///         estimate from and leaves it inactive. It trades occlusion recall
-    ///         against collateral on legitimately-marginal members (blur,
-    ///         exposure, obliquity) trailing a tight core.
+    ///         bar sits below its core centre, measured on the block admitted at
+    ///         ``bar``. ``effective_bar = max(bar, min(centre - self_bar_k *
+    ///         scatter, 0.99))`` and ``effective_margin_gate = min(margin_gate,
+    ///         scatter)``. ``0`` disables the relative term (the absolute rule,
+    ///         bit for bit); a block of three or fewer members leaves it
+    ///         inactive. Why and how it is calibrated: the spec's § "The
+    ///         self-normalized admission bar".
     ///     exoneration_ratio: Strength of **multi-scale exoneration** (default
-    ///         0.90), which is what pays that trade back. A member the relative
-    ///         term alone would evict has its agreement deficit re-measured on a
-    ///         half-scale box-downsampled copy of the same renders; the quotient of
-    ///         that to the full-scale deficit — the ``retained_deficit`` —
-    ///         separates a *structural* disagreement, which survives the loss of
-    ///         the detail (an occluder), from a *spectral* one, which is made of
-    ///         it (a soft frame). The ratio runs high — the test is whether the
-    ///         disagreement *survives* one halving, not whether it decays — so the
-    ///         threshold does too. A member at or below this ratio is spared. Only
-    ///         the relative term's evictions are exonerable: a member the absolute
-    ///         ``bar`` rejects images a different thing, and blur is not a defence
-    ///         against that. ``0`` disables it; it is inert whenever the relative
-    ///         term is.
+    ///         0.90). A member that only the relative term evicts is spared when
+    ///         its ``retained_deficit`` (its agreement deficit on the half-scale
+    ///         renders over its full-scale deficit) is at or below this ratio.
+    ///         ``0`` disables it; it is inert whenever the relative term is. Why:
+    ///         the spec's § "Multi-scale exoneration".
     ///     resolution: The R×R patch grid members are rendered and correlated on.
     ///     window: Per-pixel scoring weight — ``"gaussian_disk"`` (default),
     ///         ``"gaussian"``, or ``"uniform"``.
