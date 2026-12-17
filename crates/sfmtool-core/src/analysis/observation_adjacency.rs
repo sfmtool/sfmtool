@@ -4,13 +4,10 @@
 //! Observation adjacency graph: which reconstructed points are next to each
 //! other on the imaged surface.
 //!
-//! Several per-point operations need the same structure — surfel-normal
-//! estimation fits a plane through a point's image-space neighbours,
-//! duplicate-point collapse looks for points whose observations coincide in
-//! every shared image, aliased-track repair looks for pairs that coincide in
-//! one image but sit far apart in another — and differ only in how they filter
-//! and read its edges. [`build_observation_adjacency`] builds it in one batch
-//! call.
+//! The adjacency surfel normals kernel
+//! ([`estimate_adjacency_surfel_normals`](super::adjacency_surfel_normals::estimate_adjacency_surfel_normals))
+//! fits each point's normal over these neighbours.
+//! [`build_observation_adjacency`] builds the graph in one batch call.
 //!
 //! Adjacency is decided in image space, in units of a per-point radius the
 //! caller supplies (the feature's detection scale, the projected extent of the
@@ -40,7 +37,7 @@ const EPS_RANGE: f64 = 1e-12;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ObservationAdjacencyParams {
     /// Annulus inner edge in pair-radius units. `0.0` admits fully-overlapping
-    /// observations (the duplicate-collapse regime).
+    /// observations, the pairs a search for duplicate points looks at.
     pub a_lo: f64,
     /// Annulus outer edge in pair-radius units.
     pub b_max: f64,
@@ -49,8 +46,8 @@ pub struct ObservationAdjacencyParams {
     /// Fraction of the shared images whose separation must land in the annulus.
     pub majority: f64,
     /// Gate on the median relative range difference. [`f64::INFINITY`] disables
-    /// the range vet (the aliased-pair regime, which needs to *see*
-    /// range-inconsistent neighbours rather than filter them).
+    /// the range vet, so pairs that coincide in an image but differ in range
+    /// stay in the graph rather than being filtered out.
     pub range_tol: f64,
 }
 

@@ -2,14 +2,20 @@
 
 ## Overview
 
-Several per-image decisions need to know **which parts of an image are
-already accounted for by reconstructed tracks**: spawning new candidate
-tracks should aim at regions no existing observation claims, expansion
-around an under-determined point should reach into directions with no
-coverage, and a contested region (many overlapping claims) is a duplicate /
-alias signal. This module rasterizes every observation's image-space
-footprint — a disk at its keypoint with a caller-supplied radius — into
-per-image occupancy grids, then answers batch queries against them.
+Observation coverage records, for each image of a reconstruction, **which
+pixels already lie under an observation of some reconstructed point**, and
+answers questions about them: how many observations claim a pixel, what
+fraction of a disk around a pixel is claimed, and in which directions from a
+pixel unclaimed pixels lie. Each observation claims a disk around its
+keypoint, with a radius the caller supplies. The answers say where in an
+image there is surface no point accounts for yet, where new points could be
+added, and where many observations claim the same pixels, which can mean
+duplicate points. It is offered to Python as
+`sfmtool.analysis.ObservationCoverage`; no pipeline in this repository calls
+it, and its tests and binding exercise it.
+
+The module rasterizes every observation's disk into per-image occupancy
+grids once, then answers batch queries against them.
 
 Coverage is deliberately observation-based and depth-free: a pixel is
 "claimed" because some track *observes* it there, with the footprint radius

@@ -74,6 +74,8 @@ The line-identity scan misses paraphrase. The deep readers found paraphrased thi
   > _Status (2026-12-15): **Partially done** — the `gui/user-experience.md:158` row: the touchpad counters "are developer instrumentation and are in the HUD's Debug section"; the same spec's File menu sentence now lists the menu's eight entries in place of "(Open / Load Demo Data / Quit) is unchanged", and the Go paragraph no longer calls Go "the one other menu", with the Edit menu given a sentence and a link to `edit-history.md`. The other rows are open, branch `fix-1214b-08-ux-file-menu-spec`._
   >
   > _Status (2026-12-16): **Partially done** — the remaining `gui/` rows: `viewport-hud.md`'s Motivation is now "Why the controls are in the viewport", in the present tense, its Scope says the HUD holds every display control of the 3D viewport and that there is no View menu, and points at `user-experience.md` § "UI Controls" for the menus rather than the proposed "the menu bar holds only File", which is wrong (it holds File, Edit, Go and Panels); its "changes in behaviour from the menu" list and its "Why the View menu is gone" history are present-tense or removed; `goto-point.md` says the Go menu holds the viewer's app-global navigation; `action-log.md`, `background-tasks.md` and `saving.md` state the facts of their rows in the present tense. The `core/` and `formats/` rows are open, branch `fix-1216-03-menu-specs`._
+  >
+  > _Status (2026-12-16): **Partially done** — the `core/patch/candidate-track-spawning.md` row: its opening says that no pipeline in the repository calls the function and that its tests and binding exercise it, and the two intended callers are gone from the spec and from `spawn.rs`'s module comment. The other `core/` rows and the `formats/` row are open, branch `fix-1216-16-spec-openings-a`._
 
 ### 4. Opening paragraphs
 
@@ -94,6 +96,8 @@ All 261 openings were extracted and read as a list. 62 are flagged mechanically,
 | `core/geometry/rotation-init.md` | "Far-field rotation initialization poses a first handful of cameras on captures whose parallax is too weak to seed any other way…" | repo terms ("seed", "posed core"); does not say who calls it |
 
 No replacement sentences are proposed here: a replacement needs the code read. Land each rewrite in its own PR (failure 1), written by someone who has read that spec's code.
+
+> _Status (2026-12-16): **Partially done** — `core/patch/candidate-track-spawning.md`, `core/analysis/observation-coverage.md` and `core/analysis/observation-adjacency-graph.md` open by saying in plain terms what the thing is, what it is for and how it is reached from Python, and that no pipeline in the repository calls it; the coverage and adjacency openings no longer name consumers that do not exist, the adjacency one names the adjacency surfel normals kernel as the one that fits over its neighbours, and `observation_adjacency.rs`'s module comment and the two `specs/core/analysis/README.md` rows say the same, and `ObservationAdjacencyParams`'s field docs and the adjacency and coverage binding docstrings no longer name those operations either. The other eight rows are open, branch `fix-1216-16-spec-openings-a`._
 
 ### 5. Coverage both ways, links and index rows
 
