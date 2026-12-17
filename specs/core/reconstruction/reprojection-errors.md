@@ -27,7 +27,8 @@ impl SfmrReconstruction {
     pub fn recompute_infinity_point_errors(&mut self) -> Result<(), ReconstructionError>;
 
     /// One `(id, error_px)` pair per observation in one image, `f32::NAN`
-    /// where the camera cannot image the point.
+    /// where the camera cannot image the point or the observation's keypoint
+    /// cannot be found.
     pub fn compute_observation_reprojection_errors(
         &self,
         image_index: usize,
@@ -56,8 +57,10 @@ Both, and `recompute_point_errors` on a value with the inline column, compute
 each point through `rms_reprojection_error_px`, which measures each
 observation through `observation_reprojection_error`, the function the
 `.sift` path of `compute_observation_reprojection_errors` measures with too,
-so a point these methods score holds what a full recompute would store for
-it.
+so a point these methods score holds the statistic a full recompute stores
+for it. On a value with the inline column the two are the same number; on the
+`.sift` path a full recompute rounds each observation's error to `f32` before
+squaring it, so they can differ in the last bits.
 
 ```rust
 use sfmtool_core::{ReconstructionError, SfmrReconstruction};
@@ -165,8 +168,8 @@ keypoints when the value has no inline column.
 - From the errors the bench's track stage measured: the bench's commit, for
   the point it commits, as the RMS of those errors at the observations the
   commit keeps, against the position it writes. Refit All Points and Refine
-  All Normals commit each point they rewrite through it, and refuse a value
-  without the inline column.
+  All Normals commit each point they rewrite through it. The commit and both
+  runs refuse a `sift_files` value, with or without the inline column.
 
 **Nothing a point's value depends on changes, so every value is kept.** A
 similarity transform of the whole reconstruction (`sfm xform`'s rotate, scale,
@@ -200,7 +203,8 @@ the stored value is the RMS of the per-observation errors, on the inline path
 and on the `.sift` path; a point with nothing that projects stores `0.0`;
 `recompute_infinity_point_errors` matches a full recompute on the points at
 infinity; a `sift_files` value prefers its inline column to its `.sift` files;
-a fisheye keeps observations past 90°; and one observation's error is the
-gnomonic expression bit for bit for a pinhole and rejects a distorted
-projection outside the invertible branch. Each edit's own tests check the
-points it scores again.
+scoring marked points gives each the value a full recompute gives it and
+leaves the other points' values; a fisheye keeps observations past 90°; and
+one observation's error is the gnomonic expression bit for bit for a pinhole
+and rejects a distorted projection outside the invertible branch. Each edit's
+own tests check the points it scores again.
