@@ -539,8 +539,9 @@ once; callers pass the dimension counts and the function lays out the name.
 
 A dimension parameter is `impl Display`, not `usize`, because the same count
 reaches these functions in different integer types: a `usize` local in the
-reader and writer, a `u32` read from section metadata elsewhere. The count is
-only interpolated into the name, so a wider parameter type is simpler than an
+reader and writer, a `u32` read from section metadata, such as the rig
+`sensor_count` the `.sfmr` verifier passes. The count is only
+interpolated into the name, so a wider parameter type is simpler than an
 `as usize` cast at each call site. The cost is that `Display` also accepts a
 float or a signed value, so the signature says less about the intended
 argument than a concrete type would.
