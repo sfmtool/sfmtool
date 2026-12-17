@@ -123,9 +123,9 @@ impl PhotographCache {
     /// same way, reporting the phases `decode`, `reduce` and `encode` through
     /// `progress` (§ "Making a mipmap"). An error when the file does not
     /// exist, cannot be read, or has a side over `MAX_JPEG_SIDE` (65535), and
-    /// `Cancelled` when `progress` is cancelled while it waits, decodes or
-    /// builds. Under a budget of 0 the photograph holds every tile of its
-    /// decode.
+    /// `Cancelled` when `progress` is cancelled while it waits, hashes the
+    /// original to check its mipmap, decodes or builds. Under a budget of 0
+    /// the photograph holds every tile of its decode.
     pub fn get(&self, path: &Path, progress: &Progress<'_>)
         -> Result<Arc<TiledPhotograph>, GetError>;
 

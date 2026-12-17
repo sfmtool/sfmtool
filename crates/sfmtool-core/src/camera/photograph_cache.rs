@@ -1245,8 +1245,9 @@ impl PhotographCache {
     /// the cache has evicted, and holds the cache's state alive, so it stays
     /// readable after the cache is dropped. Under a budget of 0 an in-core
     /// photograph holds every tile of the decode that made it. A build reports
-    /// its phases `decode`, `reduce` and `encode` through `progress`; nothing
-    /// else is reported. A caller with nothing to cancel passes
+    /// its phases `decode`, `reduce` and `encode` through `progress`, and a
+    /// mipmap check that hashes the original its phase `hash original`;
+    /// nothing else is reported. A caller with nothing to cancel passes
     /// `&Progress::none()`, and one already inside a rayon parallel loop calls
     /// this rather than [`Self::get_many`].
     ///
@@ -1262,7 +1263,8 @@ impl PhotographCache {
     /// or `clear`, or until the file or its workspace file changes (§ "A
     /// changed file and remembered failures"); and
     /// [`GetError::Cancelled`], remembering nothing, when `progress` is
-    /// cancelled while it waits, decodes or builds.
+    /// cancelled while it waits, hashes the original to check its mipmap,
+    /// decodes or builds.
     pub fn get(
         &self,
         path: &Path,
