@@ -658,7 +658,10 @@ no iteration left to save. These are the definitions
 replays, and the race's tests reproduce the replay's stops on the
 measurement's synthetic scenes at the tests' size. The leading solve then
 runs to the end alone; if the rule never fires, the final costs decide as
-above.
+above. The budget term assumes that the trailing solve falls at its recent
+rate through every later round too, so the rule holds off while a long first
+round is still falling; a tighter budget term is proposed in
+[../../drafts/bundle-adjustment-scaling.md](../../drafts/bundle-adjustment-scaling.md#1-stop-the-trailing-scanlines-solve-sooner).
 
 The rule is a function of the reported values alone, read pair by pair in
 order, so where it fires never depends on the threads' timing. A solve that
