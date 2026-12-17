@@ -692,13 +692,13 @@ pub fn clear_inconsistent_colour(
     clear_inconsistent_colour_at_views(recon, &views, pool, options, &rest)
 }
 
-/// `Ok` where [`clear_inconsistent_colour`] can run on `recon`, and
-/// otherwise the error it returns before it reads anything:
+/// `Ok` where the step can run on `recon`, and otherwise the error
+/// [`clear_inconsistent_colour_at_views`] returns before it renders a view:
 /// [`ClearInconsistentColourError::NotCalibrated`] where the colour model has
 /// no calibrated image, and
 /// [`ClearInconsistentColourError::NoInlineKeypoints`] where the
-/// reconstruction has no inline keypoints. The step makes this check itself;
-/// a caller that reads photographs for it can make it first.
+/// reconstruction has no inline keypoints. That function makes this check
+/// itself; a caller that reads photographs for it can make it first.
 pub fn can_clear_inconsistent_colour(
     recon: &SfmrReconstruction,
 ) -> Result<(), ClearInconsistentColourError> {

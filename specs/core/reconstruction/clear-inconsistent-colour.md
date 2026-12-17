@@ -135,9 +135,9 @@ pub struct ClearInconsistentColourReport {
   calibrated image, a reconstruction with no inline keypoints or unreadable
   patch frames, a wrong view count, a cancelled call, a photograph read
   that failed. No input panics.
-- `can_clear_inconsistent_colour` is the check the step makes of the
-  reconstruction before it reads anything (a calibrated image, inline
-  keypoints), so a caller that reads the photographs for the step, as the
+- `can_clear_inconsistent_colour` is the check `clear_inconsistent_colour_at_views`
+  makes of the reconstruction before it renders a view (a calibrated image,
+  inline keypoints), so a caller that reads the photographs for the step, as the
   binding does, refuses first, with the step's own error.
 
 ```rust

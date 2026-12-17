@@ -203,8 +203,23 @@ def test_a_colour_model_with_no_calibrated_image_is_refused(workspace):
         workspace / "demo.sfmr"
     ).clear_inconsistent_colour_refusal
     assert "no calibrated image" in refusal
-    assert f"Error: --clear-inconsistent-colour: {refusal}" in result.output
+    assert f"Error: {refusal}" in result.output
     assert not (workspace / "refused.sfmr").exists()
+
+
+def test_the_refusal_comes_before_the_photographs_are_read(tmp_path):
+    # A workspace whose photographs are gone: the refusal, not the missing
+    # photograph, is the error.
+    workspace_dir = tmp_path / "demo"
+    DemoScene.render().write_workspace(workspace_dir)
+    for photograph in (workspace_dir / "images").iterdir():
+        photograph.unlink()
+    result = _xform(
+        workspace_dir, "demo.sfmr", "refused.sfmr", "--clear-inconsistent-colour"
+    )
+    assert result.exit_code == 1
+    assert "Error: clear inconsistent colour: " in result.output
+    assert "no calibrated image" in result.output
 
 
 def test_a_setting_out_of_range_is_refused_by_the_binding(workspace):
@@ -216,8 +231,10 @@ def test_a_setting_out_of_range_is_refused_by_the_binding(workspace):
         "texel_quantile=1.5",
     )
     assert result.exit_code == 1
-    assert "Error: --clear-inconsistent-colour: " in result.output
-    assert "texel_quantile must be in (0, 1), got 1.5" in result.output
+    assert (
+        "Error: clear inconsistent colour: texel_quantile must be in (0, 1), got 1.5"
+        in result.output
+    )
     assert not (workspace / "refused.sfmr").exists()
 
 

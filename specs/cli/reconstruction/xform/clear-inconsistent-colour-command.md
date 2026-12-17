@@ -51,11 +51,11 @@ Error: Unknown --clear-inconsistent-colour key 'bar' (expected one of: max_flagg
 
 A value out of its range, and a sampler that is not one of the four, reach
 the binding, which refuses them before any photograph is read; the error is
-the binding's message after `--clear-inconsistent-colour: `, and the command
-writes nothing:
+the binding's message, which for a range starts with the step's name, and the
+command writes nothing:
 
 ```
-Error: --clear-inconsistent-colour: clear inconsistent colour: texel_quantile must be in (0, 1), got 1.5
+Error: clear inconsistent colour: texel_quantile must be in (0, 1), got 1.5
 ```
 
 The step is `ClearInconsistentColourTransform` in
@@ -98,7 +98,7 @@ sfm xform in.sfmr out.sfmr --clear-inconsistent-colour max_flagged_share_surface
   run, or in an earlier run, calibrates the model:
 
   ```
-  Error: --clear-inconsistent-colour: clear inconsistent colour: the colour model has no calibrated image; calibrate the colour model first
+  Error: clear inconsistent colour: the colour model has no calibrated image; calibrate the colour model first
   ```
 
 - **The photographs**, one per image, `workspace_dir / image_name`, read by
@@ -108,8 +108,8 @@ sfm xform in.sfmr out.sfmr --clear-inconsistent-colour max_flagged_share_surface
   and a photograph not its camera's size a `ValueError`.
 
 Any other refusal of the binding (patch frames that do not agree with the
-points, for one) is raised as a `ValueError` whose message starts with
-`--clear-inconsistent-colour:`, and the command writes nothing.
+points, for one) is raised as the binding's `ValueError`, whose message starts
+with `clear inconsistent colour:`, and the command writes nothing.
 
 ## What it writes
 

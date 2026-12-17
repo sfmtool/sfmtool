@@ -58,10 +58,11 @@ class ClearInconsistentColourTransform:
         from ..progress import Progress
 
         # Ask the binding whether the step can run before the photographs are
-        # decoded: a colour model with no calibrated image is refused.
+        # decoded: a colour model with no calibrated image is refused. The
+        # step's messages start with its name, so they are raised as they are.
         refusal = recon.clear_inconsistent_colour_refusal
         if refusal:
-            raise ValueError(f"--clear-inconsistent-colour: {refusal}")
+            raise ValueError(refusal)
         images = ImagePyramidSet.read(recon, cache=cache)
         # The run's stages are printed as they start and end, with the count
         # of points every few seconds, and Ctrl-C stops it.
@@ -70,8 +71,6 @@ class ClearInconsistentColourTransform:
             out, report = recon.clear_inconsistent_colour(
                 images, progress=Progress(on_event=echo), **self.options
             )
-        except ValueError as e:
-            raise ValueError(f"--clear-inconsistent-colour: {e}") from e
         finally:
             echo.stop()
         for line in _summary(report, recon.observation_count):
