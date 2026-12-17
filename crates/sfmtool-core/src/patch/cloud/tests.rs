@@ -901,7 +901,13 @@ fn write_demo_sift(recon: &mut SfmrReconstruction) -> (Vec<f64>, tempfile::TempD
             descriptors: Array2::<u8>::zeros((count, 128)),
             thumbnail_y_x_rgb: Array3::<u8>::zeros((128, 128, 3)),
         };
-        sfmtool_sift_format::write_sift(&recon.sift_path_for_image(img), &data, 3).unwrap();
+        sfmtool_sift_format::write_sift(
+            &recon.sift_path_for_image(img),
+            &data,
+            3,
+            &crate::progress::Progress::none(),
+        )
+        .unwrap();
     }
 
     // Per-observation scale in track order, matching what `from_reconstruction`

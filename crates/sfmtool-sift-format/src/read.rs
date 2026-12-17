@@ -10,8 +10,46 @@ use ndarray::{Array2, Array3};
 use zip::ZipArchive;
 
 use sfmtool_archive_io::{read_binary_array, read_json_entry};
+use sfmtool_progress::Progress;
 
 use crate::types::*;
+
+/// The entries a whole-file read, write or verify has finished, counted in
+/// its `Progress` as `entry` against the number it handles, with a check for
+/// cancellation before each.
+///
+/// The check falls between entries, so a call stops at most one entry after it
+/// is asked to; the descriptors are most of a file's bytes, and the longest
+/// wait.
+pub(crate) struct EntryCount<'p, 'a> {
+    progress: &'p Progress<'a>,
+    done: u64,
+    total: u64,
+}
+
+impl<'p, 'a> EntryCount<'p, 'a> {
+    pub(crate) fn new(progress: &'p Progress<'a>, total: u64) -> Self {
+        Self {
+            progress,
+            done: 0,
+            total,
+        }
+    }
+
+    /// Check for cancellation, then run `handle`, which reads or writes
+    /// `entries` entries, and count them.
+    pub(crate) fn step<T>(
+        &mut self,
+        entries: u64,
+        handle: impl FnOnce() -> Result<T, SiftError>,
+    ) -> Result<T, SiftError> {
+        self.progress.check_cancel()?;
+        let value = handle()?;
+        self.done += entries;
+        self.progress.count(self.done, Some(self.total), "entry");
+        Ok(value)
+    }
+}
 
 fn open_file(path: &Path) -> Result<std::fs::File, SiftError> {
     std::fs::File::open(path).map_err(|e| SiftError::IoPath {
@@ -87,19 +125,38 @@ fn read_metadata<R: Read + Seek>(
 }
 
 /// Read a complete `.sift` file into columnar data.
-pub fn read_sift(path: &Path) -> Result<SiftData, SiftError> {
+///
+/// Counts the archive's seven entries in `progress` as it reads them, and
+/// stops between two of them with [`SiftError::Cancelled`] when `progress` is
+/// cancelled.
+///
+/// ```no_run
+/// use sfmtool_progress::Progress;
+///
+/// let data = sfmtool_sift_format::read_sift("image.jpg.sift".as_ref(), &Progress::none())?;
+/// println!("{} features", data.metadata.feature_count);
+/// # Ok::<(), sfmtool_sift_format::SiftError>(())
+/// ```
+pub fn read_sift(path: &Path, progress: &Progress<'_>) -> Result<SiftData, SiftError> {
     let file = open_file(path)?;
     let mut archive = ZipArchive::new(file)?;
-    read_sift_from_archive(&mut archive, path, None)
+    read_sift_from_archive(&mut archive, path, None, progress)
 }
 
 /// Read the first `count` features from a `.sift` file.
 ///
-/// If `count` exceeds `feature_count`, returns all features.
-pub fn read_sift_partial(path: &Path, count: usize) -> Result<SiftData, SiftError> {
+/// If `count` exceeds `feature_count`, returns all features. Each feature
+/// entry is decompressed whole before its first `count` rows are kept, so this
+/// costs about what [`read_sift`] does, and reports to `progress` and stops
+/// when it is cancelled as [`read_sift`] does.
+pub fn read_sift_partial(
+    path: &Path,
+    count: usize,
+    progress: &Progress<'_>,
+) -> Result<SiftData, SiftError> {
     let file = open_file(path)?;
     let mut archive = ZipArchive::new(file)?;
-    read_sift_from_archive(&mut archive, path, Some(count))
+    read_sift_from_archive(&mut archive, path, Some(count), progress)
 }
 
 /// Read every feature of a `.sift` file, and nothing else.
@@ -109,23 +166,41 @@ pub fn read_sift_partial(path: &Path, count: usize) -> Result<SiftData, SiftErro
 /// over a few thousand images the thumbnails alone are hundreds of megabytes to
 /// decompress and discard, and the columns come back flat, so the descriptors
 /// are one slice to copy out.
-pub fn read_sift_features(path: &Path) -> Result<SiftFeatures, SiftError> {
+///
+/// Counts the six entries it reads in `progress`, and stops between two of
+/// them with [`SiftError::Cancelled`] when `progress` is cancelled.
+pub fn read_sift_features(path: &Path, progress: &Progress<'_>) -> Result<SiftFeatures, SiftError> {
     let file = open_file(path)?;
     let mut archive = ZipArchive::new(file)?;
+    let mut entries = EntryCount::new(progress, 6);
 
-    let metadata = read_metadata(&mut archive, path)?;
-    let content_hash: SiftContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
+    let metadata = entries.step(2, || read_metadata(&mut archive, path))?;
+    let content_hash: SiftContentHash = entries.step(1, || {
+        Ok(read_json_entry(&mut archive, "content_hash.json.zst")?)
+    })?;
     let total = metadata.feature_count as usize;
 
-    let positions_xy: Vec<[f32; 2]> =
-        read_binary_array(&mut archive, &positions_entry_name(total), total)?;
-    let affine_shapes: Vec<[[f32; 2]; 2]> =
-        read_binary_array(&mut archive, &affine_shapes_entry_name(total), total)?;
-    let descriptors: Vec<u8> = read_binary_array(
-        &mut archive,
-        &descriptors_entry_name(total),
-        total * DESCRIPTOR_DIM,
-    )?;
+    let positions_xy: Vec<[f32; 2]> = entries.step(1, || {
+        Ok(read_binary_array(
+            &mut archive,
+            &positions_entry_name(total),
+            total,
+        )?)
+    })?;
+    let affine_shapes: Vec<[[f32; 2]; 2]> = entries.step(1, || {
+        Ok(read_binary_array(
+            &mut archive,
+            &affine_shapes_entry_name(total),
+            total,
+        )?)
+    })?;
+    let descriptors: Vec<u8> = entries.step(1, || {
+        Ok(read_binary_array(
+            &mut archive,
+            &descriptors_entry_name(total),
+            total * DESCRIPTOR_DIM,
+        )?)
+    })?;
 
     Ok(SiftFeatures {
         content_hash,
@@ -152,20 +227,34 @@ pub type SiftPositionsDescriptors = (Vec<[f32; 2]>, Vec<u8>);
 ///
 /// No `.sift` reader checks the content hashes against the bytes, this one
 /// included; that is [`crate::verify_sift`]'s job.
-pub fn read_sift_positions_descriptors(path: &Path) -> Result<SiftPositionsDescriptors, SiftError> {
+///
+/// Counts the four entries it reads in `progress`, and stops between two of
+/// them with [`SiftError::Cancelled`] when `progress` is cancelled.
+pub fn read_sift_positions_descriptors(
+    path: &Path,
+    progress: &Progress<'_>,
+) -> Result<SiftPositionsDescriptors, SiftError> {
     let file = open_file(path)?;
     let mut archive = ZipArchive::new(file)?;
+    let mut entries = EntryCount::new(progress, 4);
 
-    let metadata = read_metadata(&mut archive, path)?;
+    let metadata = entries.step(2, || read_metadata(&mut archive, path))?;
     let total = metadata.feature_count as usize;
 
-    let positions_xy: Vec<[f32; 2]> =
-        read_binary_array(&mut archive, &positions_entry_name(total), total)?;
-    let descriptors: Vec<u8> = read_binary_array(
-        &mut archive,
-        &descriptors_entry_name(total),
-        total * DESCRIPTOR_DIM,
-    )?;
+    let positions_xy: Vec<[f32; 2]> = entries.step(1, || {
+        Ok(read_binary_array(
+            &mut archive,
+            &positions_entry_name(total),
+            total,
+        )?)
+    })?;
+    let descriptors: Vec<u8> = entries.step(1, || {
+        Ok(read_binary_array(
+            &mut archive,
+            &descriptors_entry_name(total),
+            total * DESCRIPTOR_DIM,
+        )?)
+    })?;
     Ok((positions_xy, descriptors))
 }
 
@@ -278,15 +367,21 @@ pub fn read_sift_metadata(
     Ok((feature_tool_metadata, metadata, content_hash))
 }
 
-/// Internal: read sift data from an open archive, optionally truncating to `max_count` features.
+/// Internal: read sift data from an open archive, optionally truncating to
+/// `max_count` features, counting its seven entries in `progress`.
 fn read_sift_from_archive<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     path: &Path,
     max_count: Option<usize>,
+    progress: &Progress<'_>,
 ) -> Result<SiftData, SiftError> {
+    let mut entries = EntryCount::new(progress, 7);
+
     // Metadata
-    let (feature_tool_metadata, metadata) = read_checked_metadata(archive, path)?;
-    let content_hash: SiftContentHash = read_json_entry(archive, "content_hash.json.zst")?;
+    let (feature_tool_metadata, metadata) =
+        entries.step(2, || read_checked_metadata(archive, path))?;
+    let content_hash: SiftContentHash =
+        entries.step(1, || Ok(read_json_entry(archive, "content_hash.json.zst")?))?;
 
     let total = metadata.feature_count as usize;
     let read_count = match max_count {
@@ -295,52 +390,60 @@ fn read_sift_from_archive<R: Read + Seek>(
     };
 
     // Positions: (N, 2) f32
-    let positions_xy = if read_count == total {
-        let pos_vec: Vec<f32> =
-            read_binary_array(archive, &positions_entry_name(total), total * 2)?;
-        Array2::from_shape_vec((total, 2), pos_vec)
-            .map_err(|e| SiftError::ShapeMismatch(format!("positions_xy reshape: {e}")))?
-    } else {
-        read_partial_f32_array(archive, &positions_entry_name(total), read_count, 2)?
-    };
+    let positions_xy = entries.step(1, || {
+        if read_count == total {
+            let pos_vec: Vec<f32> =
+                read_binary_array(archive, &positions_entry_name(total), total * 2)?;
+            Array2::from_shape_vec((total, 2), pos_vec)
+                .map_err(|e| SiftError::ShapeMismatch(format!("positions_xy reshape: {e}")))
+        } else {
+            read_partial_f32_array(archive, &positions_entry_name(total), read_count, 2)
+        }
+    })?;
 
     // Affine shapes: (N, 2, 2) f32
-    let affine_shapes = if read_count == total {
-        let shape_vec: Vec<f32> =
-            read_binary_array(archive, &affine_shapes_entry_name(total), total * 4)?;
-        Array3::from_shape_vec((total, 2, 2), shape_vec)
-            .map_err(|e| SiftError::ShapeMismatch(format!("affine_shapes reshape: {e}")))?
-    } else {
-        let flat =
-            read_partial_f32_array(archive, &affine_shapes_entry_name(total), read_count, 4)?;
-        flat.into_shape_with_order((read_count, 2, 2))
-            .map_err(|e| SiftError::ShapeMismatch(format!("affine_shapes reshape: {e}")))?
-    };
+    let affine_shapes = entries.step(1, || {
+        if read_count == total {
+            let shape_vec: Vec<f32> =
+                read_binary_array(archive, &affine_shapes_entry_name(total), total * 4)?;
+            Array3::from_shape_vec((total, 2, 2), shape_vec)
+                .map_err(|e| SiftError::ShapeMismatch(format!("affine_shapes reshape: {e}")))
+        } else {
+            let flat =
+                read_partial_f32_array(archive, &affine_shapes_entry_name(total), read_count, 4)?;
+            flat.into_shape_with_order((read_count, 2, 2))
+                .map_err(|e| SiftError::ShapeMismatch(format!("affine_shapes reshape: {e}")))
+        }
+    })?;
 
     // Descriptors: (N, DESCRIPTOR_DIM) u8
-    let descriptors = if read_count == total {
-        let desc_vec: Vec<u8> = read_binary_array(
-            archive,
-            &descriptors_entry_name(total),
-            total * DESCRIPTOR_DIM,
-        )?;
-        Array2::from_shape_vec((total, DESCRIPTOR_DIM), desc_vec)
-            .map_err(|e| SiftError::ShapeMismatch(format!("descriptors reshape: {e}")))?
-    } else {
-        read_partial_u8_array(
-            archive,
-            &descriptors_entry_name(total),
-            read_count,
-            DESCRIPTOR_DIM,
-        )?
-    };
+    let descriptors = entries.step(1, || {
+        if read_count == total {
+            let desc_vec: Vec<u8> = read_binary_array(
+                archive,
+                &descriptors_entry_name(total),
+                total * DESCRIPTOR_DIM,
+            )?;
+            Array2::from_shape_vec((total, DESCRIPTOR_DIM), desc_vec)
+                .map_err(|e| SiftError::ShapeMismatch(format!("descriptors reshape: {e}")))
+        } else {
+            read_partial_u8_array(
+                archive,
+                &descriptors_entry_name(total),
+                read_count,
+                DESCRIPTOR_DIM,
+            )
+        }
+    })?;
 
     // Thumbnail: always read in full regardless of max_count
-    let thumb_vec: Vec<u8> = read_binary_array(
-        archive,
-        &thumbnail_entry_name(),
-        THUMBNAIL_SIZE * THUMBNAIL_SIZE * 3,
-    )?;
+    let thumb_vec: Vec<u8> = entries.step(1, || {
+        Ok(read_binary_array(
+            archive,
+            &thumbnail_entry_name(),
+            THUMBNAIL_SIZE * THUMBNAIL_SIZE * 3,
+        )?)
+    })?;
     let thumbnail_y_x_rgb = Array3::from_shape_vec((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3), thumb_vec)
         .map_err(|e| SiftError::ShapeMismatch(format!("thumbnail_y_x_rgb reshape: {e}")))?;
 

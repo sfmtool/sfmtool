@@ -545,6 +545,14 @@ The code that reads, writes and verifies `.sift` files is:
   `verify_sift` reports a binary entry whose decompressed length is not the
   one its name gives, each such entry with its own error. A missing or
   undecodable entry is an error from `verify_sift`, not a reported reason.
+  The functions that read, write or verify a whole file, `read_sift`,
+  `read_sift_partial`, `read_sift_features`,
+  `read_sift_positions_descriptors`, `write_sift` and `verify_sift`, take a
+  `&Progress`: each counts the archive entries it has read or written in it,
+  as `entry`, and stops between two entries with `SiftError::Cancelled` when
+  it is cancelled, a cancelled `write_sift` leaving the file that was at its
+  path as it was. The readers of the metadata, the thumbnail, the positions
+  and the keypoints read at most 24 bytes a feature and take none.
   `SiftMetadata::from_json_for_write` and
   `FeatureToolMetadata::from_json_for_write` parse metadata given as JSON,
   refusing an unknown, missing or mistyped key. The zstd level a `.sift` is
@@ -561,10 +569,14 @@ The code that reads, writes and verifies `.sift` files is:
   `SiftWriteQueue`, which writes files on the rayon pool for `sfm sift`
   ([`sfm sift` § Extraction-orchestration
   pipelining](../cli/image-feature/sift-command.md#extraction-orchestration-pipelining)).
-  `write_sift(path, data, zstd_level=5)` and `SiftWriteQueue.submit` parse
-  and check `data` with the Rust functions above and raise `ValueError` for
-  what they refuse, `TypeError` for an array of the wrong dtype and `KeyError`
-  for a missing key, all before anything is written. Every `SiftError` raises
+  `read_sift`, `read_sift_partial`, `write_sift` and `verify_sift` take
+  `progress=None`, a `sfmtool.progress.Progress` that receives the count of
+  `entry`s and stops the call when it is cancelled, which then raises
+  `InterruptedError`. `write_sift(path, data, zstd_level=5, progress=None)`
+  and `SiftWriteQueue.submit` parse and check `data` with the Rust functions
+  above and raise `ValueError` for what they refuse, `TypeError` for an array
+  of the wrong dtype and `KeyError` for a missing key, all before anything is
+  written. Every `SiftError` raises
   through the shared table in
   [python-bindings.md § Format errors](../python-bindings.md#format-errors):
   a failed filesystem call is the `OSError` subclass for its kind

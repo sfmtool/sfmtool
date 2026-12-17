@@ -1056,8 +1056,12 @@ fn read_sift_rows(path: &Path, rows: &[u32]) -> Result<Vec<u8>, KdfError> {
     let Some(&highest) = rows.iter().max() else {
         return Ok(Vec::new());
     };
-    let data = sfmtool_sift_format::read_sift_partial(path, highest as usize + 1)
-        .map_err(|e| sift_error(path, e))?;
+    let data = sfmtool_sift_format::read_sift_partial(
+        path,
+        highest as usize + 1,
+        &crate::progress::Progress::none(),
+    )
+    .map_err(|e| sift_error(path, e))?;
     let descriptors = data.descriptors;
     let dim = descriptors.ncols();
     let mut out = Vec::with_capacity(rows.len() * dim);

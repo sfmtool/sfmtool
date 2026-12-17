@@ -201,11 +201,12 @@ over frames, and none for the step to the next frame.
 ```rust
 use sfmtool_core::analysis::pick_images::{match_frame_pair, FrameFeatures, FramePairOptions};
 use sfmtool_core::features::kdforest::KdForestParams;
+use sfmtool_core::progress::Progress;
 use sfmtool_sift_format::{read_sift_metadata, read_sift_positions_descriptors};
 
 let frame = |path: &std::path::Path| -> Result<FrameFeatures, Box<dyn std::error::Error>> {
     let (_, metadata, _) = read_sift_metadata(path)?;
-    let features = read_sift_positions_descriptors(path)?;
+    let features = read_sift_positions_descriptors(path, &Progress::none())?;
     Ok(FrameFeatures::from_sift(features, &metadata, KdForestParams::balanced())?)
 };
 let a = frame("frames/features/walk_0100.jpg.sift".as_ref())?;

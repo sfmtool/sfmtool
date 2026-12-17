@@ -1941,7 +1941,8 @@ fn test_recompute_point_errors_from_sift_files_is_the_rms() {
         };
         let path = recon.sift_path_for_image(image);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        sfmtool_sift_format::write_sift(&path, &data, 3).unwrap();
+        sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
+            .unwrap();
     }
     assert!(recon.keypoints_xy().is_none());
     recon.recompute_point_errors().unwrap();

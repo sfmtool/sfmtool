@@ -89,7 +89,8 @@ pub(crate) fn write_sift_thumbnails(
                 sift_grey_of(image),
             ),
         };
-        sfmtool_sift_format::write_sift(&path, &data, 3).unwrap();
+        sfmtool_sift_format::write_sift(&path, &data, 3, &sfmtool_core::progress::Progress::none())
+            .unwrap();
         if !verified.contains(&image) {
             continue;
         }

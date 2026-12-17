@@ -69,7 +69,8 @@ fn fixture(dir: &TempDir) -> SfmrReconstruction {
         };
         let path = recon.sift_path_for_image(image);
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();
-        sfmtool_sift_format::write_sift(&path, &data, 3).unwrap();
+        sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
+            .unwrap();
     }
     recon
 }

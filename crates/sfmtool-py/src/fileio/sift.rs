@@ -30,6 +30,8 @@ use sfmtool_sift_format::{
 
 use crate::format_errors::{read_err, write_err};
 use crate::helpers::{dtype_name, get_item, py_to_serde, serde_to_py};
+use crate::progress::{run, PyProgress, Watch};
+use sfmtool_core::progress::Progress;
 
 /// Convert SiftData to a Python dict.
 fn sift_data_to_py(py: Python<'_>, data: SiftData) -> PyResult<Py<PyAny>> {
@@ -57,13 +59,23 @@ fn sift_data_to_py(py: Python<'_>, data: SiftData) -> PyResult<Py<PyAny>> {
 ///   descriptors (N,128 uint8), thumbnail_y_x_rgb
 ///   (THUMBNAIL_SIZE,THUMBNAIL_SIZE,3 uint8).
 ///
-/// Raises `FileNotFoundError` for a missing file and `OSError` for one that
-/// cannot be read.
+/// `progress`, a `sfmtool.progress.Progress`, receives the count of the
+/// archive's seven `entry`s read and stops the read between two of them when
+/// it is cancelled.
+///
+/// Raises `FileNotFoundError` for a missing file, `OSError` for one that
+/// cannot be read and `InterruptedError` when `progress` is cancelled.
 #[pyfunction]
-pub fn read_sift(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
-    let data = py
-        .detach(|| sfmtool_sift_format::read_sift(&path))
-        .map_err(read_err)?;
+#[pyo3(signature = (path, progress=None))]
+pub fn read_sift(
+    py: Python<'_>,
+    path: PathBuf,
+    progress: Option<PyRef<'_, PyProgress>>,
+) -> PyResult<Py<PyAny>> {
+    let data = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        sfmtool_sift_format::read_sift(&path, p)
+    })?
+    .map_err(read_err)?;
     sift_data_to_py(py, data)
 }
 
@@ -85,12 +97,20 @@ pub fn read_sift_metadata(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> 
 
 /// Read the first `count` features from a .sift file.
 ///
-/// If `count` exceeds the feature count, returns all features.
+/// If `count` exceeds the feature count, returns all features. `progress`
+/// and the errors are as for `read_sift`.
 #[pyfunction]
-pub fn read_sift_partial(py: Python<'_>, path: PathBuf, count: usize) -> PyResult<Py<PyAny>> {
-    let data = py
-        .detach(|| sfmtool_sift_format::read_sift_partial(&path, count))
-        .map_err(read_err)?;
+#[pyo3(signature = (path, count, progress=None))]
+pub fn read_sift_partial(
+    py: Python<'_>,
+    path: PathBuf,
+    count: usize,
+    progress: Option<PyRef<'_, PyProgress>>,
+) -> PyResult<Py<PyAny>> {
+    let data = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        sfmtool_sift_format::read_sift_partial(&path, count, p)
+    })?
+    .map_err(read_err)?;
     sift_data_to_py(py, data)
 }
 
@@ -180,21 +200,30 @@ fn sift_data_from_dict(py: Python<'_>, data: &Bound<'_, PyDict>) -> PyResult<Sif
 /// `Exx` or `Eyy`), or an array whose shape disagrees with
 /// `feature_count` (or, for the thumbnail, the `THUMBNAIL_SIZE` square);
 /// `TypeError` for an array of the wrong dtype; `KeyError` for a missing top-
-/// level key; and `OSError` when the write itself fails.
+/// level key; `OSError` when the write itself fails; and `InterruptedError`
+/// when `progress` is cancelled.
+///
+/// `progress`, a `sfmtool.progress.Progress`, receives the count of the
+/// archive's seven `entry`s written and stops the write between two of them
+/// when it is cancelled, leaving the file that was at `path`, if any, as it
+/// was.
 #[pyfunction]
-#[pyo3(signature = (path, data, zstd_level=SIFT_ZSTD_LEVEL))]
+#[pyo3(signature = (path, data, zstd_level=SIFT_ZSTD_LEVEL, progress=None))]
 pub fn write_sift(
     py: Python<'_>,
     path: PathBuf,
     data: &Bound<'_, PyDict>,
     zstd_level: i32,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<()> {
     let sift_data = sift_data_from_dict(py, data)?;
 
-    // The arrays are now owned, so release the GIL around the CPU-bound
-    // zstd/ZIP compression and file write.
-    py.detach(|| sfmtool_sift_format::write_sift(&path, &sift_data, zstd_level))
-        .map_err(write_err)
+    // The arrays are now owned, so the CPU-bound zstd/ZIP compression and
+    // file write run with the GIL released.
+    run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        sfmtool_sift_format::write_sift(&path, &sift_data, zstd_level, p)
+    })?
+    .map_err(write_err)
 }
 
 /// An open `.sift` file: its metadata, read when it is opened, and its
@@ -231,7 +260,7 @@ impl PySiftFile {
         if let Some(count) = count {
             let path = &self.path;
             let data = py
-                .detach(|| sfmtool_sift_format::read_sift_partial(path, count))
+                .detach(|| sfmtool_sift_format::read_sift_partial(path, count, &Progress::none()))
                 .map_err(read_err)?;
             return Ok(f(&data));
         }
@@ -241,7 +270,7 @@ impl PySiftFile {
             None => {
                 let path = &self.path;
                 let data = Arc::new(
-                    py.detach(|| sfmtool_sift_format::read_sift(path))
+                    py.detach(|| sfmtool_sift_format::read_sift(path, &Progress::none()))
                         .map_err(read_err)?,
                 );
                 // Another thread may have read it meanwhile; keep the first.
@@ -498,7 +527,8 @@ impl SiftWriteQueue {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         rayon::spawn(move || {
-            let result = sfmtool_sift_format::write_sift(&path, &sift_data, zstd_level);
+            let result =
+                sfmtool_sift_format::write_sift(&path, &sift_data, zstd_level, &Progress::none());
             let _ = tx.send(result);
         });
         self.pending.push_back(rx);
@@ -574,13 +604,23 @@ impl Drop for SiftWriteQueue {
 
 /// Verify integrity of a .sift file.
 ///
-/// Returns a tuple (is_valid, error_messages). Raises `FileNotFoundError`
-/// for a missing file and `OSError` for one that cannot be opened as an
-/// archive.
+/// Returns a tuple (is_valid, error_messages). `progress`, a
+/// `sfmtool.progress.Progress`, receives the count of the archive's seven
+/// `entry`s read and stops the check between two of them when it is
+/// cancelled. Raises `FileNotFoundError` for a missing file, `OSError` for one
+/// that cannot be opened as an archive and `InterruptedError` when `progress`
+/// is cancelled.
 #[pyfunction]
-pub fn verify_sift(py: Python<'_>, path: PathBuf) -> PyResult<(bool, Vec<String>)> {
-    py.detach(|| sfmtool_sift_format::verify_sift(&path))
-        .map_err(read_err)
+#[pyo3(signature = (path, progress=None))]
+pub fn verify_sift(
+    py: Python<'_>,
+    path: PathBuf,
+    progress: Option<PyRef<'_, PyProgress>>,
+) -> PyResult<(bool, Vec<String>)> {
+    run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        sfmtool_sift_format::verify_sift(&path, p)
+    })?
+    .map_err(read_err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

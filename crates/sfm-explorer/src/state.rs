@@ -2209,22 +2209,29 @@ pub(crate) fn ensure_sift_cached<'a>(
     // Load from disk
     let mut phase = progress.phase("sift cache");
     let sift_path = recon.sift_path_for_image(image_idx);
-    let sift_data = match sfmtool_sift_format::read_sift_partial(&sift_path, read_count) {
-        Ok(d) => d,
-        Err(e) => {
-            log::warn!(
-                "Failed to read SIFT data from {}: {}",
-                sift_path.display(),
-                e
-            );
-            // A read that produced nothing cached nothing, so the next frame
-            // asks again: a recorded row here would land in every entry of a
-            // session whose `.sift` companions are missing, saying the same
-            // thing the log already said once per frame.
-            phase.cancel();
-            return None;
-        }
-    };
+    // The read stops when the frame's `Progress` is cancelled; the phase is
+    // what it reports.
+    let sift_data =
+        match sfmtool_sift_format::read_sift_partial(&sift_path, read_count, &phase.silenced()) {
+            Ok(d) => d,
+            Err(sfmtool_sift_format::SiftError::Cancelled(_)) => {
+                phase.cancel();
+                return None;
+            }
+            Err(e) => {
+                log::warn!(
+                    "Failed to read SIFT data from {}: {}",
+                    sift_path.display(),
+                    e
+                );
+                // A read that produced nothing cached nothing, so the next frame
+                // asks again: a recorded row here would land in every entry of a
+                // session whose `.sift` companions are missing, saying the same
+                // thing the log already said once per frame.
+                phase.cancel();
+                return None;
+            }
+        };
     progress_note!(phase, "{} features", sift_data.positions_xy.nrows());
 
     let n = sift_data.positions_xy.nrows();

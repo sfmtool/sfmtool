@@ -4,6 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use sfmtool_progress::Progress;
+
 use crate::read::{read_metadata_only, stored_scalar_type, StoredScalar};
 use crate::{DecodedNode, KdfError, KdfFile, KdfOpenOptions, KdfScalar, Verification};
 
@@ -256,7 +258,7 @@ pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions) -> Result<Verif
                 sift_path.display()
             )));
         }
-        let sift = sfmtool_sift_format::read_sift(&sift_path)?;
+        let sift = sfmtool_sift_format::read_sift(&sift_path, &Progress::none())?;
         for (id, image_feature) in members {
             if image_feature >= metadata.feature_count {
                 return Err(KdfError::InvalidFormat(

@@ -62,11 +62,12 @@ impl ImageDescriptors {
         Ok(Self { data })
     }
 
-    /// Every descriptor of a `.sift` file.
-    pub fn read(sift_path: &Path) -> Result<Self, SiftError> {
+    /// Every descriptor of a `.sift` file, read under `progress` as
+    /// [`read_sift_positions_descriptors`] reads it.
+    pub fn read(sift_path: &Path, progress: &Progress<'_>) -> Result<Self, SiftError> {
         // The reader checks the descriptor block holds `DESCRIPTOR_DIM` bytes
         // for each feature, so the rows are whole.
-        let (_, data) = read_sift_positions_descriptors(sift_path)?;
+        let (_, data) = read_sift_positions_descriptors(sift_path, progress)?;
         Ok(Self { data })
     }
 

@@ -221,19 +221,21 @@ impl<'a> Frames<'a> {
 
     /// The positions and descriptors of the first `count` features of a
     /// frame's reference image, or all of them when it has fewer.
+    ///
+    /// The read stops with [`PickImagesError::Cancelled`] when `progress` is
+    /// cancelled, and reports nothing to it: the caller's loop over frames
+    /// does.
     pub(super) fn first_features(
         &self,
         id: FrameId,
         count: usize,
+        progress: &Progress,
     ) -> Result<(Vec<[f32; 2]>, Vec<u8>), PickImagesError> {
         let path = &self.sequences[id.sequence].frames[id.frame].images[0].sift_path;
         let (mut positions_xy, mut descriptors) = timed(&self.clock.reading_sift_features, || {
-            read_sift_positions_descriptors(path)
+            read_sift_positions_descriptors(path, &progress.silenced())
         })
-        .map_err(|source| PickImagesError::ReadSift {
-            path: path.clone(),
-            source,
-        })?;
+        .map_err(|source| sift_read_error(path, source))?;
         let n = count.min(positions_xy.len());
         if descriptors.len() < n * DESCRIPTOR_DIM {
             return Err(PickImagesError::ReadSift {
@@ -251,16 +253,20 @@ impl<'a> Frames<'a> {
 
     /// The features of a frame read: its reference sensor's, with the forest
     /// built.
-    pub(super) fn features(&self, id: FrameId) -> Result<FrameFeatures, PickImagesError> {
+    ///
+    /// The read stops with [`PickImagesError::Cancelled`] when `progress` is
+    /// cancelled, and reports nothing to it: the caller's walk does.
+    pub(super) fn features(
+        &self,
+        id: FrameId,
+        progress: &Progress,
+    ) -> Result<FrameFeatures, PickImagesError> {
         let i = self.index[id.sequence][id.frame].expect("the frame was read");
         let path = &self.sequences[id.sequence].frames[id.frame].images[0].sift_path;
         let features = timed(&self.clock.reading_sift_features, || {
-            read_sift_positions_descriptors(path)
+            read_sift_positions_descriptors(path, &progress.silenced())
         })
-        .map_err(|source| PickImagesError::ReadSift {
-            path: path.clone(),
-            source,
-        })?;
+        .map_err(|source| sift_read_error(path, source))?;
         timed(&self.clock.building_forests, || {
             FrameFeatures::from_sift(features, &self.read[i].metadata, self.options.forest)
         })
@@ -413,6 +419,18 @@ impl<'a> Frames<'a> {
     /// Every pair matched, in order.
     pub(super) fn into_pairs(self) -> Vec<MeasuredPair> {
         self.pairs
+    }
+}
+
+/// The error for a read of the `.sift` file at `path` that failed with
+/// `source`: [`PickImagesError::Cancelled`] for a read that was cancelled.
+fn sift_read_error(path: &std::path::Path, source: SiftError) -> PickImagesError {
+    match source {
+        SiftError::Cancelled(_) => PickImagesError::Cancelled,
+        source => PickImagesError::ReadSift {
+            path: path.to_path_buf(),
+            source,
+        },
     }
 }
 

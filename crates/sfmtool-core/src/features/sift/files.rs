@@ -32,7 +32,7 @@ use std::sync::{Mutex, PoisonError};
 
 use ndarray::{Array2, Array3};
 use sfmtool_sift_format::{
-    FeatureToolMetadata, SiftContentHash, SiftData, SiftMetadata, SIFT_FORMAT_VERSION,
+    FeatureToolMetadata, SiftContentHash, SiftData, SiftError, SiftMetadata, SIFT_FORMAT_VERSION,
     SIFT_LAST_RELEASE_READING_OLDER_VERSIONS,
 };
 
@@ -515,12 +515,18 @@ pub(crate) fn build_sift_file(
         thumbnail_y_x_rgb: Array3::from_shape_vec((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3), thumbnail)
             .map_err(shape_error)?,
     };
-    rayon::scope(|_| sfmtool_sift_format::write_sift(sift_path, &data, SIFT_ZSTD_LEVEL)).map_err(
-        |e| BuildSiftFilesError::Write {
+    // The write gets the cancellation but not the reports, which the count of
+    // images covers; a write cancelled part way leaves no file.
+    rayon::scope(|_| {
+        sfmtool_sift_format::write_sift(sift_path, &data, SIFT_ZSTD_LEVEL, &progress.silenced())
+    })
+    .map_err(|e| match e {
+        SiftError::Cancelled(_) => BuildSiftFilesError::Cancelled,
+        e => BuildSiftFilesError::Write {
             path: sift_path.to_path_buf(),
             problem: e.to_string(),
         },
-    )
+    })
 }
 
 /// Make the mipmap of the photograph at `image_path` from `image`, its

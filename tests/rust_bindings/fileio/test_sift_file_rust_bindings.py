@@ -3,7 +3,8 @@
 
 """Tests for the `SiftFile` handle binding: metadata read on open, whole-file
 and first-`count` column reads, the thumbnail, the error each failure raises,
-and use as a context manager."""
+and use as a context manager; and for the `progress` of the module functions
+`read_sift`, `read_sift_partial`, `write_sift` and `verify_sift`."""
 
 import threading
 
@@ -12,7 +13,16 @@ import numpy.testing as npt
 import pytest
 
 from sfmtool import THUMBNAIL_SIZE
-from sfmtool.fileio import SiftFile, read_sift, read_sift_metadata, write_sift
+from sfmtool.fileio import (
+    SiftFile,
+    read_sift,
+    read_sift_metadata,
+    read_sift_partial,
+    verify_sift,
+    write_sift,
+)
+from sfmtool.progress import Event, Progress
+from tests.conftest import cancel_as_called
 
 
 @pytest.fixture
@@ -146,3 +156,46 @@ def test_is_immutable(sift_path):
     f = SiftFile(sift_path)
     with pytest.raises(AttributeError):
         f.metadata = {}
+
+
+def test_module_functions_count_the_entries(sift_path, sample_sift_data):
+    """Each whole-file function counts the archive's seven entries in its
+    `progress`."""
+    data = read_sift(sift_path)
+    calls = {
+        "read_sift": lambda p: read_sift(sift_path, progress=p),
+        "read_sift_partial": lambda p: read_sift_partial(sift_path, 2, progress=p),
+        "write_sift": lambda p: write_sift(sift_path, data, progress=p),
+        "verify_sift": lambda p: verify_sift(sift_path, progress=p),
+    }
+    for name, call in calls.items():
+        events = []
+        call(Progress(on_event=events.append))
+        counts = [
+            (e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)
+        ]
+        assert counts and counts[-1] == (7, 7, "entry"), name
+        assert [c[0] for c in counts] == sorted(c[0] for c in counts), name
+    npt.assert_array_equal(read_sift(sift_path)["descriptors"], data["descriptors"])
+
+
+def test_module_functions_stop_when_cancelled(sift_path):
+    """A cancel that lands after the first entry stops each call with
+    `InterruptedError`, and a cancelled write leaves the file as it was."""
+    before = sift_path.read_bytes()
+    data = read_sift(sift_path)
+    data["metadata"]["image_name"] = "other.jpg"
+    calls = {
+        "read_sift": lambda p: read_sift(sift_path, progress=p),
+        "read_sift_partial": lambda p: read_sift_partial(sift_path, 2, progress=p),
+        "write_sift": lambda p: write_sift(sift_path, data, progress=p),
+        "verify_sift": lambda p: verify_sift(sift_path, progress=p),
+    }
+    for name, call in calls.items():
+        progress = Progress()
+        assert cancel_as_called(name, progress, lambda: call(progress)) == [
+            "c_exception"
+        ], name
+        assert progress.is_cancelled
+    assert sift_path.read_bytes() == before
+    assert sorted(p.name for p in sift_path.parent.iterdir()) == [sift_path.name]

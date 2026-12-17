@@ -289,7 +289,8 @@ fn vote_on(
     let mut image_starts: Vec<u32> = vec![0];
     for &id in ids {
         progress.check_cancel()?;
-        let (frame_positions, descriptors) = frames.first_features(id, PILOT_MAX_FEATURES)?;
+        let (frame_positions, descriptors) =
+            frames.first_features(id, PILOT_MAX_FEATURES, progress)?;
         corpus.extend_from_slice(&descriptors);
         image_starts.push((corpus.len() / DESCRIPTOR_DIM) as u32);
         positions.push(frame_positions);

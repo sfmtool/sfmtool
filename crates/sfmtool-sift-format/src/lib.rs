@@ -8,6 +8,14 @@
 //! feature arrays (positions_xy, affine_shapes, descriptors, thumbnail_y_x_rgb).
 //!
 //! See `specs/formats/sift-file-format.md` for the specification.
+//!
+//! The functions that read, write or verify a whole file ([`read_sift`],
+//! [`read_sift_partial`], [`read_sift_features`],
+//! [`read_sift_positions_descriptors`], [`write_sift`] and [`verify_sift`])
+//! take a `&Progress`, count the entries they handle in it and stop between
+//! entries when it is cancelled. The readers of a file's metadata, thumbnail,
+//! positions or keypoints read the small entries only, at most 24 bytes a
+//! feature, and take none.
 
 #[cfg(not(target_endian = "little"))]
 compile_error!(

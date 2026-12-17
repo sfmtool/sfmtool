@@ -656,13 +656,19 @@ impl SfmrReconstruction {
             progress.count(img_idx as u64, Some(image_count as u64), "images");
             let camera = &intrinsics[img_idx];
             let sift_path = self.sift_path_for_image(img_idx);
+            // The read gets the loop's cancellation but not its reports, which
+            // the count of images above already covers.
             let sift =
-                sfmtool_sift_format::read_sift_partial(&sift_path, read_count).map_err(|e| {
-                    ReconstructionError::SiftRead {
-                        path: sift_path.clone(),
-                        source: e.to_string(),
-                    }
-                })?;
+                sfmtool_sift_format::read_sift_partial(&sift_path, read_count, &reading.silenced())
+                    .map_err(|e| match e {
+                        sfmtool_sift_format::SiftError::Cancelled(_) => {
+                            ReconstructionError::Cancelled
+                        }
+                        e => ReconstructionError::SiftRead {
+                            path: sift_path.clone(),
+                            source: e.to_string(),
+                        },
+                    })?;
 
             let n = sift.positions_xy.nrows();
             // World-rotation: ray_world = R^T * ray_cam, where R = world->cam
