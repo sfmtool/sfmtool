@@ -22,7 +22,7 @@ use sfmtool_core::workspace::{
     NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS, WORKSPACE_VERSION,
 };
 
-use crate::helpers::py_to_serde;
+use crate::helpers::{py_to_serde, value_err};
 use crate::progress::{run, PyProgress, Watch};
 use crate::sift::image_readings::PyImageToGray;
 use crate::PyRangeExpr;
@@ -112,7 +112,7 @@ impl PyNamedImageListSlice {
     fn new(start: Option<i64>, stop: Option<i64>, step: Option<i64>) -> PyResult<Self> {
         NamedImageListSlice::new(start, stop, step)
             .map(|inner| Self { inner })
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+            .map_err(value_err)
     }
 
     /// Read the bracketed text of a slice, `[` and `]` included, such as
@@ -124,7 +124,7 @@ impl PyNamedImageListSlice {
     fn parse(text: &str) -> PyResult<Self> {
         NamedImageListSlice::parse(text)
             .map(|inner| Self { inner })
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+            .map_err(value_err)
     }
 
     #[getter]
@@ -458,7 +458,7 @@ fn split_named_image_list_value_py(
                 slice.map(|inner| PyNamedImageListSlice { inner }),
             )
         })
-        .map_err(|e| PyValueError::new_err(e.to_string()))
+        .map_err(value_err)
 }
 
 /// The grey conversion a version 2 record of `feature_tool` carries when made
@@ -495,7 +495,7 @@ fn recorded_image_to_gray_py(
     let options = py_to_serde(py, feature_options)?;
     sfmtool_core::workspace::recorded_image_to_gray(feature_tool, &options)
         .map(|inner| PyImageToGray { inner })
-        .map_err(|e| PyValueError::new_err(e.to_string()))
+        .map_err(value_err)
 }
 
 /// The ``feature_type`` a workspace records for ``feature_tool`` with

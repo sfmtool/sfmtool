@@ -122,7 +122,7 @@ pub fn baseline_directions<'py>(
         "direction",
         PyArray1::from_vec(py, direction)
             .reshape([n, 3])
-            .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            .map_err(value_err)?,
     )?;
     dict.set_item("n_rows", PyArray1::from_vec(py, n_rows))?;
     dict.set_item("n_used", PyArray1::from_vec(py, n_used))?;

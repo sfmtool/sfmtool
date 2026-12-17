@@ -3,6 +3,7 @@
 
 //! Python wrapper for the `openjd-expr` integer range expression type.
 
+use crate::helpers::value_err;
 use openjd_expr::RangeExpr;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
@@ -27,7 +28,7 @@ impl PyRangeExpr {
     fn new(range_str: &str) -> PyResult<Self> {
         RangeExpr::from_str(range_str)
             .map(|inner| Self { inner })
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+            .map_err(value_err)
     }
 
     /// Build a range expression from a list of integer values.
@@ -38,7 +39,7 @@ impl PyRangeExpr {
         }
         RangeExpr::from_values(values)
             .map(|inner| Self { inner })
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+            .map_err(value_err)
     }
 
     /// Total number of integers across all sub-ranges.

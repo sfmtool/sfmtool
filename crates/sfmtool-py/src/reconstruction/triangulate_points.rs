@@ -17,6 +17,7 @@ use sfmtool_core::reconstruction::triangulation::{
 };
 
 use crate::geometry::PyCameraIntrinsics;
+use crate::helpers::value_err;
 
 /// The verdict code table, as a dict from name to code.
 fn verdict_codes(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
@@ -371,7 +372,7 @@ pub fn triangulate_points<'py>(
     let flat: Vec<f64> = out.xyzw.into_iter().flatten().collect();
     let xyzw = PyArray1::from_vec(py, flat)
         .reshape([n, 4])
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
     let dict = PyDict::new(py);
     dict.set_item("xyzw", xyzw)?;
     dict.set_item(

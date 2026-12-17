@@ -22,7 +22,7 @@ use sfmtool_core::reconstruction::triangulation::{depth_uncertainty_batch, trian
 use sfmtool_core::SfmrReconstruction;
 
 use crate::fileio::sfmr::parse_sfmr_data_from_dict;
-use crate::helpers::{read_only, serde_to_py, u128_bytes_to_py};
+use crate::helpers::{os_err, read_only, serde_to_py, u128_bytes_to_py, value_err};
 use crate::PyCameraIntrinsics;
 
 /// Parse a per-view reduce policy name into a [`ViewReduce`].
@@ -260,9 +260,7 @@ impl PySfmrReconstruction {
         inner
             .recompute_depth_statistics()
             .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-        inner
-            .recompute_point_errors()
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+        inner.recompute_point_errors().map_err(os_err)?;
         Ok(Self::new(inner))
     }
 
@@ -1500,7 +1498,7 @@ impl PySfmrReconstruction {
         let results = self
             .inner
             .compute_observation_reprojection_errors(image_index)
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+            .map_err(os_err)?;
 
         let n = results.len();
         let mut flat = Vec::with_capacity(n * 2);
@@ -1508,8 +1506,7 @@ impl PySfmrReconstruction {
             flat.push(*feat_idx as f32);
             flat.push(*error);
         }
-        let arr = ndarray::Array2::from_shape_vec((n, 2), flat)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let arr = ndarray::Array2::from_shape_vec((n, 2), flat).map_err(value_err)?;
         Ok(arr.into_pyarray(py))
     }
 
@@ -1531,9 +1528,7 @@ impl PySfmrReconstruction {
         // Cleared first: a call that fails part way may have changed some of
         // the errors.
         self.cache.rms_reprojection_errors = PyOnceLock::new();
-        self.inner
-            .recompute_point_errors()
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
+        self.inner.recompute_point_errors().map_err(os_err)
     }
 
     /// Recompute root-mean-square reprojection errors for points at infinity only.
@@ -1545,9 +1540,7 @@ impl PySfmrReconstruction {
     /// errors of the points it changes itself.
     fn recompute_infinity_point_errors(&mut self) -> PyResult<()> {
         self.cache.rms_reprojection_errors = PyOnceLock::new();
-        self.inner
-            .recompute_infinity_point_errors()
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
+        self.inner.recompute_infinity_point_errors().map_err(os_err)
     }
 
     /// Apply an SE(3) similarity transform to this reconstruction.
@@ -1639,7 +1632,7 @@ impl PySfmrReconstruction {
         let inner = self
             .inner
             .to_embedded_patches(normal, extent, &Progress::none())
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         Ok(Self::new(inner))
     }
 
@@ -2146,7 +2139,7 @@ impl PySfmrReconstruction {
         let recon = &self.inner;
         let (inner, report) = py
             .detach(|| recon.drop_repeat_observations(&Progress::none()))
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+            .map_err(os_err)?;
         let dict = PyDict::new(py);
         dict.set_item("observations_dropped", report.observations_dropped)?;
         dict.set_item("points_changed", report.points_changed)?;
@@ -2255,8 +2248,7 @@ impl PySfmrReconstruction {
     /// ``point_or_bearing_scores`` and ``classify_points_at_infinity``.
     fn reprojection_noise_px(&self, py: Python<'_>) -> PyResult<Option<f64>> {
         let recon = &self.inner;
-        py.detach(|| recon.reprojection_noise_px())
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
+        py.detach(|| recon.reprojection_noise_px()).map_err(os_err)
     }
 
     /// ``reprojection_noise_px`` over all cameras and for each camera.
@@ -2270,9 +2262,7 @@ impl PySfmrReconstruction {
     ///     reconstruction's cameras.
     fn reprojection_noise(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let recon = &self.inner;
-        let noise = py
-            .detach(|| recon.reprojection_noise())
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+        let noise = py.detach(|| recon.reprojection_noise()).map_err(os_err)?;
         noise_to_py(py, &noise)
     }
 
@@ -2415,7 +2405,7 @@ impl PySfmrReconstruction {
         let rep = self
             .inner
             .inspect_point(point_index, noise_px)
-            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+            .map_err(os_err)?;
 
         let dict = PyDict::new(py);
         dict.set_item("w", rep.w)?;

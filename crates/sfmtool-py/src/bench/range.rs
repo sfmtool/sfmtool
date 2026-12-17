@@ -13,7 +13,8 @@ use sfmtool_core::bench::{
     distance_range as core_distance_range, RangeOptions,
 };
 
-use super::{refused, views_of};
+use super::views_of;
+use crate::helpers::value_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::reconstruction::edited::PyEditedReconstruction;
 
@@ -67,7 +68,7 @@ pub(super) fn distance_range(
     let views = views_of(&posed, &pyramids);
     let [near, far] = py
         .detach(|| core_distance_range(&views, image, pixel, &sightings, distance, tolerance_px))
-        .map_err(refused)?;
+        .map_err(value_err)?;
     Ok((near, far))
 }
 

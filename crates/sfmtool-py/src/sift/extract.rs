@@ -15,6 +15,7 @@ use numpy::{
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::helpers::value_err;
 use sfmtool_core::features::sift::{
     self, affine_shape_from_similarity, describe_keypoints as core_describe_keypoints,
     detect_keypoints, extract_sift_partial as core_extract_sift_partial, gray, FeatureOptionsError,
@@ -314,7 +315,7 @@ pub fn describe_keypoints(
 
     let descriptors = py
         .detach(|| core_describe_keypoints(&gray_image, &sift_params, &keypoints))
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
 
     let mut flat = Vec::with_capacity(n * 128);
     for row in descriptors.rows() {

@@ -11,7 +11,6 @@
 
 use std::sync::Arc;
 
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
@@ -29,6 +28,7 @@ use sfmtool_core::SfmrReconstruction;
 use super::edited::{materialised, PyEditedReconstruction};
 use super::sfmr_reconstruction::PySfmrReconstruction;
 use crate::geometry::camera_intrinsics::{monotone_constraint_to_py, refit_report_to_py};
+use crate::helpers::value_err;
 use crate::PyCameraIntrinsics;
 
 fn summary_to_py<'py>(py: Python<'py>, s: &ErrorSummary) -> PyResult<Bound<'py, PyDict>> {
@@ -165,8 +165,7 @@ fn run(
     theta_fit_deg: Option<f64>,
     spline_domain_deg: Option<f64>,
 ) -> PyResult<(SfmrReconstruction, Py<PyDict>)> {
-    let target = RefitTarget::from_name(camera_model, coeff_count)
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let target = RefitTarget::from_name(camera_model, coeff_count).map_err(value_err)?;
     let options = SwitchCameraModelOptions {
         refit: RefitOptions {
             theta_fit_deg,
@@ -177,7 +176,7 @@ fn run(
     let cameras = cameras.unwrap_or_else(|| (0..value.image_set.cameras.len()).collect());
     let (next, report) = py
         .detach(|| core_switch(value, &cameras, &target, &options))
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
     Ok((next, report_to_py(py, &report)?.unbind()))
 }
 

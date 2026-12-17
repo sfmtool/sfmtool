@@ -850,6 +850,8 @@ Still-open findings of the 2026-10-08 report. A finding whose units were not rea
 - Proposed fix: replace the remaining inline closures with `value_err` / `os_err`, keeping only the helpers that map by variant.
 - Effort: low. Risk: low.
 
+> _Status (2026-12-16): **Done** — the 92 remaining `.map_err(|e| PyValueError/PyIOError::new_err(e.to_string()))` closures in 38 files are now `.map_err(value_err)` / `.map_err(os_err)`, and the three single-arm helpers that repeated `value_err` (`bench::refused`, `flow::optical::flow_error`, `sift::image_readings::value_error`) are removed for it. The `ValueError` / `OSError` sites left are arms of helpers that map by variant. The `bundle_adjust` docstring no longer restates the solve's mechanism (the trend regularization's rule, the log-scale re-centring, the per-image mean hold, the principal-point step rejection), which `specs/core/geometry/bundle-adjustment.md` holds; what is left is its Args, Returns and Raises contract. Branch `fix-1216-28-bundle-adjust-binding-docs`._
+
 **Split `kdf-format/src/read.rs` by job** (carried, last read 2026-10-08)
 - Location: `crates/sfmtool-kdf-format/src/read.rs`, 1,663 lines (was 1,679).
 - Problem: one file still holds five jobs:

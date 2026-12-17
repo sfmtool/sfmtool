@@ -230,19 +230,16 @@ pub fn grow_reconstruction<'py>(
     let d = PyDict::new(py);
     d.set_item(
         "quaternions_wxyz",
-        PyArray2::from_vec2(py, &q_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &q_rows).map_err(value_err)?,
     )?;
     d.set_item(
         "translations",
-        PyArray2::from_vec2(py, &t_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &t_rows).map_err(value_err)?,
     )?;
     d.set_item("posed", PyArray1::from_slice(py, &out.posed))?;
     d.set_item(
         "points",
-        PyArray2::from_vec2(py, &p_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &p_rows).map_err(value_err)?,
     )?;
     d.set_item(
         "point_at_infinity",
@@ -379,13 +376,11 @@ pub fn resect_images_batch<'py>(
     let d = PyDict::new(py);
     d.set_item(
         "quaternions_wxyz",
-        PyArray2::from_vec2(py, &q_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &q_rows).map_err(value_err)?,
     )?;
     d.set_item(
         "translations",
-        PyArray2::from_vec2(py, &t_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &t_rows).map_err(value_err)?,
     )?;
     d.set_item(
         "inlier_fractions",

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyType};
 
+use crate::helpers::value_err;
 use sfmtool_core::camera::refit_intrinsics::{
     refit_camera_intrinsics, CameraIntrinsicsRefit, MonotoneConstraint, RefitOptions, RefitTarget,
 };
@@ -89,8 +90,7 @@ impl PyCameraIntrinsics {
             rolling_shutter_scanlines: None,
             parameters: params,
         };
-        let inner = CameraIntrinsics::try_from(&sfmr_camera)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let inner = CameraIntrinsics::try_from(&sfmr_camera).map_err(value_err)?;
         Ok(Self { inner })
     }
 
@@ -136,8 +136,7 @@ impl PyCameraIntrinsics {
         let data: Vec<Vec<f64>> = (0..3)
             .map(|r| (0..3).map(|c| mat[(r, c)]).collect())
             .collect();
-        numpy::PyArray2::from_vec2(py, &data)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+        numpy::PyArray2::from_vec2(py, &data).map_err(value_err)
     }
 
     /// Model-specific parameters as a dict mapping parameter names to float values.
@@ -222,8 +221,7 @@ impl PyCameraIntrinsics {
             rolling_shutter_scanlines: None,
             parameters,
         };
-        let mut inner = CameraIntrinsics::try_from(&sfmr_camera)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let mut inner = CameraIntrinsics::try_from(&sfmr_camera).map_err(value_err)?;
         let rolling_shutter: Option<PyRollingShutter> = match d.get_item("rolling_shutter")? {
             Some(v) if !v.is_none() => Some(v.extract()?),
             _ => None,
@@ -289,7 +287,7 @@ impl PyCameraIntrinsics {
             py,
             &flat.chunks(2).map(|c| vec![c[0], c[1]]).collect::<Vec<_>>(),
         )
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+        .map_err(value_err)
     }
 
     /// Unproject a batch of pixel coordinates to undistorted image-plane coordinates.
@@ -317,7 +315,7 @@ impl PyCameraIntrinsics {
             py,
             &flat.chunks(2).map(|c| vec![c[0], c[1]]).collect::<Vec<_>>(),
         )
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+        .map_err(value_err)
     }
 
     /// Project a unit ray direction in camera space to pixel coordinates.
@@ -364,8 +362,7 @@ impl PyCameraIntrinsics {
                 None => vec![f64::NAN, f64::NAN],
             })
             .collect();
-        numpy::PyArray2::from_vec2(py, &rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+        numpy::PyArray2::from_vec2(py, &rows).map_err(value_err)
     }
 
     /// World-space radius at each camera-frame point that projects to
@@ -519,8 +516,7 @@ impl PyCameraIntrinsics {
             .iter()
             .map(|ray| ray.map_or_else(|| vec![f64::NAN; 3], |r| r.to_vec()))
             .collect();
-        numpy::PyArray2::from_vec2(py, &rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+        numpy::PyArray2::from_vec2(py, &rows).map_err(value_err)
     }
 
     /// Build a pinhole camera whose FoV is the largest that maps every
@@ -540,7 +536,7 @@ impl PyCameraIntrinsics {
         let inner = self
             .inner
             .best_fit_inside_pinhole(width, height)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         Ok(PyCameraIntrinsics { inner })
     }
 
@@ -617,7 +613,7 @@ impl PyCameraIntrinsics {
         let inner = self
             .inner
             .best_fit_outside_pinhole(width, height)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         Ok(PyCameraIntrinsics { inner })
     }
 
@@ -664,15 +660,14 @@ impl PyCameraIntrinsics {
         theta_fit_deg: Option<f64>,
         spline_domain_deg: Option<f64>,
     ) -> PyResult<(PyCameraIntrinsics, Bound<'py, PyDict>)> {
-        let target = RefitTarget::from_name(camera_model, coeff_count)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let target = RefitTarget::from_name(camera_model, coeff_count).map_err(value_err)?;
         let options = RefitOptions {
             theta_fit_deg,
             spline_domain_deg,
         };
         let refit = py
             .detach(|| refit_camera_intrinsics(&self.inner, &target, &options))
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         let report = refit_report_to_py(py, &refit)?;
         Ok((
             PyCameraIntrinsics {

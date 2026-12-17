@@ -26,7 +26,7 @@ use sfmtool_core::features::kdforest::ImageKeypoints;
 
 use super::{read_keypoints, views_of, PyEditableTrack};
 use crate::fileio::matches_file::PyMatchesFile;
-use crate::helpers::PhotographFailure;
+use crate::helpers::{value_err, PhotographFailure};
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
@@ -94,8 +94,7 @@ impl PyTrackAtPixelSources {
             .iter()
             .map(|im| im.name.as_str())
             .collect();
-        let clusters = MatchesClusters::new(matches.data(), &names)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let clusters = MatchesClusters::new(matches.data(), &names).map_err(value_err)?;
         Ok(Self {
             forest,
             keypoints,

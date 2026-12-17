@@ -8,6 +8,7 @@ use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods}
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::helpers::value_err;
 use sfmtool_core::spatial::keypoint_reach::{pairs_within_reach, KeypointRows, ReachPairs};
 
 /// The three arrays the enumeration hands back: `(i, j, d_px)`.
@@ -88,7 +89,7 @@ pub fn keypoint_pairs_within_reach<'py>(
                 reach_px: &reach,
             })
         })
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
 
     Ok((
         PyArray1::from_vec(py, row),

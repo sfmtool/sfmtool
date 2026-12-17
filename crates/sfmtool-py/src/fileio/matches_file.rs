@@ -19,7 +19,7 @@ use pyo3::prelude::*;
 use sfmtool_matches_format::{ClusterCellStatus, ClusterMemberStatus, ClusterSelect, MatchesData};
 
 use crate::format_errors::{read_err, write_err};
-use crate::helpers::serde_to_py;
+use crate::helpers::{serde_to_py, value_err};
 
 /// A parsed `.matches` file (or an in-memory selection derived from one).
 ///
@@ -82,8 +82,7 @@ fn parse_status(item: &Bound<'_, PyAny>) -> PyResult<ClusterMemberStatus> {
             "accepted_statuses items must be status ints (0..=8) or names (e.g. 'kept')",
         )
     })?;
-    ClusterMemberStatus::from_str(&s)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+    ClusterMemberStatus::from_str(&s).map_err(value_err)
 }
 
 /// The `restrict_cluster_ids` argument as the ids the selection takes.
@@ -449,7 +448,7 @@ impl PyMatchesFile {
         Ok(self
             .inner
             .cluster_worst_consistency()
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
+            .map_err(value_err)?
             .expect("sections checked above")
             .to_pyarray(py)
             .into_any()
@@ -474,10 +473,7 @@ impl PyMatchesFile {
     ///
     /// Raises ValueError on a pairwise file or one with no member positions.
     fn canonical_member_order<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let order = self
-            .inner
-            .canonical_member_order()
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let order = self.inner.canonical_member_order().map_err(value_err)?;
         Ok(order.mapv(i64::from).to_pyarray(py).into_any().unbind())
     }
 
@@ -491,10 +487,7 @@ impl PyMatchesFile {
     ///
     /// Raises ValueError on a pairwise file.
     fn cluster_member_count_rank<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let rank = self
-            .inner
-            .cluster_member_count_rank()
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let rank = self.inner.cluster_member_count_rank().map_err(value_err)?;
         Ok(rank.mapv(i64::from).to_pyarray(py).into_any().unbind())
     }
 
@@ -541,10 +534,7 @@ impl PyMatchesFile {
                 .map(parse_status)
                 .collect::<PyResult<Vec<_>>>()?;
         }
-        let inner = self
-            .inner
-            .select_clusters(&opts)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let inner = self.inner.select_clusters(&opts).map_err(value_err)?;
         Ok(Self {
             inner,
             workspace_dir: self.workspace_dir.clone(),

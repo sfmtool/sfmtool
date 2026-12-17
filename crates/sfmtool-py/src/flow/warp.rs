@@ -16,6 +16,7 @@ use sfmtool_core::progress::Progress;
 
 use crate::geometry::rigid_transform::PyRigidTransform;
 use crate::geometry::rot_quaternion::PyRotQuaternion;
+use crate::helpers::value_err;
 use crate::patches::bitmap_surface::PyBitmapSurface;
 use crate::patches::views::PyImagePyramidSet;
 use crate::patches::PyOrientedPatch;
@@ -218,8 +219,7 @@ impl PyWarpMap {
             }
         }
         Ok(Self {
-            inner: WarpMap::new(w as u32, h as u32, data)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            inner: WarpMap::new(w as u32, h as u32, data).map_err(value_err)?,
         })
     }
 
@@ -368,8 +368,7 @@ impl PyWarpMap {
         if !self.inner.has_svd() {
             self.inner.compute_svd();
         }
-        let result = remap_aniso(&src, &self.inner, max_anisotropy)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let result = remap_aniso(&src, &self.inner, max_anisotropy).map_err(value_err)?;
         image_u8_to_pyobject(py, &result)
     }
 }
@@ -404,8 +403,7 @@ impl PyImagePyramid {
         let src = extract_image_u8(image)?;
         let num_levels = ImageU8Pyramid::full_levels(src.width(), src.height());
         Ok(Self {
-            inner: ImageU8Pyramid::build(&src, num_levels)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            inner: ImageU8Pyramid::build(&src, num_levels).map_err(value_err)?,
         })
     }
 
@@ -442,7 +440,7 @@ impl PyImagePyramid {
             warp_map.inner.compute_svd();
         }
         let result = remap_aniso_with_pyramid(&self.inner, &warp_map.inner, max_anisotropy)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         image_u8_to_pyobject(py, &result)
     }
 }
@@ -459,13 +457,13 @@ pub(crate) fn extract_image_u8(obj: &Bound<'_, pyo3::types::PyAny>) -> PyResult<
             )));
         }
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return ImageU8::new(w, h, c, data).map_err(|e| PyValueError::new_err(e.to_string()));
+        return ImageU8::new(w, h, c, data).map_err(value_err);
     }
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray2<'_, u8>>() {
         let shape = arr.shape();
         let (h, w) = (shape[0] as u32, shape[1] as u32);
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return ImageU8::new(w, h, 1, data).map_err(|e| PyValueError::new_err(e.to_string()));
+        return ImageU8::new(w, h, 1, data).map_err(value_err);
     }
     Err(pyo3::exceptions::PyTypeError::new_err(
         "image must be a 2D (HxW) or 3D (HxWxC) numpy uint8 array",

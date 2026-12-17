@@ -21,6 +21,7 @@ use sfmtool_core::progress::{Event, Level, Progress};
 
 use super::{PyBench, PyEditableTrack};
 use crate::format_errors::{read_err, write_err};
+use crate::helpers::value_err;
 use crate::reconstruction::edited::PyEditedReconstruction;
 
 /// The Python exception for a refused save or load. A format error is raised
@@ -120,8 +121,7 @@ fn warnings_to(store: &Mutex<Vec<String>>) -> impl Fn(Event<'_>) + Sync + '_ {
 fn raise_warnings(py: Python<'_>, warnings: Vec<String>) -> PyResult<()> {
     let category = py.get_type::<PyUserWarning>();
     for text in warnings {
-        let message =
-            std::ffi::CString::new(text).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let message = std::ffi::CString::new(text).map_err(value_err)?;
         PyErr::warn(py, &category, &message, 1)?;
     }
     Ok(())

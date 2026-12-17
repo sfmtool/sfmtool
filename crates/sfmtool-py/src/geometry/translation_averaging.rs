@@ -11,6 +11,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::helpers::value_err;
 use sfmtool_core::geometry::translation_averaging::{
     average_translations as core_average, direction_reading as core_direction_reading,
     orientation_reading as core_orientation_reading, relative_lengths as core_relative_lengths,
@@ -190,7 +191,7 @@ pub fn average_translations<'py>(
     let flat: Vec<f64> = out.centres.iter().flatten().copied().collect();
     let centres = PyArray1::from_vec(py, flat)
         .reshape([out.centres.len(), 3])
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
     let census = census_dict(py, &out.census)?;
     Ok((
         centres,

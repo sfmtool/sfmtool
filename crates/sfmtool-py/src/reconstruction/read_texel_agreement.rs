@@ -20,7 +20,7 @@ use sfmtool_core::patch::texel_agreement::{
 };
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
-use crate::helpers::read_only;
+use crate::helpers::{read_only, value_err};
 use crate::patches::args::parse_sampler;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
@@ -193,7 +193,7 @@ impl PySfmrReconstruction {
         for (_, reading) in readings {
             let k = reading.view_residuals.len() / (r * r).max(1);
             let rows = Array3::from_shape_vec((k, r, r), reading.view_residuals.clone())
-                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+                .map_err(value_err)?;
             per_view.append(read_only(rows.into_pyarray(py)))?;
         }
         out.set_item("view_residuals", per_view)?;

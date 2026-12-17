@@ -14,6 +14,7 @@ use sfmtool_core::geometry::affine_factorization::{
     AffineFactorization, AffineFactorizationParams, MetricHypothesis,
 };
 
+use crate::helpers::value_err;
 use crate::matching::cluster::extract_u32_1d;
 
 /// Result of ``factorize_affine``: per-image affine cameras, per-cluster 3D
@@ -203,7 +204,7 @@ pub fn factorize_affine(
         trim_fraction,
     };
     let inner = core_factorize_affine(&clusters, &images, &xy, num_images, num_clusters, &params)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
     Ok(PyAffineFactorization { inner })
 }
 
