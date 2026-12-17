@@ -45,7 +45,8 @@ use rayon::prelude::*;
 use sfmtool_core::camera::PhotographCache;
 use sfmtool_core::progress::{Cancelled, Progress};
 use sfmtool_core::reconstruction::thumbnail::{
-    display_thumbnail_row, photograph_thumbnail_row, NotCurrentMipmap, ThumbnailSource,
+    display_thumbnail_row, photograph_thumbnail_row, DisplayThumbnailError, NotCurrentMipmap,
+    ThumbnailSource,
 };
 use sfmtool_core::{SfmrReconstruction, THUMBNAIL_SIZE};
 
@@ -411,7 +412,7 @@ fn build_row(
     index: usize,
     photographs: &PhotographCache,
     progress: &Progress<'_>,
-) -> Result<(Vec<u8>, ThumbnailSource), Cancelled> {
+) -> Result<(Vec<u8>, ThumbnailSource), DisplayThumbnailError> {
     let (pixels, source) = display_thumbnail_row(
         recon,
         index,
