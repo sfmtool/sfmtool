@@ -94,10 +94,12 @@ impl<S: ForestScalar> KdForest<S> {
     pub fn search(&self, query: &[S], k: usize, max_leaf_checks: usize,
                   max_dist: Option<f32>) -> Vec<Neighbor>;
     pub fn search_batch(&self, queries: &[S], n_queries: usize, k: usize,
-                        max_leaf_checks: usize, max_dist: Option<f32>) -> Vec<u32>;
+                        max_leaf_checks: usize, max_dist: Option<f32>,
+                        progress: &Progress<'_>) -> Result<Vec<u32>, Cancelled>;
     pub fn search_batch_with_distances(&self, queries: &[S], n_queries: usize,
                                        k: usize, max_leaf_checks: usize,
-                                       max_dist: Option<f32>) -> (Vec<u32>, Vec<f32>);
+                                       max_dist: Option<f32>, progress: &Progress<'_>)
+        -> Result<(Vec<u32>, Vec<f32>), Cancelled>;
     pub fn search_batch_with_distances_ordered(&self, queries: &[S], n_queries: usize,
                                                k: usize, max_leaf_checks: usize,
                                                max_dist: Option<f32>, order: &[u32],
@@ -109,7 +111,8 @@ impl<S: ForestScalar> KdForest<S> {
     pub fn resolve_descriptors(&self, feature_ids: &[u32]) -> Result<Vec<S>, KdfError>;
 
     pub fn calibrate_max_leaf_checks(&self, sample_queries: &[S], exact_nn: &[u32],
-                                     target_precision: f64) -> usize;
+                                     target_precision: f64, progress: &Progress<'_>)
+        -> Result<usize, Cancelled>;
 
     pub fn params(&self) -> KdForestParams;
     pub fn len(&self) -> usize;
@@ -159,20 +162,25 @@ Why it has this shape:
   drops a smaller one: the fractions a caller sees never fall. A build that is
   cancelled hands back nothing,
   because a forest missing the trees that had not finished is not a forest.
+- **The three batch searches take a `Progress`.** A batch over a whole corpus,
+  such as a self-join, is seconds of work. Each reports the count of
+  `descriptor` queries answered, once per 1,024 queries and at the end, under
+  a lock so the counts never fall, and reads the cancel flag in front of every
+  query. A cancelled batch hands back `Cancelled` and no table, since a partly
+  filled one is not the batch's answer.
 - **`search_batch_with_distances_ordered`** *processes* the batch in the given
   permutation of `0..n_queries` but returns it in query order. Each query is
   independent and deterministic, so the schedule changes only cache behavior;
   `locality_order()` hands back tree 0's leaf layout, which keeps
   descriptor-space neighbors consecutive, so in a self-join batch (the corpus
   queried against itself) most row fetches are cache hits. The track-cluster
-  matcher calls it this way. A self-join over a whole corpus is seconds of
-  work, so this batch, unlike the other two, takes a `Progress`: it reports
-  the count of `descriptor` queries answered, once per 1,024 queries and at
-  the end, under a lock so the counts never fall, and reads the cancel flag
-  in front of every query. A cancelled batch hands back `Cancelled` and no
-  table, since a partly filled one is not the batch's answer.
+  matcher calls it this way.
 - **`calibrate_max_leaf_checks` is a method on the built forest**, since the
   calibration measures *this* forest's trees (see "Precision calibration").
+  Each step of its search runs the whole sample through the forest, so it
+  takes a `Progress` too: it counts its `pass` steps, out of the most the
+  search can take (one plus the bits in `n_points`), and stops with
+  `Cancelled` when asked to.
 
 A build and a batched 2-NN query, with the ratio test on the squared
 distances:
@@ -188,8 +196,9 @@ let forest = KdForestU8::build(&points, 3, 4, params, &Progress::none())
     .expect("nothing asked it to stop");
 
 let queries: Vec<u8> = vec![0, 0, 0, 1, 9, 9, 9, 9];
-let (indices, dist_sq) =
-    forest.search_batch_with_distances(&queries, 2, 2, params.max_leaf_checks, None);
+let (indices, dist_sq) = forest
+    .search_batch_with_distances(&queries, 2, 2, params.max_leaf_checks, None, &Progress::none())
+    .expect("nothing asked it to stop");
 // Row `q` is indices[2 * q..2 * q + 2], nearest first.
 let passes_ratio = dist_sq[0] < 0.8 * 0.8 * dist_sq[1];
 ```
@@ -200,17 +209,19 @@ let passes_ratio = dist_sq[0] < 0.8 * 0.8 * dist_sq[1];
 registered by the `spatial` binding module and imported as
 `from sfmtool.spatial import KdForest`, following `flow/optical.rs` conventions
 (`PyReadonlyArray2` in, `IntoPyArray` out, `py.detach(...)` around build and
-query). The binding indexes `u8` descriptors only:
+`progress::run` around query). The binding indexes `u8` descriptors only:
 
 - `KdForest(descriptors (N,D) u8, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None)`
   — `#[pyclass]` constructor; `D` is inferred from the array width. `preset` is
   one of `balanced` (default) / `fast` / `accurate`, with the other kwargs as
   optional overrides.
-- `forest.query(descriptors (M,D) u8, k=2, max_leaf_checks=None, max_dist=None) -> (indices (M,k) u32, distances (M,k) f32)`
+- `forest.query(descriptors (M,D) u8, k=2, max_leaf_checks=None, max_dist=None, progress=None) -> (indices (M,k) u32, distances (M,k) f32)`
   — `max_leaf_checks=None` uses the build-time default. Reported distances are
   Euclidean (the `sqrt` of the internal squared value), matching the existing
   `descriptor_distance` binding, where the Rust
-  `search_batch_with_distances` reports the squared value directly.
+  `search_batch_with_distances` reports the squared value directly. The batch
+  runs under `progress` through the binding's `progress::run`, reporting the
+  `descriptor` count, and a cancelled `progress` raises `InterruptedError`.
 - Read-only properties `len`, `is_empty`, `dim`, `dtype` (always `"uint8"`),
   `num_trees` and `max_leaf_checks` (the build-time default budget).
 - `forest.leaf_layout(tree) -> (point_ids, leaf_starts)` — one tree's

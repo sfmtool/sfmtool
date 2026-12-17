@@ -7,6 +7,7 @@ use sfmtool_kdf_format::KdfScalar;
 
 use super::distance::ForestScalar;
 use super::{KdForest, KdfError, LazyKdForest};
+use crate::progress::Progress;
 
 /// Batched approximate k-NN with distances, plus read-back of the corpus
 /// vectors behind a feature ID.
@@ -41,7 +42,9 @@ pub trait NeighborIndex<S: ForestScalar> {
 
 /// The resident forest cannot fail at either operation, so its implementation
 /// is a wrapper that says so: every error a caller has to handle comes from the
-/// file-backed path.
+/// file-backed path. Its batch search runs under [`Progress::none`], which
+/// never asks it to stop, because the trait's batch, like the file-backed
+/// forest's, takes no `Progress`.
 impl<S: ForestScalar> NeighborIndex<S> for KdForest<S> {
     fn dim(&self) -> usize {
         Self::dim(self)
@@ -62,7 +65,8 @@ impl<S: ForestScalar> NeighborIndex<S> for KdForest<S> {
             k,
             max_leaf_checks,
             max_dist,
-        ))
+            &Progress::none(),
+        )?)
     }
 
     fn resolve_descriptors(&self, feature_ids: &[u32]) -> Result<Vec<S>, KdfError> {

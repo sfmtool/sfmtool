@@ -63,7 +63,9 @@ fn shared_reads_preserve_ties_and_reject_invalid_schedules() {
         .unwrap();
     let lazy = LazyKdForestU8::open(&path, KdfOpenOptions::default()).unwrap();
     let queries = vec![7u8; 3 * 4];
-    let expected = forest.search_batch_with_distances(&queries, 3, 5, 128, None);
+    let expected = forest
+        .search_batch_with_distances(&queries, 3, 5, 128, None, &Progress::none())
+        .expect("nothing asked it to stop");
     assert_eq!(
         lazy.search_batch_with_distances(&queries, 3, 5, 128, None)
             .unwrap(),
@@ -141,7 +143,9 @@ fn u8_file_queries_match_eager_results_and_checks() {
             );
             assert_eq!(lazy_stats.checks, eager_stats.checks, "budget={budget}");
         }
-        let expected = forest.search_batch_with_distances(&queries, 11, 3, 30, None);
+        let expected = forest
+            .search_batch_with_distances(&queries, 11, 3, 30, None, &Progress::none())
+            .expect("nothing asked it to stop");
         let got = lazy
             .search_batch_with_distances(&queries, 11, 3, 30, None)
             .unwrap();
@@ -161,7 +165,9 @@ fn u8_file_queries_match_eager_results_and_checks() {
             assert_eq!(
                 lazy.self_join_with_distances(k, 30, None, &Progress::none())
                     .unwrap(),
-                forest.search_batch_with_distances(&points, n, k, 30, None)
+                forest
+                    .search_batch_with_distances(&points, n, k, 30, None, &Progress::none())
+                    .expect("nothing asked it to stop")
             );
         }
     }
@@ -233,8 +239,12 @@ fn a_forest_reloaded_from_a_file_answers_identically() {
             );
         }
         // The corpus itself must survive, not merely the topology.
-        let batch = reloaded.search_batch_with_distances(&points, n, 1, 200, None);
-        let want = forest.search_batch_with_distances(&points, n, 1, 200, None);
+        let batch = reloaded
+            .search_batch_with_distances(&points, n, 1, 200, None, &Progress::none())
+            .expect("nothing asked it to stop");
+        let want = forest
+            .search_batch_with_distances(&points, n, 1, 200, None, &Progress::none())
+            .expect("nothing asked it to stop");
         assert_eq!(batch, want);
     }
 }

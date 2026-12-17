@@ -191,8 +191,12 @@ fn determinism_same_seed() {
     )
     .expect("nothing asked it to stop");
 
-    let r1 = f1.search_batch(&queries, 60, 3, 100, None);
-    let r2 = f2.search_batch(&queries, 60, 3, 100, None);
+    let r1 = f1
+        .search_batch(&queries, 60, 3, 100, None, &Progress::none())
+        .expect("nothing asked it to stop");
+    let r2 = f2
+        .search_batch(&queries, 60, 3, 100, None, &Progress::none())
+        .expect("nothing asked it to stop");
     assert_eq!(r1, r2, "same seed must give identical results");
 }
 
@@ -219,7 +223,9 @@ fn precision_monotone_in_budget() {
         .collect();
 
     let precision_at = |budget: usize| -> f64 {
-        let got = forest.search_batch(&queries, nq, 1, budget, None);
+        let got = forest
+            .search_batch(&queries, nq, 1, budget, None, &Progress::none())
+            .expect("nothing asked it to stop");
         let hits = (0..nq).filter(|&i| got[i] == exact[i]).count();
         hits as f64 / nq as f64
     };
@@ -312,7 +318,9 @@ fn fewer_than_k_padding() {
     let nbrs = forest.search(&[0, 0, 0, 0], 5, 100, None);
     assert_eq!(nbrs.len(), 2);
     // Batch form pads with u32::MAX.
-    let batch = forest.search_batch(&[0, 0, 0, 0], 1, 5, 100, None);
+    let batch = forest
+        .search_batch(&[0, 0, 0, 0], 1, 5, 100, None, &Progress::none())
+        .expect("nothing asked it to stop");
     assert_eq!(batch.len(), 5);
     assert_eq!(batch[2], u32::MAX);
     assert_eq!(batch[3], u32::MAX);
@@ -386,11 +394,15 @@ fn calibration_finds_a_budget() {
         .map(|q| brute_force_nn(&points, dim, q))
         .collect();
 
-    let budget = forest.calibrate_max_leaf_checks(&sample, &exact, 0.9);
+    let budget = forest
+        .calibrate_max_leaf_checks(&sample, &exact, 0.9, &Progress::none())
+        .expect("nothing asked it to stop");
     assert!(budget >= 1 && budget <= n);
 
     // The fitted budget meets the target on the sample.
-    let got = forest.search_batch(&sample, nq, 1, budget, None);
+    let got = forest
+        .search_batch(&sample, nq, 1, budget, None, &Progress::none())
+        .expect("nothing asked it to stop");
     let hits = (0..nq).filter(|&i| got[i] == exact[i]).count() as f64 / nq as f64;
     assert!(
         hits >= 0.9 - 1e-9,
@@ -499,7 +511,9 @@ fn with_distances_padding() {
         &Progress::none(),
     )
     .expect("nothing asked it to stop");
-    let (idx, dist) = forest.search_batch_with_distances(&[0, 0, 0, 0], 1, 3, 100, None);
+    let (idx, dist) = forest
+        .search_batch_with_distances(&[0, 0, 0, 0], 1, 3, 100, None, &Progress::none())
+        .expect("nothing asked it to stop");
     assert_eq!(idx.len(), 3);
     assert_eq!(dist.len(), 3);
     assert_eq!(idx[0], 0);
@@ -584,8 +598,12 @@ fn a_reporting_build_climbs_to_the_end_and_builds_the_same_forest() {
     }
     let queries = random_u8(40, dim, 78);
     assert_eq!(
-        reported.search_batch(&queries, 40, 3, 100, None),
-        silent.search_batch(&queries, 40, 3, 100, None),
+        reported
+            .search_batch(&queries, 40, 3, 100, None, &Progress::none())
+            .expect("nothing asked it to stop"),
+        silent
+            .search_batch(&queries, 40, 3, 100, None, &Progress::none())
+            .expect("nothing asked it to stop"),
     );
 }
 
@@ -666,7 +684,9 @@ fn an_ordered_batch_counts_its_queries_and_stops_when_asked() {
     assert_eq!(reported, silent);
     assert_eq!(
         silent,
-        forest.search_batch_with_distances(&points, n, 3, 64, None)
+        forest
+            .search_batch_with_distances(&points, n, 3, 64, None, &Progress::none())
+            .expect("nothing asked it to stop")
     );
 
     let flag = AtomicBool::new(true);
@@ -680,4 +700,123 @@ fn an_ordered_batch_counts_its_queries_and_stops_when_asked() {
         &Progress::none().cancelled_by(&flag),
     );
     assert_eq!(stopped.err(), Some(Cancelled));
+}
+
+/// Both unordered batches count their answered queries up to the whole batch,
+/// in increasing order, answer what they answer without a sink, and stop with
+/// `Cancelled` and no table when asked to.
+#[test]
+fn the_unordered_batches_count_their_queries_and_stop_when_asked() {
+    use crate::progress::{Cancelled, Event, Progress};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    let dim = 8;
+    let n = 2_500;
+    let points = random_u8(n, dim, 81);
+    let forest = KdForestU8::build(
+        &points,
+        n,
+        dim,
+        KdForestParams::balanced(),
+        &Progress::none(),
+    )
+    .expect("nothing asked it to stop");
+
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            assert_eq!(unit, "descriptor");
+            assert_eq!(total, Some(n as u64));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let reported = forest
+        .search_batch_with_distances(&points, n, 2, 64, None, &Progress::to(&sink))
+        .expect("nothing asked it to stop");
+    let reported_indices = forest
+        .search_batch(&points, n, 2, 64, None, &Progress::to(&sink))
+        .expect("nothing asked it to stop");
+    // Two steps of 1,024 queries, then the whole batch, once per call.
+    let counts = counts.into_inner().unwrap();
+    assert_eq!(counts, [1024, 2048, n as u64, 1024, 2048, n as u64]);
+
+    let silent = forest
+        .search_batch_with_distances(&points, n, 2, 64, None, &Progress::none())
+        .expect("nothing asked it to stop");
+    assert_eq!(reported, silent);
+    assert_eq!(reported_indices, silent.0);
+
+    let flag = AtomicBool::new(true);
+    let stopped = &Progress::none().cancelled_by(&flag);
+    assert_eq!(
+        forest
+            .search_batch_with_distances(&points, n, 2, 64, None, stopped)
+            .err(),
+        Some(Cancelled)
+    );
+    assert_eq!(
+        forest.search_batch(&points, n, 2, 64, None, stopped).err(),
+        Some(Cancelled)
+    );
+}
+
+/// Calibration counts its passes, at most one plus the bits in `n_points`,
+/// in increasing order, and stops with `Cancelled` when asked to.
+#[test]
+fn calibration_counts_its_passes_and_stops_when_asked() {
+    use crate::progress::{Cancelled, Event, Progress};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    let dim = 8;
+    let n = 1_000;
+    let points = random_u8(n, dim, 82);
+    let forest = KdForestU8::build(
+        &points,
+        n,
+        dim,
+        KdForestParams::balanced(),
+        &Progress::none(),
+    )
+    .expect("nothing asked it to stop");
+    let nq = 40;
+    let sample = random_u8(nq, dim, 83);
+    let exact: Vec<u32> = sample
+        .chunks(dim)
+        .map(|q| brute_force_nn(&points, dim, q))
+        .collect();
+
+    // 1,000 has 10 bits, so the search takes at most 11 passes.
+    let most = 11;
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            assert_eq!(unit, "pass");
+            assert_eq!(total, Some(most));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let budget = forest
+        .calibrate_max_leaf_checks(&sample, &exact, 0.9, &Progress::to(&sink))
+        .expect("nothing asked it to stop");
+    let counts = counts.into_inner().unwrap();
+    // The first pass at the whole corpus, then one per halving.
+    assert!(counts.len() >= 2, "too few passes: {counts:?}");
+    assert!(counts.len() as u64 <= most, "too many passes: {counts:?}");
+    assert_eq!(counts, (1..=counts.len() as u64).collect::<Vec<_>>());
+    assert_eq!(
+        budget,
+        forest
+            .calibrate_max_leaf_checks(&sample, &exact, 0.9, &Progress::none())
+            .expect("nothing asked it to stop")
+    );
+
+    let flag = AtomicBool::new(true);
+    assert_eq!(
+        forest
+            .calibrate_max_leaf_checks(&sample, &exact, 0.9, &Progress::none().cancelled_by(&flag))
+            .err(),
+        Some(Cancelled)
+    );
 }

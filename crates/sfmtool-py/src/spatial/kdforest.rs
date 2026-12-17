@@ -18,6 +18,7 @@ use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8};
 use sfmtool_core::progress::Progress;
 
 use super::constellation_query::{DEFAULTS, DEFAULT_REFIT, DEFAULT_REFIT_SIGMA};
+use crate::progress::{cancelled_err, run, PyProgress, Watch};
 
 /// Extract an `(N, D)` `uint8` array, with a clear error if the dtype is wrong.
 ///
@@ -222,6 +223,9 @@ impl PyKdForest {
     ///     k: Number of neighbors per query (default 2, for the ratio test).
     ///     max_leaf_checks: Per-query budget; None uses the build-time default.
     ///     max_dist: Optional Euclidean distance cutoff (None = unbounded).
+    ///     progress: Optional `sfmtool.progress.Progress`. The count of
+    ///         `descriptor` queries answered is reported through it, and
+    ///         cancelling it stops the query.
     ///
     /// Returns:
     ///     Tuple (indices, distances):
@@ -229,7 +233,10 @@ impl PyKdForest {
     ///       Unfilled slots (fewer than k found, or beyond max_dist) are 2**32-1.
     ///     - distances: (M, k) float32 array of Euclidean distances; unfilled
     ///       slots are +inf.
-    #[pyo3(signature = (descriptors, k=2, max_leaf_checks=None, max_dist=None))]
+    ///
+    /// Raises:
+    ///     InterruptedError: the progress was cancelled.
+    #[pyo3(signature = (descriptors, k=2, max_leaf_checks=None, max_dist=None, progress=None))]
     fn query<'py>(
         &self,
         py: Python<'py>,
@@ -237,6 +244,7 @@ impl PyKdForest {
         k: usize,
         max_leaf_checks: Option<usize>,
         max_dist: Option<f32>,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
         let descriptors = extract_u8_2d(descriptors, "query descriptors")?;
         let shape = descriptors.shape();
@@ -252,10 +260,11 @@ impl PyKdForest {
         let budget = max_leaf_checks.unwrap_or_else(|| self.inner.params().max_leaf_checks);
         let data: Cow<[u8]> = to_contiguous!(descriptors);
 
-        let (indices, dist_sq) = py.detach(|| {
+        let (indices, dist_sq) = run(py, progress.as_deref(), Watch::Polled, |progress| {
             self.inner
-                .search_batch_with_distances(&data, m, k, budget, max_dist)
-        });
+                .search_batch_with_distances(&data, m, k, budget, max_dist, progress)
+        })?
+        .map_err(cancelled_err)?;
         // Report Euclidean distances; sqrt(inf) stays inf for unfilled slots.
         let distances: Vec<f32> = dist_sq.into_iter().map(|d| d.sqrt()).collect();
 

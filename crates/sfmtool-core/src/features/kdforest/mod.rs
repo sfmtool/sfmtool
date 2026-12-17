@@ -78,8 +78,8 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::progress::{Cancelled, Progress};
 
-/// How many batch queries pass between two counts
-/// [`KdForest::search_batch_with_distances_ordered`] reports.
+/// How many batch queries pass between two counts a batch search
+/// ([`KdForest::search_batch`] and its two siblings) reports.
 ///
 /// Large enough that the reporting costs nothing against the searches, and
 /// small enough that the bar moves many times over a corpus of a few thousand
@@ -293,7 +293,17 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// `max_leaf_checks` is the soft per-query budget; see
     /// [`search`](KdForest::search) for its exact semantics.
-    #[must_use]
+    ///
+    /// A batch over a whole corpus is seconds of work, so this takes a
+    /// `progress`: it reports the count of `descriptor` queries answered, once
+    /// per `BATCH_REPORT_EVERY` queries and at the end, and reads the cancel
+    /// flag in front of every query. The answers are the same with or without
+    /// a sink.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] when the flag on `progress` is set. Nothing is handed
+    /// back then, since a partly filled table is not the batch's answer.
     pub fn search_batch(
         &self,
         queries: &[S],
@@ -301,7 +311,8 @@ impl<S: ForestScalar> KdForest<S> {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
-    ) -> Vec<u32> {
+        progress: &Progress<'_>,
+    ) -> Result<Vec<u32>, Cancelled> {
         self.search_batch_inner(
             queries,
             n_queries,
@@ -309,16 +320,19 @@ impl<S: ForestScalar> KdForest<S> {
             max_leaf_checks,
             max_dist,
             None,
-            &Progress::none(),
+            progress,
         )
-        .expect("nothing asked it to stop")
-        .0
+        .map(|(indices, _)| indices)
     }
 
     /// As [`search_batch`](KdForest::search_batch) but also returns the squared
     /// distances (flat `n_queries * k`, `f32::INFINITY` padding), for ratio
-    /// tests and thresholding.
-    #[must_use]
+    /// tests and thresholding. It reports through `progress` and is cancelled
+    /// by it as [`search_batch`](KdForest::search_batch) is.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] when the flag on `progress` is set.
     pub fn search_batch_with_distances(
         &self,
         queries: &[S],
@@ -326,7 +340,8 @@ impl<S: ForestScalar> KdForest<S> {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
-    ) -> (Vec<u32>, Vec<f32>) {
+        progress: &Progress<'_>,
+    ) -> Result<(Vec<u32>, Vec<f32>), Cancelled> {
         self.search_batch_inner(
             queries,
             n_queries,
@@ -334,9 +349,8 @@ impl<S: ForestScalar> KdForest<S> {
             max_leaf_checks,
             max_dist,
             None,
-            &Progress::none(),
+            progress,
         )
-        .expect("nothing asked it to stop")
     }
 
     /// As [`search_batch_with_distances`](KdForest::search_batch_with_distances),
@@ -351,11 +365,8 @@ impl<S: ForestScalar> KdForest<S> {
     /// [`locality_order`](KdForest::locality_order) for self-join batches)
     /// turns most of those fetches into cache hits.
     ///
-    /// A batch as large as a self-join over a whole corpus is seconds of work,
-    /// so this one takes a `progress`: it reports the count of `descriptor`
-    /// queries answered, once per `BATCH_REPORT_EVERY` queries and at the end,
-    /// and reads the cancel flag in front of every query. The answers are the
-    /// same with or without a sink.
+    /// It reports through `progress` and is cancelled by it as
+    /// [`search_batch`](KdForest::search_batch) is.
     ///
     /// # Errors
     ///

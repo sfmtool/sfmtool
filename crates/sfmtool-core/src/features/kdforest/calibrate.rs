@@ -14,6 +14,7 @@
 
 use super::distance::ForestScalar;
 use super::KdForest;
+use crate::progress::{Cancelled, Progress};
 
 impl<S: ForestScalar> KdForest<S> {
     /// Smallest `max_leaf_checks` reaching `target_precision` on the sample.
@@ -28,13 +29,23 @@ impl<S: ForestScalar> KdForest<S> {
     /// of points in the *same* deterministic heap order, and the result set only
     /// improves — so a query's top-1 can never get worse. Returns `n_points` (an
     /// effectively exhaustive budget) if the target is never met.
-    #[must_use]
+    ///
+    /// Each step of the search runs the whole sample through the forest, the
+    /// first at the exhaustive budget, so a large sample over a large corpus is
+    /// seconds of work. `progress` gets the count of `pass` steps run, out of
+    /// the most the search can take (one plus the bits in `n_points`), and its
+    /// cancel flag is read in front of every query.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] when the flag on `progress` is set.
     pub fn calibrate_max_leaf_checks(
         &self,
         sample_queries: &[S],
         exact_nn: &[u32],
         target_precision: f64,
-    ) -> usize {
+        progress: &Progress<'_>,
+    ) -> Result<usize, Cancelled> {
         let n_queries = exact_nn.len();
         assert_eq!(
             sample_queries.len(),
@@ -42,29 +53,37 @@ impl<S: ForestScalar> KdForest<S> {
             "sample_queries length must be n_queries * dim"
         );
         if n_queries == 0 || self.n_points == 0 {
-            return 1;
+            return Ok(1);
         }
 
-        let measure = |budget: usize| -> f64 {
-            let found = self.search_batch(sample_queries, n_queries, 1, budget, None);
+        // The first pass, then at most one per halving of `[1, n_points]`.
+        let most_passes = 1 + u64::from(usize::BITS - self.n_points.leading_zeros());
+        let quiet = progress.silenced();
+        let mut passes = 0u64;
+        let mut measure = |budget: usize| -> Result<f64, Cancelled> {
+            let found = self.search_batch(sample_queries, n_queries, 1, budget, None, &quiet)?;
             let hits = (0..n_queries).filter(|&i| found[i] == exact_nn[i]).count();
-            hits as f64 / n_queries as f64
+            passes += 1;
+            progress.count(passes, Some(most_passes), "pass");
+            Ok(hits as f64 / n_queries as f64)
         };
 
         // Binary search the smallest budget whose precision meets the target.
         let mut lo = 1usize;
         let mut hi = self.n_points;
-        if measure(hi) < target_precision {
-            return hi;
+        if measure(hi)? < target_precision {
+            progress.set_fraction(1.0);
+            return Ok(hi);
         }
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            if measure(mid) >= target_precision {
+            if measure(mid)? >= target_precision {
                 hi = mid;
             } else {
                 lo = mid + 1;
             }
         }
-        lo
+        progress.set_fraction(1.0);
+        Ok(lo)
     }
 }

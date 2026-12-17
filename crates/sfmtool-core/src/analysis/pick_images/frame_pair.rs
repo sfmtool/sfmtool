@@ -462,9 +462,12 @@ fn best_passing(
     let checks = options
         .max_leaf_checks
         .unwrap_or(to.forest.params().max_leaf_checks);
+    // One frame's features against another's forest is a short batch; the
+    // loops over pairs check for cancellation in front of each pair.
     let (indices, distances_sq) = to
         .forest
-        .search_batch_with_distances(queries, n, 2, checks, None);
+        .search_batch_with_distances(queries, n, 2, checks, None, &Progress::none())
+        .expect("nothing asked it to stop");
     let ratio_sq = options.ratio * options.ratio;
     indices
         .as_chunks::<2>()
