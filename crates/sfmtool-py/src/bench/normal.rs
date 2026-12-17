@@ -1074,7 +1074,8 @@ fn grid_plane_normal(
 ///     max_agreement_distance: The largest Mahalanobis distance of an
 ///         estimate's plane from the combined plane (default 3.0).
 ///     min_held_zncc: The robust grid score a growth, a view at the combined
-///         plane and a pair need (default 0.5).
+///         plane, a pair and a shift-only view at the final plane need
+///         (default 0.5).
 ///     low_confidence_sigma_deg: The weakest-direction ``σ``, each pair's
 ///         information halved, above which the plane is reported as low
 ///         confidence (default 3.67).
