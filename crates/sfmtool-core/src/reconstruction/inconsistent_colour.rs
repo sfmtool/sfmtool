@@ -485,7 +485,7 @@ pub struct PointColourCounts {
     pub measured: bool,
     /// Its observations before the step.
     pub observations_before: u32,
-    /// Its observations after it; `0` for a point removed.
+    /// Its observations after it; `0` for a point dropped.
     pub observations_after: u32,
     /// Its views judged.
     pub judged: u32,
@@ -495,9 +495,9 @@ pub struct PointColourCounts {
     pub retired: u32,
     /// Whether its reference view had a flagged texel.
     pub reference_flagged: bool,
-    /// Whether the point was removed, being left with fewer than two
+    /// Whether the point was dropped, being left with fewer than two
     /// observations.
-    pub removed: bool,
+    pub dropped: bool,
 }
 
 /// What became of a point's reference view that had a flagged texel.
@@ -515,7 +515,7 @@ pub enum ReferenceOutcome {
     /// The reference stays: it is the least flagged view left, or the rule
     /// found no eligible view among the candidates.
     Kept,
-    /// The point was removed, or no view is left to be its reference.
+    /// The point was dropped, or no view is left to be its reference.
     NoReference,
 }
 
@@ -589,10 +589,10 @@ pub struct ClearInconsistentColourReport {
     pub points: Vec<PointColourCounts>,
     /// The points whose reference view had a flagged texel.
     pub reference_changes: Vec<ReferenceChange>,
-    /// The points removed, in the input's numbering, ascending: with the
+    /// The points dropped, in the input's numbering, ascending: with the
     /// input's point count this is the map from its points to the result's
     /// ([`RowMap::by_removal`](crate::reconstruction::RowMap::by_removal)).
-    pub removed_points: Vec<u32>,
+    pub dropped_points: Vec<u32>,
     /// Visibility rows the step changed.
     pub rows_changed: usize,
     /// How the bitmaps and readings of the changed points were left.
@@ -735,7 +735,7 @@ fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
 /// ([`max_flagged_share_surface`](ClearInconsistentColourOptions::max_flagged_share_surface),
 /// [`max_flagged_share_flat`](ClearInconsistentColourOptions::max_flagged_share_flat))
 /// is retired: its observation is removed, and a point left with fewer than
-/// two observations is removed. Every other judged view of a measured point
+/// two observations is dropped. Every other judged view of a measured point
 /// holds, after the step, the bits its surface's geometry gives it less its
 /// flagged texels, whatever it held before. A flat point holds no cleared
 /// bit: its flagged views at or under the limit are kept whole. Where a
@@ -964,7 +964,7 @@ pub fn clear_inconsistent_colour_at_views(
         out,
         points,
         reference_changes,
-        removed_points,
+        dropped_points,
         rows_changed,
         remade,
         changed,
@@ -988,14 +988,14 @@ pub fn clear_inconsistent_colour_at_views(
     progress_info!(
         progress,
         "{} of {} judged views flagged: {} cleared, {} kept whole, {} retired; {} not judged; \
-         {} points removed",
+         {} points dropped",
         counts.flagged(),
         counts.judged,
         counts.cleared,
         counts.kept_whole,
         counts.retired,
         counts.not_judged_total(),
-        removed_points.len()
+        dropped_points.len()
     );
     let report = ClearInconsistentColourReport {
         bar,
@@ -1012,7 +1012,7 @@ pub fn clear_inconsistent_colour_at_views(
         images,
         points,
         reference_changes,
-        removed_points,
+        dropped_points,
         rows_changed,
         remade,
         changed,
@@ -1025,7 +1025,7 @@ struct Written {
     out: SfmrReconstruction,
     points: Vec<PointColourCounts>,
     reference_changes: Vec<ReferenceChange>,
-    removed_points: Vec<u32>,
+    dropped_points: Vec<u32>,
     rows_changed: usize,
     remade: RemadeBitmaps,
     changed: bool,
@@ -1109,7 +1109,7 @@ fn write_back(
         }
     }
 
-    // Retire, and remove the points left with fewer than two observations.
+    // Retire, and drop the points left with fewer than two observations.
     let phase = p_write.phase("write back");
     let mut points: Vec<PointColourCounts> = (0..set.points.len())
         .map(|p| {
@@ -1133,24 +1133,24 @@ fn write_back(
                     .count() as u32,
                 retired: gone,
                 reference_flagged: false,
-                removed: gone > 0 && before - gone < 2,
+                dropped: gone > 0 && before - gone < 2,
             }
         })
         .collect();
     for change in &reference_changes {
         points[change.point as usize].reference_flagged = true;
     }
-    for point in points.iter_mut().filter(|point| point.removed) {
+    for point in points.iter_mut().filter(|point| point.dropped) {
         point.observations_after = 0;
     }
-    let removed_points: Vec<u32> = (0..points.len())
-        .filter(|&p| points[p].removed)
+    let dropped_points: Vec<u32> = (0..points.len())
+        .filter(|&p| points[p].dropped)
         .map(|p| p as u32)
         .collect();
     let any_retired = retired.iter().any(|&r| r);
     if any_retired {
         let keep_row: Vec<bool> = retired.iter().map(|&r| !r).collect();
-        let keep_point: Vec<bool> = points.iter().map(|point| !point.removed).collect();
+        let keep_point: Vec<bool> = points.iter().map(|point| !point.dropped).collect();
         let (mut selected, lost) = out.select_rows(&keep_row, &keep_point);
         selected.rescore_points_from_inline_keypoints(&lost);
         out = selected;
@@ -1159,7 +1159,7 @@ fn write_back(
     let mut remake: Vec<u32> = Vec::new();
     let mut next = 0_u32;
     for p in 0..points.len() {
-        if points[p].removed {
+        if points[p].dropped {
             continue;
         }
         if touched[p] {
@@ -1207,7 +1207,7 @@ fn write_back(
         out,
         points,
         reference_changes,
-        removed_points,
+        dropped_points,
         rows_changed,
         remade,
     })
@@ -1650,7 +1650,7 @@ fn choose_references(
             };
             let left: Vec<usize> = rows.clone().filter(|&row| !retired[row]).collect();
             if left.len() < 2 {
-                // The point is removed, or was already under two views.
+                // The point is dropped, or was already under two views.
                 if left.len() == rows.len() {
                     change.to_image = Some(change.from_image);
                     change.outcome = ReferenceOutcome::Kept;

@@ -719,7 +719,7 @@ fn a_view_covered_by_a_block_is_retired_on_a_flat_and_on_a_measured_point() {
             ),
             (5, 4, 1)
         );
-        assert!(!point.removed && report.removed_points.is_empty());
+        assert!(!point.dropped && report.dropped_points.is_empty());
         set.validate_patch_surface().unwrap();
         assert_eq!(set.reference_observation_row(POINT), Some(0));
     }
@@ -1003,7 +1003,7 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
         decisions([300, 400, 50, 0, 120], kept),
         (Some(3), ReferenceOutcome::ReplacedByUnflagged)
     );
-    // With every view but one retired the point is removed and has no
+    // With every view but one retired the point is dropped and has no
     // reference.
     assert_eq!(
         decisions([300, 400, 500, 200, 120], [true, true, true, false, true]),

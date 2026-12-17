@@ -40,8 +40,8 @@ flagged views are kept whole.
 | `seattle_backyard` solve file | 3,971 | 52.7 / 19 | 65 / 1 / 0 | 51.9 / 19 | 65 / 1 / 0 |
 
 The step's dino ground-truth figures are 6.84% flagged and 1.79% over a
-half. No view of any file was not judged, but one of the dino solve file's
-with no texel read.
+half. Every view of every file was judged, but for one view of the dino
+solve file, of which no texel was read.
 
 *Result:* the bars agree to within 1.5%, the minimum regions to within two
 texels but for `kerry_park` (42 against 47), and the flagged views to within
@@ -106,7 +106,7 @@ file of which rule cleared a bit.
 With the default limits on the same file: 28,200 views of measured points
 judged and 3 not judged, with no texel read; 552 cleared and 239 retired;
 253 views of its flat points judged, 22 kept whole and 2 retired; 7,152
-visibility rows changed; 10 points removed; 151 points whose reference view
+visibility rows changed; 10 points dropped; 151 points whose reference view
 was flagged, every one given another reference by the rule among its views
 with no flag.
 

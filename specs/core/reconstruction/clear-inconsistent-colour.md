@@ -89,7 +89,7 @@ pub struct ClearInconsistentColourReport {
     pub images: Vec<ColourDecisionCounts>,
     pub points: Vec<PointColourCounts>,
     pub reference_changes: Vec<ReferenceChange>,
-    pub removed_points: Vec<u32>,
+    pub dropped_points: Vec<u32>,
     pub rows_changed: usize,
     pub remade: RemadeBitmaps,
     pub changed: bool,
@@ -117,9 +117,9 @@ pub struct ClearInconsistentColourReport {
   and never as clean.** `NotJudged` is a decision of its own and the counts
   keep it apart from `clean`. Such a view keeps its observation and its
   visibility bits.
-- `removed_points` with the input's point count is the map from the input's
+- `dropped_points` with the input's point count is the map from the input's
   points to the result's (`RowMap::by_removal`), which an edit that knows
-  what it removed states rather than has guessed.
+  what it dropped states rather than has guessed.
 - The two limits are named constants and options. The constants are chosen
   values, not measured ones, and say so; the options let a caller, and a
   test, run the step at another limit.
@@ -167,7 +167,9 @@ has at least two such views. Every other view is **not judged**:
 | `no_texel_read` | has no texel that it and another view both read |
 
 A point at infinity with a patch is judged like any other, since the
-comparison is between tiles.
+comparison is between tiles. Where it has a measured surface, its geometric
+bits are every included texel: the two geometric rules are computed for a
+finite patch only.
 
 A judged view is rendered at its stored keypoint, at the patch resolution,
 through the point's measured surface where it has one and on the flat square
@@ -273,7 +275,8 @@ to rank texels correctly within a reconstruction.
 6. **Two-view points.** With two views nothing says which one differs.
    Every texel the rule flags in either view is flagged in the view that is
    not the point's reference view, and in that one alone, which leaves the
-   stored bitmap whole.
+   stored bitmap whole. Where neither of the two judged views is the
+   point's reference view, each keeps the flags the rule gives it.
 7. **Fewer than `min_null_pairs` null views from pairs.** The bar and the
    minimum region are then the same quantiles over every view read against
    the consensus of all its point's other views. Those are higher, since
@@ -315,7 +318,7 @@ point holds the default rows stands
 ([sfmr-file-format.md § The visibility bits](../../formats/sfmr-file-format.md#the-visibility-bits)):
 on a flat point the step keeps or retires a view and writes no bit.
 
-**A point left with fewer than two observations is removed**, and the
+**A point left with fewer than two observations is dropped**, and the
 points that lost an observation have their stored errors measured again
 from the observations they keep.
 
@@ -336,13 +339,17 @@ The same holds for a bit cleared by the masked-plane normal's third rule,
 the cell-shift test: a judged view's bit there is set again unless the
 colour test flags the texel. The colour test stands in for the cell-shift
 test on the views it judges, and does not reproduce it: on a file of
-measured surfaces it flags 2% of the texels the cell-shift test cleared
+measured surfaces the cell-shift test had cleared 0.39% of the texels the
+judged views see, and the colour test flags 2% of those
 ([clear-inconsistent-colour-measurements.md § The cell-shift test's
 bits](clear-inconsistent-colour-measurements.md#the-cell-shift-tests-bits)).
 The step cannot keep those bits and still make its own from scratch,
 because the file holds one bit per texel and observation and no record of
 which rule cleared it. A view that is not judged keeps every bit it holds,
-the cell-shift test's included.
+the cell-shift test's included. In the other order, a masked-plane normal
+turned on a point after the step writes that point's rows by its own three
+rules, and the bits this step cleared there are set again where those rules
+hold.
 
 **The reference view.** Where a point's reference view has a flagged texel,
 whatever its share, the step looks for a better reference: the
