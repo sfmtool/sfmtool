@@ -23,14 +23,15 @@ specs; what follows is the same residue outside that scope.
     `specs/core/geometry/bundle-adjustment.md`, `specs/core/README.md`,
     `specs/formats/sfmr-file-format.md`, and `specs/gui/` `camera-intrinsics.md`,
     `multi-panel-image-browser.md`, `point-cloud-rendering.md`, `saving.md` and
-    `scene-graph.md`. `crates/sfmtool-py/src/bench/normal.rs:896` is changed by
+    `scene-graph.md`. `crates/sfmtool-py/src/bench/normal.rs:896` was changed by
     PR #1739.
   - "bitmap scores" for the rows' scores: `crates/sfmtool-py/src/fileio/sfmr.rs:116,854`
     and `specs/core/reconstruction/add-image-to-tracks.md:141` (the Version
     History line in `specs/formats/format-versions.md:85` records what a
     version changed and stays).
   - "descriptor index" for the SIFT index: `specs/core/features/randomized-kdtree-forest.md:561`
-    and `specs/core/features/README.md:16`.
+    and `specs/core/features/README.md:16`, and the heading "From the descriptor
+    index" at `specs/drafts/sfm-explorer-track-editing.md:400`.
 - Problem: `specs/GLOSSARY.md` names these *scene units* (row "world-space
   unit / scene units"), a row's *score* (row "reference view"), and the *SIFT
   index* (row "SIFT index / descriptor index"). Where a line means the
