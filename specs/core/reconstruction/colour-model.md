@@ -1545,8 +1545,10 @@ takes `(n − 1 + C_j) / n` of the offset.
   over the point's views: a view the others lean on more than evenly is
   overshot, one they lean on less falls short, and the next round takes
   what is left. For three views of which the third has half the texels,
-  `C` is `5/4`, `5/4` and `1/2`, and a round takes 108% of an offset of the
-  first or the second view and 83% of one of the third.
+  which a point can have where two views are enough for a texel
+  (`min_observations` of 2, or a refit that leaves a group out), `C` is
+  `5/4`, `5/4` and `1/2`, and a round takes 108% of an offset of the first
+  or the second view and 83% of one of the third.
 - **No factor per view does better for every set of offsets.** The form
   holds exactly only where `κ_j + κ_u · c_uj = 1` for every pair of views,
   `n (n − 1)` conditions on `n` numbers. A factor from each view's own
@@ -3230,8 +3232,11 @@ holds the tests of the texels each view is read on
   with nothing cleared, and at a point of three views it is read in none;
   `common_texel_count` falls by 64 for each point of three views; an
   observation with every bit cleared is not used, nor is a point it leaves
-  with two views; and the calibration of the cleared copy uses the
-  observations of the flat one and moves no record by 0.005 stops.
+  with two views; the calibration of the cleared copy uses the
+  observations of the flat one and moves no record by 0.005 stops; and
+  with one image 2.6 stops over and every bit of its observations cleared,
+  the tiles and the counts are those rendered with no photograph of that
+  image, since a view clips a texel only where it sees it.
 - **The images that are not calibrated**: on synthetic tiles, glare in the
   reference views of two images moves the added image's record by over
   0.015 stops with no flags and by under 0.005 with the glare flagged, and

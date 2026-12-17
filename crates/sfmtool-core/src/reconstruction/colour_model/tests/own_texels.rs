@@ -439,8 +439,9 @@ fn with_glare(rendered: &Rendered, glares: impl Fn(u32) -> bool) -> Rendered {
 
 /// `rendered` with the first [`GLARE`] texels marked as not its own in
 /// every view by an image `glares` accepts or, with `every_view`, in every
-/// view of a point that has such a view: the rule before a view was read on
-/// its own texels, under which a texel one view lacks is no view's.
+/// view of a point that has such a view: the rule that keeps only the texels
+/// every view of a point has, under which a texel one view lacks is no
+/// view's.
 fn marking_glare(rendered: &Rendered, glares: impl Fn(u32) -> bool, every_view: bool) -> Rendered {
     let mut out = rendered.clone();
     for point in &mut out.points {
@@ -516,7 +517,8 @@ fn glare_marked_in_the_views_that_have_it_costs_the_other_views_nothing() {
     assert_eq!(marked.observation_count, of_clean.observation_count);
 
     // The marks cost the texels marked and no other: a point's other views
-    // keep theirs, where the rule before left them out of every view.
+    // keep theirs, where the rule that keeps only the texels every view has
+    // leaves them out of every view.
     let glare_views = (clean.points.iter())
         .flat_map(|point| &point.views)
         .filter(|view| glares(view.image))
@@ -898,6 +900,20 @@ fn a_block_cleared_in_one_view_stays_in_the_point_s_other_views() {
     assert_eq!(of_blind.state, ColourCalibrationState::Calibrated);
     let moved = record_difference(&of_flat.model, &of_cleared.model);
     assert!(moved < 0.005, "the records moved by {moved} stops");
+
+    // A view clips a texel only where it sees it. Image 0 is 2.6 stops
+    // over, so its photograph is clipped under many samples. With every bit
+    // of its observations cleared it sees none of them, and the other views
+    // have the tiles and the counts they have with no photograph of image 0.
+    let over = Photographs::new(demo_recon(), demo_photographs_through(&demo_truth(2.6)));
+    let over_views = over.views();
+    let mut without_image_0 = over_views.clone();
+    without_image_0[0] = None;
+    assert!(render(&flat, &over_views, &options).clipped_texel_count > 10_000);
+    let unseen = demo_with_cleared(|image, _, _| image == 0);
+    let of_unseen = render(&unseen, &over_views, &options);
+    assert!(of_unseen.points.len() > 100, "{}", of_unseen.points.len());
+    assert_eq!(of_unseen, render(&unseen, &without_image_0, &options));
 }
 
 #[test]
