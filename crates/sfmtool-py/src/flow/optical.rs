@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 
 use sfmtool_core::features::optical_flow;
 
+use crate::helpers::value_err;
 use crate::sift::image_readings::PyImageToGray;
 
 /// The grey the optical flow and the patch matchers read: BT.601 luma
@@ -151,7 +152,7 @@ pub fn compute_optical_flow(
 
     let flow = py
         .detach(|| optical_flow::compute_optical_flow(&gray_a, &gray_b, &params, gpu))
-        .map_err(flow_error)?;
+        .map_err(value_err)?;
 
     let shape = (h as usize, w as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
@@ -266,7 +267,7 @@ pub fn compute_optical_flow_with_init(
         .detach(|| {
             optical_flow::compute_optical_flow_with_init(&gray_a, &gray_b, &params, &init_flow, gpu)
         })
-        .map_err(flow_error)?;
+        .map_err(value_err)?;
 
     let shape = (h as usize, w as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
@@ -467,7 +468,7 @@ pub fn compute_optical_flow_timed(
 
     let (flow, timing) = py
         .detach(|| optical_flow::compute_optical_flow_timed(&gray_a, &gray_b, &params, gpu))
-        .map_err(flow_error)?;
+        .map_err(value_err)?;
 
     let shape = (h as usize, w as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
@@ -571,11 +572,6 @@ fn flow_params(
         }
     };
     Ok(overrides.apply(params))
-}
-
-/// Raise an `OpticalFlowError` as a Python `ValueError`.
-fn flow_error(e: optical_flow::OpticalFlowError) -> PyErr {
-    pyo3::exceptions::PyValueError::new_err(e.to_string())
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

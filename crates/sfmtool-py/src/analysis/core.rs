@@ -339,12 +339,12 @@ pub fn merge_points_and_tracks_py(
             .map(|p| p.to_vec())
             .collect::<Vec<_>>(),
     )
-    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    .map_err(value_err)?;
     let colors = numpy::PyArray2::from_vec2(
         py,
         &result.colors.iter().map(|c| c.to_vec()).collect::<Vec<_>>(),
     )
-    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    .map_err(value_err)?;
 
     dict.set_item("positions_xyzw", positions_xyzw)?;
     dict.set_item("colors", colors)?;

@@ -17,6 +17,7 @@ use sfmtool_core::reconstruction::switch_camera_model::{
 };
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
+use crate::helpers::value_err;
 
 /// The parameter a camera's `per_image_adjustments` names `name`.
 fn parameter_from_name(name: &str) -> PyResult<ImageAdjustmentParameter> {
@@ -81,7 +82,7 @@ impl PySfmrReconstruction {
             .collect::<PyResult<Vec<_>>>()?;
         let next = py
             .detach(|| core_drop(self.inner(), camera, &parameters))
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         Ok(PySfmrReconstruction::new(next))
     }
 

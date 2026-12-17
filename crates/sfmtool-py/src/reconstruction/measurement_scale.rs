@@ -23,6 +23,7 @@ use sfmtool_core::reconstruction::EditedReconstruction;
 use sfmtool_core::LengthUnit;
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
+use crate::helpers::value_err;
 
 #[pymethods]
 impl PySfmrReconstruction {
@@ -78,7 +79,7 @@ impl PySfmrReconstruction {
                     resolve_distance_measurements(&value, &MeasurementEndpointOptions::default());
                 distance_measurement_scale(value.measurements(), &readings, length_unit)
             })
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         // The call succeeded, so the distance kind is present and each index
         // is one of its rows.
         let labels: &[String] = value

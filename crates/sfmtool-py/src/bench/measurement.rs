@@ -27,7 +27,8 @@ use sfmtool_core::bench::{
 };
 use sfmtool_core::LengthUnit;
 
-use super::{refused, PyBench};
+use super::PyBench;
+use crate::helpers::value_err;
 use crate::reconstruction::edited::PyEditedReconstruction;
 
 /// The kind `name` spells, or a ``ValueError`` naming the kinds there are.
@@ -153,8 +154,8 @@ fn put_measurement(
     version: u64,
 ) -> PyResult<(PyBench, PyEditableMeasurement)> {
     let kind = kind_named(kind)?;
-    let (next, label) =
-        core_put_measurement(&bench.inner, &edited.inner, kind, index, version).map_err(refused)?;
+    let (next, label) = core_put_measurement(&bench.inner, &edited.inner, kind, index, version)
+        .map_err(value_err)?;
     let measurement = PyEditableMeasurement {
         inner: Arc::clone(next.measurement(&label).expect("just put on")),
     };
@@ -187,7 +188,7 @@ fn start_measurement(
         pixel: [xy.0, xy.1],
     };
     let (next, label) =
-        core_start_measurement(&bench.inner, &edited.inner, endpoint).map_err(refused)?;
+        core_start_measurement(&bench.inner, &edited.inner, endpoint).map_err(value_err)?;
     let measurement = PyEditableMeasurement {
         inner: Arc::clone(next.measurement(&label).expect("just put on")),
     };
@@ -230,8 +231,8 @@ fn commit_measurement(
     origin_row: Option<u32>,
     node: &str,
 ) -> PyResult<(PyEditedReconstruction, Py<PyDict>)> {
-    let commit =
-        core_commit_measurement(&edited.inner, &measurement.inner, origin_row).map_err(refused)?;
+    let commit = core_commit_measurement(&edited.inner, &measurement.inner, origin_row)
+        .map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("index", commit.index)?;
     d.set_item("replaced", commit.replaced)?;
@@ -265,7 +266,7 @@ fn set_measurement_label(
     measurement: &PyEditableMeasurement,
     label: &str,
 ) -> PyResult<PyEditableMeasurement> {
-    let next = core_set_measurement_label(&measurement.inner, label).map_err(refused)?;
+    let next = core_set_measurement_label(&measurement.inner, label).map_err(value_err)?;
     Ok(PyEditableMeasurement {
         inner: Arc::new(next),
     })
@@ -285,7 +286,7 @@ fn set_stated_distance(
     unit: &str,
 ) -> PyResult<PyEditableMeasurement> {
     let unit = unit_named(unit)?;
-    let next = core_set_stated_distance(&measurement.inner, distance, unit).map_err(refused)?;
+    let next = core_set_stated_distance(&measurement.inner, distance, unit).map_err(value_err)?;
     Ok(PyEditableMeasurement {
         inner: Arc::new(next),
     })
@@ -314,7 +315,7 @@ fn set_measurement_endpoint(
         pixel: [xy.0, xy.1],
     };
     let next = core_set_measurement_endpoint(&edited.inner, &measurement.inner, side, endpoint)
-        .map_err(refused)?;
+        .map_err(value_err)?;
     Ok(PyEditableMeasurement {
         inner: Arc::new(next),
     })
@@ -331,7 +332,7 @@ fn set_measurement_endpoint(
 #[pyo3(signature = (text, bare_unit = "m"))]
 fn parse_stated_distance(text: &str, bare_unit: &str) -> PyResult<(f64, &'static str)> {
     let bare_unit = unit_named(bare_unit)?;
-    let (value, unit) = core_parse_stated_distance(text, bare_unit).map_err(refused)?;
+    let (value, unit) = core_parse_stated_distance(text, bare_unit).map_err(value_err)?;
     Ok((value, unit.name()))
 }
 

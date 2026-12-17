@@ -30,6 +30,7 @@ use sfmtool_core::features::kdforest::ImageKeypoints;
 
 use super::{read_keypoints, views_of};
 use crate::fileio::matches_file::PyMatchesFile;
+use crate::helpers::value_err;
 use crate::patches::views::{resolve_pyramids, PosedViews, PyramidSet};
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
@@ -110,7 +111,7 @@ impl PyNearbyTrackSources {
         let clusters = matches
             .map(|m| MatchesClusters::new(m.data(), &names))
             .transpose()
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         let mut descriptors = None;
         if let Some(paths) = sift {
             count_of("sift", paths.len())?;
@@ -145,7 +146,7 @@ impl PyNearbyTrackSources {
                 read.into_iter()
                     .map(|f| ImageDescriptors::new(f.descriptors))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
+                    .map_err(value_err)?,
             );
         }
         Ok(Self {

@@ -13,7 +13,7 @@ use sfmtool_colmap::colmap_db;
 use crate::fileio::matches::matches_data_to_py;
 use crate::helpers::{
     extract_cameras_as_sfmr, extract_optional_3x3_matrix, fixed_rows, fixed_vector, get_item,
-    matrix_3x3,
+    matrix_3x3, os_err,
 };
 
 /// Create a COLMAP SQLite database from reconstruction data.
@@ -223,8 +223,7 @@ pub fn write_colmap_db(
         frames: None,
     };
 
-    let image_ids = colmap_db::write_colmap_db(&db_path, &write_data)
-        .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+    let image_ids = colmap_db::write_colmap_db(&db_path, &write_data).map_err(os_err)?;
 
     Ok(PyList::new(py, &image_ids)?.into())
 }
@@ -247,8 +246,7 @@ pub fn read_colmap_db_matches(
     db_path: PathBuf,
     include_tvg: bool,
 ) -> PyResult<Py<PyAny>> {
-    let data = colmap_db::read_colmap_db_matches(&db_path, include_tvg)
-        .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+    let data = colmap_db::read_colmap_db_matches(&db_path, include_tvg).map_err(os_err)?;
     matches_data_to_py(py, data)
 }
 

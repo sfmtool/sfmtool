@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use sfmtool_colmap::colmap_io;
 use sfmtool_sfmr_format::SfmrCamera;
 
-use crate::helpers::{extract_cameras_as_sfmr, fixed_rows, get_item};
+use crate::helpers::{extract_cameras_as_sfmr, fixed_rows, get_item, os_err, value_err};
 use crate::PyCameraIntrinsics;
 
 /// Read a COLMAP binary reconstruction from a directory.
@@ -34,8 +34,7 @@ use crate::PyCameraIntrinsics;
 ///   observation_counts (P,) uint32.
 #[pyfunction]
 pub fn read_colmap_binary(py: Python<'_>, dir: PathBuf) -> PyResult<Py<PyAny>> {
-    let recon = colmap_io::read_colmap_binary(&dir)
-        .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
+    let recon = colmap_io::read_colmap_binary(&dir).map_err(os_err)?;
 
     let dict = PyDict::new(py);
 
@@ -44,8 +43,7 @@ pub fn read_colmap_binary(py: Python<'_>, dir: PathBuf) -> PyResult<Py<PyAny>> {
         .cameras
         .iter()
         .map(|c| {
-            let inner = sfmtool_core::CameraIntrinsics::try_from(c)
-                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            let inner = sfmtool_core::CameraIntrinsics::try_from(c).map_err(value_err)?;
             Ok(PyCameraIntrinsics { inner })
         })
         .collect::<PyResult<Vec<_>>>()?;
@@ -76,7 +74,7 @@ pub fn read_colmap_binary(py: Python<'_>, dir: PathBuf) -> PyResult<Py<PyAny>> {
         quat_data.extend_from_slice(q);
     }
     let quaternions = ndarray::Array2::from_shape_vec((n, 4), quat_data)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
+        .map_err(value_err)?
         .into_pyarray(py);
     dict.set_item("quaternions_wxyz", quaternions)?;
 
@@ -86,7 +84,7 @@ pub fn read_colmap_binary(py: Python<'_>, dir: PathBuf) -> PyResult<Py<PyAny>> {
         trans_data.extend_from_slice(t);
     }
     let translations = ndarray::Array2::from_shape_vec((n, 3), trans_data)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
+        .map_err(value_err)?
         .into_pyarray(py);
     dict.set_item("translations_xyz", translations)?;
 
@@ -119,7 +117,7 @@ pub fn read_colmap_binary(py: Python<'_>, dir: PathBuf) -> PyResult<Py<PyAny>> {
         pos_data.extend_from_slice(pt);
     }
     let positions = ndarray::Array2::from_shape_vec((p, 3), pos_data)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
+        .map_err(value_err)?
         .into_pyarray(py);
     dict.set_item("positions_xyz", positions)?;
 
@@ -128,7 +126,7 @@ pub fn read_colmap_binary(py: Python<'_>, dir: PathBuf) -> PyResult<Py<PyAny>> {
         color_data.extend_from_slice(c);
     }
     let colors = ndarray::Array2::from_shape_vec((p, 3), color_data)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
+        .map_err(value_err)?
         .into_pyarray(py);
     dict.set_item("colors_rgb", colors)?;
 
@@ -323,13 +321,13 @@ fn colmap_rigs_frames_to_py<'py>(
     result.set_item(
         "sensor_quaternions_wxyz",
         ndarray::Array2::from_shape_vec((s, 4), all_sensor_quaternions)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
+            .map_err(value_err)?
             .into_pyarray(py),
     )?;
     result.set_item(
         "sensor_translations_xyz",
         ndarray::Array2::from_shape_vec((s, 3), all_sensor_translations)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
+            .map_err(value_err)?
             .into_pyarray(py),
     )?;
 
@@ -438,8 +436,7 @@ pub fn write_colmap_binary(dir: PathBuf, data: &Bound<'_, PyDict>) -> PyResult<(
         frames: colmap_frames.as_deref(),
     };
 
-    colmap_io::write_colmap_binary(&dir, &write_data)
-        .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
+    colmap_io::write_colmap_binary(&dir, &write_data).map_err(os_err)
 }
 
 /// Extract optional rig_frame_data from the Python dict and convert to ColmapRig/ColmapFrame.

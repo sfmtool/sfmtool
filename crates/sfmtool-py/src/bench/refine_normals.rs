@@ -19,8 +19,9 @@ use sfmtool_core::camera::sampler::RegionPool;
 
 use super::normal::GrownPlaneKeywords;
 use super::pairwise_flow_normal::PairwiseFlowKeywords;
-use super::{refused, views_of};
+use super::views_of;
 use crate::helpers::kernel_err;
+use crate::helpers::value_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
@@ -413,7 +414,7 @@ fn refine_normals(
         }
     };
     // Refuse the settings before the photographs are decoded.
-    step.check().map_err(refused)?;
+    step.check().map_err(value_err)?;
     let options = RefineNormalsOptions {
         step,
         point_indexes,

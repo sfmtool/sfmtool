@@ -10,6 +10,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::helpers::value_err;
 use sfmtool_core::analysis::covered_by_finer::{
     covered_by_finer as core_covered_by_finer, CoveredByFiner, CoveredOptions, CoveredRows,
 };
@@ -152,7 +153,7 @@ pub fn covered_by_finer<'py>(
                 &Progress::none(),
             )
         })
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
 
     let c = PyDict::new(py);
     c.set_item("rows", census.rows)?;

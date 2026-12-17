@@ -21,6 +21,7 @@ use sfmtool_core::features::cluster_match::covisibility::{
 use crate::fileio::matches_file::PyMatchesFile;
 
 use super::cluster::extract_u32_1d;
+use crate::helpers::value_err;
 
 /// Extract an `(M, 2)` positions array as the `f32` pairs the kernel takes,
 /// with a clear error if the dtype or shape is wrong.
@@ -179,7 +180,7 @@ impl PyClusterCovisibility {
             positions.as_deref(),
             seed,
         )
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
         Ok(Self { inner })
     }
 
@@ -203,8 +204,8 @@ impl PyClusterCovisibility {
     #[staticmethod]
     #[pyo3(signature = (matches_file, seed=0))]
     fn from_matches(matches_file: PyRef<'_, PyMatchesFile>, seed: u64) -> PyResult<Self> {
-        let inner = CoreClusterCovisibility::from_matches(matches_file.data(), seed)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let inner =
+            CoreClusterCovisibility::from_matches(matches_file.data(), seed).map_err(value_err)?;
         Ok(Self { inner })
     }
 

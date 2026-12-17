@@ -27,7 +27,7 @@ use sfmtool_sfmr_format::{
 };
 
 use crate::helpers::{
-    dtype_name, get_item, get_optional_item, py_to_serde, read_only, serde_to_py,
+    dtype_name, get_item, get_optional_item, py_to_serde, read_only, serde_to_py, value_err,
 };
 
 /// Extract one required numpy array of a colour model dict, copied into
@@ -213,8 +213,7 @@ pub(crate) fn colour_model_to_py<'py>(
             o.set_item("trim_share", options.trim_share)?;
             o.set_item("max_rounds", options.max_rounds)?;
             o.set_item("tolerance_stops", options.tolerance_stops)?;
-            let sampler = serde_json::to_value(options.sampler)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let sampler = serde_json::to_value(options.sampler).map_err(value_err)?;
             o.set_item("sampler", serde_to_py(py, &sampler)?)?;
             o.set_item("anisotropic_threshold", options.anisotropic_threshold)?;
             c.set_item("options", o)?;

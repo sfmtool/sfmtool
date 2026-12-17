@@ -10,6 +10,7 @@ use numpy::{PyArray1, PyArray2, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::helpers::value_err;
 use nalgebra::Matrix3;
 use sfmtool_core::geometry::epipolar_estimation::{
     estimate_fundamental as core_estimate, focal_from_fundamental as core_focal,
@@ -42,8 +43,7 @@ fn estimate_to_dict<'py>(
     let rows: Vec<Vec<f64>> = (0..3)
         .map(|i| vec![f[(i, 0)], f[(i, 1)], f[(i, 2)]])
         .collect();
-    let f_arr = PyArray2::from_vec2(py, &rows)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let f_arr = PyArray2::from_vec2(py, &rows).map_err(value_err)?;
     d.set_item("f_matrix", f_arr)?;
     d.set_item("inliers", PyArray1::from_slice(py, &est.inliers))?;
     d.set_item("iterations", est.iterations)?;

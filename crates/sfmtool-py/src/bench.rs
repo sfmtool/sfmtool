@@ -50,7 +50,7 @@ use sfmtool_core::patch::self_similarity::{
 use sfmtool_core::patch::view_selection::ViewSelectParams;
 use sfmtool_core::progress::Progress;
 
-use crate::helpers::kernel_err;
+use crate::helpers::{kernel_err, value_err};
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 use crate::spatial::constellation_query::DEFAULTS as QUERY_DEFAULTS;
@@ -71,11 +71,6 @@ mod range;
 mod refine_normals;
 mod refit_points;
 mod track_at_pixel;
-
-/// Turn any core refusal into a Python `ValueError` carrying its sentence.
-fn refused<E: std::fmt::Display>(e: E) -> PyErr {
-    PyValueError::new_err(e.to_string())
-}
 
 /// The verdict `word` names.
 fn parse_verdict(word: &str) -> PyResult<Verdict> {
@@ -680,7 +675,7 @@ impl PyEditableTrack {
         let d = PyDict::new(py);
         d.set_item("patch_surface_status", rows.status.name())?;
         let heights = numpy::ndarray::Array2::from_shape_vec((r, r), rows.height_codes_y_x.clone())
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         d.set_item(
             "patch_height_codes_y_x",
             PyArray2::from_owned_array(py, heights),
@@ -934,13 +929,13 @@ impl PyBench {
         self.inner
             .replace(label, item)
             .map(Self::wrap)
-            .map_err(refused)
+            .map_err(value_err)
     }
 
     /// Take the item called `label` off the bench, every other item keeping its
     /// place. Its label is then free to be minted again.
     fn discard(&self, label: &str) -> PyResult<Self> {
-        self.inner.discard(label).map(Self::wrap).map_err(refused)
+        self.inner.discard(label).map(Self::wrap).map_err(value_err)
     }
 
     /// Rename the item called `label` to `to`.
@@ -948,7 +943,7 @@ impl PyBench {
         self.inner
             .rename(label, to)
             .map(Self::wrap)
-            .map_err(refused)
+            .map_err(value_err)
     }
 
     fn __repr__(&self) -> String {
@@ -991,7 +986,7 @@ fn create_track(
         point,
         &CreateTrackOptions { version, label },
     )
-    .map_err(refused)?;
+    .map_err(value_err)?;
     let track = PyEditableTrack {
         inner: Arc::clone(next.track(&report.label).expect("just put on")),
     };
@@ -1041,7 +1036,7 @@ fn create_cluster(
         feature,
         label: None,
     };
-    let (next, report) = core_create_cluster(&bench.inner, &seed).map_err(refused)?;
+    let (next, report) = core_create_cluster(&bench.inner, &seed).map_err(value_err)?;
     let track = PyEditableTrack {
         inner: Arc::clone(next.track(&report.label).expect("just put on")),
     };
@@ -1091,7 +1086,7 @@ fn add_observation(
         shape,
         provenance: parse_provenance(provenance, feature, inliers, point)?,
     };
-    let (next, report) = core_add_observation(&track.inner, &seed).map_err(refused)?;
+    let (next, report) = core_add_observation(&track.inner, &seed).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("observation", report.observation)?;
     d.set_item("image", report.image)?;
@@ -1118,7 +1113,7 @@ fn set_verdict(
     verdict: &str,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let (next, report) =
-        core_set_verdict(&track.inner, observation, parse_verdict(verdict)?).map_err(refused)?;
+        core_set_verdict(&track.inner, observation, parse_verdict(verdict)?).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("observation", report.observation)?;
     d.set_item("was", report.was.to_string())?;
@@ -1181,7 +1176,7 @@ fn unpin_verdict(
     observations: &Bound<'_, PyAny>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let targets = verdict_targets(&track.inner, observations)?;
-    let (next, report) = core_unpin_verdicts(&track.inner, &targets).map_err(refused)?;
+    let (next, report) = core_unpin_verdicts(&track.inner, &targets).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("unpinned", report.unpinned)?;
     d.set_item("turned_in", report.turned_in)?;
@@ -1215,7 +1210,7 @@ fn pin_verdict(
     observations: &Bound<'_, PyAny>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let targets = verdict_targets(&track.inner, observations)?;
-    let (next, report) = core_pin_verdicts(&track.inner, &targets).map_err(refused)?;
+    let (next, report) = core_pin_verdicts(&track.inner, &targets).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("pinned", report.pinned)?;
     d.set_item("changed", report.changed)?;
@@ -1249,7 +1244,7 @@ fn set_reference(
     track: &PyEditableTrack,
     observation: usize,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
-    let (next, report) = core_set_reference(&track.inner, observation).map_err(refused)?;
+    let (next, report) = core_set_reference(&track.inner, observation).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("observation", report.observation)?;
     d.set_item("was", report.was)?;
@@ -1306,7 +1301,7 @@ fn translate_patch_to_pixel(
         Viewpoint::Observation(observation),
         pixel,
     )
-    .map_err(refused)?;
+    .map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("observation", report.observation)?;
     d.set_item("image", report.image)?;
@@ -1355,7 +1350,7 @@ fn translate_patch(
         &edited.inner,
         nalgebra::Vector3::new(by[0], by[1], by[2]),
     )
-    .map_err(refused)?;
+    .map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item(
         "by",
@@ -1402,7 +1397,7 @@ fn tilt_patch(
         &edited.inner,
         nalgebra::Vector3::new(normal[0], normal[1], normal[2]),
     )
-    .map_err(refused)?;
+    .map_err(value_err)?;
     let d = tilt_report_dict(py, &report)?;
     Ok((
         PyEditableTrack {
@@ -1465,8 +1460,8 @@ fn sight_observation(
     observation: usize,
     pixel: [f64; 2],
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
-    let (next, report) =
-        core_sight_observation(&track.inner, &edited.inner, observation, pixel).map_err(refused)?;
+    let (next, report) = core_sight_observation(&track.inner, &edited.inner, observation, pixel)
+        .map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("observation", report.observation)?;
     d.set_item("image", report.image)?;
@@ -1513,10 +1508,10 @@ fn resize_patch(
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let moved_edge = match moved_edge {
         None => None,
-        Some(word) => Some(word.parse::<Edge>().map_err(refused)?),
+        Some(word) => Some(word.parse::<Edge>().map_err(value_err)?),
     };
-    let (next, report) =
-        core_resize_patch(&track.inner, &edited.inner, half_length, moved_edge).map_err(refused)?;
+    let (next, report) = core_resize_patch(&track.inner, &edited.inner, half_length, moved_edge)
+        .map_err(value_err)?;
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),
@@ -1546,7 +1541,7 @@ fn resize_patch_to_pixel(
     edge: &str,
     pixel: [f64; 2],
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
-    let edge: Edge = edge.parse().map_err(refused)?;
+    let edge: Edge = edge.parse().map_err(value_err)?;
     let (next, report) = core_resize_patch_to_pixel(
         &track.inner,
         &edited.inner,
@@ -1554,7 +1549,7 @@ fn resize_patch_to_pixel(
         edge,
         pixel,
     )
-    .map_err(refused)?;
+    .map_err(value_err)?;
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),
@@ -1580,7 +1575,7 @@ fn spin_patch(
     angle_rad: f64,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let (next, report) =
-        core_spin_patch(&track.inner, &edited.inner, angle_rad).map_err(refused)?;
+        core_spin_patch(&track.inner, &edited.inner, angle_rad).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("degrees", report.degrees)?;
     d.set_item("changed", report.changed)?;
@@ -1610,7 +1605,7 @@ fn shape_observation(
     shape: [[f64; 2]; 2],
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let (next, report) =
-        core_shape_observation(&track.inner, observation, shape).map_err(refused)?;
+        core_shape_observation(&track.inner, observation, shape).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("observation", report.observation)?;
     d.set_item("image", report.image)?;
@@ -2190,7 +2185,7 @@ fn split(
     observations: Vec<usize>,
 ) -> PyResult<(PyBench, Py<PyDict>)> {
     let (next, report) =
-        core_split(&bench.inner, &edited.inner, label, &observations).map_err(refused)?;
+        core_split(&bench.inner, &edited.inner, label, &observations).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("label", report.label)?;
     d.set_item("moved", report.moved)?;
@@ -2212,7 +2207,7 @@ fn split(
 /// ``observation_count``.
 #[pyfunction]
 fn duplicate(py: Python<'_>, bench: &PyBench, label: &str) -> PyResult<(PyBench, Py<PyDict>)> {
-    let (next, report) = core_duplicate(&bench.inner, label).map_err(refused)?;
+    let (next, report) = core_duplicate(&bench.inner, label).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("label", report.label)?;
     d.set_item("from", report.from)?;
@@ -2251,7 +2246,7 @@ fn commit(
     track: &PyEditableTrack,
     node: &str,
 ) -> PyResult<(PyEditedReconstruction, Py<PyDict>)> {
-    let (next, report) = core_commit(&edited.inner, &track.inner).map_err(refused)?;
+    let (next, report) = core_commit(&edited.inner, &track.inner).map_err(value_err)?;
     let d = PyDict::new(py);
     d.set_item("point", report.point)?;
     d.set_item("changed", report.changed)?;
@@ -2367,7 +2362,7 @@ fn search_descriptors(
                 &Progress::none(),
             )
         })
-        .map_err(refused)?;
+        .map_err(value_err)?;
     let d = search_report_dict(py, &report)?;
     Ok((
         PyEditableTrack {

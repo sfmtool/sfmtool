@@ -34,10 +34,9 @@ use sfmtool_core::patch::cluster_refine::{CellStatus, LoopStop};
 use sfmtool_core::progress::Progress;
 use sfmtool_matches_format::ClusterCellStatus;
 
-use super::{
-    evaluate_report_dict, fit_options, refused, tilt_report_dict, views_of, PyEditableTrack,
-};
+use super::{evaluate_report_dict, fit_options, tilt_report_dict, views_of, PyEditableTrack};
 use crate::helpers::kernel_err;
+use crate::helpers::value_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
@@ -816,7 +815,7 @@ fn finite_difference_normal(
         ),
     };
     // Refuse the settings before the photographs are decoded.
-    options.check().map_err(refused)?;
+    options.check().map_err(value_err)?;
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
@@ -1018,7 +1017,7 @@ fn grid_plane_normal(
         ..defaults
     };
     // Refuse the settings before the photographs are decoded.
-    options.check().map_err(refused)?;
+    options.check().map_err(value_err)?;
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
@@ -1326,7 +1325,7 @@ fn grown_plane_normal(
     }
     .options();
     // Refuse the settings before the photographs are decoded.
-    options.check().map_err(refused)?;
+    options.check().map_err(value_err)?;
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);

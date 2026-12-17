@@ -17,6 +17,7 @@ use numpy::{PyArray1, PyArray2, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::helpers::value_err;
 use nalgebra::{Matrix3, Vector3};
 use sfmtool_core::geometry::relative_pose::{
     estimate_essential_rays as core_essential, fit_ray_rotation as core_rotation, EpipolarSide,
@@ -53,8 +54,7 @@ fn matrix_to_py<'py>(py: Python<'py>, m: &Matrix3<f64>) -> PyResult<Bound<'py, P
     let rows: Vec<Vec<f64>> = (0..3)
         .map(|i| vec![m[(i, 0)], m[(i, 1)], m[(i, 2)]])
         .collect();
-    PyArray2::from_vec2(py, &rows)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+    PyArray2::from_vec2(py, &rows).map_err(value_err)
 }
 
 fn parse_side(name: &str) -> PyResult<EpipolarSide> {

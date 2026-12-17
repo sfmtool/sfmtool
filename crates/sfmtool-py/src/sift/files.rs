@@ -25,6 +25,7 @@ use sfmtool_core::Progress;
 use crate::progress::{cancelled_err, run, PyProgress, Watch};
 
 use super::extract::{feature_options_error, feature_options_from_dict, parse_sift_params};
+use crate::helpers::value_err;
 
 /// Extract SIFT features with the sfmtool backend and write each image's
 /// `.sift` file, skipping an image whose `.sift` is at least as new as it.
@@ -145,8 +146,7 @@ pub fn default_concurrent_images(
     );
     let category = py.get_type::<pyo3::exceptions::PyUserWarning>();
     for text in warnings.into_inner().unwrap_or_else(|e| e.into_inner()) {
-        let message = std::ffi::CString::new(text)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let message = std::ffi::CString::new(text).map_err(value_err)?;
         PyErr::warn(py, &category, &message, 1)?;
     }
     Ok(count)

@@ -15,7 +15,7 @@ use sfmtool_sfmr_format::{
 use crate::format_errors::{read_err, write_err};
 use crate::helpers::{
     dtype_name, extract_cameras_as_sfmr, extract_rig_frame_data, get_item, get_optional_item,
-    py_to_serde, py_to_u128_bytes, rig_frame_data_to_py, serde_to_py, u128_bytes_to_py,
+    py_to_serde, py_to_u128_bytes, rig_frame_data_to_py, serde_to_py, u128_bytes_to_py, value_err,
 };
 use crate::PyCameraIntrinsics;
 
@@ -166,8 +166,7 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
         .cameras
         .iter()
         .map(|c| {
-            let inner = sfmtool_core::CameraIntrinsics::try_from(c)
-                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            let inner = sfmtool_core::CameraIntrinsics::try_from(c).map_err(value_err)?;
             Ok(PyCameraIntrinsics { inner })
         })
         .collect::<PyResult<Vec<_>>>()?;

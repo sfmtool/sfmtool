@@ -93,11 +93,11 @@ pub fn triangulate_batch(
     let dict = PyDict::new(py);
     dict.set_item(
         "points",
-        PyArray2::from_vec2(py, &points).map_err(|e| PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &points).map_err(value_err)?,
     )?;
     dict.set_item(
         "eigenvalues",
-        PyArray2::from_vec2(py, &eigenvalues).map_err(|e| PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &eigenvalues).map_err(value_err)?,
     )?;
     dict.set_item("condition_number", PyArray1::from_vec(py, condition))?;
     dict.set_item("in_front_of_all_cameras", PyArray1::from_vec(py, in_front))?;

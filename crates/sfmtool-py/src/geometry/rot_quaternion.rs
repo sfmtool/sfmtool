@@ -3,6 +3,7 @@
 
 //! Python wrapper for the sfmtool-core RotQuaternion type.
 
+use crate::helpers::value_err;
 use nalgebra::{Matrix3, Vector3};
 use numpy::{IntoPyArray, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
@@ -138,8 +139,7 @@ impl PyRotQuaternion {
         let data: Vec<Vec<f64>> = (0..3)
             .map(|r| (0..3).map(|c| mat[(r, c)]).collect())
             .collect();
-        numpy::PyArray2::from_vec2(py, &data)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+        numpy::PyArray2::from_vec2(py, &data).map_err(value_err)
     }
 
     /// Return as a [w, x, y, z] numpy array.

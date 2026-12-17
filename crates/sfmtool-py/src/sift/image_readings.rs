@@ -15,11 +15,7 @@ use sfmtool_core::features::sift::{
     ImageReadings, ImageToGray,
 };
 
-use crate::helpers::{py_to_serde, serde_to_py};
-
-fn value_error(e: impl std::fmt::Display) -> PyErr {
-    PyValueError::new_err(e.to_string())
-}
+use crate::helpers::{py_to_serde, serde_to_py, value_err};
 
 /// The conversion from an image's colour samples to its grey samples.
 ///
@@ -58,7 +54,7 @@ impl PyImageToGray {
                 ))
             })?),
         };
-        let inner = ImageToGray::new(formula, bits).map_err(value_error)?;
+        let inner = ImageToGray::new(formula, bits).map_err(value_err)?;
         Ok(Self { inner })
     }
 
@@ -69,7 +65,7 @@ impl PyImageToGray {
     ///     ValueError: if the formula does not parse.
     #[staticmethod]
     fn from_gray_formula(formula: &str) -> PyResult<Self> {
-        let inner = ImageToGray::from_gray_formula(formula).map_err(value_error)?;
+        let inner = ImageToGray::from_gray_formula(formula).map_err(value_err)?;
         Ok(Self { inner })
     }
 
@@ -89,7 +85,7 @@ impl PyImageToGray {
         } else {
             py_to_serde(py, value)?
         };
-        let inner = ImageToGray::from_json(&json).map_err(value_error)?;
+        let inner = ImageToGray::from_json(&json).map_err(value_err)?;
         Ok(Self { inner })
     }
 
@@ -159,7 +155,7 @@ impl PyImageReadings {
     fn new(sharpness: f32, gradient_structure_tensor_xx_yy_xy: [f32; 3]) -> PyResult<Self> {
         ImageReadings::new(sharpness, gradient_structure_tensor_xx_yy_xy)
             .map(|inner| Self { inner })
-            .map_err(value_error)
+            .map_err(value_err)
     }
 
     #[getter]
@@ -276,7 +272,7 @@ pub fn image_readings_from_rgb(
     let to_gray = &image_to_gray.inner;
     let inner = py
         .detach(|| core_image_readings_from_rgb(width, height, data, to_gray))
-        .map_err(value_error)?;
+        .map_err(value_err)?;
     Ok(PyImageReadings { inner })
 }
 

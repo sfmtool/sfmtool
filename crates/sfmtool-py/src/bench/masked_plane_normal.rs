@@ -19,8 +19,9 @@ use sfmtool_core::bench::{
 use sfmtool_core::camera::sampler::RegionPool;
 
 use super::normal::{normal_report_dict, sequence_dict};
-use super::{fit_options, refused, views_of, PyEditableTrack};
+use super::{fit_options, views_of, PyEditableTrack};
 use crate::helpers::kernel_err;
+use crate::helpers::value_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
@@ -374,7 +375,7 @@ fn masked_plane_normal(
         grown_plane: d.grown_plane,
     };
     // Refuse the settings before the photographs are decoded.
-    options.check().map_err(refused)?;
+    options.check().map_err(value_err)?;
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);

@@ -10,19 +10,18 @@
 
 use std::sync::Arc;
 
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::reconstruction::measurement_endpoint::{
     endpoint_views as core_endpoint_views, resolve_distance_measurements as core_resolve_all,
     resolve_measurement_endpoint as core_resolve, CandidateStanding, EndpointCandidate,
-    EndpointCost, EndpointPosition, EndpointRefusal, EndpointResolution, EndpointView,
-    MeasurementEndpointOptions,
+    EndpointCost, EndpointPosition, EndpointResolution, EndpointView, MeasurementEndpointOptions,
 };
 use sfmtool_core::reconstruction::EditedReconstruction;
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
+use crate::helpers::value_err;
 
 /// The options, each keyword left `None` taking its default.
 #[allow(clippy::too_many_arguments)]
@@ -193,7 +192,7 @@ impl PySfmrReconstruction {
         let value = edited(self);
         let resolved = py
             .detach(|| core_resolve(&value, image, [xy.0, xy.1], &opts))
-            .map_err(|e: EndpointRefusal| PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         resolution_to_py(py, &resolved)
     }
 
@@ -261,7 +260,7 @@ impl PySfmrReconstruction {
         let value = edited(self);
         let views = py
             .detach(|| core_endpoint_views(&value, image, [xy.0, xy.1], &opts))
-            .map_err(|e: EndpointRefusal| PyValueError::new_err(e.to_string()))?;
+            .map_err(value_err)?;
         let out = PyList::empty(py);
         for v in &views {
             out.append(view_to_py(py, v)?)?;

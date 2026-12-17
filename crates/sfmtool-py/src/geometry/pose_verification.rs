@@ -85,7 +85,7 @@ fn read_verify_inputs(
     // The kernels read the magnitude alone, so the substrate reloads without
     // the vector column (its entries stay zero).
     let neighborhood = DisplacementNeighborhood::from_arrays(&pi, &pj, &pc, &pd, None, n_img)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
 
     Ok(VerifyInputs {
         clusters,
@@ -364,13 +364,11 @@ pub fn repair_poses<'py>(
     let t_rows: Vec<Vec<f64>> = out.translations.iter().map(|t| t.to_vec()).collect();
     d.set_item(
         "quaternions_wxyz",
-        PyArray2::from_vec2(py, &q_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &q_rows).map_err(value_err)?,
     )?;
     d.set_item(
         "translations",
-        PyArray2::from_vec2(py, &t_rows)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        PyArray2::from_vec2(py, &t_rows).map_err(value_err)?,
     )?;
     d.set_item("repaired", PyArray1::from_slice(py, &out.repaired))?;
     d.set_item(

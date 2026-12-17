@@ -245,10 +245,9 @@ fn check_releases(
 ///         or a sequence of image indices whose camera centres are averaged,
 ///         with ``-1`` (or an empty sequence) for none. A finite ``distance``
 ///         requires one; ``+inf`` and ``NaN`` rows ignore it.
-///     free_points_cross: Solve free points in inverse depth and decide at the
-///         end of the solve whether each is stored as a position or a
-///         direction (default True). ``False`` keeps each free point in the
-///         representation it is handed in.
+///     free_points_cross: Let each free point come back as a position or a
+///         direction, whichever the solve decides (default True). ``False``
+///         keeps each free point in the representation it is handed in.
 ///     protected: Optional (n_obs,) bool mask of protected observations, which
 ///         no trim gate removes and which take the loss scale
 ///         ``protected_loss_scale * loss_scale``.
@@ -264,26 +263,22 @@ fn check_releases(
 ///         spline (at least two coefficients and a positive
 ///         ``bspline_theta_max`` / ``bspline_rho_max``). Exclusive with
 ///         ``opt_k1``.
-///     opt_pp: Release each camera's principal point, on any model; it needs
-///         no focal release beside it. A candidate step that would put a
-///         principal point outside its image is rejected.
+///     opt_pp: Release each camera's principal point, on any model.
 ///     opt_image_f: Release each image's focal scale, on the models ``opt_f``
-///         admits. The camera's focal is held in the solve and takes the
-///         images' mean after every round. The scale is solved, held and
-///         re-centred as its log ``log(1 + focal)``, so that mean is the
-///         geometric mean of ``1 + focal``.
+///         admits. The images' mean scale, the geometric mean of
+///         ``1 + focal``, is moved into the camera's focal after every round.
 ///     opt_image_pp: Release each image's principal-point offset, on any
-///         model. The camera's principal point is held in the solve and takes
-///         the images' mean after every round.
+///         model. The images' mean offset is moved into the camera's
+///         principal point after every round.
 ///     opt_image_radial_bspline: Release each image's radial correction.
 ///         Every camera must be SFMTOOL_PINHOLE with a positive, finite
 ///         ``bspline_rho_max`` and a spline that is empty or has at least two
-///         coefficients. The mean of the camera's images' corrections is held
-///         through each round and moved into the camera's spline after it.
+///         coefficients. The images' mean correction is moved into the
+///         camera's spline after every round.
 ///     opt_image_rolling_shutter: Release each image's rolling-shutter rates.
 ///         Every camera must be SFMTOOL_PINHOLE and have a
 ///         ``rolling_shutter_scanlines`` entry. The mean of the camera's
-///         images' rates is held at its value when the solve starts.
+///         images' rates keeps its starting value.
 ///     image_adjustments: Optional (n_img, 3) float64 array of each image's
 ///         intrinsic adjustment, ``[focal, a_x, a_y]``: the focal scale (the
 ///         image's focal is the camera's times ``1 + focal``) and the
@@ -304,13 +299,9 @@ fn check_releases(
 ///         rates are read on. A camera whose images have non-zero rates, or
 ///         that releases them, needs one; for any other camera it is not
 ///         read.
-///     bspline_trend: The support weight ``κ`` (positive and finite, default
-///         ``0.01``) of the trend regularization of a released spline: a
-///         coefficient with much less data than ``κ`` of the camera's
-///         best-supported one is placed by a global ``a·τ² + b·τ³`` trend that
-///         the well-supported coefficients decide, and an ``SFMTOOL_FISHEYE``
-///         step must keep the camera's farthest observation within reach.
-///         ``None`` turns it off, leaving the second-difference penalty alone.
+///     bspline_trend: The support weight ``κ`` of the trend regularization of
+///         a released spline (positive and finite, default ``0.01``); ``None``
+///         turns it off.
 ///     bspline_trend_cubic: Whether the trend carries the ``τ³`` term (default
 ///         ``True``); read only with ``bspline_trend``.
 ///     image_prior: Optional dict choosing the widths of the prior on a

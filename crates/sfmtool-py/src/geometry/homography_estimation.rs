@@ -9,6 +9,7 @@ use numpy::{PyArray1, PyArray2, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::helpers::value_err;
 use sfmtool_core::geometry::homography_estimation::{
     estimate_homography as core_estimate, HomographyEstimate, HomographyOptions,
 };
@@ -39,8 +40,7 @@ fn estimate_to_dict<'py>(
     let rows: Vec<Vec<f64>> = (0..3)
         .map(|i| vec![h[(i, 0)], h[(i, 1)], h[(i, 2)]])
         .collect();
-    let h_arr = PyArray2::from_vec2(py, &rows)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let h_arr = PyArray2::from_vec2(py, &rows).map_err(value_err)?;
     d.set_item("h_matrix", h_arr)?;
     d.set_item("inliers", PyArray1::from_slice(py, &est.inliers))?;
     d.set_item("iterations", est.iterations)?;

@@ -8,6 +8,7 @@ use numpy::IntoPyArray;
 use pyo3::prelude::*;
 
 use super::rot_quaternion::{extract_f64_vec, PyRotQuaternion};
+use crate::helpers::value_err;
 
 /// Rigid body transformation: rotation + translation, no scale.
 ///
@@ -136,8 +137,7 @@ impl PyRigidTransform {
         let data: Vec<Vec<f64>> = (0..3)
             .map(|r| (0..3).map(|c| mat[(r, c)]).collect())
             .collect();
-        numpy::PyArray2::from_vec2(py, &data)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+        numpy::PyArray2::from_vec2(py, &data).map_err(value_err)
     }
 
     /// Compute the inverse translation origin: -R^T * t.

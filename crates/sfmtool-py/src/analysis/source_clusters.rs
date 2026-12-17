@@ -153,11 +153,11 @@ pub fn source_clusters<'py>(
     // join itself.
     let uv = PyArray1::from_vec(py, out.obs_uv)
         .reshape([n_sel, 2])
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
     dict.set_item("obs_uv", uv)?;
     let shape = PyArray1::from_vec(py, out.obs_shape)
         .reshape([n_sel, 2, 2])
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        .map_err(value_err)?;
     dict.set_item("obs_shape", shape)?;
     dict.set_item("n_selected", n_sel)?;
     Ok(dict.into_any().unbind())
