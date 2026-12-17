@@ -82,7 +82,7 @@ def test_the_step_runs_end_to_end_and_its_summary_states_the_report(workspace):
     # The summary's figures are those of the binding's own report of the
     # same run.
     images = list(DemoScene.render().photographs)
-    _, report = calibrated.clear_inconsistent_colour(
+    expected, report = calibrated.clear_inconsistent_colour(
         images, pair_max_angle_deg=180, pair_max_scale_ratio=1e6, min_null_pairs=1
     )
     for line in _summary(report, calibrated.observation_count):
@@ -94,10 +94,20 @@ def test_the_step_runs_end_to_end_and_its_summary_states_the_report(workspace):
     judged = re.search(r"Judged (\d+) of (\d+) views: (\d+) clean", output)
     assert int(judged[1]) == report["counts"]["judged"]
     assert int(judged[2]) == calibrated.observation_count
-    # The file written holds what the report says.
+    assert int(judged[3]) == report["counts"]["clean"]
+    # The file written is the binding's result: its observations, and the
+    # reference views the step chose again for the points whose reference
+    # view was flagged.
     retired = int((report["observation_decisions"] == 3).sum())
     assert cleared.observation_count == calibrated.observation_count - retired
     assert cleared.point_count == calibrated.point_count - len(report["dropped_points"])
+    changed = report["reference_change_points"]
+    assert len(changed) > 0
+    assert (cleared.reference_observations == expected.reference_observations).all()
+    assert (
+        cleared.reference_observations[changed]
+        != calibrated.reference_observations[changed]
+    ).all()
 
 
 def test_the_summary_states_each_part_of_a_report():
