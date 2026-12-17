@@ -37,6 +37,7 @@ from . import (
     BundleAdjustTransform,
     CalibrateColourModelTransform,
     ClassifyPointsAtInfinityTransform,
+    ClearInconsistentColourTransform,
     DropColourModelTransform,
     DropImageAdjustmentsTransform,
     DropPatchBitmapsTransform,
@@ -716,6 +717,41 @@ def parse_calibrate_colour_model_params(param: str) -> CalibrateColourModelTrans
     return CalibrateColourModelTransform(images=images)
 
 
+# The --clear-inconsistent-colour keys, each with its caster; they are the
+# keyword arguments of SfmrReconstruction.clear_inconsistent_colour, which
+# owns the defaults and refuses a value outside its range.
+_CLEAR_INCONSISTENT_COLOUR_KEYS: dict[str, Callable[[str], object]] = {
+    "texel_quantile": float,
+    "view_quantile": float,
+    "max_flagged_share_surface": float,
+    "max_flagged_share_flat": float,
+    "min_null_pairs": int,
+    "pair_max_angle_deg": float,
+    "pair_max_scale_ratio": float,
+    "sampler": str,
+}
+
+
+def parse_clear_inconsistent_colour_params(
+    param: str,
+) -> ClearInconsistentColourTransform:
+    """Parse a ``--clear-inconsistent-colour`` ``key=value`` string.
+
+    An empty string takes the binding's defaults. A negative
+    ``min_null_pairs``, which the binding's unsigned count could not take, is
+    a usage error here, naming the value; any other value reaches the step,
+    which refuses one outside its range.
+    """
+    option = "--clear-inconsistent-colour"
+    kwargs = _parse_kv_params(param, option, _CLEAR_INCONSISTENT_COLOUR_KEYS)
+    pairs = kwargs.get("min_null_pairs")
+    if pairs is not None and pairs < 0:
+        raise click.UsageError(
+            f"{option} min_null_pairs must not be negative, got {pairs}"
+        )
+    return ClearInconsistentColourTransform(**kwargs)
+
+
 def _parse_find_points_at_infinity(param: str, max_features: int | None):
     """Parse ``eps_deg[,desc_thresh[,min_views[,sigma_px]]]``.
 
@@ -847,6 +883,12 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
         ),
     ),
     "--drop-colour-model": ("none", lambda _p, _: DropColourModelTransform()),
+    "--clear-inconsistent-colour": (
+        "optional",
+        lambda p, _: _parse_optional(
+            p, "--clear-inconsistent-colour", parse_clear_inconsistent_colour_params
+        ),
+    ),
     "--remove-narrow-tracks": (
         "required",
         lambda p, _: _parse_scalar(

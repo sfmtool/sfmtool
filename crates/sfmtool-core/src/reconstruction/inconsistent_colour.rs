@@ -692,6 +692,31 @@ pub fn clear_inconsistent_colour(
     clear_inconsistent_colour_at_views(recon, &views, pool, options, &rest)
 }
 
+/// `Ok` where [`clear_inconsistent_colour`] can run on `recon`, and
+/// otherwise the error it returns before it reads anything:
+/// [`ClearInconsistentColourError::NotCalibrated`] where the colour model has
+/// no calibrated image, and
+/// [`ClearInconsistentColourError::NoInlineKeypoints`] where the
+/// reconstruction has no inline keypoints. The step makes this check itself;
+/// a caller that reads photographs for it can make it first.
+pub fn can_clear_inconsistent_colour(
+    recon: &SfmrReconstruction,
+) -> Result<(), ClearInconsistentColourError> {
+    let stored = recon.colour_model();
+    if !stored
+        .model()
+        .images()
+        .iter()
+        .any(|record| record.calibrated)
+    {
+        return Err(ClearInconsistentColourError::NotCalibrated);
+    }
+    if recon.keypoints_xy().is_none() {
+        return Err(ClearInconsistentColourError::NoInlineKeypoints);
+    }
+    Ok(())
+}
+
 fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
     (recon.image_set.images.iter())
         .map(|image| {
@@ -779,11 +804,9 @@ pub fn clear_inconsistent_colour_at_views(
             images: image_count,
         });
     }
+    can_clear_inconsistent_colour(recon)?;
     let stored = recon.colour_model();
     let model = stored.model();
-    if !model.images().iter().any(|record| record.calibrated) {
-        return Err(ClearInconsistentColourError::NotCalibrated);
-    }
     let Some(keypoints) = recon.keypoints_xy() else {
         return Err(ClearInconsistentColourError::NoInlineKeypoints);
     };

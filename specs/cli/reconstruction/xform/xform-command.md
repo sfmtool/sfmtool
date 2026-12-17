@@ -36,7 +36,8 @@ sfm xform in.sfmr out.sfmr --translate 3,5,-2 --rotate 0,1,0,+25deg
 
 The steps that read photographs through pyramids (`--refine-normals`,
 `--refine-keypoints`, `--localize-keypoints`, `--fill-surface-gaps`,
-`--add-patch-bitmaps`, `--drop-patch-surfaces` and `--calibrate-colour-model`) read
+`--add-patch-bitmaps`, `--drop-patch-surfaces`, `--calibrate-colour-model` and
+`--clear-inconsistent-colour`) read
 them with
 `ImagePyramidSet.read(recon, cache=…)`
 ([patch-cloud.md](../../../core/patch/patch-cloud.md#cameraviews)), the
@@ -1034,6 +1035,27 @@ no camera with a vignetting curve and no calibration record. It reads no
 file, and is a no-op, with the line `No colour model to drop`, on a
 reconstruction that holds the identity model. See
 [drop-colour-model-command.md](drop-colour-model-command.md).
+
+#### `--clear-inconsistent-colour [<params>]`
+
+Compares each view of each point with what the point's other views agree
+on, texel by texel, through the colour model, in the workspace's
+photographs (§ "Photographs"), and where a view differs by more than two
+nearly identical views of the reconstruction differ, clears that view's
+visibility bits there, or retires its observation where too much of its
+patch differs; a point left with fewer than two observations is dropped
+([clear-inconsistent-colour.md](../../../core/reconstruction/clear-inconsistent-colour.md)).
+Its optional `key=value` parameters are the settings of
+`SfmrReconstruction.clear_inconsistent_colour`. It needs an
+`embedded_patches` reconstruction whose colour model calibrates an image.
+
+```bash
+--calibrate-colour-model --clear-inconsistent-colour
+--clear-inconsistent-colour max_flagged_share_surface=0.5
+```
+
+See [clear-inconsistent-colour-command.md](clear-inconsistent-colour-command.md)
+for the keys, the output and the summary.
 
 ### Heavy Columns
 

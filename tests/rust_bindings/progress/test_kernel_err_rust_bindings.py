@@ -34,6 +34,7 @@ _ERROR_TYPES = {
     "BuildError",
     "AddImageToTracksError",
     "ColourCalibrationError",
+    "ClearInconsistentColourError",
     "SpawnError",
     "PatchCloudError",
     "CloudRenderError",
