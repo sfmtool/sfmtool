@@ -178,6 +178,8 @@ sfmtool/
 │   │       ├── colormap.rs           # Shared colour ramps for overlays
 │   │       ├── context_menu.rs       # The context-menu builder every panel opens with
 │   │       ├── metrics.rs            # Reprojection error, ray angles, triangulation diagnostics
+│   │       ├── texture.rs            # RGB thumbnails expanded to egui's RGBA ColorImage
+│   │       ├── widget_name.rs        # The AccessKit name of a control no visible text names
 │   │       ├── platform/
 │   │       │   ├── mod.rs
 │   │       │   ├── macos.rs      # The application menu's Quit made a close request; the Dock icon
@@ -239,6 +241,8 @@ is prepended the same way rather than declaring those values again. See
 | `context_menu.rs` | `on_secondary_click(&response)`, the builder every context menu in the window is opened with. It is `egui::Popup::context_menu` restricted to `clicked_by(Secondary)`, since egui's own builder also opens on a long touch, and on Windows the left mouse button reaches egui as a touch contact, so a left press rested for 0.8 s would otherwise put the menu up. `on_secondary_click_where(&response, here)` is its form for a widget that hit-tests its own parts, such as the Image Browser strip, and `once_decided(&response, open, at)` its form for the 3D view's menu, which opens at the click's place once the pick at the click's pixel is read back. Its module documentation gives the reason in full. |
 | `fonts.rs` | The viewer's fonts: egui's bundled `FontDefinitions` with Hack added as the proportional family's last face, installed on the egui context when it is made; `fonts/system.rs` adds faces the operating system has for Han, Kana and Hangul once text needs them, after checking each file with skrifa, the font parser egui uses. See § "Fonts" below. |
 | `metrics.rs` | Triangulation numerics: per-observation reprojection error and ray angle, whole-track condition number and inverse-depth z-score, and the widest pairwise ray angle. At the crate root because three surfaces quote the same numbers — Track View's table, the Image Detail overlay's heatmaps, and the MCP `get_point` tool. |
+| `texture.rs` | `thumbnail_color_image`, which expands one display thumbnail, 3-channel RGB, into the RGBA `egui::ColorImage` the Image Browser uploads, reading the extent off the thumbnail rather than assuming the 128-pixel edge the `.sfmr` format stores, and `rgb_to_color_image` under it. Image Detail's photograph tiles, which have one to four channels, are converted by `texture_image` in `image_detail/photograph_tiles.rs`. |
+| `widget_name.rs` | `set_widget_name(&response, name)`, which gives a control its own AccessKit label: a control that no visible text names, such as a number box followed only by a unit, and a button that shows only a glyph. A control with a label beside it is linked to that label with `Response::labelled_by` instead. The rule for how each is worded, and the name `get_widgets` lists it under, is in [mcp-server.md](mcp-server.md) § "`get_widgets`". |
 
 ---
 

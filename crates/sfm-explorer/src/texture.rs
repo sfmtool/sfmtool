@@ -1,24 +1,20 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! RGB → RGBA expansion for egui texture uploads.
+//! RGB → RGBA expansion for the egui texture uploads of the display
+//! thumbnails.
 //!
-//! egui wants `ColorImage` (RGBA); every image source the viewer holds is
-//! 3-channel RGB: the display thumbnails (a file's
-//! [`ImageSet::thumbnails_y_x_rgb`], or the rows the open built) and
-//! the photograph tiles in [`crate::state::AppState`]'s photograph cache, which
-//! Image Detail expands as it uploads them
-//! (`image_detail::photograph_tiles`). Three panels used to expand it
-//! themselves, and the copies disagreed: two derived the output extent from the
-//! data while the third hard-coded 128, which is the thumbnail edge the `.sfmr`
-//! format happens to pin today.
+//! egui wants `ColorImage` (RGBA), and a display thumbnail is 3-channel RGB: a
+//! file's [`ImageSet::thumbnails_y_x_rgb`], or the rows the open built. The
+//! Image Browser uploads each through [`thumbnail_color_image`], which reads
+//! the extent off the thumbnail rather than assuming the 128-pixel edge the
+//! `.sfmr` format stores. Both the extent and the bytes come from the one view
+//! because [`egui::ColorImage::from_rgba_unmultiplied`] asserts
+//! `size[0] * size[1] * 4 == rgba.len()`: an extent named apart from the bytes
+//! would abort on a reconstruction whose thumbnails have another size.
 //!
-//! That disagreement was a latent abort rather than a cosmetic one:
-//! [`egui::ColorImage::from_rgba_unmultiplied`] asserts
-//! `size[0] * size[1] * 4 == rgba.len()`, so the moment a reconstruction
-//! carried thumbnails of any other size, the hard-coded panel panicked while
-//! its neighbour rendered fine. Both extents now come from the same place the
-//! bytes do.
+//! Image Detail's photograph tiles, which have one to four channels, are not
+//! expanded here: `image_detail::photograph_tiles` converts them itself.
 //!
 //! [`ImageSet::thumbnails_y_x_rgb`]: sfmtool_core::ImageSet::thumbnails_y_x_rgb
 

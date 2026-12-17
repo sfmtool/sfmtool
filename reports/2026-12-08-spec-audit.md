@@ -673,8 +673,12 @@ Every 2026-11-14 check-6 status line was re-checked against the specs and the fo
 
 No spec names these, by module, file or main symbol (greps of `specs/` outside `drafts/`): `crates/sfmtool-core/src/bench/read_failure.rs` (39 lines, `pub(crate)`), `geometry/polynomial.rs` (90 lines, `pub(crate)`; the cubic and quadratic roots the Lambda Twist and 7-point solvers share), `patch/relief_scene.rs` (test-only), `crates/sfm-explorer/src/texture.rs` (59 lines), `src/sfmtool/_cli_utils.py` (56 lines). All are small internal helpers and acceptable as unspecced; `texture.rs` belongs in the module table of `gui/architecture.md`.
 
+> _Status (2026-12-16): **Done** for `texture.rs` — `gui/architecture.md` lists it in the crate tree and the module table, and its module documentation no longer says Image Detail's photograph tiles go through it (they are converted by `image_detail::photograph_tiles`, which takes one to four channels), branch `fix-1216-21-widget-name-texture-spec`. The other four are left unspecced as the finding allows._
+
 ### `crates/sfm-explorer/src/widget_name.rs`
 **What it does:** `set_widget_name` gives a control that has no visible label its AccessKit name; 25 call sites. **Why it matters:** indirectly user-facing: screen readers and the MCP `get_widgets` tool read these names, and no spec states which controls get a name or how it is worded. **Recommendation:** add a note to `specs/gui/architecture.md` (the module table and one paragraph on the naming rule), or to `gui/mcp-server.md` where `get_widgets` is specified.
+
+> _Status (2026-12-16): **Done** — `gui/architecture.md` lists `widget_name.rs` in the crate tree and the module table, saying which controls `set_widget_name` names and that a control with a label beside it is linked to it with `Response::labelled_by`; the table row points at `mcp-server.md` § "`get_widgets`", which already states the naming rule and how each name is worded, rather than repeating it, branch `fix-1216-21-widget-name-texture-spec`._
 
 ### `src/sfmtool/_undistort_images.py`
 **What it does:** implements `sfm undistort` (699 lines): the per-image remap, the output workspace, the rewritten reconstruction. **Why it matters:** user-facing. `undistort-command.md` describes the behaviour but never names the module or `undistort_reconstruction_images`, and the module carries a `progress_callback` parameter no caller passes (carried below). **Recommendation:** add the code pointer to `specs/cli/image-processing/undistort-command.md`.
