@@ -170,12 +170,13 @@ patch at its projection.
 
 The Python binding `PatchCloud.localize_keypoints` exposes these seeds as the
 optional `patch_keypoints` parameter: a dict `point_index -> [[x, y] |
-None, ...]` in source-image pixels, one entry per view of that point's view
-set, in order. A `None` entry seeds that view at the projection while the
+None, ...]` in source-image pixels, one entry per patch view of that point,
+in order. A `None` entry seeds that view at the projection while the
 other views keep their explicit seeds. A point absent from the dict, and
 every point when the parameter is `None` (the default), is seeded at its
-projection in every view. This differs from `refine_keypoints`'s
-`patch_keypoints`, which accepts only `[x, y]` pairs. The binding raises
+projection in every view. `refine_keypoints` takes `patch_keypoints` in the
+same shape, `None` entries included; there a point absent from the dict
+takes its seeds from the reconstruction. The binding raises
 `ValueError` for a seed list whose length differs from the point's patch views,
 for a point that is not in the cloud, and for a point that `point_indexes`
 excludes.

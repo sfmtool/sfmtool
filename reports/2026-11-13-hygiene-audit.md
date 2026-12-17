@@ -311,6 +311,8 @@ All 16 files (4,369 lines) were read in full, with Python probes against the reb
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-16): **Done** — the locals `sets` in `localize_keypoints`, `refine_keypoints` and `args.rs`'s `reference_positions` are now `patch_views`, and the "view set" docstrings and comments say patch views; `select_views` documents `admitted` as uint32; "image indices" in the patch bindings' docstrings is "image indexes"; "today's behaviour" is gone; `from_reconstruction` says it builds a patch per 3D point; `refine_keypoints` takes `None` seeds as `localize_keypoints` does, seeding that view at its projection (`specs/core/patch/candidate-track-spawning.md` updated, tested in `test_refine_keypoints_explicit_seeds_override_recon_default_on_embedded`); the three member-coherence matrix reshapes `expect` the kernel's `k×k` invariant. `progress` was already in both Args lists and `cloud.rs` already used `kernel_err`, branch `fix-1216-23-patch-binding-names`._
+
 **Cut the design argument from the `validate_member_coherence` docstring**
 - Location: `member_coherence.rs:41-43,58-89` (a 145-line block); `localize_keypoints.rs:96-103`.
 - Problem: the `self_bar_k` (18 lines) and `exoneration_ratio` (14 lines) entries argue the design (occluder ZNCC 0.85-0.95, "structural vs spectral"); the binding shares 92 eight-word phrases with `specs/core/patch/member-coherence-validation.md`.

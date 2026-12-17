@@ -30,7 +30,7 @@ pub struct PyPatchCloud {
 
 #[pymethods]
 impl PyPatchCloud {
-    /// Build one oriented patch per finite 3D point of a reconstruction.
+    /// Build one oriented patch per 3D point of a reconstruction.
     ///
     /// Args:
     ///     recon: The reconstruction.

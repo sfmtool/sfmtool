@@ -129,7 +129,7 @@ pub(super) fn parse_extent(
 pub(super) fn reference_positions(
     reference_images: Option<&std::collections::HashMap<i64, Option<i64>>>,
     point_indexes: &[u32],
-    sets: &[Vec<u32>],
+    patch_views: &[Vec<u32>],
     n_images: u32,
 ) -> PyResult<Option<Vec<Option<usize>>>> {
     let Some(map) = reference_images else {
@@ -157,11 +157,11 @@ pub(super) fn reference_positions(
     Ok(Some(
         point_indexes
             .iter()
-            .zip(sets)
-            .map(|(pid, set)| {
+            .zip(patch_views)
+            .map(|(pid, views)| {
                 let image = map.get(&i64::from(*pid)).copied().flatten()?;
                 let image = u32::try_from(image).ok()?;
-                set.iter().position(|&v| v == image)
+                views.iter().position(|&v| v == image)
             })
             .collect(),
     ))

@@ -79,13 +79,15 @@ impl PyPatchCloud {
     ///     patch_keypoints: Optional explicit per-view seed overrides:
     ///         ``point_index -> [[x, y], ...]`` in **source-image** pixels,
     ///         parallel to that point's entry in ``patch_views`` (one ``[x, y]``
-    ///         per view, in order). When ``patch_views`` is also given, each
-    ///         point's ``patch_keypoints`` length must match its
-    ///         ``patch_views`` length. These seeds **override** the recon-default
-    ///         seeds for those points and let the refiner align to keypoints
-    ///         produced by an upstream localizer (e.g.
-    ///         :meth:`localize_keypoints`) rather than the per-observation
-    ///         seeds the recon already carries.
+    ///         per view, in order). An entry may be ``None`` instead of an
+    ///         ``[x, y]`` pair, seeding that view at the point's own projection
+    ///         ``project_i(X_p)``, as :meth:`localize_keypoints` does. When
+    ///         ``patch_views`` is also given, each point's ``patch_keypoints``
+    ///         length must match its ``patch_views`` length. These seeds
+    ///         **override** the recon-default seeds for those points and let
+    ///         the refiner align to keypoints produced by an upstream localizer
+    ///         (e.g. :meth:`localize_keypoints`) rather than the
+    ///         per-observation seeds the recon already carries.
     ///
     ///         For a point absent from this map (or for the whole map when
     ///         ``patch_keypoints=None``, the default), seeds come from the
@@ -110,9 +112,9 @@ impl PyPatchCloud {
     ///     reference_images: Optional mapping ``point_index -> image_index`` naming
     ///         each point's reference observation, the view whose render is the
     ///         template and whose keypoint is not moved. A point absent from the
-    ///         map, mapped to ``None`` or ``-1``, or whose image is not in its view
-    ///         set, has the reference-view rule pick one from the renders at the
-    ///         starting keypoints, as :meth:`localize_keypoints` does.
+    ///         map, mapped to ``None`` or ``-1``, or whose image is not one of its
+    ///         patch views, has the reference-view rule pick one from the renders
+    ///         at the starting keypoints, as :meth:`localize_keypoints` does.
     ///         A point index the cloud does not have, or an image index that is
     ///         neither ``-1`` nor one of the scene's images, raises ``ValueError``. Pass the
     ///         ``reference_image`` that :meth:`localize_keypoints` reported so
@@ -170,7 +172,7 @@ impl PyPatchCloud {
         max_offset_px: f64,
         min_grazing_cos: f64,
         point_indexes: Option<Vec<u32>>,
-        patch_keypoints: Option<std::collections::HashMap<u32, Vec<[f64; 2]>>>,
+        patch_keypoints: Option<std::collections::HashMap<u32, Vec<Option<[f64; 2]>>>>,
         render_bitmaps: bool,
         reference_images: Option<std::collections::HashMap<i64, Option<i64>>>,
         progress: Option<PyRef<'_, PyProgress>>,
@@ -231,11 +233,12 @@ impl PyPatchCloud {
             })
             .collect();
 
-        let mut sets = match recon_opt {
+        let patch_view_map = patch_views;
+        let mut patch_views = match recon_opt {
             Some(recon) => track_views_from_reconstruction(recon, &self.inner),
             None => vec![Vec::new(); self.inner.len()],
         };
-        if let Some(map) = &patch_views {
+        if let Some(map) = &patch_view_map {
             for vs in map.values() {
                 if let Some(&bad) = vs.iter().find(|&&i| i >= n_images) {
                     return Err(PyValueError::new_err(format!(
@@ -244,18 +247,18 @@ impl PyPatchCloud {
                     )));
                 }
             }
-            for (set, &pid) in sets.iter_mut().zip(&self.inner.point_indexes) {
+            for (views_of_patch, &pid) in patch_views.iter_mut().zip(&self.inner.point_indexes) {
                 if let Some(vs) = map.get(&pid) {
-                    *set = vs.clone();
+                    *views_of_patch = vs.clone();
                 }
             }
         }
         let selected_mask: Option<std::collections::HashSet<u32>> =
             point_indexes.map(|ids| ids.into_iter().collect());
         if let Some(keep) = &selected_mask {
-            for (set, &pid) in sets.iter_mut().zip(&self.inner.point_indexes) {
+            for (views_of_patch, &pid) in patch_views.iter_mut().zip(&self.inner.point_indexes) {
                 if !keep.contains(&pid) {
-                    set.clear();
+                    views_of_patch.clear();
                 }
             }
         }
@@ -263,14 +266,15 @@ impl PyPatchCloud {
         let references = reference_positions(
             reference_images.as_ref(),
             &self.inner.point_indexes,
-            &sets,
+            &patch_views,
             n_images,
         )?;
 
-        // Per-view seeds in source-image px, one per view in the (final) view
-        // set, in order. Sourced in priority:
-        //   1. Explicit `patch_keypoints[pid]` from the caller — wraps every
-        //      slot in `Some(...)`, overriding any recon-default for that point.
+        // Per-view seeds in source-image px, one per patch view (after the
+        // `patch_views` map is applied), in order. Sourced in priority:
+        //   1. Explicit `patch_keypoints[pid]` from the caller, overriding any
+        //      recon-default for that point; a `None` slot seeds that view at
+        //      its projection.
         //   2. Otherwise, when the recon has inline per-observation keypoints
         //      (an embedded_patches recon), each view's slot is `Some(stored)`
         //      where the track has an observation for that (pid, image_index),
@@ -304,12 +308,12 @@ impl PyPatchCloud {
                         )));
                     }
                 }
-                let set_len = sets[idx].len();
-                if seeds.len() != set_len {
+                let view_count = patch_views[idx].len();
+                if seeds.len() != view_count {
                     return Err(PyValueError::new_err(format!(
                         "patch_keypoints[{pid}] has {} seeds but the point has {} patch views",
                         seeds.len(),
-                        set_len,
+                        view_count,
                     )));
                 }
             }
@@ -350,23 +354,23 @@ impl PyPatchCloud {
                     .collect()
             });
 
-        // Each patch's seeds, one per view of its set: the caller's, else the
+        // Each patch's seeds, one per patch view: the caller's, else the
         // stored keypoint of each view the point has an observation in, else
         // `None` (the projection).
         let seeds: Vec<Vec<Option<[f64; 2]>>> = self
             .inner
             .point_indexes
             .iter()
-            .zip(&sets)
+            .zip(&patch_views)
             .map(
-                |(pid, set)| match patch_keypoints.as_ref().and_then(|m| m.get(pid)) {
-                    Some(user_seeds) => user_seeds.iter().map(|&kp| Some(kp)).collect(),
+                |(pid, views_of_patch)| match patch_keypoints.as_ref().and_then(|m| m.get(pid)) {
+                    Some(user_seeds) => user_seeds.clone(),
                     None => match &stored_kp_map {
-                        Some(m) => set
+                        Some(m) => views_of_patch
                             .iter()
                             .map(|&img| m.get(&(*pid, img)).copied())
                             .collect(),
-                        None => vec![None; set.len()],
+                        None => vec![None; views_of_patch.len()],
                     },
                 },
             )
@@ -380,7 +384,7 @@ impl PyPatchCloud {
                 return Vec::new();
             };
             let pid = self.inner.point_indexes[i];
-            sets[i]
+            patch_views[i]
                 .iter()
                 .map(|&img| {
                     rows.get(&(pid, img)).and_then(|&row| {
@@ -399,7 +403,7 @@ impl PyPatchCloud {
                 &self.inner,
                 &views,
                 &RegionPool::for_kernel_call(),
-                &sets,
+                &patch_views,
                 Some(&seeds),
                 references.as_deref(),
                 Some(&surfaces_of),
