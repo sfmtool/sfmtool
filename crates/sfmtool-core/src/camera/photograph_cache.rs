@@ -473,20 +473,9 @@ struct Kept {
 
 /// The share of the cache's budget under which the decode a read through a
 /// photograph makes ([`Asked::Read`]) keeps every tile of the photograph until
-/// the next decode, as a `get`'s does.
-///
-/// Kept whole, the rest of the decode is there for the next renders of the
-/// same photograph, which a bulk kernel taking its points by reference image
-/// reads next, rather than being dropped before the used tiles of photographs
-/// the kernel has finished with. That pays while the budget holds several
-/// photographs. When it holds about one or fewer, keeping one photograph
-/// whole pushes out the few tiles the other views of the same point need, and
-/// keeping only the tiles asked for decodes less, so above this share a read's
-/// decode is evicted as a tile request's is. Half is the line between the two:
-/// on `dino_dog_toy` at 50 MB (about four photographs) sparing halves the
-/// display bitmaps' decodes, and on six 128 px photographs under a budget of
-/// one, sparing made the refit's renders decode about four times as often
-/// (`specs/core/camera/photograph-cache.md` § "Budget and eviction").
+/// the next decode, as a `get`'s does; above it, the decode is evicted as a
+/// tile request's is. `specs/core/camera/photograph-cache.md` § "Budget and
+/// eviction" gives the reason and the measurements that put it at half.
 const READ_SPARING_SHARE: f64 = 0.5;
 
 /// Whether the decode of a read through a photograph whose tiles are
@@ -959,52 +948,24 @@ impl Inner {
 }
 
 /// Decoded photographs as photograph tiles, keyed by path, shared across
-/// threads.
+/// threads, under a byte budget for the tiles kept and a build budget for the
+/// whole decodes in progress on it.
 ///
-/// A decode is `ImageU8::read_rgb` of the file, cut into tiles of
-/// [`PhotographCacheOptions::tile_size`] with their borders, level by level,
-/// of the pyramid [`ImageU8Pyramid::from_image`] builds at
-/// [`ImageU8Pyramid::full_levels`] of the photograph's own size, so each
-/// photograph's depth is set by its image; the pyramid is never held whole,
-/// and only the tiles are kept. The tiles a request asked for are kept as
-/// used and the rest of the decode as unused. [`Self::get`] and
-/// [`Self::get_many`] answer a [`TiledPhotograph`] that holds no tile and reads
-/// each through the cache, which decodes the photograph again for a tile it no
-/// longer keeps; they decode only a photograph none of whose tiles is kept.
-/// Under a budget of 0 the cache keeps nothing, and the photograph they answer
-/// holds every tile of the decode that made it. A photograph with a side over
-/// [`MAX_JPEG_SIDE`] is refused from its header, before any decode, as
-/// [`GetError::TooLarge`]. A file that cannot be read or is refused is
-/// remembered as its error and costs nothing against the budget. An entry
-/// records the file's length and modification time when it is made; `get` and
-/// `get_many` compare them with the file on disk and decode again when they
-/// differ, so a remembered failure is also retried once the file appears or
-/// changes.
+/// [`Self::get`] and [`Self::get_many`] answer a [`TiledPhotograph`] that
+/// holds no tile and reads each through the cache, reading again a tile the
+/// cache no longer keeps; under a budget of 0 the cache keeps nothing, and an
+/// in-core photograph they answer holds every tile of the decode that made
+/// it. Each photograph is cut into tiles of
+/// [`PhotographCacheOptions::tile_size`] at [`ImageU8Pyramid::full_levels`]
+/// of its own size. Two callers asking for one path decode it once, the
+/// second waiting and polling its own `Progress` every [`SLOT_WAIT_POLL`].
+/// [`Self::reserve_builds`] never waits and grants at least one decode, so a
+/// caller always makes progress.
 ///
-/// When a decode takes the bytes kept over the budget, tiles are dropped
-/// until the total is back under it: the unused before the used, the least
-/// recently asked for first, and never one the decode's own request asked
-/// for (every tile of a `get`'s decode). Only the cache's `Arc` is dropped: a
-/// caller still holding a tile keeps its pixels alive, and a photograph `get`
-/// answered reads a tile it needs that was dropped by decoding the file
-/// again.
+/// `specs/core/camera/photograph-cache.md` gives the eviction order, the
+/// build budget, the slots and their cancellation, and the remembered
+/// failures.
 ///
-/// Each path has one slot. The caller that finds the tiles it asks for not
-/// kept marks the slot as being made and decodes; the others wait on it,
-/// looking at their own `Progress` every [`SLOT_WAIT_POLL`], and stop with
-/// [`GetError::Cancelled`] when it is cancelled, leaving the decode to its
-/// maker. A maker that is cancelled between the decode and cutting the tiles,
-/// or that unwinds, leaves the slot as it found it, and a waiter decodes in
-/// its place.
-///
-/// Every whole decode is first reserved on the cache's build count, an atomic
-/// that belongs to this cache alone, against
-/// [`PhotographCacheOptions::build_budget_bytes`]. Nothing waits on the
-/// count: [`Self::reserve_builds`] grants at least one decode, so a caller
-/// always makes progress, and [`Self::try_reserve_build`] is refused when its
-/// decode does not fit while another decode is reserved.
-///
-/// [`ImageU8Pyramid::from_image`]: crate::camera::image::ImageU8Pyramid::from_image
 /// [`ImageU8Pyramid::full_levels`]: crate::camera::image::ImageU8Pyramid::full_levels
 pub struct PhotographCache {
     /// What the cache keeps and counts, shared with every photograph
@@ -1274,59 +1235,34 @@ impl PhotographCache {
 
     /// The photograph at `path`, which holds its layout and the cache's handle
     /// on its tiles and no pixel, decoding it into tiles when none of them is
-    /// kept. Waits while another thread is decoding
-    /// the same path, and then answers from its decode rather than decoding
-    /// a second time; if that thread is cancelled or unwinds, the first
-    /// waiter decodes in its place. An error when the file does not exist,
-    /// cannot be read, or has a side over [`MAX_JPEG_SIDE`]; that answer is
-    /// remembered until `forget` or `clear`, or until the file's length or
-    /// modification time changes.
+    /// kept, or, out of core, making its mipmap in the slot when its mip level
+    /// files are missing or stale. Waits while another caller decodes or makes
+    /// the same path and answers from its work, or does the work in its place
+    /// if that caller stops. A decode or build it makes is reserved with
+    /// [`Self::reserve_builds`]; it holds no share while it waits.
     ///
-    /// A decode keeps every tile as unused, so tiles a panel or a kernel's
-    /// tile read asks for are evicted after them, and never evicts one of its
-    /// own tiles. The photograph reads each tile through the cache, as
-    /// [`Self::get_tile`] does: one the cache still keeps it takes, marking
-    /// it used, and one the cache has evicted it reads by decoding the
-    /// photograph again, reserving with [`Self::reserve_builds`], waiting
-    /// while another caller decodes it, and polling the `Progress` of the
-    /// render that reads it. Such a read fails with
-    /// [`PhotographReadError::NotFound`] when the file is gone,
-    /// [`PhotographReadError::Changed`] when its length, modification time or
-    /// size are not the ones the photograph was decoded from, and the error
-    /// of a decode that fails otherwise. The photograph holds the cache's
-    /// state alive, so it stays readable after the cache is dropped.
+    /// The photograph reads each tile through the cache, reading again one
+    /// the cache has evicted, and holds the cache's state alive, so it stays
+    /// readable after the cache is dropped. Under a budget of 0 an in-core
+    /// photograph holds every tile of the decode that made it. A build reports
+    /// its phases `decode`, `reduce` and `encode` through `progress`; nothing
+    /// else is reported. A caller with nothing to cancel passes
+    /// `&Progress::none()`, and one already inside a rayon parallel loop calls
+    /// this rather than [`Self::get_many`].
     ///
-    /// Under a budget of 0 the cache keeps nothing, so the photograph holds
-    /// every tile of the decode that made it while the caller holds it, and
-    /// its reads decode nothing.
+    /// `specs/core/camera/photograph-cache.md` § "Reads through the cache"
+    /// gives what a read of the photograph does and how it fails, and
+    /// § "Making a mipmap" what a build does.
     ///
-    /// An out-of-core photograph whose mipmap is current is answered from its
-    /// files, decoding nothing. One whose mip level files are missing or
-    /// stale has its mipmap made in the slot, as a decode is, the files then
-    /// read as the build returned them; a build whose files could not be
-    /// written is read from memory, its bytes counted against the budget,
-    /// with a warning through `progress`. A build that fails is
-    /// [`GetError::Unreadable`] naming the photograph, remembered as a
-    /// failed decode is. A caller waiting on another caller's build reads
-    /// what it made; one that takes over from a maker that stopped makes only
-    /// the levels whose files are not current.
+    /// # Errors
     ///
-    /// Polls `progress` for cancellation while it waits, every
-    /// [`SLOT_WAIT_POLL`], after its own decode, before it cuts the tiles,
-    /// and between a build's stages, and answers [`GetError::Cancelled`] when
-    /// it is cancelled, remembering nothing. A build reports its phases
-    /// `decode`, `reduce` and `encode` through `progress`, counting levels;
-    /// nothing else is reported. A caller with nothing to cancel passes
-    /// `&Progress::none()`.
-    ///
-    /// A decode or build it makes is reserved with [`Self::reserve_builds`]
-    /// when it has marked the slot as being made, whether its tiles were not
-    /// kept or a stopped maker has just left it, and given back when the
-    /// decode or build ends, is cancelled or unwinds. It holds no share while
-    /// it waits.
-    ///
-    /// A caller already inside a rayon parallel loop calls this rather than
-    /// [`Self::get_many`].
+    /// A [`GetError`] when the file does not exist, cannot be read, has a
+    /// side over [`MAX_JPEG_SIDE`] or is in a workspace whose file is
+    /// invalid, or when its mipmap's build fails, remembered until `forget`
+    /// or `clear`, or until the file or its workspace file changes (§ "A
+    /// changed file and remembered failures"); and
+    /// [`GetError::Cancelled`], remembering nothing, when `progress` is
+    /// cancelled while it waits, decodes or builds.
     pub fn get(
         &self,
         path: &Path,
@@ -1424,43 +1360,22 @@ impl PhotographCache {
     }
 
     /// `get` for every path, the misses decoded in parallel on the rayon
-    /// pool. Returns one entry per path, in order, and the tally the caller's
-    /// phase note reports.
+    /// pool. Returns one entry per path, in order, `None` for a path that
+    /// could not be read, and the tally the caller's phase note reports.
     ///
-    /// Each photograph it answers is one `get` answers, so the answers hold no
-    /// tile and the call holds no pyramid: what it decodes stays in the cache,
-    /// within its budget, and a render of an answer whose tiles were evicted
-    /// decodes it again.
+    /// Each photograph it answers is one `get` answers, so the call holds no
+    /// pyramid. It resolves each path's layout first, reserving nothing, and
+    /// then makes the misses, whole decodes and missing or stale mipmaps, in
+    /// groups as large as [`Self::reserve_builds`] grants, so the work in
+    /// progress on the cache stays within the build budget
+    /// (`specs/core/camera/photograph-cache.md` § "The build budget").
     ///
-    /// It first resolves each path's layout, reserving nothing: a path the
-    /// cache answers as it is now is answered, and so is an out-of-core
-    /// photograph whose mipmap it finds current (a header read and a check of
-    /// the coarsest mip level file's record), read from its files. Every
-    /// other path is a miss, an in-core photograph none of whose tiles is
-    /// kept or an out-of-core one whose mipmap is missing or stale, its size
-    /// read from its header. It then makes the misses in groups, one
-    /// parallel loop a group and the groups one after another, each group as
-    /// many as [`Self::reserve_builds`] grants when it is decided, at most the
-    /// rayon pool's size and at least one, each member reserving a whole
-    /// decode, which a mipmap's build holds too. So the decodes and builds
-    /// in progress on the cache stay within the build budget, past it only by
-    /// the one [`Self::reserve_builds`] grants when none fits. A member that
-    /// finds its path being decoded or made by another caller keeps its share
-    /// while it waits, since it may take the work over, and gives it back
-    /// when it ends.
-    ///
-    /// A member decodes an in-core photograph whole, and makes the mipmap of
-    /// an out-of-core one, as [`Self::get`] does, passing on the build's
-    /// messages through `progress` but not its phases.
-    ///
-    /// Counts `images` through `progress` as each path is answered, reports
-    /// the value `mipmaps_made`, the mipmaps this call has made so far, as
-    /// each of its builds finishes, each reported under a lock so the counts
-    /// and the values arrive in order whichever worker reports, and polls `progress` for cancellation
-    /// before each path and as [`Self::get`] polls it. It opens no phase of
-    /// its own: the caller names the phase (the viewer's is `decode images`)
-    /// and writes its note from the tally, and may add [`Self::stats`] to
-    /// it.
+    /// Counts `images` through `progress` as each path is answered, and
+    /// reports the value `mipmaps_made`, the mipmaps this call has made so
+    /// far, as each build finishes, both in order whichever worker reports;
+    /// passes on a build's messages but not its phases, and opens no phase of
+    /// its own. Polls `progress` for cancellation before each path and as
+    /// [`Self::get`] polls it.
     ///
     /// # Errors
     ///
