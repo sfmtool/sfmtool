@@ -330,7 +330,7 @@ pub(super) struct BenchTrackUniforms {
     /// Near clip distance, which the shader clips segments against and reads
     /// the scene's own view-space depth back out of the reversed-Z buffer with.
     pub(crate) near: f32,
-    /// World units, the figure's own `4h`.
+    /// Scene units, the figure's own `4h`.
     pub(crate) fog_distance: f32,
     /// Physical pixels to a panel point, which turns the instances' widths
     /// and radii into pixels.

@@ -94,7 +94,7 @@ impl SurfacePatch {
 
     /// The patch coordinates `(s, t)` of the world position `x`, projected
     /// onto the patch's plane along its normal, and its offset along the
-    /// normal in world units.
+    /// normal in scene units.
     pub(super) fn coordinates_of(&self, x: &Vector3<f64>) -> (f64, f64, f64) {
         let q = x - self.centre;
         (
@@ -229,7 +229,7 @@ pub(super) fn shared(a: &[u32], b: &[u32]) -> Vec<u32> {
 }
 
 /// The parallax rate at `at` for a surface with unit normal `normal`: the
-/// pixels a point of the surface moves in one of `views` per world unit the
+/// pixels a point of the surface moves in one of `views` per scene unit the
 /// surface is displaced along its normal, when the point is held on the line
 /// of sight of another. The median over the ordered pairs of views, or `None`
 /// where no pair gives a number.
@@ -239,7 +239,7 @@ pub(super) fn shared(a: &[u32], b: &[u32]) -> Vec<u32> {
 /// angle between the line and the normal, and the rate of the pair `(i, j)`
 /// is how far that moves the point's projection in view `j`, per unit `δ`. It
 /// is taken by projecting the displaced point through view `j`'s own camera,
-/// so it holds for any camera model. `step` is the `δ` used, in world units.
+/// so it holds for any camera model. `step` is the `δ` used, in scene units.
 pub(super) fn parallax_rate(
     images: &[ProjectedImage<'_>],
     views: &[u32],

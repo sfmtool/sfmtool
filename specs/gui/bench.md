@@ -1098,7 +1098,7 @@ where it finds none eligible;
 [../core/patch/reference-view.md](../core/patch/reference-view.md)
 § "The stored bitmap"), and the
 colour at its centre, moving nothing. It then scores every row against the new
-bitmap (core's `score_bitmap`), since the evaluation's own bitmap scores were
+bitmap (core's `score_bitmap`), since the evaluation's own scores were
 read before there was one. The three run as one call, core's
 `evaluate_rendering_bitmap`, which takes the bitmap and the scores from the
 tiles the evaluation already rendered where its reference-view rule ran over

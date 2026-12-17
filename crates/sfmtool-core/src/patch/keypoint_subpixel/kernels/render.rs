@@ -165,7 +165,7 @@ pub(in crate::patch::keypoint_subpixel) fn render_core_with_jg(
 /// only the 2-DOF in-plane offset `δ` moves, so every render of the pair is the
 /// same patch→image map at a slightly different sub-pixel shift. This tile is
 /// that map, rendered once over an expanded patch-grid-aligned grid (`R + 2·pad`
-/// per side, one tile texel = one patch-grid pixel in world units, centred at
+/// per side, one tile texel = one patch-grid pixel in scene units, centred at
 /// the view's **seed** offset); a core render at offset `(au, av)` then becomes
 /// a continuous **cubic-spline read** of the tile at the (shared-per-call)
 /// fractional tile shift `(au, av) − seed + pad`. At an exactly-integer shift

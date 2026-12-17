@@ -230,7 +230,7 @@ pub(super) fn rounds_dict<'py>(
 /// ``sigma_deg`` and ``turn_deg`` (each ``None`` where the patch was not
 /// turned) and ``rounds``, one dict per round in the order run, with
 /// ``plane_normal`` (the plane the crops were rendered on, facing the views),
-/// ``sample_spacing`` (world units per grid sample) and ``samples_per_patch``
+/// ``sample_spacing`` (scene units per grid sample) and ``samples_per_patch``
 /// (both ``NaN`` where no view saw the plane), ``crop_half_width`` (grid
 /// samples), ``crops``, ``pairs``, ``radii``, ``outcome`` (that round's,
 /// on that round alone), ``chosen_radius``, ``normal`` (the round's answer,

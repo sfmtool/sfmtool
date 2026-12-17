@@ -234,7 +234,7 @@ fn a_plane_is_measured_flat_and_seen_whole_by_every_view() {
 }
 
 /// Where a ray from `c` along `d` meets the plane through `WORLD` facing `n`,
-/// in the coordinates of [`basis`]`(n)`, world units from `WORLD`.
+/// in the coordinates of [`basis`]`(n)`, scene units from `WORLD`.
 fn plane_coordinates(n: Vector3<f64>, c: [f64; 3], d: [f64; 3]) -> Option<[f64; 2]> {
     let (e1, e2) = basis(n);
     let (cv, dv) = (Vector3::from(c), Vector3::from(d));

@@ -177,7 +177,7 @@ finds no eligible `in` sighting ([../patch/reference-view.md](../patch/reference
 stored bitmap"), on the reconstruction's own bitmap grid where it stores one,
 and the colour is read off the tile's centre where that texel carries colour.
 Every row is then scored against
-the new bitmap, so the rows' bitmap scores are the new bitmap's. A
+the new bitmap, so the rows' scores are the new bitmap's. A
 reconstruction that stores a bitmap per point can therefore take the track in
 a commit as it is returned.
 

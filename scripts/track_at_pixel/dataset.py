@@ -5,7 +5,7 @@
 
 The harness needs four things the checked-in ground truth does not carry: a
 workspace it may write into, a ``.sift`` file per image (the constellation
-query is over detected keypoints), a ``.kdf`` descriptor index over those files
+query is over detected keypoints), a ``.kdf`` SIFT index over those files
 in the reconstruction's own image order, so a match names a reconstruction image
 directly, and a cluster-patches ``.matches`` file built from that same index.
 ``prepare`` builds all four in a cache directory, never beside the source

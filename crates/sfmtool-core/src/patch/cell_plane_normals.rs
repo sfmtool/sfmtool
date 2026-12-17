@@ -224,7 +224,7 @@ pub struct CellPlaneNormal {
     /// degrees-of-freedom corrected), before any floor; `NaN` where not
     /// triangulated.
     pub cell_residual_px: [f64; 9],
-    /// Weighted RMS of the cells' distances from the plane, world units;
+    /// Weighted RMS of the cells' distances from the plane, scene units;
     /// `NaN` when no plane was fitted.
     pub plane_rms: f64,
     /// `λ_mid / λ_max` of the live cells' scatter, projected onto the fitted

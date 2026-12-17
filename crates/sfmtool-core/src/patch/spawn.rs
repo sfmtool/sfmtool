@@ -200,7 +200,7 @@ impl std::fmt::Display for SpawnError {
             SpawnError::ParentAtInfinity { parent } => write!(
                 f,
                 "parents contains {parent}, whose patch is a point at infinity; \
-                 candidate spawning displaces a frame in world units and triangulates \
+                 candidate spawning displaces a frame in scene units and triangulates \
                  a finite position, so only finite parents can be spawned from"
             ),
             SpawnError::ViewOutOfRange {
@@ -253,7 +253,7 @@ pub fn check_spawn_requests(
         });
     }
     for &parent in parents {
-        // The offsets displace the frame in world units and the output is a
+        // The offsets displace the frame in scene units and the output is a
         // triangulated 3D position; a point at infinity has neither, so an
         // infinity parent is a caller mistake rather than a candidate that
         // could fail a gate.
@@ -294,7 +294,7 @@ pub fn check_spawn_requests(
 /// parallelism of its own, and its results are deterministic.
 ///
 /// Candidates are built **finite** (`w = 1`): the offsets displace the frame in
-/// world units and the output is a triangulated 3D position, neither of which a
+/// scene units and the output is a triangulated 3D position, neither of which a
 /// point at infinity has, so a parent at infinity is refused.
 ///
 /// The photographs are read through `pool`, the region pool the caller made

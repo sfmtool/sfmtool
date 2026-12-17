@@ -78,7 +78,7 @@ pub struct GridPlanePatchFrame {
     pub v_axis: [f64; 3],
     /// `u_axis × v_axis`.
     pub normal: [f64; 3],
-    /// Half-size along `(u, v)`, world units.
+    /// Half-size along `(u, v)`, scene units.
     pub half_extent: [f64; 2],
 }
 
@@ -182,7 +182,7 @@ pub struct GridPlaneCell {
     /// is scaled by `σ²`. `NaN` where not triangulated.
     pub sigma_px: f64,
     /// The position's variance along the normal the final weights were
-    /// computed with, world units squared; `NaN` where no plane was fitted.
+    /// computed with, scene units squared; `NaN` where no plane was fitted.
     pub normal_variance: f64,
     /// The inverse of that variance; `0` where no plane was fitted.
     pub precision_weight: f64,
@@ -229,14 +229,14 @@ pub struct GridPlanePlane {
     /// one.
     pub determinacy: NormalDeterminacy,
     /// The eigenvalues, ascending, of the live cells' equal-weight scatter
-    /// projected onto the fitted plane, world units squared; the verdict
+    /// projected onto the fitted plane, scene units squared; the verdict
     /// reads their last two.
     pub scatter_eigenvalues: [f64; 3],
     /// `λ_mid / λ_max` of that scatter; `NaN` when no plane was fitted.
     pub anisotropy: f64,
     /// `(Σw)² / Σw²` over the weighted cells; `NaN` when no plane was fitted.
     pub n_eff: f64,
-    /// The weighted rms distance of the cells from the plane, world units.
+    /// The weighted rms distance of the cells from the plane, scene units.
     pub plane_rms: f64,
     /// The predicted precision of the normal, degrees, along the weaker and
     /// the stronger in-plane axis of the weighted scatter; `NaN` under no

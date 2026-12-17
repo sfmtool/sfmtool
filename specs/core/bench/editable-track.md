@@ -539,7 +539,7 @@ pub struct ShapeReport {
     pub changed: bool,
 }
 
-// Grow it from a descriptor index, which reads a file and no photograph.
+// Grow it from a SIFT index, which reads a file and no photograph.
 pub fn search_descriptors(
     track: &EditableTrack,
     observation: usize,
@@ -679,7 +679,7 @@ pub fn fit(
 // in `TrackPayload::reference`) and colour where the track-stage patch stands,
 // and move nothing. A cluster, a track with no patch frame, one with fewer than
 // two `in` sightings that carry a keypoint, and one whose `in` rows the rule
-// finds none eligible among come back unchanged. The rows' bitmap scores still read the old bitmap, so a
+// finds none eligible among come back unchanged. The rows' scores still read the old bitmap, so a
 // caller scores them against the new one with `score_bitmap` afterwards. An
 // observation naming an image `images` holds no view for is refused
 // (`EvaluateError::NoView`).
@@ -693,7 +693,7 @@ pub fn render_bitmap_in_place(
 ) -> Result<EditableTrack, EvaluateError>;
 
 // Score every row of a track-stage track against the bitmap it holds, writing
-// the bitmap scores `evaluate` writes and changing nothing else. A track with no
+// the scores `evaluate` writes and changing nothing else. A track with no
 // patch frame or no bitmap comes back unchanged.
 pub fn score_bitmap(
     track: &EditableTrack,
@@ -819,8 +819,8 @@ pub struct GridPlaneCells {
     pub cell_rays: [u32; 9],
     pub cell_weight: [f64; 9],
     pub view_cells: Vec<[CellStatus; 9]>,     // per observation, each cell's registration status
-    pub plane_rms: f64,                       // world units
-    pub plane_offset: f64,                    // plane from the centre along the normal, world units
+    pub plane_rms: f64,                       // scene units
+    pub plane_offset: f64,                    // plane from the centre along the normal, scene units
     pub working_resolution: u32,              // the grid side every render was made on
     pub iterations: u8,                       // renders made
     pub stop: LoopStop,                       // the piecewise loop's stop reasons
@@ -1153,9 +1153,10 @@ origin is decide whether a commit replaces a point or creates one.
 
 **The track source is provenance, not an origin.** `source` is where a track
 was read from when it was read from a point or a patch file: the source
-reconstruction's content hash, the point's index and the world unit, which a
-save writes into the file's `source` ([patch-file.md](patch-file.md)). It does
-not say whether a commit replaces or creates, and it needs no caller version.
+reconstruction's content hash, the point's index and the world-space unit,
+which a save writes into the file's `source` ([patch-file.md](patch-file.md)).
+It does not say whether a commit replaces or creates, and it needs no caller
+version.
 A track put on the bench from a point carries that point's source; a track
 loaded from a patch file carries the file's source and no origin, so its
 commit appends. A caller that can identify the version a patch file came from
@@ -2705,9 +2706,9 @@ than the step inventing a sighting inside the frame. `translate_patch` and
 `resize_patch` take a displacement and a half-length in scene units rather than
 a pixel, so they have no photograph to bring anything inside and clamp nothing.
 
-### Searching the descriptor index
+### Searching the SIFT index
 
-`search_descriptors` adds the observations a descriptor index finds. The other
+`search_descriptors` adds the observations a SIFT index finds. The other
 ways an observation reaches a track are the pixel someone pointed at, the point
 a track was put on the bench from, and `search_geometry` (§ "Searching by
 geometry"); a whole track can also be built from one pixel
@@ -2940,7 +2941,7 @@ by the track's `max_zncc_self_similarity_radius` and never by a
 
 The evaluation reports its phases through `progress` as `refine` and
 `self-similarity` at the cluster stage, `localize`, `self-similarity` and
-`reference view` and `bitmap scores` at the track stage; a detailed
+`reference view` and `scores` at the track stage; a detailed
 `progress` times the localizer's tile renders inside `localize`, the
 self-similarity tiles' renders inside `self-similarity`, the renders at the
 pixels a fit refused to walk rows to (`walked_to`) inside their own
@@ -4674,7 +4675,7 @@ respectively; the bearing's edge resize and the turn are run under the lens.
   sighting and does not pin its verdict.
 - Each patch step refuses the stage it does not belong to.
 
-**The world-unit forms the 3D viewer names.**
+**The scene-unit forms the 3D viewer names.**
 - `translate_patch` with a tangential `by` moves the centre by exactly that much
   along `u` and `v` and carries every sighting with it; a mixed `by` moves the
   centre by the sum of its parts, the same as its tangential and normal parts
@@ -4687,7 +4688,7 @@ respectively; the bearing's edge resize and the turn are run under the lens.
 - A bearing takes a tangential `by` and stays on the unit sphere, refuses any
   `by` with a normal part as `AtInfinity`, and holds its far edge through an
   edge resize.
-- The pixel form and the world-unit form, given the same pointer and the
+- The pixel form and the scene-unit form, given the same pointer and the
   displacement or half-length it names, leave the patch at one centre and one
   half-length.
 - A displacement that is not a finite number, a size that is not a usable
@@ -5054,7 +5055,7 @@ is a number the assertions can name.
 
 ## Non-goals
 
-- **Building the descriptor index.** `search_descriptors` takes an open forest;
+- **Building the SIFT index.** `search_descriptors` takes an open forest;
   making one out of a capture's `.sift` files is the viewer's
   ([`../../gui/track-view.md`](../../gui/track-view.md)) or a script's.
 - **Showing the pairwise coherence matrix.** An evaluation scores each

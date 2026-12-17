@@ -145,7 +145,7 @@ impl PairwiseFlowRounds {
 
 pub struct PairwiseFlowRound {
     pub plane_normal: [f64; 3],          // the plane rendered on, facing the views
-    pub sample_spacing: f64,             // world units per grid sample; NaN: no view saw the plane
+    pub sample_spacing: f64,             // scene units per grid sample; NaN: no view saw the plane
     pub samples_per_patch: f64,          // by the rule, or fewer under the crop cap; NaN: no view saw the plane
     pub crop_half_width: u32,            // grid samples; 0: no view saw the plane
     pub crops: Vec<PairwiseFlowCrop>,    // one per observation of the track

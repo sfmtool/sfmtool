@@ -5351,7 +5351,7 @@ fn a_resize_from_an_edge_holds_the_far_edge_of_a_direction_patch_too() {
     );
 }
 
-// ---- The world-unit forms the 3D viewer names -----------------------------
+// ---- The scene-unit forms the 3D viewer names -----------------------------
 
 /// The same track with its patch turned into a bearing along its own
 /// direction, and every sighting's keypoint put back on the bearing's own
@@ -5863,7 +5863,7 @@ fn a_bearing_takes_a_tangential_translation_and_refuses_a_normal_one() {
     );
 }
 
-/// The two refusals a world-unit step can earn: a number that is not one, and a
+/// The two refusals a scene-unit step can earn: a number that is not one, and a
 /// track with no world geometry to state a displacement or a length against.
 #[test]
 fn a_displacement_that_is_not_one_and_a_cluster_are_both_refused() {
@@ -6946,7 +6946,7 @@ fn far_bearing_edited(scene: &Scene) -> EditedReconstruction {
 }
 
 /// A version of [`far_scene`] holding the far point as a finite `w = 1` point on
-/// a world-unit plane patch, observed by the same eight near cameras: the same
+/// a scene-unit plane patch, observed by the same eight near cameras: the same
 /// sightings, stored as the thing the geometry does not support.
 fn far_finite_edited(scene: &Scene) -> EditedReconstruction {
     let patch_frame = OrientedPatch::from_center_normal(

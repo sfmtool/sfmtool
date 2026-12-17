@@ -274,7 +274,7 @@ pub struct GrownPlanePick {
     pub image: u32,
     pub angle_deg: f64,
     pub offset_direction: [f64; 2],   // in the starting frame's (u, v)
-    pub scale_px: f64,                // photograph px per world unit at the anchor
+    pub scale_px: f64,                // photograph px per scene unit at the anchor
     pub predicted_weak: f64,          // smallest eigenvalue predicted with it; NaN in the first rung
     pub matched: bool,
     pub rung: u32,                    // the selection's rung, the first 0
@@ -1065,9 +1065,9 @@ before it renders the view, and grows only the views the prediction picks.
 **The model.** For each candidate: `θ`, its angle from the reference seen from
 the patch centre; `d`, the unit direction of its offset from the reference, the
 difference of the two viewing directions written in the starting frame's
-`(u, v)`; and `s`, its photograph px per world unit at the anchor, the square
+`(u, v)`; and `s`, its photograph px per scene unit at the anchor, the square
 root of the area scale of the projection of the starting frame there, capped at
-the working grid's samples per world unit `ρ`, since the grid samples no finer.
+the working grid's samples per scene unit `ρ`, since the grid samples no finer.
 With `e` the direction across `d` and the geometric gain
 `g = (s/ρ)² · sin²θ`, the prediction is
 

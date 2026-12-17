@@ -168,7 +168,7 @@ pub struct MaskedPlaneFit {
     pub reference: Option<usize>,    // observation the cells are cut from
     pub views: Vec<usize>,           // the observations read against it
     pub side: u32,                   // samples a side of the read square
-    pub spacing: f64,                // world units per sample
+    pub spacing: f64,                // scene units per sample
     pub cells_per_side: u32,
     pub outcome: MaskedPlaneOutcome,
     pub rounds: u32,                 // rounds that fitted a tilt
@@ -365,7 +365,7 @@ across the stripes and not along them, so a cell over stripes constrains its
 height only through the views whose parallax crosses the stripes.
 
 The **parallax** of a cell in a view is how far its content moves in that
-view's render, relative to the reference's, per world unit of height above the
+view's render, relative to the reference's, per scene unit of height above the
 plane: the difference of the two cameras' in-plane ray slopes at the cell.
 
 ### One height per cell
@@ -846,7 +846,7 @@ none has been varied one at a time.
   reading through it included, and under it `rounds`, which counts the rounds.
   The Grown Plane stage's phases (`grown plane normal` and those under it)
   nest under the step, and the evaluation's (`localize`, `reference view`,
-  `bitmap scores` and the rest) under `turn` and `read again`. A detailed
+  `scores` and the rest) under `turn` and `read again`. A detailed
   `Progress` adds, under the step, `setup` (the views' directions, the views
   chosen and the reader with its kept regions), then, in a value that holds
   patch surfaces, `surface cells` (the last plane read once more against every

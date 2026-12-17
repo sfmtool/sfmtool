@@ -57,8 +57,8 @@ pub(super) fn surface_agreement(
     let r = fill_in.heights.resolution();
     let codes = fill_in.heights.codes();
     let neighbour_codes = neighbour.heights.codes();
-    // Per overlapping texel: its offset in world units, and the two heights'
-    // rounding noise in world units.
+    // Per overlapping texel: its offset in scene units, and the two heights'
+    // rounding noise in scene units.
     let mut texels: Vec<(f64, f64)> = Vec::new();
     let mut centroid = Vector3::<f64>::zeros();
     for y in 0..r {

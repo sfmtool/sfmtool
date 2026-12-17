@@ -2024,7 +2024,7 @@ pub enum PatchExtent {
     ///
     /// The per-view size is `radius_px / σ_min`, where `σ_min` is the smaller
     /// singular value of that camera's pixel Jacobian `∂(u, v)/∂p_cam` at the
-    /// point — the pixels-per-world-unit in the view's least-magnified tangent
+    /// point — the pixels-per-scene-unit in the view's least-magnified tangent
     /// direction. One rule for every camera model; see
     /// [`CameraIntrinsics::pixel_radius_to_world`], which also gives the exact
     /// closed forms it reduces to for a pinhole (`radius_px·|z|/f`) and an

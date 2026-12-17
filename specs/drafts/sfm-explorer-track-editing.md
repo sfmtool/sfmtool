@@ -831,7 +831,7 @@ specs list as non-goals is what this draft still proposes.
   a script is watching. `evaluate` and `set_stage` name the phases the batch
   kernels carry -- `refine` and `self-similarity` at the cluster stage,
   `localize`, `refine`, `bitmap`, `self-similarity`, `reference view` and
-  `bitmap scores` at the track stage. The steps that read no photograph take no `Progress`: each is decided by what the
+  `scores` at the track stage. The steps that read no photograph take no `Progress`: each is decided by what the
   reconstruction and the person already say, with no phase inside it worth a
   row.
 
@@ -1102,7 +1102,7 @@ covered by the existing layout test that walks every tab.
    SIFT Index row with its *Build SIFT Index*, *Open...* and *Close Index*, and
    the search as a row's context-menu entry. Filed as
    [`../core/bench/editable-track.md`](../core/bench/editable-track.md)
-   § "Searching the descriptor index",
+   § "Searching the SIFT index",
    [`../gui/sift-index.md`](../gui/sift-index.md) and
    [`../workspace/workspace.md`](../workspace/workspace.md) § "The SIFT Index",
    which settles where a reconstruction's `.kdf` lives.

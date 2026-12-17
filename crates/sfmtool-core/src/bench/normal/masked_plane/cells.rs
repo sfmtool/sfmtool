@@ -74,9 +74,9 @@ pub(super) struct CellGrid {
     pub(super) margin: usize,
     /// The reach of the search for a view's own offset, samples.
     pub(super) offset_reach: usize,
-    /// World units per sample.
+    /// Scene units per sample.
     pub(super) spacing: f64,
-    /// The patch's half-extent, world units.
+    /// The patch's half-extent, scene units.
     pub(super) half_extent: f64,
     /// Photograph px of the finest view per sample.
     pub(super) px_per_sample: f64,
@@ -84,7 +84,7 @@ pub(super) struct CellGrid {
 
 impl CellGrid {
     /// The layout for a read square of `side` samples (even, at least one
-    /// cell) of `spacing` world units each.
+    /// cell) of `spacing` scene units each.
     pub(super) fn new(
         side: usize,
         spacing: f64,
@@ -270,7 +270,7 @@ pub(super) struct ViewCells {
     pub(super) zncc_at_plane: Vec<f64>,
     /// Each cell's information about its shift, per sample squared.
     pub(super) information: Vec<Sym2>,
-    /// How each cell's content moves in this view's render per world unit
+    /// How each cell's content moves in this view's render per scene unit
     /// of height above the plane, relative to the reference, `[x, y]`
     /// samples.
     pub(super) parallax: Vec<[f64; 2]>,
@@ -572,7 +572,7 @@ pub(super) struct Analysis {
     pub(super) residual: Vec<Vec<[f64; 2]>>,
     /// Per view, each cell's information.
     pub(super) information: Vec<Vec<Sym2>>,
-    /// Per view, each cell's parallax per world unit of height.
+    /// Per view, each cell's parallax per scene unit of height.
     pub(super) parallax: Vec<Vec<[f64; 2]>>,
     /// The factor the heights' σ are inflated by: the square root of the
     /// patch's central cells' median χ² per degree of freedom, at least 1.

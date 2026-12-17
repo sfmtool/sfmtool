@@ -31,7 +31,7 @@ const FOCAL: f64 = 260.0;
 const HALF_EXTENT: f64 = 0.4;
 const RES: u32 = 20;
 
-/// World-units per patch-grid pixel at the test resolution.
+/// Scene units per patch-grid pixel at the test resolution.
 fn wpp() -> f64 {
     2.0 * HALF_EXTENT / RES as f64
 }

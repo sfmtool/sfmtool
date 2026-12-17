@@ -44,7 +44,7 @@ pub(crate) struct CommonPlane {
     pub(crate) x_axis: Vector3<f64>,
     /// The unit in-plane direction of the grid's rows.
     pub(crate) y_axis: Vector3<f64>,
-    /// World units per grid sample.
+    /// Scene units per grid sample.
     pub(crate) spacing: f64,
 }
 

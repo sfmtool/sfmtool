@@ -1290,7 +1290,7 @@ pub(super) fn unchanged_reply(state: &AppState, id: ReconId, since: u64) -> Json
 ///
 /// **A row the viewer wrote on its own is not the edit's.** A step can set
 /// something else off -- putting the first item on a bench opens the node's
-/// default descriptor index, which writes a row of its own after the step's --
+/// default SIFT index, which writes a row of its own after the step's --
 /// and the reply would then carry that row's sentence under the step's own
 /// label. Those rows are [`Actor::Viewer`]'s, because nobody asked for them,
 /// and skipping them here is what keeps a reply saying what the call did.

@@ -99,7 +99,7 @@ pub struct PatchSurfaceRender {
     pub surface_points: Vec<usize>,
     /// Each covered pixel's index on the canvas, `y · width + x`.
     pub pixels: Vec<usize>,
-    /// The distance from the camera centre to the hit, in world units.
+    /// The distance from the camera centre to the hit, in scene units.
     pub distances: Vec<f32>,
     /// The point whose surface the pixel shows.
     pub points: Vec<usize>,

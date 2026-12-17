@@ -5,7 +5,7 @@
 
 :class:`DatasetContext` is built once per dataset: the reconstruction, the
 photographs as a pyramid set read through a photograph cache, as the viewer
-reads them, the lazy descriptor index, every
+reads them, the lazy SIFT index, every
 image's ``.sift`` keypoints, the per-point patch frames laid out as arrays
 with 2D (per image) and 3D spatial indexes over them, and the clusters of a
 cluster-patches ``.matches`` file with a 2D index over their members.
@@ -19,7 +19,7 @@ A holdout can also be **empty**: every point is gone, not just the one under
 test. ``edited`` then holds the cameras and no points, and the neighbourhood
 queries over reconstructed points (:meth:`HoldoutContext.observations_near`,
 :meth:`HoldoutContext.points_near`, :meth:`HoldoutContext.scene_depths`) return
-nothing. The photographs, the descriptor index, the ``.sift`` keypoints and the
+nothing. The photographs, the SIFT index, the ``.sift`` keypoints and the
 cluster-patches clusters are unchanged, since none of them comes from the
 reconstruction's points. This is the state early in building a
 reconstruction, when a track has to be built with no reconstructed
@@ -427,7 +427,7 @@ class HoldoutContext:
         """Clusters with a member in ``image`` within ``radius_px`` of ``pixel``.
 
         Clusters come from the cluster-patches ``.matches`` file, which is built
-        from the detected SIFT keypoints and the descriptor index alone, so it
+        from the detected SIFT keypoints and the SIFT index alone, so it
         holds nothing of the held-out point. One entry per cluster, nearest
         first, carrying the member in ``image`` that is nearest the pixel
         (``member``), and every member of the cluster (``members``) with its

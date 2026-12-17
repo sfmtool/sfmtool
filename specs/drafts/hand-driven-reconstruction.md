@@ -570,7 +570,7 @@ observation as an ordinary one, against the patch.
 - **Seeds** come from a descriptor search, which already gives each image it
   finds an affine warp and so a seed pixel and shape
   ([../core/bench/editable-track.md](../core/bench/editable-track.md)
-  § "Searching the descriptor index"), or from a pixel the person names in
+  § "Searching the SIFT index"), or from a pixel the person names in
   the unposed image's photograph. A geometry search does not find unposed
   images, since it projects the patch.
 - **The commit** writes a hybrid observation as one of the point's

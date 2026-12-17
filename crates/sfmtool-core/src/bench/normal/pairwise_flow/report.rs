@@ -41,7 +41,7 @@ pub struct PairwiseFlowRound {
     /// The unit normal of the plane the crops were rendered on, facing the
     /// point's views.
     pub plane_normal: [f64; 3],
-    /// World units per grid sample; `NaN` where no view saw the plane.
+    /// Scene units per grid sample; `NaN` where no view saw the plane.
     pub sample_spacing: f64,
     /// Grid samples along one side of the patch: by the rule, or fewer where
     /// the crop cap coarsened the grid; `NaN` where no view saw the plane.

@@ -155,10 +155,10 @@ impl MaskedPlaneOutcome {
 /// first round fits). Held in memory only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskedPlaneState {
-    /// The patch's half-extent the grid was laid for, world units. A state
+    /// The patch's half-extent the grid was laid for, scene units. A state
     /// laid for another half-extent is not used.
     pub half_extent: f64,
-    /// World units per sample of the read square.
+    /// Scene units per sample of the read square.
     pub spacing: f64,
     /// Samples along one side of the read square.
     pub side: u32,
@@ -273,7 +273,7 @@ pub struct MaskedPlaneFit {
     pub reference: Option<usize>,
     /// The other observations read against it.
     pub views: Vec<usize>,
-    /// Samples along one side of the read square, and world units per
+    /// Samples along one side of the read square, and scene units per
     /// sample.
     pub side: u32,
     pub spacing: f64,

@@ -53,7 +53,7 @@ fn every_cell_agreeing_scores_their_mean() {
 /// The top row of a view that does not see the reference's texture there:
 /// dino 528's image 45, whose bottom two rows match at 0.67 to 0.81 and whose
 /// top row reads 0.40, -0.06 and 0.06. The robust score is the bottom rows',
-/// and a flat cell is not counted.
+/// and an untextured cell is not counted.
 #[test]
 fn cells_that_do_not_match_are_discounted() {
     let cells = [
@@ -68,7 +68,7 @@ fn cells_that_do_not_match_are_discounted() {
         Some(0.78),
     ];
     let (score, weights) = robust_score(&cells);
-    assert_eq!(weights[7], 0.0, "a flat cell has no weight");
+    assert_eq!(weights[7], 0.0, "an untextured cell has no weight");
     assert_eq!(weights[1], 0.0, "{weights:?}");
     assert_eq!(weights[2], 0.0, "{weights:?}");
     // The median is 0.685 and the upper cells' scale 0.119, so the cut is
