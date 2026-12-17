@@ -85,8 +85,8 @@ impl PyPatchCloud {
     ///         ``progress``.
     ///
     /// Returns a list of per-patch dicts (parallel to the cloud's patches, in
-    /// cloud order): ``point_index`` (int), ``admitted`` (1-D int32 numpy array of
-    /// image indices — the track views first, then the vetted candidates in
+    /// cloud order): ``point_index`` (int), ``admitted`` (1-D uint32 numpy array of
+    /// image indexes — the track views first, then the vetted candidates in
     /// ascending order), ``scores`` (1-D float64 numpy array of the per-admitted
     /// ZNCC to the reference, parallel to ``admitted``; NaN where a view could not
     /// be scored), ``self_agreement`` (float; NaN when no reference could be

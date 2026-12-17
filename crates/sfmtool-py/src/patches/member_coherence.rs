@@ -146,7 +146,7 @@ impl PyPatchCloud {
     ///
     /// Returns a list of per-patch dicts (in cloud order, patches excluded by
     /// ``point_indexes`` omitted): ``point_index`` (int), ``members`` (1-D uint32
-    /// numpy array of image indices, deduplicated first-seen-wins — every other
+    /// numpy array of image indexes, deduplicated first-seen-wins — every other
     /// per-member array is parallel to it), ``verdict`` (``"keep_all"`` /
     /// ``"split"`` / ``"retire"``), ``kept`` (1-D bool numpy array — the members
     /// the point keeps; all-``False`` on a retirement), ``block`` (1-D bool numpy
@@ -368,11 +368,11 @@ impl PyPatchCloud {
             if return_matrix {
                 if res.matrix.blur_matched_zncc.len() == k * k {
                     let arr = Array2::from_shape_vec((k, k), res.matrix.blur_matched_zncc.clone())
-                        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+                        .expect("blur_matched_zncc is k*k, checked above");
                     d.set_item("blur_matched_zncc", arr.into_pyarray(py))?;
                 }
                 let arr = Array2::from_shape_vec((k, k), res.matrix.zncc.clone())
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+                    .expect("the kernel returns a k*k zncc matrix");
                 d.set_item("zncc", arr.into_pyarray(py))?;
                 let coarse: Vec<Bound<'py, _>> = res
                     .matrix
@@ -380,10 +380,10 @@ impl PyPatchCloud {
                     .iter()
                     .map(|t| {
                         Array2::from_shape_vec((k, k), t.clone())
-                            .map(|a| a.into_pyarray(py))
-                            .map_err(|e| PyValueError::new_err(e.to_string()))
+                            .expect("the kernel returns k*k coarse zncc tables")
+                            .into_pyarray(py)
                     })
-                    .collect::<PyResult<_>>()?;
+                    .collect();
                 d.set_item("zncc_coarse", coarse)?;
                 d.set_item("coarse_factors", res.matrix.coarse_factors.clone())?;
             }

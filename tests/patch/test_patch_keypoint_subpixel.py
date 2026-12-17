@@ -548,6 +548,31 @@ def test_refine_keypoints_explicit_seeds_override_recon_default_on_embedded(
             f"override at (pid={pid}, image={img}) silently fell back to stored"
         )
 
+    # A `None` entry seeds that one view at its projection, not at the stored
+    # keypoint, while the other views keep their explicit seeds.
+    projection = _project(recon, np.asarray(recon.positions)[pid], views[0])
+    assert projection is not None
+    # The stored keypoint must differ from the projection, or a `None` read as
+    # "use the stored keypoint" would pass the check below.
+    assert not np.allclose(projection, kp_by_obs[(pid, views[0])], atol=1e-3)
+    [r] = cloud.refine_keypoints(
+        recon,
+        images,
+        patch_views={pid: views},
+        point_indexes=[pid],
+        patch_keypoints={pid: [None, *override[1:]]},
+        resolution=12,
+        max_gn_steps=0,
+    )
+    kpts_out = np.asarray(r["keypoints"], dtype=np.float64).reshape(-1, 2)
+    seed_by_img = dict(zip(np.asarray(r["views"]).tolist(), kpts_out))
+    assert np.allclose(seed_by_img[views[0]], projection, atol=1e-6), (
+        f"a None seed for (pid={pid}, image={views[0]}) should seed at the "
+        f"projection {projection.tolist()}, got {seed_by_img[views[0]].tolist()}"
+    )
+    for img, seed in zip(views[1:], override[1:]):
+        assert np.allclose(seed_by_img[img], seed, atol=1e-9)
+
 
 def test_refine_keypoints_render_bitmaps_returns_reference_bitmaps(
     seoul_bull_workspace: Path,

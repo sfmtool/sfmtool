@@ -96,14 +96,13 @@ impl PyPatchCloud {
     ///         projection while its siblings keep their explicit seeds. A point
     ///         absent from the map (and every point when this is ``None``, the
     ///         default) seeds each of its views at the point's own projection
-    ///         ``project_i(X_p)``, which is exactly today's behaviour — as does an
-    ///         all-``None`` list.
+    ///         ``project_i(X_p)``, as does an all-``None`` list.
     ///
     ///         Seeding localization around the caller's own keypoints rather
     ///         than around the projection starts the search from the appearance
     ///         the caller trusts (the observation that was actually matched)
     ///         rather than from a position carrying the point's reprojection
-    ///         residual. The per-view ``None`` is what makes that usable on a
+    ///         residual. The per-view ``None`` is what makes that usable on
     ///         patch views that mix observed views with expansion candidates: the
     ///         candidates have no observation, hence no keypoint, and take the
     ///         projection.
@@ -113,9 +112,9 @@ impl PyPatchCloud {
     ///     reference_images: Optional mapping ``point_index -> image_index`` naming
     ///         each point's reference observation, the view whose render is the
     ///         template and whose keypoint is not moved. A point absent from the
-    ///         map, mapped to ``None`` or ``-1``, or whose image is not in its view
-    ///         set, has the reference-view rule pick one from the renders at the
-    ///         starting keypoints. ``None`` (default) has the rule pick for every
+    ///         map, mapped to ``None`` or ``-1``, or whose image is not one of its
+    ///         patch views, has the reference-view rule pick one from the renders
+    ///         at the starting keypoints. ``None`` (default) has the rule pick for every
     ///         point.
     ///         A point index the cloud does not have, or an image index that is
     ///         neither ``-1`` nor one of the scene's images, raises ``ValueError``.
@@ -232,12 +231,13 @@ impl PyPatchCloud {
         // is required — supplies every list). An empty list of patch views makes a patch's
         // localization trivially empty, so `point_indexes` selects a subset by
         // clearing the rest.
-        let mut sets = match recon_opt {
+        let patch_view_map = patch_views;
+        let mut patch_views = match recon_opt {
             Some(recon) => track_views_from_reconstruction(recon, &self.inner),
             None => vec![Vec::new(); self.inner.len()],
         };
-        if let Some(map) = &patch_views {
-            // Reject out-of-range image indices up front so the kernel never indexes
+        if let Some(map) = &patch_view_map {
+            // Reject out-of-range image indexes up front so the kernel never indexes
             // `views` out of bounds (which would surface as an opaque panic rather
             // than a clean error). The kernel dedups, so duplicates are fine here.
             for vs in map.values() {
@@ -248,25 +248,25 @@ impl PyPatchCloud {
                     )));
                 }
             }
-            for (set, &pid) in sets.iter_mut().zip(&self.inner.point_indexes) {
+            for (views_of_patch, &pid) in patch_views.iter_mut().zip(&self.inner.point_indexes) {
                 if let Some(vs) = map.get(&pid) {
-                    *set = vs.clone();
+                    *views_of_patch = vs.clone();
                 }
             }
         }
         let selected_mask: Option<std::collections::HashSet<u32>> =
             point_indexes.map(|ids| ids.into_iter().collect());
         if let Some(keep) = &selected_mask {
-            for (set, &pid) in sets.iter_mut().zip(&self.inner.point_indexes) {
+            for (views_of_patch, &pid) in patch_views.iter_mut().zip(&self.inner.point_indexes) {
                 if !keep.contains(&pid) {
-                    set.clear();
+                    views_of_patch.clear();
                 }
             }
         }
-        // Per-patch explicit seeds, parallel to `sets`. A point absent from the map
+        // Per-patch explicit seeds, parallel to `patch_views`. A point absent from the map
         // gets an EMPTY list, which the kernel reads as "unseeded" — that patch's
-        // views seed at the projection, i.e. exactly the historical behaviour that
-        // `patch_keypoints=None` keeps for the whole cloud; a `None` entry
+        // views seed at the projection, as `patch_keypoints=None` has every
+        // patch's views do; a `None` entry
         // inside a listed point's seeds says the same thing for that one view. A
         // length mismatch against the point's patch views would silently mis-pair
         // seeds with views, so reject it up front (mirroring `refine_keypoints`).
@@ -295,11 +295,11 @@ impl PyPatchCloud {
                             )));
                         }
                     }
-                    if seeds.len() != sets[idx].len() {
+                    if seeds.len() != patch_views[idx].len() {
                         return Err(PyValueError::new_err(format!(
                             "patch_keypoints[{pid}] has {} seeds but the point has {} patch views",
                             seeds.len(),
-                            sets[idx].len(),
+                            patch_views[idx].len(),
                         )));
                     }
                     out[idx] = seeds.clone();
@@ -311,7 +311,7 @@ impl PyPatchCloud {
         let references = reference_positions(
             reference_images.as_ref(),
             &self.inner.point_indexes,
-            &sets,
+            &patch_views,
             n_images,
         )?;
 
@@ -340,7 +340,7 @@ impl PyPatchCloud {
             else {
                 return Vec::new();
             };
-            sets[i]
+            patch_views[i]
                 .iter()
                 .map(|&img| {
                     rows.get(&(pid, img)).and_then(|&row| {
@@ -360,7 +360,7 @@ impl PyPatchCloud {
                 &self.inner,
                 &views,
                 &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
-                &sets,
+                &patch_views,
                 seeds_per_patch.as_deref(),
                 references.as_deref(),
                 Some(&surfaces_of),

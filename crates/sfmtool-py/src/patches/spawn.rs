@@ -41,7 +41,7 @@ use sfmtool_core::patch::spawn::{
 ///         patches. May repeat.
 ///     offsets_uv: Per candidate, shape ``(n, 2)`` float64 ``(du, dv)`` in units
 ///         of the parent's half-extent vectors.
-///     patch_views: Per candidate, a sequence of image indices to search in
+///     patch_views: Per candidate, a sequence of image indexes to search in
 ///         (typically the parent's views). An empty entry is allowed — that
 ///         candidate simply dies at ``too_few_views``.
 ///     resolution: The R×R sampling grid every stage scores on.
