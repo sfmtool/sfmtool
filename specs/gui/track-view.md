@@ -1076,10 +1076,14 @@ done where the tile is rendered, on the GUI thread from photograph tiles
 decoded off it (§ "The observation table"), and is
 per-texel arithmetic on the rendered picture: a position per texel from the
 row's warp and one from the reference view's, and a decode, two gains per
-channel and an encode per texel. Measured in the test build on the demo
-scene, it adds about 0.9 ms to a tile's 1.2 ms render at 64 texels a side,
-and about 11 ms to its hover view's 2.4 ms at 320, once per row, model and
-reference.
+channel and an encode per texel, the decode through the row's camera's
+response and the encode through the reference's.
+Measured in the test build on the demo scene, with its camera given
+`dino_dog_toy`'s response (a coefficient of −1.765 up to stored level
+236), it adds about 1.7 ms to a tile's 0.9 ms render at 64 texels a side,
+and about 14 ms to its hover view's 2.4 ms at 192, once per row, model and
+reference; with the identity response, about 1.3 ms and 11 ms (measured on
+2026-12-16).
 
 #### The toolbar
 

@@ -2016,10 +2016,11 @@ channel both in stops and in stored levels.
 - **It is a tile-mean figure:** the mean difference over a tile, not a
   per-texel spread, so it measures what the model leaves in a tile's level
   and colour and not noise or misregistration.
-- **It shows the channels alike.** On `dino_dog_toy` with no response the
-  leftover in stops is 0.106, 0.136 and 0.223 in R, G and B, and in stored
-  levels 5.52, 5.45 and 6.16: blue's stops are twice red's because the
-  scene's blue values are low, where a level is more stops.
+- **It shows the channels alike.** On `dino_dog_toy`'s ground truth, whose
+  camera keeps its response, the leftover in stops is 0.138, 0.165 and
+  0.255 in R, G and B, and in stored levels 4.65, 4.98 and 6.01: blue's
+  stops are nearly twice red's because the scene's blue values are low,
+  where a level is more stops.
 
 A response is proposed on the same pair of half fits its leftover is then
 scored on (condition 2 keeps the lower of two readings), so the figure
@@ -2438,13 +2439,17 @@ with the one a joint calibration of every image gives the same image, with
 both in one frame: the two calibrations' frames differ by a constant per
 channel, taken as the mean difference of the records both calibrated
 jointly. The figure is the largest of the three channels' differences,
-and the images are named by index, from 0. The joint calibrations of the
-table fitted no response.
+and the images are named by index, from 0. The joint calibrations keep
+`dino_dog_toy`'s response and refuse `seoul_bull_sculpture`'s, both with
+the images withheld and without. `seoul_bull_sculpture`'s camera keeps its
+vignetting in the joint calibration of all seventeen and not in the one
+with three withheld (`NotDetermined`, at a `p` of 0.096); both of
+`dino_dog_toy`'s keep it (measured on 2026-12-16).
 
 | Dataset | Withheld | Views fitted on | Stops from the joint record | The other images' records between the two joint calibrations |
 |---|---|---|---|---|
-| `seoul_bull_sculpture`, first ground truth | images 2, 9, 14 of 17 | 100, 56, 73 | 0.036, 0.008, 0.037 | up to 0.041 |
-| `dino_dog_toy` ground truth | images 5, 30, 60, 80 of 85 | 479, 324, 164, 121 | 0.004, 0.004, 0.010, 0.011 | up to 0.013 |
+| `seoul_bull_sculpture`, first ground truth | images 2, 9, 14 of 17 | 100, 56, 73 | 0.025, 0.004, 0.028 | up to 0.048 |
+| `dino_dog_toy` ground truth | images 5, 30, 60, 80 of 85 | 479, 324, 164, 121 | 0.002, 0.004, 0.015, 0.010 | up to 0.013 |
 
 The added records differ from their joint records by about as much as the
 records of the images that were never withheld move when the three or
@@ -2452,11 +2457,16 @@ four are left out of the joint calibration. On `seoul_bull_sculpture` that
 is most of the difference: leaving out three of seventeen moves the
 records of images 0 to 8 by about −0.025 stops and those of images 10 to
 16 by about +0.03, and each added record follows the images around it.
-The standard errors of the seven records are 0.006 to 0.025 stops. On
-`dino_dog_toy` the calibration of the four takes 0.35 s after the
-photographs are decoded, where a joint calibration of the 85 that fits no
-response takes 2.8 s, and the joint calibration, which keeps the response,
-about four times that.
+The standard errors of the seven records are 0.008 to 0.029 stops. On
+`dino_dog_toy` the calibration of the four takes 0.56 s after the
+photographs are decoded, where the joint calibration of the 85, which keeps
+the response, takes 14.2 s, and one that fits no response 7.1 s, since it
+too runs the fit on every point and the refits that judge the vignetting
+(each the best of three runs, measured on 2026-12-16). [What is
+kept](#what-is-kept) gives 12.99 s and [Implementation
+notes](#implementation-notes) 12.9 s for the same joint calibration,
+measured at other times: the time of a calibration varies by a tenth or
+more between sets of runs.
 
 ## Implementation notes
 

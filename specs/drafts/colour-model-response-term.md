@@ -223,7 +223,3 @@ with the figures; this change addresses none of them.
 - A per-texel version of the leftover in stored levels.
 - The term on a solve that was not cleaned by hand, where glare views are
   present.
-- With the response, the figures the standing spec gives from calibrations
-  that fit none: the records of images withheld from a joint calibration
-  and added, the nested-split leftover on `dino_dog_toy` and `kerry_park`,
-  their largest standard errors per image, and Track View's mapping time.
