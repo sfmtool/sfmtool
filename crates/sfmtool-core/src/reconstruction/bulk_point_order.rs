@@ -3,22 +3,11 @@
 
 //! The order a bulk kernel takes a reconstruction's points in.
 //!
-//! A bulk kernel (the stored bitmaps' whole-cloud render, *Refine all
-//! normals*, *Refit all points*) renders every point it is given from the
-//! point's views. Taking the points grouped by the image of each point's
-//! reference observation, and within an image by that observation's keypoint,
-//! makes the renders of one photograph follow each other, and those of points
-//! near each other in it, so the photograph tiles a render reads are the ones
-//! the renders before it read. The order uses only the reconstruction, so it
-//! does not depend on how photographs are cut into tiles.
-//!
-//! A kernel runs its parallel loop over [`BulkPointOrder::positions`], which
-//! rayon splits into runs of consecutive entries, so the points in progress
-//! together are in about one reference image per worker (a worker that waits
-//! on a point's nested parallel work may take up another point meanwhile);
-//! and it writes
-//! each result at its point's place with [`BulkPointOrder::restore`], so its
-//! answer is the one any other order gives.
+//! A bulk kernel's parallel loop runs over [`BulkPointOrder::positions`] and
+//! writes each result at its point's place with [`BulkPointOrder::restore`],
+//! so its answer is the one any other order gives. Why this order, and which
+//! kernels take it, is in `specs/core/camera/view-region-pyramids.md` §
+//! "Rust API" ("A bulk kernel takes its points in one order").
 
 use std::cmp::Ordering;
 
