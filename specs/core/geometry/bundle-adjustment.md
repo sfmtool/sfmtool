@@ -331,11 +331,11 @@ their own choosing.
 
 The trim decides inside the solve which observations take part, by each
 observation's residual alone, in pixels, and on the schedule's fixed
-timetable.
+timetable. [The plain solve](#the-plain-solve) runs over the observations its
+caller gives it instead, and
 [../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-proposes a solve over the observations its caller gives it, with that
-decision made by separate steps run between solves, in units of the measured
-noise.
+proposes the separate steps, run between such solves, that would make the
+decision in units of the measured noise.
 
 ### The in-front floor
 
@@ -399,6 +399,154 @@ itself on a camera centre, which is the case of a track whose observing images
 share one centre. As `ρ` goes to zero the bound goes to zero with it, and at `ρ = 0`
 it is the direction's test, `measure(R_i · u) > 0`: the direction's floor of
 zero is the same rule at zero inverse depth, not a separate one.
+
+## The plain solve
+
+`bundle_adjust_solve` is one robust Levenberg–Marquardt solve over the
+observations its caller marks, with no schedule. It is in
+[bundle_adjust/inclusion.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion.rs)
+beside the kernel, and is the first step of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md),
+whose later steps decide between solves which observations to give it.
+
+```rust
+pub struct BundleSolveOptions {
+    pub loss_scale_sigmas: f64, // the soft-L1 scale in units of sigma_px; positive, finite
+    pub guard_sigmas: f64,      // an included residual at or over this · sigma_px at the start
+                                // is set aside; positive, ∞ = no guard (the default)
+    pub max_iters: usize,       // LM iterations (60)
+    pub min_obs: usize,         // the degenerate exit (12)
+}
+
+impl BundleSolveOptions {
+    /// The defaults above at the given loss scale, which has none.
+    pub fn new(loss_scale_sigmas: f64) -> Self;
+}
+
+pub fn bundle_adjust_solve(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &mut [[f64; 3]],
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    point_at_infinity: Option<&[bool]>,
+    included: &[bool],                      // n_obs: the observations to solve over
+    sigma_px: f64,                          // the noise level the loss and guard are read in
+    constraints: Option<&PointConstraints>, // … through image_prior, as `bundle_adjust`
+    free_points: FreePointPolicy,
+    protected: Option<&[bool]>,
+    protected_loss_scale: f64,
+    opt_f: bool,
+    opt_k1: bool,
+    opt_bspline: bool,
+    opt_pp: bool,
+    opt_image_f: bool,
+    opt_image_pp: bool,
+    opt_image_radial_bspline: bool,
+    opt_image_rolling_shutter: bool,
+    image_prior: Option<&ImagePriorOptions>,
+    options: &BundleSolveOptions,
+    progress: &Progress<'_>,
+) -> Result<BundleAdjustment, BaInputError>;
+```
+
+The solve runs at a loss scale of `loss_scale_sigmas · sigma_px` pixels over
+the observations `included` marks. It trims nothing between rounds, drops no
+point for a short track and re-triangulates no point. Its one inclusion
+decision is the guard, read once from the residuals at the start: an included
+observation whose residual norm is at or over `guard_sigmas · sigma_px` is set
+aside, and under the default `f64::INFINITY` none is. An included observation
+with no valid residual at the start, whose point is not finite, does not
+project or is under [the in-front floor](#the-in-front-floor), cannot take
+part in any solve and is left out as the trim leaves it out. A protected
+observation passes the guard and those tests as it passes the trim, where it
+is included; one that is not included is not solved over. Points at infinity
+take part as they do in the staged loop, and the cameras, constraints,
+free-point policy, releases and image prior mean what they mean for
+`bundle_adjust`.
+
+Three values the staged loop computes at the start of a round read every
+supplied observation, included or not, as they read a trimmed one under the
+schedule: [the in-front floor](#the-in-front-floor)'s median, a free point's
+inverse-depth anchor and a released spline's reach target. The first two read
+an observation's image and point but not its pixel; the reach target reads the
+pixel of each camera's farthest observation, so an observation left out can
+raise it.
+
+The result is the kernel's `BundleAdjustment`. Its `final_round.kept` is the
+set the solve ran over, the given set less the guard's and the invalid
+residuals, and its `residual_norms` cover every supplied observation, included
+or not, at the state the solve returned, so a caller can test again an
+observation it left out. `final_round.residuals` covers only the kept ones.
+With fewer than `min_obs` observations to solve over, the solve takes the
+degenerate exit of step 2 of [the staged loop](#the-staged-loop).
+
+```rust
+let included = vec![true; uv.len()];
+let out = bundle_adjust_solve(
+    &BaCameras::shared(&cam, quats.len()),
+    &mut quats, &mut trans, &mut points, &uv, &obs_img, &obs_pt, None,
+    &included, 0.4,
+    None, FreePointPolicy::default(), None, DEFAULT_PROTECTED_LOSS_SCALE,
+    true, false, false, false, false, false, false, false, None,
+    &BundleSolveOptions::new(3.0),
+    &Progress::none(),
+)?;
+let solved_over = &out.final_round.as_ref().unwrap().kept;
+```
+
+**Why a set and a noise level rather than a schedule.** A schedule makes the
+decision of which observations take part inside the solve, by residual in
+pixels on a fixed timetable. Taking the set as an argument leaves that
+decision to the caller, who can make it between solves with whatever the last
+solve's residuals say, and taking the loss scale and the guard in units of a
+noise level the caller measures keeps one setting meaning the same thing on a
+capture whose noise is 0.05 px and on one whose noise is 1 px. The guard is
+the one decision kept inside, for a caller that has not yet measured the
+residuals it would decide on; it is off by default.
+
+**Why the kernel's other arguments, unchanged.** The plain solve runs the
+staged loop's own round, with the given set as the round's input, its guard as
+the round's trim and no survivor count, rather than a second copy of the LM
+loop, so every release, constraint and the per-image prior behave as they do
+in the kernel, and a fix to either is a fix to both. The checks the two share
+are made by one function, so the solve refuses what the kernel refuses with
+the same `BaInputError`.
+
+**The derived prior.** Under a per-image release whose prior widths are
+derived (`image_prior.fixed` is `None`), the solve runs twice, as the kernel
+runs a one-round schedule (`rounds_run`): the second time under widths derived
+from the first. The second run reads the guard no more and re-triangulates
+nothing; it solves over the first run's set less any observation no longer
+valid.
+
+**Parity.** With every observation included and no guard, the plain solve is
+the kernel's one-round schedule `(∞, loss_scale_sigmas · sigma_px)` at a
+`min_track` of one, bit for bit, on every output, wherever the prior widths
+are not derived. A one-round schedule re-triangulates nothing before its
+round, its unbounded trim leaves out exactly the observations with no valid
+residual, and at a `min_track` of one every kept observation's point has a
+survivor, so the round's set and its solve are the plain solve's. At a larger
+`min_track` the round also drops the tracks with fewer survivors, and the
+plain solve over the observations that round kept is the round, bit for bit.
+Under a derived prior the kernel's second run re-triangulates every point and
+the plain solve's does not, so the two differ there.
+
+**Refusals.** Besides the kernel's, before anything moves: `included` not as
+long as `obs_img` (`BaInputError::Length`), `sigma_px`, `loss_scale_sigmas` or
+the loss scale their product makes not positive and finite
+(`BaInputError::SolveSetting`, naming which), and `guard_sigmas` zero,
+negative or `NaN` (`BaInputError::GuardSigmas`).
+
+`progress` reports one round, with the values of the staged loop's rounds, a
+first message naming the count of given observations, the loss scale and a
+finite guard, and is polled for cancellation where the staged loop polls it.
+A cancelled solve returns the state it reached.
+
+The plain solve has no Python binding yet; the draft binds it with its later
+steps.
 
 ## The solve
 
@@ -2024,6 +2172,31 @@ Python's point of view).
     distance, names no reference, names an empty one or one past the images.
     The binding raises `ValueError` for each, and names the camera a refused
     release does not admit.
+- **The plain solve**
+  ([bundle_adjust/tests/solve.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/tests/solve.rs)):
+  - *Parity.* Over every observation with no guard, it returns the one-round
+    `(∞, s)` schedule's answer at a `min_track` of one bit for bit (poses,
+    points, cameras, image adjustments, residual norms, representations, the
+    final round and the round ends) on a pinhole scene with the focal released,
+    the same with points at infinity, a fisheye scene reaching past 90° with
+    the focal released, and a pinhole scene releasing each image's focal and
+    principal point under fixed widths; and over the set a round at a
+    `min_track` of two kept, after it dropped a one-observation track, it is
+    that round bit for bit.
+  - *The given set.* Corrupting an observation that is not included changes
+    nothing the solve returns but that observation's residual norm, which is
+    still reported at the corruption's size; included, the same corruption
+    moves the poses.
+  - *The guard.* Over every observation, a guard between the start's clean and
+    corrupted residuals keeps exactly the clean ones, reports the corrupted
+    ones' norms, and returns the solve over the given set less them, bit for
+    bit.
+  - *The derived prior.* It runs two rounds over one set and leaves a point
+    none of whose observations is given where it was; the kernel's one round,
+    which also runs twice, moves that point when it is solved.
+  - *Cancellation and refusals.* A cancelled `Progress` returns the state it
+    was given; each refusal of the solve's own settings, and a kernel refusal,
+    is returned before the state moves.
 
 ## Points at infinity
 

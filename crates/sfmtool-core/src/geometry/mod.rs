@@ -39,10 +39,11 @@ pub use batch_resection::{
     resect_images_batch, BatchResection, BatchResectionError, ResectOptions, MAX_RESECTION_IMAGES,
 };
 pub use bundle_adjust::{
-    bundle_adjust, BaCameras, BaInputError, BaSchedule, BundleAdjustment, CameraRelease,
-    DistanceReference, FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions,
-    ImagePriorWidths, PointConstraint, PointConstraints, PointConstraintsError, RoundEnd,
-    SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
+    bundle_adjust, bundle_adjust_solve, BaCameras, BaInputError, BaSchedule, BundleAdjustment,
+    BundleSolveOptions, CameraRelease, DistanceReference, FreePointDecision, FreePointPolicy,
+    ImagePrior, ImagePriorOptions, ImagePriorWidths, PointConstraint, PointConstraints,
+    PointConstraintsError, RoundEnd, SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE,
+    DEFAULT_SCHEDULE,
 };
 pub use estimate_intrinsics::{
     escalation_reasons, estimate_intrinsics, ColumnPolicy, EscalationReason, IntrinsicsEstimate,

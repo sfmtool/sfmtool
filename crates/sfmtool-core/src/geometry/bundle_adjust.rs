@@ -51,6 +51,8 @@ use crate::reconstruction::triangulation::{
 };
 use crate::CameraIntrinsics;
 
+mod inclusion;
+pub use inclusion::{bundle_adjust_solve, BundleSolveOptions};
 mod reduced_system;
 use reduced_system::{
     camera_normal_equations, eliminate_points, image_points, solve_reduced, PointElimination,
@@ -472,6 +474,22 @@ pub enum BaInputError {
         /// The weight given.
         support_weight: f64,
     },
+    /// A setting of [`bundle_adjust_solve`] that must be positive and finite
+    /// is not: `sigma_px`, [`BundleSolveOptions::loss_scale_sigmas`], or the
+    /// loss scale their product makes.
+    SolveSetting {
+        /// The setting, named as its parameter or field is, or `"loss scale"`
+        /// for the product.
+        setting: &'static str,
+        /// The value given, or the product.
+        value: f64,
+    },
+    /// [`BundleSolveOptions::guard_sigmas`] is not positive: zero, negative or
+    /// `NaN`. `f64::INFINITY` is no guard.
+    GuardSigmas {
+        /// The value given.
+        guard_sigmas: f64,
+    },
 }
 
 impl std::fmt::Display for BaInputError {
@@ -522,6 +540,13 @@ impl std::fmt::Display for BaInputError {
             Self::SplineTrendWeight { support_weight } => write!(
                 f,
                 "the spline trend's support weight {support_weight} is not positive and finite"
+            ),
+            Self::SolveSetting { setting, value } => {
+                write!(f, "{setting} is {value}, not positive and finite")
+            }
+            Self::GuardSigmas { guard_sigmas } => write!(
+                f,
+                "guard_sigmas is {guard_sigmas}, not positive (infinity is no guard)"
             ),
         }
     }
@@ -1724,11 +1749,79 @@ pub fn bundle_adjust(
     min_obs: usize,
     progress: &Progress<'_>,
 ) -> Result<BundleAdjustment, BaInputError> {
-    let n_img = quats.len();
-    let n_pt = points.len();
+    let (cons, mut is_dir_state) = check_inputs(
+        cameras,
+        quats.len(),
+        trans.len(),
+        points.len(),
+        uv,
+        obs_img,
+        obs_pt,
+        point_at_infinity,
+        constraints,
+        protected,
+        opt_image_rolling_shutter,
+    )?;
+    // An all-`false` protection mask is exactly no mask.
+    let protected = protected.filter(|m| m.iter().any(|&b| b));
+    Ok(bundle_adjust_staged(
+        cameras.cameras,
+        &cameras.image_camera,
+        cameras.image_adjustments.as_deref(),
+        cameras.rolling_shutter_scanlines.unwrap_or_default(),
+        cameras.releases,
+        cameras.bspline_trend,
+        quats,
+        trans,
+        points,
+        uv,
+        obs_img,
+        obs_pt,
+        &mut is_dir_state,
+        &cons,
+        free_points,
+        protected,
+        protected_loss_scale,
+        opt_f,
+        opt_k1,
+        opt_bspline,
+        opt_pp,
+        opt_image_f,
+        opt_image_pp,
+        opt_image_radial_bspline,
+        opt_image_rolling_shutter,
+        &image_prior.copied().unwrap_or_default(),
+        schedule,
+        None,
+        max_iters,
+        min_track,
+        min_obs,
+        progress,
+    ))
+}
+
+/// The checks [`bundle_adjust`] and [`bundle_adjust_solve`] make on what they
+/// share, before anything moves: every length and index, the cameras and the
+/// constraints. Returns the constraints as the staged loop reads them and the
+/// representation each point starts the solve in: the caller's mask, with a
+/// ranged point's taken from its distance.
+#[allow(clippy::too_many_arguments)]
+fn check_inputs(
+    cameras: &BaCameras<'_>,
+    n_img: usize,
+    n_trans: usize,
+    n_pt: usize,
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    point_at_infinity: Option<&[bool]>,
+    constraints: Option<&PointConstraints>,
+    protected: Option<&[bool]>,
+    opt_image_rolling_shutter: bool,
+) -> Result<(Constraints, Vec<bool>), BaInputError> {
     let n_obs = obs_img.len();
     cameras.check(n_img, opt_image_rolling_shutter)?;
-    check_length("trans", trans.len(), "quats", n_img)?;
+    check_length("trans", n_trans, "quats", n_img)?;
     check_length("obs_pt", obs_pt.len(), "obs_img", n_obs)?;
     check_length("uv", uv.len(), "obs_img", n_obs)?;
     if let Some(mask) = protected {
@@ -1758,8 +1851,6 @@ pub fn bundle_adjust(
         });
     }
     let cons = Constraints::resolve(constraints, n_pt, n_img)?;
-    // An all-`false` protection mask is exactly no mask.
-    let protected = protected.filter(|m| m.iter().any(|&b| b));
     // No mask is an all-`false` mask. The staged loop reduces exactly to a
     // finite-only solve when nothing is marked: every direction-specific
     // branch in it is guarded by the per-point flag.
@@ -1779,39 +1870,7 @@ pub fn bundle_adjust(
             *dir = !cons.distance[p].is_finite();
         }
     }
-    Ok(bundle_adjust_staged(
-        cameras.cameras,
-        &cameras.image_camera,
-        cameras.image_adjustments.as_deref(),
-        cameras.rolling_shutter_scanlines.unwrap_or_default(),
-        cameras.releases,
-        cameras.bspline_trend,
-        quats,
-        trans,
-        points,
-        uv,
-        obs_img,
-        obs_pt,
-        &mut is_dir_state,
-        &cons,
-        free_points,
-        protected,
-        protected_loss_scale,
-        opt_f,
-        opt_k1,
-        opt_bspline,
-        opt_pp,
-        opt_image_f,
-        opt_image_pp,
-        opt_image_radial_bspline,
-        opt_image_rolling_shutter,
-        &image_prior.copied().unwrap_or_default(),
-        schedule,
-        max_iters,
-        min_track,
-        min_obs,
-        progress,
-    ))
+    Ok((cons, is_dir_state))
 }
 
 // ── Points at infinity ──────────────────────────────────────────────────────
@@ -5202,6 +5261,13 @@ fn decide_free_points(
 /// The staged loop: direction-aware residuals, trims, re-estimation, and the
 /// `min_obs` floor over every trim survivor. With an all-`false` `is_dir`
 /// every direction branch is skipped and this is the finite-only solve.
+///
+/// `given` is `None` for the schedule. [`bundle_adjust_solve`] passes its
+/// observation set there, with a one-round schedule whose `trim_px` is its
+/// guard and a `min_track` of zero: the first round keeps the given
+/// observations that pass the guard and the validity tests, no round
+/// re-triangulates, and the second round a derived prior adds runs over the
+/// first's set less what is no longer valid, without the guard.
 #[allow(clippy::too_many_arguments)]
 fn bundle_adjust_staged(
     cameras: &[CameraIntrinsics],
@@ -5231,12 +5297,16 @@ fn bundle_adjust_staged(
     opt_image_rolling_shutter: bool,
     image_prior: &ImagePriorOptions,
     schedule: &[BaSchedule],
+    given: Option<&[bool]>,
     max_iters: usize,
     min_track: usize,
     min_obs: usize,
     progress: &Progress<'_>,
 ) -> BundleAdjustment {
     let n_obs = obs_img.len();
+    // The set a round of the plain solve chooses from: the given one for the
+    // first round, and the round before's kept set after it.
+    let mut given_set: Option<Vec<bool>> = given.map(<[bool]>::to_vec);
     let is_prot = |k: usize| protected.is_some_and(|m| m[k]);
 
     // Direction rows are world-frame directions: normalized on input (and
@@ -5319,7 +5389,19 @@ fn bundle_adjust_staged(
     // Not said at all for an empty schedule, which is how a caller asks for the
     // residuals at the state it handed over: no round runs, so there is no
     // schedule to report and "0 rounds" is noise in front of the answer.
-    if !schedule.is_empty() {
+    if let (Some(set), Some(stage)) = (&given_set, schedule.first()) {
+        let guard = if stage.trim_px < INVALID_RESIDUAL {
+            format!(", guard {} px", stage.trim_px)
+        } else {
+            String::new()
+        };
+        progress_info!(
+            progress,
+            "solve over {} given observations, loss scale {} px{guard}",
+            set.iter().filter(|&&g| g).count(),
+            stage.loss_scale
+        );
+    } else if !schedule.is_empty() {
         progress_info!(
             progress,
             "{} rounds, trim {} px",
@@ -5358,8 +5440,12 @@ fn bundle_adjust_staged(
         let round = p_round.phase("round");
         // The round's trim, never above the invalid residual, so an
         // observation whose projection fails is trimmed even under an
-        // unbounded trim.
-        let trim_px = stage.trim_px.min(INVALID_RESIDUAL);
+        // unbounded trim. The plain solve's guard is read at its start only.
+        let trim_px = if given_set.is_some() && rnd > 0 {
+            INVALID_RESIDUAL
+        } else {
+            stage.trim_px.min(INVALID_RESIDUAL)
+        };
         let cams_now: Vec<CameraIntrinsics> = lenses.iter().map(Lens::camera).collect();
         // The reach the trend regularization asks of each fisheye map.
         if lenses.iter().any(|l| l.trend.is_some()) {
@@ -5372,7 +5458,7 @@ fn bundle_adjust_staged(
         // re-estimation casts rays through and the trim measures with.
         let intrinsics_now =
             ImageIntrinsicsList::new(&cams_now, image_camera, &adj_state, scanlines);
-        if rnd > 0 {
+        if rnd > 0 && given_set.is_none() {
             retriangulate_round(
                 &intrinsics_now.intrinsics,
                 &intrinsics_now.image_entry,
@@ -5418,7 +5504,8 @@ fn bundle_adjust_staged(
                 } else {
                     finite_floor
                 };
-                is_prot(k) || (norms[k] < trim_px && depths[k] > floor)
+                given_set.as_ref().is_none_or(|g| g[k])
+                    && (is_prot(k) || (norms[k] < trim_px && depths[k] > floor))
             })
             .collect();
         // Track survival: drop observations of points with < min_track kept
@@ -5433,6 +5520,9 @@ fn bundle_adjust_staged(
             keep[k] = keep[k] && (is_prot(k) || surv[obs_pt[k] as usize] >= min_track);
         }
         let kept: Vec<usize> = (0..n_obs).filter(|&k| keep[k]).collect();
+        if let Some(set) = &mut given_set {
+            set.clone_from(&keep);
+        }
         // The degenerate floor counts every trim survivor, finite and
         // direction alike: the floor asks whether the round retained enough
         // evidence to solve on, and a direction vouches for the rotations and
