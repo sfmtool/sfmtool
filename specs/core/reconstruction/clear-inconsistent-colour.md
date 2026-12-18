@@ -337,9 +337,10 @@ from the observations they keep.
 not, judged or not, holds the bits it held before, on a measured point and
 on a flat one. A point's visibility bits are its patch surface's mask, and
 the masked-plane normal writes them. For a view of a calibrated image it
-decides them by this step's test: it reads the same noise floors, bar and
-minimum region from the reconstruction it runs on, at this step's default
-options, renders the views of the surface it measured as this step renders
+decides them by this step's test, where it is given every image's
+photograph or its reconstruction already holds the test: it reads the same
+noise floors, bar and minimum region from the reconstruction it runs on, at
+this step's default options, renders the views of the surface it measured as this step renders
 the views of a measured point, and clears a view's bit where the rule flags
 the texel, in place of its cell-shift rule
 ([masked-plane-normal.md § The colour rule](../bench/masked-plane-normal.md#the-colour-rule)).
@@ -354,9 +355,11 @@ bits](clear-inconsistent-colour-measurements.md#the-cell-shift-tests-bits)).
 The two steps do not make the same decisions with the test. This step
 judges every view of a point, its reference view included, retires a view
 flagged over a limit and chooses another reference view for a point whose
-reference is flagged. The masked-plane normal retires nothing, and leaves
-the bits of the stored bitmap's reference view, and of the view its cells
-are cut from, to the surface's geometry.
+reference is flagged, and it leaves a point held or ranged by a constraint
+alone. The masked-plane normal retires nothing, leaves the bits of the
+stored bitmap's reference view, and of the view its cells are cut from, to
+the surface's geometry, and judges the views of a held or ranged point like
+any other's, since clearing a bit removes no observation.
 
 **The reference view.** Where a point's reference view has a flagged texel,
 whatever its share, the step looks for a better reference: the
@@ -407,7 +410,8 @@ exists
   floors and reads the null, the bar and the minimum region; the step calls
   it and then judges every point, and the masked-plane normal reaches it
   through `EditedReconstruction::base_colour_test`, which reads it once
-  for a base at `ClearInconsistentColourOptions::default()`. One view is
+  for a base at `ClearInconsistentColourOptions::default()`, and only from
+  views that hold every image's photograph at its camera's size. One view is
   read by one function for both, and the rule of a two-view point is part
   of the rule both call (`flag_views`), so the two cannot differ in the
   statistic, the position tolerance or the rule.

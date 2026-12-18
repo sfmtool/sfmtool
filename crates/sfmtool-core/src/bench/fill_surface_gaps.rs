@@ -28,7 +28,7 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::data::SfmrReconstruction;
-use crate::reconstruction::edited::{EditedReconstruction, PointRecord};
+use crate::reconstruction::edited::{BaseColourTestError, EditedReconstruction, PointRecord};
 use crate::reconstruction::PatchSurfaceHeights;
 use crate::{progress_info, progress_note};
 
@@ -817,7 +817,14 @@ pub fn fill_surface_gaps(
     if edited.base_colour_test_is_unread() {
         let [p_colour, p_rest] = p_measure.split([0.03, 0.97]);
         let phase = p_colour.phase("colour test");
-        edited.base_colour_test(images, pool, &phase)?;
+        match edited.base_colour_test(images, pool, &phase) {
+            Ok(_) => {}
+            Err(BaseColourTestError::Cancelled) => return Err(FillSurfaceGapsError::Cancelled),
+            Err(BaseColourTestError::Photograph(e)) => return Err(e.into()),
+            Err(BaseColourTestError::ViewsMissing { got, expected }) => {
+                return Err(FillSurfaceGapsError::ViewsMissing { got, expected })
+            }
+        }
         drop(phase);
         p_measure = p_rest;
     }

@@ -677,6 +677,43 @@ pub struct EditedReconstruction {
     base_measures: Arc<BaseMeasures>,
 }
 
+/// What [`EditedReconstruction::base_colour_test`] answers.
+#[derive(Debug, Clone)]
+pub(crate) enum BaseColourTest {
+    /// The base's colour test.
+    Read(Arc<ColourTest>),
+    /// No colour test can be read from the base.
+    NotAvailable,
+    /// The base has no test kept, and the views given do not hold every
+    /// image's photograph to read one from.
+    PhotographsMissing,
+}
+
+/// Why [`EditedReconstruction::base_colour_test`] gave no answer.
+#[derive(Debug)]
+pub(crate) enum BaseColourTestError {
+    /// Fewer views were given than the base has images.
+    ViewsMissing {
+        /// How many were given.
+        got: usize,
+        /// How many images the base has.
+        expected: usize,
+    },
+    /// The call was cancelled.
+    Cancelled,
+    /// A read of a photograph failed.
+    Photograph(PhotographReadError),
+}
+
+/// Whether `view`'s source is a photograph of the size its camera says. A
+/// source of another size is not that camera's photograph: clearing
+/// inconsistent colour leaves such a photograph out for the same reason, and
+/// the one-pixel placeholder a caller puts in the place of an image it did
+/// not decode is one.
+fn is_camera_sized(view: &ProjectedImage<'_>) -> bool {
+    view.source.layout().level_size(0) == (view.camera.width, view.camera.height)
+}
+
 /// The base's measured noise level and minimum point depth, each computed
 /// once. See [`EditedReconstruction::base_reprojection_noise_px`].
 #[derive(Default)]
@@ -885,8 +922,9 @@ impl EditedReconstruction {
             .get_or_init(|| self.base.min_point_depth())
     }
 
-    /// Whether [`Self::base_colour_test`] would read the photographs: the
-    /// base's colour test has not been read yet and can be.
+    /// Whether [`Self::base_colour_test`] would read the photographs, given
+    /// every image's: the base's colour test has not been read yet and can
+    /// be.
     pub(crate) fn base_colour_test_is_unread(&self) -> bool {
         self.base_measures.colour_test.get().is_none()
             && can_clear_inconsistent_colour(&self.base).is_ok()
@@ -895,39 +933,73 @@ impl EditedReconstruction {
     /// The colour test of the base: the expected error, the bar and the
     /// minimum region clearing inconsistent colour reads from a
     /// reconstruction at its default options, read from the base on the
-    /// first call and kept for every version that shares this base. `None`
-    /// where none can be read from the base: its colour model calibrates no
-    /// image, it has no inline keypoints, `images` does not hold one view
-    /// per image, or its patch frames or colour records cannot be read.
+    /// first call that is given every image's photograph, and kept for every
+    /// version that shares this base.
     ///
-    /// It is the base's and not this version's for the reasons
+    /// `images` holds a view per image of the base, in image order; views
+    /// past the base's images are not read. The answer is one of three:
+    ///
+    /// - [`BaseColourTest::Read`], the test, kept on the base or read by this
+    ///   call. A call that finds a test kept reads no view, so its `images`
+    ///   need hold no photograph.
+    /// - [`BaseColourTest::NotAvailable`] where none can be read from the
+    ///   base: its colour model calibrates no image, it has no inline
+    ///   keypoints, or its patch frames or colour records cannot be read.
+    ///   That is a property of the base and is kept too.
+    /// - [`BaseColourTest::PhotographsMissing`] where no test is kept and
+    ///   `images` does not hold every image's photograph: some view's source
+    ///   is not the size its camera says, as the one-pixel placeholder is
+    ///   that a caller puts in the place of an image it did not decode. The
+    ///   test is read from every view of every point, so a test read through
+    ///   such views would be of other pixels than the photographs'; none is
+    ///   read and nothing is kept, and a later call with every photograph
+    ///   reads it.
+    ///
+    /// The test is the base's and not this version's for the reasons
     /// [`Self::base_reprojection_noise_px`] is: the bar is a far quantile
     /// over the near-identical view pairs of every point, which a handful of
     /// edited points does not move, and the base is what a run of edits
     /// shares, so the photographs are read for it once per base and not once
-    /// per edit. It is also what makes a point measured on the bench hold
-    /// the bits a run over the same value stores for it: both read the test
-    /// of the same base.
+    /// per edit.
     ///
-    /// `images` is one view per image of the base, and `progress` receives
-    /// the phases `read noise floors` and `read null views` on the call that
-    /// reads the test. Two calls that find no test at the same time both
-    /// read it, and both read the same one.
+    /// `progress` receives the phases `read noise floors` and `read null
+    /// views` on the call that reads the test. Two calls that find no test
+    /// at the same time both read it, and both read the same one.
     ///
     /// # Errors
     ///
-    /// [`PhotographReadError::Cancelled`] where `progress` was cancelled, and
-    /// the error of a photograph read that failed. Neither is kept: the next
-    /// call reads again.
+    /// [`BaseColourTestError::ViewsMissing`] where `images` holds fewer views
+    /// than the base has images, [`BaseColourTestError::Cancelled`] where
+    /// `progress` was cancelled, and [`BaseColourTestError::Photograph`] for
+    /// a photograph read that failed. None is kept: the next call starts
+    /// again.
     pub(crate) fn base_colour_test(
         &self,
         images: &[ProjectedImage<'_>],
         pool: &RegionPool,
         progress: &Progress<'_>,
-    ) -> Result<Option<Arc<ColourTest>>, PhotographReadError> {
+    ) -> Result<BaseColourTest, BaseColourTestError> {
+        let expected = self.base.image_count();
+        if images.len() < expected {
+            return Err(BaseColourTestError::ViewsMissing {
+                got: images.len(),
+                expected,
+            });
+        }
+        let answer = |kept: &Option<Arc<ColourTest>>| match kept {
+            Some(test) => BaseColourTest::Read(Arc::clone(test)),
+            None => BaseColourTest::NotAvailable,
+        };
         let kept = &self.base_measures.colour_test;
         if let Some(test) = kept.get() {
-            return Ok(test.clone());
+            return Ok(answer(test));
+        }
+        if can_clear_inconsistent_colour(&self.base).is_err() {
+            return Ok(answer(kept.get_or_init(|| None)));
+        }
+        let images = &images[..expected];
+        if !images.iter().all(is_camera_sized) {
+            return Ok(BaseColourTest::PhotographsMissing);
         }
         let views: Vec<Option<ProjectedImage<'_>>> = images.iter().copied().map(Some).collect();
         let test = match ColourTest::of_reconstruction(
@@ -939,12 +1011,16 @@ impl EditedReconstruction {
         ) {
             Ok(test) => Some(Arc::new(test)),
             Err(ClearInconsistentColourError::Cancelled) => {
-                return Err(PhotographReadError::Cancelled)
+                return Err(BaseColourTestError::Cancelled)
             }
-            Err(ClearInconsistentColourError::Photograph(e)) => return Err(e),
+            Err(ClearInconsistentColourError::Photograph(e)) => {
+                return Err(BaseColourTestError::Photograph(e))
+            }
+            // What is left is the base's: patch frames or colour records
+            // that cannot be read.
             Err(_) => None,
         };
-        Ok(kept.get_or_init(|| test).clone())
+        Ok(answer(kept.get_or_init(|| test)))
     }
 
     /// How many points this version holds: the base's, less the deletions, plus

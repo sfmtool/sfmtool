@@ -5,8 +5,9 @@
 //! scene's five-view points with a block of one photograph tinted: a view of
 //! an image the colour model calibrates has its bits cleared where the colour
 //! test of clearing inconsistent colour flags it, a view of an image that is
-//! not calibrated keeps the cell-shift rule, and the stored bitmap's
-//! reference view is judged on the geometry alone.
+//! not calibrated keeps the cell-shift rule, the two reference views are
+//! judged on the geometry alone, and the colour test is read only from views
+//! that hold every image's photograph.
 //!
 //! The block is a tint, not a grey square. The surface's texels are decided
 //! before its bits, by whether the views' grey renders agree, and with five
@@ -22,17 +23,19 @@ use std::sync::Arc;
 use sfmtool_sfmr_format::{unpack_visibility_bits, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
 
 use crate::bench::{
-    masked_plane_normal, refine_normals, track_of_point, MaskedPlaneNormalOptions, NormalEstimate,
-    RefineNormalsOptions, RefineNormalsStep,
+    masked_plane_normal, refine_normals, track_of_point, EditableTrack, MaskedPlaneColourTest,
+    MaskedPlaneNormalOptions, NormalEstimate, RefineNormalsOptions, RefineNormalsStep, Stage,
 };
+use crate::camera::image::ImageU8;
 use crate::camera::sampler::test_pool;
+use crate::camera::TiledPhotograph;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 use crate::reconstruction::colour_model::{
     CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, StoredColourModel,
 };
 use crate::reconstruction::data::test_support::surface_rows;
-use crate::reconstruction::edited::EditedReconstruction;
+use crate::reconstruction::edited::{BaseColourTest, BaseColourTestError, EditedReconstruction};
 use crate::reconstruction::inconsistent_colour::tests::{
     calibrated_only, demo, demo_pixels, keypoint_pixel, Photographs, Pixels,
 };
@@ -45,20 +48,38 @@ use crate::reconstruction::SfmrReconstruction;
 /// whose observations are its rows 0 to 4 in images 0 to 4.
 const POINT: u32 = 0;
 
-/// The side of the square tinted in a photograph, in pixels, and how far
-/// right of and below the keypoint it starts: a corner of the point's tile,
-/// clear of the patch centre, about a seventh of the tile.
-const BLOCK: i64 = 10;
-const BLOCK_OFFSET: i64 = 3;
+/// A square to tint in a photograph: its side in pixels, and how far right
+/// of and below the keypoint it starts.
+#[derive(Clone, Copy)]
+struct Block {
+    side: i64,
+    offset: i64,
+}
 
-/// `pixels` with a square of side [`BLOCK`] at `(x0, y0)` of photograph
-/// `image` tinted red: 90 levels added to red and 45 taken from green and
-/// from blue, which leaves the mean of the three channels as it was.
-fn tinted(pixels: &[Pixels], image: usize, x0: i64, y0: i64) -> Vec<Pixels> {
+/// A corner of the point's tile, clear of the patch centre: about a seventh
+/// of the tile.
+const BLOCK: Block = Block {
+    side: 10,
+    offset: 3,
+};
+
+/// The middle of the point's tile, over a third of it: large enough for the
+/// colour test to flag in the views that see the patch at the most
+/// photograph pixels, where [`BLOCK`] covers fewer texels than the minimum
+/// region.
+const WIDE_BLOCK: Block = Block {
+    side: 18,
+    offset: -9,
+};
+
+/// `pixels` with a square of side `side` at `(x0, y0)` of photograph `image`
+/// tinted red: 90 levels added to red and 45 taken from green and from blue,
+/// which leaves the mean of the three channels as it was.
+fn tinted(pixels: &[Pixels], image: usize, x0: i64, y0: i64, side: i64) -> Vec<Pixels> {
     let mut pixels = pixels.to_vec();
     let (w, h, data) = &mut pixels[image];
-    for y in y0.max(0)..(y0 + BLOCK).min(i64::from(*h)) {
-        for x in x0.max(0)..(x0 + BLOCK).min(i64::from(*w)) {
+    for y in y0.max(0)..(y0 + side).min(i64::from(*h)) {
+        for x in x0.max(0)..(x0 + side).min(i64::from(*w)) {
             let k = (y * i64::from(*w) + x) as usize * 3;
             data[k] = data[k].saturating_add(90);
             data[k + 1] = data[k + 1].saturating_sub(45);
@@ -80,16 +101,28 @@ fn value(calibrated: [bool; 5]) -> SfmrReconstruction {
     }
 }
 
-/// The demo scene's photographs with a tinted square in the lower right of
-/// the tile of [`POINT`]'s view in each of `images`.
-fn with_blocks(images: &[usize]) -> Vec<Pixels> {
+/// The demo scene's photographs with the square `block` tinted in the tile of
+/// [`POINT`]'s view in each of `images`.
+fn with_blocks_of(images: &[(usize, Block)]) -> Vec<Pixels> {
     let mut pixels = demo_pixels();
-    for &image in images {
+    for &(image, block) in images {
         // The point's observation in image `i` is row `i`.
         let (x, y) = keypoint_pixel(demo(), image);
-        pixels = tinted(&pixels, image, x + BLOCK_OFFSET, y + BLOCK_OFFSET);
+        pixels = tinted(
+            &pixels,
+            image,
+            x + block.offset,
+            y + block.offset,
+            block.side,
+        );
     }
     pixels
+}
+
+/// [`with_blocks_of`] with [`BLOCK`] in each of `images`.
+fn with_blocks(images: &[usize]) -> Vec<Pixels> {
+    let blocks: Vec<(usize, Block)> = images.iter().map(|&image| (image, BLOCK)).collect();
+    with_blocks_of(&blocks)
 }
 
 /// What the masked-plane normal left of [`POINT`].
@@ -102,6 +135,10 @@ struct Measured {
     reference: usize,
     /// The image of the view the masked fit's cells are cut from.
     reading_reference: usize,
+    /// How the report says the bits were decided.
+    colour_test: MaskedPlaneColourTest,
+    /// The report's sentence.
+    sentence: String,
     /// The edited value the step ran on, which keeps what it read of its
     /// base.
     edited: EditedReconstruction,
@@ -142,10 +179,21 @@ fn measure(recon: &SfmrReconstruction, pixels: &[Pixels]) -> Measured {
     let views: Vec<ProjectedImage<'_>> = photographs.views().into_iter().flatten().collect();
     let edited = EditedReconstruction::new(Arc::new(recon.clone()));
     let track = track_of_point(&edited, POINT, None).unwrap();
+    measure_track(&edited, &track, &views)
+}
+
+/// Run the masked-plane normal on `track` over `edited` with `views`, at its
+/// defaults. An image `track` has no observation in gets an empty row of
+/// bits.
+fn measure_track(
+    edited: &EditedReconstruction,
+    track: &EditableTrack,
+    views: &[ProjectedImage<'_>],
+) -> Measured {
     let (turned, report) = masked_plane_normal(
-        &track,
-        &edited,
-        &views,
+        track,
+        edited,
+        views,
         test_pool(),
         &MaskedPlaneNormalOptions::default(),
         &Progress::none(),
@@ -155,22 +203,73 @@ fn measure(recon: &SfmrReconstruction, pixels: &[Pixels]) -> Measured {
     let surface = payload.patch_surface.as_deref().unwrap();
     assert_eq!(surface.status, PatchSurfaceStatus::Measured);
     let texels = surface.resolution * surface.resolution;
-    let images: Vec<u32> = surface.visibility_y_x_bits.iter().map(|b| b.0).collect();
-    assert_eq!(images, [0, 1, 2, 3, 4]);
+    let mut bits = vec![Vec::new(); 5];
+    for (image, packed) in &surface.visibility_y_x_bits {
+        bits[*image as usize] = unpack_visibility_bits(packed, texels);
+    }
+    let NormalEstimate::MaskedPlane(fit) = &report.estimate else {
+        panic!("not a masked-plane estimate: {:?}", report.estimate)
+    };
     Measured {
         codes: surface.height_codes_y_x.clone(),
-        bits: (surface.visibility_y_x_bits.iter())
-            .map(|(_, bits)| unpack_visibility_bits(bits, texels))
-            .collect(),
+        bits,
         reference: turned.observations[payload.reference.unwrap()].image as usize,
-        reading_reference: match &report.estimate {
-            NormalEstimate::MaskedPlane(fit) => {
-                turned.observations[fit.reference.unwrap()].image as usize
-            }
-            other => panic!("not a masked-plane estimate: {other:?}"),
-        },
-        edited,
+        reading_reference: turned.observations[fit.reference.unwrap()].image as usize,
+        colour_test: fit.colour_test.unwrap(),
+        sentence: fit.to_string(),
+        edited: edited.clone(),
     }
+}
+
+/// The views of `recon`'s images over the photographs `pixels`, each a
+/// photograph where `decoded` marks its image and the one-pixel placeholder
+/// the viewer's bench puts in the place of an image it did not decode
+/// otherwise.
+struct BenchViews {
+    photographs: Photographs,
+    placeholder: TiledPhotograph,
+    decoded: [bool; 5],
+}
+
+impl BenchViews {
+    fn new(recon: &SfmrReconstruction, pixels: &[Pixels], decoded: [bool; 5]) -> Self {
+        Self {
+            photographs: Photographs::new(recon, pixels),
+            placeholder: TiledPhotograph::from_image(ImageU8::new(1, 1, 3, vec![0; 3]).unwrap()),
+            decoded,
+        }
+    }
+
+    fn views(&self) -> Vec<ProjectedImage<'_>> {
+        (self.photographs.views().into_iter().flatten())
+            .enumerate()
+            .map(|(image, view)| ProjectedImage {
+                source: if self.decoded[image] {
+                    view.source
+                } else {
+                    &self.placeholder
+                },
+                ..view
+            })
+            .collect()
+    }
+}
+
+/// `track` without its observation in image `image`.
+fn without_image(track: &EditableTrack, image: usize) -> EditableTrack {
+    let mut track = track.clone();
+    let row = (track.observations.iter())
+        .position(|o| o.image as usize == image)
+        .unwrap();
+    track.observations.remove(row);
+    if let Stage::Track(payload) = &mut track.stage {
+        payload.reference = match payload.reference {
+            Some(r) if r == row => None,
+            Some(r) if r > row => Some(r - 1),
+            other => other,
+        };
+    }
+    track
 }
 
 /// The fewest and the most texels a tinted block clears in a view by colour:
@@ -282,8 +381,10 @@ fn a_model_that_calibrates_no_image_gives_the_bits_of_a_value_with_no_model() {
     );
     assert_eq!(a.codes, b.codes);
     assert_eq!(a.bits, b.bits);
-    // Neither read a colour test, and neither would.
+    // Neither read a colour test, and neither would; the report says the
+    // value has none to apply.
     for run in [&a, &b] {
+        assert_eq!(run.colour_test, MaskedPlaneColourTest::NotAvailable);
         assert!(!run.edited.base_colour_test_is_unread());
         let photographs = Photographs::new(&run.edited.base, &pixels);
         let views: Vec<ProjectedImage<'_>> = photographs.views().into_iter().flatten().collect();
@@ -291,7 +392,7 @@ fn a_model_that_calibrates_no_image_gives_the_bits_of_a_value_with_no_model() {
             .edited
             .base_colour_test(&views, test_pool(), &Progress::none())
             .unwrap();
-        assert!(test.is_none());
+        assert!(matches!(test, BaseColourTest::NotAvailable));
     }
 }
 
@@ -303,10 +404,13 @@ fn the_reference_views_keep_their_bits_under_a_block_and_the_other_views_theirs(
     // from are two views of this point.
     assert_ne!(clean.reference, clean.reading_reference);
     for reference in [clean.reference, clean.reading_reference] {
-        // A block in that view's photograph, and one in the photograph of a
-        // view that is neither reference.
+        // A wide block in that view's photograph, and a block in the
+        // photograph of a view that is neither reference.
         let judged = clean.judged_images()[0];
-        let blocked = measure(&calibrated, &with_blocks(&[reference, judged]));
+        let blocked = measure(
+            &calibrated,
+            &with_blocks_of(&[(reference, WIDE_BLOCK), (judged, BLOCK)]),
+        );
         assert_eq!(
             (blocked.reference, blocked.reading_reference),
             (clean.reference, clean.reading_reference)
@@ -322,6 +426,94 @@ fn the_reference_views_keep_their_bits_under_a_block_and_the_other_views_theirs(
             assert_eq!(blocked.cleared_count(image), 0, "image {image}");
         }
     }
+    // The wide block is one the colour test flags: in a view that is
+    // neither reference it clears bits.
+    let judged = clean.judged_images()[0];
+    let wide = measure(&calibrated, &with_blocks_of(&[(judged, WIDE_BLOCK)]));
+    assert!(
+        wide.cleared_count(judged) >= 100,
+        "{}",
+        wide.cleared_count(judged)
+    );
+}
+
+#[test]
+fn the_colour_test_is_read_only_from_views_that_hold_every_photograph() {
+    let calibrated = value([true; 5]);
+    let clean = measure(&calibrated, &demo_pixels());
+    // The viewer's bench decodes the photographs of the track's own images
+    // and puts a one-pixel placeholder in the place of every other image.
+    // The track here has no observation in one image, and a block in the
+    // photograph of a view that is neither reference.
+    let judged = clean.judged_images();
+    let (blocked, absent) = (judged[0], judged[2]);
+    let pixels = with_blocks(&[blocked]);
+    let mut decoded = [true; 5];
+    decoded[absent] = false;
+    let bench = BenchViews::new(&calibrated, &pixels, decoded);
+    let all = BenchViews::new(&calibrated, &pixels, [true; 5]);
+    let track_in = |edited: &EditedReconstruction| {
+        without_image(&track_of_point(edited, POINT, None).unwrap(), absent)
+    };
+
+    // On a base with no test read, the press reads none from those views and
+    // keeps none: every view's bits are the cell-shift rule's, which are
+    // those of the same press over a value with no image calibrated, and the
+    // report says so.
+    let fresh = EditedReconstruction::new(Arc::new(calibrated.clone()));
+    let press = measure_track(&fresh, &track_in(&fresh), &bench.views());
+    assert_eq!(press.colour_test, MaskedPlaneColourTest::PhotographsMissing);
+    assert!(press.sentence.contains("cell shift"), "{}", press.sentence);
+    assert!(fresh.base_colour_test_is_unread());
+    assert!(matches!(
+        fresh
+            .base_colour_test(&bench.views(), test_pool(), &Progress::none())
+            .unwrap(),
+        BaseColourTest::PhotographsMissing
+    ));
+    assert!(fresh.base_colour_test_is_unread());
+    let uncalibrated = EditedReconstruction::new(Arc::new(value([false; 5])));
+    let by_shift = measure_track(&uncalibrated, &track_in(&uncalibrated), &bench.views());
+    assert_eq!(by_shift.colour_test, MaskedPlaneColourTest::NotAvailable);
+    assert!(!by_shift.sentence.contains("cell shift"));
+    assert_eq!(press.codes, by_shift.codes);
+    assert_eq!(press.bits, by_shift.bits);
+    assert!(press.bits[absent].is_empty());
+
+    // Fewer views than images is the caller's error, and is not kept
+    // either.
+    assert!(matches!(
+        fresh.base_colour_test(&all.views()[..4], test_pool(), &Progress::none()),
+        Err(BaseColourTestError::ViewsMissing {
+            got: 4,
+            expected: 5
+        })
+    ));
+    assert!(fresh.base_colour_test_is_unread());
+
+    // Once the base holds its test, read from every photograph, the same
+    // press applies it: the view under the block loses its bits there.
+    let BaseColourTest::Read(test) = fresh
+        .base_colour_test(&all.views(), test_pool(), &Progress::none())
+        .unwrap()
+    else {
+        panic!("every photograph was given")
+    };
+    assert!(test.bar().is_finite());
+    let BaseColourTest::Read(kept) = fresh
+        .base_colour_test(&bench.views(), test_pool(), &Progress::none())
+        .unwrap()
+    else {
+        panic!("the base keeps its test")
+    };
+    assert!(Arc::ptr_eq(&kept, &test));
+    let applied = measure_track(&fresh, &track_in(&fresh), &bench.views());
+    assert_eq!(applied.colour_test, MaskedPlaneColourTest::Applied);
+    assert!(!applied.sentence.contains("cell shift"));
+    assert_eq!(applied.codes, press.codes);
+    let cleared = applied.cleared_count(blocked);
+    assert!(BLOCK_TEXELS.contains(&cleared), "{cleared} texels cleared");
+    assert_ne!(applied.bits[blocked], press.bits[blocked]);
 }
 
 #[test]
@@ -339,12 +531,15 @@ fn the_bar_is_the_one_clearing_inconsistent_colour_reads_from_the_value_read_onc
     // the minimum region are those the step reads from the same value at its
     // default options.
     let bench = measure(&calibrated, &pixels);
+    assert_eq!(bench.colour_test, MaskedPlaneColourTest::Applied);
     assert!(!bench.edited.base_colour_test_is_unread());
-    let read = |edited: &EditedReconstruction| {
-        edited
-            .base_colour_test(&views, test_pool(), &Progress::none())
-            .unwrap()
-            .unwrap()
+    let read = |edited: &EditedReconstruction| match edited.base_colour_test(
+        &views,
+        test_pool(),
+        &Progress::none(),
+    ) {
+        Ok(BaseColourTest::Read(test)) => test,
+        other => panic!("no test read: {other:?}"),
     };
     let test = read(&bench.edited);
     let (_, step) = clear_inconsistent_colour_at_views(
@@ -366,18 +561,16 @@ fn the_bar_is_the_one_clearing_inconsistent_colour_reads_from_the_value_read_onc
     assert!(Arc::ptr_eq(&read(&version), &test));
     let flag = std::sync::atomic::AtomicBool::new(true);
     let cancelled = Progress::none().cancelled_by(&flag);
-    assert!(Arc::ptr_eq(
-        &version
-            .base_colour_test(&views, test_pool(), &cancelled)
-            .unwrap()
-            .unwrap(),
-        &test
-    ));
+    match version.base_colour_test(&views, test_pool(), &cancelled) {
+        Ok(BaseColourTest::Read(kept)) => assert!(Arc::ptr_eq(&kept, &test)),
+        other => panic!("no test kept: {other:?}"),
+    }
     // A cancelled call on a value whose test is not read gives no test and
     // keeps none.
-    assert!(fresh
-        .base_colour_test(&views, test_pool(), &cancelled)
-        .is_err());
+    assert!(matches!(
+        fresh.base_colour_test(&views, test_pool(), &cancelled),
+        Err(BaseColourTestError::Cancelled)
+    ));
     assert!(fresh.base_colour_test_is_unread());
 
     // A run over the value reads the same test, so it stores for the point

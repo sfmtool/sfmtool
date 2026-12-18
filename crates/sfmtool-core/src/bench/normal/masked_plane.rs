@@ -38,11 +38,11 @@ use crate::camera::warp_map::patch_grid_jacobian;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
-use crate::reconstruction::edited::EditedReconstruction;
+use crate::reconstruction::edited::{BaseColourTest, BaseColourTestError, EditedReconstruction};
 use sfmtool_sfmr_format::{pack_visibility_bits, PatchSurfaceStatus};
 
 use super::super::evaluate::{
-    check_observation_views, check_views, evaluate_rendering_bitmap, seed_of,
+    check_observation_views, check_views, evaluate_rendering_bitmap, seed_of, EvaluateError,
 };
 use super::super::fit::FitOptions;
 use super::super::patch_surface::{stored_frame, TrackPatchSurface};
@@ -66,9 +66,9 @@ pub(crate) mod surface;
 mod tests;
 
 pub use report::{
-    MaskedPlaneCellClass, MaskedPlaneFit, MaskedPlaneOutcome, MaskedPlaneShares,
-    MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
-    MaskedPlaneWarmStart,
+    MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneOutcome,
+    MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState,
+    MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 
 use cells::{read_views, summarise, Analysis, CellGrid, ReferenceCells};
@@ -451,7 +451,7 @@ pub fn masked_plane_normal(
     options.check()?;
     let step = progress.phase("masked plane normal");
     let progress: &Progress<'_> = &step;
-    let (mut turned, mut report, rows) =
+    let (mut turned, mut report, rows, colour_test) =
         masked_plane(track, edited, images, pool, options, resolution, progress)?;
     if let (Some(rows), Some(resolution)) = (rows, resolution) {
         let write = progress.detail_phase("surface write");
@@ -466,6 +466,7 @@ pub fn masked_plane_normal(
         };
         if let NormalEstimate::MaskedPlane(fit) = &mut report.estimate {
             fit.surface = Some(measured);
+            fit.colour_test = colour_test;
         }
         let mut surface_moved = false;
         if let Stage::Track(payload) = &mut turned.stage {
@@ -532,6 +533,7 @@ fn masked_plane(
         EditableTrack,
         NormalReport,
         Option<Result<surface::MeasuredRows, surface::NoSurface>>,
+        Option<MaskedPlaneColourTest>,
     ),
     NormalError,
 > {
@@ -732,6 +734,7 @@ fn masked_plane(
         warm_start: fitted.warm_start,
         state: fitted.state,
         surface: None,
+        colour_test: None,
     };
     // The surface's heights in the frame the turn to its normal gives. A
     // surface with no included centre texel there leaves the patch
@@ -772,6 +775,7 @@ fn masked_plane(
         &turn,
     )?;
     drop(turn);
+    let mut colour_test = None;
     // The texels decided by the views' agreement and the bits, in that frame,
     // which the turned track holds, for the reference observation its render
     // holds.
@@ -780,8 +784,23 @@ fn masked_plane(
         Some(Err(e)) => Some(Err(e)),
         Some(Ok((cells, cell_surface, heights, reach))) => {
             // The colour test of the value the step runs on, read on the
-            // first call that needs it.
-            let colour = edited.base_colour_test(images, pool, progress)?;
+            // first call that needs it and has every image's photograph.
+            let (colour, used) = match edited.base_colour_test(images, pool, progress) {
+                Ok(BaseColourTest::Read(test)) => (Some(test), MaskedPlaneColourTest::Applied),
+                Ok(BaseColourTest::NotAvailable) => (None, MaskedPlaneColourTest::NotAvailable),
+                Ok(BaseColourTest::PhotographsMissing) => {
+                    (None, MaskedPlaneColourTest::PhotographsMissing)
+                }
+                Err(BaseColourTestError::Cancelled) => return Err(NormalError::Cancelled),
+                Err(BaseColourTestError::Photograph(e)) => return Err(NormalError::from(e)),
+                Err(BaseColourTestError::ViewsMissing { got, expected }) => {
+                    return Err(NormalError::Evaluate(EvaluateError::ViewsMissing {
+                        got,
+                        expected,
+                    }))
+                }
+            };
+            colour_test = Some(used);
             let texels = progress.detail_phase("texels");
             Some(Ok(cells.rows(
                 cell_surface,
@@ -795,7 +814,7 @@ fn masked_plane(
             )?))
         }
     };
-    Ok((turned, report, rows))
+    Ok((turned, report, rows, colour_test))
 }
 
 /// The most a measured patch surface's frame and the patch may differ in

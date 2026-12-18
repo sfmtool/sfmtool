@@ -32,7 +32,7 @@ use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Event, Progress};
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
 use crate::reconstruction::data::{PointSet, SfmrReconstruction};
-use crate::reconstruction::edited::{EditedReconstruction, PointRecord};
+use crate::reconstruction::edited::{BaseColourTestError, EditedReconstruction, PointRecord};
 use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
@@ -832,7 +832,14 @@ pub(super) fn refine_normals_in(
     let (p_refine, p_write) = if reads_colour_test {
         let [p_colour, p_refine, p_write] = progress.split([0.03, 0.92, 0.05]);
         let phase = p_colour.phase("colour test");
-        edited.base_colour_test(images, pool, &phase)?;
+        match edited.base_colour_test(images, pool, &phase) {
+            Ok(_) => {}
+            Err(BaseColourTestError::Cancelled) => return Err(RefineNormalsError::Cancelled),
+            Err(BaseColourTestError::Photograph(e)) => return Err(e.into()),
+            Err(BaseColourTestError::ViewsMissing { got, expected }) => {
+                return Err(RefineNormalsError::ViewsMissing { got, expected })
+            }
+        }
         (p_refine, p_write)
     } else {
         let [p_refine, p_write] = progress.split([0.95, 0.05]);

@@ -711,4 +711,8 @@ fn a_view_the_colour_test_judges_is_cleared_where_it_flags_and_not_by_its_cell_s
     // geometry gives it, flagged or not.
     let rows = cells.bits(&surface, stepped(), &[(1, true)], &views, &colour);
     assert_eq!(rows.bits[0].1, included);
+    // So does the view the cells are cut from, image 0, which the test flags
+    // over the same half.
+    let rows = cells.bits(&surface, stepped(), &[(0, false)], &views, &colour);
+    assert_eq!(rows.bits[0].1, included);
 }
