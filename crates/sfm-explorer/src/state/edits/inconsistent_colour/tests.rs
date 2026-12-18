@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `Clear Inconsistent Colour`: the version a run pushes, its label and
-//! Action Log sentence, undo and redo, a run that changes nothing, the
+//! Action Log sentence, undo and redo, a dropped point and the selection, an
+//! image no point observes, a run that changes nothing, the
 //! refusals, a photograph that cannot be read, and the sentence's words for
 //! one and for many. The runs are on the demo scene with its colour model
 //! calibrated, as the colour model's edits are tested.
 
 use std::sync::Arc;
 
+use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::reconstruction::inconsistent_colour::{
     ClearInconsistentColourReport, ColourDecision, ColourDecisionCounts, NullSource,
     ObservationColourDecision, ReferenceChange, ReferenceOutcome, RemadeBitmaps,
@@ -16,7 +18,7 @@ use sfmtool_core::reconstruction::inconsistent_colour::{
 use sfmtool_core::SfmrReconstruction;
 
 use super::{clear_inconsistent_colour_label, clear_inconsistent_colour_text};
-use crate::scene::{ReconId, SceneNode};
+use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::state::edits::colour_model_tests::{
     calibrated_demo, colour_state, colour_state_of, exposed_photograph, with_images_not_calibrated,
 };
@@ -56,29 +58,60 @@ fn per_image(recon: &SfmrReconstruction) -> Vec<usize> {
     counts
 }
 
-/// The calibrated demo's state with a grey square of 40 pixels painted in
-/// photograph 0 over the keypoint of each of its observations of the first
-/// 40 points, which covers the patch of each of those views.
-fn blocked_state() -> (AppState, ReconId) {
-    let recon = calibrated_demo();
-    let (state, id) = colour_state_of(recon.clone());
-    let mut photograph = exposed_photograph(0);
+/// The demo's photograph `image` with a square of 40 pixels of `rgb` painted
+/// over the keypoint of each of its observations of the points `paint` picks,
+/// which covers the patch of each of those views.
+fn painted(
+    recon: &SfmrReconstruction,
+    image: u32,
+    paint: impl Fn(u32) -> bool,
+    rgb: [u8; 3],
+) -> ImageU8 {
+    let mut photograph = exposed_photograph(image as usize);
     let (w, h) = (photograph.width() as i64, photograph.height() as i64);
     let keypoints = recon.keypoints_xy().expect("inline keypoints");
     let data = photograph.data_mut();
     for (row, t) in recon.point_set.tracks.iter().enumerate() {
-        if t.image_index != 0 || t.point_index >= 40 {
+        if t.image_index != image || !paint(t.point_index) {
             continue;
         }
         let (x, y) = (keypoints[[row, 0]] as i64, keypoints[[row, 1]] as i64);
         for py in (y - 20).max(0)..(y + 20).min(h) {
             for px in (x - 20).max(0)..(x + 20).min(w) {
                 let k = ((py * w + px) * 3) as usize;
-                data[k..k + 3].fill(240);
+                data[k..k + 3].copy_from_slice(&rgb);
             }
         }
     }
-    state.insert_photograph(id, 0, photograph);
+    photograph
+}
+
+/// The calibrated demo's state with a grey square painted in photograph 0
+/// over each of its views of the first 40 points.
+fn blocked_state() -> (AppState, ReconId) {
+    let recon = calibrated_demo();
+    let (state, id) = colour_state_of(recon.clone());
+    state.insert_photograph(id, 0, painted(recon, 0, |p| p < 40, [240; 3]));
+    (state, id)
+}
+
+/// The calibrated demo's state with both views of some of the points seen
+/// only in photographs 0 and 1 painted over, grey in one and green in the
+/// other, so that a run retires both views of one of them and drops it.
+fn dropping_state() -> (AppState, ReconId) {
+    let recon = calibrated_demo();
+    let set = &recon.point_set;
+    let both: Vec<u32> = (0..recon.point_count() as u32)
+        .filter(|&p| {
+            let rows = set.observation_offsets[p as usize]..set.observation_offsets[p as usize + 1];
+            let images: Vec<u32> = set.tracks[rows].iter().map(|t| t.image_index).collect();
+            images == [0, 1] || images == [1, 0]
+        })
+        .take(6)
+        .collect();
+    let (state, id) = colour_state_of(recon.clone());
+    state.insert_photograph(id, 0, painted(recon, 0, |p| both.contains(&p), [250; 3]));
+    state.insert_photograph(id, 1, painted(recon, 1, |p| both.contains(&p), [0, 250, 0]));
     (state, id)
 }
 
@@ -130,6 +163,86 @@ fn a_run_retires_the_views_a_block_covers_as_an_undoable_version() {
     assert_eq!(observations(state.scene[0].recon()), observations(&before));
     state.redo(id).expect("one version to redo");
     assert_eq!(observations(state.scene[0].recon()), observations(&after));
+}
+
+/// A run that drops a point renumbers the points after it: a selected point
+/// after the dropped one follows it down by one through the run, back up
+/// through undo and down again through redo, one before it keeps its index,
+/// and a selected point that was dropped is let go.
+#[test]
+fn a_dropped_point_renumbers_the_rest_and_the_selection_follows() {
+    let (mut state, id) = dropping_state();
+    let before = state.scene[0].recon().clone();
+    run(&mut state, id);
+    let (text, failed) = newest(&state);
+    assert!(!failed, "{text}");
+    assert!(
+        text.contains("; dropped 1 point left with fewer than two observations"),
+        "{text}"
+    );
+    let after = state.scene[0].recon().clone();
+    assert_eq!(after.point_count() + 1, before.point_count());
+    let position = |recon: &SfmrReconstruction, p: usize| recon.point_set.points[p].position;
+    let dropped = (0..after.point_count())
+        .find(|&p| position(&before, p) != position(&after, p))
+        .unwrap_or(after.point_count());
+    assert!(
+        dropped > 0 && dropped + 1 < before.point_count(),
+        "{dropped}"
+    );
+
+    state.undo(id).expect("one version to undo");
+    let later = PointRef::new(id, dropped + 1);
+    state.select_point(later);
+    state.redo(id).expect("one version to redo");
+    assert_eq!(state.selected_point, Some(PointRef::new(id, dropped)));
+    assert_eq!(
+        position(state.scene[0].recon(), dropped),
+        position(&before, dropped + 1)
+    );
+    state.undo(id).expect("one version to undo");
+    assert_eq!(state.selected_point, Some(later));
+
+    let earlier = PointRef::new(id, dropped - 1);
+    state.select_point(earlier);
+    state.redo(id).expect("one version to redo");
+    assert_eq!(state.selected_point, Some(earlier));
+
+    state.undo(id).expect("one version to undo");
+    state.select_point(PointRef::new(id, dropped));
+    state.redo(id).expect("one version to redo");
+    assert_eq!(state.selected_point, None);
+}
+
+/// An image that no point observes is given the placeholder view rather than
+/// none, so a run that chooses a reference again renders the stored bitmaps
+/// of those points again rather than dropping the column.
+#[test]
+fn an_image_no_point_observes_leaves_the_stored_bitmaps_rendered_again() {
+    use sfmtool_core::progress::Progress;
+    let recon = calibrated_demo();
+    let set = &recon.point_set;
+    let keep_observation: Vec<bool> = set.tracks.iter().map(|t| t.image_index != 4).collect();
+    let keep_point: Vec<bool> = (0..recon.point_count())
+        .map(|p| {
+            let rows = set.observation_offsets[p]..set.observation_offsets[p + 1];
+            keep_observation[rows].iter().filter(|&&k| k).count() >= 2
+        })
+        .collect();
+    let unobserved = recon
+        .filter_observations_by_mask(&keep_point, &keep_observation, &Progress::none())
+        .expect("every kept point keeps two observations");
+    let (mut state, id) = colour_state_of(unobserved.clone());
+    let paint = |p: u32| p < 40;
+    state.insert_photograph(id, 0, painted(&unobserved, 0, paint, [240; 3]));
+    run(&mut state, id);
+    let (text, failed) = newest(&state);
+    assert!(!failed, "{text}");
+    assert!(text.contains("; reference view flagged: "), "{text}");
+    assert!(!text.contains("stored bitmaps dropped"), "{text}");
+    let after = state.scene[0].recon();
+    assert_eq!(per_image(after)[4], 0);
+    assert!(after.point_set.patch_bitmaps_y_x_rgba.is_some());
 }
 
 /// A run with one image calibrated judges no view, since no point has two

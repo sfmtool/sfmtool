@@ -236,6 +236,14 @@ own fixture
   serials; only image 0 loses observations, as many as the label says; undo
   gives back every observation and keypoint bit for bit, and redo the cleared
   value.
+- **A dropped point**: with both views of some points seen only in
+  photographs 0 and 1 painted over, a run drops one point; a selected point
+  after it follows it down by one through the run, back through undo and down
+  again through redo, one before it keeps its index, and a selected point
+  that was dropped is let go.
+- **An image no point observes**: with every observation of image 4 removed,
+  a run that chooses a reference again keeps the stored bitmaps rather than
+  dropping them, which it would do with no view for that image.
 - **A run that changes nothing**: with one image calibrated no point has two
   calibrated views, so no view is judged; the run pushes no version, and its
   entry says nothing changed, that no bar could be read, and why no view was
