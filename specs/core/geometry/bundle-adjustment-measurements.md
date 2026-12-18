@@ -1356,8 +1356,8 @@ rotation error and the worst centre error as a share of the extent.
 
 The defaults as now set (the `settled_fraction` of 0.003 below), against the
 default schedule from the same start. σ, the share set aside and the passes
-are those of the first perturbed start, at the end of the passes. Rotation errors are median / worst, in
-degrees; a displaced image counts as brought back under 1°.
+are those of the first perturbed start, at the end of the passes. Rotation
+errors are median / worst, in degrees; a displaced image counts as brought back under 1°.
 
 | Capture | σ (px) | Set aside | Passes | Real, perturbed: passes / schedule | With outliers: passes / schedule | Displaced images brought back: passes / schedule |
 |---|---|---|---|---|---|---|
@@ -1405,8 +1405,10 @@ defaults' on the same start; the runs are those of the six sound captures
 | resection `min_consensus` 12 | 6, 8, 20 | 0/0 each | none | 0 | provisional |
 
 **The loss scales and the guard.** No schedule of loss scales and no guard
-did better on more captures than it did worse, and the differences were
-within about 0.05°. Without the guard, the 62-image capture's worst image
+moved the worst rotation error by more than about 0.05° on any run. The
+schedule [16, 8] and a guard of 15σ were better on two or three runs of 36
+to 45 and worse on none, too few and too small a gain to change a default
+on. Without the guard, the 62-image capture's worst image
 moved 15° from the reference start, against 4.4° with it. A guard
 of 10σ kept out of every solve one displaced image of the walk subset, which
 then stayed 29° off. Both are kept.
@@ -1470,7 +1472,7 @@ sound references. Neither move is the passes going wrong:
   0.28°; with the mismatch test off, 0.09°. The rig, which
   the passes do not use, says which is right. Over the 24 frames the
   right-from-left rotation of each frame was compared with the mean over the
-  frames of the same answer. In the reference frame 18 is the frame furthest
+  frames of the same answer. In the reference, frame 18 is the frame furthest
   from that mean, 0.218° (median over frames 0.051°); after the passes it is
   0.021° (median 0.045°, worst frame 0.095°); with the mismatch test off it
   stays 0.137°, and the schedule leaves it 0.133°. Image 41 and its left
@@ -1479,9 +1481,9 @@ sound references. Neither move is the passes going wrong:
 - **The seoul bull.** Image 0 has five observations set aside, 10σ to 17σ
   (0.8 to 1.3 px) from their points, and turns 0.058°; at a bound of 8σ it
   turns 0.018°. The capture's own precision is about that size: on its
-  synthetic starts, with the truth known, the passes end 0.039° at the median
-  and 0.075° to 0.095° at worst from the truth and the schedule 0.031° and
-  0.070°, so a move of 0.058° from a reference solved with every observation
+  synthetic starts, with the truth known, the passes end 0.070° to 0.095° at
+  worst from the truth and the schedule 0.070° to 0.112°, averaged over the
+  starts with and without outliers (the mismatch bound's table), so a move of 0.058° from a reference solved with every observation
   is within what 1,220 observations of 17 images can say.
 
 ### A camera model that fails over part of each image
@@ -1490,7 +1492,8 @@ The 62-image capture is from a camera with two fisheyes, each modelled as an
 `OPENCV_FISHEYE` lens. In the reference, 13% of the observations are 100 to
 170 px from their points, all of them 1,440 to 2,016 px from the image
 centre, the outer ring of the 3,840 px image, against a σ of 0.87 px. In 12
-images most observations lie in that ring, and under half are within 5σ. The image classes call these images stuck, the resection finds a pose at
+images most observations lie in that ring, and under half are within 5σ.
+The image classes call these images stuck, the resection finds a pose at
 which more of their observations fit, keeps it, and does so again on later
 passes: from the reference start it kept 24 new poses in 8 passes and left
 the worst image 4.4° and a centre 25% of the extent off; from the perturbed
@@ -1499,8 +1502,8 @@ reaches) the passes settled in 4 passes 0.44° off at worst from the
 reference start, and with the stuck class off (a `stuck_fraction` of 0)
 0.42°; from a perturbed start 2.6° and 2.7°, where the schedule ended 135°
 off. From the perturbed starts a stuck share of 0.1 or 0.2 still left 8 to
-11 images stuck and the passes 5.8° to 20° off. Turning the resection off would leave a displaced image
-where it is: with it off, two of three displaced images on this capture and
+11 images stuck and the passes 5.8° to 20° off. Turning the resection off
+would leave a displaced image where it is: with it off, two of three displaced images on this capture and
 one of three on the hilltop capture stayed 12° to 20° off. No setting of the
 stuck share, the leaving share or the consensus floor tells the two cases
 apart; the keep test, more observations within 5σ at the new pose than at the

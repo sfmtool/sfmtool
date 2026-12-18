@@ -39,8 +39,8 @@ pub struct StuckResectionOptions {
     /// 12 by default as in growth (`P3P_MIN_CONSENSUS_GROW`), provisional:
     /// no stuck image the measurements met had fewer correspondences. An
     /// image with fewer correspondences than the floor, or than the
-    /// estimator's own 6, is not attempted. `seed` is the base seed: each image's RANSAC is
-    /// seeded from `(seed, image index)`, as the batch resection seeds it.
+    /// estimator's own 6, is not attempted. `seed` is the base seed: each
+    /// image's RANSAC is seeded from `(seed, image index)`, as the batch resection seeds it.
     pub resect: ResectPoseOptions,
     /// The keep test, in units of the capture's σ: a new pose is kept only
     /// where more of the image's observations are within
