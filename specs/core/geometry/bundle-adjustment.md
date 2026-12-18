@@ -861,8 +861,10 @@ the next solve whether the new pose has freed the image, with the leaving
 margin; [the passes](#the-passes) do not resect again an image whose kept pose
 that solve left stuck. What the share cannot tell apart is a displaced image
 whose own observations lie mostly where the camera model fails: at its true
-pose it is as stuck as the sound images beside it, so it is not resected, and
-stays where it was displaced to. Measured in
+pose it is as stuck as the sound images beside it, so the pose the resection
+finds for it is reported `StillStuck` and not kept, and it stays where it was
+displaced to: on the 62-image capture each displaced start leaves one
+displaced image 12° to 19° off. Measured in
 [bundle-adjustment-measurements.md § A camera model that fails over part of each image](bundle-adjustment-measurements.md#a-camera-model-that-fails-over-part-of-each-image).
 `resect_pose`'s own inlier fraction, within a fixed 3 px, is not read.
 
