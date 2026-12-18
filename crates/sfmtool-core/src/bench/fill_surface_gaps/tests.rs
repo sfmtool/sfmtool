@@ -182,6 +182,7 @@ fn every_drop_is_named_and_counted_by_its_name() {
         candidate_pairs: 36 + sites.len(),
         refusals,
         sites,
+        colour_test: None,
     };
     assert_eq!((report.accepted(), report.dropped()), (3, 8));
     assert_eq!(report.dropped_as("no_finite_position"), 2);

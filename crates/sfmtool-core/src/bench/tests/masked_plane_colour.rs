@@ -23,8 +23,9 @@ use std::sync::Arc;
 use sfmtool_sfmr_format::{unpack_visibility_bits, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
 
 use crate::bench::{
-    masked_plane_normal, refine_normals, track_of_point, EditableTrack, MaskedPlaneColourTest,
-    MaskedPlaneNormalOptions, NormalEstimate, RefineNormalsOptions, RefineNormalsStep, Stage,
+    fill_surface_gaps, masked_plane_normal, refine_normals, track_of_point, EditableTrack,
+    FillSurfaceGapsOptions, MaskedPlaneColourTest, MaskedPlaneNormalOptions, NormalEstimate,
+    RefineNormalsOptions, RefineNormalsStep, Stage,
 };
 use crate::camera::image::ImageU8;
 use crate::camera::sampler::test_pool;
@@ -514,6 +515,121 @@ fn the_colour_test_is_read_only_from_views_that_hold_every_photograph() {
     let cleared = applied.cleared_count(blocked);
     assert!(BLOCK_TEXELS.contains(&cleared), "{cleared} texels cleared");
     assert_ne!(applied.bits[blocked], press.bits[blocked]);
+}
+
+#[test]
+fn an_image_no_point_observes_needs_no_photograph_for_the_colour_test() {
+    let calibrated = value([true; 5]);
+    let clean = measure(&calibrated, &demo_pixels());
+    let judged = clean.judged_images();
+    let (blocked, other, unobserved) = (judged[0], judged[1], judged[2]);
+    // The value with every observation in one image taken out: no point
+    // observes that image, which stays calibrated.
+    let keep_row: Vec<bool> = (calibrated.point_set.tracks.iter())
+        .map(|t| t.image_index as usize != unobserved)
+        .collect();
+    let (recon, _) = calibrated.select_rows(&keep_row, &vec![true; calibrated.point_count()]);
+    assert_eq!(recon.point_set.tracks.len(), 79 * 4);
+    // The viewer's whole-value runs decode the images some point observes
+    // and put a placeholder in the place of every other.
+    let pixels = with_blocks(&[blocked]);
+    let mut decoded = [true; 5];
+    decoded[unobserved] = false;
+    let views = BenchViews::new(&recon, &pixels, decoded);
+    let all = BenchViews::new(&recon, &pixels, [true; 5]);
+    let read = |views: &BenchViews| {
+        let edited = EditedReconstruction::new(Arc::new(recon.clone()));
+        match edited.base_colour_test(&views.views(), test_pool(), &Progress::none()) {
+            Ok(BaseColourTest::Read(test)) => (edited, test),
+            other => panic!("no test read: {other:?}"),
+        }
+    };
+    // The test is read, and is the one read with every photograph: the
+    // unobserved image has no view to read.
+    let (edited, test) = read(&views);
+    let (_, with_all) = read(&all);
+    assert!(test.bar().is_finite());
+    assert_eq!(
+        (test.bar(), test.min_region_texels()),
+        (with_all.bar(), with_all.min_region_texels())
+    );
+    // A press applies it, and a run over the value reports that it did.
+    let track = track_of_point(&edited, POINT, None).unwrap();
+    let press = measure_track(&edited, &track, &views.views());
+    assert_eq!(press.colour_test, MaskedPlaneColourTest::Applied);
+    let cleared = press.cleared_count(blocked);
+    assert!(BLOCK_TEXELS.contains(&cleared), "{cleared} texels cleared");
+    let run = |views: &BenchViews, points: Vec<u32>| {
+        let options = RefineNormalsOptions {
+            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            point_indexes: Some(points),
+        };
+        let (out, report) = refine_normals(
+            &recon,
+            &views.views(),
+            test_pool(),
+            &options,
+            &Progress::none(),
+        )
+        .unwrap();
+        (out, report.colour_test)
+    };
+    let (out, said) = run(&views, vec![POINT]);
+    assert_eq!(said, Some(MaskedPlaneColourTest::Applied));
+    let (codes, bits) = surface_rows(&out.point_set, POINT as usize);
+    assert_eq!(codes, press.codes);
+    let stored: Vec<Vec<bool>> = (bits.iter())
+        .map(|packed| unpack_visibility_bits(packed, codes.len()))
+        .collect();
+    let pressed: Vec<Vec<bool>> = (0..5)
+        .filter(|&image| image != unobserved)
+        .map(|image| press.bits[image].clone())
+        .collect();
+    assert_eq!(stored, pressed);
+
+    // With a placeholder for an image the points do observe, a run reads no
+    // test and its report says so. No point is asked for here: the step
+    // would read that image.
+    let mut decoded = [true; 5];
+    decoded[other] = false;
+    let lacking = BenchViews::new(&recon, &pixels, decoded);
+    let (_, said) = run(&lacking, Vec::new());
+    assert_eq!(said, Some(MaskedPlaneColourTest::PhotographsMissing));
+    // A run with another step measures no surface and reports no colour
+    // test, and so does one over a value that holds no patch surface.
+    let grown = RefineNormalsOptions {
+        step: RefineNormalsStep::GrownPlane(Default::default()),
+        point_indexes: Some(Vec::new()),
+    };
+    let (_, report) = refine_normals(
+        &recon,
+        &views.views(),
+        test_pool(),
+        &grown,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(report.colour_test, None);
+
+    // Filling surface gaps reports the same two answers. The value's points
+    // are all unmeasured, so it finds no site.
+    let fill = |views: &BenchViews| {
+        let (_, report) = fill_surface_gaps(
+            &recon,
+            &views.views(),
+            test_pool(),
+            &FillSurfaceGapsOptions::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+        assert!(report.sites.is_empty());
+        report.colour_test
+    };
+    assert_eq!(fill(&views), Some(MaskedPlaneColourTest::Applied));
+    assert_eq!(
+        fill(&lacking),
+        Some(MaskedPlaneColourTest::PhotographsMissing)
+    );
 }
 
 #[test]

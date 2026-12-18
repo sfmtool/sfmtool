@@ -88,6 +88,9 @@ pub fn refine_normals(
 
 pub struct RefineNormalsReport {
     pub points: Vec<RefinedNormal>, // one per point, in index order
+    // Whether the value's colour test decided the measured surfaces'
+    // visibility bits; None for a run that measures no surface.
+    pub colour_test: Option<MaskedPlaneColourTest>,
 }
 
 pub struct RefinedNormal {
@@ -553,7 +556,11 @@ the first point
 Under it are that reading's own phases, `read noise floors` and `read null
 views`. A run with another step, over a value that holds no patch surface,
 or over one the test cannot be read from (no calibrated image, no inline
-keypoints) has no such stage.
+keypoints) has no such stage. `RefineNormalsReport::colour_test` is what
+that reading answered for the run: `Applied`, `NotAvailable`, or
+`PhotographsMissing` where the views lacked the photograph of an image some
+point observes, when every point's bits are decided by cell shift; `None`
+for a run that measures no surface.
 
 Each point's step is called with a `Progress` that carries the run's cancel
 flag and reports nothing (`Progress::silenced`): a step opens phases, and

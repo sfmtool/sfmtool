@@ -165,7 +165,13 @@ naming every image some live point observes; on the worker it
    *Masked Plane Normal* run, and whose stages (`refine normals` and
    `write back`, with `colour test` before them where the masked-plane
    normal runs over a value that holds patch surfaces and whose colour
-   model calibrates an image) nest under the operation's, with a region pool it makes for
+   model calibrates an image) nest under the operation's. The images the
+   job decodes are those some point observes, which is what the colour test
+   reads; were one of them to lack its photograph, the run would decide
+   every visibility bit by cell shift and its Action Log sentence would end
+   `, visibility bits decided by cell shift, as the colour test was not
+   read and needs the photograph of every image a point observes`. It calls
+   the run with a region pool it makes for
    the call; a `read regions` phase after it notes how the run's reads
    reached their pixels ([../bench.md](../bench.md) § "The two steps that
    read photographs").

@@ -684,8 +684,8 @@ pub(crate) enum BaseColourTest {
     Read(Arc<ColourTest>),
     /// No colour test can be read from the base.
     NotAvailable,
-    /// The base has no test kept, and the views given do not hold every
-    /// image's photograph to read one from.
+    /// The base has no test kept, and the views given lack the photograph
+    /// of an image some point of the base observes, so none can be read.
     PhotographsMissing,
 }
 
@@ -933,8 +933,8 @@ impl EditedReconstruction {
     /// The colour test of the base: the expected error, the bar and the
     /// minimum region clearing inconsistent colour reads from a
     /// reconstruction at its default options, read from the base on the
-    /// first call that is given every image's photograph, and kept for every
-    /// version that shares this base.
+    /// first call that is given the photograph of every image a point of the
+    /// base observes, and kept for every version that shares this base.
     ///
     /// `images` holds a view per image of the base, in image order; views
     /// past the base's images are not read. The answer is one of three:
@@ -947,13 +947,16 @@ impl EditedReconstruction {
     ///   keypoints, or its patch frames or colour records cannot be read.
     ///   That is a property of the base and is kept too.
     /// - [`BaseColourTest::PhotographsMissing`] where no test is kept and
-    ///   `images` does not hold every image's photograph: some view's source
-    ///   is not the size its camera says, as the one-pixel placeholder is
-    ///   that a caller puts in the place of an image it did not decode. The
-    ///   test is read from every view of every point, so a test read through
-    ///   such views would be of other pixels than the photographs'; none is
-    ///   read and nothing is kept, and a later call with every photograph
-    ///   reads it.
+    ///   `images` lacks the photograph of an image some point of the base
+    ///   observes. A view whose source is not the size its camera says is no
+    ///   photograph of its image, as the one-pixel placeholder is not that a
+    ///   caller puts in the place of an image it did not decode; clearing
+    ///   inconsistent colour leaves such a photograph out, and so does this.
+    ///   The test is read from every view of every point, so one read with
+    ///   an observed image left out would be another test than the base's;
+    ///   none is read and nothing is kept, and a later call with those
+    ///   photographs reads it. An image no point observes has no view to
+    ///   read, and needs no photograph.
     ///
     /// The test is the base's and not this version's for the reasons
     /// [`Self::base_reprojection_noise_px`] is: the bar is a far quantile
@@ -997,11 +1000,21 @@ impl EditedReconstruction {
         if can_clear_inconsistent_colour(&self.base).is_err() {
             return Ok(answer(kept.get_or_init(|| None)));
         }
-        let images = &images[..expected];
-        if !images.iter().all(is_camera_sized) {
+        // A view that is no photograph of its image is left out, and the
+        // test is read only where no point observes an image left out.
+        let views: Vec<Option<ProjectedImage<'_>>> = images[..expected]
+            .iter()
+            .map(|view| is_camera_sized(view).then_some(*view))
+            .collect();
+        let observed_without_photograph = views.iter().any(Option::is_none)
+            && (self.base.point_set.tracks.iter()).any(|t| {
+                views
+                    .get(t.image_index as usize)
+                    .is_some_and(Option::is_none)
+            });
+        if observed_without_photograph {
             return Ok(BaseColourTest::PhotographsMissing);
         }
-        let views: Vec<Option<ProjectedImage<'_>>> = images.iter().copied().map(Some).collect();
         let test = match ColourTest::of_reconstruction(
             &self.base,
             &views,

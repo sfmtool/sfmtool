@@ -255,13 +255,15 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// ``colour_test`` says how the measured surface's visibility bits were
 /// decided, and is ``None`` where no surface was measured. ``"applied"``: the
 /// reconstruction's colour test decided the bits of each view of a calibrated
-/// image, in place of the view's cell shift. ``"not_available"``: the
-/// reconstruction's colour model calibrates no image, so every view's bits
-/// are by its cell shift. ``"photographs_missing"``: the colour test of
-/// ``edited``'s base was not read yet and ``images`` does not hold every
-/// image's photograph at its camera's size to read it from, so every view's
-/// bits are by its cell shift; the test is read, and kept by ``edited``'s
-/// base, on the first call that is given every photograph.
+/// image, in place of the view's cell shift; the first call over ``edited``
+/// reads the test from every point's views and ``edited``'s base keeps it.
+/// ``"not_available"``: no colour test can be read from the reconstruction
+/// (its colour model calibrates no image, it has no inline keypoints, or its
+/// patch frames or colour records cannot be read), so every view's bits are
+/// by its cell shift. The core has a third answer, ``"photographs_missing"``,
+/// for views that lack the photograph of an image some point observes; it
+/// does not occur here, since an entry of ``images`` that is not the size
+/// its camera says is refused before the step runs.
 ///
 /// ``progress``, a :class:`sfmtool.progress.Progress`, receives the step's
 /// phases, as :func:`grown_plane_normal`'s does; the result is the same

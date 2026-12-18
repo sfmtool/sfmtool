@@ -269,9 +269,9 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   (`EditedReconstruction::base_colour_test`, in
   [reconstruction/edited.rs](../../../crates/sfmtool-core/src/reconstruction/edited.rs),
   as the base keeps its reprojection noise level). No caller passes it and
-  the signature stays every normal step's. Reading it takes every image's
-  photograph, which a caller that decodes only the track's own images does
-  not give; the step then decides every view's bits by cell shift and its
+  the signature stays every normal step's. Reading it takes the photograph
+  of every image a point of the base observes, which a caller that decodes
+  only the track's own images does not give; the step then decides every view's bits by cell shift and its
   report says so (`MaskedPlaneFit::colour_test` is
   `MaskedPlaneColourTest::PhotographsMissing`), so the bits of one point can
   differ between such a call and a run over the reconstruction.
@@ -867,13 +867,17 @@ which that step and this one both call.
   every point of the base twice, or three times where the base has few
   near-identical pairs (6.9 s on the 6,156 points of the `dino_dog_toy` file
   with surfaces, on a machine running other jobs).
-- **Which calls read the bar.** Reading it takes every image's photograph,
-  and the step is given a view per image whether or not its caller decoded
-  that image. So a call reads the bar only where every view's source is the
-  size its camera says, the test clearing inconsistent colour makes of a
-  photograph; a one-pixel placeholder in the place of an image the caller
-  did not decode fails it. `MaskedPlaneFit::colour_test` says which of three
-  things a call that measured a surface did:
+- **Which calls read the bar.** The bar is read from every view of every
+  point, so reading it takes the photograph of every image some point of the
+  base observes. The step is given a view per image whether or not its
+  caller decoded that image, so a view counts as a photograph only where its
+  source is the size its camera says, the test clearing inconsistent colour
+  makes of a photograph; a one-pixel placeholder in the place of an image
+  the caller did not decode fails it. A view that fails it is left out, as
+  that step leaves such a photograph out, and the bar is read where no
+  point of the base observes an image left out. An image no point observes
+  has no view to read and needs no photograph. `MaskedPlaneFit::colour_test`
+  says which of three things a call that measured a surface did:
   - `Applied`: the base holds its test, read by this call or kept from an
     earlier one, and the test decided the bits of the views it judges. A
     call that finds the test kept reads no other image's photograph, so it
@@ -883,24 +887,28 @@ which that step and this one both call.
     colour records cannot be read). Every view is judged by its cell shift.
     The base keeps that answer too.
   - `PhotographsMissing`: the base could give a test, holds none, and the
-    views do not hold every image's photograph. Nothing is read and nothing
-    is kept, every view is judged by its cell shift, as with no image
-    calibrated, and the report's sentence ends *its visibility bits decided
-    by cell shift, as the colour test was not read and needs every image's
-    photograph*.
+    views lack the photograph of an image some point observes. Nothing is
+    read and nothing is kept, every view is judged by its cell shift, as
+    with no image calibrated, and the report's sentence ends *its visibility
+    bits decided by cell shift, as the colour test was not read and needs
+    the photograph of every image a point observes*.
 
   A run over a whole reconstruction (`refine_normals`, `fill_surface_gaps`)
-  is given every photograph and reads the bar before its first point, in a
-  phase `colour test`. `sfmtool.bench.masked_plane_normal` is given every
-  image too, and reads it on the first call over a base. The viewer's bench
-  decodes the photographs of the track's own images alone
-  ([../../gui/bench.md](../../gui/bench.md)), and a node's base holds no
-  test of its own, since a run over the node gives a new value with a new
-  base; so a *Masked Plane Normal* press there decides by cell shift, and a
-  point measured on the bench can hold other bits than *Refine All Normals*
-  stores for it on a node whose colour model calibrates images. Fewer views
-  than the base has images is the caller's error, refused as the step's
-  other readings refuse it, and not kept.
+  reads the bar before its first point, in a phase `colour test`, and its
+  report holds the same answer for the whole run
+  (`RefineNormalsReport::colour_test`, `FillSurfaceGapsReport::colour_test`),
+  so a run that fell back to the cell shift says so. The Python bindings
+  are given every image's photograph. The viewer's *Refine All Normals* and
+  *Fill Surface Gaps* decode the photograph of every image some point
+  observes and give a placeholder for the rest, which is all the bar needs,
+  so they read it. The viewer's bench decodes the photographs of the track's
+  own images alone ([../../gui/bench.md](../../gui/bench.md)), and a node's
+  base holds no test of its own, since a run over the node gives a new
+  value with a new base; so a *Masked Plane Normal* press there decides by
+  cell shift, and a point measured on the bench can hold other bits than
+  *Refine All Normals* stores for it on a node whose colour model
+  calibrates images. Fewer views than the base has images is the caller's
+  error, refused as the step's other readings refuse it, and not kept.
 - **What it does not change.** The masked fit, the cells' classes, the
   heights and the texels' membership read neither the bits nor the colour
   test: the plane, the frame, the included texels and their heights are the
@@ -1261,7 +1269,15 @@ reads none and keeps none, reports `PhotographsMissing` with its sentence,
 and writes exactly the bits of the same call over a value with no image
 calibrated; fewer views than images is refused and not kept; and once the
 base holds the test read from every photograph, the same call with the
-same views reports `Applied` and clears the tinted view's bits.
+same views reports `Applied` and clears the tinted view's bits. Over the
+same value with every observation in one image taken out, and a placeholder
+for that image as the viewer's whole-value runs give one, the test is read
+with the bar and minimum region read from all five photographs, a call
+reports `Applied` and clears the tinted view's bits, and `refine_normals`
+reports `Applied` and stores those bits; with a placeholder for an image
+the points do observe, `refine_normals` and `fill_surface_gaps` report
+`PhotographsMissing`, and a run of the grown-plane normal reports no colour
+test.
 
 The phases are tested in the same file, on the textured plane from 5° off in a
 value given patch surfaces, every point unmeasured, which runs every stage

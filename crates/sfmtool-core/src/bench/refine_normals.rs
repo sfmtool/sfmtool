@@ -38,9 +38,9 @@ use crate::{progress_info, progress_note};
 use super::commit::{point_record, CommitError};
 use super::normal::{
     grown_plane_normal, masked_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions,
-    GrownPlaneOutcome, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome,
-    MaskedPlaneSurface, NormalError, NormalEstimate, NormalReport, PairwiseFlowNormalOptions,
-    PairwiseFlowOutcome,
+    GrownPlaneOutcome, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneNormalOptions,
+    MaskedPlaneOutcome, MaskedPlaneSurface, NormalError, NormalEstimate, NormalReport,
+    PairwiseFlowNormalOptions, PairwiseFlowOutcome,
 };
 use super::patch_surface::TrackPatchSurface;
 use super::read_failure::ReadFailure;
@@ -279,6 +279,13 @@ pub struct RefinedNormal {
 pub struct RefineNormalsReport {
     /// One status per point of the value, in index order.
     pub points: Vec<RefinedNormal>,
+    /// Whether the value's colour test decided the visibility bits of the
+    /// surfaces the run measured: `None` for a run that measures none (a
+    /// step other than the masked-plane normal, or a value that holds no
+    /// patch surface). [`MaskedPlaneColourTest::PhotographsMissing`] says
+    /// every point's bits were decided by cell shift because the views
+    /// lacked the photograph of an image some point observes.
+    pub colour_test: Option<MaskedPlaneColourTest>,
 }
 
 impl RefineNormalsReport {
@@ -826,24 +833,32 @@ pub(super) fn refine_normals_in(
     // The masked-plane normal judges a calibrated image's views by colour
     // where it measures surfaces. The colour test is the value's, read here
     // once before the points, which then all find it read.
-    let reads_colour_test = matches!(options.step, RefineNormalsStep::MaskedPlane(_))
-        && recon.point_set.patch_surface().is_some()
-        && edited.base_colour_test_is_unread();
-    let (p_refine, p_write) = if reads_colour_test {
-        let [p_colour, p_refine, p_write] = progress.split([0.03, 0.92, 0.05]);
-        let phase = p_colour.phase("colour test");
-        match edited.base_colour_test(images, pool, &phase) {
-            Ok(_) => {}
+    let measures_surfaces = matches!(options.step, RefineNormalsStep::MaskedPlane(_))
+        && recon.point_set.patch_surface().is_some();
+    let (colour_test, p_refine, p_write) = if measures_surfaces {
+        // The stage is opened only where the call reads the photographs.
+        let (p_colour, p_refine, p_write) = if edited.base_colour_test_is_unread() {
+            let [p_colour, p_refine, p_write] = progress.split([0.03, 0.92, 0.05]);
+            (Some(p_colour), p_refine, p_write)
+        } else {
+            let [p_refine, p_write] = progress.split([0.95, 0.05]);
+            (None, p_refine, p_write)
+        };
+        let phase = p_colour.as_ref().map(|p| p.phase("colour test"));
+        let answer = edited.base_colour_test(images, pool, phase.as_deref().unwrap_or(progress));
+        drop(phase);
+        let colour_test = match answer {
+            Ok(answer) => MaskedPlaneColourTest::of_answer(&answer),
             Err(BaseColourTestError::Cancelled) => return Err(RefineNormalsError::Cancelled),
             Err(BaseColourTestError::Photograph(e)) => return Err(e.into()),
             Err(BaseColourTestError::ViewsMissing { got, expected }) => {
                 return Err(RefineNormalsError::ViewsMissing { got, expected })
             }
-        }
-        (p_refine, p_write)
+        };
+        (Some(colour_test), p_refine, p_write)
     } else {
         let [p_refine, p_write] = progress.split([0.95, 0.05]);
-        (p_refine, p_write)
+        (None, p_refine, p_write)
     };
     let total = asked
         .as_ref()
@@ -991,7 +1006,10 @@ pub(super) fn refine_normals_in(
             );
         }
     }
-    let report = RefineNormalsReport { points };
+    let report = RefineNormalsReport {
+        points,
+        colour_test,
+    };
     // Only a run that measures surfaces says how many it measured, and only
     // one that discarded surfaces says how many it discarded.
     let measured = match (&options.step, resolution) {

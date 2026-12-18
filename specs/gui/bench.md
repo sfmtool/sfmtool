@@ -1379,9 +1379,10 @@ clone of the value at the cursor and a clone of the track, so it holds no
 reference into the scene. The images it decodes are the ones the track's
 observations name; every other entry of the view slice is a one-pixel
 placeholder, which no kernel samples. The masked-plane normal's colour test
-is the one reading that would take every image's photograph; it is not read
-from a slice that holds a placeholder, and the step decides the visibility
-bits by cell shift instead
+is the one reading that would take other images' photographs, those of every
+image a point observes; it is not read from a slice that holds a placeholder
+for such an image, and the step decides the visibility bits by cell shift
+instead
 ([core/bench/masked-plane-normal.md § The colour rule](../core/bench/masked-plane-normal.md#the-colour-rule)). Each photograph reaches the kernel as
 the tiled photograph the cache handed back, and the step makes one region pool
 for its kernel call (`RegionPool::for_kernel_call`,

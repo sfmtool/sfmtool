@@ -1290,9 +1290,11 @@ class TestMaskedPlaneNormal:
         committed, done = commit(edited, turned)
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
-        run, _ = refine_normals(
+        run, run_report = refine_normals(
             recon, images, point_indexes=[PAIRWISE_POINT], method="masked_plane"
         )
+        # The run reports the same answer for its colour test as the step.
+        assert run_report["colour_test"] == "not_available"
         assert (
             bench.patch_surface_status[row] == run.patch_surface_status[PAIRWISE_POINT]
         )

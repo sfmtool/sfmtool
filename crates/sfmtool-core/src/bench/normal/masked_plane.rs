@@ -785,12 +785,8 @@ fn masked_plane(
         Some(Ok((cells, cell_surface, heights, reach))) => {
             // The colour test of the value the step runs on, read on the
             // first call that needs it and has every image's photograph.
-            let (colour, used) = match edited.base_colour_test(images, pool, progress) {
-                Ok(BaseColourTest::Read(test)) => (Some(test), MaskedPlaneColourTest::Applied),
-                Ok(BaseColourTest::NotAvailable) => (None, MaskedPlaneColourTest::NotAvailable),
-                Ok(BaseColourTest::PhotographsMissing) => {
-                    (None, MaskedPlaneColourTest::PhotographsMissing)
-                }
+            let answer = match edited.base_colour_test(images, pool, progress) {
+                Ok(answer) => answer,
                 Err(BaseColourTestError::Cancelled) => return Err(NormalError::Cancelled),
                 Err(BaseColourTestError::Photograph(e)) => return Err(NormalError::from(e)),
                 Err(BaseColourTestError::ViewsMissing { got, expected }) => {
@@ -799,6 +795,11 @@ fn masked_plane(
                         expected,
                     }))
                 }
+            };
+            let used = MaskedPlaneColourTest::of_answer(&answer);
+            let colour = match answer {
+                BaseColourTest::Read(test) => Some(test),
+                BaseColourTest::NotAvailable | BaseColourTest::PhotographsMissing => None,
             };
             colour_test = Some(used);
             let texels = progress.detail_phase("texels");

@@ -268,6 +268,7 @@ fn the_entry_counts_what_happened_to_each_point() {
                 surface_discarded: false,
             })
             .collect(),
+        colour_test: None,
     };
     assert_eq!(
         super::refine_summary(&report),
@@ -276,6 +277,31 @@ fn the_entry_counts_what_happened_to_each_point() {
          2 with a large turn on weak evidence), 2 points left as they were (1 with too few \
          observations, 1 with no bitmap to render), 2 points at infinity skipped, median \
          turn 4.0\u{b0}"
+    );
+    // A run whose colour test could not be read says so at the end of its
+    // sentence; one that applied it, or whose value has none, adds nothing.
+    use sfmtool_core::bench::MaskedPlaneColourTest;
+    let plain = super::refine_summary(&report);
+    for said in [
+        MaskedPlaneColourTest::Applied,
+        MaskedPlaneColourTest::NotAvailable,
+    ] {
+        let report = RefineNormalsReport {
+            colour_test: Some(said),
+            ..report.clone()
+        };
+        assert_eq!(super::refine_summary(&report), plain);
+    }
+    let missing = RefineNormalsReport {
+        colour_test: Some(MaskedPlaneColourTest::PhotographsMissing),
+        ..report.clone()
+    };
+    assert_eq!(
+        super::refine_summary(&missing),
+        format!(
+            "{plain}, visibility bits decided by cell shift, as the colour test was not read \
+             and needs the photograph of every image a point observes"
+        )
     );
 }
 
@@ -294,6 +320,7 @@ fn a_run_that_turned_nothing_says_so() {
                 surface_discarded: false,
             },
         ],
+        colour_test: None,
     };
     assert_eq!(
         super::refine_summary(&report),
@@ -336,6 +363,7 @@ fn the_entry_names_the_pairwise_flow_outcomes() {
                 surface_discarded: k == 0 || k == 2,
             })
             .collect(),
+        colour_test: None,
     };
     assert_eq!(
         super::refine_summary(&report),
@@ -388,6 +416,7 @@ fn the_entry_names_the_masked_plane_outcomes() {
                 surface_discarded: false,
             })
             .collect(),
+        colour_test: None,
     };
     assert_eq!(
         super::refine_summary(&report),

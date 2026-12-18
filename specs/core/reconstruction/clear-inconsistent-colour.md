@@ -337,8 +337,8 @@ from the observations they keep.
 not, judged or not, holds the bits it held before, on a measured point and
 on a flat one. A point's visibility bits are its patch surface's mask, and
 the masked-plane normal writes them. For a view of a calibrated image it
-decides them by this step's test, where it is given every image's
-photograph or its reconstruction already holds the test: it reads the same
+decides them by this step's test, where it is given the photograph of every
+image a point observes or its reconstruction already holds the test: it reads the same
 noise floors, bar and minimum region from the reconstruction it runs on, at
 this step's default options, renders the views of the surface it measured as this step renders
 the views of a measured point, and clears a view's bit where the rule flags
@@ -411,7 +411,8 @@ exists
   it and then judges every point, and the masked-plane normal reaches it
   through `EditedReconstruction::base_colour_test`, which reads it once
   for a base at `ClearInconsistentColourOptions::default()`, and only from
-  views that hold every image's photograph at its camera's size. One view is
+  views that hold, at its camera's size, the photograph of every image a
+  point observes. One view is
   read by one function for both, and the rule of a two-view point is part
   of the rule both call (`flag_views`), so the two cannot differ in the
   statistic, the position tolerance or the rule.

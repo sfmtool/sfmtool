@@ -1396,6 +1396,7 @@ fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
         .iter()
         .map(|f| turned(masked_plane_turned(f, NO_CELLS).expect("a turn")))
         .collect(),
+        colour_test: None,
     };
     assert_eq!(report.grown_plane_only(), 1);
 }

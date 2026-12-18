@@ -6,6 +6,7 @@
 //! later call can start from.
 
 use super::super::grown_plane::GrownPlaneSequence;
+use crate::reconstruction::edited::BaseColourTest;
 
 /// Where [`masked_plane_normal`](super::masked_plane_normal)'s masked fit
 /// starts.
@@ -338,12 +339,22 @@ pub enum MaskedPlaneColourTest {
     /// bits were decided by its cell shift.
     NotAvailable,
     /// The value has a colour model to test by, but its colour test was not
-    /// read yet and the views given do not hold every image's photograph to
-    /// read it from, so every view's bits were decided by its cell shift.
+    /// read yet and the views given lack the photograph of an image some
+    /// point of the value observes, so it could not be read and every view's
+    /// bits were decided by its cell shift.
     PhotographsMissing,
 }
 
 impl MaskedPlaneColourTest {
+    /// What a step that was given `answer` for its value's colour test did.
+    pub(crate) fn of_answer(answer: &BaseColourTest) -> Self {
+        match answer {
+            BaseColourTest::Read(_) => Self::Applied,
+            BaseColourTest::NotAvailable => Self::NotAvailable,
+            BaseColourTest::PhotographsMissing => Self::PhotographsMissing,
+        }
+    }
+
     /// The state's name, in snake case.
     pub fn name(self) -> &'static str {
         match self {
@@ -420,7 +431,7 @@ impl std::fmt::Display for MaskedPlaneFit {
                     write!(
                         f,
                         ", its visibility bits decided by cell shift, as the colour test was \
-                         not read and needs every image's photograph"
+                         not read and needs the photograph of every image a point observes"
                     )?;
                 }
                 Ok(())

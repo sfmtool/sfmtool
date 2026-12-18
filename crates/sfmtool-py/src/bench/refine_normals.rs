@@ -103,7 +103,16 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// a handler that raises (``KeyboardInterrupt`` for Ctrl+C), or an
 /// ``on_event`` that raises, stops the run, and its exception is raised.
 ///
-/// Returns ``(SfmrReconstruction, report)``. The report carries the counts
+/// ``colour_test`` says how the visibility bits of the surfaces the run
+/// measured were decided: ``"applied"`` where the reconstruction's colour
+/// test decided the bits of each view of a calibrated image,
+/// ``"not_available"`` where no colour test can be read from the
+/// reconstruction (its colour model calibrates no image, it has no inline
+/// keypoints, or its patch frames or colour records cannot be read) and every
+/// view's bits are by its cell shift, and ``None`` for a run that measures no surface (another
+/// method, or a reconstruction that holds no patch surface).
+///
+/// Returns ``(SfmrReconstruction, report)``, the report with ``colour_test``. The report carries the counts
 /// ``read`` (every point but those at infinity and those not asked for),
 /// ``turned``, ``unchanged`` (turned points whose record agreed with the
 /// stored one, so they were not rewritten), ``low_confidence`` (points the
@@ -543,6 +552,7 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
         points.append(p)?;
     }
     d.set_item("points", points)?;
+    d.set_item("colour_test", report.colour_test.map(|c| c.name()))?;
     Ok(d)
 }
 

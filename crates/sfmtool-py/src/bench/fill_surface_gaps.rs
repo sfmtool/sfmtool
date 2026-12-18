@@ -69,8 +69,16 @@ use crate::PySfmrReconstruction;
 /// the GIL released, while the calling thread takes the GIL every 50 ms to
 /// run Python's signal handlers and deliver the events.
 ///
+/// ``colour_test`` says how the visibility bits of the surfaces the run
+/// measured were decided: ``"applied"`` where the reconstruction's colour
+/// test decided the bits of each view of a calibrated image,
+/// ``"not_available"`` where no colour test can be read from the
+/// reconstruction (its colour model calibrates no image, it has no inline
+/// keypoints, or its patch frames or colour records cannot be read) and every
+/// view's bits are by its cell shift.
+///
 /// Returns ``(SfmrReconstruction, report)``. The report carries
-/// ``points_at_infinity`` and ``unmeasured_points`` (points that are no
+/// ``colour_test``, ``points_at_infinity`` and ``unmeasured_points`` (points that are no
 /// neighbour of a site), ``candidate_pairs`` (the pairs of measured patches
 /// within ``max_separation``), ``refusals`` (a dict of the pairs refused, by
 /// the first test each failed: ``dissimilar_size``, ``too_close``,
@@ -180,6 +188,7 @@ fn report_dict<'py>(
     d.set_item("points_at_infinity", report.points_at_infinity)?;
     d.set_item("unmeasured_points", report.unmeasured_points)?;
     d.set_item("candidate_pairs", report.candidate_pairs)?;
+    d.set_item("colour_test", report.colour_test.map(|c| c.name()))?;
     let refusals = PyDict::new(py);
     let r = &report.refusals;
     refusals.set_item("dissimilar_size", r.dissimilar_size)?;
