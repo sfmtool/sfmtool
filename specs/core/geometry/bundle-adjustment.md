@@ -329,6 +329,14 @@ residual norm of **every supplied observation** at the final state (`+∞`
 where invalid), so callers tally inlier fractions against denominators of
 their own choosing.
 
+The trim decides inside the solve which observations take part, by each
+observation's residual alone, in pixels, and on the schedule's fixed
+timetable.
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+proposes a solve over the observations its caller gives it, with that
+decision made by separate steps run between solves, in units of the measured
+noise.
+
 ### The in-front floor
 
 A finite observation survives the trim when its in-front measure is greater
