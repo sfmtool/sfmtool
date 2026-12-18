@@ -553,8 +553,8 @@ steps.
 
 Four decision steps read the residuals a solve returns and decide what the
 next plain solve is given: the noise estimate `median_noise`, the image
-classes `classify_images`, the mismatch test `test_mismatches` and the track
-test `test_tracks`. They are in
+classes `classify_images`, the mismatch test `decide_mismatches` and the track
+test `decide_tracks`. They are in
 [bundle_adjust/inclusion.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion.rs)
 beside the plain solve. Each is a function of the current residual norms
 (`BundleAdjustment::residual_norms`, one per supplied observation, `+∞` where
@@ -734,7 +734,7 @@ pub struct MismatchReport {
     pub readmitted: Vec<usize>, // observations newly re-admitted
 }
 
-pub fn test_mismatches(
+pub fn decide_mismatches(
     residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],
@@ -776,7 +776,7 @@ pub struct TrackReport {
     pub readmitted: Vec<usize>, // points newly re-admitted
 }
 
-pub fn test_tracks(
+pub fn decide_tracks(
     residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],
@@ -812,11 +812,11 @@ let classes = classify_images(
     &solve.residual_norms, &obs_img, &obs_pt, Some(&point_at_infinity),
     &noise, &mut inclusion, &ImageClassOptions::default(),
 )?;
-test_mismatches(
+decide_mismatches(
     &solve.residual_norms, &obs_img, &obs_pt, None,
     &noise, &mut inclusion, &MismatchOptions::default(),
 )?;
-test_tracks(
+decide_tracks(
     &solve.residual_norms, &obs_img, &obs_pt, None,
     &noise, &mut inclusion, &TrackOptions::default(),
 )?;

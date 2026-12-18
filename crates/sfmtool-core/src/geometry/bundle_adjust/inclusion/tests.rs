@@ -440,7 +440,7 @@ fn mismatches_are_set_aside_only_in_fitting_images_and_points_in_the_solve() {
         inclusion.observations[o] = ObservationInclusion::Mismatch;
     }
     inclusion.observations[7] = ObservationInclusion::Excluded;
-    let report = test_mismatches(
+    let report = decide_mismatches(
         &r,
         &img,
         &pt,
@@ -473,7 +473,7 @@ fn the_mismatch_test_reads_each_image_sigma() {
         image_observations: vec![0, 0],
         observations: 0,
     };
-    let report = test_mismatches(
+    let report = decide_mismatches(
         &r,
         &img,
         &pt,
@@ -496,7 +496,7 @@ fn a_set_aside_observation_is_readmitted_under_the_margin_and_does_not_flip() {
         [5.1, 4.9, 5.1, 4.9, 4.5, 3.9, 4.9, 5.1]
             .iter()
             .map(|&r| {
-                test_mismatches(&[r], &img, &pt, None, &noise, &mut inclusion, options).unwrap();
+                decide_mismatches(&[r], &img, &pt, None, &noise, &mut inclusion, options).unwrap();
                 inclusion.observations[0]
             })
             .collect::<Vec<_>>()
@@ -522,7 +522,7 @@ fn readmission_is_reported() {
     let (img, pt) = (vec![0u32, 0], vec![0u32, 1]);
     let mut inclusion = Inclusion::everything(2, 2, 1);
     inclusion.observations = vec![ObservationInclusion::Mismatch; 2];
-    let report = test_mismatches(
+    let report = decide_mismatches(
         &[3.0, 4.5],
         &img,
         &pt,
@@ -573,7 +573,7 @@ fn a_point_with_fewer_than_two_consistent_observations_is_set_aside() {
     inclusion.points[5] = PointInclusion::Excluded;
     let mut noise = flat_noise(1.0, 5);
     noise.image_sigma_px[3] = Some(2.0);
-    let report = test_tracks(
+    let report = decide_tracks(
         &r,
         &img,
         &pt,
@@ -610,7 +610,7 @@ fn a_set_aside_point_is_readmitted_under_the_margin_and_does_not_flip() {
         [5.5, 4.5, 5.5, 4.5, 3.0, 4.5, 5.5]
             .iter()
             .map(|&r| {
-                test_tracks(&[r, r], &img, &pt, None, &noise, &mut inclusion, options).unwrap();
+                decide_tracks(&[r, r], &img, &pt, None, &noise, &mut inclusion, options).unwrap();
                 inclusion.points[0]
             })
             .collect::<Vec<_>>()
@@ -659,7 +659,7 @@ fn protected_observations_are_never_set_aside() {
     let mut inclusion = Inclusion::everything(3, 3, 2);
     inclusion.images[1] = ImageClass::Stuck;
     inclusion.observations[1] = ObservationInclusion::Mismatch;
-    let report = test_mismatches(
+    let report = decide_mismatches(
         &r,
         &img,
         &pt,
@@ -682,7 +682,7 @@ fn protected_observations_are_never_set_aside() {
     let protected = [true, true, false];
     let mut inclusion = Inclusion::everything(3, 3, 1);
     inclusion.points[1] = PointInclusion::Inconsistent;
-    let report = test_tracks(
+    let report = decide_tracks(
         &r,
         &img,
         &pt,
@@ -756,7 +756,7 @@ fn points_at_infinity_take_part_in_every_step() {
     let (r, img, pt) = split(&obs);
     let mut inclusion = Inclusion::everything(4, 2, 2);
     let noise = flat_noise(1.0, 2);
-    let mismatches = test_mismatches(
+    let mismatches = decide_mismatches(
         &r,
         &img,
         &pt,
@@ -767,7 +767,7 @@ fn points_at_infinity_take_part_in_every_step() {
     )
     .unwrap();
     assert_eq!(mismatches.set_aside, vec![0]);
-    let tracks = test_tracks(
+    let tracks = decide_tracks(
         &r,
         &img,
         &pt,
@@ -813,7 +813,7 @@ fn with_no_valid_residual_nothing_is_judged() {
     assert_eq!(inclusion.images, vec![ImageClass::Fitting; 2]);
     assert!(classes.inlier_fraction.iter().all(|f| f.is_nan()));
     let before = inclusion.clone();
-    let mismatches = test_mismatches(
+    let mismatches = decide_mismatches(
         &r,
         &img,
         &pt,
@@ -823,7 +823,7 @@ fn with_no_valid_residual_nothing_is_judged() {
         &MismatchOptions::default(),
     )
     .unwrap();
-    let tracks = test_tracks(
+    let tracks = decide_tracks(
         &r,
         &img,
         &pt,
@@ -879,7 +879,7 @@ fn an_image_that_loses_observations_to_the_mismatch_test_recovers_them() {
             &ImageClassOptions::default(),
         )
         .unwrap();
-        let mismatches = test_mismatches(
+        let mismatches = decide_mismatches(
             r,
             &img,
             &pt,
@@ -1044,7 +1044,7 @@ fn errors(
         &ImageClassOptions::default(),
     )
     .err();
-    let mismatches = test_mismatches(
+    let mismatches = decide_mismatches(
         &v.r,
         &v.img,
         &v.pt,
@@ -1054,7 +1054,7 @@ fn errors(
         &MismatchOptions::default(),
     )
     .err();
-    let tracks = test_tracks(
+    let tracks = decide_tracks(
         &v.r,
         &v.img,
         &v.pt,
@@ -1297,7 +1297,7 @@ fn the_steps_refuse_settings_out_of_range() {
 
     let mismatch = |options: MismatchOptions| {
         let mut inclusion = v.inclusion.clone();
-        setting_of(test_mismatches(
+        setting_of(decide_mismatches(
             &v.r,
             &v.img,
             &v.pt,
@@ -1340,7 +1340,7 @@ fn the_steps_refuse_settings_out_of_range() {
 
     let tracks = |options: TrackOptions| {
         let mut inclusion = v.inclusion.clone();
-        setting_of(test_tracks(
+        setting_of(decide_tracks(
             &v.r,
             &v.img,
             &v.pt,

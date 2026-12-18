@@ -239,7 +239,7 @@ pub enum ImageClass {
 pub enum ObservationInclusion {
     /// Given to the solve, where its point is too.
     Included,
-    /// Set aside by [`test_mismatches`]: its residual was over the mismatch
+    /// Set aside by [`decide_mismatches`]: its residual was over the mismatch
     /// bound while its image was fitting and its point in the solve. Tested
     /// again on every call, and re-admitted once it fits.
     Mismatch,
@@ -253,7 +253,7 @@ pub enum ObservationInclusion {
 pub enum PointInclusion {
     /// Given to the solve, with its included observations.
     Included,
-    /// Set aside by [`test_tracks`]: fewer than `min_track` of its
+    /// Set aside by [`decide_tracks`]: fewer than `min_track` of its
     /// observations were consistent with it. Tested again on every call, and
     /// re-admitted once enough are.
     Inconsistent,
@@ -921,7 +921,7 @@ pub fn classify_images(
     })
 }
 
-/// The settings of [`test_mismatches`].
+/// The settings of [`decide_mismatches`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MismatchOptions {
     /// An included observation whose residual norm is over
@@ -946,7 +946,7 @@ impl Default for MismatchOptions {
     }
 }
 
-/// What [`test_mismatches`] changed, as observation indexes in index order.
+/// What [`decide_mismatches`] changed, as observation indexes in index order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MismatchReport {
     /// The observations this call set aside.
@@ -987,7 +987,7 @@ pub struct MismatchReport {
 /// noise level that is not positive and finite, a `set_aside_sigmas` that is
 /// not positive, and a `readmit_sigmas` that is not positive or is over
 /// `set_aside_sigmas`. Nothing is written on an error.
-pub fn test_mismatches(
+pub fn decide_mismatches(
     residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],
@@ -1042,7 +1042,7 @@ pub fn test_mismatches(
     Ok(report)
 }
 
-/// The settings of [`test_tracks`].
+/// The settings of [`decide_tracks`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrackOptions {
     /// An included point with fewer consistent observations than this is set
@@ -1070,7 +1070,7 @@ impl Default for TrackOptions {
     }
 }
 
-/// What [`test_tracks`] changed, as point indexes in index order.
+/// What [`decide_tracks`] changed, as point indexes in index order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackReport {
     /// The points this call set aside.
@@ -1112,7 +1112,7 @@ pub struct TrackReport {
 /// noise level that is not positive and finite, an `inlier_sigmas` that is
 /// not positive, and a `readmit_sigmas` that is not positive or is over
 /// `inlier_sigmas`. Nothing is written on an error.
-pub fn test_tracks(
+pub fn decide_tracks(
     residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],

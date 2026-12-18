@@ -53,7 +53,7 @@ use crate::CameraIntrinsics;
 
 mod inclusion;
 pub use inclusion::{
-    bundle_adjust_solve, classify_images, median_noise, test_mismatches, test_tracks,
+    bundle_adjust_solve, classify_images, decide_mismatches, decide_tracks, median_noise,
     BundleSolveOptions, ImageClass, ImageClassOptions, ImageClassification, Inclusion,
     InclusionInputError, MedianNoise, MedianNoiseOptions, MismatchOptions, MismatchReport,
     ObservationInclusion, PointInclusion, TrackOptions, TrackReport,

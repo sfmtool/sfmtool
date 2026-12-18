@@ -311,7 +311,7 @@ included ones alone, such an image has none to be resected from.
 
 ### (e) Setting mismatches aside
 
-Built: `test_mismatches`, `MismatchOptions` and `MismatchReport`, specified in
+Built: `decide_mismatches`, `MismatchOptions` and `MismatchReport`, specified in
 [bundle-adjustment.md § The mismatch test](../core/geometry/bundle-adjustment.md#the-mismatch-test).
 An observation is a mismatch when its residual is over `set_aside_sigmas ·
 max(σ_image, σ)` while its image is fitting and its point is in the solve: the
@@ -338,7 +338,7 @@ Building it changed the sketch:
 
 ### (f) Track consistency
 
-Built: `test_tracks`, `TrackOptions` and `TrackReport`, specified in
+Built: `decide_tracks`, `TrackOptions` and `TrackReport`, specified in
 [bundle-adjustment.md § The track test](../core/geometry/bundle-adjustment.md#the-track-test).
 A point with fewer than `min_track` consistent observations is set aside,
 with its observations, and a set-aside point with `min_track` again, under the
@@ -673,8 +673,8 @@ steadier within a capture.
    Its Python binding comes with step 2c.
 2. **The decision steps and the passes**, in three parts:
    1. *The steps that read residuals* (2a). Built: the shared state
-      `Inclusion`, `median_noise`, `classify_images`, `test_mismatches` and
-      `test_tracks`, with their margins, protected observations and points at
+      `Inclusion`, `median_noise`, `classify_images`, `decide_mismatches` and
+      `decide_tracks`, with their margins, protected observations and points at
       infinity, tested on synthetic residuals
       ([bundle-adjustment.md § Deciding inclusion between solves](../core/geometry/bundle-adjustment.md#deciding-inclusion-between-solves)).
    2. *Resecting stuck images* (2b): `resect_stuck_images`, with the
