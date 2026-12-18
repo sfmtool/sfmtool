@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Binding for the staged bundle adjustment
-//! ([`sfmtool_core::geometry::bundle_adjust()`]).
+//! ([`sfmtool_core::geometry::bundle_adjust()`]), and the readers of the
+//! arguments and the writer of the result it shares with the plain solve and
+//! the passes (`bundle_adjust_inclusion.rs`, `bundle_adjust_in_passes.rs`).
 
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
-use numpy::{
-    IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
-};
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -15,14 +15,16 @@ use sfmtool_core::camera::{
     CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines,
 };
 use sfmtool_core::geometry::{
-    bundle_adjust as core_bundle_adjust, BaCameras, BaSchedule, DistanceReference,
-    FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions, ImagePriorWidths,
-    PointConstraints, RoundEnd, SplineTrendOptions,
+    bundle_adjust as core_bundle_adjust, BaCameras, BaSchedule, BundleAdjustment,
+    DistanceReference, FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions,
+    ImagePriorWidths, PointConstraints, RoundEnd, SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE,
+    DEFAULT_SCHEDULE,
 };
 use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::bundle_adjust::focal_is_releasable;
 
 use crate::geometry::camera_intrinsics::parse_scanlines;
+use crate::geometry::reconstruction_growth::rows_to_py;
 use crate::geometry::PyCameraIntrinsics;
 use crate::helpers::value_err;
 
@@ -92,21 +94,38 @@ fn build_constraints(
     PointConstraints::from_arrays(held, distance, origins, n_pt, n_img).map_err(value_err)
 }
 
+/// The eight `opt_*` arguments of an adjustment binding: what the solve may
+/// move of every camera and every image.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Releases {
+    pub(crate) f: bool,
+    pub(crate) k1: bool,
+    pub(crate) bspline: bool,
+    pub(crate) pp: bool,
+    pub(crate) image_f: bool,
+    pub(crate) image_pp: bool,
+    pub(crate) image_radial_bspline: bool,
+    pub(crate) image_rolling_shutter: bool,
+}
+
 /// The release gates the binding holds every camera to: each requested
 /// release must be one the camera's model admits, or the call raises rather
 /// than letting the kernel hold that camera's parameter fixed behind the
 /// caller's back.
-#[allow(clippy::too_many_arguments)]
 fn check_releases(
     cameras: &[CameraIntrinsics],
     scanlines: &[Option<RollingShutterScanlines>],
-    opt_f: bool,
-    opt_k1: bool,
-    opt_bspline: bool,
-    opt_image_f: bool,
-    opt_image_radial_bspline: bool,
-    opt_image_rolling_shutter: bool,
+    releases: &Releases,
 ) -> PyResult<()> {
+    let Releases {
+        f: opt_f,
+        k1: opt_k1,
+        bspline: opt_bspline,
+        image_f: opt_image_f,
+        image_radial_bspline: opt_image_radial_bspline,
+        image_rolling_shutter: opt_image_rolling_shutter,
+        ..
+    } = *releases;
     // The two distortion rungs live on different models, so no camera could
     // ever satisfy both releases — reject the combination up front with the
     // real reason rather than whichever model gate happens to fire first.
@@ -210,6 +229,330 @@ fn check_releases(
         }
     }
     Ok(())
+}
+
+/// The default schedule, `DEFAULT_SCHEDULE`, as the `(trim_px, loss_scale)`
+/// pairs the binding's `schedule` argument takes.
+fn default_schedule() -> Vec<(f64, f64)> {
+    DEFAULT_SCHEDULE
+        .iter()
+        .map(|round| (round.trim_px, round.loss_scale))
+        .collect()
+}
+
+/// The poses, points and observations an adjustment binding takes, read from
+/// their arrays: one row per image, point and observation.
+pub(crate) struct SceneArgs {
+    pub(crate) quats: Vec<UnitQuaternion<f64>>,
+    pub(crate) trans: Vec<Vector3<f64>>,
+    pub(crate) points: Vec<[f64; 3]>,
+    pub(crate) uv: Vec<[f64; 2]>,
+    pub(crate) obs_image: Vec<u32>,
+    pub(crate) obs_point: Vec<u32>,
+}
+
+/// Read the pose, point and observation arrays of an adjustment binding,
+/// checking their shapes and that every observation names an image and a
+/// point of the arrays. Each rotation is normalised before use.
+pub(crate) fn read_scene(
+    quaternions_wxyz: &PyReadonlyArray2<'_, f64>,
+    translations: &PyReadonlyArray2<'_, f64>,
+    points: &PyReadonlyArray2<'_, f64>,
+    uv: &PyReadonlyArray2<'_, f64>,
+    obs_image: &PyReadonlyArray1<'_, u32>,
+    obs_point: &PyReadonlyArray1<'_, u32>,
+) -> PyResult<SceneArgs> {
+    if quaternions_wxyz.shape()[1] != 4 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "quaternions_wxyz must have shape (n_img, 4)",
+        ));
+    }
+    if translations.shape()[1] != 3 || points.shape()[1] != 3 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "translations and points must have shape (n, 3)",
+        ));
+    }
+    if translations.shape()[0] != quaternions_wxyz.shape()[0] {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "quaternions_wxyz and translations must share n_img",
+        ));
+    }
+    if uv.shape()[1] != 2 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "uv must have shape (n_obs, 2)",
+        ));
+    }
+    if obs_image.shape()[0] != obs_point.shape()[0] || obs_image.shape()[0] != uv.shape()[0] {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "obs_image, obs_point, and uv must share the same length",
+        ));
+    }
+    let (n_img, n_pt) = (quaternions_wxyz.shape()[0], points.shape()[0]);
+    let obs_image = to_contiguous!(obs_image).into_owned();
+    let obs_point = to_contiguous!(obs_point).into_owned();
+    if let Some(&bad) = obs_image.iter().find(|&&i| i as usize >= n_img) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "obs_image index {bad} out of range ({n_img} images)"
+        )));
+    }
+    if let Some(&bad) = obs_point.iter().find(|&&p| p as usize >= n_pt) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "obs_point index {bad} out of range ({n_pt} points)"
+        )));
+    }
+    let q_in = to_contiguous!(quaternions_wxyz);
+    let t_in = to_contiguous!(translations);
+    let p_in = to_contiguous!(points);
+    let uv_in = to_contiguous!(uv);
+    Ok(SceneArgs {
+        quats: q_in
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|q| UnitQuaternion::from_quaternion(Quaternion::new(q[0], q[1], q[2], q[3])))
+            .collect(),
+        trans: t_in
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| Vector3::new(t[0], t[1], t[2]))
+            .collect(),
+        points: p_in.as_chunks::<3>().0.to_vec(),
+        uv: uv_in.as_chunks::<2>().0.to_vec(),
+        obs_image,
+        obs_point,
+    })
+}
+
+/// The cameras an adjustment binding takes, read from its camera arguments:
+/// the cameras, which camera took each image, each image's adjustment and
+/// each camera's scanlines setting.
+pub(crate) struct CameraArgs {
+    pub(crate) cameras: Vec<CameraIntrinsics>,
+    pub(crate) image_camera: Vec<u32>,
+    pub(crate) adjustments: Option<Vec<IntrinsicAdjustment>>,
+    pub(crate) scanlines: Vec<Option<RollingShutterScanlines>>,
+}
+
+impl CameraArgs {
+    /// The kernel's view of these cameras, with no per-camera release list
+    /// and the given trend regularization.
+    pub(crate) fn ba_cameras(&self, bspline_trend: Option<SplineTrendOptions>) -> BaCameras<'_> {
+        BaCameras {
+            cameras: &self.cameras,
+            image_camera: self.image_camera.as_slice().into(),
+            releases: None,
+            image_adjustments: self.adjustments.as_deref().map(Into::into),
+            rolling_shutter_scanlines: Some(&self.scanlines),
+            bspline_trend,
+        }
+    }
+}
+
+/// Read the camera arguments of an adjustment binding for `n_img` images,
+/// holding every camera to each release in `releases` where one is given
+/// ([`check_releases`]) and every image correction to what its camera can
+/// take.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_cameras(
+    cameras: &[PyRef<'_, PyCameraIntrinsics>],
+    image_camera: &PyReadonlyArray1<'_, u32>,
+    image_adjustments: Option<&PyReadonlyArray2<'_, f64>>,
+    image_radial_bspline_adjustments: Option<&PyReadonlyArray2<'_, f64>>,
+    image_rolling_shutter_rates: Option<&PyReadonlyArray2<'_, f64>>,
+    rolling_shutter_scanlines: Option<&[Option<String>]>,
+    n_img: usize,
+    releases: Option<&Releases>,
+) -> PyResult<CameraArgs> {
+    let cams: Vec<CameraIntrinsics> = cameras.iter().map(|c| c.inner.clone()).collect();
+    if cams.is_empty() {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "cameras must hold at least one CameraIntrinsics",
+        ));
+    }
+    let scanlines: Vec<Option<RollingShutterScanlines>> = match rolling_shutter_scanlines {
+        Some(entries) => {
+            if entries.len() != cams.len() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "rolling_shutter_scanlines must have one entry per camera: {} given for \
+                     {} cameras",
+                    entries.len(),
+                    cams.len()
+                )));
+            }
+            entries
+                .iter()
+                .map(|e| e.as_deref().map(parse_scanlines).transpose())
+                .collect::<PyResult<_>>()?
+        }
+        None => vec![None; cams.len()],
+    };
+    // Every requested release must be one each camera's model admits; the
+    // binding raises rather than letting the kernel degrade it.
+    if let Some(releases) = releases {
+        check_releases(&cams, &scanlines, releases)?;
+    }
+
+    let image_camera: Vec<u32> = to_contiguous!(image_camera).into_owned();
+    if image_camera.len() != n_img {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "image_camera must have shape (n_img,): {} given for {n_img} images",
+            image_camera.len()
+        )));
+    }
+    if let Some(&bad) = image_camera.iter().find(|&&j| j as usize >= cams.len()) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "image_camera index {bad} out of range ({} cameras)",
+            cams.len()
+        )));
+    }
+    // Each image's adjustment, from the three arrays that hold its parts;
+    // `None` where the caller gave none of them.
+    let rows_of = |name: &str,
+                   a: Option<&PyReadonlyArray2<'_, f64>>,
+                   width: usize|
+     -> PyResult<Option<Vec<f64>>> {
+        let Some(a) = a else {
+            return Ok(None);
+        };
+        if a.shape() != [n_img, width] {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "{name} must have shape (n_img, {width}): {:?} given for {n_img} images",
+                a.shape()
+            )));
+        }
+        Ok(Some(to_contiguous!(a).into_owned()))
+    };
+    let adjustment_rows = rows_of("image_adjustments", image_adjustments, 3)?;
+    let radial_rows = rows_of(
+        "image_radial_bspline_adjustments",
+        image_radial_bspline_adjustments,
+        2,
+    )?;
+    let rate_rows = rows_of(
+        "image_rolling_shutter_rates",
+        image_rolling_shutter_rates,
+        3,
+    )?;
+    let adjustments: Option<Vec<IntrinsicAdjustment>> = if adjustment_rows.is_none()
+        && radial_rows.is_none()
+        && rate_rows.is_none()
+    {
+        None
+    } else {
+        let at = |rows: &Option<Vec<f64>>, i: usize, k: usize, width: usize| {
+            rows.as_ref().map_or(0.0, |r| r[i * width + k])
+        };
+        Some(
+            (0..n_img)
+                .map(|i| IntrinsicAdjustment {
+                    focal: at(&adjustment_rows, i, 0, 3),
+                    principal_point: [at(&adjustment_rows, i, 1, 3), at(&adjustment_rows, i, 2, 3)],
+                    radial_bspline: [at(&radial_rows, i, 0, 2), at(&radial_rows, i, 1, 2)],
+                    rolling_shutter: [
+                        at(&rate_rows, i, 0, 3),
+                        at(&rate_rows, i, 1, 3),
+                        at(&rate_rows, i, 2, 3),
+                    ],
+                })
+                .collect(),
+        )
+    };
+    // An image correction its camera cannot take raises here, naming the
+    // image, rather than in the kernel's own check.
+    if let Some(adjustments) = &adjustments {
+        for (i, (a, &j)) in adjustments.iter().zip(&image_camera).enumerate() {
+            cams[j as usize]
+                .check_adjustment(a, scanlines[j as usize])
+                .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("image {i}: {e}")))?;
+        }
+    }
+    Ok(CameraArgs {
+        cameras: cams,
+        image_camera,
+        adjustments,
+        scanlines,
+    })
+}
+
+/// A `(n,)` bool mask argument, checked to hold `n` entries.
+pub(crate) fn read_mask(
+    mask: Option<&PyReadonlyArray1<'_, bool>>,
+    name: &str,
+    shape: &str,
+    n: usize,
+) -> PyResult<Option<Vec<bool>>> {
+    let Some(mask) = mask else {
+        return Ok(None);
+    };
+    if mask.shape()[0] != n {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "{name} must have shape ({shape},)"
+        )));
+    }
+    Ok(Some(to_contiguous!(mask).into_owned()))
+}
+
+/// The per-point and per-observation arguments of an adjustment binding,
+/// read and checked: the points that are directions, the point constraints,
+/// and the protected observations.
+pub(crate) struct PointArgs {
+    pub(crate) point_at_infinity: Option<Vec<bool>>,
+    pub(crate) constraints: Option<PointConstraints>,
+    pub(crate) protected: Option<Vec<bool>>,
+}
+
+/// Read `point_at_infinity`, `held`, `distance`, `distance_from` and
+/// `protected` for `n_pt` points, `n_img` images and `n_obs` observations,
+/// and check `protected_loss_scale`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_points(
+    n_pt: usize,
+    n_img: usize,
+    n_obs: usize,
+    point_at_infinity: Option<&PyReadonlyArray1<'_, bool>>,
+    held: Option<&PyReadonlyArray1<'_, bool>>,
+    distance: Option<&PyReadonlyArray1<'_, f64>>,
+    distance_from: Option<&Bound<'_, PyAny>>,
+    protected: Option<&PyReadonlyArray1<'_, bool>>,
+    protected_loss_scale: f64,
+) -> PyResult<PointArgs> {
+    let point_at_infinity = read_mask(point_at_infinity, "point_at_infinity", "n_pt", n_pt)?;
+    let held = read_mask(held, "held", "n_pt", n_pt)?;
+    if let Some(r) = distance {
+        if r.shape()[0] != n_pt {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "distance must have shape (n_pt,)",
+            ));
+        }
+    }
+    let protected = read_mask(protected, "protected", "n_obs", n_obs)?;
+    if !(protected_loss_scale.is_finite() && protected_loss_scale > 0.0) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "protected_loss_scale must be positive and finite",
+        ));
+    }
+    let distance: Option<Vec<f64>> = distance.map(|r| to_contiguous!(r).into_owned());
+    let origins = match distance_from {
+        Some(obj) => parse_distance_from(obj, n_pt)?,
+        None => vec![None; n_pt],
+    };
+    let constraints =
+        build_constraints(held.as_deref(), distance.as_deref(), &origins, n_pt, n_img)?;
+    Ok(PointArgs {
+        point_at_infinity,
+        constraints,
+        protected,
+    })
+}
+
+/// The trend regularization the `bspline_trend` and `bspline_trend_cubic`
+/// arguments state: `None` for none.
+pub(crate) fn spline_trend(support_weight: Option<f64>, cubic: bool) -> Option<SplineTrendOptions> {
+    support_weight.map(|support_weight| SplineTrendOptions {
+        support_weight,
+        cubic,
+    })
 }
 
 /// Staged bundle adjustment for images taken through one or more cameras.
@@ -381,7 +724,7 @@ fn check_releases(
     distance_from=None,
     free_points_cross=true,
     protected=None,
-    protected_loss_scale=3.0,
+    protected_loss_scale=DEFAULT_PROTECTED_LOSS_SCALE,
     opt_f=false,
     opt_k1=false,
     opt_bspline=false,
@@ -390,7 +733,7 @@ fn check_releases(
     opt_image_pp=false,
     image_adjustments=None,
     image_prior=None,
-    schedule=vec![(50.0, 5.0), (12.0, 2.0), (4.0, 1.0)],
+    schedule=default_schedule(),
     max_iters=60,
     min_track=2,
     min_obs=12,
@@ -440,237 +783,61 @@ pub fn bundle_adjust<'py>(
     bspline_trend: Option<f64>,
     bspline_trend_cubic: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
-    if quaternions_wxyz.shape()[1] != 4 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "quaternions_wxyz must have shape (n_img, 4)",
-        ));
-    }
-    if translations.shape()[1] != 3 || points.shape()[1] != 3 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "translations and points must have shape (n, 3)",
-        ));
-    }
-    if translations.shape()[0] != quaternions_wxyz.shape()[0] {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "quaternions_wxyz and translations must share n_img",
-        ));
-    }
-    if uv.shape()[1] != 2 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "uv must have shape (n_obs, 2)",
-        ));
-    }
-    if obs_image.shape()[0] != obs_point.shape()[0] || obs_image.shape()[0] != uv.shape()[0] {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "obs_image, obs_point, and uv must share the same length",
-        ));
-    }
+    let SceneArgs {
+        mut quats,
+        mut trans,
+        points: mut pts,
+        uv: uv_rows,
+        obs_image: oi,
+        obs_point: op,
+    } = read_scene(
+        &quaternions_wxyz,
+        &translations,
+        &points,
+        &uv,
+        &obs_image,
+        &obs_point,
+    )?;
     if schedule.is_empty() {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "schedule must have at least one (trim_px, loss_scale) round",
         ));
     }
-    let cams: Vec<CameraIntrinsics> = cameras.iter().map(|c| c.inner.clone()).collect();
-    if cams.is_empty() {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "cameras must hold at least one CameraIntrinsics",
-        ));
-    }
-    let scanlines: Vec<Option<RollingShutterScanlines>> = match rolling_shutter_scanlines {
-        Some(entries) => {
-            if entries.len() != cams.len() {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "rolling_shutter_scanlines must have one entry per camera: {} given for \
-                     {} cameras",
-                    entries.len(),
-                    cams.len()
-                )));
-            }
-            entries
-                .iter()
-                .map(|e| e.as_deref().map(parse_scanlines).transpose())
-                .collect::<PyResult<_>>()?
-        }
-        None => vec![None; cams.len()],
+    let releases = Releases {
+        f: opt_f,
+        k1: opt_k1,
+        bspline: opt_bspline,
+        pp: opt_pp,
+        image_f: opt_image_f,
+        image_pp: opt_image_pp,
+        image_radial_bspline: opt_image_radial_bspline,
+        image_rolling_shutter: opt_image_rolling_shutter,
     };
-    // Every requested release must be one each camera's model admits; the
-    // binding raises rather than letting the kernel degrade it.
-    check_releases(
-        &cams,
-        &scanlines,
-        opt_f,
-        opt_k1,
-        opt_bspline,
-        opt_image_f,
-        opt_image_radial_bspline,
-        opt_image_rolling_shutter,
+    let cams = read_cameras(
+        &cameras,
+        &image_camera,
+        image_adjustments.as_ref(),
+        image_radial_bspline_adjustments.as_ref(),
+        image_rolling_shutter_rates.as_ref(),
+        rolling_shutter_scanlines.as_deref(),
+        quats.len(),
+        Some(&releases),
     )?;
     let prior = image_prior_from_py(image_prior.as_ref())?;
-
-    let n_img = quaternions_wxyz.shape()[0];
-    let image_camera: Vec<u32> = to_contiguous!(image_camera).into_owned();
-    if image_camera.len() != n_img {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "image_camera must have shape (n_img,): {} given for {n_img} images",
-            image_camera.len()
-        )));
-    }
-    if let Some(&bad) = image_camera.iter().find(|&&j| j as usize >= cams.len()) {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "image_camera index {bad} out of range ({} cameras)",
-            cams.len()
-        )));
-    }
-    // Each image's adjustment, from the three arrays that hold its parts;
-    // `None` where the caller gave none of them.
-    let rows_of = |name: &str,
-                   a: Option<PyReadonlyArray2<'py, f64>>,
-                   width: usize|
-     -> PyResult<Option<Vec<f64>>> {
-        let Some(a) = a else {
-            return Ok(None);
-        };
-        if a.shape() != [n_img, width] {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "{name} must have shape (n_img, {width}): {:?} given for {n_img} images",
-                a.shape()
-            )));
-        }
-        Ok(Some(to_contiguous!(a).into_owned()))
-    };
-    let adjustment_rows = rows_of("image_adjustments", image_adjustments, 3)?;
-    let radial_rows = rows_of(
-        "image_radial_bspline_adjustments",
-        image_radial_bspline_adjustments,
-        2,
-    )?;
-    let rate_rows = rows_of(
-        "image_rolling_shutter_rates",
-        image_rolling_shutter_rates,
-        3,
-    )?;
-    let adjustments: Option<Vec<IntrinsicAdjustment>> = if adjustment_rows.is_none()
-        && radial_rows.is_none()
-        && rate_rows.is_none()
-    {
-        None
-    } else {
-        let at = |rows: &Option<Vec<f64>>, i: usize, k: usize, width: usize| {
-            rows.as_ref().map_or(0.0, |r| r[i * width + k])
-        };
-        Some(
-            (0..n_img)
-                .map(|i| IntrinsicAdjustment {
-                    focal: at(&adjustment_rows, i, 0, 3),
-                    principal_point: [at(&adjustment_rows, i, 1, 3), at(&adjustment_rows, i, 2, 3)],
-                    radial_bspline: [at(&radial_rows, i, 0, 2), at(&radial_rows, i, 1, 2)],
-                    rolling_shutter: [
-                        at(&rate_rows, i, 0, 3),
-                        at(&rate_rows, i, 1, 3),
-                        at(&rate_rows, i, 2, 3),
-                    ],
-                })
-                .collect(),
-        )
-    };
-    // An image correction its camera cannot take raises here, naming the
-    // image, rather than in the kernel's own check.
-    if let Some(adjustments) = &adjustments {
-        for (i, (a, &j)) in adjustments.iter().zip(&image_camera).enumerate() {
-            cams[j as usize]
-                .check_adjustment(a, scanlines[j as usize])
-                .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("image {i}: {e}")))?;
-        }
-    }
-    let n_pt = points.shape()[0];
-    if let Some(ref mask) = point_at_infinity {
-        if mask.shape()[0] != n_pt {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "point_at_infinity must have shape (n_pt,)",
-            ));
-        }
-    }
-    if let Some(ref mask) = held {
-        if mask.shape()[0] != n_pt {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "held must have shape (n_pt,)",
-            ));
-        }
-    }
-    if let Some(ref r) = distance {
-        if r.shape()[0] != n_pt {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "distance must have shape (n_pt,)",
-            ));
-        }
-    }
-    if let Some(ref mask) = protected {
-        if mask.shape()[0] != uv.shape()[0] {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "protected must have shape (n_obs,)",
-            ));
-        }
-    }
-    if !(protected_loss_scale.is_finite() && protected_loss_scale > 0.0) {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "protected_loss_scale must be positive and finite",
-        ));
-    }
-    let held_mask: Option<Vec<bool>> = held.map(|m| to_contiguous!(m).into_owned());
-    let distance_values: Option<Vec<f64>> = distance.map(|r| to_contiguous!(r).into_owned());
-    let origins = match &distance_from {
-        Some(obj) => parse_distance_from(obj, n_pt)?,
-        None => vec![None; n_pt],
-    };
-    let constraints = build_constraints(
-        held_mask.as_deref(),
-        distance_values.as_deref(),
-        &origins,
-        n_pt,
-        n_img,
+    let point_args = read_points(
+        pts.len(),
+        quats.len(),
+        oi.len(),
+        point_at_infinity.as_ref(),
+        held.as_ref(),
+        distance.as_ref(),
+        distance_from.as_ref(),
+        protected.as_ref(),
+        protected_loss_scale,
     )?;
     let free_points = FreePointPolicy {
         cross: free_points_cross,
     };
-    let q_in = to_contiguous!(quaternions_wxyz);
-    let t_in = to_contiguous!(translations);
-    let p_in = to_contiguous!(points);
-    let uv_in = to_contiguous!(uv);
-    let oi = to_contiguous!(obs_image);
-    let op = to_contiguous!(obs_point);
-    if let Some(&bad) = oi.iter().find(|&&i| i as usize >= n_img) {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "obs_image index {bad} out of range ({n_img} images)"
-        )));
-    }
-    if let Some(&bad) = op.iter().find(|&&p| p as usize >= n_pt) {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "obs_point index {bad} out of range ({n_pt} points)"
-        )));
-    }
-
-    let mut quats: Vec<UnitQuaternion<f64>> = (0..n_img)
-        .map(|i| {
-            UnitQuaternion::from_quaternion(Quaternion::new(
-                q_in[i * 4],
-                q_in[i * 4 + 1],
-                q_in[i * 4 + 2],
-                q_in[i * 4 + 3],
-            ))
-        })
-        .collect();
-    let mut trans: Vec<Vector3<f64>> = (0..n_img)
-        .map(|i| Vector3::new(t_in[i * 3], t_in[i * 3 + 1], t_in[i * 3 + 2]))
-        .collect();
-    let mut pts: Vec<[f64; 3]> = (0..n_pt)
-        .map(|p| [p_in[p * 3], p_in[p * 3 + 1], p_in[p * 3 + 2]])
-        .collect();
-    let uv_rows: Vec<[f64; 2]> = uv_in
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| [c[0], c[1]])
-        .collect();
     let stages: Vec<BaSchedule> = schedule
         .iter()
         .map(|&(trim_px, loss_scale)| BaSchedule {
@@ -678,63 +845,62 @@ pub fn bundle_adjust<'py>(
             loss_scale,
         })
         .collect();
+    let trend = spline_trend(bspline_trend, bspline_trend_cubic);
 
-    let inf_mask: Option<Vec<bool>> =
-        point_at_infinity.map(|mask| to_contiguous!(mask).into_owned());
-    let prot_mask: Option<Vec<bool>> = protected.map(|mask| to_contiguous!(mask).into_owned());
-
-    let (out, quats, trans, pts) = py.detach(move || {
-        let out = core_bundle_adjust(
-            &BaCameras {
-                cameras: &cams,
-                image_camera: image_camera.as_slice().into(),
-                releases: None,
-                image_adjustments: adjustments.map(Into::into),
-                rolling_shutter_scanlines: Some(&scanlines),
-                bspline_trend: bspline_trend.map(|support_weight| SplineTrendOptions {
-                    support_weight,
-                    cubic: bspline_trend_cubic,
-                }),
-            },
+    let out = py.detach(|| {
+        core_bundle_adjust(
+            &cams.ba_cameras(trend),
             &mut quats,
             &mut trans,
             &mut pts,
             &uv_rows,
             &oi,
             &op,
-            inf_mask.as_deref(),
-            constraints.as_ref(),
+            point_args.point_at_infinity.as_deref(),
+            point_args.constraints.as_ref(),
             free_points,
-            prot_mask.as_deref(),
+            point_args.protected.as_deref(),
             protected_loss_scale,
-            opt_f,
-            opt_k1,
-            opt_bspline,
-            opt_pp,
-            opt_image_f,
-            opt_image_pp,
-            opt_image_radial_bspline,
-            opt_image_rolling_shutter,
+            releases.f,
+            releases.k1,
+            releases.bspline,
+            releases.pp,
+            releases.image_f,
+            releases.image_pp,
+            releases.image_radial_bspline,
+            releases.image_rolling_shutter,
             Some(&prior),
             &stages,
             max_iters,
             min_track,
             min_obs,
             &Progress::none(),
-        );
-        (out, quats, trans, pts)
+        )
     });
     let out = out.map_err(value_err)?;
+    adjustment_to_py(py, out, &quats, &trans, &pts)
+}
 
-    let q_rows: Vec<Vec<f64>> = quats
+/// The dict the kernel binding, the plain solve's and the passes' return for
+/// one solve: its cameras, the poses and points it ended at, and the kernel's
+/// `BundleAdjustment` fields `cameras`, `residual_norms`, `point_at_infinity`,
+/// `free_point_decision`, the three image-adjustment arrays, `image_priors`
+/// and `round_ends`.
+pub(crate) fn adjustment_to_py<'py>(
+    py: Python<'py>,
+    out: BundleAdjustment,
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    pts: &[[f64; 3]],
+) -> PyResult<Bound<'py, PyDict>> {
+    let q_rows: Vec<[f64; 4]> = quats
         .iter()
         .map(|q| {
             let q = q.into_inner();
-            vec![q.w, q.i, q.j, q.k]
+            [q.w, q.i, q.j, q.k]
         })
         .collect();
-    let t_rows: Vec<Vec<f64>> = trans.iter().map(|t| vec![t.x, t.y, t.z]).collect();
-    let p_rows: Vec<Vec<f64>> = pts.iter().map(|p| p.to_vec()).collect();
+    let t_rows: Vec<[f64; 3]> = trans.iter().map(|t| [t.x, t.y, t.z]).collect();
 
     let d = PyDict::new(py);
     let solved: Vec<PyCameraIntrinsics> = out
@@ -743,18 +909,9 @@ pub fn bundle_adjust<'py>(
         .map(|inner| PyCameraIntrinsics { inner })
         .collect();
     d.set_item("cameras", solved)?;
-    d.set_item(
-        "quaternions_wxyz",
-        PyArray2::from_vec2(py, &q_rows).map_err(value_err)?,
-    )?;
-    d.set_item(
-        "translations",
-        PyArray2::from_vec2(py, &t_rows).map_err(value_err)?,
-    )?;
-    d.set_item(
-        "points",
-        PyArray2::from_vec2(py, &p_rows).map_err(value_err)?,
-    )?;
+    d.set_item("quaternions_wxyz", rows_to_py(py, &q_rows)?)?;
+    d.set_item("translations", rows_to_py(py, &t_rows)?)?;
+    d.set_item("points", rows_to_py(py, pts)?)?;
     d.set_item("residual_norms", PyArray1::from_vec(py, out.residual_norms))?;
     d.set_item(
         "point_at_infinity",
@@ -769,15 +926,7 @@ pub fn bundle_adjust<'py>(
         .iter()
         .map(|a| [a.focal, a.principal_point[0], a.principal_point[1]])
         .collect();
-    d.set_item(
-        "image_adjustments",
-        numpy::ndarray::Array2::from_shape_vec(
-            (adjustment_rows.len(), 3),
-            adjustment_rows.into_iter().flatten().collect(),
-        )
-        .map_err(value_err)?
-        .into_pyarray(py),
-    )?;
+    d.set_item("image_adjustments", rows_to_py(py, &adjustment_rows)?)?;
     let n_out = out.image_adjustments.len();
     d.set_item(
         "image_radial_bspline_adjustments",

@@ -6,10 +6,11 @@ and, in its last four sections, those behind the regularization and the
 step-guard retry of a released spline, those behind its trend regularization
 and reach rule, those behind the per-image release of each image's focal and
 principal point, and those behind each image's radial correction and
-rolling-shutter rates. Its final two sections time the parallel Schur
+rolling-shutter rates. Two sections time the parallel Schur
 elimination and a cancellation inside the damping ladder, and the one-triangle
 elimination and Cholesky factorization that replaced that elimination and
-LU.
+LU. The last measures the defaults of the passes and the decision steps that
+decide inclusion between solves.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -1301,3 +1302,225 @@ longest waits were an LU factorization already under way. In the runs whose
 phases were read, the damping ladder ended 5 to 31 ms after the flag was set
 and the round 20 ms after that; the remaining 70 ms or so is the call's own
 work after its rounds end.
+
+## The passes' defaults
+
+This section measures the defaults of the passes and the decision steps of
+[bundle-adjustment.md § Deciding inclusion between solves](bundle-adjustment.md#deciding-inclusion-between-solves),
+step 2c-iii of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md).
+Each setting was varied on its own from the defaults, through the Python
+binding `bundle_adjust_in_passes`, with every camera, per-image adjustment,
+radial correction and rolling-shutter rate held as stored, as the passes hold
+them by default, and every image posed on its own: the kernel has no rig, so
+the Kerry Park images were not tied to their rig.
+
+**The captures.** Four test-data ground truths: `seoul_bull_sculpture` `_v02`
+(17 images, 1,220 observations), `kerry_park` `_v02` (48 images, 3,602),
+`seattle_backyard` `_v01` (26 images, 2,377) and `dino_dog_toy` `_v01` (85
+images, 23,432). The last is the 85-image object capture whose figures chose
+the 5σ inlier test and the per-image σ of the mismatch test. Three captures
+were not used to choose any default: a 156-image hilltop capture from a
+two-fisheye 360° camera (1.72 million observations), a 62-image capture from
+the same kind of camera (79,498) and a 260-image subset of a 2,078-image walk
+with a two-fisheye camera, every eighth of its frames, keeping the points
+still seen twice (35,767 observations). The two captures used before that
+were cheapest to run, the 349-image object capture and the 337-image
+tabletop capture, were run again at the defaults chosen here.
+
+**The starts and the pixels.** Each capture was adjusted from four kinds of
+start:
+
+- *Real*: the stored pixels, from the reference as stored and from two
+  perturbations of it, each image turned 0.2° about a random axis and its
+  centre moved 0.5% of the extent of the camera centres (a tenth of both on
+  the 349-image capture, as before). Scored against the reference.
+- *Synthetic*: pixels projected from the reference through each image's own
+  intrinsics, plus the reference's own residual vectors shuffled among each
+  image's observations, so that the truth is the reference and the noise has
+  the capture's own distribution and per-image level, its tail included.
+  From the reference and from a perturbation.
+- *Synthetic with outliers*: the same, with 2% of the observations moved by
+  3 to 300σ, log-uniform, in a random direction, from two perturbations.
+- *Displaced*: synthetic pixels, a perturbation, and three images with at
+  least 40 observations turned 20° and moved 10% of the extent, from two
+  seeds.
+
+Errors are read after a similarity alignment whose rotation is the mean of
+the images' relative rotations and whose scale and shift are fitted to the
+camera centres given that rotation, so that a capture with a short baseline
+is aligned by its orientations. The figures are the median and worst image's
+rotation error and the worst centre error as a share of the extent.
+
+### At the defaults
+
+The defaults as now set (the `settled_fraction` of 0.003 below), against the
+default schedule from the same start. σ, the share set aside and the passes
+are those of the first perturbed start, at the end of the passes. Rotation
+errors are median / worst, in degrees; a displaced image counts as brought back under 1°.
+
+| Capture | σ (px) | Set aside | Passes | Real, perturbed: passes / schedule | With outliers: passes / schedule | Displaced images brought back: passes / schedule |
+|---|---|---|---|---|---|---|
+| seoul bull | 0.077 | 3.9% | 3 | 0.037 / 0.058 against 0.004 / 0.009 | 0.039 / 0.075 against 0.028 / 0.086 | 6 of 6 / 0 of 6 |
+| Kerry Park | 0.120 | 1.7% | 3 | 0.017 / 0.282 against 0.008 / 0.125 | 0.020 / 0.087 against 0.022 / 0.138 | 6 of 6 / 5 of 6 |
+| seattle backyard | 0.047 | 1.5% | 2 | 0.004 / 0.012 against 0.001 / 0.007 | 0.012 / 0.031 against 0.012 / 0.070 | 6 of 6 / 1 of 6 |
+| dino | 0.094 | 0.5% | 2 | 0.001 / 0.011 against 0.004 / 0.247 | 0.003 / 0.021 against 0.005 / 0.247 | 6 of 6 / 0 of 6 |
+| hilltop, 156 images | 0.50 | 1.5% | 2 | 0.075 / 0.268 against 0.077 / 0.275 | 0.012 / 0.124 against 0.011 / 0.138 | 3 of 3 / 2 of 3 |
+| 62 images | 0.45 | 5.5% | 8, at the limit | 0.193 / 6.37 against 0.625 / 135 | 0.537 / 20.5 against 0.396 / 155 | 3 of 3 / 0 of 3 |
+| walk subset, 260 images | 14.7 (0.19 from the reference) | 0.0% (2.8%) | 1 (3) | 0.388 / 2.07 against 0.115 / 1.05 | 0.388 / 2.07 against 0.111 / 2.62 | 3 of 3 / 1 of 3 |
+
+The passes set aside 79% to 90% of the injected outliers on the sound
+captures. Each adjustment of the four test captures took under a second; on
+the hilltop capture the passes took 13 s from a perturbed start where the
+schedule took 107 s, best of one run each on a shared machine. The 349-image
+capture settled in 2 passes 0.010° from its reference and the 337-image
+tabletop capture in 2 passes 0.037° from its reference (0.043° in the draft's
+figures), both the same at a `settled_fraction` of 0.001 and 0.003.
+
+The last two rows are the two failures, both described below: the 62-image
+capture's camera model fails over part of each image, and the walk subset's
+passes settle after one pass from a perturbed start.
+
+### Each setting
+
+Each row varies one setting from the defaults. A run counts as better or
+worse when its worst rotation error moved by more than 0.02° from the
+defaults' on the same start; the runs are those of the six sound captures
+(not the 62-image capture), 36 to 45 per row.
+
+| Setting | Values tried | Better / worse runs | Passes to their limit | Mean change in passes | Kept, changed or provisional |
+|---|---|---|---|---|---|
+| `loss_scale_sigmas` [40, 16, 8] | [8]; [16, 8]; [20, 10, 5]; [40, 16, 8, 4]; [80, 32, 16] | 3/2; 3/0; 0/3; 0/0; 1/3 | none | −0.3 to +0.4 | kept |
+| `guard_sigmas` 20 | 10, 15, 30, 50, ∞ | 3/1, 2/0, 0/0, 0/1, 0/0 | none | under ±0.2 | kept |
+| inlier test 5σ (classes, tracks, resection) | 3, 4, 6, 8 | 0/0, 0/3, 0/0, 0/0 | 3 and 8 runs at 3σ and 4σ | +0.7, +0.9 at 3σ and 4σ | kept |
+| `stuck_fraction` 0.5 | 0.3, 0.4, 0.6 | 0/0 each | none | 0 | provisional |
+| `leave_stuck_fraction` 0.6 | 0.5, 0.7, 0.8 | 0/0 each | none | 0 | provisional |
+| both `readmit_sigmas` 4 | 3, 4.5, 5 | 0/0 each | none | under ±0.05 | kept |
+| `set_aside_sigmas` 5 | 4, 6, 8, 10, 15, ∞ | see below | 2 runs at 4σ | +1.3 at 4σ, −0.2 to −1.4 above | kept |
+| `min_observations` 6 | 4, 10, 15 | 1/0, 0/1, 0/0 | none | 0 | provisional |
+| `min_image_observations` 10 | 5, 20, 50 | 0/0, 0/0, 0/1 | none | under 0.05 | kept |
+| `min_track` 2 | 3 | 0/7 | none | +0.2 | kept |
+| `settled_fraction` 0.001 | 0, 0.0003, 0.003, 0.01 | 0/3, 0/0, 1/1, 1/1 | 6 runs at 0 | +1.7, +0.8, −0.7, −1.1 | changed to 0.003 |
+| `max_passes` 8 | 4, 16 | 0/0 each | 3 runs at 4 | — | kept |
+| resection `min_consensus` 12 | 6, 8, 20 | 0/0 each | none | 0 | provisional |
+
+**The loss scales and the guard.** No schedule of loss scales and no guard
+moved the worst rotation error by more than about 0.05° on any run. The
+schedule [16, 8] and a guard of 15σ were better on two or three runs of 36
+to 45 and worse on none, too few and too small a gain to change a default
+on. Without the guard, the 62-image capture's worst image
+moved 15° from the reference start, against 4.4° with it. A guard
+of 10σ kept out of every solve one displaced image of the walk subset, which
+then stayed 29° off. Both are kept.
+
+**The inlier test.** At 3σ and 4σ the track test, which reads the same
+bound, kept changing more than the settled share of the observations from
+pass to pass, and the passes ran to their limit on Kerry Park, the seattle
+backyard, the walk subset and the hilltop capture, where at 4σ one sound
+image was also classed stuck and its pose replaced 7 times. At 6σ and 8σ
+nothing changed on the sound captures. 5σ is kept.
+
+**The mismatch bound.** On the synthetic captures, whose truth is known, the
+worst rotation error from the truth, in degrees, averaged over the starts:
+
+| `set_aside_sigmas` | seoul bull | Kerry Park | seattle backyard | dino | hilltop |
+|---|---|---|---|---|---|
+| no outliers: 4 / 5 / 6 / 8 / 10 / ∞ | 0.058 / 0.095 / 0.094 / 0.088 / 0.075 / 0.075 | 0.085 / 0.085 / 0.077 / 0.106 / 0.180 / 0.180 | 0.042 / 0.033 / 0.038 / 0.038 / 0.038 / 0.038 | 0.021 / 0.019 / 0.020 / 0.020 / 0.020 / 0.020 | — |
+| with outliers: 4 / 5 / 6 / 8 / 10 / ∞ | 0.056 / 0.070 / 0.085 / 0.056 / 0.060 / 0.071 | 0.096 / 0.098 / 0.098 / 0.095 / 0.121 / 0.142 | 0.038 / 0.038 / 0.054 / 0.048 / 0.048 / 0.053 | 0.017 / 0.017 / 0.017 / 0.016 / 0.016 / 0.016 | 0.131 / 0.122 / 0.115 / 0.114 / — / 0.109 |
+| the schedule, no outliers / with | 0.070 / 0.112 | 0.138 / 0.121 | 0.038 / 0.074 | 0.132 / 0.229 | — / 0.138 |
+
+No bound is best on every capture. 10σ and over leave Kerry Park twice as far
+from the truth, and 4σ ran the walk subset's passes to their limit and set
+aside 7% of its observations. 5σ is among the best on each capture and is
+kept. Against the references themselves the bounds of 8σ and over move the
+seoul bull and Kerry Park less, but the reference is not the truth, as the
+next part shows.
+
+**The stopping share.** A share of 0 ran the passes to their limit on the
+hilltop capture and the walk subset, where the share changed fell under 0.1%
+and stayed between 0.02% and 0.05%. Raising the default to 0.003 settled
+the hilltop capture in 2 passes rather than 4, Kerry Park's synthetic starts
+in 2 rather than 4, the seattle backyard's real starts in 2 rather than 4 and
+the walk subset's in 3 rather than 5, with every rotation error within 0.04°
+of 0.001's except one displaced start of the walk subset, which ended 2° closer
+to the truth. 0.01 settled sooner still but left one seattle backyard start
+0.024° further off; 0.003 is the default.
+
+**The settings that change nothing measured.** The stuck share, the leaving
+share, the consensus floor and `min_observations` changed no answer on the
+sound captures, where no image was stuck but those displaced, which every
+value brought back. They stay provisional: the one capture that exercised the
+stuck class, the 62-image capture below, was not helped by any value. The
+re-admission margins and `min_image_observations` also changed nothing, over
+a range wide enough to say that they do not matter on these captures, and
+are kept. `min_track` 3 set aside 43% of the walk subset's observations, most
+of whose points have short tracks, and moved it 15° to 27°; 2 is kept.
+`max_passes` 8 is kept: passes that settle took at most 5, and the only runs
+that reached 8 at the defaults, on the 62-image capture, did not settle at 16
+either.
+
+### Kerry Park's and the seoul bull's moves from their references
+
+From the reference as stored, the passes move Kerry Park's image 41, the
+right fisheye of frame 18 with 35 observations, 0.282° from the reference,
+and the seoul bull's image 0 0.058°, both more than the draft's 0.041° from
+sound references. Neither move is the passes going wrong:
+
+- **Kerry Park.** One of image 41's observations is 20 px from where its
+  point projects once the mismatch test has set it aside (170σ); the
+  reference, solved with it, has it 3 px off. Set aside, the image turns
+  0.28°; with the mismatch test off, 0.09°. The rig, which
+  the passes do not use, says which is right. Over the 24 frames the
+  right-from-left rotation of each frame was compared with the mean over the
+  frames of the same answer. In the reference, frame 18 is the frame furthest
+  from that mean, 0.218° (median over frames 0.051°); after the passes it is
+  0.021° (median 0.045°, worst frame 0.095°); with the mismatch test off it
+  stays 0.137°, and the schedule leaves it 0.133°. Image 41 and its left
+  partner both move, 0.28° and 0.16°, toward agreeing with the rig. The
+  reference's image 41 was held off by the mismatch.
+- **The seoul bull.** Image 0 has five observations set aside, 10σ to 17σ
+  (0.8 to 1.3 px) from their points, and turns 0.058°; at a bound of 8σ it
+  turns 0.018°. The capture's own precision is about that size: on its
+  synthetic starts, with the truth known, the passes end 0.070° to 0.095° at
+  worst from the truth and the schedule 0.070° to 0.112°, averaged over the
+  starts with and without outliers (the mismatch bound's table), so a move of 0.058° from a reference solved with every observation
+  is within what 1,220 observations of 17 images can say.
+
+### A camera model that fails over part of each image
+
+The 62-image capture is from a camera with two fisheyes, each modelled as an
+`OPENCV_FISHEYE` lens. In the reference, 13% of the observations are 100 to
+170 px from their points, all of them 1,440 to 2,016 px from the image
+centre, the outer ring of the 3,840 px image, against a σ of 0.87 px. In 12
+images most observations lie in that ring, and under half are within 5σ.
+The image classes call these images stuck, the resection finds a pose at
+which more of their observations fit, keeps it, and does so again on later
+passes: from the reference start it kept 24 new poses in 8 passes and left
+the worst image 4.4° and a centre 25% of the extent off; from the perturbed
+starts 6.4° and 25%. With the resection off (a consensus floor no image
+reaches) the passes settled in 4 passes 0.44° off at worst from the
+reference start, and with the stuck class off (a `stuck_fraction` of 0)
+0.42°; from a perturbed start 2.6° and 2.7°, where the schedule ended 135°
+off. From the perturbed starts a stuck share of 0.1 or 0.2 still left 8 to
+11 images stuck and the passes 5.8° to 20° off. Turning the resection off
+would leave a displaced image where it is: with it off, two of three displaced images on this capture and
+one of three on the hilltop capture stayed 12° to 20° off. No setting of the
+stuck share, the leaving share or the consensus floor tells the two cases
+apart; the keep test, more observations within 5σ at the new pose than at the
+old, accepts a pose fitted to observations the camera model cannot place.
+
+### The walk subset from a perturbed start
+
+On the walk subset the perturbation moved centres by 0.8 m in a scene where
+many points are a few metres from the cameras. The first σ, read at the
+start, was 23.6 px, so the first solve ran at a loss scale of 940 px. It
+converged by its own test at a σ of 14.7 px, and the decisions at that σ set
+aside 0.006% of the observations, resected nothing and classed no image
+stuck, so the passes settled after one pass, 2.07° off at worst. Run on with
+a share of 0, the second pass ended at 11.3 px, the third at 0.21 px, and the
+passes reached 0.195 px and 2.2° by the eighth, against the schedule's
+1.05°; from the reference itself the passes end 1.06° off, since the
+subset's weakly seen images, three of them unconstrained, keep every method
+over 1°. No setting
+of the defaults changes this: the stopping rule reads the decisions, not
+whether σ is still falling.

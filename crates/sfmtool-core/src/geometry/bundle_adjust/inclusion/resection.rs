@@ -36,10 +36,11 @@ type Pose = (UnitQuaternion<f64>, Vector3<f64>);
 #[derive(Clone, Debug)]
 pub struct StuckResectionOptions {
     /// The resection's own settings. `min_consensus` is the consensus floor,
-    /// 12 by default as in growth (`P3P_MIN_CONSENSUS_GROW`): an image with
-    /// fewer correspondences than the floor, or than the estimator's own 6,
-    /// is not attempted. `seed` is the base seed: each image's RANSAC is
-    /// seeded from `(seed, image index)`, as the batch resection seeds it.
+    /// 12 by default as in growth (`P3P_MIN_CONSENSUS_GROW`), provisional:
+    /// no stuck image the measurements met had fewer correspondences. An
+    /// image with fewer correspondences than the floor, or than the
+    /// estimator's own 6, is not attempted. `seed` is the base seed: each
+    /// image's RANSAC is seeded from `(seed, image index)`, as the batch resection seeds it.
     pub resect: ResectPoseOptions,
     /// The keep test, in units of the capture's σ: a new pose is kept only
     /// where more of the image's observations are within
@@ -55,6 +56,14 @@ impl Default for StuckResectionOptions {
             resect: ResectPoseOptions::default(),
             inlier_sigmas: 5.0,
         }
+    }
+}
+
+impl StuckResectionOptions {
+    /// The refusal of [`resect_stuck_images`]'s settings: an `inlier_sigmas`
+    /// that is not positive.
+    pub(super) fn check(&self) -> Result<(), InclusionInputError> {
+        check_bound("inlier_sigmas", self.inlier_sigmas)
     }
 }
 
@@ -240,7 +249,7 @@ pub fn resect_stuck_images(
     check_len("uv", uv.len(), "obs_img", obs_img.len())?;
     check_indexes(obs_img, obs_pt, inclusion)?;
     check_noise(noise, n_img)?;
-    check_bound("inlier_sigmas", options.inlier_sigmas)?;
+    options.check()?;
     cameras
         .check(n_img, false)
         .map_err(InclusionInputError::Cameras)?;
