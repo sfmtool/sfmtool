@@ -6,7 +6,9 @@
 //! found stuck, re-triangulates the points it set aside, solves over the
 //! observations the inclusion gives, then measures the noise at the solve's
 //! residuals, classifies the images and tests the mismatches and the tracks.
-//! The design is `specs/core/geometry/bundle-adjustment.md` § "The passes".
+//! The passes settle once a pass that read the last loss scale changes little
+//! and σ has stopped falling. The design is
+//! `specs/core/geometry/bundle-adjustment.md` § "The passes".
 
 use std::borrow::Cow;
 use std::sync::Mutex;
@@ -18,11 +20,12 @@ use super::super::{
     BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions, PointConstraints, RoundEnd,
     COST_VALUE, INVALID_RESIDUAL,
 };
+use super::resection::resect_stuck_images_except;
 use super::{
     bundle_adjust_solve, check_len, classify_images, decide_mismatches, decide_tracks,
-    median_noise, resect_stuck_images, BundleSolveOptions, ImageClass, ImageClassOptions,
-    Inclusion, InclusionInputError, MedianNoiseOptions, MismatchOptions, ObservationInclusion,
-    PointInclusion, StuckResection, StuckResectionOptions, TrackOptions,
+    median_noise, BundleSolveOptions, ImageClass, ImageClassOptions, Inclusion,
+    InclusionInputError, MedianNoiseOptions, MismatchOptions, ObservationInclusion, PointInclusion,
+    StuckResection, StuckResectionOptions, TrackOptions,
 };
 use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::camera::intrinsics::{ImageIntrinsicsList, IntrinsicAdjustment};
@@ -78,11 +81,18 @@ pub struct AdjustmentPassesOptions {
     /// A pass whose decisions change no more than this share of the
     /// observations in the data, as members of the next solve's set, and that
     /// resected no image and classed no image newly stuck, settles the
-    /// passes. 0.003 by default, measured: it settles one or two passes
-    /// sooner than 0.001 with the same poses, where a share of 0 does not
-    /// settle on some captures before the pass limit. In `[0, 1]`; 0 settles
-    /// only when nothing changed.
+    /// passes, if it also read the last entry of `loss_scale_sigmas` and σ
+    /// fell by no more than `settled_sigma_fall` in it. 0.003 by default,
+    /// measured: it settles one or two passes sooner than 0.001 with the same
+    /// poses, where a share of 0 does not settle on some captures before the
+    /// pass limit. In `[0, 1]`; 0 settles only when nothing changed.
     pub settled_fraction: f64,
+    /// A pass over whose solve σ fell by more than this share of the σ the
+    /// solve was read in does not settle the passes: a solve that ends with
+    /// σ still falling has not yet reached the noise, however few decisions
+    /// it changed. 0.1 by default, measured. In `[0, 1]`; 1 lets σ fall by
+    /// any amount.
+    pub settled_sigma_fall: f64,
 }
 
 impl Default for AdjustmentPassesOptions {
@@ -99,6 +109,7 @@ impl Default for AdjustmentPassesOptions {
             tracks: TrackOptions::default(),
             max_passes: 8,
             settled_fraction: 0.003,
+            settled_sigma_fall: 0.1,
         }
     }
 }
@@ -161,6 +172,13 @@ impl AdjustmentPassesOptions {
                 requirement: "in [0, 1]",
             });
         }
+        if !(0.0..=1.0).contains(&self.settled_sigma_fall) {
+            return Err(AdjustmentPassesError::Setting {
+                setting: "settled_sigma_fall",
+                value: self.settled_sigma_fall,
+                requirement: "in [0, 1]",
+            });
+        }
         self.classes.check()?;
         self.resection.check()?;
         self.mismatch.check()?;
@@ -172,8 +190,10 @@ impl AdjustmentPassesOptions {
 /// How the passes ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PassesEnd {
-    /// A pass resected no image, classed no image newly stuck, and changed no
-    /// more than `settled_fraction` of the observations in the data.
+    /// A pass that read the last entry of `loss_scale_sigmas` resected no
+    /// image, classed no image newly stuck, changed no more than
+    /// `settled_fraction` of the observations in the data, and saw σ fall by
+    /// no more than `settled_sigma_fall`.
     Settled,
     /// `max_passes` passes ran without settling.
     PassLimit,
@@ -191,8 +211,12 @@ pub enum PassesEnd {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassReport {
     /// The resection of the images the inclusion classed stuck when the pass
-    /// began, one entry per such image.
+    /// began, one entry per such image but those in `not_resected_again`.
     pub resected: Vec<StuckResection>,
+    /// The images classed stuck when the pass began that it did not resect:
+    /// an earlier pass kept a new pose for each, and the solve that followed
+    /// left it stuck.
+    pub not_resected_again: Vec<usize>,
     /// The set-aside points the pass re-triangulated before its solve whose
     /// row or representation changed.
     pub retriangulated: Vec<usize>,
@@ -314,8 +338,9 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 /// 1. measures σ ([`median_noise`]) at the residuals the state has, the
 ///    start's on the first pass and the last solve's after it, over the
 ///    observations the solve is about to be given;
-/// 2. resects ([`resect_stuck_images`]) the images `inclusion` classes stuck,
-///    at that σ;
+/// 2. resects ([`resect_stuck_images`](super::resect_stuck_images)) the
+///    images `inclusion` classes stuck, at that σ, but not one for which an
+///    earlier pass kept a pose that the solve after it did not free;
 /// 3. re-triangulates each point set aside as
 ///    [`PointInclusion::Inconsistent`] from its observations in the data in
 ///    fitting images, the set-aside ones among them, at the current poses,
@@ -330,11 +355,16 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 ///
 /// The decisions of step 5 move nothing; the resection and the
 /// re-triangulation, which do, come before the solve, so the state returned
-/// is always the last solve's. The passes settle after a pass that resected
-/// no image, classed no image newly stuck, which the next pass would
+/// is always the last solve's. The passes settle after a pass that read the
+/// last entry of `options.loss_scale_sigmas`, over whose solve σ fell by no
+/// more than `options.settled_sigma_fall` of the σ it was read in, that
+/// resected no image, classed no image newly stuck, which the next pass would
 /// resect, and changed no more than `options.settled_fraction` of the
 /// observations in the data as members of the solve's set; they stop at
-/// `options.max_passes` otherwise. A solve's degenerate exit, or a pass that
+/// `options.max_passes` otherwise. An image whose kept pose the next solve
+/// left stuck is not resected again until a pass classes it fitting or
+/// unconstrained: a second pose found from the same points would be fitted
+/// to the same observations. A solve's degenerate exit, or a pass that
 /// finds no residual to measure σ over, ends them as
 /// [`PassesEnd::Degenerate`].
 ///
@@ -360,8 +390,9 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 /// scale or guard out of range, [`AdjustmentPassesError::Inclusion`] for an
 /// `inclusion` not as long as the observations, points and images and for a
 /// step's setting out of range, and [`AdjustmentPassesError::Setting`] for an
-/// empty `loss_scale_sigmas`, a `max_passes` of 0 and a `settled_fraction`
-/// outside `[0, 1]`. All are found before anything moves. A step's refusal
+/// empty `loss_scale_sigmas`, a `max_passes` of 0, and a `settled_fraction`
+/// or `settled_sigma_fall` outside `[0, 1]`. All are found before anything
+/// moves. A step's refusal
 /// later, which those checks rule out, would be returned the same way with
 /// the state where the passes reached.
 #[allow(clippy::too_many_arguments)]
@@ -450,6 +481,9 @@ pub fn bundle_adjust_in_passes(
         obs_pt,
     );
 
+    // Per image, whether a pose the resection kept for it was followed by a
+    // solve that left it stuck: it is not resected again while it stays so.
+    let mut not_freed = vec![false; n_img];
     let mut last: Option<BundleAdjustment> = None;
     let mut reports: Vec<PassReport> = Vec::new();
     let mut end = PassesEnd::PassLimit;
@@ -476,8 +510,12 @@ pub fn bundle_adjust_in_passes(
         };
         let quats_start = quats.to_vec();
 
-        // 2. The images the last pass found stuck.
-        let resected = resect_stuck_images(
+        // 2. The images the last pass found stuck, but those a kept pose did
+        //    not free.
+        let not_resected_again: Vec<usize> = (0..n_img)
+            .filter(|&i| not_freed[i] && inclusion.images[i] == ImageClass::Stuck)
+            .collect();
+        let resected = resect_stuck_images_except(
             &pass_cameras(cameras, &cams_now, adj_now.as_deref()),
             quats,
             trans,
@@ -489,6 +527,7 @@ pub fn bundle_adjust_in_passes(
             &inclusion,
             &start_noise,
             &options.resection,
+            Some(&not_freed),
             &p_start,
         )?;
 
@@ -580,6 +619,7 @@ pub fn bundle_adjust_in_passes(
             .fold(0.0, f64::max);
         let mut report = PassReport {
             resected,
+            not_resected_again,
             retriangulated,
             solve_sigma_px: solve_sigma,
             loss_scale_sigmas: solve_options.loss_scale_sigmas,
@@ -667,6 +707,18 @@ pub fn bundle_adjust_in_passes(
             .iter()
             .any(|&i| inclusion.images[i] == ImageClass::Stuck);
         let resected_any = report.resected.iter().any(StuckResection::kept);
+        for r in report.resected.iter().filter(|r| r.kept()) {
+            not_freed[r.image] = inclusion.images[r.image] == ImageClass::Stuck;
+        }
+        for (barred, class) in not_freed.iter_mut().zip(&inclusion.images) {
+            *barred &= *class == ImageClass::Stuck;
+        }
+        // How far σ fell over the solve, as a share of the σ it was read in;
+        // 0 where the solve's residuals give no σ.
+        let sigma_fall = noise
+            .sigma_px
+            .map_or(0.0, |after| (solve_sigma - after) / solve_sigma);
+        let last_loss_scale = k + 1 >= options.loss_scale_sigmas.len();
         report.sigma_px = noise.sigma_px;
         report.classes_changed = classes.changed;
         report.set_aside = mismatches.set_aside;
@@ -691,8 +743,11 @@ pub fn bundle_adjust_in_passes(
             report.stuck.len(),
             report.unconstrained.len(),
         );
-        let settled =
-            !resected_any && !newly_stuck && report.changed_fraction <= options.settled_fraction;
+        let settled = last_loss_scale
+            && sigma_fall <= options.settled_sigma_fall
+            && !resected_any
+            && !newly_stuck
+            && report.changed_fraction <= options.settled_fraction;
         reports.push(report);
         drop(pass);
         progress.count(k as u64 + 1, Some(options.max_passes as u64), "pass");

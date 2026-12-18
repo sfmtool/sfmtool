@@ -763,11 +763,13 @@ is classed as a fitting one would be.
 pub struct StuckResectionOptions {
     pub resect: ResectPoseOptions, // the RANSAC's consensus floor (12) and base seed (0)
     pub inlier_sigmas: f64,        // the keep test, in units of the capture's σ (5)
+    pub keep_fraction: f64,        // the share within it a kept pose needs (0.6)
 }
 
 pub enum StuckResectionEnd {
     Kept,                  // the new pose fits more, and replaced the old
     NotBetter,             // the new pose fits no more; the old is kept
+    StillStuck,            // it fits more, but under keep_fraction; the old is kept
     NoConsensus,           // the RANSAC ran and found no consensus of the floor's size
     TooFewCorrespondences, // not attempted: under the floor
     NoCaptureSigma,        // not attempted: no σ to judge a pose at
@@ -832,17 +834,37 @@ intrinsics.
 
 **The keep test.** The new pose replaces the old only where strictly more of
 the observations read are within `inlier_sigmas · σ`, at the capture's σ
-`noise.sigma_px`, at the new pose than at the old. Both counts are made by one
+`noise.sigma_px`, at the new pose than at the old, and where at least
+`keep_fraction` of them are within it at the new pose; a pose that fits more
+but under that share is reported `StillStuck`, and the old pose is kept. Both counts are made by one
 rule, the residual through the image's intrinsics at that pose, with a point
 behind the camera or outside the lens's domain outside the test, the rule of
 the growth steps' inlier fraction; neither reads the solve's residual norms,
 which exist only at the old pose. The capture's σ is read rather than the
 image's own because a misplaced image raises its own σ with its residuals,
-which would widen the test at the old pose and flatter it. There is no margin
-beyond "strictly more": a tie keeps the old pose, so a pose that already fits
-every observation is never replaced, and the image classes' leaving margin
-decides later whether the new pose has freed the image. `resect_pose`'s own
-inlier fraction, within a fixed 3 px, is not read.
+which would widen the test at the old pose and flatter it. A tie keeps the
+old pose, so a pose that already fits every observation is never replaced.
+
+The share `keep_fraction` is the image classes' `leave_stuck_fraction` by
+default, 0.6, so a pose is kept only where the image would no longer be stuck
+at it: a pose at which the image is still stuck says nothing about whether
+the old one was wrong. Where a camera model fails over part of each image, a
+sound image whose observations lie mostly there is stuck at its own pose, and
+a RANSAC pose fitted partly to the observations the model cannot place fits a
+few more of them: on the 62-image capture of the measurements, from the
+reference, under 3 percentage points more, at a share between 0.14 and 0.43.
+A test that keeps such a pose because it fits more replaces it again on later
+passes and moves the sound images by degrees, as the test of strictly more
+alone did there. A displaced image of a sound capture is resected to a pose
+at which 71% to 100% of its observations fit. The image classes decide after
+the next solve whether the new pose has freed the image, with the leaving
+margin; [the passes](#the-passes) do not resect again an image whose kept pose
+that solve left stuck. What the share cannot tell apart is a displaced image
+whose own observations lie mostly where the camera model fails: at its true
+pose it is as stuck as the sound images beside it, so it is not resected, and
+stays where it was displaced to. Measured in
+[bundle-adjustment-measurements.md § A camera model that fails over part of each image](bundle-adjustment-measurements.md#a-camera-model-that-fails-over-part-of-each-image).
+`resect_pose`'s own inlier fraction, within a fixed 3 px, is not read.
 
 **The floor.** An image with fewer correspondences than
 `max(resect.min_consensus, 6)` is not attempted, since the RANSAC could not
@@ -996,15 +1018,17 @@ used to choose it as well as on those that were, in
 [bundle-adjustment-measurements.md § The passes' defaults](bundle-adjustment-measurements.md#the-passes-defaults).
 Measured and kept: the 5σ inlier test of the image classes, the track test
 and the resection's keep test, where 3σ and 4σ ran the passes to their
-limit; the 5σ mismatch bound over the per-image σ floored at the capture's,
+limit; the resection's `keep_fraction` of 0.6, where 0.5 and 0 kept poses
+that moved sound images of the 62-image capture by degrees and 0.7 gave the
+same answers; the 5σ mismatch bound over the per-image σ floored at the capture's,
 the closest to the truth on captures whose truth is known; both
 `readmit_sigmas` 4, where 3 to 5 gave the same answers;
 `min_image_observations` 10, where 5 to 50 did; and `min_track` 2, where 3
 set aside over 40% of the observations of a walking capture. Provisional:
 the stuck share of 0.5 and `leave_stuck_fraction` 0.6, which made no
-difference where an image was displaced and none of whose values kept the
-resection from replacing sound poses on a capture whose camera model fails
-over part of the image; `min_observations` 6, twice the three observations
+difference where an image was displaced, and on a capture whose camera model
+fails over part of the image no value of which kept the resection from
+replacing sound poses before the keep test read `keep_fraction`; `min_observations` 6, twice the three observations
 that fix a pose exactly, so that an image's pose is over-determined, which
 no capture measured put an image near; and the resection's consensus floor
 of 12, growth's, since no stuck image measured had fewer correspondences.
@@ -1036,12 +1060,14 @@ pub struct AdjustmentPassesOptions {
     pub tracks: TrackOptions,
     pub max_passes: usize,           // (8)
     pub settled_fraction: f64,       // (0.003)
+    pub settled_sigma_fall: f64,     // σ falling by more over a solve holds the passes open (0.1)
 }
 
 pub enum PassesEnd { Settled, PassLimit, Stopped, Degenerate }
 
 pub struct PassReport {
     pub resected: Vec<StuckResection>, // the images stuck when the pass began
+    pub not_resected_again: Vec<usize>, // stuck, but a pose kept for it before left it stuck
     pub retriangulated: Vec<usize>,    // the set-aside points it moved before its solve
     pub solve_sigma_px: f64,           // the σ the solve's loss scale and guard were read in
     pub loss_scale_sigmas: f64,
@@ -1098,7 +1124,8 @@ pub fn bundle_adjust_in_passes(
 1. measures σ with `median_noise` at the residuals the state has, the start's
    on the first pass and the last solve's after it, over the observations the
    solve is about to be given;
-2. resects the images `inclusion` classes stuck, at that σ;
+2. resects the images `inclusion` classes stuck, at that σ, but not one for
+   which an earlier pass kept a pose that the solve after it left stuck;
 3. re-triangulates each point set aside as `Inconsistent` (below);
 4. solves over the observations `inclusion` gives, at a loss scale of
    `loss_scale_sigmas[k] · σ`, the last entry past the end, and a guard of
@@ -1162,28 +1189,51 @@ one left it, which is a better start than a triangulation of its rays. A
 re-triangulated point whose observations now fit is re-admitted by that pass's
 mismatch and track tests and solved by the next pass.
 
-**When the passes stop.** The passes settle after a pass that resected no
-image, classed no image newly stuck, and changed no more than
-`settled_fraction` of the observations in the data as members of the solve's
-set, the observations the caller has not excluded, of points the caller has
-not excluded. A resected image has not yet been solved at its new pose, and a
-newly stuck one would be resected by the next pass, so either needs another.
-Every other class change has been acted on within the pass that made it: the
-mismatch test reads the classes the same pass wrote. An image that stays stuck
-because its resection finds nothing better is tried again on each pass but
-does not hold the passes open. The returned inclusion of settled passes can
+**When the passes stop.** The passes settle after a pass that read the last
+entry of `loss_scale_sigmas`, over whose solve σ fell by no more than
+`settled_sigma_fall` of the σ the solve was read in, that resected no image,
+classed no image newly stuck, and changed no more than `settled_fraction` of
+the observations in the data as members of the solve's set, the observations
+the caller has not excluded, of points the caller has not excluded. The
+decisions alone do not say that the solve has reached the noise. From a start
+far from the solution the first solve, at a loose loss scale read in a large
+σ, can converge by its own test with σ still many times the noise, and at that
+σ the decisions change nothing: on the walk subset of the measurements the
+first σ is 23.6 px and the first solve ends at 14.7 px, where the decisions
+alone would settle the passes, and two more passes reach 0.2 px. A pass before the last loss
+scale has solved at a looser loss than the passes are set to end at, and a
+solve over which σ fell by more than a tenth was still moving toward the
+noise; the second rule also covers a caller's one-entry `loss_scale_sigmas`.
+Both σs of the fall are medians over the same set, the observations the solve
+was given, at the start of the pass and at the solve's residuals. With the
+default three loss scales the passes run at least three passes. A resected
+image has not yet been solved at its new pose, and a newly stuck one would be
+resected by the next pass, so either needs another. Every other class change
+has been acted on within the pass that made it: the mismatch test reads the
+classes the same pass wrote. An image that stays stuck because its resection
+finds no pose that would free it is tried again on each pass but does not
+hold the passes open. An image whose new pose was kept and which the solve
+that followed still left stuck is not resected again while it stays stuck,
+and is listed in the report's `not_resected_again`: a pose found again from
+the same points would be fitted to the same observations, and kept, it would
+hold the passes open on every pass. The returned inclusion of settled passes can
 differ from the last solve's set by up to `settled_fraction`, at the default
 of 0.3% three observations in a thousand; at the pass limit it holds the
 last pass's decisions, which no solve has run over, however many they
-changed. Both defaults are measured. Even with the margins the share
+changed. The three defaults are measured. A `settled_sigma_fall` of 0.05 or
+0.2 gave the same passes as 0.1 on every capture of the measurements: where
+σ fell over a pass by between 5% and 23%, the pass's decisions, or its place
+before the last loss scale, held the passes open as well.
+Even with the margins the share
 changed does not reach 0 on every capture: on two captures a share of 0 ran
 the passes to their limit while the share changed fell under 0.1% and stayed
 there, and 0.3% settled up to two passes sooner than 0.1%, with no rotation
 error worse by more than 0.04°. Passes that settle took at most 5 in the
-measurements, and those that reached the limit of 8 did not settle at 16
-either. With `max_passes` 1 and every step off (no guard, a `stuck_fraction` of 0, an infinite `set_aside_sigmas` and a
-`min_track` of 0) the call is one plain solve over `inclusion` at the start's
-σ, bit for bit.
+measurements. With `max_passes` 1 and every step off (no guard, a
+`stuck_fraction` of 0, an infinite `set_aside_sigmas` and a `min_track` of 0)
+the call is one plain solve over `inclusion` at the start's σ, bit for bit,
+and ends at the pass limit, since its one pass read the first of the loss
+scales.
 
 **Points at infinity** take part in every step: a direction's observation has
 a residual in pixels, counts toward σ and the classes' shares, is set aside
@@ -1207,8 +1257,8 @@ runs no solve.
 not positive (`Solve`, as `SolveSetting` and `GuardSigmas`), an `inclusion`
 whose `observations`, `points` or `images` are not as long as `obs_img`,
 `points` or `quats` and a step's setting out of range (`Inclusion`), and an
-empty `loss_scale_sigmas`, a `max_passes` of 0 or a `settled_fraction`
-outside `[0, 1]` (`Setting`). A residual norm the solve returns as `NaN`, as a
+empty `loss_scale_sigmas`, a `max_passes` of 0, or a `settled_fraction` or
+`settled_sigma_fall` outside `[0, 1]` (`Setting`). A residual norm the solve returns as `NaN`, as a
 `NaN` pixel gives, is read as `+∞` by the steps rather than refused.
 
 ```rust
@@ -2598,7 +2648,7 @@ resect_stuck_images(
     obs_image, obs_point, inclusion, noise, *,
     point_at_infinity=None, image_adjustments=None, ...,  # the image arguments
     min_consensus=12, seed=0, refine_on_consensus=True, inlier_sigmas=5.0,
-    progress=None,
+    keep_fraction=0.6, progress=None,
 ) -> {"quaternions_wxyz", "translations", "resected"}
 
 bundle_adjust_in_passes(
@@ -2607,7 +2657,8 @@ bundle_adjust_in_passes(
     point_at_infinity=None, ...,              # bundle_adjust_solve's
     loss_scale_sigmas=[40.0, 16.0, 8.0], guard_sigmas=20.0, max_iters=60,
     min_obs=12, noise=None, classes=None, resection=None, mismatch=None,
-    tracks=None, max_passes=8, settled_fraction=0.003, progress=None,
+    tracks=None, max_passes=8, settled_fraction=0.003,
+    settled_sigma_fall=0.1, progress=None,
 ) -> {"solve", "inclusion", "passes", "end"}
 ```
 
@@ -2646,10 +2697,10 @@ resection's and the track test's), so one flat list could not name them all.
 An unknown key or a value of the wrong type raises `ValueError`.
 
 **What comes back.** Every index list is an `int64` array. `kept`, the
-passes' `retriangulated`, `classes_changed`, `stuck`, `unconstrained`,
+passes' `not_resected_again`, `retriangulated`, `classes_changed`, `stuck`, `unconstrained`,
 `set_aside`, `readmitted`, `points_set_aside` and `points_readmitted` are the
 Rust fields of the same names. A resection is a dict of `StuckResection`'s
-fields with its `end` as a name (`"kept"`, `"not_better"`,
+fields with its `end` as a name (`"kept"`, `"not_better"`, `"still_stuck"`,
 `"no_consensus"`, `"too_few_correspondences"` or `"no_capture_sigma"`) and
 its `share_before` and `share_after`; a pass is a dict of `PassReport`'s
 fields with its `round_end` as `bundle_adjust`'s `round_ends` names it. The
@@ -3058,6 +3109,10 @@ returned. The four steps are linear in the observations and take none.
     no other image moves.
   - An image classed stuck at the pose its pixels came from keeps that pose
     bit for bit: the new pose fits no more.
+  - A displaced image half of whose observations of finite points are
+    scattered keeps its pose, reported `StillStuck`: the true pose fits 60 of
+    its 110 observations, more than the old but under 0.6 of them. At a
+    `keep_fraction` of 0.5 the same pose is kept.
   - An image whose observations are all set aside as mismatches is resected
     from them.
   - Observations the caller excluded, of points the caller excluded and of
@@ -3073,8 +3128,8 @@ returned. The four steps are linear in the observations and take none.
     on one thread, the first is kept and the second keeps its pose.
   - With no capture σ nothing is attempted.
   - Each array of the wrong length, index out of range, noise level,
-    `inlier_sigmas` and camera column the solve refuses is refused, and nothing
-    moves.
+    `inlier_sigmas`, `keep_fraction` and camera column the solve refuses is
+    refused, and nothing moves.
 - **The passes**
   ([bundle_adjust/inclusion/passes/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes/tests.rs)),
   on ten images of 150 finite points and 10 points at infinity, their pixels
@@ -3097,14 +3152,23 @@ returned. The four steps are linear in the observations and take none.
     the answer from the true state. The re-triangulation alone moves the
     set-aside points it can place from fitting images and no other point, and
     leaves a point with one such observation where it was.
-  - From the true state the passes settle after one pass, set nothing aside,
-    move no image more than 0.03°, and read σ within 0.15 to 0.20 px.
+  - From the true state the passes settle on the third pass, the first to read
+    the last loss scale, each pass setting nothing aside, moving no image more
+    than 0.03° and reading σ within 0.15 to 0.20 px.
+  - From a perturbed start with one loss scale, σ falls by over half in the
+    first pass, which does not settle though it changed nothing; the second
+    settles. With `settled_sigma_fall` 1 the first settles, and with the three
+    default loss scales the third.
+  - A displaced image half of whose observations are scattered, resected at
+    a `keep_fraction` of 0.3, is kept by the second pass and left stuck by its
+    solve; every later pass reports it not resected again and resects
+    nothing, and it ends within 0.1° of its true rotation.
   - An observation and a point the caller excluded keep their entries, are
     never solved over and the point is not moved; a protected observation
     moved 10 px stays included and solved over, where unprotected it is set
     aside.
   - One pass with every step off is the plain solve at the start's σ, bit for
-    bit.
+    bit, and ends at the pass limit.
   - One pass with mismatches to set aside ends at the pass limit; a solve's
     degenerate exit and a start with no residual end `Degenerate`, the poses and
     finite points unmoved bit for bit.
@@ -3112,8 +3176,9 @@ returned. The four steps are linear in the observations and take none.
     the second pass begins, the state and inclusion are those of one pass.
   - One thread and three give the same state, reports and inclusion bit for
     bit, with an image resected.
-  - Each refusal of the inclusion's lengths, a pass setting, a step setting
-    and the solve's input comes before anything moves.
+  - Each refusal of the inclusion's lengths, a pass setting (with
+    `settled_sigma_fall`), a step setting (with `keep_fraction`) and the
+    solve's input comes before anything moves.
   - Through the binding, on the seoul bull ground truth `_v02` with its own
     pixels, every image but the first turned 0.2° and three turned 20° and
     moved: the passes resect, settle and leave every image within 0.15° of

@@ -428,7 +428,10 @@ stopped when a pass changed no image's class:
   classed no image newly stuck and changed no more than `settled_fraction` of
   the observations in the data as members of the solve's set (0.003, raised
   from 0.001 by the measurements of step 2c-iii), or stop at `max_passes` (8,
-  measured). Other class changes
+  measured). Since step 2c-iii the settling pass must also have read the last
+  entry of `loss_scale_sigmas` and seen σ fall by no more than
+  `settled_sigma_fall` (0.1) over its solve, so that the passes do not settle
+  on a first solve that ended with σ far above the noise. Other class changes
   do not hold the passes open: the mismatch test reads the classes the same
   pass wrote. `PassesEnd` gains `Degenerate`, for a solve's degenerate exit or
   a start with no residual to measure σ over, and `AdjustmentPasses::solve`
@@ -622,8 +625,10 @@ capture's own precision.
   image was stuck but those displaced on purpose, and no value of them kept
   the resection from replacing sound poses on the 62-image capture, whose
   camera model fails over the outer ring of each image. They stay
-  provisional, with the resection's keep test ([open
-  question](#open-questions)). Whether stuck images of 6 to 11
+  provisional. The resection's keep test now also asks for a share of 0.6
+  within it at the new pose (`keep_fraction`), which keeps no pose on that
+  capture's sound images, and the passes do not resect again an image whose
+  kept pose the next solve left stuck. Whether stuck images of 6 to 11
   correspondences, which the floor reports and does not resect, are common
   enough to need a lower floor is not measured: none of the captures had one.
 - `min_observations` 6: no capture measured had an image near it.
@@ -633,17 +638,6 @@ capture's own precision.
 
 ## Open questions
 
-- **The resection's keep test.** On a capture whose camera model fails over
-  part of each image, the images whose observations lie mostly there are
-  classed stuck, and the resection keeps a pose at which more of them fit,
-  pass after pass, moving sound images by degrees. Whether the keep test
-  should ask for more than "strictly more within 5σ", such as the share
-  reaching `leave_stuck_fraction` or the next solve's cost falling, is open.
-- **Settling while σ falls.** The passes settle on their decisions alone. From
-  a perturbed start whose first σ is large, the first solve can end with σ
-  still far above the noise and no decision changed, and the passes settle
-  after one pass. Whether settling should also need σ to have stopped falling,
-  or the loss scales to have reached their last entry, is open.
 - **The guard.** The passes rely on it to hold out a stuck image whose new
   pose is not kept, which stays included under the steps. Its value, 20σ, is
   measured, and without it the 62-image capture's sound images moved further;
