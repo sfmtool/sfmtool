@@ -37,7 +37,7 @@ fn tile(row: usize, colour: impl Fn(usize, usize) -> [f32; 3]) -> View {
     View {
         row,
         read: vec![true; R * R],
-        base: None,
+        measured: false,
         encoded: (0..R * R).map(|k| colour(k / R, k % R)).collect(),
         slope2: vec![1.0; R * R],
         scale: 1.0,
@@ -358,7 +358,7 @@ fn in_a_two_view_point_the_flag_goes_to_the_view_that_is_not_the_reference() {
 }
 
 #[test]
-fn a_view_is_retired_over_its_point_s_limit_and_cleared_or_kept_whole_under_it() {
+fn a_view_is_retired_over_its_point_s_limit_and_kept_whole_under_it() {
     // One view of four differs over a block of 12 × 12 texels, a quarter of
     // the tile.
     let block = |y: usize, x: usize| y < 12 && x < 12;
@@ -379,10 +379,8 @@ fn a_view_is_retired_over_its_point_s_limit_and_cleared_or_kept_whole_under_it()
     let decide = |measured: bool, surface: f32, flat: f32| {
         let mut point = point_read(views(), Some(0));
         point.measured = measured;
-        if measured {
-            for view in &mut point.views {
-                view.base = Some(vec![true; R * R]);
-            }
+        for view in &mut point.views {
+            view.measured = measured;
         }
         let options = ClearInconsistentColourOptions {
             max_flagged_share_surface: surface,
@@ -397,7 +395,7 @@ fn a_view_is_retired_over_its_point_s_limit_and_cleared_or_kept_whole_under_it()
         for other in &judged.views {
             assert_eq!(other.decision, ColourDecision::Clean);
         }
-        (view.decision, view.bits)
+        view.decision
     };
     // The defaults are the two chosen limits.
     let defaults = ClearInconsistentColourOptions::default();
@@ -410,23 +408,19 @@ fn a_view_is_retired_over_its_point_s_limit_and_cleared_or_kept_whole_under_it()
         (MAX_FLAGGED_SHARE_SURFACE, MAX_FLAGGED_SHARE_FLAT),
         (0.33, 0.5)
     );
-    // A quarter is under both, so the view stays: cleared on a measured
-    // point, with exactly the block's bits gone, and whole on a flat one,
-    // which is given no bits.
-    let (decision, bits) = decide(true, 0.33, 0.5);
-    assert_eq!(decision, ColourDecision::Cleared);
-    let expected: Vec<bool> = (0..R * R).map(|k| !block(k / R, k % R)).collect();
-    assert_eq!(bits, Some(expected));
-    assert_eq!(decide(false, 0.33, 0.5), (ColourDecision::KeptWhole, None));
+    // A quarter is under both, so the view is kept whole on a measured point
+    // and on a flat one.
+    assert_eq!(decide(true, 0.33, 0.5), ColourDecision::KeptWhole);
+    assert_eq!(decide(false, 0.33, 0.5), ColourDecision::KeptWhole);
     // Each state reads its own limit: a limit under a quarter retires the
     // view of the state it is the limit of, and only that one.
-    assert_eq!(decide(true, 0.2, 0.5), (ColourDecision::Retired, None));
-    assert_eq!(decide(false, 0.33, 0.2), (ColourDecision::Retired, None));
-    assert_eq!(decide(true, 0.33, 0.2).0, ColourDecision::Cleared);
-    assert_eq!(decide(false, 0.2, 0.5).0, ColourDecision::KeptWhole);
+    assert_eq!(decide(true, 0.2, 0.5), ColourDecision::Retired);
+    assert_eq!(decide(false, 0.33, 0.2), ColourDecision::Retired);
+    assert_eq!(decide(true, 0.33, 0.2), ColourDecision::KeptWhole);
+    assert_eq!(decide(false, 0.2, 0.5), ColourDecision::KeptWhole);
     // At the limit is not over it.
-    assert_eq!(decide(true, 0.25, 0.5).0, ColourDecision::Cleared);
-    assert_eq!(decide(false, 0.33, 0.25).0, ColourDecision::KeptWhole);
+    assert_eq!(decide(true, 0.25, 0.5), ColourDecision::KeptWhole);
+    assert_eq!(decide(false, 0.33, 0.25), ColourDecision::KeptWhole);
 }
 
 #[test]
@@ -648,7 +642,7 @@ fn the_test_point_is_the_one_the_tests_assume() {
 }
 
 #[test]
-fn a_block_in_one_photograph_is_flagged_and_cleared_in_that_view_only_brighter_or_darker() {
+fn a_block_in_one_photograph_is_flagged_in_that_view_only_brighter_or_darker() {
     let recon = measured();
     // Without a block every view of the point is clean.
     let (_, clean) = run(&recon, &demo_pixels(), &wide());
@@ -661,22 +655,15 @@ fn a_block_in_one_photograph_is_flagged_and_cleared_in_that_view_only_brighter_o
     ] {
         let (out, report) = run(&recon, &with_block(OTHER_ROW, 12, value), &wide());
         let view = report.observations[OTHER_ROW];
-        assert_eq!(view.decision, ColourDecision::Cleared, "{value}");
+        assert_eq!(view.decision, ColourDecision::KeptWhole, "{value}");
         assert_eq!(view.direction, Some(direction));
         assert_eq!(view.read_texels, 576);
         assert!((50..=180).contains(&view.flagged_texels), "{view:?}");
-        // Its flagged texels' bits are cleared, and no other.
-        let bits = stored_bits(&out, OTHER_ROW).unwrap();
-        assert_eq!(
-            bits.iter().filter(|&&bit| !bit).count(),
-            view.flagged_texels as usize
-        );
-        // The point's other views are clean and see every texel.
+        // The point's other views are clean and read every texel.
         for row in (0..5).filter(|&row| row != OTHER_ROW) {
             let other = report.observations[row];
             assert_eq!(other.decision, ColourDecision::Clean, "row {row}");
             assert_eq!((other.read_texels, other.flagged_texels), (576, 0));
-            assert!(all_set(&out, row));
         }
         assert_eq!(out.point_set.observation_offsets[POINT + 1], 5);
         assert!(report.reference_changes.iter().all(|c| c.point != 0));
@@ -684,8 +671,6 @@ fn a_block_in_one_photograph_is_flagged_and_cleared_in_that_view_only_brighter_o
             out.point_set.reference_observation_row(POINT),
             Some(REFERENCE_ROW)
         );
-        out.point_set.validate_patch_surface().unwrap();
-        assert!(report.changed && report.rows_changed >= 1);
         assert_eq!(report.surface.judged, 395);
         assert_eq!(report.flat.judged, 0);
         assert_eq!(
@@ -726,32 +711,94 @@ fn a_view_covered_by_a_block_is_retired_on_a_flat_and_on_a_measured_point() {
 }
 
 #[test]
-fn a_flat_point_is_given_no_cleared_bit() {
-    // The same block that is cleared on a measured point: on a point with no
-    // patch surface, and on an unmeasured point of a reconstruction that
-    // holds patch surfaces, the view is kept whole.
+fn a_flat_point_is_judged_at_the_flat_limit_with_or_without_patch_surfaces() {
+    // A block flags the test point's view in image 0 under both limits, and
+    // a limit of 0 for a measured point would retire it there. On a point
+    // with no patch surface, and on an unmeasured point of a reconstruction
+    // that holds patch surfaces, the flat limit holds and the view is kept
+    // whole; on a measured point it is retired.
     let pixels = with_block(OTHER_ROW, 12, 235);
-    let (out, report) = run(demo(), &pixels, &wide());
+    let options = ClearInconsistentColourOptions {
+        max_flagged_share_surface: 0.0,
+        ..wide()
+    };
+    let (out, report) = run(demo(), &pixels, &options);
     let view = report.observations[OTHER_ROW];
     assert_eq!(view.decision, ColourDecision::KeptWhole);
     assert!((50..=180).contains(&view.flagged_texels), "{view:?}");
     assert_eq!(view.direction, Some(ColourDirection::Brighter));
     assert!(out.point_set.patch_surface().is_none());
     assert_eq!(out.point_set.tracks.len(), 395 - report.counts.retired);
-    assert_eq!((report.rows_changed, report.counts.cleared), (0, 0));
     assert_eq!((report.flat.judged, report.surface.judged), (395, 0));
-    assert!(report.counts.kept_whole >= 1);
 
     let unmeasured = demo().to_patch_surfaces(&Progress::none()).unwrap();
-    let (out, held) = run(&unmeasured, &pixels, &wide());
+    let (out, held) = run(&unmeasured, &pixels, &options);
     assert_eq!(held.observations, report.observations);
-    assert_eq!((held.rows_changed, held.counts.cleared), (0, 0));
-    // Every row is still the default row, which is what the format requires
-    // of an unmeasured point.
     out.point_set.validate_patch_surface().unwrap();
-    for row in 0..out.point_set.tracks.len() {
-        assert!(all_set(&out, row), "row {row}");
+
+    let (_, surfaced) = run(&measured(), &pixels, &options);
+    assert_eq!(
+        surfaced.observations[OTHER_ROW].decision,
+        ColourDecision::Retired
+    );
+}
+
+/// The input row of each row of the step's result: the rows whose view was
+/// not retired, of the points that were not dropped.
+fn kept_rows(recon: &SfmrReconstruction, report: &ClearInconsistentColourReport) -> Vec<usize> {
+    (0..recon.point_set.tracks.len())
+        .filter(|&row| {
+            report.observations[row].decision != ColourDecision::Retired
+                && !(report.dropped_points).contains(&recon.point_set.tracks[row].point_index)
+        })
+        .collect()
+}
+
+#[test]
+fn the_step_leaves_every_visibility_bit_as_stored() {
+    // A measured reconstruction whose test point's views in images 2 and 3
+    // hold a cleared block, as the masked-plane normal's cell-shift test
+    // leaves one, though the surface's geometry sees every texel. A block in
+    // image 1 flags the test point's reference view there under the limit,
+    // so its reference is chosen again and its bitmap rendered again; a
+    // cover in image 4 retires the views under it.
+    let recon = with_cleared_block(&with_cleared_block(&measured(), 2), 3);
+    let (x, y) = keypoint_pixel(demo(), 4);
+    let pixels = painted(
+        &with_block(REFERENCE_ROW, 12, 235),
+        4,
+        x - 20,
+        y - 20,
+        40,
+        235,
+    );
+    let (out, report) = run(&recon, &pixels, &wide());
+    let decision = |row: usize| report.observations[row].decision;
+    assert_eq!(decision(REFERENCE_ROW), ColourDecision::KeptWhole);
+    assert_eq!(decision(4), ColourDecision::Retired);
+    for row in [OTHER_ROW, 2, 3] {
+        assert_eq!(decision(row), ColourDecision::Clean, "row {row}");
     }
+    let change = (report.reference_changes.iter())
+        .find(|c| c.point == POINT as u32)
+        .unwrap();
+    assert_eq!(change.outcome, ReferenceOutcome::ReplacedByUnflagged);
+    assert_eq!(report.remade, RemadeBitmaps::RenderedAgain);
+    assert!(report.changed);
+    // Every view kept holds exactly the bits it held, the cleared blocks of
+    // the clean views and the full row of the flagged one included.
+    let kept = kept_rows(&recon, &report);
+    assert_eq!(kept.len(), out.point_set.tracks.len());
+    assert!(kept.len() < recon.point_set.tracks.len());
+    for (out_row, &row) in kept.iter().enumerate() {
+        assert_eq!(
+            stored_bits(&out, out_row),
+            stored_bits(&recon, row),
+            "row {row}"
+        );
+    }
+    assert!(!all_set(&out, 2) && all_set(&out, REFERENCE_ROW));
+    out.point_set.validate_patch_surface().unwrap();
 }
 
 /// `recon` with the 8 × 8 block of texels at the top left cleared in the
@@ -975,8 +1022,7 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
             };
             gone[row] = retired[row];
         }
-        let changes =
-            choose_references(&context, recon, &observations, &gone, &Progress::none()).unwrap();
+        let changes = choose_references(&context, &observations, &gone, &Progress::none()).unwrap();
         assert_eq!(changes.len(), 1);
         (changes[0].to_image, changes[0].outcome)
     };
@@ -1012,50 +1058,35 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
 }
 
 #[test]
-fn a_second_run_writes_the_same_bits_and_a_view_that_no_longer_differs_gets_its_texels_back() {
+fn a_second_run_on_a_result_with_no_view_retired_makes_the_same_decisions_and_changes_nothing() {
     let recon = measured();
     let options = wide_keeping();
     let pixels = with_block(OTHER_ROW, 12, 235);
     let (first, report) = run(&recon, &pixels, &options);
-    let view = report.observations[OTHER_ROW];
-    assert_eq!(view.decision, ColourDecision::Cleared);
-    assert_eq!(report.counts.retired, 0);
-    let cleared = stored_bits(&first, OTHER_ROW).unwrap();
     assert_eq!(
-        cleared.iter().filter(|&&bit| !bit).count(),
-        view.flagged_texels as usize
+        report.observations[OTHER_ROW].decision,
+        ColourDecision::KeptWhole
     );
+    assert_eq!(report.counts.retired, 0);
 
     // Again on its own result: the same views are flagged over the same
-    // texels and nothing is written, though the cleared texels' bits are
-    // already clear.
+    // texels, and the result is the input.
     let (second, again) = run(&first, &pixels, &options);
     assert_eq!(again.observations, report.observations);
     assert_eq!(
         (again.bar, again.min_region_texels),
         (report.bar, report.min_region_texels)
     );
-    assert_eq!((again.rows_changed, again.changed), (0, false));
-    assert_eq!(stored_bits(&second, OTHER_ROW).unwrap(), cleared);
-
-    // With the block gone from the photograph the view is clean, and its
-    // cleared bits are set again.
-    let (restored, clean) = run(&first, &demo_pixels(), &options);
-    assert_eq!(
-        clean.observations[OTHER_ROW].decision,
-        ColourDecision::Clean
-    );
-    assert!(clean.rows_changed >= 1);
-    assert!(all_set(&restored, OTHER_ROW));
-    assert_eq!(restored.point_set.tracks.len(), 395);
+    assert!(!again.changed && again.reference_changes.is_empty());
+    assert_eq!(second.point_set.tracks.len(), 395);
 }
 
 #[test]
-fn a_view_whose_keypoint_is_put_right_gets_back_the_texels_its_wrong_place_lost() {
+fn a_view_is_judged_at_its_stored_keypoint() {
     // A block beside the test point's tile in image 0, five pixels clear of
-    // it. With the view's keypoint 16 pixels towards the block its tile
-    // takes the block in, and is cleared there. The keypoint put back, the
-    // same step sets the bits again.
+    // it. At its keypoint the view is clean; with the keypoint 16 pixels
+    // towards the block its tile takes the block in and is flagged, and with
+    // the keypoint put back it is clean again.
     let (x, y) = keypoint_pixel(demo(), OTHER_ROW);
     let pixels = painted(&demo_pixels(), 0, x + 18, y - 7, 14, 235);
     let options = wide_keeping();
@@ -1070,19 +1101,16 @@ fn a_view_whose_keypoint_is_put_right_gets_back_the_texels_its_wrong_place_lost(
     misplaced.point_set.keypoints_xy.as_mut().unwrap()[[OTHER_ROW, 0]] += 16.0;
     let (out, wrong) = run(&misplaced, &pixels, &options);
     let view = wrong.observations[OTHER_ROW];
-    assert_eq!(view.decision, ColourDecision::Cleared);
-    let lost = stored_bits(&out, OTHER_ROW).unwrap();
-    assert!(lost.iter().filter(|&&bit| !bit).count() >= 40, "{view:?}");
-    assert_eq!(out.point_set.tracks.len(), 395);
+    assert_eq!(view.decision, ColourDecision::KeptWhole);
+    assert!(view.flagged_texels >= 40, "{view:?}");
 
-    let mut fixed = out.clone();
+    let mut fixed = out;
     fixed.point_set.keypoints_xy = recon.point_set.keypoints_xy.clone();
-    let (out, after) = run(&fixed, &pixels, &options);
+    let (_, after) = run(&fixed, &pixels, &options);
     assert_eq!(
         after.observations[OTHER_ROW].decision,
         ColourDecision::Clean
     );
-    assert!(all_set(&out, OTHER_ROW));
 }
 
 #[test]

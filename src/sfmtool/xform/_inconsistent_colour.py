@@ -35,8 +35,9 @@ _REFERENCE_PHRASES = {
 class ClearInconsistentColourTransform:
     """Clear inconsistent colour (``SfmrReconstruction.clear_inconsistent_colour``):
     find the texels where one view of a point differs in colour from what the
-    point's other views agree on, through the colour model, and clear those
-    views' visibility bits there or retire their observations.
+    point's other views agree on, through the colour model, and retire the
+    observations of the views that differ over too much of their patch. It
+    writes no visibility bit.
 
     ``options`` are the binding's keyword arguments; one not given takes the
     binding's default, and the binding refuses a value out of its range.
@@ -118,8 +119,7 @@ def _summary(report: dict, observation_count: int) -> list[str]:
     c = report["counts"]
     lines.append(
         f"  Judged {c['judged']} of {_plural(observation_count, 'view')}: "
-        f"{c['clean']} clean, {c['kept_whole']} kept whole, {c['cleared']} "
-        f"cleared, {c['retired']} retired"
+        f"{c['clean']} clean, {c['kept_whole']} kept whole, {c['retired']} retired"
     )
     if c["flagged"]:
         lines.append(
@@ -154,8 +154,8 @@ def _summary(report: dict, observation_count: int) -> list[str]:
         )
     if report["remade"] == "cleared":
         lines.append(
-            "  Stored bitmaps dropped and the changed points' readings cleared: "
-            "an image has no photograph"
+            "  Stored bitmaps dropped, and the readings of the points given another "
+            "reference view cleared: an image has no photograph"
         )
     if not report["changed"]:
         lines.append("  Nothing changed")

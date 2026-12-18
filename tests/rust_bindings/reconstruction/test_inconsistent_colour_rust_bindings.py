@@ -48,7 +48,6 @@ IMAGE_COLUMNS = {
     "image_judged": np.uint32,
     "image_clean": np.uint32,
     "image_kept_whole": np.uint32,
-    "image_cleared": np.uint32,
     "image_retired": np.uint32,
     "image_flagged": np.uint32,
     "image_read_texels": np.uint64,
@@ -76,7 +75,6 @@ COUNT_KEYS = {
     "judged",
     "clean",
     "kept_whole",
-    "cleared",
     "retired",
     "flagged",
     "not_judged",
@@ -167,7 +165,6 @@ def test_the_report_holds_every_view_image_and_point(calibrated, cleared):
     assert report["decision_names"] == [
         "clean",
         "kept_whole",
-        "cleared",
         "retired",
         "not_judged",
     ]
@@ -196,9 +193,9 @@ def test_the_report_holds_every_view_image_and_point(calibrated, cleared):
     decisions = report["observation_decisions"]
     reasons = report["observation_not_judged_reasons"]
     counts = report["counts"]
-    for code, name in enumerate(report["decision_names"][:4]):
+    for code, name in enumerate(report["decision_names"][:3]):
         assert (decisions == code).sum() == counts[name], name
-    not_judged = decisions == 4
+    not_judged = decisions == 3
     assert not_judged.sum() == counts["not_judged_total"]
     assert (reasons[~not_judged] == 255).all()
     for code, name in enumerate(report["not_judged_reason_names"]):
@@ -313,13 +310,13 @@ def test_a_covered_view_is_retired_and_the_result_differs_only_there(
     covered = painted(images, image, x - 20, y - 20, 40, 235)
     out, report = calibrated.clear_inconsistent_colour(covered, **WIDE)
     decisions = report["observation_decisions"]
-    assert decisions[row] == 3, report["observation_flagged_texels"][row]
+    assert decisions[row] == 2, report["observation_flagged_texels"][row]  # retired
     assert report["observation_directions"][row] == 0  # brighter
     assert report["point_retired"][point] >= 1
     assert report["changed"]
     # Every retired view, and nothing else, is gone from the tracks, and the
     # points dropped are the ones the report names.
-    retired = decisions == 3
+    retired = decisions == 2
     dropped = report["dropped_points"]
     assert out.observation_count == calibrated.observation_count - retired.sum()
     assert out.point_count == calibrated.point_count - len(dropped)
@@ -341,10 +338,12 @@ def test_a_covered_view_is_retired_and_the_result_differs_only_there(
     ).all()
     # Without the cover the view is kept.
     _, clean = calibrated.clear_inconsistent_colour(images, **WIDE)
-    assert clean["observation_decisions"][row] != 3
+    assert clean["observation_decisions"][row] != 2
 
 
-def test_a_block_on_a_measured_point_clears_its_flagged_bits(calibrated, images):
+def test_a_flagged_view_of_a_measured_point_keeps_its_observation_and_bits(
+    calibrated, images
+):
     surfaces = calibrated.to_patch_surfaces()
     status = np.ones(surfaces.point_count, np.uint8)  # measured
     measured = surfaces.clone_with_changes(
@@ -357,24 +356,18 @@ def test_a_block_on_a_measured_point_clears_its_flagged_bits(calibrated, images)
     out, report = measured.clear_inconsistent_colour(block, **WIDE)
     assert report["point_measured"].all()
     assert report["surface"]["judged"] == report["counts"]["judged"]
-    assert report["observation_decisions"][row] == 2  # cleared
+    assert report["observation_decisions"][row] == 1  # kept_whole
     assert report["observation_directions"][row] == 1  # darker
     flagged = int(report["observation_flagged_texels"][row])
     assert 0 < flagged < report["observation_read_texels"][row]
-    # The view's stored bits are cleared at its flagged texels, as many as the
-    # report counts; before, every bit was set.
-    bits_before = np.unpackbits(
-        np.asarray(measured.patch_visibility_y_x_bits)[row], bitorder="little"
-    )
-    assert bits_before[:576].all()
-    # The view's row in the result: the rows before it that were kept.
+    # Every observation kept holds the visibility row it held, the flagged
+    # view's among them.
     decisions = report["observation_decisions"]
     kept = ~np.isin(
         np.asarray(measured.track_point_indexes), report["dropped_points"]
-    ) & (decisions != 3)
-    out_row = int(kept[:row].sum())
-    bits = np.unpackbits(
-        np.asarray(out.patch_visibility_y_x_bits)[out_row], bitorder="little"
-    )
-    assert (bits[:576] == 0).sum() == flagged
-    assert report["rows_changed"] >= 1
+    ) & (decisions != 2)
+    assert kept[row]
+    assert (
+        np.asarray(out.patch_visibility_y_x_bits)
+        == np.asarray(measured.patch_visibility_y_x_bits)[kept]
+    ).all()

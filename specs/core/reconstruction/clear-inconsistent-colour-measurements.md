@@ -2,18 +2,23 @@
 
 This file records measurements behind clearing inconsistent colour
 ([clear-inconsistent-colour.md](clear-inconsistent-colour.md)), the step that
-clears a view's visibility bits where its colour differs from what its
-point's other views agree on. They bear on three things: whether the step
-in `sfmtool-core` is the rule its design study measured, what the step does
-to the visibility bits the masked-plane normal's cell-shift test cleared,
-and what a second run does.
+flags a view where its colour differs from what its point's other views
+agree on and retires the view when too much of its patch is flagged. They
+bear on three things: whether the step in `sfmtool-core` is the rule its
+design study measured, how the texels its colour test flags compare with the
+visibility bits the masked-plane normal's cell-shift test cleared, and what
+a second run does.
 
 All of them are of 2026-12-17, on the branch that added the step, cut from
 `main` at `2c666d065`, on copies of the checked-in files under
 `test-data/images/` in a scratch directory. Each file was calibrated first
 by `calibrate_colour_model` with default options, then given to
 `clear_inconsistent_colour` with default options. No file was passed
-through the position bars first; the study's files were not either.
+through the position bars first; the study's files were not either. The
+figures the text says were measured again are of the step as it stands,
+which writes no visibility bit, on the same day; on the dino ground truth
+and on the dino file with surfaces it flags and retires the same views,
+view by view, as the step did when it wrote visibility bits.
 
 ## Against the study's prototype
 
@@ -88,18 +93,18 @@ hand-kept views where the step judges 23,432.
 
 ## The cell-shift test's bits
 
-*Question:* the step makes a judged view's bits from the stored surface's
-geometry and its own flags, so a bit the masked-plane normal's cell-shift
-test cleared ([masked-plane-normal.md § Visibility
-bits](../bench/masked-plane-normal.md#visibility-bits), rule 3) is set again
-unless the colour test flags the texel. How much of what the cell-shift
-test cleared does the colour test also find?
+*Question:* the masked-plane normal writes a view's visibility bits, and its
+third rule, the cell-shift test ([masked-plane-normal.md § Visibility
+bits](../bench/masked-plane-normal.md#visibility-bits)), clears some of
+them; for a view of a calibrated image the colour test replaces that rule.
+How much of what the cell-shift test cleared does the colour test also
+find?
 
 The file is the maintainer's local `dino_dog_toy_solve_v01-with-surfaces.sfmr`
 (not checked in; 6,156 points, 28,456 observations, 85 images, patch
 surfaces measured by the masked-plane normal), read as it stands. The step
 was run with both limits at 1, so that no view was retired and every
-judged view's row could be compared before and after. A texel counts as
+judged view's flags could be compared with its stored row. A texel counts as
 cleared by the cell-shift test where the stored bit is `0` and the
 geometric rules, computed again, give `1`.
 
@@ -121,20 +126,20 @@ give `0`, so the step's geometry does not contradict what the masked-plane
 normal wrote.
 
 *Result:* the two tests find different texels. The colour test flags 2% of
-what the cell-shift test cleared, so on the views it judges the step sets
-98% of those bits again: 0.39% of the texels those views see, a few percent
-of a view at most. That is the cost of making the bits from scratch with one
-bit array in the file. It is what a view displaced by under a texel reads
-as: a shift of its cell against the surface, and no colour difference
-outside the one-texel tolerance. Keeping both would take a record in the
-file of which rule cleared a bit.
+what the cell-shift test cleared, and what the cell-shift test clears is
+what a view displaced by under a texel reads as: a shift of its cell against
+the surface, and no colour difference outside the one-texel tolerance.
+Where the colour test replaces the cell-shift rule, a view displaced by
+under a texel keeps those bits.
 
-With the default limits on the same file: 28,200 views of measured points
-judged and 3 not judged, with no texel read; 552 cleared and 239 retired;
-253 views of its flat points judged, 22 kept whole and 2 retired; 7,152
-visibility rows changed; 10 points dropped; 151 points whose reference view
-was flagged, every one given another reference by the rule among its views
-with no flag.
+Measured again, the colour test flags 112,398 texels in 780 views of the
+file's measured points, where the table has 110,581 in 791; the table's
+other rows were not measured again. With the default limits: 28,200 views
+of measured points judged and 3 not judged, with no texel read; 780
+flagged, 540 kept whole and 240 retired; 253 views of its flat points
+judged, 23 kept whole and 1 retired; no visibility row changed; 9 points
+dropped; 148 points whose reference view was flagged, every one given
+another reference by the rule among its views with no flag.
 
 ## A second run
 
@@ -151,7 +156,9 @@ The step run again on its own result, with the same colour model:
 | `seoul_bull_sculpture` solve file | 116.3, 61, 8 | 115.5, 53, 0 |
 | `dino_dog_toy` ground truth | 6.84, 1,603, 419 | 6.20, 1,447, 36 |
 | `dino_dog_toy` solve file | 12.21, 895, 127 | 11.18, 982, 37 |
-| dino with surfaces | 11.53, 815, 241 | 9.42, 916, 104; 782 rows changed |
+| dino with surfaces | 11.53, 804, 241 | 9.58, 967, 109 |
+
+The dino-with-surfaces row was measured again.
 
 *Result:* where the first run retires nothing the second reports the same
 decisions and changes nothing.

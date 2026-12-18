@@ -21,7 +21,7 @@ use crate::helpers::read_only;
 
 /// The names of the decision codes of the report's `observation_decisions`,
 /// in code order.
-const DECISION_NAMES: [&str; 5] = ["clean", "kept_whole", "cleared", "retired", "not_judged"];
+const DECISION_NAMES: [&str; 4] = ["clean", "kept_whole", "retired", "not_judged"];
 
 /// The names of the direction codes of the report's `observation_directions`,
 /// in code order.
@@ -46,9 +46,8 @@ fn decision_code(decision: ColourDecision) -> u8 {
     match decision {
         ColourDecision::Clean => 0,
         ColourDecision::KeptWhole => 1,
-        ColourDecision::Cleared => 2,
-        ColourDecision::Retired => 3,
-        ColourDecision::NotJudged(_) => 4,
+        ColourDecision::Retired => 2,
+        ColourDecision::NotJudged(_) => 3,
     }
 }
 
@@ -123,7 +122,6 @@ fn counts_to_py<'py>(
     d.set_item("judged", counts.judged)?;
     d.set_item("clean", counts.clean)?;
     d.set_item("kept_whole", counts.kept_whole)?;
-    d.set_item("cleared", counts.cleared)?;
     d.set_item("retired", counts.retired)?;
     d.set_item("flagged", counts.flagged())?;
     let not_judged = PyDict::new(py);
@@ -208,7 +206,6 @@ pub(crate) fn report_to_py<'py>(
         "image_kept_whole",
         column(py, images, |c| c.kept_whole as u32),
     )?;
-    d.set_item("image_cleared", column(py, images, |c| c.cleared as u32))?;
     d.set_item("image_retired", column(py, images, |c| c.retired as u32))?;
     d.set_item("image_flagged", column(py, images, |c| c.flagged() as u32))?;
     d.set_item(
@@ -270,7 +267,6 @@ pub(crate) fn report_to_py<'py>(
     )?;
 
     d.set_item("dropped_points", column(py, &report.dropped_points, |&p| p))?;
-    d.set_item("rows_changed", report.rows_changed)?;
     d.set_item(
         "remade",
         match report.remade {

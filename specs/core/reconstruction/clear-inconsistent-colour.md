@@ -10,8 +10,9 @@ This step finds those places. It compares each view of each point with what
 the point's other views agree on, texel by texel, through the
 reconstruction's colour model, and where a view differs by more than the
 reconstruction's own photographs differ between two nearly identical views
-it marks that view as not showing the surface there. A view that differs
-over too much of its patch has its observation removed.
+it flags that view there, as not showing the surface. A view that differs
+over too much of its patch has its observation removed. The step writes no
+visibility bit: a view it keeps holds the bits it held before.
 
 The step does not say why a texel differs. An occluder, a highlight, sheen
 and a shadow that moved are one case, in either direction: brighter, darker
@@ -75,7 +76,7 @@ pub fn can_clear_inconsistent_colour(
     recon: &SfmrReconstruction,
 ) -> Result<(), ClearInconsistentColourError>;
 
-pub enum ColourDecision { Clean, KeptWhole, Cleared, Retired, NotJudged(NotJudgedReason) }
+pub enum ColourDecision { Clean, KeptWhole, Retired, NotJudged(NotJudgedReason) }
 
 pub enum NotJudgedReason {
     ImageNotCalibrated, NoPhotograph, NoPatch, PointConstrained,
@@ -98,7 +99,6 @@ pub struct ClearInconsistentColourReport {
     pub points: Vec<PointColourCounts>,
     pub reference_changes: Vec<ReferenceChange>,
     pub dropped_points: Vec<u32>,
-    pub rows_changed: usize,
     pub remade: RemadeBitmaps,
     pub changed: bool,
 }
@@ -151,7 +151,7 @@ use sfmtool_core::SfmrReconstruction;
 
 let recon = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
 let photographs = PhotographCache::new(PhotographCacheOptions::default());
-let (cleared, report) = clear_inconsistent_colour(
+let (out, report) = clear_inconsistent_colour(
     &recon,
     &photographs,
     &RegionPool::for_kernel_call(),
@@ -179,9 +179,9 @@ has at least two such views. Every other view is **not judged**:
 | `no_texel_read` | has no texel that it and another view both read |
 
 A point at infinity with a patch is judged like any other, since the
-comparison is between tiles. Where it has a measured surface, its geometric
-bits are every included texel: the two geometric rules are computed for a
-finite patch only.
+comparison is between tiles. Where it has a measured surface, the
+surface's geometry lets every included texel be read: the two geometric
+rules are computed for a finite patch only.
 
 A judged view is rendered at its stored keypoint, at the patch resolution,
 through the point's measured surface where it has one and on the flat square
@@ -307,76 +307,57 @@ from an evenly thinned share of its points.
 
 ## What is written
 
-**Clear or retire.** A view's **flagged share** is its flagged texels over
+**Keep or retire.** A view's **flagged share** is its flagged texels over
 its read texels.
 
-| The view's point | Flagged share | Decision |
-|---|---|---|
-| has a measured patch surface | 0 | `clean`: its bits are the surface's geometric bits |
-| | over 0, at most `max_flagged_share_surface` (0.33) | `cleared`: its bits are the geometric bits less the flagged texels |
-| | over `max_flagged_share_surface` | `retired`: its observation is removed |
-| is flat (no measured patch surface) | 0 | `clean` |
-| | over 0, at most `max_flagged_share_flat` (0.5) | `kept_whole`: nothing is written |
-| | over `max_flagged_share_flat` | `retired` |
+| Flagged share | Decision |
+|---|---|
+| 0 | `clean` |
+| over 0, at most the limit of its point | `kept_whole`: it keeps its observation |
+| over the limit of its point | `retired`: its observation is removed |
 
-Both limits are chosen values. The flagged share has no gap to read a limit
-from on any capture measured. 0.33 is the maintainer's choice from views
-judged by eye. A flat point is an intermediate state on the way to a
-surface, and its flat render disagrees for reasons a later surface
+The limit is `max_flagged_share_surface` (0.33) for a view of a point with a
+measured patch surface and `max_flagged_share_flat` (0.5) for a view of a
+flat point. Both limits are chosen values. The flagged share has no gap to
+read a limit from on any capture measured. 0.33 is the maintainer's choice
+from views judged by eye. A flat point is an intermediate state on the way
+to a surface, and its flat render disagrees for reasons a later surface
 explains, so it is judged more leniently, at 0.5.
-
-**A flat point holds no cleared bit.** The format's rule that an unmeasured
-point holds the default rows stands
-([sfmr-file-format.md § The visibility bits](../../formats/sfmr-file-format.md#the-visibility-bits)):
-on a flat point the step keeps or retires a view and writes no bit.
 
 **A point left with fewer than two observations is dropped**, and the
 points that lost an observation have their stored errors measured again
 from the observations they keep.
 
-**The bits are made from scratch on every run.** A judged view of a
-measured point that keeps its observation holds, after the step, exactly
-the bits the stored surface's geometry gives it less its flagged texels,
-whatever it held before. The geometric bits are rules 1 and 2 of the
-masked-plane normal's visibility bits
-([masked-plane-normal.md § Visibility bits](../bench/masked-plane-normal.md#visibility-bits)):
-the texel's place on the stored surface projects inside the photograph and
-the surface does not hide it from the camera. Both are computed again from
-the stored height field, the frame and the pose, by the function the
-masked-plane normal computes them with. So a texel cleared by an earlier
-run comes back when its view no longer differs there, as after a refit that
-moved a keypoint onto its place.
-
-The same holds for a bit cleared by the masked-plane normal's third rule,
-the cell-shift test: a judged view's bit there is set again unless the
-colour test flags the texel. The colour test stands in for the cell-shift
-test on the views it judges, and does not reproduce it: on a file of
-measured surfaces the cell-shift test had cleared 0.39% of the texels the
-judged views see, and the colour test flags 2% of those
+**The step writes no visibility bit.** Every view it keeps, flagged or
+not, judged or not, holds the bits it held before, on a measured point and
+on a flat one. A point's visibility bits are its patch surface's mask, and
+the masked-plane normal writes them: the colour test replaces the
+cell-shift rule for a view of a calibrated image, by this step's statistic,
+position tolerance, bar and minimum region
+([masked-plane-normal.md § Visibility bits](../bench/masked-plane-normal.md#visibility-bits),
+[image-photometric-model.md § Stage 2](../../drafts/image-photometric-model.md#stage-2-masking-and-judging-through-the-colour-model)).
+With one writer, a bit the masked-plane normal's cell-shift test cleared is
+not set again by this step, and a masked-plane normal run after this step
+does not undo what it decided. The two tests find different texels: on a
+file of measured surfaces the colour test flags 2% of the texels the
+cell-shift test had cleared
 ([clear-inconsistent-colour-measurements.md § The cell-shift test's
 bits](clear-inconsistent-colour-measurements.md#the-cell-shift-tests-bits)).
-The step cannot keep those bits and still make its own from scratch,
-because the file holds one bit per texel and observation and no record of
-which rule cleared it. A view that is not judged keeps every bit it holds,
-the cell-shift test's included. In the other order, a masked-plane normal
-turned on a point after the step writes that point's rows by its own three
-rules, and the bits this step cleared there are set again where those rules
-hold.
 
 **The reference view.** Where a point's reference view has a flagged texel,
 whatever its share, the step looks for a better reference: the
 reference-view rule ([reference-view.md](../patch/reference-view.md),
 `ReferenceViewOptions::default()`) chooses among the point's judged views
 that keep their observation and have no flagged texel, rendered through the
-bits the step wrote. Where every judged view left has a flagged texel, the
-least flagged is the reference. Where every judged view was retired, the
-rule chooses among the views that were not judged. The report's
+stored surface and bits. Where every judged view left has a flagged texel,
+the least flagged is the reference. Where every judged view was retired,
+the rule chooses among the views that were not judged. The report's
 `reference_changes` lists each such point with the outcome.
 
 **Bitmaps and readings.** The stored bitmap, the colour and the observation
-readings of each point whose bits or reference changed are rendered and
-read again, from its reference view through its surface and its new bits,
-by the pass a commit of measured surfaces uses
+readings of each point whose reference changed are rendered and read
+again, from its new reference view through its surface and its bits, by
+the pass a commit of measured surfaces uses
 ([patch-surface.md § The stored bitmap](patch-surface.md#the-stored-bitmap)).
 That pass needs every image's photograph. Where one is missing, the bitmap
 column is dropped, the reference observations kept, and those points'
@@ -384,10 +365,10 @@ readings cleared to nothing measured, as dropping patch surfaces without
 photographs does. `report.remade` says which happened.
 
 **Running it again.** On a reconstruction where the first run retired no
-view, a second run reads the same views, derives the same bars and writes
-the same bits. Where the first run retired views, the second reads a
-population without them: its bars are lower and its consensus is of fewer
-views, so it flags, and can retire, more
+view, a second run reads the same views, derives the same bars and makes
+the same decisions, and changes nothing. Where the first run retired views,
+the second reads a population without them: its bars are lower and its
+consensus is of fewer views, so it flags, and can retire, more
 ([clear-inconsistent-colour-measurements.md § A second
 run](clear-inconsistent-colour-measurements.md#a-second-run)). The step is
 meant to run once between two calibrations of the colour model.
@@ -408,14 +389,15 @@ exists
   and the photograph reads go through the region pool. A reconstruction
   with fewer near-identical pairs than `min_null_pairs` is rendered a
   fourth time, for the null over all views.
-- **The geometric bits have one implementation.** `surface_seen_texels` in
+- **The geometric rules have one implementation.** `surface_seen_texels`
+  in
   [patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs)
   is what the masked-plane normal writes rules 1 and 2 with and what this
-  step makes its rows from, so the two cannot disagree on a view's
-  geometric coverage. The step places each texel at its centre on the
-  frame's square raised by its decoded height, where the masked-plane
-  normal places it at the unquantised height it then encodes; the two differ
-  by the height code's rounding.
+  step decides which texels of a view it reads with, so the two cannot
+  disagree on a view's geometric coverage. The step places each texel at
+  its centre on the frame's square raised by its decoded height, where the
+  masked-plane normal places it at the unquantised height it then encodes;
+  the two differ by the height code's rounding.
 - **Medians and quantiles** are `sfmtool_core::numeric`'s: the consensus is
   `leave_one_out_medians`, and the bar and the minimum region are
   `quantile`, whose arithmetic is numpy's.

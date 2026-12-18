@@ -1041,9 +1041,10 @@ reconstruction that holds the identity model. See
 Compares each view of each point with what the point's other views agree
 on, texel by texel, through the colour model, in the workspace's
 photographs (§ "Photographs"), and where a view differs by more than two
-nearly identical views of the reconstruction differ, clears that view's
-visibility bits there, or retires its observation where too much of its
-patch differs; a point left with fewer than two observations is dropped
+nearly identical views of the reconstruction differ, flags that view
+there, and retires its observation where too much of its patch differs; a
+point left with fewer than two observations is dropped. It writes no
+visibility bit
 ([clear-inconsistent-colour.md](../../../core/reconstruction/clear-inconsistent-colour.md)).
 Its optional `key=value` parameters are the settings of
 `SfmrReconstruction.clear_inconsistent_colour`. It needs an

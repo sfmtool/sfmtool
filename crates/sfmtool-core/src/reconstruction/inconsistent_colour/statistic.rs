@@ -61,10 +61,9 @@ pub(super) struct View {
     /// carries data, the photograph is not clipped under it, and for a
     /// measured point the surface's geometry lets the camera see it.
     pub read: Vec<bool>,
-    /// For a view of a measured point: per texel, whether the stored
-    /// surface's geometry lets the camera see it, which is the row the step
-    /// writes its flags into.
-    pub base: Option<Vec<bool>>,
+    /// Whether the view is of a point with a measured patch surface, read
+    /// through that surface.
+    pub measured: bool,
     /// Per texel, the colour in the common colour space, sRGB encoded to
     /// stored levels and not clamped. Meaningful where `read`.
     pub encoded: Vec<[f32; 3]>,

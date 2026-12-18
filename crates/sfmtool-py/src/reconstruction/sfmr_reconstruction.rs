@@ -2044,24 +2044,23 @@ impl PySfmrReconstruction {
     /// Clear inconsistent colour: through the colour model, find the texels
     /// where one view of a point differs in colour from what the point's
     /// other views agree on, by more than two nearly identical views of the
-    /// reconstruction differ, and return a new reconstruction with those
-    /// views' visibility bits cleared there, or their observations retired
-    /// where too much of the patch is flagged, with the report. This
+    /// reconstruction differ, and return a new reconstruction with the
+    /// observations of the views flagged over too much of their patch
+    /// retired, with the report. It writes no visibility bit. This
     /// reconstruction is unchanged
     /// (``specs/core/reconstruction/clear-inconsistent-colour.md``).
     ///
     /// A view is judged where its image is calibrated, the point has a patch
     /// frame, is not held or ranged by a constraint and has at least two such
-    /// views. A view of a point with a measured patch surface whose flagged
-    /// share of its read texels is over ``max_flagged_share_surface`` is
-    /// retired, and one at or under it is ``cleared``: it holds the bits the
-    /// surface's geometry gives it less its flagged texels. A flagged view of
-    /// a flat point is retired over ``max_flagged_share_flat`` and otherwise
-    /// ``kept_whole``, with no bit written. A point left with fewer than two
-    /// observations is dropped. Where a point's reference view has a flagged
-    /// texel, the reference view is chosen again, and the stored bitmap and
-    /// readings of each point whose bits or reference changed are rendered
-    /// and read again.
+    /// views. A view whose flagged share of its read texels is over its
+    /// point's limit, ``max_flagged_share_surface`` for a point with a
+    /// measured patch surface and ``max_flagged_share_flat`` for a flat
+    /// point, is ``retired``, and a flagged view at or under it is
+    /// ``kept_whole``, with its observation and every bit it held. A point
+    /// left with fewer than two observations is dropped. Where a point's
+    /// reference view has a flagged texel, the reference view is chosen
+    /// again, and the stored bitmap and readings of each point whose
+    /// reference changed are rendered and read again.
     ///
     /// ``images`` and ``progress`` are as :meth:`calibrate_colour_model`
     /// takes them; the phases are ``read noise floors``, ``read null views``
@@ -2085,13 +2084,13 @@ impl PySfmrReconstruction {
     /// stored levels), ``noise_floors_fitted``; ``counts``, ``flat`` and
     /// ``surface``, the decisions over every view, the views of flat points
     /// and those of points with a measured surface, each a dict of
-    /// ``judged``, ``clean``, ``kept_whole``, ``cleared``, ``retired``,
+    /// ``judged``, ``clean``, ``kept_whole``, ``retired``,
     /// ``flagged``, ``not_judged`` (a dict of the count per reason),
     /// ``not_judged_total``, ``read_texels``, ``flagged_texels``,
     /// ``brighter``, ``darker`` and ``chroma``; one entry per observation of
     /// this reconstruction, in its track order: ``observation_decisions``
     /// (uint8 codes indexing ``decision_names``: ``"clean"``,
-    /// ``"kept_whole"``, ``"cleared"``, ``"retired"``, ``"not_judged"``),
+    /// ``"kept_whole"``, ``"retired"``, ``"not_judged"``),
     /// ``observation_not_judged_reasons`` (uint8 codes indexing
     /// ``not_judged_reason_names``: ``"image_not_calibrated"``,
     /// ``"no_photograph"``, ``"no_patch"``, ``"point_constrained"``,
@@ -2101,7 +2100,7 @@ impl PySfmrReconstruction {
     /// (uint8 codes indexing ``direction_names``: ``"brighter"``,
     /// ``"darker"``, ``"chroma"``; 255 for a view with no flagged texel);
     /// per image, ``image_judged``, ``image_clean``, ``image_kept_whole``,
-    /// ``image_cleared``, ``image_retired``, ``image_flagged`` (uint32),
+    /// ``image_retired``, ``image_flagged`` (uint32),
     /// ``image_not_judged`` (``(N, 6)`` uint32, columns in
     /// ``not_judged_reason_names`` order), ``image_read_texels`` and
     /// ``image_flagged_texels`` (uint64) and
@@ -2118,11 +2117,10 @@ impl PySfmrReconstruction {
     /// ``"replaced_by_least_flagged"``, ``"replaced_by_not_judged"``,
     /// ``"kept"``, ``"no_reference"``); ``dropped_points`` (uint32, the
     /// points dropped in this reconstruction's numbering, ascending);
-    /// ``rows_changed``, the visibility rows changed; ``remade``
-    /// (``"nothing_to_remake"``, ``"rendered_again"``, or ``"cleared"`` where
-    /// an image had no photograph, the bitmap column was dropped and the
-    /// changed points' readings cleared); and ``changed``. Its arrays are
-    /// read-only.
+    /// ``remade`` (``"nothing_to_remake"``, ``"rendered_again"``, or
+    /// ``"cleared"`` where an image had no photograph, the bitmap column was
+    /// dropped and the readings of the points whose reference changed
+    /// cleared); and ``changed``. Its arrays are read-only.
     ///
     /// Raises:
     ///     ValueError: An option is out of its range or ``sampler`` is not a

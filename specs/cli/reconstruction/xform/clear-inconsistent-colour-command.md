@@ -2,20 +2,20 @@
 
 `sfm xform --clear-inconsistent-colour` finds, in a reconstruction's own
 photographs, the places where one view of a point shows a different colour
-from what the point's other views agree on, and stops the reconstruction from
-using that view there. Once the colour model has taken out each photograph's
-exposure, white balance, vignetting and response, a surface that scatters
-light evenly has one colour in every view of it, so a view that differs is
-not showing the surface: something stands in front of it, a highlight or
-sheen lies on it, or a shadow moved. The step compares each view with the
-point's other views texel by texel, and where it differs by more than two
-nearly identical views of the same reconstruction differ, the view's
-visibility bits are cleared there, or its observation is retired where too
-much of its patch differs. The step, its statistic, its rule and the words
-this spec uses (**judged**, **not judged**, **flagged**, **flagged share**,
-**clean**, **kept whole**, **cleared**, **retired**, **flat point**,
-**near-identical pair**, **null view**, **bar**, **minimum region**) are
-specified in
+from what the point's other views agree on, and removes the observations of
+the views that differ over too much of their patch. Once the colour model
+has taken out each photograph's exposure, white balance, vignetting and
+response, a surface that scatters light evenly has one colour in every view
+of it, so a view that differs is not showing the surface: something stands
+in front of it, a highlight or sheen lies on it, or a shadow moved. The
+step compares each view with the point's other views texel by texel, and
+where it differs by more than two nearly identical views of the same
+reconstruction differ, the view is flagged there, and its observation is
+retired where too much of its patch differs. It writes no visibility bit.
+The step, its statistic, its rule and the words this spec uses
+(**judged**, **not judged**, **flagged**, **flagged share**, **clean**,
+**kept whole**, **retired**, **flat point**, **near-identical pair**,
+**null view**, **bar**, **minimum region**) are specified in
 [core/reconstruction/clear-inconsistent-colour.md](../../../core/reconstruction/clear-inconsistent-colour.md).
 
 ## Command syntax
@@ -116,12 +116,11 @@ with `clear inconsistent colour:`, and the command writes nothing.
 The output holds the reconstruction the step leaves
 ([clear-inconsistent-colour.md § "What is written"](../../../core/reconstruction/clear-inconsistent-colour.md#what-is-written)):
 each retired view's observation removed, and each point left with fewer than
-two observations dropped; each judged view of a measured point that keeps its
-observation holding the visibility bits its surface's geometry gives it less
-its flagged texels; a point whose reference view had a flagged texel with
-its reference view chosen again; and the stored bitmap, colour and
-observation readings of each point whose bits or reference changed rendered
-and read again. The output does not record that the step ran.
+two observations dropped; a point whose reference view had a flagged texel
+with its reference view chosen again; and the stored bitmap, colour and
+observation readings of each point whose reference changed rendered and read
+again. Every observation it keeps holds the visibility bits it held: the
+step writes none. The output does not record that the step ran.
 
 ## Console output
 
@@ -147,9 +146,9 @@ its five cameras, which are far apart, give near-identical pairs:
     ...done (0.0s)
   write back...
     ...done (0.0s)
-  19 of 1712 judged views flagged: 0 cleared, 19 kept whole, 0 retired; 0 not judged; 0 points dropped
+  19 of 1712 judged views flagged: 19 kept whole, 0 retired; 0 not judged; 0 points dropped
   Bar 1679.30, minimum region 48 texels, read from 1079 null views of 1079 near-identical pairs; noise floors fitted
-  Judged 1712 of 1712 views: 1693 clean, 19 kept whole, 0 cleared, 0 retired
+  Judged 1712 of 1712 views: 1693 clean, 19 kept whole, 0 retired
   Flagged 19 views: 11 brighter, 8 darker, 0 mostly chroma
   Reference view flagged: 2 points (replaced by a view with no flagged texel 2)
 ```
@@ -169,7 +168,8 @@ near-identical pairs, too few to read them from; noise floors fitted`.
   ends with `noise floors fitted`, or `noise floors not fitted, too few
   compared texels` where the step took its fallback floors.
 - **`Judged`** gives the views judged of the reconstruction's views, and the
-  judged views that are clean, kept whole, cleared and retired.
+  judged views that are clean, kept whole and retired. A kept-whole view is
+  flagged and keeps its observation, so the line tells it from a clean one.
 - **`Flagged`**, printed only where some view is flagged, gives the flagged
   views and how many of them are brighter, darker and mostly chroma.
 - **`Not judged`**, printed only where some view is not judged, gives the
@@ -185,8 +185,9 @@ near-identical pairs, too few to read them from; noise floors fitted`.
 - **`Dropped`**, printed only where some point was dropped, gives the points
   left with fewer than two observations.
 - **`Stored bitmaps dropped`**, printed only where an image had no
-  photograph to render the changed points again from, says that the bitmap
-  column was dropped and those points' readings cleared.
+  photograph to render again from the points given another reference view,
+  says that the bitmap column was dropped and those points' readings
+  cleared.
 - **`Nothing changed`** is printed where the result is the input.
 
 Each count reads for one and for many: `1 view`, `1 point`, `1 texel`

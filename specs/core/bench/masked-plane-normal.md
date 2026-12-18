@@ -769,10 +769,18 @@ The first two rules are geometry alone, and are one function,
 `surface_seen_texels` in
 [patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs),
 which holds `HIDDEN_TOLERANCE`. Clearing inconsistent colour computes them
-again from a stored surface and writes each view it judges the bits they
-give less the texels its colour test flags, so on those views the third
-rule's bits do not outlast it
+again from a stored surface to decide which texels of a view it reads, and
+writes no bit
 ([../reconstruction/clear-inconsistent-colour.md § What is written](../reconstruction/clear-inconsistent-colour.md#what-is-written)).
+
+For a view of an image the reconstruction's colour model calibrates, the
+colour test of clearing inconsistent colour replaces the third rule: the
+view's bit at an included texel that the first two rules keep is `0` where
+that test flags the texel, read by its statistic with its position
+tolerance against the reconstruction's own bar and minimum region, and the
+view's cell shift decides nothing. A view of an image the model does not
+calibrate keeps the third rule as it stands above
+([image-photometric-model.md § Stage 2](../../drafts/image-photometric-model.md#stage-2-masking-and-judging-through-the-colour-model)).
 
 ### Status
 

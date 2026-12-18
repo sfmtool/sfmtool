@@ -252,12 +252,12 @@ from ..xform._arg_parser import (
         "Find, through the colour model, the texels where one view of a point "
         "differs in colour from what the point's other views agree on, by more "
         "than two nearly identical views of the reconstruction differ: an "
-        "occluder, a highlight or sheen, or a shadow that moved. A view of a "
-        "measured patch surface has its visibility bits cleared there, and a "
-        "view flagged over 0.33 of its texels (0.5 on a flat patch) has its "
-        "observation retired; a point left with fewer than two observations "
-        "is dropped. Optional comma-separated key=value params, the binding's "
-        "settings (e.g. 'max_flagged_share_surface=0.5,min_null_pairs=50'). "
+        "occluder, a highlight or sheen, or a shadow that moved. A view "
+        "flagged over 0.33 of its texels (0.5 on a flat patch) has its "
+        "observation retired, and a point left with fewer than two "
+        "observations is dropped; no visibility bit is written. Optional "
+        "comma-separated key=value params, the binding's settings (e.g. "
+        "'max_flagged_share_surface=0.5,min_null_pairs=50'). "
         "Requires an embedded_patches reconstruction whose colour model "
         "calibrates an image (run --calibrate-colour-model first); reads the "
         "workspace source images, which must still be present where it was "
@@ -545,7 +545,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     Colour model:
       --calibrate-colour-model [images=WHICH]  Calibrate the colour model, jointly or images=uncalibrated only (reads source images)
       --drop-colour-model                 Reset the colour model to the identity model
-      --clear-inconsistent-colour [PARAMS]  Clear or retire views whose colour differs from the point's other views (reads source images)
+      --clear-inconsistent-colour [PARAMS]  Retire views whose colour differs from the point's other views over too much of their patch (reads source images)
 
     \b
     Heavy columns:
