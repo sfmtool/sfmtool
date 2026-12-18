@@ -239,7 +239,7 @@ the [file layout](#what-the-sfmr-file-stores) and the
 
 ### Stage 2: masking and judging through the colour model
 
-**Built in core: the test that clears visibility bits.**
+**Built in core: the colour test that judges views.**
 `clear_inconsistent_colour`
 ([core/reconstruction/clear-inconsistent-colour.md](../core/reconstruction/clear-inconsistent-colour.md))
 is the colour test of this stage as a step over a whole reconstruction. It
@@ -256,19 +256,26 @@ spec is what holds:
   not a window mean of `min(q, c)` against a quantile over clean views;
 - a view flagged over a limit has its observation retired, at 0.33 of its
   read texels on a point with a measured patch surface and at 0.5 on a flat
-  point, and a flat point holds no cleared bit;
-- a judged view's bits are made from scratch on every run from the stored
-  surface's geometry and the flags, so the cell-shift test's bits do not
-  outlast the step on the views it judges;
+  point, and a flagged view under its limit keeps its observation;
 - a flagged reference view is replaced by the reference-view rule's choice
-  among the views with no flag.
+  among the views with no flag;
+- the step writes no visibility bit. The stage divides the work in two: the
+  step judges every view by colour and retires the views flagged over their
+  limit, and the masked-plane normal writes the mask, the visibility bits,
+  with colour consistency by the step's statistic as one of the factors of
+  its membership. One array has one writer, so the cell-shift test's bits
+  are not set again by the step, and a masked-plane normal run after the
+  step does not undo what the step found.
 
-Not built: a binding, a command and a viewer edit for the step; the format
-version in which `applied_to.visibility_bits` is `true`; the colour reading
-of a view against the stored bitmap, its bars and Track View's display of
-it; and the masked-plane normal reading through the colour model. The rest
-of this section is the proposal for those, as it stood before the step was
-built.
+Not built: a viewer edit for the step; colour consistency as a factor of the
+masked-plane normal's membership, and the masked-plane normal reading
+through the colour model; the format version in which
+`applied_to.visibility_bits` is `true`; and the colour reading of a view
+against the stored bitmap, its bars and Track View's display of it. The
+binding and the command are
+`SfmrReconstruction.clear_inconsistent_colour` and `sfm xform
+--clear-inconsistent-colour`. The rest of this section is the proposal for
+what is not built, as it stood before the step was built.
 
 At stage 2 the readings that judge a view, and the test that clears
 visibility bits, are computed on tiles in the common colour space, compared

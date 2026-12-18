@@ -769,9 +769,8 @@ The first two rules are geometry alone, and are one function,
 `surface_seen_texels` in
 [patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs),
 which holds `HIDDEN_TOLERANCE`. Clearing inconsistent colour computes them
-again from a stored surface and writes each view it judges the bits they
-give less the texels its colour test flags, so on those views the third
-rule's bits do not outlast it
+again from a stored surface to decide which texels of a view it reads, and
+writes no bit
 ([../reconstruction/clear-inconsistent-colour.md § What is written](../reconstruction/clear-inconsistent-colour.md#what-is-written)).
 
 ### Status

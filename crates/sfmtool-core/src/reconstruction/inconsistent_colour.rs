@@ -3,8 +3,8 @@
 
 //! Clearing inconsistent colour: finding, through the colour model, the
 //! texels where one view of a point differs in colour from what the point's
-//! other views agree on, clearing that view's visibility bits there, and
-//! retiring the observation when too much of its patch is flagged.
+//! other views agree on, and retiring the observation when too much of its
+//! patch is flagged. It writes no visibility bit.
 //!
 //! [`clear_inconsistent_colour`] is the step and
 //! [`ClearInconsistentColourReport`] what it did, view by view. It does not
@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use sfmtool_sfmr_format::{pack_visibility_bits, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
+use sfmtool_sfmr_format::{POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
 
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
 use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
@@ -303,16 +303,12 @@ impl NotJudgedReason {
 /// What the step decided for one view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ColourDecision {
-    /// Judged, and no texel flagged. A view of a measured point holds the
-    /// bits the stored surface's geometry gives it.
+    /// Judged, and no texel flagged.
     Clean,
-    /// A view of a flat point with flagged texels at or under the limit: it
-    /// keeps its observation, and a flat point holds no cleared bit.
+    /// Flagged at or under its point's limit: it keeps its observation and
+    /// every visibility bit it held.
     KeptWhole,
-    /// A view of a measured point with flagged texels at or under the limit:
-    /// it keeps its observation and its flagged texels' bits are cleared.
-    Cleared,
-    /// Flagged over the limit: its observation is removed.
+    /// Flagged over its point's limit: its observation is removed.
     Retired,
     /// Not judged, for the reason given.
     NotJudged(NotJudgedReason),
@@ -325,7 +321,6 @@ impl ColourDecision {
         match self {
             Self::Clean => "clean",
             Self::KeptWhole => "kept_whole",
-            Self::Cleared => "cleared",
             Self::Retired => "retired",
             Self::NotJudged(_) => "not_judged",
         }
@@ -385,14 +380,12 @@ impl ObservationColourDecision {
 /// Counts of views by decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ColourDecisionCounts {
-    /// Views judged: clean, kept whole, cleared or retired.
+    /// Views judged: clean, kept whole or retired.
     pub judged: usize,
     /// Views judged with no texel flagged.
     pub clean: usize,
-    /// Flagged views of flat points kept whole.
+    /// Flagged views kept whole, at or under their point's limit.
     pub kept_whole: usize,
-    /// Flagged views of measured points with their flagged bits cleared.
-    pub cleared: usize,
     /// Views retired.
     pub retired: usize,
     /// Views not judged, per reason in the order of
@@ -411,9 +404,9 @@ pub struct ColourDecisionCounts {
 }
 
 impl ColourDecisionCounts {
-    /// Views with a flagged texel: kept whole, cleared or retired.
+    /// Views with a flagged texel: kept whole or retired.
     pub fn flagged(&self) -> usize {
-        self.kept_whole + self.cleared + self.retired
+        self.kept_whole + self.retired
     }
 
     /// Views not judged, over every reason.
@@ -440,7 +433,6 @@ impl ColourDecisionCounts {
             }
             ColourDecision::Clean => self.clean += 1,
             ColourDecision::KeptWhole => self.kept_whole += 1,
-            ColourDecision::Cleared => self.cleared += 1,
             ColourDecision::Retired => self.retired += 1,
         }
         self.judged += 1;
@@ -535,15 +527,15 @@ pub struct ReferenceChange {
 }
 
 /// How the step left the stored bitmaps and observation readings of the
-/// points whose bits or reference it changed.
+/// points whose reference it changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemadeBitmaps {
-    /// No point's bits or reference changed, or the reconstruction stores
-    /// neither bitmaps nor readings.
+    /// No point's reference changed, or the reconstruction stores neither
+    /// bitmaps nor readings.
     NothingToRemake,
     /// Each such point's stored bitmap, colour and observation readings were
-    /// rendered and read again, from its reference view, through its
-    /// surface and the bits the step wrote.
+    /// rendered and read again, from its new reference view, through its
+    /// surface and its bits.
     RenderedAgain,
     /// Some image had no photograph: the stored bitmap column was dropped,
     /// the reference observations kept, and each such point's readings
@@ -593,9 +585,8 @@ pub struct ClearInconsistentColourReport {
     /// input's point count this is the map from its points to the result's
     /// ([`RowMap::by_removal`](crate::reconstruction::RowMap::by_removal)).
     pub dropped_points: Vec<u32>,
-    /// Visibility rows the step changed.
-    pub rows_changed: usize,
-    /// How the bitmaps and readings of the changed points were left.
+    /// How the bitmaps and readings of the points whose reference changed
+    /// were left.
     pub remade: RemadeBitmaps,
     /// Whether the result differs from the input.
     pub changed: bool,
@@ -609,7 +600,7 @@ pub struct ClearInconsistentColourReport {
 /// cannot be read, or is not the size its camera says, is left out, and its
 /// image's views are not judged. The rest is
 /// [`clear_inconsistent_colour_at_views`]; see there for what is judged and
-/// written.
+/// what changes.
 ///
 /// ```no_run
 /// use sfmtool_core::camera::sampler::RegionPool;
@@ -623,7 +614,7 @@ pub struct ClearInconsistentColourReport {
 /// # fn run() -> Result<(), Box<dyn std::error::Error>> {
 /// let recon = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
 /// let photographs = PhotographCache::new(PhotographCacheOptions::default());
-/// let (cleared, report) = clear_inconsistent_colour(
+/// let (out, report) = clear_inconsistent_colour(
 ///     &recon,
 ///     &photographs,
 ///     &RegionPool::for_kernel_call(),
@@ -636,7 +627,7 @@ pub struct ClearInconsistentColourReport {
 ///     report.counts.judged,
 ///     report.counts.retired,
 ///     report.counts.not_judged_total(),
-///     cleared.point_count()
+///     out.point_count()
 /// );
 /// # Ok(())
 /// # }
@@ -742,8 +733,8 @@ fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
 /// point, the stored surface's geometry lets the camera see it (it projects
 /// inside the photograph and the surface does not hide it); the visibility
 /// bits the view holds are not read, so every run judges every texel again.
-/// A view that is not judged keeps its observation and its bits, and the
-/// report gives its reason.
+/// A view that is not judged keeps its observation, and the report gives its
+/// reason.
 ///
 /// **What is flagged.** Per texel, `q` is how far the view's colour lies
 /// outside the range the consensus of the point's other views takes within
@@ -755,21 +746,19 @@ fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
 /// [`min_null_pairs`](ClearInconsistentColourOptions::min_null_pairs) of
 /// them, which the report says.
 ///
-/// **What is written.** A view whose flagged share of its read texels is
-/// over the limit of its point's state
+/// **What changes.** A view whose flagged share of its read texels is over
+/// the limit of its point's state
 /// ([`max_flagged_share_surface`](ClearInconsistentColourOptions::max_flagged_share_surface),
 /// [`max_flagged_share_flat`](ClearInconsistentColourOptions::max_flagged_share_flat))
 /// is retired: its observation is removed, and a point left with fewer than
-/// two observations is dropped. Every other judged view of a measured point
-/// holds, after the step, the bits its surface's geometry gives it less its
-/// flagged texels, whatever it held before. A flat point holds no cleared
-/// bit: its flagged views at or under the limit are kept whole. Where a
-/// point's reference view has a flagged texel, the reference-view rule
-/// chooses again among the point's judged views with none, or the least
-/// flagged view is taken where every one has some. The stored bitmap, the
-/// colour and the observation readings of each point whose bits or
-/// reference changed are rendered and read again where every image has a
-/// photograph, and the bitmap column is dropped and those readings cleared
+/// two observations is dropped. A flagged view at or under the limit is kept
+/// whole. The step writes no visibility bit: every view it keeps holds the
+/// bits it held. Where a point's reference view has a flagged texel, the
+/// reference-view rule chooses again among the point's judged views with
+/// none, or the least flagged view is taken where every one has some. The
+/// stored bitmap, the colour and the observation readings of each point
+/// whose reference changed are rendered and read again where every image has
+/// a photograph, and the bitmap column is dropped and those readings cleared
 /// otherwise ([`RemadeBitmaps`]). The points that lost an observation have
 /// their stored errors measured again.
 ///
@@ -960,7 +949,6 @@ pub fn clear_inconsistent_colour_at_views(
             direction: None,
         })
         .collect();
-    let mut new_bits: Vec<(usize, Vec<bool>)> = Vec::new();
     for point in &judged {
         for (row, reason) in &point.not_judged {
             observations[*row].decision = ColourDecision::NotJudged(*reason);
@@ -973,14 +961,7 @@ pub fn clear_inconsistent_colour_at_views(
             o.direction = view.direction;
         }
     }
-    let mut judged = judged;
-    for point in &mut judged {
-        for view in &mut point.views {
-            if let Some(bits) = view.bits.take() {
-                new_bits.push((view.row, bits));
-            }
-        }
-    }
+    drop(judged);
 
     // ---- Write ----
     let Written {
@@ -988,10 +969,9 @@ pub fn clear_inconsistent_colour_at_views(
         points,
         reference_changes,
         dropped_points,
-        rows_changed,
         remade,
         changed,
-    } = write_back(&context, &observations, new_bits, &p_reference, &p_write)?;
+    } = write_back(&context, &observations, &p_reference, &p_write)?;
     progress.check_cancel()?;
 
     let mut counts = ColourDecisionCounts::default();
@@ -1010,11 +990,10 @@ pub fn clear_inconsistent_colour_at_views(
     }
     progress_info!(
         progress,
-        "{} of {} judged views flagged: {} cleared, {} kept whole, {} retired; {} not judged; \
-         {} points dropped",
+        "{} of {} judged views flagged: {} kept whole, {} retired; {} not judged; {} points \
+         dropped",
         counts.flagged(),
         counts.judged,
-        counts.cleared,
         counts.kept_whole,
         counts.retired,
         counts.not_judged_total(),
@@ -1036,7 +1015,6 @@ pub fn clear_inconsistent_colour_at_views(
         points,
         reference_changes,
         dropped_points,
-        rows_changed,
         remade,
         changed,
     };
@@ -1049,59 +1027,26 @@ struct Written {
     points: Vec<PointColourCounts>,
     reference_changes: Vec<ReferenceChange>,
     dropped_points: Vec<u32>,
-    rows_changed: usize,
     remade: RemadeBitmaps,
     changed: bool,
 }
 
 /// Write the decisions `observations` into a copy of the context's
-/// reconstruction: the visibility row `new_bits` gives each observation it
-/// names, another reference for each point whose reference view is flagged,
-/// the retired observations and the points left with fewer than two taken
-/// out, and the bitmaps and readings of the points whose bits or reference
-/// changed made again.
+/// reconstruction: another reference for each point whose reference view is
+/// flagged, the retired observations and the points left with fewer than two
+/// taken out, and the bitmaps and readings of the points whose reference
+/// changed made again. No visibility bit is written.
 fn write_back(
     context: &Context<'_>,
     observations: &[ObservationColourDecision],
-    new_bits: Vec<(usize, Vec<bool>)>,
     p_reference: &Progress<'_>,
     p_write: &Progress<'_>,
 ) -> Result<Written, ClearInconsistentColourError> {
-    let (recon, views, pool, r) = (
-        context.recon,
-        context.views,
-        context.pool,
-        context.resolution,
-    );
+    let (recon, views, pool) = (context.recon, context.views, context.pool);
     let set = &recon.point_set;
     let mut out = recon.clone_for_edit();
+    // The points whose reference changed, to render again.
     let mut touched = vec![false; set.points.len()];
-    let mut changed_rows: Vec<(usize, Vec<u8>)> = Vec::new();
-    if let Some(surface) = out.point_set.patch_surface.as_ref() {
-        if surface.resolution * surface.resolution == r * r {
-            for (row, bits) in &new_bits {
-                let packed = pack_visibility_bits(bits);
-                if !(surface.visibility_y_x_bits.row(*row).iter()).eq(packed.iter()) {
-                    changed_rows.push((*row, packed));
-                }
-            }
-        }
-    }
-    if let Some(surface) = out.point_set.patch_surface.as_mut() {
-        if !changed_rows.is_empty() {
-            let columns = Arc::make_mut(surface);
-            for (row, packed) in &changed_rows {
-                for (slot, byte) in
-                    (columns.visibility_y_x_bits.row_mut(*row).iter_mut()).zip(packed)
-                {
-                    *slot = *byte;
-                }
-                touched[set.tracks[*row].point_index as usize] = true;
-            }
-        }
-    }
-    let rows_changed = changed_rows.len();
-    drop(new_bits);
 
     // The reference of each point whose reference view was flagged.
     let retired: Vec<bool> = observations
@@ -1110,7 +1055,7 @@ fn write_back(
         .collect();
     let reference_changes = {
         let _phase = p_reference.phase("choose references");
-        choose_references(context, &out, observations, &retired, p_reference)?
+        choose_references(context, recon, observations, &retired, p_reference)?
     };
     if let Some(references) = out.point_set.reference_observations.as_mut() {
         for change in &reference_changes {
@@ -1226,12 +1171,11 @@ fn write_back(
     };
     drop(phase);
     Ok(Written {
-        changed: rows_changed > 0 || any_retired || !remake.is_empty(),
+        changed: any_retired || !remake.is_empty(),
         out,
         points,
         reference_changes,
         dropped_points,
-        rows_changed,
         remade,
     })
 }
@@ -1384,7 +1328,7 @@ impl Context<'_> {
                 continue;
             };
             let view = self.read_view(patch, p, row, view, record, progress)?;
-            read.measured |= view.base.is_some();
+            read.measured |= view.measured;
             if reference == Some(row) {
                 read.reference = Some(read.views.len());
             }
@@ -1492,7 +1436,7 @@ impl Context<'_> {
         Ok(View {
             row,
             read,
-            base: surface.map(|surface| surface.visible),
+            measured: surface.is_some(),
             encoded,
             slope2,
             scale: tile.jacobian.map_or(f32::NAN, |j| {
@@ -1511,9 +1455,6 @@ struct JudgedView {
     read_texels: u32,
     flagged_texels: u32,
     direction: Option<ColourDirection>,
-    /// The visibility row the view holds after the step, for a view of a
-    /// measured point that keeps its observation.
-    bits: Option<Vec<bool>>,
 }
 
 /// One point as judged.
@@ -1600,18 +1541,8 @@ fn judge_point(
             ColourDecision::Clean
         } else if share > limit {
             ColourDecision::Retired
-        } else if point.measured {
-            ColourDecision::Cleared
         } else {
             ColourDecision::KeptWhole
-        };
-        let bits = match (&view.base, decision) {
-            (Some(base), ColourDecision::Clean | ColourDecision::Cleared) => Some(
-                (base.iter().zip(flags))
-                    .map(|(&base, &flagged)| base && !flagged)
-                    .collect(),
-            ),
-            _ => None,
         };
         judged.views.push(JudgedView {
             row: view.row,
@@ -1619,7 +1550,6 @@ fn judge_point(
             read_texels: read as u32,
             flagged_texels: count as u32,
             direction,
-            bits,
         });
     }
     judged
@@ -1629,8 +1559,8 @@ fn judge_point(
 /// has after the step: the reference-view rule's choice among its judged
 /// views that keep their observation and have no flagged texel; the least
 /// flagged of them where every one has some; the rule's choice among the
-/// views not judged where every judged view was retired. `out` holds the
-/// bits the step wrote and still every observation.
+/// views not judged where every judged view was retired. `out` holds every
+/// observation of the input.
 fn choose_references(
     context: &Context<'_>,
     out: &SfmrReconstruction,

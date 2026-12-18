@@ -98,7 +98,11 @@ def test_the_step_runs_end_to_end_and_its_summary_states_the_report(workspace):
     # The file written is the binding's result: its observations, and the
     # reference views the step chose again for the points whose reference
     # view was flagged.
-    retired = int((report["observation_decisions"] == 3).sum())
+    retired = int(
+        (
+            report["observation_decisions"] == report["decision_names"].index("retired")
+        ).sum()
+    )
     assert cleared.observation_count == calibrated.observation_count - retired
     assert cleared.point_count == calibrated.point_count - len(report["dropped_points"])
     changed = report["reference_change_points"]
@@ -114,8 +118,7 @@ def test_the_summary_states_each_part_of_a_report():
     counts = {
         "judged": 10,
         "clean": 6,
-        "kept_whole": 2,
-        "cleared": 1,
+        "kept_whole": 3,
         "retired": 1,
         "flagged": 4,
         "not_judged": {
@@ -154,14 +157,14 @@ def test_the_summary_states_each_part_of_a_report():
     assert _summary(report, 14) == [
         "  Bar 12.35, minimum region 7 texels, read from 240 null views of 120 "
         "near-identical pairs; noise floors fitted",
-        "  Judged 10 of 14 views: 6 clean, 2 kept whole, 1 cleared, 1 retired",
+        "  Judged 10 of 14 views: 6 clean, 3 kept whole, 1 retired",
         "  Flagged 4 views: 2 brighter, 1 darker, 1 mostly chroma",
         "  Not judged: 4 views (image not calibrated 3, point held or ranged 1)",
         "  Reference view flagged: 3 points (replaced by a view with no flagged "
         "texel 2, kept 1)",
         "  Dropped 1 point left with fewer than two observations",
-        "  Stored bitmaps dropped and the changed points' readings cleared: an "
-        "image has no photograph",
+        "  Stored bitmaps dropped, and the readings of the points given another "
+        "reference view cleared: an image has no photograph",
     ]
     # A report with nothing flagged, its bars read from every view.
     quiet = dict(
@@ -174,7 +177,6 @@ def test_the_summary_states_each_part_of_a_report():
             counts,
             clean=10,
             kept_whole=0,
-            cleared=0,
             retired=0,
             flagged=0,
             not_judged={k: 0 for k in counts["not_judged"]},
@@ -189,7 +191,7 @@ def test_the_summary_states_each_part_of_a_report():
         "  Bar 12.35, minimum region 7 texels, read from 1 view against their "
         "consensus, with 1 near-identical pair, too few to read them from; "
         "noise floors not fitted, too few compared texels",
-        "  Judged 10 of 10 views: 10 clean, 0 kept whole, 0 cleared, 0 retired",
+        "  Judged 10 of 10 views: 10 clean, 0 kept whole, 0 retired",
         "  Nothing changed",
     ]
 

@@ -710,8 +710,8 @@ with 255 where a view has no reason or no direction; per image and per point
 the same counts as columns; the points whose reference view was flagged,
 with the image before and after (`-1` for none) and the outcome, a code
 indexing `reference_outcome_names`; the points dropped, in the input's
-numbering; the rows changed, how the bitmaps and readings were left
-(`remade`) and whether anything changed. Its arrays are read-only. The
+numbering; how the bitmaps and readings were left (`remade`) and whether
+anything changed. Its arrays are read-only. The
 method's docstring lists every key.
 
 ## Signal handlers during a run
