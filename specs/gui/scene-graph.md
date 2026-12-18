@@ -664,6 +664,19 @@ fixed-height for virtualization.
   `calibrate_images_not_calibrated_refusal` and `drop_colour_model_refusal`,
   which the wire's `calibrate_colour_model`, `calibrate_uncalibrated_images`
   and `drop_colour_model` and the edits themselves also ask.
+- **`Clear Inconsistent Colour`**, directly under `Drop Colour Model`, judges
+  every view of every point by colour through the node's colour model and
+  retires the views that differ from their point's other views over too much
+  of their patch, as the node's next version on a worker thread
+  ([edits/clear-inconsistent-colour.md](edits/clear-inconsistent-colour.md)).
+  It reads every photograph the points observe. It is a bulk edit that drops
+  the points left with fewer than two observations, so the surviving points
+  are renumbered where one is dropped. It is greyed on the busy and proposal
+  sentences, on a colour model that calibrates no image, naming `Calibrate
+  Colour Model` directly above it, and on observations with no inline
+  keypoint, naming `Convert to Embedded Patches`. The gate is
+  `state::edits::clear_inconsistent_colour_refusal`, which the wire's
+  `clear_inconsistent_colour` and the edit itself also ask.
 - Expanded by default: with one file loaded the node's groups are the whole
   panel, and with a handful the tree is still what answers "what is in here".
   Its Camera Images and Points groups start *collapsed* — the image list is the
@@ -1887,6 +1900,13 @@ bundle from `retain_nodes` on the next frame.
   `state/edits/colour_model/tests.rs`
   ([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md)
   § "Testing").
+- **The reconstruction row's `Clear Inconsistent Colour`**, through the same
+  whole frames: drawn directly under `Drop Colour Model`; dead on the demo
+  scene's identity model with the gate's sentence as its hover text, and live
+  on a calibrated model, reporting the node it was opened on. The edit itself
+  is tested in `state/edits/inconsistent_colour/tests.rs`
+  ([edits/clear-inconsistent-colour.md](edits/clear-inconsistent-colour.md)
+  § "Testing").
 - **The reconstruction row's hover** names the node's file, and says the node
   came from none where it has no path; both hover the **name**, the part of the
   row the tooltip has to reach.
@@ -1966,8 +1986,8 @@ bundle from `retain_nodes` on the next frame.
   Name` is greyed since the demo's images are in order, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no
   patch surfaces, `Calibrate Colour Model` is enabled and `Calibrate Images
-  Not Calibrated` and `Drop Colour Model` greyed since the demo holds the
-  identity colour model, and `Build Index Files` is greyed until `.sift` files
+  Not Calibrated`, `Drop Colour Model` and `Clear Inconsistent Colour` greyed
+  since the demo holds the identity colour model, and `Build Index Files` is greyed until `.sift` files
   exist. A
   submenu's contents exist only once it is opened, and are covered
   headlessly. The window title is covered by lib tests only:

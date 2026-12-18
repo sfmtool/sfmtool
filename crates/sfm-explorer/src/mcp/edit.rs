@@ -836,6 +836,25 @@ pub(super) fn colour_model(
     }
 }
 
+/// `clear_inconsistent_colour`: the Scene panel's `Clear Inconsistent
+/// Colour`, started on a worker and answered as `prune_covered_observations`
+/// is, with the version or a handle; a run that changes nothing answers with
+/// `changed: false`. A refusal to begin is immediate, in the sentence the
+/// greyed menu entry carries.
+pub(super) fn clear_inconsistent_colour(state: &mut AppState, label: &str) -> super::Outcome {
+    let id = match resolve_reconstruction(state, Some(label)) {
+        Ok(id) => id,
+        Err(error) => return super::Outcome::Done(Err(error)),
+    };
+    let since = state.action_log.revision();
+    match state.start_clear_inconsistent_colour(id) {
+        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
+        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
+            unchanged_reply(state, id, since)
+        }),
+    }
+}
+
 /// The answer of a call that asked for a background task: the deferral the
 /// frame turns into a result or a handle when `started` names the task it
 /// started, or `fallback`'s answer when the step started nothing.

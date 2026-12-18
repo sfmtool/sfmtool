@@ -696,6 +696,7 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Calibrate colour model", Slow, true, false),
         ("Calibrate images not calibrated", Slow, true, false),
         ("Drop colour model", Slow, true, false),
+        ("Clear inconsistent colour", Slow, true, false),
         ("Retriangulate all points", Slow, true, false),
         ("Refit all points", Slow, true, false),
         ("Refine all normals", Slow, true, false),
@@ -1054,6 +1055,21 @@ fn real_task(operation: Operation) -> RealTask {
                 _ => state.drop_colour_model_job(id),
             }
             .expect("the fixture can be calibrated and dropped");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // The demo scene's value with its colour model calibrated, with its
+        // photographs.
+        "Clear inconsistent colour" => {
+            use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+            let (state, id) = colour_state_of(calibrated_demo().clone());
+            let job = state
+                .clear_inconsistent_colour_job(id)
+                .expect("the fixture's colour model calibrates every image");
             RealTask {
                 state,
                 id,

@@ -614,6 +614,11 @@ pub(crate) enum Command {
     DropColourModel {
         reconstruction_label: String,
     },
+    /// Judge every view of one node by colour through its colour model and
+    /// retire those that differ over too much of their patch, as one version.
+    ClearInconsistentColour {
+        reconstruction_label: String,
+    },
     /// One node's bench: the items, their kinds, origins, stages and counts,
     /// and the focused item when it is on that bench.
     GetBench {
@@ -2109,6 +2114,9 @@ pub(crate) fn apply_with_window(
         Command::DropColourModel {
             reconstruction_label,
         } => edit::colour_model(state, &reconstruction_label, edit::ColourModelEdit::Drop),
+        Command::ClearInconsistentColour {
+            reconstruction_label,
+        } => edit::clear_inconsistent_colour(state, &reconstruction_label),
         Command::GetBench {
             reconstruction_label,
         } => done(bench::get_bench(state, &reconstruction_label)),

@@ -247,6 +247,13 @@ pub(crate) struct SceneGraphResponse {
     /// through `AppState::start_drop_colour_model`, which sends it to a worker
     /// after the frame.
     pub(crate) drop_colour_model: Option<ReconId>,
+    /// `Clear Inconsistent Colour` chosen from a reconstruction's context
+    /// menu: judge every view of the node by colour and retire those that
+    /// differ over too much of their patch, as its next version. It reads
+    /// every photograph the points observe, so
+    /// `AppState::start_clear_inconsistent_colour` sends it to a worker after
+    /// the frame.
+    pub(crate) clear_inconsistent_colour: Option<ReconId>,
     /// `Bundle Adjust...` chosen from a reconstruction's context menu: ask,
     /// through `AppState::open_bundle_adjust`, whether the focal lengths are
     /// released, and on `Run` refine every pose and point of this node as its

@@ -36,24 +36,29 @@ pub(crate) fn colour_state_of(recon: SfmrReconstruction) -> (AppState, ReconId) 
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(recon));
     let id = state.selected_recon.expect("a selected reconstruction");
-    let photographs = crate::test_support::demo_scene().scene.photographs();
-    for (index, photograph) in photographs.iter().enumerate() {
-        let gain = EXPOSURES[index].exp2();
-        let data = photograph
-            .data()
-            .iter()
-            .map(|&v| srgb_encode(srgb_decode(v) * gain).round().clamp(0.0, 255.0) as u8)
-            .collect();
-        let image = ImageU8::new(
-            photograph.width(),
-            photograph.height(),
-            photograph.channels(),
-            data,
-        )
-        .unwrap();
-        state.insert_photograph(id, index, image);
+    for index in 0..EXPOSURES.len() {
+        state.insert_photograph(id, index, exposed_photograph(index));
     }
     (state, id)
+}
+
+/// The demo scene's photograph `index`, brighter by its [`EXPOSURES`] entry
+/// in linear light: what [`colour_state_of`] puts in the cache for it.
+pub(crate) fn exposed_photograph(index: usize) -> ImageU8 {
+    let photograph = &crate::test_support::demo_scene().scene.photographs()[index];
+    let gain = EXPOSURES[index].exp2();
+    let data = photograph
+        .data()
+        .iter()
+        .map(|&v| srgb_encode(srgb_decode(v) * gain).round().clamp(0.0, 255.0) as u8)
+        .collect();
+    ImageU8::new(
+        photograph.width(),
+        photograph.height(),
+        photograph.channels(),
+        data,
+    )
+    .unwrap()
 }
 
 /// [`colour_state_of`] the demo scene's value, which holds the identity

@@ -1603,6 +1603,9 @@ impl TabContext<'_> {
         if let Some(id) = response.drop_colour_model {
             let _ = self.state.start_drop_colour_model(id);
         }
+        if let Some(id) = response.clear_inconsistent_colour {
+            let _ = self.state.start_clear_inconsistent_colour(id);
+        }
         if let Some(id) = response.retriangulate_all_points {
             let _ = self.state.start_retriangulate_all_points(id);
         }

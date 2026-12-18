@@ -11,7 +11,7 @@
 //! observations, add images, sort images by name, build the .sift files and
 //! the index files,
 //! convert to embedded patches, convert to and drop patch surfaces,
-//! calibrate and drop the colour model, close),
+//! calibrate and drop the colour model, clear inconsistent colour, close),
 //! the three
 //! Index Files rows' ([`index_files_menu`], [`sift_index_menu`],
 //! [`cluster_patches_menu`]) carry the ways to give a node its index files or
@@ -676,6 +676,48 @@ fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         .clicked()
     {
         out.response.drop_colour_model = Some(node.id);
+        ui.close();
+    }
+    show_clear_inconsistent_colour_entry(ui, node, edit.as_deref(), out);
+}
+
+/// `Clear Inconsistent Colour`, directly under `Drop Colour Model`: it reads
+/// the photographs through the colour model the entries above it fill in.
+///
+/// Greyed rather than hidden when it cannot run, on the sentence of its gate
+/// (`state::edits::clear_inconsistent_colour_refusal`), which the wire's tool
+/// and the edit ask too: on a model that calibrates no image the sentence
+/// names `Calibrate Colour Model`, directly above.
+fn show_clear_inconsistent_colour_entry(
+    ui: &mut egui::Ui,
+    node: &SceneNode,
+    edit: Option<&str>,
+    out: &mut TreeOutput,
+) {
+    use sfmtool_core::reconstruction::inconsistent_colour::{
+        MAX_FLAGGED_SHARE_FLAT, MAX_FLAGGED_SHARE_SURFACE,
+    };
+    let refusal = crate::state::edits::clear_inconsistent_colour_refusal(node, edit);
+    let entry = ui
+        .add_enabled(
+            refusal.is_none(),
+            egui::Button::new(crate::state::edits::CLEAR_INCONSISTENT_COLOUR),
+        )
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(format!(
+            "Compare each view of each point, through the colour model, with what the \
+             point's other views agree on, and retire the views that differ in colour over \
+             more than {:.0}% of their patch ({:.0}% on a flat patch), as one version. \
+             Writes no visibility bit. Reads every photograph the points observe. Runs on a \
+             worker thread and can be cancelled; Undo (Ctrl+Z) puts the views back.",
+            MAX_FLAGGED_SHARE_SURFACE * 100.0,
+            MAX_FLAGGED_SHARE_FLAT * 100.0
+        ));
+    if out
+        .hit(row_id(node.id, "clear_inconsistent_colour"), entry)
+        .clicked()
+    {
+        out.response.clear_inconsistent_colour = Some(node.id);
         ui.close();
     }
 }

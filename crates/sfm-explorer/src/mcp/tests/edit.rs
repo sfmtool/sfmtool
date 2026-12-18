@@ -1898,6 +1898,54 @@ fn the_colour_model_tools_calibrate_and_drop() {
     assert_eq!(calibrated_0(&mut state, &mut viewer), json!(true));
 }
 
+/// `clear_inconsistent_colour` runs on a worker and answers with the version
+/// it pushed, its label counting the views retired and the Action Log's
+/// sentence as `report`; it is refused at once, in the greyed entry's
+/// sentence, on a colour model that calibrates no image.
+#[test]
+fn the_clear_inconsistent_colour_tool_retires_views_and_is_refused_without_a_calibration() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state, colour_state_of};
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    state.select_recon(id);
+    state.window = Some(FakeWindow::default().info());
+    let mut viewer = Viewer3D::new();
+    let views = state.scene[0].recon().point_set.tracks.len();
+
+    let (reply, operation) =
+        deferred_call_on(&mut state, &mut viewer, "clear_inconsistent_colour", "demo");
+    assert_eq!(operation, "Clear inconsistent colour");
+    assert_eq!(version_count(&state), 2);
+    assert_eq!(reply["changed"], json!(true), "{reply}");
+    let label = reply["label"].as_str().expect("a label");
+    assert!(
+        label.starts_with("Cleared inconsistent colour in demo: ")
+            && label.ends_with(&format!(" of {views} judged views retired")),
+        "{label}"
+    );
+    let report = reply["report"].as_str().expect("a report");
+    assert!(
+        report.starts_with(&format!("{label}; bar ")) && report.contains("; judged "),
+        "{report}"
+    );
+
+    let (mut state, _) = colour_state();
+    state.window = Some(FakeWindow::default().info());
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "clear_inconsistent_colour",
+        json!({ "reconstruction_label": "demo" }),
+    );
+    assert!(
+        error.0.starts_with(
+            "Clear inconsistent colour of demo refused: The colour model of demo calibrates no \
+             image"
+        ),
+        "{error}"
+    );
+    assert_eq!(version_count(&state), 1);
+}
+
 /// The id in a handle goes on naming its operation after that operation has
 /// finished, which is what an agent comes back with.
 #[test]
@@ -3145,6 +3193,7 @@ fn every_editing_tool_requires_its_reconstruction_label() {
         ("calibrate_colour_model", json!({})),
         ("calibrate_uncalibrated_images", json!({})),
         ("drop_colour_model", json!({})),
+        ("clear_inconsistent_colour", json!({})),
     ] {
         let error = refused_call(&mut state, &mut viewer, name, arguments);
         assert!(error.0.contains("reconstruction_label"), "{name}: {error}");

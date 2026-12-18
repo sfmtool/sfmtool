@@ -173,6 +173,7 @@ pub(crate) struct Operation {
 | Calibrate colour model | slow | yes | no |
 | Calibrate images not calibrated | slow | yes | no |
 | Drop colour model | slow | yes | no |
+| Clear inconsistent colour | slow | yes | no |
 | Retriangulate all points | slow | yes | no |
 | Refit all points | slow | yes | no |
 | Refine all normals | slow | yes | no |

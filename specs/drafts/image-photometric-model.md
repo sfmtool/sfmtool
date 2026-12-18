@@ -276,13 +276,14 @@ spec is what holds:
   The masked fit, the heights and the texels' membership do not read the
   colour model.
 
-Not built: a viewer edit for the step; the masked fit and the texels'
+Not built: the masked fit and the texels'
 membership reading through the colour model; the format version in which
 `applied_to.visibility_bits` is `true`; and the colour reading of a view
 against the stored bitmap, its bars and Track View's display of it. The
-binding and the command are
-`SfmrReconstruction.clear_inconsistent_colour` and `sfm xform
---clear-inconsistent-colour`. The rest of this section is the proposal for
+binding, the command and the viewer edit are
+`SfmrReconstruction.clear_inconsistent_colour`, `sfm xform
+--clear-inconsistent-colour` and `Clear Inconsistent Colour`
+([gui/edits/clear-inconsistent-colour.md](../gui/edits/clear-inconsistent-colour.md)). The rest of this section is the proposal for
 what is not built, as it stood before the step was built.
 
 At stage 2 the readings that judge a view, and the test that clears

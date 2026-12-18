@@ -3824,6 +3824,61 @@ fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_mode
     assert_eq!(colour_model_clicks(&mut state, id), [false, false, false]);
 }
 
+/// Whether a click on `Clear Inconsistent Colour` in `id`'s menu reports the
+/// node; the entry is asserted drawn.
+fn clear_inconsistent_colour_clicked(state: &mut AppState, id: crate::scene::ReconId) -> bool {
+    let (mut panel, ctx) = settled(state);
+    open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+    assert!(
+        panel
+            .hit_rect(row_id(id, "clear_inconsistent_colour"))
+            .is_some(),
+        "the menu drew no clear_inconsistent_colour entry"
+    );
+    click(
+        &mut panel,
+        &ctx,
+        state,
+        row_id(id, "clear_inconsistent_colour"),
+    )
+    .clear_inconsistent_colour
+        == Some(id)
+}
+
+/// `Clear Inconsistent Colour` sits directly under `Drop Colour Model`. On
+/// the demo scene's identity model it is dead, its hover text the gate's
+/// sentence naming `Calibrate Colour Model`; on a calibrated model it is live
+/// and reports the node it was opened on.
+#[test]
+fn the_clear_inconsistent_colour_entry_sits_under_the_colour_model_and_needs_a_calibration() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state, colour_state_of};
+    let (mut state, id) = colour_state();
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let rect = |name: &str| {
+        panel
+            .hit_rect(row_id(id, name))
+            .unwrap_or_else(|| panic!("no {name} entry"))
+    };
+    let (above, entry) = (rect("drop_colour_model"), rect("clear_inconsistent_colour"));
+    assert!(above.bottom() <= entry.top(), "{above:?} {entry:?}");
+    assert!(
+        entry.top() - above.bottom() < entry.height(),
+        "{above:?} {entry:?}"
+    );
+    let texts = hover_texts_after_a_click(&mut panel, &ctx, &mut state, entry.center());
+    assert!(
+        texts.iter().any(|t| t
+            == "The colour model of demo calibrates no image, and clearing inconsistent colour \
+                compares the views of a point through it. Calibrate Colour Model first."),
+        "{texts:?}"
+    );
+    assert!(!clear_inconsistent_colour_clicked(&mut state, id));
+
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    assert!(clear_inconsistent_colour_clicked(&mut state, id));
+}
+
 /// `Bundle Adjust...` is live on a node with a pixel per observation and a
 /// posed image, sits directly above `Retriangulate All Points`, and reports the
 /// node it was opened on rather than the selection.
