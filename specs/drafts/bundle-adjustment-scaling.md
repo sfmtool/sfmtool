@@ -615,7 +615,7 @@ steps, and one piece that does not.
 | 2 | The kernel `bundle_adjust`, or the inclusion draft's `bundle_adjust_solve`, over the subset's observations. | Nothing. |
 | 3, resection | `refine_absolute_pose` ([absolute-pose.md](../core/geometry/absolute-pose.md)) refines one image's pose from a start through the camera it is given, which can be the image's own intrinsics with its rolling shutter. `resect_pose` resects one image from no pose by RANSAC. `resect_images_batch` ([batch-resection.md](../core/geometry/batch-resection.md)) resects many images in parallel against fixed points. | `refine_absolute_pose` has no batch form, and trims by a share kept and a pixel bound rather than in units of σ; `resect_images_batch` takes one `CameraIntrinsics` for every image, so it cannot use per-image intrinsics. |
 | 3, triangulation | `triangulate_unplaced_points` ([growth-steps.md](../core/geometry/growth-steps.md)) and `retriangulate_points` ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md#retriangulating-a-reconstruction)). | Nothing. |
-| 4 | `estimate_alignment` and `fit_robust_similarity` ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md)) align one set of poses to another; medians come from `sfmtool_core::numeric`. | The median pose, the spread flag and the forced subset. |
+| 4 | `estimate_alignment` and `fit_robust_similarity` ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md)) fit a similarity between corresponded points, such as two runs' camera centres; medians come from `sfmtool_core::numeric`. | The median pose, the spread flag and the forced subset. |
 | 5 | Nothing: the passes are proposed in the inclusion draft. | That draft's steps 1 and 2. |
 | 6 | The reconstruction-level adjustment. | Nothing. |
 
@@ -677,7 +677,7 @@ The worst image, in the worst of three single runs and in their consensus:
 
 | Capture | Subset | Single run | Consensus |
 |---------|--------|------------|-----------|
-| Backyard, 26 images | not recorded | 3.64° | 0.46° |
+| Backyard, 26 images | 8 | 3.64° | 0.46° |
 | Object, 85 images | 17 | 14.3° | 0.49° |
 | Tabletop, 337 images | 34 | 12.8° | 2.2° |
 | Tabletop, 337 images | 67 | 8.2° | 1.1° |
@@ -697,9 +697,9 @@ The smallest subset whose consensus put the worst image within 1° and 1%:
 |---------|-----------------|
 | Walking video, 333 images | 6 |
 | Street, 36 images | 2 |
-| A rig capture | 2 (12 for 0.5°) |
+| Rig, 24 frames of two fisheyes | 2 rig frames (12 for 0.5° and 0.5%) |
 | Backyard, 26 images | 10 |
-| Object, 349 images | 35 (16 passed, 17 did not) |
+| Object, 349 images | 35 (16 also passed, 17 did not) |
 | Object, 85 images | about 16, and never within 0.5% |
 | Tabletop, 337 images | none |
 
@@ -733,7 +733,11 @@ the 85-image object capture and at 0.044° on the tabletop. A full adjustment
 by the passes took 2 to 80 s on the captures of
 [the inclusion draft's measurements](bundle-adjustment-inclusion.md#from-perturbed-starts),
 against 83 to 600 s under the default schedule or keeping every
-observation.
+observation. The 83 s is the walking video's full adjustment from the
+perturbed start, the same case as the 135 to 175 s above, in a later round of
+runs. The two rounds ran separately under different machine load: other
+builds and test suites ran during the first, and times varied by up to about
+±50%. Both stopped at the iteration limit.
 
 #### Where it does not work
 
@@ -774,7 +778,8 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   early-stage capture where a full adjustment did not. What tells a caller,
   before running it, that a solve is too early for it is not known.
 - **How the subset's size scales to 10,000 images.** The smallest useful
-  subset ranged from 2 to 35 images on captures of 26 to 349, and did not
+  subset ranged from 2 to 35 images, or rig frames, on captures of 26 to 349
+  images, and did not
   follow the image count.
 - **The parallel pose-only refinement.** Its interface, its name, and whether
   it extends `refine_absolute_pose` with a batch form or
