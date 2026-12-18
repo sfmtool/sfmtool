@@ -58,6 +58,14 @@ impl Default for StuckResectionOptions {
     }
 }
 
+impl StuckResectionOptions {
+    /// The refusal of [`resect_stuck_images`]'s settings: an `inlier_sigmas`
+    /// that is not positive.
+    pub(super) fn check(&self) -> Result<(), InclusionInputError> {
+        check_bound("inlier_sigmas", self.inlier_sigmas)
+    }
+}
+
 /// How the resection of one stuck image ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StuckResectionEnd {
@@ -240,7 +248,7 @@ pub fn resect_stuck_images(
     check_len("uv", uv.len(), "obs_img", obs_img.len())?;
     check_indexes(obs_img, obs_pt, inclusion)?;
     check_noise(noise, n_img)?;
-    check_bound("inlier_sigmas", options.inlier_sigmas)?;
+    options.check()?;
     cameras
         .check(n_img, false)
         .map_err(InclusionInputError::Cameras)?;

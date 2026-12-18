@@ -5,9 +5,10 @@
 //! `(∞, s)` schedule, the observation set it is given, the guard, the
 //! derived prior's second run without re-triangulation, and its refusals.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::progress::Event;
 
 /// What a case releases: the shared focal, and each image's focal scale and
 /// principal-point offset under the prior `prior`.
@@ -380,6 +381,68 @@ fn an_observation_left_out_does_not_move_the_solve() {
     );
 }
 
+/// An observation left out of the solve is as if it were not supplied: the
+/// solve over every observation but one is, bit for bit, the solve over the
+/// same scene with that observation removed from the arrays, poses, points,
+/// cameras and every other observation's residual norm alike. Its point's
+/// inverse-depth anchor reads the given set, so the left-out observation's
+/// camera does not count toward it; read over every supplied observation it
+/// would, and the two solves would part.
+#[test]
+fn an_observation_left_out_is_as_if_it_were_removed() {
+    let victim = 17;
+    let base = make_perturbed_scene();
+    let point = base.obs_pt[victim];
+    // The point keeps observations enough to stay in the solve.
+    assert!(base.obs_pt.iter().filter(|&&p| p == point).count() >= 3);
+    let n_obs = base.uv.len();
+    let options = BundleSolveOptions::new(LOSS_SCALE_SIGMAS);
+
+    let mut left_out = base.clone();
+    let mut included = vec![true; n_obs];
+    included[victim] = false;
+    let out_left_out = plain_solve(
+        &mut left_out,
+        None,
+        Releases::default(),
+        &included,
+        SIGMA_PX,
+        &options,
+    )
+    .unwrap();
+
+    let mut removed = base.clone();
+    removed.uv.remove(victim);
+    removed.obs_img.remove(victim);
+    removed.obs_pt.remove(victim);
+    let out_removed = plain_solve(
+        &mut removed,
+        None,
+        Releases::default(),
+        &vec![true; n_obs - 1],
+        SIGMA_PX,
+        &options,
+    )
+    .unwrap();
+
+    assert_eq!(
+        pose_bits(&left_out.quats, &left_out.trans),
+        pose_bits(&removed.quats, &removed.trans)
+    );
+    assert_eq!(point_bits(&left_out.points), point_bits(&removed.points));
+    assert_eq!(
+        format!("{:?}", out_left_out.cameras),
+        format!("{:?}", out_removed.cameras)
+    );
+    let mut others = out_left_out.residual_norms.clone();
+    others.remove(victim);
+    assert_eq!(res_bits(&others), res_bits(&out_removed.residual_norms));
+    assert_eq!(
+        out_left_out.point_at_infinity,
+        out_removed.point_at_infinity
+    );
+}
+
 /// The guard sets aside the included observations whose residual is over it
 /// at the start, and only those: the solve is the one over the given set less
 /// them, bit for bit, and their residual norms are still reported.
@@ -518,6 +581,109 @@ fn a_cancelled_solve_returns_the_state_it_was_given() {
         pose_bits(&start.quats, &start.trans)
     );
     assert_eq!(point_bits(&s.points), point_bits(&start.points));
+}
+
+/// A solve cancelled before it accepts a step hands back the state it was
+/// given, bit for bit, wherever the cancel lands: before the round, or as the
+/// round opens, before its first iteration. The state is chosen so that any
+/// trip through the solve's own representation shows: direction rows not of
+/// unit length, which the solve normalizes, free points it solves in inverse
+/// depth about an anchor, and per-image focal and principal-point adjustments
+/// of non-zero mean, which a round re-centres.
+#[test]
+fn a_solve_cancelled_before_its_first_step_moves_nothing() {
+    let mut start = make_perturbed_scene();
+    let n_pt = start.points.len();
+    let n_img = start.quats.len();
+    let mut at_infinity = vec![false; n_pt];
+    for (p, dir) in at_infinity.iter_mut().enumerate().take(5) {
+        *dir = true;
+        start.points[p] = [0.3 * (p as f64 + 1.0), -0.2, -1.7];
+    }
+    let adjustments: Vec<IntrinsicAdjustment> = (0..n_img)
+        .map(|i| IntrinsicAdjustment {
+            focal: 0.013 * (i as f64 + 1.0),
+            principal_point: [0.0031 * i as f64, -0.0017 * (i as f64 + 2.0)],
+            ..IntrinsicAdjustment::default()
+        })
+        .collect();
+    let solve = |s: &mut Scene, progress: &Progress<'_>| {
+        let cameras = BaCameras {
+            image_adjustments: Some(Cow::Borrowed(&adjustments)),
+            ..BaCameras::shared(&s.cam, n_img)
+        };
+        bundle_adjust_solve(
+            &cameras,
+            &mut s.quats,
+            &mut s.trans,
+            &mut s.points,
+            &s.uv,
+            &s.obs_img,
+            &s.obs_pt,
+            Some(&at_infinity),
+            &vec![true; s.uv.len()],
+            SIGMA_PX,
+            None,
+            FreePointPolicy::default(),
+            None,
+            DEFAULT_PROTECTED_LOSS_SCALE,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            None,
+            &BundleSolveOptions::new(LOSS_SCALE_SIGMAS),
+            progress,
+        )
+        .unwrap()
+    };
+    let check = |s: &Scene, out: &BundleAdjustment| {
+        assert_eq!(out.point_at_infinity, at_infinity);
+        assert_eq!(
+            pose_bits(&s.quats, &s.trans),
+            pose_bits(&start.quats, &start.trans)
+        );
+        // The finite points, which the round holds in inverse depth, and the
+        // direction rows, which the solve normalizes, each checked alone.
+        assert_eq!(point_bits(&s.points[5..]), point_bits(&start.points[5..]));
+        assert_eq!(point_bits(&s.points[..5]), point_bits(&start.points[..5]));
+        // `{:?}` of an `f64` is the shortest text that reads back to the
+        // same bits, so equal text is equal values.
+        assert_eq!(format!("{:?}", out.cameras), format!("{:?}", [&start.cam]));
+        assert_eq!(
+            format!("{:?}", out.image_adjustments),
+            format!("{adjustments:?}")
+        );
+    };
+
+    // Uncancelled, the solve moves the poses and the points.
+    let mut free = start.clone();
+    let out = solve(&mut free, &Progress::none());
+    assert!(out.final_round.is_some());
+    assert_ne!(point_bits(&free.points), point_bits(&start.points));
+
+    // Cancelled before the call: no round runs.
+    let flag = AtomicBool::new(true);
+    let mut s = start.clone();
+    let out = solve(&mut s, &Progress::none().cancelled_by(&flag));
+    assert!(out.round_ends.is_empty());
+    check(&s, &out);
+
+    // Cancelled as the round opens: the round runs no iteration.
+    let flag = AtomicBool::new(false);
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase: "round", .. } = event {
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let mut s = start.clone();
+    let out = solve(&mut s, &Progress::to(&sink).cancelled_by(&flag));
+    assert_eq!(out.round_ends, [RoundEnd::Stopped]);
+    check(&s, &out);
 }
 
 /// Each refusal of the plain solve's own input is an error, before anything

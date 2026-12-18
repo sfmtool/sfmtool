@@ -8,6 +8,8 @@ import sfmtool._sfmtool.geometry as geometry
 _EXPECTED_CLASSES = (
     "AffineFactorization",
     "CameraIntrinsics",
+    "Inclusion",
+    "MedianNoise",
     "MetricHypothesis",
     "RigidTransform",
     "RotQuaternion",
@@ -51,6 +53,14 @@ _EXPECTED_FUNCTIONS = (
     "ray_rotation_edges",
     "average_rotations",
     "fit_rotation_only",
+    "bundle_adjust",
+    "bundle_adjust_solve",
+    "median_noise",
+    "classify_images",
+    "decide_mismatches",
+    "decide_tracks",
+    "resect_stuck_images",
+    "bundle_adjust_in_passes",
 )
 
 
@@ -60,6 +70,20 @@ def test_geometry_functions_registered():
     assert not missing, f"missing geometry functions: {missing}"
     for name in _EXPECTED_FUNCTIONS:
         assert callable(getattr(geometry, name)), f"{name} is not callable"
+
+
+_EXPECTED_NAME_TUPLES = {
+    "OBSERVATION_INCLUSION_NAMES": ("included", "mismatch", "excluded"),
+    "POINT_INCLUSION_NAMES": ("included", "inconsistent", "excluded"),
+    "IMAGE_CLASS_NAMES": ("fitting", "stuck", "unconstrained"),
+}
+
+
+def test_geometry_name_tuples_registered():
+    """The code names of an `Inclusion`'s arrays are present, in code order."""
+    for name, names in _EXPECTED_NAME_TUPLES.items():
+        assert getattr(geometry, name, None) == names, name
+        assert name in geometry.__all__, name
 
 
 def test_geometry_submodule_public_name():
