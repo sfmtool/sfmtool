@@ -13,3 +13,5 @@ observations, points and images between solves
 - Proposed fix: take `schedule: Option<Vec<(f64, f64)>>` with `None` meaning `DEFAULT_SCHEDULE`, as the other two bindings do, or build the default from the constant. If the inclusion draft's last step removes the schedule first, this finding goes with it.
 - Effort: small.
 - Risk: low; the default's value does not change.
+
+> _Status (2026-12-18): **Done** — the kernel binding's `schedule` default is now built from `DEFAULT_SCHEDULE`, and its `protected_loss_scale` default reads `DEFAULT_PROTECTED_LOSS_SCALE`; the two point-subset test modules keep their local tuple, the schedule those tests pass explicitly. Branch `bundle-adjust-inclusion-python`._

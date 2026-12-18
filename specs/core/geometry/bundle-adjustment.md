@@ -576,8 +576,8 @@ first message naming the count of given observations, the loss scale and a
 finite guard, and is polled for cancellation where the staged loop polls it.
 A cancelled solve returns the state it reached.
 
-The plain solve has no Python binding yet; the draft binds it with its later
-steps.
+Its Python binding, `sfmtool.geometry.bundle_adjust_solve`, is in
+[§ Bindings](#the-solve-the-steps-and-the-passes).
 
 ## Deciding inclusion between solves
 
@@ -596,7 +596,8 @@ the poses of the images the classes find stuck, in
 and [the passes](#the-passes), `bundle_adjust_in_passes`, compose the steps
 with the solve into one adjustment. They are step 2 of
 [../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md),
-whose later steps bind them and switch the callers to them.
+whose later steps switch the callers to them. Their Python bindings are in
+[§ Bindings](#the-solve-the-steps-and-the-passes).
 
 An observation or a point the steps leave out of the next solve is **set
 aside**; it stays in the reconstruction and is tested again on every call, and
@@ -2533,6 +2534,128 @@ building `held=` and `distance=` from the column compares against those codes.
 Shapes are validated like `reprojection_residuals`; observation indices out
 of range raise. The returned arrays are new (inputs are not mutated from
 Python's point of view).
+
+### The solve, the steps and the passes
+
+The plain solve, the decision steps and the passes are bound in
+[geometry/bundle_adjust_inclusion.rs](../../../crates/sfmtool-py/src/geometry/bundle_adjust_inclusion.rs)
+and
+[geometry/bundle_adjust_in_passes.rs](../../../crates/sfmtool-py/src/geometry/bundle_adjust_in_passes.rs),
+on the argument readers of `bundle_adjust`'s binding, so every argument they
+share with it is read and refused as it is there.
+
+```python
+Inclusion(observations, points, images)   # uint8 codes; frozen, compares by value
+Inclusion.everything(n_obs, n_pt, n_img)
+inclusion.observations / .points / .images  # new uint8 arrays on every read
+inclusion.included_observations(obs_point)  # (n_obs,) bool: the solve's `included`
+OBSERVATION_INCLUSION_NAMES = ("included", "mismatch", "excluded")
+POINT_INCLUSION_NAMES = ("included", "inconsistent", "excluded")
+IMAGE_CLASS_NAMES = ("fitting", "stuck", "unconstrained")
+
+bundle_adjust_solve(
+    cameras, image_camera, quaternions_wxyz, translations, points, uv,
+    obs_image, obs_point, included, sigma_px, loss_scale_sigmas, *,
+    point_at_infinity=None, ...,     # bundle_adjust's per-point, protection,
+    image_prior=None, ...,           # release, image and trend arguments
+    guard_sigmas=inf, max_iters=60, min_obs=12, progress=None,
+) -> dict                            # bundle_adjust's keys, and kept: int64
+                                     # indexes of FinalRound::kept, or None
+
+median_noise(residual_norms, obs_image, obs_point, inclusion,
+             keypoint_resolution_px, *, min_image_observations=10) -> MedianNoise
+                                     # .sigma_px (float or None), .image_sigma_px
+                                     # (n_img,) NaN where None, .image_observations,
+                                     # .observations
+classify_images(residual_norms, obs_image, obs_point, noise, inclusion, *,
+                point_at_infinity=None, inlier_sigmas=5.0, stuck_fraction=0.5,
+                leave_stuck_fraction=0.6, min_observations=6)
+    -> {"inclusion", "observations_of_finite_points", "inlier_fraction", "changed"}
+decide_mismatches(residual_norms, obs_image, obs_point, noise, inclusion, *,
+                protected=None, set_aside_sigmas=5.0, readmit_sigmas=4.0)
+    -> {"inclusion", "set_aside", "readmitted"}
+decide_tracks(residual_norms, obs_image, obs_point, noise, inclusion, *,
+            protected=None, min_track=2, inlier_sigmas=5.0, readmit_sigmas=4.0)
+    -> {"inclusion", "set_aside", "readmitted"}
+
+resect_stuck_images(
+    cameras, image_camera, quaternions_wxyz, translations, points, uv,
+    obs_image, obs_point, inclusion, noise, *,
+    point_at_infinity=None, image_adjustments=None, ...,  # the image arguments
+    min_consensus=12, seed=0, refine_on_consensus=True, inlier_sigmas=5.0,
+    progress=None,
+) -> {"quaternions_wxyz", "translations", "resected"}
+
+bundle_adjust_in_passes(
+    cameras, image_camera, quaternions_wxyz, translations, points, uv,
+    obs_image, obs_point, *, inclusion=None,  # None: Inclusion.everything
+    point_at_infinity=None, ...,              # bundle_adjust_solve's
+    loss_scale_sigmas=[40.0, 16.0, 8.0], guard_sigmas=20.0, max_iters=60,
+    min_obs=12, noise=None, classes=None, resection=None, mismatch=None,
+    tracks=None, max_passes=8, settled_fraction=0.001, progress=None,
+) -> {"solve", "inclusion", "passes", "end"}
+```
+
+**The inclusion as codes.** An `Inclusion` holds its three arrays as `uint8`
+codes in the order of the Rust enums' variants, each code indexing the tuple
+of names beside it, as a reconstruction's `point_constraints` codes index
+`POINT_CONSTRAINT_NAMES`: a caller compares or counts with numpy, builds an
+array from the names, and reads a step's decision as a code without a Python
+object per entry. It is one object rather than three arrays per call because
+every step checks the three against each other, and a step that took them
+apart could be handed arrays of two different states. It is frozen: each step
+returns a new `Inclusion` in its dict and changes no argument, as every other
+adjustment binding returns new arrays, so a caller keeps the state before a
+step to compare with the one after. A hand edit, such as a person excluding
+observations, is a new `Inclusion` built from edited copies of the arrays,
+and its `excluded` codes are what no step and no pass re-admits. A code past
+2 raises `ValueError`.
+
+**The noise.** `MedianNoise` is made only by `median_noise`, and a step takes
+it as its `noise`: a noise level is measured, and a caller that set one by
+hand could give an image a σ with no capture σ, which the Rust struct allows
+and no step expects. `image_sigma_px` reads NaN where the Rust entry is
+`None`, which is exactly where `sigma_px` is `None`.
+
+**The settings.** Each step's settings are keyword arguments named as the
+fields of its options struct, each defaulting to the struct's `Default`, read
+in the binding's signature from the Rust default rather than restated, so the
+two cannot drift; the binding checks no setting itself, and a setting out of
+range raises the step's own refusal as a `ValueError`. The passes take theirs
+as `AdjustmentPassesOptions`' fields: the solve's settings as keyword
+arguments, and each step's as a dict named as its field (`noise`, `classes`,
+`resection`, `mismatch`, `tracks`) whose keys are that step's keyword
+arguments, a missing key at its default, as `image_prior`'s dicts are read;
+the steps' names repeat (`inlier_sigmas` is the image classes', the
+resection's and the track test's), so one flat list could not name them all.
+An unknown key or a value of the wrong type raises `ValueError`.
+
+**What comes back.** Every index list is an `int64` array. `kept`, the
+passes' `retriangulated`, `classes_changed`, `stuck`, `unconstrained`,
+`set_aside`, `readmitted`, `points_set_aside` and `points_readmitted` are the
+Rust fields of the same names. A resection is a dict of `StuckResection`'s
+fields with its `end` as a name (`"kept"`, `"not_better"`,
+`"no_consensus"`, `"too_few_correspondences"` or `"no_capture_sigma"`) and
+its `share_before` and `share_after`; a pass is a dict of `PassReport`'s
+fields with its `round_end` as `bundle_adjust`'s `round_ends` names it. The
+passes' `solve` is the last solve as `bundle_adjust_solve` returns it, whose
+poses, points, cameras and image adjustments are the state the passes ended
+at, or `None` where no solve ran and the state is the input's; their `end` is
+`"settled"`, `"pass_limit"` or `"degenerate"`.
+
+**Progress and cancellation.** The three that can run longer than a second
+take `progress`: `bundle_adjust_solve` runs on the calling thread, watched at
+its events, and `resect_stuck_images` and `bundle_adjust_in_passes`, which
+resect on the rayon pool, run on a thread of their own, watched every 50 ms
+([python-bindings.md § Signal handlers during a run](../../python-bindings.md#signal-handlers-during-a-run)).
+A Rust caller of a cancelled solve or of cancelled passes gets the state they
+reached; the bindings raise `InterruptedError` instead, as every binding does
+for a cancelled `Progress`, so `"stopped"` and `"cancelled"` are never
+returned. The four steps are linear in the observations and take none.
+
+Two of the steps are named `test_*`, the Rust names; a test module that
+imported them by name would have pytest collect them, so the tests call them
+through the module.
 
 ## Testing requirements
 

@@ -11,8 +11,10 @@ and the first three parts of its second, the shared state, the decision steps
 (b), (c), (e) and (f), the resection of stuck images (d) and the passes (h)
 and (i), in
 [bundle-adjustment.md § Deciding inclusion between solves](../core/geometry/bundle-adjustment.md#deciding-inclusion-between-solves).
-The bindings, the measurements that replace the provisional defaults, the
-callers' switch and the schedule's removal are not built. The measurements
+Their Python bindings, the fourth part, are built and specified in
+[bundle-adjustment.md § The solve, the steps and the passes](../core/geometry/bundle-adjustment.md#the-solve-the-steps-and-the-passes).
+The measurements that replace the provisional defaults, the callers' switch
+and the schedule's removal are not built. The measurements
 below are taken; the rest of the interface is a proposal shaped by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
@@ -645,7 +647,7 @@ steadier within a capture.
 1. **The plain solve beside the schedule.** Built: `bundle_adjust_solve`,
    with the parity test against a one-round `(∞, s)` schedule
    ([bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)).
-   Its Python binding comes with step 2c-ii.
+   Its Python binding came with step 2c-ii.
 2. **The decision steps and the passes**, in three parts:
    1. *The steps that read residuals* (2a). Built: the shared state
       `Inclusion`, `median_noise`, `classify_images`, `decide_mismatches` and
@@ -663,8 +665,12 @@ steadier within a capture.
          read the given set less the guard's, its in-front floor and spline
          reach every supplied observation
          ([bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)).
-      2. *The Python bindings* (2c-ii) of the solve, the steps and the
-         passes.
+      2. *The Python bindings* (2c-ii). Built: `bundle_adjust_solve`,
+         `Inclusion` as `uint8` codes with the names of each, `median_noise`
+         and its `MedianNoise`, `classify_images`, `decide_mismatches`,
+         `decide_tracks`, `resect_stuck_images` and `bundle_adjust_in_passes`
+         in `sfmtool.geometry`
+         ([bundle-adjustment.md § The solve, the steps and the passes](../core/geometry/bundle-adjustment.md#the-solve-the-steps-and-the-passes)).
       3. *The measurements* (2c-iii), on the test data's ground truths from
          perturbed starts and on captures not used to choose the defaults,
          that replace the provisional defaults.
