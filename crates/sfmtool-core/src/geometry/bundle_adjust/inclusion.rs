@@ -5,9 +5,10 @@
 //! inside one. The plain solve is one robust Levenberg–Marquardt solve over
 //! the observations its caller gives it, with no schedule; the decision steps
 //! read its residuals and choose what the next solve is given: the noise
-//! estimate, the image classes, the mismatch test and the track test.
-//! `specs/core/geometry/bundle-adjustment.md` § "The plain solve" and
-//! § "Deciding inclusion between solves" are their design, and
+//! estimate, the image classes, the mismatch test and the track test. The
+//! resection of stuck images, in [`resection`], moves the poses those steps
+//! find stuck. `specs/core/geometry/bundle-adjustment.md` § "The plain solve"
+//! and § "Deciding inclusion between solves" are their design, and
 //! `specs/drafts/bundle-adjustment-inclusion.md` the plan they belong to.
 
 use nalgebra::{UnitQuaternion, Vector3};
@@ -18,6 +19,11 @@ use super::{
 };
 use crate::numeric::median_in_place;
 use crate::progress::Progress;
+
+mod resection;
+pub use resection::{
+    resect_stuck_images, StuckResection, StuckResectionEnd, StuckResectionOptions,
+};
 
 #[cfg(test)]
 mod tests;
@@ -239,7 +245,7 @@ pub enum ImageClass {
 pub enum ObservationInclusion {
     /// Given to the solve, where its point is too.
     Included,
-    /// Set aside by [`test_mismatches`]: its residual was over the mismatch
+    /// Set aside by [`decide_mismatches`]: its residual was over the mismatch
     /// bound while its image was fitting and its point in the solve. Tested
     /// again on every call, and re-admitted once it fits.
     Mismatch,
@@ -253,7 +259,7 @@ pub enum ObservationInclusion {
 pub enum PointInclusion {
     /// Given to the solve, with its included observations.
     Included,
-    /// Set aside by [`test_tracks`]: fewer than `min_track` of its
+    /// Set aside by [`decide_tracks`]: fewer than `min_track` of its
     /// observations were consistent with it. Tested again on every call, and
     /// re-admitted once enough are.
     Inconsistent,
@@ -340,8 +346,9 @@ impl Inclusion {
 
 /// The one error of the decision steps: an array not as long as what it is
 /// parallel to, an index out of range, a residual norm that is not one, a
-/// noise level that is not positive and finite, or a setting out of its
-/// range. Each step checks its whole input before it changes anything.
+/// noise level that is not positive and finite, a setting out of its range,
+/// or cameras that do not describe the images. Each step checks its whole
+/// input before it changes anything.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InclusionInputError {
     /// `array` has `len` entries where `reference` has `expected`.
@@ -377,6 +384,11 @@ pub enum InclusionInputError {
         value: f64,
         requirement: &'static str,
     },
+    /// The [`BaCameras`] given to [`resect_stuck_images`] do not describe the
+    /// images as [`bundle_adjust_solve`] would read them: the solve's own
+    /// refusal of them, such as a camera index out of range or an image
+    /// adjustment its camera cannot take.
+    Cameras(BaInputError),
 }
 
 impl std::fmt::Display for InclusionInputError {
@@ -429,6 +441,7 @@ impl std::fmt::Display for InclusionInputError {
                 value,
                 requirement,
             } => write!(f, "{setting} is {value}; it must be {requirement}"),
+            Self::Cameras(e) => write!(f, "the cameras: {e}"),
         }
     }
 }
@@ -464,6 +477,28 @@ fn check_observations(
     let n_obs = obs_img.len();
     check_len("obs_pt", obs_pt.len(), "obs_img", n_obs)?;
     check_len("residual_norms", residual_norms.len(), "obs_img", n_obs)?;
+    check_indexes(obs_img, obs_pt, inclusion)?;
+    for (o, &r) in residual_norms.iter().enumerate() {
+        if r.is_nan() || r < 0.0 {
+            return Err(InclusionInputError::ResidualNorm {
+                observation: o,
+                value: r,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The checks of the observation arrays that read no residual: `obs_pt` and
+/// `inclusion.observations` as long as `obs_img`, and every image and point
+/// index in range of the [`Inclusion`].
+fn check_indexes(
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,
+) -> Result<(), InclusionInputError> {
+    let n_obs = obs_img.len();
+    check_len("obs_pt", obs_pt.len(), "obs_img", n_obs)?;
     check_len(
         "inclusion.observations",
         inclusion.observations.len(),
@@ -471,7 +506,7 @@ fn check_observations(
         n_obs,
     )?;
     let (n_img, n_pt) = (inclusion.images.len(), inclusion.points.len());
-    for (o, ((&i, &p), &r)) in obs_img.iter().zip(obs_pt).zip(residual_norms).enumerate() {
+    for (o, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
         if i as usize >= n_img {
             return Err(InclusionInputError::ImageIndex {
                 observation: o,
@@ -484,12 +519,6 @@ fn check_observations(
                 observation: o,
                 point: p,
                 num_points: n_pt,
-            });
-        }
-        if r.is_nan() || r < 0.0 {
-            return Err(InclusionInputError::ResidualNorm {
-                observation: o,
-                value: r,
             });
         }
     }
@@ -921,7 +950,7 @@ pub fn classify_images(
     })
 }
 
-/// The settings of [`test_mismatches`].
+/// The settings of [`decide_mismatches`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MismatchOptions {
     /// An included observation whose residual norm is over
@@ -946,7 +975,7 @@ impl Default for MismatchOptions {
     }
 }
 
-/// What [`test_mismatches`] changed, as observation indexes in index order.
+/// What [`decide_mismatches`] changed, as observation indexes in index order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MismatchReport {
     /// The observations this call set aside.
@@ -987,7 +1016,7 @@ pub struct MismatchReport {
 /// noise level that is not positive and finite, a `set_aside_sigmas` that is
 /// not positive, and a `readmit_sigmas` that is not positive or is over
 /// `set_aside_sigmas`. Nothing is written on an error.
-pub fn test_mismatches(
+pub fn decide_mismatches(
     residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],
@@ -1042,7 +1071,7 @@ pub fn test_mismatches(
     Ok(report)
 }
 
-/// The settings of [`test_tracks`].
+/// The settings of [`decide_tracks`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrackOptions {
     /// An included point with fewer consistent observations than this is set
@@ -1070,7 +1099,7 @@ impl Default for TrackOptions {
     }
 }
 
-/// What [`test_tracks`] changed, as point indexes in index order.
+/// What [`decide_tracks`] changed, as point indexes in index order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackReport {
     /// The points this call set aside.
@@ -1112,7 +1141,7 @@ pub struct TrackReport {
 /// noise level that is not positive and finite, an `inlier_sigmas` that is
 /// not positive, and a `readmit_sigmas` that is not positive or is over
 /// `inlier_sigmas`. Nothing is written on an error.
-pub fn test_tracks(
+pub fn decide_tracks(
     residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],

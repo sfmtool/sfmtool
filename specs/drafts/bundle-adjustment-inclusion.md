@@ -7,8 +7,8 @@
 (the schedule, `check_schedule`, and the points that do not come back). Its
 first step, the plain solve, is built and specified in
 [bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve),
-and the first part of its second, the shared state and the decision steps
-(b), (c), (e) and (f), in
+and the first two parts of its second, the shared state, the decision steps
+(b), (c), (e) and (f) and the resection of stuck images (d), in
 [bundle-adjustment.md § Deciding inclusion between solves](../core/geometry/bundle-adjustment.md#deciding-inclusion-between-solves).
 Nothing else here is decided. The measurements below are taken; the rest of
 the interface is a proposal shaped by them.
@@ -253,65 +253,60 @@ Building it changed the sketch:
 
 ### (d) Resecting stuck images from scratch
 
-```rust
-pub struct StuckResectionOptions {
-    pub resect: ResectPoseOptions, // the RANSAC's consensus floor and seed
-    pub inlier_sigmas: f64,        // the count a new pose must beat, in units of the capture's σ (5)
-}
-
-pub struct StuckResection {
-    pub image: usize,
-    pub inliers_before: usize, // within inlier_sigmas · σ, the capture's, at the pose it had
-    pub inliers_after: usize,  // at the RANSAC pose, 0 with none
-    pub kept: bool,            // the new pose replaced the old
-}
-
-pub fn resect_stuck_images(
-    cameras: &BaCameras<'_>,
-    quats: &mut [UnitQuaternion<f64>],
-    trans: &mut [Vector3<f64>],
-    points: &[[f64; 3]],
-    point_at_infinity: &[bool],
-    uv: &[[f64; 2]],
-    obs_img: &[u32],
-    obs_pt: &[u32],
-    inclusion: &Inclusion,           // the stuck images, as classify_images wrote them
-    noise: &MedianNoise,
-    options: &StuckResectionOptions,
-    progress: &Progress<'_>,
-) -> Result<Vec<StuckResection>, InclusionInputError>;
-```
-
+Built: `resect_stuck_images`, `StuckResectionOptions`, `StuckResection` and
+`StuckResectionEnd`, specified in
+[bundle-adjustment.md § The resection of stuck images](../core/geometry/bundle-adjustment.md#the-resection-of-stuck-images).
 Each stuck image is resected by `resect_pose`
-([resect_pose.rs](../../crates/sfmtool-core/src/geometry/resect_pose.rs),
-[absolute-pose.md](../core/geometry/absolute-pose.md)) with no initial pose,
+([absolute-pose.md](../core/geometry/absolute-pose.md)) with no initial pose,
 so the RANSAC starts from nothing rather than from the pose that is stuck,
-through the image's own intrinsics (`ImageSet::image_intrinsics`) and over
-its observations of finite points, as `gather_image_correspondences`
-([growth-steps.md](../core/geometry/growth-steps.md)) gathers them. The new
-pose is kept only where more of the image's observations fall within
-`inlier_sigmas · σ`, at the capture's σ, at it than at the old one; the
-image's own σ would grow with a bad pose and flatter it. `resect_pose`'s own
-inlier fraction counts within a fixed 3 px and is not read here. A stuck image
-whose new pose is not kept keeps its pose, its class and its observations,
-and is listed. The call takes a `Progress` because it runs one RANSAC per
-stuck image. It reads the stuck images from `inclusion.images`, where
-`classify_images` writes them, rather than from an `ImageClassification`,
-which no longer carries the classes; whether a kept pose changes the image's
-class at once or at the next pass's classification is decided with it. The
-image classes' provisional `min_observations` of 6 is under the RANSAC
-consensus floor growth uses, `P3P_MIN_CONSENSUS_GROW` (12, in
-[reconstruction_growth.rs](../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs)),
-so a stuck image with 6 to 11 observations of finite points cannot be resected
-at that floor; this step chooses the floor it runs at and what it reports for
-such an image. The image classes count observations in the data, set aside or
-not, and an image whose observations are all set aside is stuck, so this step
-also decides whether the RANSAC reads the set-aside observations: over the
-included ones alone, such an image has none to be resected from.
+through the image's own intrinsics, and the new pose is kept only where
+strictly more of the image's observations fall within `inlier_sigmas · σ`, at
+the capture's σ, at it than at the old one; the image's own σ would grow with
+a bad pose and flatter it. `resect_pose`'s own inlier fraction counts within a
+fixed 3 px and is not read. A stuck image whose new pose is not kept keeps its
+pose, its class and its observations, and is listed. The call takes a
+`Progress` because it runs one RANSAC per stuck image, in parallel.
+
+Building it settled the four questions the sketch left open:
+
+- **What it reads.** Every observation of the image the caller has not
+  excluded, of a point that is included: the set-aside `Mismatch`
+  observations too, since an image whose observations are all set aside is
+  stuck by its data and has no other observations to be resected from, and
+  the RANSAC leaves out what does not agree with its pose. Not a point set
+  aside as `Inconsistent`, whose position fewer than `min_track` of its
+  observations agreed with. The RANSAC reads the observations of finite
+  points, as `gather_image_correspondences`
+  ([growth-steps.md](../core/geometry/growth-steps.md)) gathers them; the P3P
+  estimator cannot take a direction, which constrains the rotation alone, so
+  an observation of a point at infinity is not a correspondence, but the keep
+  test counts it.
+- **The floor.** `StuckResectionOptions::resect` is a `ResectPoseOptions`,
+  whose `min_consensus` defaults to growth's `P3P_MIN_CONSENSUS_GROW`, 12.
+  An image with fewer correspondences than `max(min_consensus, 6)`, the
+  estimator's own floor, is not attempted and is reported
+  `TooFewCorrespondences` with its counts, never passed over in silence, so a
+  stuck image of 6 to 11 observations of finite points is listed for a person
+  to see. Every other way an image is not attempted or not kept has its own
+  `StuckResectionEnd`: `NoCaptureSigma`, `Cancelled`, `NoConsensus` and
+  `NotBetter`.
+- **The intrinsics and the threads.** Each image is read through its camera
+  with its `BaCameras::image_adjustments` entry applied, focal, principal
+  point, radial correction and rolling-shutter rates on the camera's
+  scanlines, as `ImageSet::image_intrinsics` builds it; the rates are held.
+  Each image's RANSAC is seeded from `(seed, image)` as the batch resection's
+  is, so the images run in parallel and the result does not depend on the
+  thread count. A cancel is read before each image: one whose resection had
+  begun is written, one not begun keeps its pose and is reported `Cancelled`.
+- **The record.** The call reads `inclusion` and does not write it. A
+  resected image stays stuck until the next pass classifies it at the
+  residuals of the solve that follows; classed fitting at once, the mismatch
+  test of the same pass would judge its observations at the residuals the last
+  solve measured at the old pose, and set them all aside.
 
 ### (e) Setting mismatches aside
 
-Built: `test_mismatches`, `MismatchOptions` and `MismatchReport`, specified in
+Built: `decide_mismatches`, `MismatchOptions` and `MismatchReport`, specified in
 [bundle-adjustment.md § The mismatch test](../core/geometry/bundle-adjustment.md#the-mismatch-test).
 An observation is a mismatch when its residual is over `set_aside_sigmas ·
 max(σ_image, σ)` while its image is fitting and its point is in the solve: the
@@ -338,7 +333,7 @@ Building it changed the sketch:
 
 ### (f) Track consistency
 
-Built: `test_tracks`, `TrackOptions` and `TrackReport`, specified in
+Built: `decide_tracks`, `TrackOptions` and `TrackReport`, specified in
 [bundle-adjustment.md § The track test](../core/geometry/bundle-adjustment.md#the-track-test).
 A point with fewer than `min_track` consistent observations is set aside,
 with its observations, and a set-aside point with `min_track` again, under the
@@ -529,11 +524,13 @@ with three observations (unconstrained, never resected), a track with one
 consistent observation (set aside), a borderline observation over several
 passes (no reversal inside the margin), and points at infinity in each. Then
 the passes on the test data's ground truths from perturbed starts, against the
-ground truths. The steps built so far are tested on synthetic residual norms
-rather than scenes, each with the answer known
+ground truths. The steps that read residuals are tested on synthetic residual
+norms rather than scenes, each with the answer known, and the resection on a
+synthetic scene with an image displaced 20° from its pose, which it brings
+back
 ([bundle-adjustment.md § Testing requirements](../core/geometry/bundle-adjustment.md#testing-requirements));
 the tests that need a solve between two steps, the re-admission once a point
-is moved back and the displaced image, come with the resection and the
+is moved back and the displaced image becoming fitting again, come with the
 passes.
 
 **The `.sfmr` format is not affected.** The decisions live in the call's
@@ -632,7 +629,10 @@ steadier within a capture.
   [(g)](#g-a-margin-before-a-decision-reverses); `min_observations` 6, twice
   the three observations that fix a pose exactly; and
   `min_image_observations` 10. `stuck_fraction` 0.5 is the value the
-  measurements used, but it was not varied.
+  measurements used, but it was not varied. The resection's consensus floor
+  of 12 is growth's, and whether stuck images of 6 to 11 correspondences, which
+  it reports and does not resect, are common enough to need a lower one is not
+  measured.
 - The passes inside growth, where σ is measured over few images.
 
 ## Open questions
@@ -654,6 +654,10 @@ steadier within a capture.
 - **Pixel bounds outside the solve.** The resection's 3 px inlier fraction,
   `pose_inlier_fraction`'s 3 px force-accept bound in growth, and the
   adjustment step's `inlier_px`: which of them move to units of σ, and when.
+  `resect_stuck_images` keeps by a test in units of σ, but the RANSAC it runs
+  still finds its consensus within 4 px and trims its refinement at 3 px, as
+  `resect_pose` does: about 4σ on the tabletop capture and 80σ on the 360×640
+  one.
 - **The viewer's lists.** Where the report's lists are shown, and whether a
   set-aside observation is drawn differently in Track View.
 - **Testing a set-aside point again.** A set-aside point takes no part in the
@@ -673,12 +677,14 @@ steadier within a capture.
    Its Python binding comes with step 2c.
 2. **The decision steps and the passes**, in three parts:
    1. *The steps that read residuals* (2a). Built: the shared state
-      `Inclusion`, `median_noise`, `classify_images`, `test_mismatches` and
-      `test_tracks`, with their margins, protected observations and points at
+      `Inclusion`, `median_noise`, `classify_images`, `decide_mismatches` and
+      `decide_tracks`, with their margins, protected observations and points at
       infinity, tested on synthetic residuals
       ([bundle-adjustment.md § Deciding inclusion between solves](../core/geometry/bundle-adjustment.md#deciding-inclusion-between-solves)).
-   2. *Resecting stuck images* (2b): `resect_stuck_images`, with the
-      displaced-image test above.
+   2. *Resecting stuck images* (2b). Built: `resect_stuck_images`, with the
+      displaced-image test above, the observations it reads and does not, its
+      floor, each image's intrinsics, threads and cancellation
+      ([bundle-adjustment.md § The resection of stuck images](../core/geometry/bundle-adjustment.md#the-resection-of-stuck-images)).
    3. *The passes* (2c): `bundle_adjust_in_passes` with the tests above on
       synthetic scenes and the ground truths, the Python bindings of the
       solve and the steps, the decision on whether observations outside the
