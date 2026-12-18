@@ -289,7 +289,7 @@ fn a_pose_that_would_leave_the_image_stuck_is_not_kept() {
     let mut scene = Scene::new();
     for o in scene.rows(1).collect::<Vec<_>>() {
         let p = scene.obs_pt[o] as usize;
-        if p < N_FINITE && p % 2 == 0 {
+        if p < N_FINITE && p.is_multiple_of(2) {
             scene.uv[o] = [320.0 + 300.0 * jitter(o, 30), 240.0 + 220.0 * jitter(o, 31)];
         }
     }
