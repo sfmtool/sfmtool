@@ -8,9 +8,7 @@ state ``sfmtool.geometry.Inclusion``, ``median_noise`` and its
 solves").
 
 The steps read residual norms and nothing else of a scene, so the inputs are
-residuals made up for each case. Two of the steps are named ``test_*``, so
-this module reaches them through the module rather than importing them by
-name, which would have pytest try to collect them and warn that it cannot.
+residuals made up for each case.
 """
 
 import numpy as np
