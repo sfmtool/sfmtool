@@ -511,8 +511,8 @@ exactly as it went in.
 
 Which of those observations each round solves over is the kernel's decision,
 made by the trim of `options.schedule` (by default `DEFAULT_SCHEDULE`, trims
-of 50, 12 and 4 px); a point the trims leave with too few observations is
-deleted in step 5.
+of 50, 12 and 4 px); step 5 deletes a point that comes back non-finite or with
+every observation invalid.
 [../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
 proposes replacing the schedule with steps run between solves that decide
 which observations, points and images take part, in units of the measured

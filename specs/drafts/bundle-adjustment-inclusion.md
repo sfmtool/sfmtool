@@ -188,7 +188,10 @@ trim between rounds, no `min_track`, no re-triangulation. The only inclusion
 decision left is the guard, applied once from the residuals at the start, and
 off by default ([open question](#open-questions)). `BundleAdjustment` is the
 kernel's result; its `final_round.kept` becomes the set the solve ran over,
-the given set less the guard's and the invalid residuals. A function of this
+the given set less the guard's and the invalid residuals. Its
+`residual_norms` cover every supplied observation, included or not, and are
+what the steps below read; `final_round.residuals` covers only the kept
+observations, so it cannot re-test a set-aside one. A function of this
 size takes a `Progress`, as the kernel does
 ([STANDARDS.md § Long-running functions take a Progress](../STANDARDS.md#long-running-functions-take-a-progress)).
 
@@ -207,7 +210,7 @@ pub struct MedianNoiseOptions {
 }
 
 pub fn median_noise(
-    residuals: &[Option<[f64; 2]>],  // n_obs, BundleAdjustment::final_round's
+    residual_norms: &[f64],          // n_obs, BundleAdjustment::residual_norms; +∞ where invalid
     obs_img: &[u32],
     included: &[bool],
     keypoint_scales: Option<&[f64]>, // n_obs; needed under keypoint_scale
@@ -241,6 +244,7 @@ so it is off by default.
 pub struct ImageClassOptions {
     pub inlier_sigmas: f64,      // the inlier test, in units of σ (5)
     pub stuck_fraction: f64,     // the share within the test below which an image is stuck
+    pub leave_stuck_fraction: f64, // the higher share a stuck image needs to be fitting again
     pub min_observations: usize, // fewer observations of finite points: unconstrained
 }
 
@@ -251,7 +255,7 @@ pub struct ImageClassification {
 }
 
 pub fn classify_images(
-    residuals: &[Option<[f64; 2]>],
+    residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],
     point_at_infinity: &[bool],
@@ -333,7 +337,7 @@ pub struct MismatchReport {
 }
 
 pub fn test_mismatches(
-    residuals: &[Option<[f64; 2]>],
+    residual_norms: &[f64],
     obs_img: &[u32],
     obs_pt: &[u32],
     classes: &ImageClassification,
@@ -381,8 +385,8 @@ same kind of margin: an observation set aside at 5σ is re-admitted only below
 a smaller multiple, and an image leaves the stuck class only above a higher
 share than the one that put it there. Without the margin, an observation near
 the bound changes side as the solve moves it by a fraction of σ. In the
-measurements below, a version of the passes with no margin changed 0.1 to
-0.3% of its observation set on every pass and ran until its 5-pass cap.
+measurements below, a version of the passes changed 0.1 to 0.3% of its
+observation set on every pass and ran until its 5-pass cap.
 
 ### (h) The passes
 
@@ -424,7 +428,7 @@ pub fn bundle_adjust_in_passes(
     inclusion: Inclusion,
     options: &AdjustmentPassesOptions,
     progress: &Progress<'_>,
-) -> Result<AdjustmentPasses, BaInputError>;
+) -> Result<AdjustmentPasses, AdjustmentPassesError>; // a BaInputError or an InclusionInputError
 ```
 
 Each pass: measure σ, classify the images, resect the stuck ones, test the
@@ -495,14 +499,14 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 | The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | a Schedule box with the presets *Default (trims outliers)* and *Keep every observation*, checked by `check_schedule`; the Action Log names a schedule that is not the default ([state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)) | the passes, with a checkbox for the decision steps in place of the Schedule box (off is one plain solve, the *Keep every observation* case); the report lists the set-aside observations and points and the stuck and unconstrained images |
 | The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | a `schedule` argument of `(trim_px, loss_scale)` pairs | the same switch as the dialog, and the lists in its answer |
 | `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | `EditedReconstruction.bundle_adjust` at the default schedule | the same binding at the default passes, printing σ and the counts. The pycolmap path is unchanged |
-| The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust` and `bundle_adjust_point_subset` | a `schedule` argument | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
+| The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
 | The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | `PointSubsetAdjustmentOptions::schedule` and `inlier_px` (3 px) | the passes over the point subset, and an inlier count in units of σ |
 | Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment | the adjustment step as above: a short pass limit for the growth adjustments, the default passes for the finish |
 | The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | `DEFAULT_SCHEDULE`, and each image's observations counted under its last trim, 4 px | the passes, and the count within the inlier test |
 | [examples/scanlines_race.rs](../../crates/sfmtool-core/examples/scanlines_race.rs) and [scripts/scanlines_race_early_stop.py](../../scripts/scanlines_race_early_stop.py) | the default schedule or one `(inf, 1000)` round | the passes, or one plain solve |
 
-No seed script is checked in; the measurements' scripts are not in the
-repository.
+The measurements' scripts are not in the repository, so none of them is a
+caller to migrate.
 
 **What happens to the schedule's types.** `BaSchedule`, `DEFAULT_SCHEDULE`,
 `GROW_SCHEDULE`, `check_schedule` and the refusals `EmptySchedule`,
@@ -586,8 +590,7 @@ every observation.
 
 The 143-image capture has 7 posed images with no observations, one of them
 about 29 km from the rest, and about 30 with fewer than 10. No adjustment can
-move those. Re-resection never ran: no RANSAC pose beat an image's current
-one. The approaches disagreed by 0.10° to 0.24° at the median and 1.6° to
+move those. Re-resection never triggered. The approaches disagreed by 0.10° to 0.24° at the median and 1.6° to
 8.8° for the worst images, all among the weakly observed ones. The subset
 pipeline failed on one or two of three seeds. On a later version of the
 capture the passes named 773 inconsistent observations and 145 points. The
