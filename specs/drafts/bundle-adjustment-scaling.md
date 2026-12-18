@@ -664,8 +664,9 @@ A subset chosen by the covisibility and point-cloud distribution of
 `sfm xform --include-by-distribution`
 ([select-by-distribution-command.md](../cli/reconstruction/xform/select-by-distribution-command.md))
 did no better than a random one on the whole: it was within the spread of
-random subsets on most captures, worse on two, and better for the worst image
-on one. Choosing took 58 to 112 s on the walking video and 2 to 12.5 min on
+random subsets on most captures, worse for the worst image on the backyard and
+rig captures and on the 349-image capture at the full perturbation, and better
+for the worst image on the tabletop. Choosing took 58 to 112 s on the walking video and 2 to 12.5 min on
 the large captures, and one choice was stopped at 15 min, where the whole
 random pipeline takes seconds. A random subset fails by leaving parts of the
 capture weakly constrained: single runs ended up to 14.3° off on the 85-image
