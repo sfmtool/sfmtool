@@ -96,8 +96,9 @@ hand-kept views where the step judges 23,432.
 *Question:* the masked-plane normal writes a view's visibility bits, and its
 third rule, the cell-shift test ([masked-plane-normal.md § Visibility
 bits](../bench/masked-plane-normal.md#visibility-bits)), clears some of
-them; colour consistency is to sit beside it as a factor of the mask. How
-much of what the cell-shift test cleared does the colour test also find?
+them; for a view of a calibrated image the colour test replaces that rule.
+How much of what the cell-shift test cleared does the colour test also
+find?
 
 The file is the maintainer's local `dino_dog_toy_solve_v01-with-surfaces.sfmr`
 (not checked in; 6,156 points, 28,456 observations, 85 images, patch
@@ -127,9 +128,9 @@ normal wrote.
 *Result:* the two tests find different texels. The colour test flags 2% of
 what the cell-shift test cleared, and what the cell-shift test clears is
 what a view displaced by under a texel reads as: a shift of its cell against
-the surface, and no colour difference outside the one-texel tolerance. As a
-factor of the mask the colour test adds to the cell-shift test rather than
-standing in for it.
+the surface, and no colour difference outside the one-texel tolerance.
+Where the colour test replaces the cell-shift rule, a view displaced by
+under a texel keeps those bits.
 
 Measured again, the colour test flags 112,398 texels in 780 views of the
 file's measured points, where the table has 110,581 in 791; the table's

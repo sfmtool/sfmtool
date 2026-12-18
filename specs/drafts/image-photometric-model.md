@@ -261,15 +261,21 @@ spec is what holds:
   among the views with no flag;
 - the step writes no visibility bit. The stage divides the work in two: the
   step judges every view by colour and retires the views flagged over their
-  limit, and the masked-plane normal writes the mask, the visibility bits,
-  with colour consistency by the step's statistic as one of the factors of
-  its membership. One array has one writer, so the cell-shift test's bits
-  are not set again by the step, and a masked-plane normal run after the
-  step does not undo what the step found.
+  limit, and the masked-plane normal writes the mask, the visibility bits.
+  One array has one writer, so the cell-shift test's bits are not set again
+  by the step, and a masked-plane normal run after the step does not undo
+  what the step found;
+- colour is a per-view bit rule of the masked-plane normal: for a view of an
+  image the colour model calibrates, the colour test replaces the cell-shift
+  rule (the view's cell shift strongly against the surface), by the step's
+  statistic, its position tolerance and the reconstruction's bar and
+  minimum region; a view of an image that is not calibrated keeps the
+  cell-shift rule
+  ([core/bench/masked-plane-normal.md § Visibility bits](../core/bench/masked-plane-normal.md#visibility-bits)).
 
-Not built: a viewer edit for the step; colour consistency as a factor of the
-masked-plane normal's membership, and the masked-plane normal reading
-through the colour model; the format version in which
+Not built: a viewer edit for the step; the colour test as the masked-plane
+normal's bit rule for a view of a calibrated image, and the masked-plane
+normal reading through the colour model; the format version in which
 `applied_to.visibility_bits` is `true`; and the colour reading of a view
 against the stored bitmap, its bars and Track View's display of it. The
 binding and the command are

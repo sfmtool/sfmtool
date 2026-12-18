@@ -331,11 +331,11 @@ from the observations they keep.
 **The step writes no visibility bit.** Every view it keeps, flagged or
 not, judged or not, holds the bits it held before, on a measured point and
 on a flat one. A point's visibility bits are its patch surface's mask, and
-the masked-plane normal writes them
-([masked-plane-normal.md § Visibility bits](../bench/masked-plane-normal.md#visibility-bits)),
-with colour consistency, by this step's statistic, as one of the factors of
-its membership
-([image-photometric-model.md § Stage 2](../../drafts/image-photometric-model.md#stage-2-masking-and-judging-through-the-colour-model)).
+the masked-plane normal writes them: the colour test replaces the
+cell-shift rule for a view of a calibrated image, by this step's statistic,
+position tolerance, bar and minimum region
+([masked-plane-normal.md § Visibility bits](../bench/masked-plane-normal.md#visibility-bits),
+[image-photometric-model.md § Stage 2](../../drafts/image-photometric-model.md#stage-2-masking-and-judging-through-the-colour-model)).
 With one writer, a bit the masked-plane normal's cell-shift test cleared is
 not set again by this step, and a masked-plane normal run after this step
 does not undo what it decided. The two tests find different texels: on a
