@@ -11,6 +11,8 @@ pub mod absolute_pose;
 pub mod affine_factorization;
 pub mod baseline_direction;
 pub mod bundle_adjust;
+pub mod bundle_adjust_in_passes;
+pub mod bundle_adjust_inclusion;
 pub mod camera_intrinsics;
 pub mod convention;
 pub mod epipolar_estimation;
@@ -59,6 +61,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     rotation_init::register(m)?;
     rotation_only::register(m)?;
     bundle_adjust::register(m)?;
+    bundle_adjust_inclusion::register(m)?;
+    bundle_adjust_in_passes::register(m)?;
     baseline_direction::register(m)?;
     reconstruction_growth::register(m)?;
     most_correspondences_first::register(m)?;

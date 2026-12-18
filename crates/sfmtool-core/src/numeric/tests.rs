@@ -468,6 +468,11 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
         "delegates: the shared median of the projected patch radii it gathers",
     ),
     (
+        "sfmtool-py/src/geometry/bundle_adjust_inclusion.rs",
+        "median_noise",
+        "delegates: the Python binding of the decision steps' noise estimate, which calls it",
+    ),
+    (
         "sfmtool-core/src/reconstruction/bundle_adjust.rs",
         "median_residual",
         "delegates: the shared median of the finite residuals of the points that survived",
