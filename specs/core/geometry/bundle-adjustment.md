@@ -480,7 +480,10 @@ observations the round may not solve over, and the plain solve decides each:
   observation, and the anchors are the kernel's, bit for bit, since the sums
   run in the same order; an observation with no valid residual counts, as it
   does in the kernel. Leaving an observation out is then, bit for bit, the
-  same solve as removing it from the arrays.
+  same solve as removing it from the arrays wherever the two values below
+  come out the same: with no released spline trend whose reach its pixel
+  sets, and with no observation's in-front verdict changed by the floor's
+  median moving.
 - **[The in-front floor](#the-in-front-floor)'s median** reads every supplied
   observation of a finite point, as the kernel's does. It is a length the
   scene states, and the floor sits four orders of magnitude under the nearest
@@ -1146,9 +1149,11 @@ newly stuck one would be resected by the next pass, so either needs another.
 Every other class change has been acted on within the pass that made it: the
 mismatch test reads the classes the same pass wrote. An image that stays stuck
 because its resection finds nothing better is tried again on each pass but
-does not hold the passes open. The returned inclusion can differ from the last
-solve's set by up to `settled_fraction`; at the default of 0.1% that is a
-handful of observations in a thousand. The default, and `max_passes` 8, are
+does not hold the passes open. The returned inclusion of settled passes can
+differ from the last solve's set by up to `settled_fraction`, at the default
+of 0.1% a handful of observations in a thousand; at the pass limit it holds
+the last pass's decisions, which no solve has run over, however many they
+changed. The default, and `max_passes` 8, are
 provisional: the draft's measurements, with no margins, changed 0.1 to 0.3% of
 the observations every pass and ran into a 5-pass cap, and the margins of the
 decision steps are there to stop that. With `max_passes` 1 and every step

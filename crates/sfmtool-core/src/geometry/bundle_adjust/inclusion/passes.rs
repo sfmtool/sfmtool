@@ -243,9 +243,10 @@ pub struct PassReport {
 pub struct AdjustmentPasses {
     /// The last pass's solve, whose residual norms, cameras, image
     /// adjustments and point representations are those of the state
-    /// returned. `None` where no solve ran: the call was cancelled before the
-    /// first, or the start had no residual to measure the first solve's noise
-    /// level over.
+    /// returned, its residual norms all `+∞` after a degenerate exit, as the
+    /// solve reports them there. `None` where no solve ran: the call was
+    /// cancelled before the first, or the start had no residual to measure the
+    /// first solve's noise level over.
     pub solve: Option<BundleAdjustment>,
     /// The decisions as the last pass left them.
     pub inclusion: Inclusion,
