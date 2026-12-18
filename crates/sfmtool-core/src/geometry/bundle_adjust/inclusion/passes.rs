@@ -36,8 +36,8 @@ mod tests;
 /// The default loss scales of the passes' solves, in units of the noise level:
 /// the first pass's, the second's, and every later pass's. They are the
 /// default schedule's 5, 2 and 1 px at a noise level of 1/8 px. Measured: no
-/// other schedule tried did better across captures
-/// (`specs/core/geometry/bundle-adjustment-measurements.md` § "The passes'
+/// other schedule tried moved the worst rotation error by more than about
+/// 0.05° (`specs/core/geometry/bundle-adjustment-measurements.md` § "The passes'
 /// defaults").
 pub const DEFAULT_PASS_LOSS_SCALE_SIGMAS: [f64; 3] = [40.0, 16.0, 8.0];
 

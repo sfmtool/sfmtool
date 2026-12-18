@@ -1129,14 +1129,15 @@ nothing to measure, no solve runs, and the passes end `Degenerate`.
 40, 16 and then 8 times σ, the default schedule's 5, 2 and 1 px at a σ of 1/8
 px, and the guard sets aside, for one solve, an observation 20 times σ or
 more from where the solve starts. Both are measured: no other loss
-schedule and no other guard tried did better across the captures of
+schedule and no other guard tried moved the worst rotation error by more
+than about 0.05° on the captures of
 [bundle-adjustment-measurements.md § The passes' defaults](bundle-adjustment-measurements.md#the-passes-defaults),
 and without the guard the passes moved sound images further on a capture
 whose camera model fails over part of the image. The guard is what keeps a
-stuck image whose resection fails from dragging the rest: the decision steps leave a
-stuck image's observations included, so that a solve can pull a misplaced
-image back, and the guard leaves out of each solve those of them that its
-start puts far off, the whole image where its pose is wrong.
+stuck image whose resection fails from dragging the rest: the decision steps
+leave a stuck image's observations included, so that a solve can pull a
+misplaced image back, and the guard leaves out of each solve those of them
+that its start puts far off, the whole image where its pose is wrong.
 
 **Re-triangulating set-aside points.** A point set aside takes no part in the
 solve, so nothing else moves it, and its residuals on the next pass would be
@@ -1174,15 +1175,13 @@ does not hold the passes open. The returned inclusion of settled passes can
 differ from the last solve's set by up to `settled_fraction`, at the default
 of 0.3% three observations in a thousand; at the pass limit it holds the
 last pass's decisions, which no solve has run over, however many they
-changed. Both defaults are measured, and the share was raised from 0.1%.
-Even with the margins the share changed does not reach 0 on every capture:
-on two captures a share of 0 ran the passes to their limit while the share
-changed fell under 0.1% and stayed there, and 0.3% settled one or two passes
-sooner than 0.1% on six of seven captures, with no rotation error worse by
-more than 0.04°. Passes that settle took at most 5 in the measurements, and
-those that reached the limit of 8 did not settle at 16 either. With
-`max_passes` 1 and every step
-off (no guard, a `stuck_fraction` of 0, an infinite `set_aside_sigmas` and a
+changed. Both defaults are measured. Even with the margins the share
+changed does not reach 0 on every capture: on two captures a share of 0 ran
+the passes to their limit while the share changed fell under 0.1% and stayed
+there, and 0.3% settled up to two passes sooner than 0.1%, with no rotation
+error worse by more than 0.04°. Passes that settle took at most 5 in the
+measurements, and those that reached the limit of 8 did not settle at 16
+either. With `max_passes` 1 and every step off (no guard, a `stuck_fraction` of 0, an infinite `set_aside_sigmas` and a
 `min_track` of 0) the call is one plain solve over `inclusion` at the start's
 σ, bit for bit.
 
