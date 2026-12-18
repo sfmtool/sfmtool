@@ -244,6 +244,27 @@ from ..xform._arg_parser import (
     ),
 )
 @click.option(
+    "--clear-inconsistent-colour",
+    is_flag=False,
+    flag_value="",
+    multiple=True,
+    help=(
+        "Find, through the colour model, the texels where one view of a point "
+        "differs in colour from what the point's other views agree on, by more "
+        "than two nearly identical views of the reconstruction differ: an "
+        "occluder, a highlight or sheen, or a shadow that moved. A view of a "
+        "measured patch surface has its visibility bits cleared there, and a "
+        "view flagged over 0.33 of its texels (0.5 on a flat patch) has its "
+        "observation retired; a point left with fewer than two observations "
+        "is dropped. Optional comma-separated key=value params, the binding's "
+        "settings (e.g. 'max_flagged_share_surface=0.5,min_null_pairs=50'). "
+        "Requires an embedded_patches reconstruction whose colour model "
+        "calibrates an image (run --calibrate-colour-model first); reads the "
+        "workspace source images, which must still be present where it was "
+        "created."
+    ),
+)
+@click.option(
     "--drop-thumbnails",
     is_flag=True,
     multiple=True,
@@ -524,6 +545,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     Colour model:
       --calibrate-colour-model [images=WHICH]  Calibrate the colour model, jointly or images=uncalibrated only (reads source images)
       --drop-colour-model                 Reset the colour model to the identity model
+      --clear-inconsistent-colour [PARAMS]  Clear or retire views whose colour differs from the point's other views (reads source images)
 
     \b
     Heavy columns:
@@ -634,6 +656,11 @@ def xform(ctx, input_path, output_path, **kwargs):
         sfm xform added.sfmr out.sfmr --calibrate-colour-model images=uncalibrated
 
     \b
+        # Calibrate the colour model, then clear the views whose colour
+        # differs from their points' other views
+        sfm xform in.sfmr out.sfmr --calibrate-colour-model --clear-inconsistent-colour
+
+    \b
         # Re-render the patch bitmaps at a different resolution
         sfm xform in.sfmr out.sfmr --drop-patch-bitmaps --add-patch-bitmaps resolution=32
     """
@@ -687,6 +714,7 @@ def xform(ctx, input_path, output_path, **kwargs):
             "--camera-model, --drop-image-adjustments, --bundle-adjust, --refine-normals, --refine-keypoints, "
             "--localize-keypoints, --fill-surface-gaps, --to-embedded-patches, --to-patch-surfaces, "
             "--drop-patch-surfaces, --calibrate-colour-model, --drop-colour-model, "
+            "--clear-inconsistent-colour, "
             "--drop-thumbnails, --drop-patch-bitmaps, --add-thumbnails, "
             "--add-patch-bitmaps, --minimal, "
             "--align-to, --align-to-input"

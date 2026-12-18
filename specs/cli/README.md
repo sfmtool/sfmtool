@@ -269,6 +269,7 @@ naming each such image, the `.sift` path tried and the image path tried.
 | `--scale-to-median-measurement` | [scale-to-median-measurement-command.md](reconstruction/xform/scale-to-median-measurement-command.md) |
 | `--calibrate-colour-model` | [calibrate-colour-model-command.md](reconstruction/xform/calibrate-colour-model-command.md) |
 | `--drop-colour-model` | [drop-colour-model-command.md](reconstruction/xform/drop-colour-model-command.md) |
+| `--clear-inconsistent-colour` | [clear-inconsistent-colour-command.md](reconstruction/xform/clear-inconsistent-colour-command.md) |
 
 ## Visualization
 

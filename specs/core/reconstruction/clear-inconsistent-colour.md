@@ -33,7 +33,11 @@ with its statistic in
 [inconsistent_colour/statistic.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/statistic.rs)
 and its rule in
 [inconsistent_colour/rule.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/rule.rs).
-It has no binding, command or viewer edit.
+Python calls it as `SfmrReconstruction.clear_inconsistent_colour`
+([python-bindings.md § "Clearing inconsistent colour"](../../python-bindings.md#clearing-inconsistent-colour)),
+and `sfm xform --clear-inconsistent-colour` runs it
+([clear-inconsistent-colour-command.md](../../cli/reconstruction/xform/clear-inconsistent-colour-command.md)).
+It has no viewer edit.
 
 ```rust
 pub const MAX_FLAGGED_SHARE_SURFACE: f32 = 0.33;
@@ -66,6 +70,10 @@ pub fn clear_inconsistent_colour_at_views(
     options: &ClearInconsistentColourOptions,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, ClearInconsistentColourReport), ClearInconsistentColourError>;
+
+pub fn can_clear_inconsistent_colour(
+    recon: &SfmrReconstruction,
+) -> Result<(), ClearInconsistentColourError>;
 
 pub enum ColourDecision { Clean, KeptWhole, Cleared, Retired, NotJudged(NotJudgedReason) }
 
@@ -127,6 +135,10 @@ pub struct ClearInconsistentColourReport {
   calibrated image, a reconstruction with no inline keypoints or unreadable
   patch frames, a wrong view count, a cancelled call, a photograph read
   that failed. No input panics.
+- `can_clear_inconsistent_colour` is the check `clear_inconsistent_colour_at_views`
+  makes of the reconstruction before it renders a view (a calibrated image,
+  inline keypoints), so a caller that reads the photographs for the step, as the
+  binding does, refuses first, with the step's own error.
 
 ```rust
 use sfmtool_core::camera::sampler::RegionPool;

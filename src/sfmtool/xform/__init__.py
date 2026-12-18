@@ -21,6 +21,7 @@ from ._filter_by_reprojection_error import FilterByReprojectionErrorTransform
 from ._filter_by_zncc_self_similarity_radius import (
     FilterByZnccSelfSimilarityRadiusTransform,
 )
+from ._inconsistent_colour import ClearInconsistentColourTransform
 from ._heavy_columns import (
     AddPatchBitmapsTransform,
     AddThumbnailsTransform,
@@ -93,6 +94,7 @@ __all__ = [
     "DropPatchSurfacesTransform",
     "CalibrateColourModelTransform",
     "DropColourModelTransform",
+    "ClearInconsistentColourTransform",
     "DropThumbnailsTransform",
     "DropPatchBitmapsTransform",
     "AddThumbnailsTransform",

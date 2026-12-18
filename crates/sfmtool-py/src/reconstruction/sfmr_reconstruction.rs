@@ -2041,6 +2041,184 @@ impl PySfmrReconstruction {
         Ok((Self::new(inner), d))
     }
 
+    /// Clear inconsistent colour: through the colour model, find the texels
+    /// where one view of a point differs in colour from what the point's
+    /// other views agree on, by more than two nearly identical views of the
+    /// reconstruction differ, and return a new reconstruction with those
+    /// views' visibility bits cleared there, or their observations retired
+    /// where too much of the patch is flagged, with the report. This
+    /// reconstruction is unchanged
+    /// (``specs/core/reconstruction/clear-inconsistent-colour.md``).
+    ///
+    /// A view is judged where its image is calibrated, the point has a patch
+    /// frame, is not held or ranged by a constraint and has at least two such
+    /// views. A view of a point with a measured patch surface whose flagged
+    /// share of its read texels is over ``max_flagged_share_surface`` is
+    /// retired, and one at or under it is ``cleared``: it holds the bits the
+    /// surface's geometry gives it less its flagged texels. A flagged view of
+    /// a flat point is retired over ``max_flagged_share_flat`` and otherwise
+    /// ``kept_whole``, with no bit written. A point left with fewer than two
+    /// observations is dropped. Where a point's reference view has a flagged
+    /// texel, the reference view is chosen again, and the stored bitmap and
+    /// readings of each point whose bits or reference changed are rendered
+    /// and read again.
+    ///
+    /// ``images`` and ``progress`` are as :meth:`calibrate_colour_model`
+    /// takes them; the phases are ``read noise floors``, ``read null views``
+    /// and ``judge views``, each with a count of ``points``, then ``choose
+    /// references`` and ``write back``. A keyword left ``None`` takes the
+    /// Rust default: ``texel_quantile`` 0.9973 and ``view_quantile`` 0.99
+    /// (each in ``(0, 1)``), ``max_flagged_share_surface`` 0.33 and
+    /// ``max_flagged_share_flat`` 0.5 (each in ``[0, 1]``),
+    /// ``min_null_pairs`` 100, ``pair_max_angle_deg`` 5 (in ``(0, 180]``),
+    /// ``pair_max_scale_ratio`` 1.15 (finite, at least 1) and ``sampler``
+    /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
+    /// ``"anisotropic"``).
+    ///
+    /// Returns ``(SfmrReconstruction, report)``. The report is a dict:
+    /// ``bar`` (the bar on ``q``, ``inf`` where no null view was read),
+    /// ``min_region_texels``, ``null`` (``"near_identical_pairs"`` or
+    /// ``"all_views"``, what the bar and the minimum region were read from),
+    /// ``null_pair_count``, ``null_view_count``, ``noise_floors_levels``
+    /// (``(3, 2)`` float32: per plane, level and two chroma, the floor that
+    /// does not depend on a view's scale and the one that falls with it, in
+    /// stored levels), ``noise_floors_fitted``; ``counts``, ``flat`` and
+    /// ``surface``, the decisions over every view, the views of flat points
+    /// and those of points with a measured surface, each a dict of
+    /// ``judged``, ``clean``, ``kept_whole``, ``cleared``, ``retired``,
+    /// ``flagged``, ``not_judged`` (a dict of the count per reason),
+    /// ``not_judged_total``, ``read_texels``, ``flagged_texels``,
+    /// ``brighter``, ``darker`` and ``chroma``; one entry per observation of
+    /// this reconstruction, in its track order: ``observation_decisions``
+    /// (uint8 codes indexing ``decision_names``: ``"clean"``,
+    /// ``"kept_whole"``, ``"cleared"``, ``"retired"``, ``"not_judged"``),
+    /// ``observation_not_judged_reasons`` (uint8 codes indexing
+    /// ``not_judged_reason_names``: ``"image_not_calibrated"``,
+    /// ``"no_photograph"``, ``"no_patch"``, ``"point_constrained"``,
+    /// ``"too_few_calibrated_views"``, ``"no_texel_read"``; 255 for a judged
+    /// view), ``observation_read_texels`` and
+    /// ``observation_flagged_texels`` (uint32), ``observation_directions``
+    /// (uint8 codes indexing ``direction_names``: ``"brighter"``,
+    /// ``"darker"``, ``"chroma"``; 255 for a view with no flagged texel);
+    /// per image, ``image_judged``, ``image_clean``, ``image_kept_whole``,
+    /// ``image_cleared``, ``image_retired``, ``image_flagged`` (uint32),
+    /// ``image_not_judged`` (``(N, 6)`` uint32, columns in
+    /// ``not_judged_reason_names`` order), ``image_read_texels`` and
+    /// ``image_flagged_texels`` (uint64) and
+    /// ``image_flagged_share_of_judged`` (float32); per point of this
+    /// reconstruction, ``point_measured``, ``point_observations_before``,
+    /// ``point_observations_after``, ``point_judged``, ``point_flagged``,
+    /// ``point_retired``, ``point_reference_flagged`` and ``point_dropped``;
+    /// one entry per point whose reference view had a flagged texel,
+    /// ``reference_change_points``, ``reference_change_from_images``,
+    /// ``reference_change_from_flagged_shares``,
+    /// ``reference_change_to_images`` (int64, ``-1`` where the point has no
+    /// reference left) and ``reference_change_outcomes`` (uint8 codes
+    /// indexing ``reference_outcome_names``: ``"replaced_by_unflagged"``,
+    /// ``"replaced_by_least_flagged"``, ``"replaced_by_not_judged"``,
+    /// ``"kept"``, ``"no_reference"``); ``dropped_points`` (uint32, the
+    /// points dropped in this reconstruction's numbering, ascending);
+    /// ``rows_changed``, the visibility rows changed; ``remade``
+    /// (``"nothing_to_remake"``, ``"rendered_again"``, or ``"cleared"`` where
+    /// an image had no photograph, the bitmap column was dropped and the
+    /// changed points' readings cleared); and ``changed``. Its arrays are
+    /// read-only.
+    ///
+    /// Raises:
+    ///     ValueError: An option is out of its range or ``sampler`` is not a
+    ///         sampler's name; the colour model has no calibrated image
+    ///         (calibrate it first with :meth:`calibrate_colour_model`) or
+    ///         the reconstruction stores no inline keypoints, which are
+    ///         refused before ``images`` is read; ``images`` is not one
+    ///         image per image; or the patch frames do not agree with the
+    ///         points.
+    ///     OverflowError: A count is negative.
+    ///     RuntimeError: A photograph could not be read.
+    ///     InterruptedError: ``progress`` was cancelled.
+    #[pyo3(signature = (
+        images,
+        *,
+        texel_quantile = None,
+        view_quantile = None,
+        max_flagged_share_surface = None,
+        max_flagged_share_flat = None,
+        min_null_pairs = None,
+        pair_max_angle_deg = None,
+        pair_max_scale_ratio = None,
+        sampler = None,
+        progress = None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn clear_inconsistent_colour<'py>(
+        &self,
+        py: Python<'py>,
+        images: &Bound<'py, PyAny>,
+        texel_quantile: Option<f64>,
+        view_quantile: Option<f64>,
+        max_flagged_share_surface: Option<f32>,
+        max_flagged_share_flat: Option<f32>,
+        min_null_pairs: Option<usize>,
+        pair_max_angle_deg: Option<f64>,
+        pair_max_scale_ratio: Option<f64>,
+        sampler: Option<&str>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
+    ) -> PyResult<(Self, Bound<'py, PyDict>)> {
+        use crate::progress::{run, Watch};
+        use sfmtool_core::camera::sampler::RegionPool;
+        use sfmtool_core::reconstruction::inconsistent_colour::{
+            can_clear_inconsistent_colour, clear_inconsistent_colour_at_views,
+        };
+
+        let options = crate::inconsistent_colour::options(
+            texel_quantile,
+            view_quantile,
+            max_flagged_share_surface,
+            max_flagged_share_flat,
+            min_null_pairs,
+            pair_max_angle_deg,
+            pair_max_scale_ratio,
+            sampler,
+        )?;
+        // Refuse the settings, and a reconstruction the step cannot read,
+        // before the photographs are decoded; the step refuses both itself.
+        options.validate().map_err(crate::helpers::kernel_err)?;
+        can_clear_inconsistent_colour(&self.inner).map_err(crate::helpers::kernel_err)?;
+        let posed = crate::patches::views::PosedViews::from_reconstruction(&self.inner);
+        let pyramids = crate::patches::views::resolve_pyramids(&posed, images)?;
+        let views: Vec<_> = crate::bench::views_of(&posed, &pyramids)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let recon = &self.inner;
+        // The points are rendered on the rayon pool.
+        let (inner, report) = run(py, progress.as_deref(), Watch::Polled, |p| {
+            clear_inconsistent_colour_at_views(
+                recon,
+                &views,
+                &RegionPool::for_kernel_call(),
+                &options,
+                p,
+            )
+        })?
+        .map_err(crate::helpers::kernel_err)?;
+        let report = crate::inconsistent_colour::report_to_py(py, &report)?;
+        Ok((Self::new(inner), report))
+    }
+
+    /// Why :meth:`clear_inconsistent_colour` cannot run on this
+    /// reconstruction, as the sentence of the ``ValueError`` it would raise
+    /// before reading its images, or ``None`` where it can: the colour model
+    /// has a calibrated image and the reconstruction stores inline
+    /// keypoints. It is the check the step makes.
+    #[getter]
+    fn clear_inconsistent_colour_refusal(&self) -> Option<String> {
+        sfmtool_core::reconstruction::inconsistent_colour::can_clear_inconsistent_colour(
+            &self.inner,
+        )
+        .err()
+        .map(|e| e.to_string())
+    }
+
     /// Decide every point with the point-or-bearing test and store it the way
     /// its verdict says, returning a new reconstruction and what changed.
     ///

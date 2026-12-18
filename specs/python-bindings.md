@@ -670,6 +670,50 @@ curve its record was fitted with, or resets it:
 [core/reconstruction/colour-model.md § The operations](core/reconstruction/colour-model.md#the-operations)
 gives the rule of every other operation.
 
+### Clearing inconsistent colour
+
+`SfmrReconstruction.clear_inconsistent_colour(images, *,
+texel_quantile=None, view_quantile=None, max_flagged_share_surface=None,
+max_flagged_share_flat=None, min_null_pairs=None, pair_max_angle_deg=None,
+pair_max_scale_ratio=None, sampler=None, progress=None)` runs the
+`sfmtool-core` step `clear_inconsistent_colour_at_views` and returns
+`(reconstruction, report)`, leaving the input as it is
+([core/reconstruction/clear-inconsistent-colour.md](core/reconstruction/clear-inconsistent-colour.md)).
+`images` and `progress` are as the colour calibrations take them
+([§ "The colour model"](#the-colour-model)): one decoded image per image, or
+an `ImagePyramidSet`, and a `sfmtool.progress.Progress` run under
+`Watch::Polled`. The keywords are the fields of
+`ClearInconsistentColourOptions`, a keyword left `None` taking its default
+(0.9973, 0.99, 0.33, 0.5, 100, 5, 1.15 and `"per_view"`). A value out of
+range raises `ValueError` before a list of images is built into pyramids
+(`ClearInconsistentColourOptions::validate`), as does a `sampler` that is not
+`per_view`, `bilinear`, `bilinear_mip` or `anisotropic`, and a negative
+`min_null_pairs` raises `OverflowError`. A colour model with no calibrated
+image, and a reconstruction with no inline keypoints, raise `ValueError`
+before the images are read too; the read-only property
+`clear_inconsistent_colour_refusal` is the sentence of that `ValueError`, or
+`None` where the step can run, from the check the step makes
+(`can_clear_inconsistent_colour`). A cancelled `Progress` raises
+`InterruptedError` and a photograph that cannot be read `RuntimeError`
+(the core's `ClearInconsistentColourError` goes through `kernel_err`).
+
+The report is a dict of the core's `ClearInconsistentColourReport`: the
+bar, the minimum region, what they were read from (`null`,
+`"near_identical_pairs"` or `"all_views"`) and the pair and null view
+counts, the noise floors and whether they were fitted; `counts`, `flat` and
+`surface`, each the decision counts as a dict with the views not judged per
+reason; per observation of the input, in its track order, the decision, the
+not-judged reason, the read and flagged texels and the direction, each
+decision, reason and direction a `uint8` code indexing a list the report
+carries (`decision_names`, `not_judged_reason_names`, `direction_names`),
+with 255 where a view has no reason or no direction; per image and per point
+the same counts as columns; the points whose reference view was flagged,
+with the image before and after (`-1` for none) and the outcome, a code
+indexing `reference_outcome_names`; the points dropped, in the input's
+numbering; the rows changed, how the bitmaps and readings were left
+(`remade`) and whether anything changed. Its arrays are read-only. The
+method's docstring lists every key.
+
 ## Signal handlers during a run
 
 Every binding that takes `progress` runs Python's signal handlers while its
@@ -877,6 +921,7 @@ Paths in the *Source* column are relative to
 | | `SfmrReconstruction.triangulation_diagnostics` | [batch-triangulation-api.md](core/reconstruction/batch-triangulation-api.md) |
 | | `SfmrReconstruction.find_points_at_infinity` | [find-points-at-infinity.md](cli/reconstruction/xform/find-points-at-infinity.md) |
 | | `SfmrReconstruction.colour_model`, `calibrate_colour_model`, `calibrate_uncalibrated_images`, `drop_colour_model`, with the dicts and settings in [colour_model.rs](../crates/sfmtool-py/src/colour_model.rs) | [colour-model.md](core/reconstruction/colour-model.md); § "The colour model" above |
+| | `SfmrReconstruction.clear_inconsistent_colour`, `clear_inconsistent_colour_refusal`, with the report and settings in [inconsistent_colour.rs](../crates/sfmtool-py/src/inconsistent_colour.rs) | [clear-inconsistent-colour.md](core/reconstruction/clear-inconsistent-colour.md); § "Clearing inconsistent colour" above |
 | [reconstruction/edited.rs](../crates/sfmtool-py/src/reconstruction/edited.rs) | `EditedReconstruction`, `PointMap` | [edited-reconstruction.md](core/reconstruction/edited-reconstruction.md) |
 | | `EditedReconstruction.bundle_adjust` | [bundle-adjust.md](core/reconstruction/bundle-adjust.md) |
 | | `EditedReconstruction.move_camera` | [move-camera.md](core/reconstruction/move-camera.md) |

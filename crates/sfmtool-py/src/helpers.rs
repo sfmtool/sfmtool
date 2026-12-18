@@ -133,6 +133,9 @@ photograph_failure! {
     sfmtool_core::reconstruction::colour_model::ColourCalibrationError {
         cancelled: [Cancelled], photograph: [Photograph], wraps: [],
     },
+    sfmtool_core::reconstruction::inconsistent_colour::ClearInconsistentColourError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
     sfmtool_core::patch::spawn::SpawnError {
         cancelled: [], photograph: [Photograph], wraps: [],
     },

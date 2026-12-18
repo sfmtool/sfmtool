@@ -55,10 +55,36 @@ ground truth was run with its position guard, which the step does not have.
 Near-identical pairs found: 5,006 (dino ground truth), 318, 1,441, 1,445,
 4,287, 364 and 2,056, in the table's order.
 
-The dino ground truth with the views the bench's geometry search brings
-back, which the study measured as its main population, was not measured:
-that reconstruction was built by the study's scripts through the Python
-binding from tiles it had saved, and the step has no binding to hand it to.
+### With the views the geometry search brings back
+
+The study's main population is the dino ground truth with the views the
+bench's geometry search brings back added as observations: 14,305 views of
+images a point's track lacks, found by `sfmtool.bench.search_geometry` from
+each point's reference view at a relative ZNCC of at least 0.7, each at the
+pixel the search localised it at. The study kept the search's output; the
+same views were added to the ground truth through
+`clone_with_changes` (tracks and inline keypoints), the result calibrated by
+`calibrate_colour_model` and given to the binding,
+`SfmrReconstruction.clear_inconsistent_colour`, at its defaults, on the
+branch that added the binding. Views flagged / over 0.33 / over 0.5, the
+study's figures with its position guard off:
+
+| Views | Step: flagged / > 0.33 / > 0.5 | Study: flagged / > 0.33 / > 0.5 |
+|---|---|---|
+| all, 37,737 (study 37,715) | 4,939 / 1,925 / 1,474 | 4,925 / 1,919 / 1,458 |
+| hand-kept, 23,432 (study 23,410) | 1,760 / 498 / 342 | 1,749 / 488 / 333 |
+| brought back, 14,305 | 3,179 / 1,427 / 1,132 | 3,176 / 1,431 / 1,125 |
+
+The step's bar is 4.66 and its minimum region 21 texels, read from 8,566
+null views of 8,570 near-identical pairs; the study's were 4.66 and 21 from
+8,551 null pairs. The calibration's held-out leftover is 0.192 / 0.222 /
+0.341 stops in both. Every view was judged, and the flat points' views over
+0.5 were the ones retired: 342 hand-kept and 1,132 brought back.
+
+*Result:* the step flags a brought-back view about three times as often as a
+hand-kept one (22.2% against 7.5%) and retires one about five times as
+often (7.9% against 1.5%), as the study found. The study counted 23,410
+hand-kept views where the step judges 23,432.
 
 ## The cell-shift test's bits
 
