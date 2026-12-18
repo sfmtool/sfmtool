@@ -92,6 +92,26 @@ def test_the_option_dicts_reach_the_steps():
     assert never["passes"][0]["stuck"].tolist() == []
 
 
+def test_the_passes_hold_open_while_sigma_falls():
+    """From a perturbed start with one loss scale, the first solve brings σ
+    down to the noise, which holds the passes open for a second; letting σ
+    fall by any amount, they settle after the first. The passes report the
+    images they did not resect again, here none."""
+    s = scene()
+    perturb(s)
+    held = bundle_adjust_in_passes(*args(s), loss_scale_sigmas=[8.0])
+    assert held["end"] == "settled"
+    assert len(held["passes"]) == 2
+    first = held["passes"][0]
+    assert first["sigma_px"] < 0.5 * first["solve_sigma_px"]
+    assert all(p["not_resected_again"].tolist() == [] for p in held["passes"])
+    free = bundle_adjust_in_passes(
+        *args(s), loss_scale_sigmas=[8.0], settled_sigma_fall=1.0
+    )
+    assert free["end"] == "settled"
+    assert len(free["passes"]) == 1
+
+
 def test_one_pass_with_the_steps_off_is_one_plain_solve():
     """With one pass and no guard the call is one plain solve over the
     inclusion at the start's σ, bit for bit."""
@@ -153,6 +173,8 @@ def test_the_passes_refuse_bad_input():
     cases = [
         ({"max_passes": 0}, "max_passes"),
         ({"settled_fraction": 2.0}, "settled_fraction"),
+        ({"settled_sigma_fall": -0.1}, "settled_sigma_fall"),
+        ({"resection": {"keep_fraction": 1.5}}, "keep_fraction"),
         ({"loss_scale_sigmas": []}, "loss_scale_sigmas"),
         ({"loss_scale_sigmas": [40.0, -1.0]}, "loss_scale_sigmas"),
         ({"guard_sigmas": 0.0}, "guard_sigmas"),
@@ -225,11 +247,37 @@ def test_resect_stuck_images_keeps_a_pose_that_fits_more():
     npt.assert_allclose(floor["quaternions_wxyz"], s["quats"], rtol=0, atol=1e-15)
 
 
+def test_resect_stuck_images_keeps_no_pose_that_leaves_the_image_stuck():
+    """With every other observation of the displaced image scattered, the
+    pose the resection finds fits about half of them: more than the pose the
+    image had, but too few to free it, so it is not kept unless
+    ``keep_fraction`` is lowered under that share."""
+    s = scene()
+    rows = np.flatnonzero(s["obs_image"] == 4)
+    rng = np.random.default_rng(7)
+    scattered = rows[::2]
+    s["uv"][scattered] = rng.uniform([20, 20], [620, 460], size=(len(scattered), 2))
+    displace(s, 4)
+    inclusion, noise = _stuck_start(s)
+    out = resect_stuck_images(*args(s), inclusion, noise)
+    [r] = out["resected"]
+    assert r["end"] == "still_stuck"
+    assert r["inliers_before"] < r["inliers_after"]
+    assert r["share_after"] < 0.6
+    npt.assert_allclose(out["quaternions_wxyz"], s["quats"], rtol=0, atol=1e-15)
+    lowered = resect_stuck_images(*args(s), inclusion, noise, keep_fraction=0.3)
+    [r] = lowered["resected"]
+    assert r["end"] == "kept"
+    assert rotation_error_deg(lowered["quaternions_wxyz"], s, 4) < 0.1
+
+
 def test_resect_stuck_images_refuses_bad_input():
     s = scene(n_pt=40)
     inclusion, noise = _stuck_start(s)
     with pytest.raises(ValueError, match="inlier_sigmas"):
         resect_stuck_images(*args(s), inclusion, noise, inlier_sigmas=0.0)
+    with pytest.raises(ValueError, match="keep_fraction"):
+        resect_stuck_images(*args(s), inclusion, noise, keep_fraction=-0.5)
     short = Inclusion(inclusion.observations, inclusion.points[:-1], inclusion.images)
     with pytest.raises(ValueError, match="points has 40 entries"):
         resect_stuck_images(*args(s), short, noise)
