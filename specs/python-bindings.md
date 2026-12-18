@@ -733,6 +733,9 @@ says, with or without a `Progress`:
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
+  `sfmtool.geometry.resect_stuck_images`, whose images are resected on the
+  pool, and `bundle_adjust_in_passes`, which resects them in each pass
+  ([bundle-adjustment.md](core/geometry/bundle-adjustment.md#bindings)),
   `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
@@ -776,6 +779,8 @@ says, with or without a `Progress`:
   ([most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md)) and
   `bundle_adjust_point_subset`
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
+  `bundle_adjust_solve`
+  ([bundle-adjustment.md](core/geometry/bundle-adjustment.md#bindings)),
   `covisible_image_pairs`, `homography_rotation_edges`, `ray_rotation_edges`,
   `average_rotations` and `fit_rotation_only`
   ([rotation-only-start.md](core/geometry/rotation-only-start.md)),
@@ -884,6 +889,7 @@ Paths in the *Source* column are relative to
 | [geometry/rotation_init.rs](../crates/sfmtool-py/src/geometry/rotation_init.rs) | `rotation_init`, with `progress`, returning a dict whose `"outcome"` is `"posed"` with the core or names why none was posed, with a `"reason"` | [rotation-init.md](core/geometry/rotation-init.md) |
 | [geometry/rotation_only.rs](../crates/sfmtool-py/src/geometry/rotation_only.rs) | `covisible_image_pairs` (with `progress`), the candidate rules `rotation_edge_candidates_by_displacement` and `rotation_edge_candidates_by_shared_clusters`, which take the pair table's arrays and return the picked pairs with the floors they were held to, `homography_rotation_edges` and `ray_rotation_edges`, which take the pairs to try, `average_rotations` (with optional per-edge `weights`) and `fit_rotation_only`, each edge builder and the last two with `progress` | [rotation-only-start.md](core/geometry/rotation-only-start.md) |
 | [geometry/bundle_adjust.rs](../crates/sfmtool-py/src/geometry/bundle_adjust.rs) | `bundle_adjust` | [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [geometry/bundle_adjust_inclusion.rs](../crates/sfmtool-py/src/geometry/bundle_adjust_inclusion.rs), [bundle_adjust_in_passes.rs](../crates/sfmtool-py/src/geometry/bundle_adjust_in_passes.rs) | `bundle_adjust_solve`, `Inclusion`, `OBSERVATION_INCLUSION_NAMES`, `POINT_INCLUSION_NAMES`, `IMAGE_CLASS_NAMES`, `median_noise`, `MedianNoise`, `classify_images`, `decide_mismatches`, `decide_tracks`, `resect_stuck_images`, `bundle_adjust_in_passes` | [bundle-adjustment.md § Bindings](core/geometry/bundle-adjustment.md#bindings) |
 | [geometry/baseline_direction.rs](../crates/sfmtool-py/src/geometry/baseline_direction.rs) | `baseline_directions` | [baseline-direction.md](core/geometry/baseline-direction.md) |
 | [geometry/reconstruction_growth.rs](../crates/sfmtool-py/src/geometry/reconstruction_growth.rs), [point_subset_adjustment.rs](../crates/sfmtool-py/src/geometry/point_subset_adjustment.rs), [point_subset_adjustment_at_focals.rs](../crates/sfmtool-py/src/geometry/point_subset_adjustment_at_focals.rs), [most_correspondences_first.rs](../crates/sfmtool-py/src/geometry/most_correspondences_first.rs), [resect_images.rs](../crates/sfmtool-py/src/geometry/resect_images.rs) | `grow_reconstruction`, `count_observations_of_finite_points`, `gather_image_correspondences`, `pose_inlier_fraction`, `triangulate_unplaced_points`, `resect_images_most_correspondences_first`, `bundle_adjust_point_subset`, `bundle_adjust_point_subset_at_focals`, `resect_images_batch`, `resect_images` | [reconstruction-growth.md](core/geometry/reconstruction-growth.md), [growth-steps.md](core/geometry/growth-steps.md), [most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md), [point-subset-adjustment.md](core/geometry/point-subset-adjustment.md), [batch-resection.md](core/geometry/batch-resection.md), [grow-reconstruction.md](core/geometry/grow-reconstruction.md) |
 | [geometry/pose_verification.rs](../crates/sfmtool-py/src/geometry/pose_verification.rs) | `verify_poses`, `repair_poses` | [pose-verification.md](core/geometry/pose-verification.md) |

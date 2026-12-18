@@ -5685,7 +5685,15 @@ fn an_inverse_depth_stops_at_zero() {
             s.points.push([0.0, 0.0, -500.0]);
         }
         let cons = Constraints::all_free(p + 1);
-        let anchors = free_point_anchors(&s.quats, &s.trans, &s.obs_img, &s.obs_pt, &cons, p + 1);
+        let anchors = free_point_anchors(
+            &s.quats,
+            &s.trans,
+            &s.obs_img,
+            &s.obs_pt,
+            None,
+            &cons,
+            p + 1,
+        );
         let mut lenses = vec![Lens::new(
             &cam, None, false, false, false, false, false, false, false, false,
         )];

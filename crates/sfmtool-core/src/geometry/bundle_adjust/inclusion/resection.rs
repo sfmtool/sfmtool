@@ -4,7 +4,8 @@
 //! Resecting the stuck images of a bundle adjustment from scratch: for each
 //! image [`classify_images`](super::classify_images) classed stuck, a RANSAC
 //! pose against the current points, kept only where it fits more of the
-//! image's observations than the pose it had. The design is
+//! image's observations than the pose it had, and enough of them that the
+//! image would no longer be stuck. The design is
 //! `specs/core/geometry/bundle-adjustment.md` § "The resection of stuck
 //! images".
 
@@ -36,10 +37,11 @@ type Pose = (UnitQuaternion<f64>, Vector3<f64>);
 #[derive(Clone, Debug)]
 pub struct StuckResectionOptions {
     /// The resection's own settings. `min_consensus` is the consensus floor,
-    /// 12 by default as in growth (`P3P_MIN_CONSENSUS_GROW`): an image with
-    /// fewer correspondences than the floor, or than the estimator's own 6,
-    /// is not attempted. `seed` is the base seed: each image's RANSAC is
-    /// seeded from `(seed, image index)`, as the batch resection seeds it.
+    /// 12 by default as in growth (`P3P_MIN_CONSENSUS_GROW`), provisional:
+    /// no stuck image the measurements met had fewer correspondences. An
+    /// image with fewer correspondences than the floor, or than the
+    /// estimator's own 6, is not attempted. `seed` is the base seed: each
+    /// image's RANSAC is seeded from `(seed, image index)`, as the batch resection seeds it.
     pub resect: ResectPoseOptions,
     /// The keep test, in units of the capture's σ: a new pose is kept only
     /// where more of the image's observations are within
@@ -47,6 +49,13 @@ pub struct StuckResectionOptions {
     /// default, the image classes' inlier test. Positive; `+∞` counts every
     /// valid residual as within.
     pub inlier_sigmas: f64,
+    /// The share of the image's observations a new pose must have within
+    /// `inlier_sigmas · σ` to be kept, so that a pose which would leave the
+    /// image stuck is not. 0.6 by default, the image classes'
+    /// `leave_stuck_fraction`, measured: it keeps no pose on a capture whose
+    /// camera model fails over part of each image and still keeps every
+    /// displaced image's. In `[0, 1]`; 0 keeps any pose that fits more.
+    pub keep_fraction: f64,
 }
 
 impl Default for StuckResectionOptions {
@@ -54,7 +63,24 @@ impl Default for StuckResectionOptions {
         Self {
             resect: ResectPoseOptions::default(),
             inlier_sigmas: 5.0,
+            keep_fraction: 0.6,
         }
+    }
+}
+
+impl StuckResectionOptions {
+    /// The refusals of [`resect_stuck_images`]'s settings: an `inlier_sigmas`
+    /// that is not positive and a `keep_fraction` outside `[0, 1]`.
+    pub(super) fn check(&self) -> Result<(), InclusionInputError> {
+        check_bound("inlier_sigmas", self.inlier_sigmas)?;
+        if !(0.0..=1.0).contains(&self.keep_fraction) {
+            return Err(InclusionInputError::Setting {
+                setting: "keep_fraction",
+                value: self.keep_fraction,
+                requirement: "in [0, 1]",
+            });
+        }
+        Ok(())
     }
 }
 
@@ -62,11 +88,15 @@ impl Default for StuckResectionOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StuckResectionEnd {
     /// The RANSAC pose has more observations within the keep test than the
-    /// pose the image had, and replaced it.
+    /// pose the image had, at least `keep_fraction` of them, and replaced it.
     Kept,
     /// The RANSAC found a pose, but it has no more observations within the
     /// keep test than the pose the image had, which it keeps.
     NotBetter,
+    /// The RANSAC found a pose with more observations within the keep test
+    /// than the pose the image had, but under `keep_fraction` of them: the
+    /// image would still be stuck at it, so it keeps its pose.
+    StillStuck,
     /// The RANSAC was run and found no consensus of the floor's size.
     NoConsensus,
     /// Not attempted: the image has fewer correspondences than the floor,
@@ -106,7 +136,10 @@ impl StuckResection {
     pub fn attempted(&self) -> bool {
         matches!(
             self.end,
-            StuckResectionEnd::Kept | StuckResectionEnd::NotBetter | StuckResectionEnd::NoConsensus
+            StuckResectionEnd::Kept
+                | StuckResectionEnd::NotBetter
+                | StuckResectionEnd::StillStuck
+                | StuckResectionEnd::NoConsensus
         )
     }
 
@@ -136,7 +169,8 @@ impl StuckResection {
 }
 
 /// Resects each image `inclusion.images` classes stuck from scratch, and
-/// keeps the new pose where it fits more of the image's observations.
+/// keeps the new pose where it fits more of the image's observations, and
+/// enough of them that the image would no longer be stuck.
 ///
 /// **What it reads.** Of a stuck image's observations, it reads every one the
 /// caller has not excluded whose point is included: an observation set aside
@@ -165,7 +199,13 @@ impl StuckResection {
 /// **The keep test.** The new pose replaces the image's only where strictly
 /// more of the image's observations read are within
 /// `options.inlier_sigmas · σ`, at the capture's σ `noise.sigma_px`, at the
-/// new pose than at the old. Both counts are made by the same rule, the
+/// new pose than at the old, and where at least `options.keep_fraction` of
+/// them are within it at the new pose; a pose that fits more but under that
+/// share is reported [`StuckResectionEnd::StillStuck`]. A pose at which the
+/// image would still be stuck is one fitted to observations the camera
+/// cannot place as well as one fitted to the right ones, and keeping it moves
+/// a sound image as readily as it frees a displaced one. Both counts are
+/// made by the same rule, the
 /// residual of each observation at that pose through the image's intrinsics,
 /// with a point behind the camera or outside the lens's domain outside the
 /// test; neither reads the solve's residual norms, which exist only at the
@@ -210,8 +250,9 @@ impl StuckResection {
 /// `point_at_infinity` to `inclusion.points`, `uv`, `obs_pt` and
 /// `inclusion.observations` to `obs_img`), an index out of range, a noise
 /// level that is not positive and finite, an `inlier_sigmas` that is not
-/// positive, and [`InclusionInputError::Cameras`] for cameras the solve would
-/// refuse. Nothing is written on an error.
+/// positive, a `keep_fraction` outside `[0, 1]`, and
+/// [`InclusionInputError::Cameras`] for cameras the solve would refuse.
+/// Nothing is written on an error.
 #[allow(clippy::too_many_arguments)]
 pub fn resect_stuck_images(
     cameras: &BaCameras<'_>,
@@ -227,6 +268,42 @@ pub fn resect_stuck_images(
     options: &StuckResectionOptions,
     progress: &Progress<'_>,
 ) -> Result<Vec<StuckResection>, InclusionInputError> {
+    resect_stuck_images_except(
+        cameras,
+        quats,
+        trans,
+        points,
+        point_at_infinity,
+        uv,
+        obs_img,
+        obs_pt,
+        inclusion,
+        noise,
+        options,
+        None,
+        progress,
+    )
+}
+
+/// [`resect_stuck_images`], passing over each stuck image `skip` flags: it
+/// is neither resected nor reported. `skip` is as long as `inclusion.images`;
+/// the passes give it the images a kept pose did not free.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resect_stuck_images_except(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,
+    noise: &MedianNoise,
+    options: &StuckResectionOptions,
+    skip: Option<&[bool]>,
+    progress: &Progress<'_>,
+) -> Result<Vec<StuckResection>, InclusionInputError> {
     let (n_img, n_pt) = (inclusion.images.len(), inclusion.points.len());
     check_len("quats", quats.len(), "inclusion.images", n_img)?;
     check_len("trans", trans.len(), "inclusion.images", n_img)?;
@@ -240,7 +317,7 @@ pub fn resect_stuck_images(
     check_len("uv", uv.len(), "obs_img", obs_img.len())?;
     check_indexes(obs_img, obs_pt, inclusion)?;
     check_noise(noise, n_img)?;
-    check_bound("inlier_sigmas", options.inlier_sigmas)?;
+    options.check()?;
     cameras
         .check(n_img, false)
         .map_err(InclusionInputError::Cameras)?;
@@ -250,7 +327,7 @@ pub fn resect_stuck_images(
     let mut slot = vec![usize::MAX; n_img];
     let mut stuck: Vec<(usize, Vec<usize>)> = Vec::new();
     for (i, class) in inclusion.images.iter().enumerate() {
-        if *class == ImageClass::Stuck {
+        if *class == ImageClass::Stuck && !flag(skip, i) {
             slot[i] = stuck.len();
             stuck.push((i, Vec::new()));
         }
@@ -317,6 +394,7 @@ pub fn resect_stuck_images(
                     obs_pt,
                     bound,
                     floor,
+                    options.keep_fraction,
                     &options.resect,
                 )
             };
@@ -339,8 +417,9 @@ pub fn resect_stuck_images(
 }
 
 /// One stuck image's resection and keep test, over its observation `rows`,
-/// from its current pose `(r, t)`. The pose is returned only where it is
-/// kept.
+/// from its current pose `(r, t)`: kept where it has more of `rows` within
+/// `bound` than the old pose and at least `keep_fraction` of them. The pose
+/// is returned only where it is kept.
 #[allow(clippy::too_many_arguments)]
 fn resect_one_stuck(
     cameras: &BaCameras<'_>,
@@ -353,6 +432,7 @@ fn resect_one_stuck(
     obs_pt: &[u32],
     bound: f64,
     floor: usize,
+    keep_fraction: f64,
     resect: &ResectPoseOptions,
 ) -> (StuckResection, Option<Pose>) {
     let camera = image_intrinsics(cameras, image);
@@ -416,12 +496,15 @@ fn resect_one_stuck(
     };
     let after = within(&pose.rotation, &pose.translation);
     entry.inliers_after = Some(after);
-    if after > before {
-        entry.end = StuckResectionEnd::Kept;
-        (entry, Some((pose.rotation, pose.translation)))
-    } else {
+    if after <= before {
         entry.end = StuckResectionEnd::NotBetter;
         (entry, None)
+    } else if (after as f64) < keep_fraction * rows.len() as f64 {
+        entry.end = StuckResectionEnd::StillStuck;
+        (entry, None)
+    } else {
+        entry.end = StuckResectionEnd::Kept;
+        (entry, Some((pose.rotation, pose.translation)))
     }
 }
 

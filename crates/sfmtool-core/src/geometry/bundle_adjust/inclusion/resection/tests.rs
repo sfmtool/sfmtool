@@ -3,8 +3,9 @@
 
 //! The resection of stuck images on a small synthetic scene whose poses are
 //! known: a displaced image is brought back and kept, a pose that already
-//! fits is not replaced, the observations read and not read, the floor, the
-//! image's own intrinsics, thread counts, cancellation and refusals.
+//! fits is not replaced, a pose that would leave the image stuck is not kept,
+//! the observations read and not read, the floor, the image's own
+//! intrinsics, thread counts, cancellation and refusals.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -275,6 +276,58 @@ fn a_pose_that_already_fits_is_not_replaced() {
     assert_eq!(r.inliers_before, Some(N_FINITE + N_DIRECTIONS));
     assert_eq!(r.inliers_after, Some(N_FINITE + N_DIRECTIONS));
     assert_eq!((quats, trans), (scene.quats.clone(), scene.trans.clone()));
+}
+
+/// A pose that fits more of the image's observations than the old one, but
+/// under `keep_fraction` of them, is not kept: the image would still be stuck
+/// at it. Half of the displaced image's observations of finite points are
+/// scattered, as where the camera model cannot place them, so the pose the
+/// RANSAC finds, the true one, fits the other 50 and the 10 directions, a
+/// share of 60 in 110. At a `keep_fraction` of 0.5 the same pose is kept.
+#[test]
+fn a_pose_that_would_leave_the_image_stuck_is_not_kept() {
+    let mut scene = Scene::new();
+    for o in scene.rows(1).collect::<Vec<_>>() {
+        let p = scene.obs_pt[o] as usize;
+        if p < N_FINITE && p.is_multiple_of(2) {
+            scene.uv[o] = [320.0 + 300.0 * jitter(o, 30), 240.0 + 220.0 * jitter(o, 31)];
+        }
+    }
+    let (mut quats, mut trans) = (scene.quats.clone(), scene.trans.clone());
+    scene.displace(1, &mut quats, &mut trans);
+    let start = (quats.clone(), trans.clone());
+    let report = resect(
+        &scene,
+        &mut quats,
+        &mut trans,
+        &scene.inclusion(&[1]),
+        &StuckResectionOptions::default(),
+        &Progress::none(),
+    );
+    let r = &report[0];
+    assert_eq!(r.end, StuckResectionEnd::StillStuck);
+    assert!(r.attempted() && !r.kept());
+    assert_eq!(r.observations, N_FINITE + N_DIRECTIONS);
+    assert_eq!(r.inliers_before, Some(0));
+    assert_eq!(r.inliers_after, Some(N_FINITE / 2 + N_DIRECTIONS));
+    assert!(r.share_after() < StuckResectionOptions::default().keep_fraction);
+    assert_eq!((quats.clone(), trans.clone()), start);
+
+    let options = StuckResectionOptions {
+        keep_fraction: 0.5,
+        ..StuckResectionOptions::default()
+    };
+    let report = resect(
+        &scene,
+        &mut quats,
+        &mut trans,
+        &scene.inclusion(&[1]),
+        &options,
+        &Progress::none(),
+    );
+    assert_eq!(report[0].end, StuckResectionEnd::Kept);
+    let (deg, dist) = pose_error(&quats[1], &trans[1], &scene.quats[1], &scene.trans[1]);
+    assert!(deg < 0.05 && dist < 0.01, "{deg}° {dist}");
 }
 
 #[test]
@@ -595,6 +648,7 @@ fn bad_input_is_refused_and_nothing_moves() {
         inclusion: &'s Inclusion,
         noise: &'s MedianNoise,
         inlier_sigmas: f64,
+        keep_fraction: f64,
         n_img: usize,
     }
     let good_noise = noise();
@@ -608,6 +662,7 @@ fn bad_input_is_refused_and_nothing_moves() {
         inclusion: &inclusion,
         noise: &good_noise,
         inlier_sigmas: 5.0,
+        keep_fraction: 0.6,
         n_img: N_IMG,
     };
     let run = |c: Case<'_>| {
@@ -629,6 +684,7 @@ fn bad_input_is_refused_and_nothing_moves() {
             c.noise,
             &StuckResectionOptions {
                 inlier_sigmas: c.inlier_sigmas,
+                keep_fraction: c.keep_fraction,
                 ..StuckResectionOptions::default()
             },
             &Progress::none(),
@@ -700,6 +756,18 @@ fn bad_input_is_refused_and_nothing_moves() {
             ..
         }
     ));
+    for keep_fraction in [-0.1, 1.5, f64::NAN] {
+        assert!(matches!(
+            run(Case {
+                keep_fraction,
+                ..good
+            }),
+            InclusionInputError::Setting {
+                setting: "keep_fraction",
+                ..
+            }
+        ));
+    }
     assert!(matches!(
         run(Case {
             image_camera: &bad_camera,
