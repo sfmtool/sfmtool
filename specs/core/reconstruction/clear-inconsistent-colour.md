@@ -389,14 +389,15 @@ exists
   and the photograph reads go through the region pool. A reconstruction
   with fewer near-identical pairs than `min_null_pairs` is rendered a
   fourth time, for the null over all views.
-- **The geometric bits have one implementation.** `surface_seen_texels` in
+- **The geometric rules have one implementation.** `surface_seen_texels`
+  in
   [patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs)
   is what the masked-plane normal writes rules 1 and 2 with and what this
   step decides which texels of a view it reads with, so the two cannot
-  disagree on a view's geometric coverage. The step places each texel at its centre on the
-  frame's square raised by its decoded height, where the masked-plane
-  normal places it at the unquantised height it then encodes; the two differ
-  by the height code's rounding.
+  disagree on a view's geometric coverage. The step places each texel at
+  its centre on the frame's square raised by its decoded height, where the
+  masked-plane normal places it at the unquantised height it then encodes;
+  the two differ by the height code's rounding.
 - **Medians and quantiles** are `sfmtool_core::numeric`'s: the consensus is
   `leave_one_out_medians`, and the bar and the minimum region are
   `quantile`, whose arithmetic is numpy's.

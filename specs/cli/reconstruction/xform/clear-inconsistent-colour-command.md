@@ -3,15 +3,15 @@
 `sfm xform --clear-inconsistent-colour` finds, in a reconstruction's own
 photographs, the places where one view of a point shows a different colour
 from what the point's other views agree on, and removes the observations of
-the views that differ over too much of their patch. Once the colour model has taken out each photograph's
-exposure, white balance, vignetting and response, a surface that scatters
-light evenly has one colour in every view of it, so a view that differs is
-not showing the surface: something stands in front of it, a highlight or
-sheen lies on it, or a shadow moved. The step compares each view with the
-point's other views texel by texel, and where it differs by more than two
-nearly identical views of the same reconstruction differ, the view is
-flagged there, and its observation is retired where too much of its patch
-differs. It writes no visibility bit. The step, its statistic, its rule and
+the views that differ over too much of their patch. Once the colour model
+has taken out each photograph's exposure, white balance, vignetting and
+response, a surface that scatters light evenly has one colour in every view
+of it, so a view that differs is not showing the surface: something stands
+in front of it, a highlight or sheen lies on it, or a shadow moved. The
+step compares each view with the point's other views texel by texel, and
+where it differs by more than two nearly identical views of the same
+reconstruction differ, the view is flagged there, and its observation is
+retired where too much of its patch differs. It writes no visibility bit. The step, its statistic, its rule and
 the words this spec uses (**judged**, **not judged**, **flagged**, **flagged
 share**, **clean**, **kept whole**, **retired**, **flat point**,
 **near-identical pair**, **null view**, **bar**, **minimum region**) are
@@ -134,7 +134,7 @@ its five cameras, which are far apart, give near-identical pairs:
 ```
   [1/1] Clear inconsistent colour
   read noise floors...
-    ...done (0.1s)
+    ...done (0.0s)
   500076 texel rows
   read null views...
     ...done (0.0s)
