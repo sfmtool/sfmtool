@@ -4,9 +4,11 @@
 [core/geometry/bundle-adjustment.md](../core/geometry/bundle-adjustment.md)
 (the staged loop's trim) and
 [core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
-(the schedule, `check_schedule`, and the points that do not come back). Nothing
-here is decided. The measurements below are taken; the interface is a
-proposal shaped by them.
+(the schedule, `check_schedule`, and the points that do not come back). Its
+first step, the plain solve, is built and specified in
+[bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve).
+Nothing else here is decided. The measurements below are taken; the rest of
+the interface is a proposal shaped by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
 as closely as they can onto the pixels where they were observed. Before it can
@@ -100,8 +102,9 @@ either stays in the solve or moves out:
 
 ## The proposed interface
 
-The functions would live beside the kernel, in a new
-`crates/sfmtool-core/src/geometry/bundle_adjust/inclusion.rs`, with the
+The functions would live beside the kernel, in
+[bundle_adjust/inclusion.rs](../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion.rs),
+which holds the plain solve, with the
 reconstruction-level adjustment in
 [reconstruction/bundle_adjust.rs](../../crates/sfmtool-core/src/reconstruction/bundle_adjust.rs)
 calling the composite. Every step takes the kernel's observation arrays
@@ -157,44 +160,22 @@ first and returns an `InclusionInputError`.
 
 ### (a) The solve
 
-```rust
-pub struct BundleSolveOptions {
-    pub loss_scale_sigmas: f64, // the soft-L1 scale, in units of σ
-    pub guard_sigmas: f64,      // a residual over this at the start is set aside; ∞ = no guard
-    pub max_iters: usize,       // LM iterations (60)
-    pub min_obs: usize,         // the degenerate exit (12)
-}
-
-pub fn bundle_adjust_solve(
-    cameras: &BaCameras<'_>,
-    quats: &mut [UnitQuaternion<f64>],
-    trans: &mut [Vector3<f64>],
-    points: &mut [[f64; 3]],
-    uv: &[[f64; 2]],
-    obs_img: &[u32],
-    obs_pt: &[u32],
-    point_at_infinity: Option<&[bool]>,
-    included: &[bool],              // n_obs: the observations to solve over
-    sigma_px: f64,                  // the σ the loss and guard are read in
-    // … the kernel's constraints, free-point policy, protected mask,
-    // release flags and image prior, unchanged
-    options: &BundleSolveOptions,
-    progress: &Progress<'_>,
-) -> Result<BundleAdjustment, BaInputError>;
-```
-
-One robust Levenberg–Marquardt solve over the observations `included` marks,
-at a loss scale of `loss_scale_sigmas · sigma_px`. It runs no schedule: no
-trim between rounds, no `min_track`, no re-triangulation. The only inclusion
-decision left is the guard, applied once from the residuals at the start, and
-off by default ([open question](#open-questions)). `BundleAdjustment` is the
-kernel's result; its `final_round.kept` becomes the set the solve ran over,
-the given set less the guard's and the invalid residuals. Its
-`residual_norms` cover every supplied observation, included or not, and are
-what the steps below read; `final_round.residuals` covers only the kept
-observations, so it cannot re-test a set-aside one. A function of this
-size takes a `Progress`, as the kernel does
-([STANDARDS.md § Long-running functions take a Progress](../STANDARDS.md#long-running-functions-take-a-progress)).
+Built: `bundle_adjust_solve` and `BundleSolveOptions`, one robust
+Levenberg–Marquardt solve over the observations `included` marks, at a loss
+scale of `loss_scale_sigmas · sigma_px`, with no trim between rounds, no
+`min_track` and no re-triangulation, and the guard as its one inclusion
+decision, off by default. Its interface, its result (`final_round.kept` is the
+given set less the guard's and the invalid residuals; `residual_norms` cover
+every supplied observation) and its parity with the schedule are in
+[bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve).
+Two things were settled in building it. `BundleSolveOptions` has no `Default`:
+`BundleSolveOptions::new(loss_scale_sigmas)` takes the loss scale and defaults
+the rest (no guard, 60 iterations, a degenerate exit under 12), since no loss
+scale in units of σ has been measured; `AdjustmentPassesOptions::default`
+needs one ([What is not measured](#what-is-not-measured)). And under a derived
+per-image prior the solve runs its round twice, as the kernel does, but the
+second run re-triangulates nothing and reads the guard no more
+([open question](#open-questions)).
 
 ### (b) The noise estimate
 
@@ -536,10 +517,11 @@ infinite) by the options' own refusals.
 **Parity.** A one-round schedule `(∞, s)` with no derived prior already is a
 plain solve: its round has no re-triangulation, and its trim leaves out only
 the residuals that are not valid, the observations under the in-front floor
-and the tracks under `min_track`. So
-`bundle_adjust_solve` over the mask that round keeps, at `sigma_px ·
-loss_scale_sigmas = s`, must return the kernel's answer bit for bit. That is
-the first step's test, on the kernel's test scenes.
+and the tracks under `min_track`. `bundle_adjust_solve` over the mask that
+round keeps, at `sigma_px · loss_scale_sigmas = s`, returns the kernel's
+answer bit for bit, and so does it over every observation where `min_track`
+is one; the first step's tests check both on the kernel's test scenes
+([bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)).
 
 **Tests of the steps.** Each step on a synthetic scene with what it must find:
 injected mismatches in fitting images (set aside), an observation set aside
@@ -640,8 +622,8 @@ steadier within a capture.
   checking on captures that were not used to choose them.
 - The rule for resecting stuck images on an early solve: it never triggered
   on the early-stage capture, so it is untested where it would matter most.
-- The defaults of `stuck_fraction`, `min_observations`, `readmit_sigmas`,
-  `guard_sigmas` and `settled_fraction`.
+- The defaults of `loss_scale_sigmas`, `stuck_fraction`, `min_observations`,
+  `readmit_sigmas`, `guard_sigmas` and `settled_fraction`.
 - The passes inside growth, where σ is measured over few images.
 
 ## Open questions
@@ -652,7 +634,8 @@ steadier within a capture.
 - **The guard.** Whether the solve needs `guard_sigmas` at all once the
   passes run, and its value if it does.
 - **The per-image prior.** Whether the derived widths stay inside one solve,
-  which runs a single round twice, or are derived once per pass.
+  which runs a single round twice, or are derived once per pass. The plain
+  solve keeps them inside, without re-triangulating between the two runs.
 - **Why re-resection never triggered on the early-stage capture.** No RANSAC
   pose beat an image's current one there. Whether that was the rule's
   comparison at the capture's σ, the weakly observed images raising the
@@ -669,8 +652,10 @@ steadier within a capture.
 
 ## Steps
 
-1. **The plain solve beside the schedule.** `bundle_adjust_solve`, with the
-   parity test against a one-round `(∞, s)` schedule.
+1. **The plain solve beside the schedule.** Built: `bundle_adjust_solve`,
+   with the parity test against a one-round `(∞, s)` schedule
+   ([bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)).
+   Its Python binding comes with step 2.
 2. **The decision steps and the passes.** `median_noise`, `classify_images`,
    `resect_stuck_images`, `test_mismatches`, `test_tracks` and
    `bundle_adjust_in_passes`, with the tests above, bound in Python, and

@@ -9479,6 +9479,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
 
 mod parallel;
 mod per_image;
+mod solve;
 mod trend;
 
 #[test]
