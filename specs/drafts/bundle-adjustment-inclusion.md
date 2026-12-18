@@ -304,7 +304,10 @@ consensus floor growth uses, `P3P_MIN_CONSENSUS_GROW` (12, in
 [reconstruction_growth.rs](../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs)),
 so a stuck image with 6 to 11 observations of finite points cannot be resected
 at that floor; this step chooses the floor it runs at and what it reports for
-such an image.
+such an image. The image classes count observations in the data, set aside or
+not, and an image whose observations are all set aside is stuck, so this step
+also decides whether the RANSAC reads the set-aside observations: over the
+included ones alone, such an image has none to be resected from.
 
 ### (e) Setting mismatches aside
 

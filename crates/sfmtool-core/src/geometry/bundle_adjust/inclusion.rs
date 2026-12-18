@@ -219,17 +219,18 @@ const MEDIAN_NORM_PER_SIGMA: f64 = 1.177_410_022_515_474_7;
 /// classified: its observations stay in the solve in every class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageClass {
-    /// Enough observations of finite points, and enough of them within the
-    /// inlier test: the image agrees with the points it sees.
+    /// Enough observations of finite points in the data, and enough of the
+    /// included ones within the inlier test: the image agrees with the points
+    /// it sees.
     Fitting,
-    /// Enough observations of finite points, too few of them within the
-    /// inlier test at the capture's σ: its observations agree with the points
-    /// poorly as a whole, which says the pose is wrong rather than the
-    /// observations.
+    /// Enough observations of finite points in the data, too few of the
+    /// included ones within the inlier test at the capture's σ: its
+    /// observations agree with the points poorly as a whole, which says the
+    /// pose is wrong rather than the observations.
     Stuck,
-    /// Too few observations of finite points to place the image: nothing in
-    /// the solve corroborates its pose. Reported for a person to add
-    /// observations to it or remove it.
+    /// Too few observations of finite points in the data, set aside or not,
+    /// to place the image: nothing in the data corroborates its pose.
+    /// Reported for a person to add observations to it or remove it.
     Unconstrained,
 }
 
