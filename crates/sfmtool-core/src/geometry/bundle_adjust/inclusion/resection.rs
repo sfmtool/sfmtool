@@ -1,0 +1,445 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Resecting the stuck images of a bundle adjustment from scratch: for each
+//! image [`classify_images`](super::classify_images) classed stuck, a RANSAC
+//! pose against the current points, kept only where it fits more of the
+//! image's observations than the pose it had. The design is
+//! `specs/core/geometry/bundle-adjustment.md` § "The resection of stuck
+//! images".
+
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use nalgebra::{UnitQuaternion, Vector3};
+use rayon::prelude::*;
+
+use super::{
+    check_bound, check_indexes, check_len, check_mask, check_noise, flag, BaCameras, ImageClass,
+    Inclusion, InclusionInputError, MedianNoise, ObservationInclusion, PointInclusion,
+};
+use crate::geometry::pose_residual::pose_residual_norm;
+use crate::geometry::reconstruction_growth::{gather_rows, per_image_seed};
+use crate::geometry::resect_pose::{resect_pose, ResectPoseOptions};
+use crate::progress::Progress;
+use crate::CameraIntrinsics;
+
+/// The fewest correspondences the absolute-pose estimator returns a pose
+/// from, whatever the consensus floor asked for
+/// ([`ResectPoseOptions::min_consensus`]).
+const ESTIMATOR_MIN_INLIERS: usize = 6;
+
+/// A world-to-camera pose: a rotation and a translation.
+type Pose = (UnitQuaternion<f64>, Vector3<f64>);
+
+/// The settings of [`resect_stuck_images`].
+#[derive(Clone, Debug)]
+pub struct StuckResectionOptions {
+    /// The resection's own settings. `min_consensus` is the consensus floor,
+    /// 12 by default as in growth (`P3P_MIN_CONSENSUS_GROW`): an image with
+    /// fewer correspondences than the floor, or than the estimator's own 6,
+    /// is not attempted. `seed` is the base seed: each image's RANSAC is
+    /// seeded from `(seed, image index)`, as the batch resection seeds it.
+    pub resect: ResectPoseOptions,
+    /// The keep test, in units of the capture's σ: a new pose is kept only
+    /// where more of the image's observations are within
+    /// `inlier_sigmas · σ` at it than at the pose the image had. 5 by
+    /// default, the image classes' inlier test. Positive; `+∞` counts every
+    /// valid residual as within.
+    pub inlier_sigmas: f64,
+}
+
+impl Default for StuckResectionOptions {
+    fn default() -> Self {
+        Self {
+            resect: ResectPoseOptions::default(),
+            inlier_sigmas: 5.0,
+        }
+    }
+}
+
+/// How the resection of one stuck image ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StuckResectionEnd {
+    /// The RANSAC pose has more observations within the keep test than the
+    /// pose the image had, and replaced it.
+    Kept,
+    /// The RANSAC found a pose, but it has no more observations within the
+    /// keep test than the pose the image had, which it keeps.
+    NotBetter,
+    /// The RANSAC was run and found no consensus of the floor's size.
+    NoConsensus,
+    /// Not attempted: the image has fewer correspondences than the floor,
+    /// `max(min_consensus, 6)`.
+    TooFewCorrespondences,
+    /// Not attempted: there is no capture σ (`MedianNoise::sigma_px` is
+    /// `None`) to judge a pose at.
+    NoCaptureSigma,
+    /// Not attempted: the call was cancelled before the image's turn.
+    Cancelled,
+}
+
+/// What [`resect_stuck_images`] did with one stuck image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StuckResection {
+    /// The image's index.
+    pub image: usize,
+    /// How its resection ended.
+    pub end: StuckResectionEnd,
+    /// The correspondences the RANSAC reads: the image's observations of
+    /// finite points that the call reads, with a finite point row and pixel.
+    pub correspondences: usize,
+    /// The observations the keep test counts over: every observation of the
+    /// image the call reads, of finite points and of points at infinity.
+    pub observations: usize,
+    /// Of `observations`, those within `inlier_sigmas · σ` at the pose the
+    /// image had. `None` where nothing was judged (`NoCaptureSigma`,
+    /// `Cancelled`).
+    pub inliers_before: Option<usize>,
+    /// Of `observations`, those within `inlier_sigmas · σ` at the RANSAC's
+    /// pose. `None` where there is no such pose.
+    pub inliers_after: Option<usize>,
+}
+
+impl StuckResection {
+    /// Whether the RANSAC was run for the image.
+    pub fn attempted(&self) -> bool {
+        matches!(
+            self.end,
+            StuckResectionEnd::Kept | StuckResectionEnd::NotBetter | StuckResectionEnd::NoConsensus
+        )
+    }
+
+    /// Whether the new pose replaced the image's.
+    pub fn kept(&self) -> bool {
+        self.end == StuckResectionEnd::Kept
+    }
+
+    /// `inliers_before` as a share of `observations`; `NaN` where it is
+    /// `None` or there is no observation.
+    pub fn share_before(&self) -> f64 {
+        self.share(self.inliers_before)
+    }
+
+    /// `inliers_after` as a share of `observations`; `NaN` where it is
+    /// `None` or there is no observation.
+    pub fn share_after(&self) -> f64 {
+        self.share(self.inliers_after)
+    }
+
+    fn share(&self, inliers: Option<usize>) -> f64 {
+        match inliers {
+            Some(n) if self.observations > 0 => n as f64 / self.observations as f64,
+            _ => f64::NAN,
+        }
+    }
+}
+
+/// Resects each image `inclusion.images` classes stuck from scratch, and
+/// keeps the new pose where it fits more of the image's observations.
+///
+/// **What it reads.** Of a stuck image's observations, it reads every one the
+/// caller has not excluded whose point is included: an observation set aside
+/// as a [`ObservationInclusion::Mismatch`] is read, since an image whose
+/// observations are all set aside is stuck by its data and has nothing else to
+/// be resected from, and the RANSAC leaves out what is not consistent with its
+/// pose. An observation or a point the caller excluded is never read, nor a
+/// point set aside as [`PointInclusion::Inconsistent`]: fewer than
+/// `min_track` of its observations agreed with its position, so the position
+/// is not one to place a camera by. The RANSAC
+/// ([`resect_pose`](crate::geometry::resect_pose::resect_pose), with no
+/// initial pose, so that it starts from nothing rather than from the pose that
+/// is stuck) reads the observations of finite points whose point row and pixel
+/// are finite, the correspondences; an observation of a point at infinity
+/// constrains only the rotation, which the P3P estimator cannot take, so it is
+/// not a correspondence, but it is counted by the keep test.
+///
+/// **The intrinsics.** Each image is read through its camera,
+/// `cameras.cameras[cameras.image_camera[i]]`, with its entry of
+/// `cameras.image_adjustments` applied (focal, principal point, radial
+/// correction and rolling-shutter rates on its camera's entry of
+/// `cameras.rolling_shutter_scanlines`), as the solve reads it. The RANSAC's
+/// bearings come from that camera's `pixel_to_ray` and the refinement and the
+/// keep test from its `ray_to_pixel`, so a rolling shutter is applied in
+/// both; the rates are held, not estimated.
+///
+/// **The keep test.** The new pose replaces the image's only where strictly
+/// more of the image's observations read are within
+/// `options.inlier_sigmas · σ`, at the capture's σ `noise.sigma_px`, at the
+/// new pose than at the old. Both counts are made by the same rule, the
+/// residual of each observation at that pose through the image's intrinsics,
+/// with a point behind the camera or outside the lens's domain outside the
+/// test; neither reads the solve's residual norms, which exist only at the
+/// old pose. The capture's σ is read rather than the image's own, which a
+/// misplaced image raises with its residuals and which would flatter the old
+/// pose. The resection's own inlier fraction, within a fixed 3 px, is not
+/// read.
+///
+/// **The floor.** An image with fewer correspondences than
+/// `max(options.resect.min_consensus, 6)` is not attempted and is reported
+/// [`StuckResectionEnd::TooFewCorrespondences`]: the RANSAC could not return a
+/// consensus of the floor's size from it. The image classes'
+/// `min_observations`, 6 by default, is under the default floor of 12, so a
+/// stuck image with 6 to 11 correspondences is reported this way rather than
+/// passed over. With no capture σ nothing is attempted, and every stuck image
+/// is reported [`StuckResectionEnd::NoCaptureSigma`].
+///
+/// **The record.** `inclusion` is read, not written: an image whose pose is
+/// kept stays stuck until the next [`classify_images`](super::classify_images)
+/// after a solve, which classes it at the residuals of the pose it then has,
+/// with the stuck margin. Classing it fitting here would let the mismatch test
+/// that follows judge its observations at residuals the last solve measured
+/// at the old pose, and set them all aside. Its set-aside observations are
+/// re-admitted by the mismatch test once the residuals of a solve fit them.
+///
+/// **Order and threads.** The images run in parallel, each independent of the
+/// others: its RANSAC is seeded from `(options.resect.seed, image)`, so the
+/// result does not depend on the thread count or the order. The report has one
+/// entry per stuck image, in image order. Only `quats` and `trans` of the kept
+/// images change.
+///
+/// `progress` carries one phase, "Resect stuck images", with a count of the
+/// images done. A cancel is read before each image: an image whose resection
+/// had begun finishes and is written as above, and every image not begun
+/// keeps its pose and is reported [`StuckResectionEnd::Cancelled`].
+///
+/// # Errors
+///
+/// [`InclusionInputError`], before anything is computed, for an array not as
+/// long as what it is parallel to (`quats`, `trans` and
+/// `noise.image_sigma_px` to `inclusion.images`, `points` and
+/// `point_at_infinity` to `inclusion.points`, `uv`, `obs_pt` and
+/// `inclusion.observations` to `obs_img`), an index out of range, a noise
+/// level that is not positive and finite, an `inlier_sigmas` that is not
+/// positive, and [`InclusionInputError::Cameras`] for cameras the solve would
+/// refuse. Nothing is written on an error.
+#[allow(clippy::too_many_arguments)]
+pub fn resect_stuck_images(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,
+    noise: &MedianNoise,
+    options: &StuckResectionOptions,
+    progress: &Progress<'_>,
+) -> Result<Vec<StuckResection>, InclusionInputError> {
+    let (n_img, n_pt) = (inclusion.images.len(), inclusion.points.len());
+    check_len("quats", quats.len(), "inclusion.images", n_img)?;
+    check_len("trans", trans.len(), "inclusion.images", n_img)?;
+    check_len("points", points.len(), "inclusion.points", n_pt)?;
+    check_mask(
+        "point_at_infinity",
+        point_at_infinity,
+        "inclusion.points",
+        n_pt,
+    )?;
+    check_len("uv", uv.len(), "obs_img", obs_img.len())?;
+    check_indexes(obs_img, obs_pt, inclusion)?;
+    check_noise(noise, n_img)?;
+    check_bound("inlier_sigmas", options.inlier_sigmas)?;
+    cameras
+        .check(n_img, false)
+        .map_err(InclusionInputError::Cameras)?;
+
+    // Each stuck image's observations that the call reads, in observation
+    // order: not excluded by the caller, of an included point.
+    let mut slot = vec![usize::MAX; n_img];
+    let mut stuck: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (i, class) in inclusion.images.iter().enumerate() {
+        if *class == ImageClass::Stuck {
+            slot[i] = stuck.len();
+            stuck.push((i, Vec::new()));
+        }
+    }
+    if stuck.is_empty() {
+        return Ok(Vec::new());
+    }
+    for (o, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
+        let s = slot[i as usize];
+        if s != usize::MAX
+            && inclusion.observations[o] != ObservationInclusion::Excluded
+            && inclusion.points[p as usize] == PointInclusion::Included
+        {
+            stuck[s].1.push(o);
+        }
+    }
+
+    let Some(sigma) = noise.sigma_px else {
+        return Ok(stuck
+            .iter()
+            .map(|(image, rows)| StuckResection {
+                image: *image,
+                end: StuckResectionEnd::NoCaptureSigma,
+                correspondences: 0,
+                observations: rows.len(),
+                inliers_before: None,
+                inliers_after: None,
+            })
+            .collect());
+    };
+    let bound = options.inlier_sigmas * sigma;
+    let floor = options.resect.min_consensus.max(ESTIMATOR_MIN_INLIERS);
+
+    let phase = progress.phase("Resect stuck images");
+    let total = stuck.len() as u64;
+    let done = AtomicUsize::new(0);
+    let quats_in: &[UnitQuaternion<f64>] = quats;
+    let trans_in: &[Vector3<f64>] = trans;
+    let results: Vec<(StuckResection, Option<Pose>)> = stuck
+        .par_iter()
+        .map(|(image, rows)| {
+            let image = *image;
+            let out = if phase.is_cancelled() {
+                (
+                    StuckResection {
+                        image,
+                        end: StuckResectionEnd::Cancelled,
+                        correspondences: 0,
+                        observations: rows.len(),
+                        inliers_before: None,
+                        inliers_after: None,
+                    },
+                    None,
+                )
+            } else {
+                resect_one_stuck(
+                    cameras,
+                    image,
+                    rows,
+                    (&quats_in[image], &trans_in[image]),
+                    points,
+                    point_at_infinity,
+                    uv,
+                    obs_pt,
+                    bound,
+                    floor,
+                    &options.resect,
+                )
+            };
+            let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+            phase.count(d as u64, Some(total), "image");
+            out
+        })
+        .collect();
+    drop(phase);
+
+    let mut report = Vec::with_capacity(results.len());
+    for (entry, pose) in results {
+        if let Some((r, t)) = pose {
+            quats[entry.image] = r;
+            trans[entry.image] = t;
+        }
+        report.push(entry);
+    }
+    Ok(report)
+}
+
+/// One stuck image's resection and keep test, over its observation `rows`,
+/// from its current pose `(r, t)`. The pose is returned only where it is
+/// kept.
+#[allow(clippy::too_many_arguments)]
+fn resect_one_stuck(
+    cameras: &BaCameras<'_>,
+    image: usize,
+    rows: &[usize],
+    (r, t): (&UnitQuaternion<f64>, &Vector3<f64>),
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+    uv: &[[f64; 2]],
+    obs_pt: &[u32],
+    bound: f64,
+    floor: usize,
+    resect: &ResectPoseOptions,
+) -> (StuckResection, Option<Pose>) {
+    let camera = image_intrinsics(cameras, image);
+    let within = |r: &UnitQuaternion<f64>, t: &Vector3<f64>| {
+        rows.iter()
+            .filter(|&&o| {
+                let p = obs_pt[o] as usize;
+                pose_residual_norm(
+                    &camera,
+                    r,
+                    t,
+                    &points[p],
+                    flag(point_at_infinity, p),
+                    &uv[o],
+                )
+                .is_some_and(|rn| rn <= bound)
+            })
+            .count()
+    };
+    let finite = |o: usize| {
+        let p = obs_pt[o] as usize;
+        points[p].iter().all(|c| c.is_finite()) && uv[o].iter().all(|c| c.is_finite())
+    };
+    let correspondences = gather_rows(
+        rows.iter().copied().filter(|&o| finite(o)),
+        obs_pt,
+        uv,
+        points,
+        |p| flag(point_at_infinity, p),
+    );
+    let before = within(r, t);
+    let mut entry = StuckResection {
+        image,
+        end: StuckResectionEnd::TooFewCorrespondences,
+        correspondences: correspondences.uv.len(),
+        observations: rows.len(),
+        inliers_before: Some(before),
+        inliers_after: None,
+    };
+    if entry.correspondences < floor {
+        return (entry, None);
+    }
+    let options = ResectPoseOptions {
+        // The image is in `obs_img`, a `u32`, since it has correspondences.
+        seed: per_image_seed(resect.seed, image as u32),
+        ..resect.clone()
+    };
+    // Every row is finite and `uv` and `points` are parallel, so none of the
+    // refusals of `resect_pose` can arise.
+    let Some(pose) = resect_pose(
+        &camera,
+        &correspondences.uv,
+        &correspondences.points,
+        &[],
+        &options,
+    )
+    .ok()
+    .flatten() else {
+        entry.end = StuckResectionEnd::NoConsensus;
+        return (entry, None);
+    };
+    let after = within(&pose.rotation, &pose.translation);
+    entry.inliers_after = Some(after);
+    if after > before {
+        entry.end = StuckResectionEnd::Kept;
+        (entry, Some((pose.rotation, pose.translation)))
+    } else {
+        entry.end = StuckResectionEnd::NotBetter;
+        (entry, None)
+    }
+}
+
+/// Image `image`'s intrinsics as the solve reads it: its camera with its
+/// adjustment applied on its camera's scanlines setting. The cameras are
+/// checked, so the adjustment is one its camera can take.
+fn image_intrinsics<'c>(cameras: &'c BaCameras<'_>, image: usize) -> Cow<'c, CameraIntrinsics> {
+    let c = cameras.image_camera[image] as usize;
+    let camera = &cameras.cameras[c];
+    match &cameras.image_adjustments {
+        Some(adjustments) if !adjustments[image].is_zero() => {
+            let scanlines = cameras.rolling_shutter_scanlines.and_then(|s| s[c]);
+            Cow::Owned(camera.with_adjustment(&adjustments[image], scanlines))
+        }
+        _ => Cow::Borrowed(camera),
+    }
+}
+
+#[cfg(test)]
+mod tests;

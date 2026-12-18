@@ -40,12 +40,13 @@ pub use batch_resection::{
 };
 pub use bundle_adjust::{
     bundle_adjust, bundle_adjust_solve, classify_images, decide_mismatches, decide_tracks,
-    median_noise, BaCameras, BaInputError, BaSchedule, BundleAdjustment, BundleSolveOptions,
-    CameraRelease, DistanceReference, FreePointDecision, FreePointPolicy, ImageClass,
-    ImageClassOptions, ImageClassification, ImagePrior, ImagePriorOptions, ImagePriorWidths,
-    Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions, MismatchOptions,
-    MismatchReport, ObservationInclusion, PointConstraint, PointConstraints, PointConstraintsError,
-    PointInclusion, RoundEnd, SplineTrendOptions, TrackOptions, TrackReport,
+    median_noise, resect_stuck_images, BaCameras, BaInputError, BaSchedule, BundleAdjustment,
+    BundleSolveOptions, CameraRelease, DistanceReference, FreePointDecision, FreePointPolicy,
+    ImageClass, ImageClassOptions, ImageClassification, ImagePrior, ImagePriorOptions,
+    ImagePriorWidths, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
+    MismatchOptions, MismatchReport, ObservationInclusion, PointConstraint, PointConstraints,
+    PointConstraintsError, PointInclusion, RoundEnd, SplineTrendOptions, StuckResection,
+    StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
     DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
 pub use estimate_intrinsics::{

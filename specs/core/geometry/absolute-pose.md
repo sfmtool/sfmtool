@@ -26,7 +26,9 @@ Consumers in the tree:
   [batch-resection.md](batch-resection.md)) and next-best-view growth
   ([grow-reconstruction.md](grow-reconstruction.md)), and
   `resect_pose` is the same code as a public function
-  (§ "Resect a pose" below).
+  (§ "Resect a pose" below), which the bundle adjustment's resection of stuck
+  images calls with no initial pose
+  ([bundle-adjustment.md § The resection of stuck images](bundle-adjustment.md#the-resection-of-stuck-images)).
 - `repair_poses` in
   [pose_verification.rs](../../../crates/sfmtool-core/src/geometry/pose_verification.rs)
   calls `refine_absolute_pose` alone, starting a flagged image from the mean

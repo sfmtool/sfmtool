@@ -560,10 +560,12 @@ beside the plain solve. Each is a function of the current residual norms
 (`BundleAdjustment::residual_norms`, one per supplied observation, `+∞` where
 the residual is not valid) and of the decisions the steps before it left, and
 every bound is in units of the noise the residuals measure rather than in
-pixels. They are part of step 2 of
-[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md);
-the resection of stuck images and the passes that compose the steps with the
-solve are not built yet.
+pixels. A fifth, the resection of stuck images `resect_stuck_images`, moves
+the poses of the images the classes find stuck, in
+[bundle_adjust/inclusion/resection.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/resection.rs).
+They are part of step 2 of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md),
+whose passes compose the steps with the solve.
 
 An observation or a point the steps leave out of the next solve is **set
 aside**; it stays in the reconstruction and is tested again on every call, and
@@ -605,8 +607,10 @@ Every step checks its whole input before it writes anything and returns an
 is parallel to (`Length`), an image or point index past `inclusion.images` or
 `inclusion.points` (`ImageIndex`, `PointIndex`), a residual norm that is
 negative or `NaN` (`ResidualNorm`), a noise level in a `MedianNoise` given to
-a step that is not positive and finite (`NoiseLevel`), and a setting out of
-its range (`Setting`, naming the setting and the range).
+a step that is not positive and finite (`NoiseLevel`), a setting out of
+its range (`Setting`, naming the setting and the range), and, for the
+resection, cameras the plain solve would refuse (`Cameras`, carrying the
+solve's `BaInputError`).
 
 ### The noise estimate
 
@@ -721,6 +725,138 @@ class back and forth as a solve moves it by a little. The margin belongs to
 the stuck class alone: an unconstrained image that gains enough observations
 is classed as a fitting one would be.
 
+### The resection of stuck images
+
+```rust
+pub struct StuckResectionOptions {
+    pub resect: ResectPoseOptions, // the RANSAC's consensus floor (12) and base seed (0)
+    pub inlier_sigmas: f64,        // the keep test, in units of the capture's σ (5)
+}
+
+pub enum StuckResectionEnd {
+    Kept,                  // the new pose fits more, and replaced the old
+    NotBetter,             // the new pose fits no more; the old is kept
+    NoConsensus,           // the RANSAC ran and found no consensus of the floor's size
+    TooFewCorrespondences, // not attempted: under the floor
+    NoCaptureSigma,        // not attempted: no σ to judge a pose at
+    Cancelled,             // not attempted: cancelled before the image's turn
+}
+
+pub struct StuckResection {
+    pub image: usize,
+    pub end: StuckResectionEnd,
+    pub correspondences: usize,        // what the RANSAC reads: observations of finite points
+    pub observations: usize,           // what the keep test counts over, directions included
+    pub inliers_before: Option<usize>, // within inlier_sigmas · σ at the old pose
+    pub inliers_after: Option<usize>,  // the same at the RANSAC's pose; None with none
+}
+// attempted(), kept(), share_before() and share_after() read the fields.
+
+pub fn resect_stuck_images(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>, // n_pt
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,              // the stuck images, as classify_images wrote them
+    noise: &MedianNoise,
+    options: &StuckResectionOptions,
+    progress: &Progress<'_>,
+) -> Result<Vec<StuckResection>, InclusionInputError>; // one entry per stuck image, in image order
+```
+
+Each image `inclusion.images` classes stuck is resected by `resect_pose`
+([absolute-pose.md](absolute-pose.md)) with no initial pose, so the RANSAC
+starts from nothing rather than from the pose that is stuck, against the
+current points, which do not move. The arguments are the plain solve's, so a
+caller passes what it gave the solve.
+
+**What it reads.** Of a stuck image's observations it reads every one the
+caller has not excluded whose point is included. An observation set aside as
+a `Mismatch` is read: an image whose observations are all set aside is stuck
+by its data, and over the included observations alone it would have nothing
+to be resected from, while the RANSAC itself leaves out what does not agree
+with its pose. A point set aside as `Inconsistent` is not read: fewer than
+`min_track` of its observations agreed with its position, so the position is
+not one to place a camera by. What the caller excluded is never read. The
+RANSAC reads the observations of finite points whose point row and pixel are
+finite, gathered as `gather_image_correspondences`
+([growth-steps.md](growth-steps.md)) gathers them. An observation of a point at
+infinity constrains the rotation alone, which the P3P estimator cannot take,
+so it is not a correspondence; the keep test counts it, so a pose that turns
+the image away from its directions does not win.
+
+**The intrinsics.** Each image is read through its camera with its own
+`BaCameras::image_adjustments` entry applied, its focal, principal point,
+radial correction and rolling-shutter rates on its camera's scanlines
+setting, as `ImageSet::image_intrinsics` builds it and the solve reads it. The
+RANSAC's bearings come from that camera's `pixel_to_ray` and the refinement's
+and the keep test's residuals from its `ray_to_pixel`, so a rolling shutter is
+applied in both; its rates are held, not estimated, as are the other
+intrinsics.
+
+**The keep test.** The new pose replaces the old only where strictly more of
+the observations read are within `inlier_sigmas · σ`, at the capture's σ
+`noise.sigma_px`, at the new pose than at the old. Both counts are made by one
+rule, the residual through the image's intrinsics at that pose, with a point
+behind the camera or outside the lens's domain outside the test, the rule of
+the growth steps' inlier fraction; neither reads the solve's residual norms,
+which exist only at the old pose. The capture's σ is read rather than the
+image's own because a misplaced image raises its own σ with its residuals,
+which would widen the test at the old pose and flatter it. There is no margin
+beyond "strictly more": a tie keeps the old pose, so a pose that already fits
+every observation is never replaced, and the image classes' leaving margin
+decides later whether the new pose has freed the image. `resect_pose`'s own
+inlier fraction, within a fixed 3 px, is not read.
+
+**The floor.** An image with fewer correspondences than
+`max(resect.min_consensus, 6)` is not attempted, since the RANSAC could not
+return a consensus of the floor's size from it, and is reported
+`TooFewCorrespondences` with the count it has. The default floor is growth's,
+12, so a stuck image of 6 to 11 observations of finite points, enough for the
+image classes' `min_observations` of 6, is reported rather than passed over;
+a caller that wants such an image tried sets a lower floor, down to the
+estimator's own 6. With no capture σ nothing is attempted, and each stuck
+image is reported `NoCaptureSigma`.
+
+**The record.** `inclusion` is read, not written. An image whose pose is kept
+stays stuck until the next `classify_images`, which classes it at the
+residuals of the solve that follows, with the stuck margin. Classed fitting at
+once, its observations would be judged by the mismatch test that follows in
+the same pass at residuals the last solve measured at the old pose, and all
+set aside. Its set-aside observations are re-admitted by the mismatch test once
+a solve's residuals, which cover every supplied observation at the new pose,
+fit them.
+
+**Threads and cancellation.** The images run in parallel, each independent of
+the others, its RANSAC seeded from `(resect.seed, image)` as the batch
+resection ([batch-resection.md](batch-resection.md)) seeds it, so the result
+does not depend on the thread count. Only the kept images' `quats` and
+`trans` change. The call reports one phase, "Resect stuck images", with a
+count of the images done, and reads a cancel before each image: an image
+whose resection had begun finishes and is written as above, and an image not
+begun keeps its pose and is reported `Cancelled`. Which images were begun
+depends on the timing, so a cancelled call leaves some stuck images resected
+and the rest where they were, each wholly one or the other.
+
+```rust
+let classes = classify_images(
+    &solve.residual_norms, &obs_img, &obs_pt, Some(&point_at_infinity),
+    &noise, &mut inclusion, &ImageClassOptions::default(),
+)?;
+let resected = resect_stuck_images(
+    &cameras, &mut quats, &mut trans, &points, Some(&point_at_infinity),
+    &uv, &obs_img, &obs_pt, &inclusion, &noise,
+    &StuckResectionOptions::default(), &progress,
+)?;
+for r in resected.iter().filter(|r| !r.attempted()) {
+    println!("image {} was not resected: {:?}", r.image, r.end);
+}
+```
+
 ### The mismatch test
 
 ```rust
@@ -829,12 +965,16 @@ the draft's measurements used. The others are provisional and unmeasured:
 `leave_stuck_fraction` 0.6 and both `readmit_sigmas` 4, the margins;
 `min_observations` 6, twice the three observations that fix a pose exactly,
 so that an image's pose is over-determined; and `min_image_observations` 10.
+The resection's keep test of 5σ is the image classes' inlier test, and its
+consensus floor of 12 is growth's, not measured for this use.
 
 **Cost.** Each step is one or two passes over the observations and one over
 the images or points, with a median over each image's residuals read from one
 buffer grouped by image, so the whole is linear in the observations: well
 under a second at 10,000 images and 4 million observations. They take no
-`Progress`.
+`Progress`. The resection is one pass over the observations and then a
+RANSAC and a trimmed refinement for each stuck image, which over thousands of
+stuck images runs longer than a second, so it takes one.
 
 ## The solve
 
@@ -2526,6 +2666,33 @@ Python's point of view).
   - *Refusals.* Each step refuses each array of the wrong length, index out of
     range, invalid residual norm, noise level and setting out of range, and
     writes nothing when it does.
+- **The resection of stuck images**
+  ([bundle_adjust/inclusion/resection/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/resection/tests.rs)),
+  on four images of 100 finite points and 10 points at infinity, their pixels
+  within 0.2 px of the true projections:
+  - An image moved 20° and 1.4 scene units from its pose is brought back
+    within 0.05° and 0.01 and kept, from no observation within the test to all
+    of them, its directions counted by the keep test and not by the RANSAC;
+    no other image moves.
+  - An image classed stuck at the pose its pixels came from keeps that pose
+    bit for bit: the new pose fits no more.
+  - An image whose observations are all set aside as mismatches is resected
+    from them.
+  - Observations the caller excluded, of points the caller excluded and of
+    points set aside as inconsistent, made to fit a decoy pose and
+    outnumbering the rest, are not read: the image comes back to its own pose.
+  - An image of 10 correspondences is reported not attempted at the default
+    floor, with its counts, and resected at a floor of 8; an image of
+    scattered pixels finds no consensus; neither moves.
+  - An image with its own focal, principal point and rolling-shutter rates,
+    read on the camera's scanlines, is brought back within 0.05°.
+  - One thread and four give the same report and poses bit for bit.
+  - Cancelled before the call, nothing moves; cancelled after the first image
+    on one thread, the first is kept and the second keeps its pose.
+  - With no capture σ nothing is attempted.
+  - Each array of the wrong length, index out of range, noise level,
+    `inlier_sigmas` and camera column the solve refuses is refused, and nothing
+    moves.
 
 ## Points at infinity
 
