@@ -30,6 +30,7 @@ use crate::camera::WarpMap;
 use crate::features::optical_flow::{matcher_gray_from_rgb, GrayImage, ImagePyramid};
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
+use crate::patch::reference_view::source_clipped_samples;
 use crate::progress::Progress;
 
 use super::model::CommonPlane;
@@ -325,6 +326,26 @@ pub(crate) struct Crop {
     pub(crate) samples_per_pixel: f64,
     /// The share of the crop's samples that fell on the photograph.
     pub(crate) coverage: f64,
+    /// The crop as the photograph stores it, where the caller asked for it.
+    pub(crate) stored: Option<StoredCrop>,
+}
+
+/// A crop's samples as its photograph stores them, for a reader that takes
+/// them into the common colour space.
+pub(crate) struct StoredCrop {
+    /// Per sample, row-major, the stored red, green and blue; a grey
+    /// photograph's one channel in all three.
+    pub(crate) rgb: Vec<[u8; 3]>,
+    /// Per sample, its place in the photograph, `[x, y]` in pixels; `None`
+    /// off the photograph.
+    pub(crate) positions: Vec<Option<[f32; 2]>>,
+    /// Per sample, whether a photograph pixel under it is clipped
+    /// ([`source_clipped_samples`]).
+    pub(crate) clipped: Vec<bool>,
+    /// Photograph pixels per grid sample at the crop's centre: the square
+    /// root of the area one sample maps to. `NaN` where the centre does not
+    /// project.
+    pub(crate) scale: f32,
 }
 
 /// Render the crop of every view `sights` says is seen, on `grid`, through
@@ -341,6 +362,19 @@ pub(crate) fn render_crops(
     sights: &[ViewSight],
     progress: &Progress<'_>,
 ) -> Result<Vec<Option<Crop>>, PhotographReadError> {
+    render_crops_keeping(grid, views, regions, sights, false, progress)
+}
+
+/// [`render_crops`], each crop with its stored samples ([`Crop::stored`])
+/// where `keep_stored`.
+pub(crate) fn render_crops_keeping(
+    grid: &CropGrid,
+    views: &[ProjectedImage<'_>],
+    regions: &[Mutex<ViewRegions<'_>>],
+    sights: &[ViewSight],
+    keep_stored: bool,
+    progress: &Progress<'_>,
+) -> Result<Vec<Option<Crop>>, PhotographReadError> {
     views
         .par_iter()
         .zip(regions)
@@ -351,7 +385,16 @@ pub(crate) fn render_crops(
                 pixel_size,
             } => {
                 let mut regions = regions.lock().unwrap_or_else(PoisonError::into_inner);
-                render_crop(grid, view, &mut regions, angle_deg, pixel_size, progress).map(Some)
+                render_crop(
+                    grid,
+                    view,
+                    &mut regions,
+                    angle_deg,
+                    pixel_size,
+                    keep_stored,
+                    progress,
+                )
+                .map(Some)
             }
             _ => Ok(None),
         })
@@ -364,6 +407,7 @@ fn render_crop(
     regions: &mut ViewRegions<'_>,
     angle_deg: f64,
     pixel_size: f64,
+    keep_stored: bool,
     progress: &Progress<'_>,
 ) -> Result<Crop, PhotographReadError> {
     let side = grid.side();
@@ -392,6 +436,29 @@ fn render_crop(
         .map(|(col, row)| map.is_valid(col, row))
         .collect();
     let on = valid.iter().filter(|&&v| v).count();
+    let stored = if keep_stored {
+        let positions: Vec<Option<[f32; 2]>> = (0..side)
+            .flat_map(|row| (0..side).map(move |col| (col, row)))
+            .map(|(col, row)| {
+                map.is_valid(col, row).then(|| {
+                    let (x, y) = map.source_xy(col, row);
+                    [x, y]
+                })
+            })
+            .collect();
+        let jacobian = patch_grid_jacobian(&patch, view.camera, view.cam_from_world, side as usize);
+        let clipped = source_clipped_samples(view.source, &positions, jacobian, progress)?;
+        Some(StoredCrop {
+            rgb: rgb.as_chunks::<3>().0.to_vec(),
+            positions,
+            clipped,
+            scale: jacobian.map_or(f32::NAN, |j| {
+                (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt() as f32
+            }),
+        })
+    } else {
+        None
+    };
     // Off the photograph the render holds nothing; filling it with the mean
     // keeps the flow's pyramid from blurring an edge into the crop.
     if on < n {
@@ -430,6 +497,7 @@ fn render_crop(
         angle_deg,
         samples_per_pixel: pixel_size / grid.plane.spacing,
         coverage: on as f64 / n as f64,
+        stored,
     })
 }
 

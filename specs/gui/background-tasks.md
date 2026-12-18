@@ -1247,8 +1247,7 @@ the core refinement's `refine normals` (which counts the points and sets its
 fraction), `write back` and the same `read regions`
 ([edits/refine-all-normals.md](edits/refine-all-normals.md)), with the core
 refinement's `colour test` before `refine normals` where the masked-plane
-normal runs over a value that holds patch surfaces and whose colour model
-calibrates an image. It polls the
+normal runs over a value whose colour model calibrates an image. It polls the
 flag in the same places, the core polling inside
 `sfmtool_core::bench::refine_normals` in front of each stage and of each
 point's step and inside the step, and turns `RefineNormalsError::Cancelled` into

@@ -110,14 +110,14 @@ pub(super) struct ErrorModel {
 /// A view's blur in texels from its photograph pixels per grid pixel: half a
 /// texel where the photograph has at least one pixel per texel, half a
 /// photograph pixel where it has fewer, rounded to a blur level.
-fn view_blur(scale: f32) -> f32 {
+pub(super) fn view_blur(scale: f32) -> f32 {
     let scale = if scale.is_finite() { scale } else { 1.0 };
     let blur = 0.5 * (1.0 / scale.max(1e-3)).max(1.0);
     nearest_level(|level| (level / blur).ln().abs())
 }
 
 /// The blur level `distance` is smallest at.
-fn nearest_level(distance: impl Fn(f32) -> f32) -> f32 {
+pub(super) fn nearest_level(distance: impl Fn(f32) -> f32) -> f32 {
     let mut best = BLUR_LEVELS[0];
     for level in BLUR_LEVELS {
         if distance(level) < distance(best) {
@@ -131,7 +131,7 @@ fn nearest_level(distance: impl Fn(f32) -> f32) -> f32 {
 /// the texels `weights` marks, each output the weighted mean of its
 /// neighbourhood; `values` as they are where `to` is not larger. The border
 /// reflects.
-fn blur_to<'a>(
+pub(super) fn blur_to<'a>(
     values: &'a [[f32; 3]],
     weights: &[bool],
     r: usize,
@@ -205,7 +205,7 @@ fn consensus_factor(others: usize) -> f32 {
 }
 
 /// Stored levels per stop of gain at the encoded level `encoded`.
-fn levels_per_stop(encoded: f32) -> f32 {
+pub(super) fn levels_per_stop(encoded: f32) -> f32 {
     let linear = sfmtool_sfmr_format::colour_srgb_decode(encoded.max(0.0));
     let slope = if linear <= 0.003_130_8 {
         12.92 * linear
@@ -215,7 +215,7 @@ fn levels_per_stop(encoded: f32) -> f32 {
     std::f32::consts::LN_2 * 255.0 * slope
 }
 
-fn to_planes(rgb: [f32; 3]) -> [f32; 3] {
+pub(super) fn to_planes(rgb: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|p| BASIS[p][0] * rgb[0] + BASIS[p][1] * rgb[1] + BASIS[p][2] * rgb[2])
 }
 
@@ -274,7 +274,22 @@ fn model_variance(
     record_variance: [f32; 3],
     model: &ErrorModel,
 ) -> ([f32; 3], f32) {
-    let a = consensus.map(levels_per_stop);
+    model_variance_at(
+        consensus.map(levels_per_stop),
+        others,
+        record_variance,
+        model,
+    )
+}
+
+/// [`model_variance`] given the stored levels per stop of gain `a` at the
+/// consensus colour ([`levels_per_stop`] of each channel).
+fn model_variance_at(
+    a: [f32; 3],
+    others: usize,
+    record_variance: [f32; 3],
+    model: &ErrorModel,
+) -> ([f32; 3], f32) {
     let factor = consensus_factor(others);
     let (kc2, kx2) = (
         model.common_stops * model.common_stops,
@@ -292,9 +307,77 @@ fn model_variance(
     (variance, factor)
 }
 
+/// The expected variance of a view's difference from its consensus at one
+/// texel, per plane: the two noise floors of `model` carried through the
+/// squared slope `slope2` of the view's encoding, the scale-dependent one at
+/// the share `keep` the view's scale leaves of it ([`averaging`]), times the
+/// consensus factor of `others` other views, plus the calibration's leftover
+/// at the colour `consensus` and the record error `record_variance` of the
+/// view's image ([`model_variance`]).
+pub(super) fn expected_variance(
+    consensus: [f32; 3],
+    others: usize,
+    slope2: f32,
+    keep: f32,
+    record_variance: [f32; 3],
+    model: &ErrorModel,
+) -> [f32; 3] {
+    expected_variance_at(
+        consensus.map(levels_per_stop),
+        others,
+        slope2,
+        keep,
+        record_variance,
+        model,
+    )
+}
+
+/// [`expected_variance`] given the stored levels per stop of gain `a` at
+/// the consensus colour ([`levels_per_stop`] of each channel), for a caller
+/// that reads one consensus colour against several views.
+pub(super) fn expected_variance_at(
+    a: [f32; 3],
+    others: usize,
+    slope2: f32,
+    keep: f32,
+    record_variance: [f32; 3],
+    model: &ErrorModel,
+) -> [f32; 3] {
+    let (variance, _) = model_variance_at(a, others, record_variance, model);
+    let noise = noise_variance(others, slope2, keep, model);
+    [0, 1, 2].map(|p| noise[p] + variance[p])
+}
+
+/// The photographs' noise in [`expected_variance`], per plane: the part
+/// that is independent from sample to sample, without the calibration's
+/// leftover and the record error.
+pub(super) fn noise_variance(
+    others: usize,
+    slope2: f32,
+    keep: f32,
+    model: &ErrorModel,
+) -> [f32; 3] {
+    let factor = consensus_factor(others);
+    model
+        .floors
+        .map(|floors| (floors[0] + floors[1] * keep) * slope2 * factor)
+}
+
+/// The part of `value` outside the range `lo ..= hi`: zero inside it, the
+/// signed distance to it outside.
+pub(super) fn outside_range(value: f32, lo: f32, hi: f32) -> f32 {
+    if value > hi {
+        value - hi
+    } else if value < lo {
+        value - lo
+    } else {
+        0.0
+    }
+}
+
 /// The share of the scale-dependent noise floor a view at `scale`
 /// photograph pixels per grid pixel keeps: `min(1, 1/scale²)`.
-fn averaging(scale: f32) -> f32 {
+pub(super) fn averaging(scale: f32) -> f32 {
     let scale = if scale.is_finite() { scale } else { 1.0 };
     (1.0 / scale.max(1e-3).powi(2)).min(1.0)
 }
@@ -391,25 +474,18 @@ pub(super) fn compare(
                 }
             }
             let value = to_planes(own[j][t]);
-            let (variance, factor) = model_variance(
+            let expected = expected_variance(
                 consensus[j][t],
                 usize::from(others[j][t]),
+                views[j].slope2[t],
+                keep,
                 views[j].record_variance,
                 model,
             );
             let mut q = 0.0;
             for p in 0..3 {
-                let difference = if value[p] > hi[p] {
-                    value[p] - hi[p]
-                } else if value[p] < lo[p] {
-                    value[p] - lo[p]
-                } else {
-                    0.0
-                };
-                let floors = model.floors[p];
-                let expected =
-                    (floors[0] + floors[1] * keep) * views[j].slope2[t] * factor + variance[p];
-                let z = difference / expected.max(1e-12).sqrt();
+                let difference = outside_range(value[p], lo[p], hi[p]);
+                let z = difference / expected[p].max(1e-12).sqrt();
                 if p == 0 {
                     out.level[t] = z;
                 }

@@ -549,20 +549,24 @@ refine normals       counts "k of n points" and sets its fraction
 write back           counts the "patches" it renders and reads again
 ```
 
-`colour test` is the stage in which the masked-plane normal's colour rule
-reads its noise floors, bar and minimum region from the value, once, before
-the first point, where the value's colour model does not store them; where
-it stores them the run takes them from the model, reads no photograph for
-them and has no such stage
-([masked-plane-normal.md § The colour rule](masked-plane-normal.md#the-colour-rule)).
+`colour test` is the stage in which the masked-plane normal reads the
+value's colour test (its noise floors, bar and minimum region), once,
+before the first point, where the value's colour model does not store it;
+where it stores it the run takes it from the model, reads no photograph for
+it and has no such stage. The masked fit reads a point by colour with the
+test
+([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)),
+and the colour rule decides a measured surface's visibility bits with it
+([§ The colour rule](masked-plane-normal.md#the-colour-rule)).
 Under it are that reading's own phases, `read noise floors` and `read null
-views`. A run with another step, over a value that holds no patch surface,
-or over one the test cannot be read from (no calibrated image, no inline
-keypoints) has no such stage. `RefineNormalsReport::colour_test` is what
-that reading answered for the run: `Applied`, `NotAvailable`, or
-`PhotographsMissing` where the views lacked the photograph of an image some
-point observes, when every point's bits are decided by cell shift; `None`
-for a run that measures no surface.
+views`. A run with another step, or over a value the test cannot be read
+from (no calibrated image, no inline keypoints), has no such stage.
+`RefineNormalsReport::colour_test` says how the run's measured surfaces had
+their bits decided, by what that reading answered: `Applied`,
+`NotAvailable`, or `PhotographsMissing` where the views lacked the
+photograph of an image some point observes, when every point is read by
+ZNCC and its bits are decided by cell shift; `None` for a run that measures
+no surface.
 
 Each point's step is called with a `Progress` that carries the run's cancel
 flag and reports nothing (`Progress::silenced`): a step opens phases, and

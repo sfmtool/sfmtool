@@ -12,7 +12,9 @@
 //! texel agreement reading's render, and a texel is a member where the views
 //! share structure there past what they share with their renders scrambled
 //! against each other, or where they differ no more than they do at the
-//! texels where they share it. The members are then kept joined to the
+//! texels where they share it. At a point read by colour the views are read
+//! by the colour test instead, and a texel is a member where it flags fewer
+//! than half of them. The members are then kept joined to the
 //! measured centre, with links one texel wide cut and small enclosed holes
 //! filled.
 //!
@@ -27,16 +29,19 @@ use sfmtool_sfmr_format::{
 
 use super::super::cells::components;
 use super::{CellSurface, MeasuredRows, SurfaceCells, SurfaceHeights};
+use crate::bench::normal::masked_plane::FlaggedViewPolicy;
 use crate::bench::normal::NormalError;
 use crate::camera::sampler::RegionPool;
 use crate::numeric::quantile;
+use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::texel_agreement::{
     render_view, RenderError, TexelAgreementOptions, TexelAgreementView, ViewRender,
 };
 use crate::progress::Progress;
 use crate::reconstruction::data::texel_world;
-use crate::reconstruction::inconsistent_colour::ColourTest;
+use crate::reconstruction::inconsistent_colour::{ColourTest, SurfaceFlags};
+use nalgebra::Vector3;
 
 /// The quantile of the scrambled views' agreement a texel's agreement must
 /// reach for the views to share structure there, and the quantile of the
@@ -339,14 +344,90 @@ fn members(renders: &[&ViewRender], r: usize, measured: &[bool]) -> Vec<bool> {
         .collect()
 }
 
+/// How the colour test takes part in a point's rows ([`SurfaceCells::rows`]).
+#[derive(Clone, Copy)]
+pub(crate) struct RowsColour<'a> {
+    /// The colour test of the reconstruction, where it has one: a view it
+    /// judges has its bits decided by it.
+    pub(crate) test: Option<&'a ColourTest>,
+    /// What the run does with a view the test flags.
+    pub(crate) policy: FlaggedViewPolicy,
+    /// Whether the texels' membership is decided by the test too: the point
+    /// is read by colour.
+    pub(crate) membership: bool,
+    /// The images whose views were left out of the fit, flagged over the
+    /// limit on the surface an earlier pass measured: they are left out of
+    /// the membership and of the other views' consensus, and their bits are
+    /// the geometry's.
+    pub(crate) left_out: &'a [u32],
+}
+
+/// Each texel's membership from the colour test's flags of the views
+/// rendered through the candidate surface: a texel at least two views were
+/// compared on is a member where the test flags fewer than half of them
+/// there. Where most of the views that read a texel differ from the others
+/// in colour, they have no colour in common and do not show one surface.
+/// Where no view was compared at any texel the reading says nothing, and the
+/// measured texels are the members.
+fn members_by_colour(flags: &[Option<SurfaceFlags>], r: usize, measured: &[bool]) -> Vec<bool> {
+    let judged: Vec<&SurfaceFlags> = flags.iter().flatten().collect();
+    if !judged.iter().any(|view| view.compared.iter().any(|&c| c)) {
+        return measured.to_vec();
+    }
+    (0..r * r)
+        .map(|c| {
+            let compared = judged.iter().filter(|view| view.compared[c]).count();
+            let flagged = judged.iter().filter(|view| view.flag[c]).count();
+            compared >= 2 && 2 * flagged < compared
+        })
+        .collect()
+}
+
+/// Whether the bits of the view of `o` are the geometry's alone, with no
+/// third rule: the view is the stored bitmap's reference, the colour test
+/// flags it over the limit (`over_limit`), or it was left out of the fit
+/// (`left_out`).
+fn geometry_alone(o: &ObservedImage, over_limit: &[u32], left_out: &[u32]) -> bool {
+    o.reference || over_limit.contains(&o.image) || left_out.contains(&o.image)
+}
+
+impl FlaggedViewPolicy {
+    /// The images of `observations` whose views the colour test's `flags`
+    /// (one entry per observation, `None` for a view not judged) put over
+    /// the limit, of a view read through a measured surface where `measured`
+    /// and of one read on a flat square otherwise.
+    pub(crate) fn over_limit_images(
+        &self,
+        observations: &[ObservedImage],
+        flags: &[Option<SurfaceFlags>],
+        measured: bool,
+    ) -> Vec<u32> {
+        let count = |texels: &[bool]| texels.iter().filter(|&&t| t).count();
+        (observations.iter().zip(flags))
+            .filter(|(_, flags)| {
+                (flags.as_ref()).is_some_and(|flags| {
+                    self.over_limit(count(&flags.flag), count(&flags.compared), measured)
+                })
+            })
+            .map(|(o, _)| o.image)
+            .collect()
+    }
+}
+
 impl SurfaceCells {
     /// The point's rows: the texels of `heights` (the cell surface's texels)
     /// and `extended` (the texels of every cell with a measured height)
     /// decided by agreement (see the module's documentation), and each
-    /// image's visibility bits on the surface that leaves. `colour` is the
-    /// colour test of the reconstruction, where it has one: a view it judges
-    /// has its bits cleared where that test flags it, and any other view
-    /// where its cell shift is strongly against the surface.
+    /// image's visibility bits on the surface that leaves; with the images
+    /// of the views the colour test flags on that surface over the limit of
+    /// `colour`'s policy.
+    ///
+    /// A view the colour test of `colour` judges has its bits cleared where
+    /// that test flags it, and any other view where its cell shift is
+    /// strongly against the surface. A view flagged over the limit, and a
+    /// view left out of the fit, has the bits the geometry gives it: the
+    /// step does not clear the bits of a view it does not take as a view of
+    /// the surface, and retires none.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn rows(
         &self,
@@ -355,10 +436,10 @@ impl SurfaceCells {
         extended: Option<SurfaceHeights>,
         observations: &[ObservedImage],
         views: &[ProjectedImage<'_>],
-        colour: Option<&ColourTest>,
+        colour: RowsColour<'_>,
         pool: &RegionPool,
         progress: &Progress<'_>,
-    ) -> Result<MeasuredRows, NormalError> {
+    ) -> Result<(MeasuredRows, Vec<u32>), NormalError> {
         let r = heights.r;
         let texels = r * r;
         let patch_frame = heights.patch_frame.clone();
@@ -397,38 +478,48 @@ impl SurfaceCells {
 
         // Every view rendered through it where it sees it.
         let world = texel_world(&patch_frame, r, &candidate);
-        let options = TexelAgreementOptions::default();
-        let mut renders = Vec::with_capacity(observations.len());
-        for o in observations {
-            let Some(view) = views.get(o.image as usize) else {
-                continue;
+        let by_colour = colour.test.filter(|_| colour.membership);
+        let member = if let Some(test) = by_colour {
+            // By colour: the colour test's flags of the views through the
+            // candidate surface.
+            let through = SurfaceHeights {
+                patch_frame: patch_frame.clone(),
+                r,
+                codes: (candidate.iter())
+                    .map(|&h| encode_patch_height(h).unwrap_or(PATCH_HEIGHT_EXCLUDED))
+                    .collect(),
+                world,
+                cell: heights.cell.clone(),
             };
-            let agreement_view = TexelAgreementView {
-                view: *view,
-                keypoint: o.keypoint,
-                visible: self.seen_row(&patch_frame, r, &candidate, &world, view),
-            };
-            let render = render_view(
+            let flags = Self::colour_flags(
+                test,
+                &through,
+                observations,
+                views,
+                colour.left_out,
+                pool,
+                &renders_phase,
+            )?;
+            drop(renders_phase);
+            let _membership = progress.detail_phase("membership");
+            members_by_colour(&flags, r, &measured)
+        } else {
+            let renders = self.structure_renders(
                 &patch_frame,
                 &candidate,
-                &agreement_view,
-                &[0.0],
+                &world,
+                observations,
+                views,
+                colour.left_out,
                 pool,
-                &options,
                 &renders_phase,
-            )
-            .map_err(|e| match e {
-                RenderError::Cancelled => NormalError::Cancelled,
-                RenderError::Photograph(e) => NormalError::from(e),
-                // A frame with no normal is no patch frame to measure on.
-                RenderError::NoNormal => NormalError::NoPatchFrame,
-            })?;
-            renders.extend(render);
-        }
-        drop(renders_phase);
+            )?;
+            drop(renders_phase);
+            let _membership = progress.detail_phase("membership");
+            let rendered: Vec<&ViewRender> = renders.iter().collect();
+            members(&rendered, r, &measured)
+        };
         let membership = progress.detail_phase("membership");
-        let rendered: Vec<&ViewRender> = renders.iter().collect();
-        let member = members(&rendered, r, &measured);
         let kept = keep(&member, &measured, &label, &centre_labels, &centre, r);
 
         // The heights: a measured texel kept keeps its own; another takes
@@ -484,16 +575,84 @@ impl SurfaceCells {
             cell,
         };
         drop(membership);
-        let images: Vec<(u32, bool)> = observations
-            .iter()
-            .map(|o| (o.image, o.reference))
-            .collect();
         let phase = progress.detail_phase("visibility bits");
-        let flags = match colour {
-            Some(test) => self.colour_flags(test, &finished, observations, views, pool, &phase)?,
+        let flags = match colour.test {
+            Some(test) => Self::colour_flags(
+                test,
+                &finished,
+                observations,
+                views,
+                colour.left_out,
+                pool,
+                &phase,
+            )?,
             None => Vec::new(),
         };
-        Ok(self.bits(surface, finished, &images, views, &flags))
+        // A view flagged over the limit is not one this step takes as a
+        // view of the surface: its bits are the geometry's, as are those of
+        // a view left out of the fit.
+        let over_limit = colour.policy.over_limit_images(observations, &flags, true);
+        let images: Vec<(u32, bool)> = observations
+            .iter()
+            .map(|o| (o.image, geometry_alone(o, &over_limit, colour.left_out)))
+            .collect();
+        let flags: Vec<Option<Vec<bool>>> = (flags.into_iter())
+            .map(|flags| flags.map(|flags| flags.flag))
+            .collect();
+        Ok((
+            self.bits(surface, finished, &images, views, &flags),
+            over_limit,
+        ))
+    }
+
+    /// The renders [`members`] reads: every view of `observations` but those
+    /// of the images `left_out`, rendered through the candidate surface of
+    /// heights `candidate`, whose texels lie at `world`, where it sees it.
+    #[allow(clippy::too_many_arguments)]
+    fn structure_renders(
+        &self,
+        patch_frame: &OrientedPatch,
+        candidate: &[f64],
+        world: &[Vector3<f64>],
+        observations: &[ObservedImage],
+        views: &[ProjectedImage<'_>],
+        left_out: &[u32],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<Vec<ViewRender>, NormalError> {
+        let r = (candidate.len() as f64).sqrt().round() as usize;
+        let options = TexelAgreementOptions::default();
+        let mut renders = Vec::with_capacity(observations.len());
+        for o in observations {
+            if left_out.contains(&o.image) {
+                continue;
+            }
+            let Some(view) = views.get(o.image as usize) else {
+                continue;
+            };
+            let agreement_view = TexelAgreementView {
+                view: *view,
+                keypoint: o.keypoint,
+                visible: Self::seen_row(patch_frame, r, candidate, world, view),
+            };
+            let render = render_view(
+                patch_frame,
+                candidate,
+                &agreement_view,
+                &[0.0],
+                pool,
+                &options,
+                progress,
+            )
+            .map_err(|e| match e {
+                RenderError::Cancelled => NormalError::Cancelled,
+                RenderError::Photograph(e) => NormalError::from(e),
+                // A frame with no normal is no patch frame to measure on.
+                RenderError::NoNormal => NormalError::NoPatchFrame,
+            })?;
+            renders.extend(render);
+        }
+        Ok(renders)
     }
 }
 

@@ -1305,26 +1305,29 @@ node with no patch surfaces the step measures none and its row says nothing
 of one. An Undo or Redo of the step takes its surface back or brings it
 back with the track, and an Undo of the *Commit* takes it out of the node.
 
-**The press decides the surface's visibility bits by colour where the
-node's colour model stores its colour test, and by cell shift where it
-does not.** Over a node whose colour model calibrates images the
-masked-plane normal decides a calibrated image's bits by colour where it
-has the node's colour test
+**The press reads the point and decides the surface's visibility bits by
+colour where the node's colour model stores its colour test, and by ZNCC
+and cell shift where it does not.** Over a node whose colour model
+calibrates images the masked-plane normal reads a point by colour, and
+decides a calibrated image's bits by colour, where it has the node's
+colour test
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
-§ "The colour rule"). A calibration of the colour model stores that test in
-the model, and the press takes it from there, though it decodes the
-photographs of the track's own images alone: it decides by colour as
-*Refine All Normals ▸ Masked Plane* does, the point committed from the
-bench holds the bits that run stores for it, and its Action Log row's
-report says nothing of the cell shift. A node whose model stores no test (a
-file older than `.sfmr` version 21 not calibrated since, or a calibration
-that read none) needs the photograph of every image a point observes to
-read it, so there the press reads none, decides every row's bits by the
-row's cell shift, and its Action Log row's report ends `, its visibility
-bits decided by cell shift, as the colour test was not read and needs the
-photograph of every image a point observes`; *Refine All Normals ▸ Masked
-Plane* decodes those photographs, reads the test and decides by colour, so
-on such a node a point committed from the bench can hold other bits than
+§ "The colour reading", § "The colour rule"). A calibration of the colour
+model stores that test in the model, and the press takes it from there,
+though it decodes the photographs of the track's own images alone: it reads
+and decides by colour as *Refine All Normals ▸ Masked Plane* does, and the
+point committed from the bench holds the normal, surface and bits that run
+stores for it. That run's rows, and the press's, say `masked fit by colour`
+in their reports, and name the views it left out of a fit. A node whose
+model stores no test (a file older than `.sfmr` version 21 not calibrated
+since, or a calibration that read none) needs the photograph of every image
+a point observes to read it, so there the press reads none, reads the views
+by ZNCC, decides every row's bits by the row's cell shift, and its Action
+Log row's report ends `, its visibility bits decided by cell shift, as the
+colour test was not read and needs the photograph of every image a point
+observes`; *Refine All Normals ▸ Masked Plane* decodes those photographs,
+reads the test, and reads and decides by colour, so on such a node a point
+committed from the bench can hold another normal, surface and bits than
 that run stores for it.
 
 **A second *Masked Plane Normal* starts from the cells the first left.** The

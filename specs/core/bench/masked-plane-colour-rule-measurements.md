@@ -8,9 +8,14 @@ at a texel is cleared where the colour test of clearing inconsistent colour
 flags it, in place of the cell-shift rule. They bear on what the rule
 changes in a run, how the texels it clears compare with the texels the
 cell-shift rule cleared on the same surfaces, how often a reference view
-would be flagged, and what the rule costs.
+would be flagged, and what the rule costs. The last section,
+[The fit read by colour](#the-fit-read-by-colour), records measurements of
+the colour reading
+([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)):
+what it changes in a run against the fit read by ZNCC, how many views it
+leaves out, a cross-validation on held-out views, and what it costs.
 
-All of them are of 2026-12-17, on the branch that added the rule, cut from
+All but that last section are of 2026-12-17, on the branch that added the rule, cut from
 `main` at `42d9bdcb8`, on copies of the files under `test-data/images/` in a
 scratch directory. *Before* is the extension built at `42d9bdcb8`, and
 *after* the one built on the branch; both ran on the same input files.
@@ -265,3 +270,219 @@ show the load on the machine and bound the rule's cost only loosely. The
 rule's time is in the colour test's rule, which reads every view of a point
 against the others several times, and not in the renders, which take 3 s of
 the 52.
+
+## The fit read by colour
+
+The sections above measure the colour rule alone, with every point read by
+ZNCC. The masked fit and the texels' membership now read a point by colour
+where the colour test judges every view of it
+([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)),
+and a view flagged over the limit is left out of the fit. The measurements
+of this section are of 2026-12-18. *Before* is the extension built at
+`0b85620e7`, the tip of the branch that added the colour rule, and *after*
+the one built on the branch that added the colour reading. Both ran on the
+three inputs above and a fourth:
+
+| Name | Input |
+|---|---|
+| seattle ground truth | `seattle_backyard_ground_truth_v01.sfmr` (281 points, 2,377 observations, 26 images), calibrated by `calibrate_colour_model` at its defaults, then given patch surfaces by `to_patch_surfaces`, every point unmeasured |
+
+Each was run through `sfmtool.bench.refine_normals(method="masked_plane")`
+at its defaults. Every image of the four is calibrated, so every finite
+point is read by colour: 274, 281, 1,243 and 6,156 points on bull v02, the
+seattle ground truth, the dino ground truth and dino with surfaces. The
+colour test's bar and minimum region are 55.3 and 15, 10.4 and 8, 6.84 and
+19, and 11.53 and 15.
+
+### What the colour reading changes in a run
+
+*Question:* how far do the normals, the surfaces and the bits move?
+
+| | bull v02 | seattle ground truth | dino ground truth | dino with surfaces |
+|---|---|---|---|---|
+| Measured points, before / after | 245 / 217 | 278 / 261 | 1,237 / 993 | 6,061 / 5,479 |
+| measured before and not after / after and not before | 32 / 4 | 19 / 2 | 245 / 1 | 619 / 37 |
+| Normal change over every finite point, median / 90th percentile / largest | 4.33° / 27.30° / 87.74° | 3.08° / 17.01° / 78.15° | 0.49° / 3.73° / 43.66° | 0.44° / 4.11° / 67.51° |
+| over the points measured by both | 4.49° / 22.92° / 73.42° | 3.05° / 16.34° / 78.15° | 0.37° / 2.38° / 17.10° | 0.38° / 3.06° / 65.37° |
+| of them changed under 1° / 1° to 3° / 3° to 10° / 10° to 30° / over 30° | 39 / 50 / 61 / 50 / 13 | 64 / 63 / 81 / 45 / 6 | 710 / 210 / 66 / 6 / 0 | 3,979 / 909 / 449 / 89 / 16 |
+| Included share of the measured points' texels | 0.944 / 0.955 | 0.960 / 0.866 | 0.995 / 0.968 | 0.970 / 0.923 |
+| texels included before alone / after alone, at the points measured by both | 4,698 / 5,185 | 17,514 / 3,777 | 18,052 / 2,069 | 207,672 / 50,089 |
+| Height code difference at the texels included by both, median / 90th percentile | 10 / 41 | 10 / 35 | 2 / 12 | 2 / 13 |
+| Views of measured points with over a third of their included texels not set | 0 / 3 | 10 / 7 | 439 / 3 | 173 / 12 |
+| with no bit set | 0 / 0 | 0 / 0 | 55 / 0 | 1 / 1 |
+
+Why a point is measured before and not after, from the step's report at
+every point of each input, the step run on the bench with every
+photograph. On dino with surfaces, whose points come in measured, a point
+whose masked fit found too few member cells is left as it was by the run
+and keeps the surface it had, so the run stores more measured points than
+the step measures:
+
+| After | bull v02 | seattle ground truth | dino ground truth | dino with surfaces |
+|---|---|---|---|---|
+| Measured | 217 | 261 | 993 | 5,385 |
+| The masked fit found too few member cells | 38 | 6 | 98 | 121 |
+| The cell surface has no centre texel | 18 | 14 | 152 | 647 |
+| No cell reading | 1 | 0 | 0 | 2, and 1 with no included texel |
+
+With a sample not read where a photograph pixel under it is clipped, as
+the colour test reads a texel, the step measured 220 points of the seattle
+ground truth's 281, and one view of its point 20 had no window readable at
+half its samples in 400 to 1,100 of 1,225 cells. The step compares such a
+sample as it is, and measures 261.
+
+The cells of a point that is not measured are classed unknown over most of
+the read square: no view measured a shift there, or the height's σ is over
+`max_height_sigma`. Two things make them so. A cell whose texture's
+gradients do not sum to zero is weighted by the shift the calibration's
+leftover is expected to cause (0.08 stops common to the channels on bull
+v02, 0.13 on dino with surfaces and 0.18 on the dino ground truth), so a
+cell over smooth shading carries little. And a view that differs from the
+reference in colour over a cell gives the cell no shift. By ZNCC the same
+cells are members: point 10 of the dino ground truth has 717 member cells
+by ZNCC and 6 by colour, and point 572 has 778 and 12.
+
+The largest normal changes among the points measured by both, by point
+index, to look at in SfM Explorer: on bull v02, points 61 (73°), 188, 24
+(61° each), 12, 20, 266, 256, 51, 207 and 205; on the seattle ground truth,
+246 (78°), 164, 275, 82, 110 and 165; on the dino ground truth, 9 (17°),
+1088, 524, 1185, 827 and 19; on dino with surfaces, 3575 (65°), 5105,
+4476, 6078, 2189 and 5648. Points not measured after: with too few member
+cells, 16, 32, 37 and 68 on bull v02, 222, 229, 243 and 268 on the seattle
+ground truth, 25, 31, 157 and 181 on the dino ground truth and 215, 484,
+518 and 549 on dino with surfaces; with no centre texel, 5, 13, 25 and 70,
+then 44, 50, 51 and 133, then 1, 7, 10 and 22, then 0, 80, 149 and 151.
+
+*Result:* the colour reading measures fewer surfaces, 6% to 20% fewer by
+input, and moves the normals of the rest by a median of 0.4° on the two
+dino inputs and 3° to 4.5° on bull v02 and the seattle ground truth, whose
+points have 4 and 8 views each where the dino ground truth's have 19.
+
+### Views over the limit
+
+*Question:* how many views does the over-limit rule apply to?
+
+| | bull v02 | seattle ground truth | dino ground truth | dino with surfaces |
+|---|---|---|---|---|
+| Views left out of the fit | 0 | 7 | 529 | 212 |
+| in points | 0 | 3 | 297 | 200 |
+| of them measured | 0 | 3 | 257 | 168 |
+| Views over the limit and not left out | 0 | 0 | 0 | 5 |
+
+On the dino ground truth the views left out are mostly of images 36, 35
+and 34 (96, 91 and 39 views) and the points with most views left out are
+316 (6 views) and 1158, 1024, 781, 620, 617 and 546 (5 each). Before, the
+colour rule cleared more than a third of the texels of 437 views of that
+input and left 55 with no bit set; after, 3 views have over a third of
+their included texels not set, by the geometry, and none is left with no
+bit. On dino with surfaces the views
+left out are spread over images 34, 13, 35 and 12 (23, 18, 16 and 13
+views), and the 5 views over the limit that were not left out are at
+points 2390, 3222, 3436, 3817 and 5809, each a point where leaving them
+out would leave fewer than two views.
+
+*Result:* the rule applies to 2.3% of the dino ground truth's views, to
+0.8% of those of dino with surfaces, and to few or none on the other two.
+A view it applies to keeps the bits the geometry gives it.
+
+### The colour reading with no image calibrated
+
+*Question:* is the step what it was where the colour model calibrates no
+image?
+
+Each input with its colour model dropped (`drop_colour_model`) was run
+with the before build and with the after build.
+
+*Result:* on all four inputs the two results have the same content hash,
+and every column is equal value for value; the two files differ in the
+time they were written.
+
+### Cross-validation
+
+*Question:* no input has a ground-truth surface. Do the surfaces the
+colour reading measures explain a view the fit did not read as well as
+those ZNCC measures, and are its normals as stable when a view is taken
+out?
+
+For about 150 to 240 points of each input (every `k`-th finite point with
+at least four observations), one observation that is not the stored
+bitmap's reference was removed from the reconstruction, and the
+masked-plane normal run on those points with each build. The held-out view
+was then rendered at its keypoint through the surface that run measured,
+with the point's other views, and read two ways against them: by the
+colour statistic `q` of the held-out view against the others' consensus
+(the mean of `min(q, 50)` over its compared texels, and the share of them
+over the input's bar), and by the ZNCC of its level against the median
+level of the others, which takes the mean and the contrast out and so does
+not depend on the colour model's leftover. The leave-one-view-out change
+is the angle between the normal of that run and the normal of a run of the
+same build with every view. The colour test is the one read from the full
+input, the same for both builds.
+
+| | bull v02 | seattle ground truth | dino ground truth | dino with surfaces |
+|---|---|---|---|---|
+| Points sampled | 177 | 243 | 170 | 153 |
+| Measured with the view held out, before / after | 168 / 143 | 238 / 224 | 170 / 139 | 153 / 141 |
+| Points measured by both with the held-out view read | 139 | 218 | 139 | 140 |
+| Held-out `q`, capped mean, median, before / after | 0.859 / 0.845 | 0.809 / 0.783 | 0.504 / 0.518 | 0.375 / 0.401 |
+| after lower at / higher at | 63 / 76 | 97 / 121 | 84 / 55 | 76 / 64 |
+| Held-out share over the bar, mean, before / after | 0.005 / 0.004 | 0.018 / 0.019 | 0.024 / 0.024 | 0.014 / 0.015 |
+| Held-out ZNCC of level, median, before / after | 0.932 / 0.929 | 0.936 / 0.935 | 0.923 / 0.922 | 0.964 / 0.961 |
+| after higher at / lower at | 45 / 94 | 96 / 116 | 67 / 72 | 61 / 77 |
+| Leave-one-view-out change at the points both measured both ways, median, before / after | 1.89° / 1.84° | 1.27° / 1.73° | 0.04° / 0.11° | 0.36° / 0.41° |
+| its 90th percentile, before / after | 9.97° / 15.91° | 10.48° / 12.78° | 0.95° / 1.61° | 2.05° / 2.61° |
+
+Points where the held-out ZNCC falls most from before to after: on bull
+v02, 184 (0.86 to 0.64), 186, 25, 181 and 41; on the seattle ground truth,
+108 (0.88 to 0.79), 240, 222 and 194; on the dino ground truth, 192 (0.94
+to 0.88). Where it rises most: bull v02 points 21 (0.78 to 0.90), 85 and
+126; seattle 165 (0.77 to 0.87) and 217; dino ground truth 642 (0.88 to
+0.92) and 1095. On dino with surfaces it falls most at 5223 (0.92 to 0.80) and 3452, and
+rises most at 4992 (0.87 to 0.92).
+
+*Result:* on the points both builds measure, the two readings explain a
+held-out view about equally. The held-out `q` is lower after at more
+points than it is higher on the two dino inputs, and higher after at more
+points on bull v02 and the seattle ground truth; the held-out ZNCC is
+lower after at more points on every input, by 0.0002 to 0.004 at the
+median. The normal moves more when a view is taken out after than before
+on three of the inputs at the median and on all four at the 90th
+percentile. So on these four captures the colour
+reading does not find better surfaces than ZNCC, and it finds fewer. The
+loss follows the calibration's leftover: an as-is match is moved by a
+colour error wherever the texture is not balanced, which the step now
+carries as each shift's uncertainty, and with a leftover of 0.08 to 0.18
+stops that uncertainty is over the bar on a cell's height for most cells
+of the points that are lost.
+
+### Wall time of the colour reading
+
+On the development machine (Windows), six threads, the photographs decoded
+before the run, the before runs and then the after runs one after the
+other. Other sessions ran on the machine at times.
+
+| Input | Before | After | Ratio |
+|---|---|---|---|
+| seattle ground truth | 16.5 s | 30.0 s | 1.8 |
+| bull v02 | 7.2 s | 13.1 s | 1.8 |
+| dino ground truth | 115.7 s | 286.8 s | 2.5 |
+| dino with surfaces | 148.9 s | 449.2 s | 3.0 |
+
+With no image calibrated the after build ran the four in 24.6, 13.3, 153.9
+and 212.1 s while other work ran on the machine, and the before build in
+16.0, 7.0, 114.1 and 138.6 s; the two do the same work on such an input.
+
+A detailed run over every eighth point of the dino ground truth (156
+points, while other work ran on the machine) sums the step's stages in
+processor time: `crops` 71 s in the rounds and 59 s in the surface's
+reading, `cell shifts` 59 s and 58 s, `view offsets` 15 s and 12 s, the
+texels' membership and bits 16 s, and 200 passes for the 156 points. By
+ZNCC the whole input's 1,243 points sum to 281 s of `crops`, 130 s of `cell
+shifts` and 23 s of `view offsets` in the rounds
+([§ Wall time](#wall-time)). A reading by colour
+takes each crop into the common colour space, searches three planes with
+a weight per sample where ZNCC searches one from summed-area tables, and
+runs a point again for each pass that leaves a view out.
+
+*Result:* the colour reading costs 1.8 to 3 times the step's time by
+ZNCC, more where points have many views.

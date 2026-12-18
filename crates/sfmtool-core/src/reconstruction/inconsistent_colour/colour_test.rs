@@ -70,9 +70,19 @@ pub(crate) struct ColourTest {
     sampler: SamplerChoice,
     /// Per image, its colour record where it is calibrated and had a view
     /// when the test was read.
-    records: Vec<Option<PhotographColourRecord>>,
+    pub(super) records: Vec<Option<PhotographColourRecord>>,
     /// Per image, the squared standard error of its record per channel.
-    record_variances: Vec<[f32; 3]>,
+    pub(super) record_variances: Vec<[f32; 3]>,
+}
+
+/// What [`ColourTest::flag_surface_views`] finds of one judged view.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SurfaceFlags {
+    /// Per texel, row-major: whether the test flags it.
+    pub(crate) flag: Vec<bool>,
+    /// Per texel: whether the view was compared there: it reads the texel
+    /// and another judged view gives it a consensus.
+    pub(crate) compared: Vec<bool>,
 }
 
 /// One view of a measured surface for [`ColourTest::flag_surface_views`].
@@ -343,10 +353,9 @@ impl ColourTest {
         )
     }
 
-    /// The bar on `q`: a texel over it is a candidate for a flag.
-    #[cfg(test)]
-    pub(crate) fn bar(&self) -> f32 {
-        self.bar
+    /// Texels a side of the tiles the test reads.
+    pub(crate) fn resolution(&self) -> usize {
+        self.resolution
     }
 
     /// The fewest texels a flagged region holds.
@@ -370,8 +379,9 @@ impl ColourTest {
     }
 
     /// The texels the test flags in each of `views`, the views of one finite
-    /// patch `patch` with the measured surface `heights`: per view, one flag
-    /// per texel, row-major, or `None` for a view the test does not judge.
+    /// patch `patch` with the measured surface `heights`: per view, its flags
+    /// and where it was compared, or `None` for a view the test does not
+    /// judge.
     ///
     /// A view is judged where the test judges its image
     /// ([`Self::judges_image`]), at least two of `views` are of such images,
@@ -401,9 +411,9 @@ impl ColourTest {
         reference: Option<usize>,
         pool: &RegionPool,
         progress: &Progress<'_>,
-    ) -> Result<Vec<Option<Vec<bool>>>, ClearInconsistentColourError> {
+    ) -> Result<Vec<Option<SurfaceFlags>>, ClearInconsistentColourError> {
         let r = self.resolution;
-        let mut flags: Vec<Option<Vec<bool>>> = vec![None; views.len()];
+        let mut flags: Vec<Option<SurfaceFlags>> = vec![None; views.len()];
         let judged: Vec<usize> = (0..views.len())
             .filter(|&k| self.judges_image(views[k].image))
             .collect();
@@ -445,7 +455,10 @@ impl ColourTest {
         let flagged = flag_views(&refs, reference, r, &self.model, self.bar, self.min_region);
         for (j, &k) in judged.iter().enumerate() {
             if flagged.compared[j].ok.iter().any(|&ok| ok) {
-                flags[k] = Some(flagged.flag[j].clone());
+                flags[k] = Some(SurfaceFlags {
+                    flag: flagged.flag[j].clone(),
+                    compared: flagged.compared[j].ok.clone(),
+                });
             }
         }
         Ok(flags)

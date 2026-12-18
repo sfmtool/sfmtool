@@ -9,7 +9,11 @@
 
 use nalgebra::Vector3;
 
-use super::cells::{read_views, summarise, Analysis, CellGrid, ReferenceCells, ViewCells};
+use super::super::pairwise_flow::texture::Sym2;
+use super::cells::{
+    read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells, ViewCells,
+};
+use super::colour::{self, colour_crop, FlaggedViewPolicy};
 use super::fit::fit_tilt;
 use super::*;
 use crate::features::optical_flow::GrayImage;
@@ -51,7 +55,7 @@ fn views(
                 shift: (0..cells)
                     .map(|k| [height(k) * b[0], height(k) * b[1]])
                     .collect(),
-                zncc_at_plane: vec![0.9; cells],
+                match_at_plane: vec![0.9; cells],
                 information: (0..cells).map(&information).collect(),
                 parallax: vec![b; cells],
             }
@@ -213,6 +217,7 @@ fn a_texture_that_locks_one_direction_informs_only_that_direction() {
         angle_deg: 0.0,
         samples_per_pixel: 1.0,
         coverage: 1.0,
+        stored: None,
     };
     let reference = ReferenceCells::new(&crop, &grid);
     for t in reference.tensors() {
@@ -337,7 +342,7 @@ fn reader<'a>(
         let g = [-target.dot(&x) / along, -target.dot(&y) / along];
         let mut views = tilted_views(grid, g);
         for v in views.iter_mut() {
-            v.zncc_at_plane = vec![zncc(n); grid.cells()];
+            v.match_at_plane = vec![zncc(n); grid.cells()];
         }
         let analysis = summarise(
             &ReferenceCells::covering(vec![1.0; grid.cells()]),
@@ -732,6 +737,7 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
             angle_deg: 0.0,
             samples_per_pixel: 1.0,
             coverage: 1.0,
+            stored: None,
         }
     };
     let reference_crop = crop(
@@ -763,16 +769,17 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
             &plane,
             &grid,
             &options,
+            None,
             progress,
         );
         let v = &views[0];
         let measured = v.ok.iter().filter(|&&ok| ok).count();
-        let scored = v.zncc_at_plane.iter().filter(|z| z.is_finite()).count();
+        let scored = v.match_at_plane.iter().filter(|z| z.is_finite()).count();
         let bits = v
             .shift
             .iter()
             .flatten()
-            .chain(&v.zncc_at_plane)
+            .chain(&v.match_at_plane)
             .fold(0xcbf2_9ce4_8422_2325u64, |h, x| {
                 (h ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3)
             });
@@ -780,7 +787,7 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
             measured,
             scored,
             v.shift[60].map(f64::to_bits),
-            v.zncc_at_plane[60].to_bits(),
+            v.match_at_plane[60].to_bits(),
             bits,
         )
     };
@@ -801,4 +808,333 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
     // A detailed run searches for the offsets and the cells in two passes
     // and reads the same.
     assert_eq!(read(&Progress::none().detailed(true)), pinned);
+}
+
+/// The colour test of the demo scene's five-view points, read from its
+/// photographs.
+fn demo_colour_test() -> std::sync::Arc<ColourTest> {
+    use crate::reconstruction::inconsistent_colour::tests::{demo, demo_pixels, Photographs};
+    let photographs = Photographs::new(demo(), &demo_pixels());
+    let views: Vec<ProjectedImage<'_>> = photographs.views().into_iter().flatten().collect();
+    let edited = EditedReconstruction::new(std::sync::Arc::new(demo().clone()));
+    let pool = crate::camera::sampler::test_pool();
+    match edited.base_colour_test(&views, pool, &Progress::none()) {
+        Ok(BaseColourTest::Read(test)) => test,
+        _ => panic!("the demo scene gives a colour test"),
+    }
+}
+
+/// A stored colour that varies in level and in hue: three copies of
+/// [`exact_texture`] at places far apart, each within 60 to 180 levels.
+fn exact_colour(x: f64, y: f64) -> [u8; 3] {
+    let channel = |dx: f64, dy: f64| (60.0 + 120.0 * exact_texture(x + dx, y + dy)).round() as u8;
+    [
+        channel(0.0, 0.0),
+        channel(301.0, 47.0),
+        channel(89.0, 613.0),
+    ]
+}
+
+/// A view's crop over `grid` with its stored samples, every one on its
+/// photograph and none clipped: the colour `colour(x, y)` at sample
+/// `[x, y]`, at one photograph pixel per sample, from the camera centre
+/// `centre`.
+fn colour_crop_of(
+    grid: &CellGrid,
+    colour: &dyn Fn(f64, f64) -> [u8; 3],
+    centre: Vector3<f64>,
+) -> Crop {
+    use super::super::pairwise_flow::crops::StoredCrop;
+    let side = grid.side + 2 * grid.margin;
+    let at = |k: usize| ((k % side) as f64, (k / side) as f64);
+    let rgb: Vec<[u8; 3]> = (0..side * side).map(|k| colour(at(k).0, at(k).1)).collect();
+    let grey = rgb
+        .iter()
+        .map(|c| (f32::from(c[0]) + f32::from(c[1]) + f32::from(c[2])) / 765.0)
+        .collect();
+    Crop {
+        image: GrayImage::new(side as u32, side as u32, grey),
+        valid: vec![true; side * side],
+        centre,
+        angle_deg: 0.0,
+        samples_per_pixel: 1.0,
+        coverage: 1.0,
+        stored: Some(StoredCrop {
+            rgb,
+            // Every crop of these tests at one place in the photograph, so
+            // that the colour model's vignetting is the same for each.
+            positions: (0..side * side)
+                .map(|k| Some([100.0 + at(k).0 as f32, 100.0 + at(k).1 as f32]))
+                .collect(),
+            clipped: vec![false; side * side],
+            scale: 1.0,
+        }),
+    }
+}
+
+/// One view read against a reference over [`grid`], both of image 0 of the
+/// demo scene's colour test: by colour where `by_colour`, and by ZNCC
+/// otherwise.
+fn read_one(test: &ColourTest, reference: &Crop, view: &Crop, by_colour: bool) -> ViewCells {
+    let grid = grid();
+    let cells = ReferenceCells::new(reference, &grid);
+    let plane = test_plane(Vector3::z(), Vector3::x(), Vector3::y());
+    let options = MaskedPlaneNormalOptions::default();
+    let reference_colour = colour_crop(test, 0, reference, true).unwrap();
+    let views = [colour_crop(test, 0, view, false).unwrap()];
+    let colour = ColourCrops {
+        test,
+        policy: FlaggedViewPolicy::STRICT,
+        reference: &reference_colour,
+        views: &views,
+    };
+    read_views(
+        &cells,
+        reference.centre,
+        &[view],
+        &plane,
+        &grid,
+        &options,
+        by_colour.then_some(&colour),
+        &Progress::none(),
+    )
+    .swap_remove(0)
+}
+
+#[test]
+fn the_colour_search_finds_a_known_displacement() {
+    let test = demo_colour_test();
+    let grid = grid();
+    let (reference_centre, view_centre) =
+        (Vector3::new(0.0, 0.0, 4.0), Vector3::new(1.0, 0.0, 4.0));
+    let reference = colour_crop_of(&grid, &exact_colour, reference_centre);
+    // The view shows the reference's content 2 samples to the right and 1
+    // up.
+    let displaced = |x: f64, y: f64| exact_colour(x - 2.0, y + 1.0);
+    let view = colour_crop_of(&grid, &displaced, view_centre);
+    // The view's offset takes the displacement, and no cell has a shift
+    // left.
+    let reference_colour = colour_crop(&test, 0, &reference, true).unwrap();
+    let view_colour = colour_crop(&test, 0, &view, false).unwrap();
+    let (pair, offset) = colour::offset_of(&test, &reference_colour, &view_colour, &grid);
+    assert!((offset[0] - 2.0).abs() < 0.1, "{offset:?}");
+    assert!((offset[1] + 1.0).abs() < 0.1, "{offset:?}");
+    let read = read_one(&test, &reference, &view, true);
+    let measured: Vec<usize> = (0..grid.cells()).filter(|&k| read.ok[k]).collect();
+    assert!(measured.len() > 100, "{} cells measured", measured.len());
+    for &k in &measured {
+        let [x, y] = read.shift[k];
+        assert!(
+            x.abs() < 0.25 && y.abs() < 0.25,
+            "cell {k}: {:?}",
+            read.shift[k]
+        );
+    }
+    // Read with no offset taken, every cell's own search finds the
+    // displacement.
+    let plane = test_plane(Vector3::z(), Vector3::x(), Vector3::y());
+    let cells = colour::read_view_at(
+        &test,
+        FlaggedViewPolicy::STRICT,
+        reference_centre,
+        &view,
+        &pair,
+        [0.0; 2],
+        &plane,
+        &grid,
+        &MaskedPlaneNormalOptions::default(),
+    );
+    let measured: Vec<usize> = (0..grid.cells()).filter(|&k| cells.ok[k]).collect();
+    assert!(measured.len() > 100, "{} cells measured", measured.len());
+    for &k in &measured {
+        let [x, y] = cells.shift[k];
+        assert!(
+            (x - 2.0).abs() < 0.25 && (y + 1.0).abs() < 0.25,
+            "cell {k}: {:?}",
+            cells.shift[k]
+        );
+    }
+}
+
+#[test]
+fn a_brighter_view_is_measured_by_zncc_and_not_by_colour() {
+    let test = demo_colour_test();
+    let grid = grid();
+    let (reference_centre, view_centre) =
+        (Vector3::new(0.0, 0.0, 4.0), Vector3::new(1.0, 0.0, 4.0));
+    let reference = colour_crop_of(&grid, &exact_colour, reference_centre);
+    let same = colour_crop_of(&grid, &exact_colour, view_centre);
+    // The reference's content, 75 levels brighter in every channel, which
+    // is twice the demo scene's bar on `q` at these colours.
+    let lit = |x: f64, y: f64| exact_colour(x, y).map(|c| c + 75);
+    let brighter = colour_crop_of(&grid, &lit, view_centre);
+    let count = |cells: &ViewCells| cells.ok.iter().filter(|&&ok| ok).count();
+    let matched = |cells: &ViewCells| {
+        let read: Vec<f64> = (cells.match_at_plane.iter().copied())
+            .filter(|m| m.is_finite())
+            .collect();
+        assert!(read.len() > 100, "{} cells read at the plane", read.len());
+        read.iter().sum::<f64>() / read.len() as f64
+    };
+
+    // By ZNCC, which takes each window's mean out, the brighter view is
+    // measured in the cells the same view is, and matches as well at the
+    // plane.
+    let (zncc_same, zncc_brighter) = (
+        read_one(&test, &reference, &same, false),
+        read_one(&test, &reference, &brighter, false),
+    );
+    assert!(count(&zncc_same) > 100);
+    assert_eq!(zncc_brighter.ok, zncc_same.ok);
+    assert!((matched(&zncc_brighter) - matched(&zncc_same)).abs() < 1e-4);
+
+    // By colour the two views are compared as they are. The same view is
+    // measured in those cells and matches at the plane; the brighter one is
+    // measured in none, and its match at the plane is lower by far more than
+    // the fall the read-back refuses a step at.
+    let (colour_same, colour_brighter) = (
+        read_one(&test, &reference, &same, true),
+        read_one(&test, &reference, &brighter, true),
+    );
+    assert!(count(&colour_same) > 100);
+    assert!(matched(&colour_same) > 0.99, "{}", matched(&colour_same));
+    assert_eq!(count(&colour_brighter), 0);
+    let drop = MaskedPlaneNormalOptions::default().read_back_drop;
+    assert!(
+        matched(&colour_brighter) < matched(&colour_same) - 10.0 * drop,
+        "{} against {}",
+        matched(&colour_brighter),
+        matched(&colour_same)
+    );
+}
+
+#[test]
+fn the_strict_policy_reads_the_limits_of_clearing_inconsistent_colour() {
+    use crate::reconstruction::inconsistent_colour::{
+        MAX_FLAGGED_SHARE_FLAT, MAX_FLAGGED_SHARE_SURFACE,
+    };
+    let policy = FlaggedViewPolicy::STRICT;
+    // Of 1,000 places compared, the most a view may be flagged at and stay
+    // under each limit, and one more.
+    for (limit, measured) in [
+        (MAX_FLAGGED_SHARE_SURFACE, true),
+        (MAX_FLAGGED_SHARE_FLAT, false),
+    ] {
+        let most = (limit * 1000.0).floor() as usize;
+        assert!((1..1000).contains(&most));
+        assert!(!policy.over_limit(most, 1000, measured));
+        assert!(policy.over_limit(most + 1, 1000, measured));
+    }
+    assert!(!policy.over_limit(0, 0, true));
+}
+
+#[test]
+fn a_cell_of_unbalanced_texture_is_weighted_by_the_shift_a_shared_colour_error_causes() {
+    let test = demo_colour_test();
+    let grid = grid();
+    let (reference_centre, view_centre) =
+        (Vector3::new(0.0, 0.0, 4.0), Vector3::new(1.0, 0.0, 4.0));
+    let grey = |level: f64| [level.round() as u8; 3];
+    // Two textures that change along x alone. A ramp's gradients all point
+    // one way, so a colour error common to a cell moves its match along x.
+    // A wave of the cell's own width has gradients that sum to nothing over
+    // a cell, so the same error moves nothing. The ramp's gradients are the
+    // larger, so without the shared error its information would be the
+    // greater.
+    let ramp = |x: f64, _: f64| grey(60.0 + 2.0 * x);
+    let wave = |x: f64, _: f64| grey(120.0 + 4.0 * (std::f64::consts::TAU * x / 8.0).sin());
+    let information_along_x = |colour: &dyn Fn(f64, f64) -> [u8; 3]| {
+        let reference = colour_crop_of(&grid, colour, reference_centre);
+        let view = colour_crop_of(&grid, colour, view_centre);
+        let read = read_one(&test, &reference, &view, true);
+        let measured: Vec<f64> = (0..grid.cells())
+            .filter(|&k| read.ok[k])
+            .map(|k| read.information[k][0])
+            .collect();
+        assert!(measured.len() > 100, "{} cells measured", measured.len());
+        let mut sorted = measured;
+        crate::numeric::median_in_place(&mut sorted)
+    };
+    let (ramp, wave) = (information_along_x(&ramp), information_along_x(&wave));
+    assert!(ramp > 0.0);
+    assert!(wave > 1.5 * ramp, "wave {wave}, ramp {ramp}");
+}
+
+#[test]
+fn a_shared_colour_error_takes_information_along_the_summed_gradient_alone() {
+    let close = |a: Sym2, b: Sym2| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-9 * (1.0 + b[k].abs()));
+    let information = [100.0, 0.0, 100.0];
+    let whole = [50.0, 0.0, 50.0];
+    // No shared error, or gradients that sum to nothing: the information as
+    // it was.
+    assert!(close(
+        colour::with_shared_error(information, whole, [0.0; 3]),
+        information
+    ));
+    // A shared error of variance 0.25 over gradients that sum to 20 along
+    // x moves the match by a variance of `0.25 · 20² / 50² = 0.04` along x:
+    // the information there is `1 / (1/100 + 0.04) = 20`, and along y as it
+    // was.
+    let shared = [0.25 * 400.0, 0.0, 0.0];
+    assert!(close(
+        colour::with_shared_error(information, whole, shared),
+        [20.0, 0.0, 100.0]
+    ));
+    // A texture that informs x alone, with a whole tensor of that
+    // direction alone.
+    assert!(close(
+        colour::with_shared_error([100.0, 0.0, 0.0], [50.0, 0.0, 0.0], shared),
+        [20.0, 0.0, 0.0]
+    ));
+    // The same turned by an angle: the answer turns with it.
+    let (c, s) = (0.8_f64, 0.6_f64);
+    let turned = |t: Sym2| -> Sym2 {
+        [
+            c * c * t[0] - 2.0 * c * s * t[1] + s * s * t[2],
+            c * s * (t[0] - t[2]) + (c * c - s * s) * t[1],
+            s * s * t[0] + 2.0 * c * s * t[1] + c * c * t[2],
+        ]
+    };
+    let unequal = [100.0, 0.0, 25.0];
+    assert!(close(
+        colour::with_shared_error(turned(unequal), turned(whole), turned(shared)),
+        turned(colour::with_shared_error(unequal, whole, shared))
+    ));
+    // No information to start with gives none.
+    assert_eq!(colour::with_shared_error([0.0; 3], whole, shared), [0.0; 3]);
+}
+
+#[test]
+fn a_clipped_sample_is_searched_and_not_counted_by_the_cells_test() {
+    let test = demo_colour_test();
+    let grid = grid();
+    let (reference_centre, view_centre) =
+        (Vector3::new(0.0, 0.0, 4.0), Vector3::new(1.0, 0.0, 4.0));
+    let clipped = |mut crop: Crop| {
+        let stored = crop.stored.as_mut().unwrap();
+        stored.clipped = vec![true; stored.clipped.len()];
+        crop
+    };
+    let count = |cells: &ViewCells| cells.ok.iter().filter(|&&ok| ok).count();
+    let reference = colour_crop_of(&grid, &exact_colour, reference_centre);
+    // A view whose every sample has a clipped pixel under it, showing the
+    // reference's content two samples to the right: its offset is found as
+    // an unclipped view's is, and its cells are measured.
+    let displaced = |x: f64, y: f64| exact_colour(x - 2.0, y);
+    let view = clipped(colour_crop_of(&grid, &displaced, view_centre));
+    let reference_colour = colour_crop(&test, 0, &reference, true).unwrap();
+    let view_colour = colour_crop(&test, 0, &view, false).unwrap();
+    let (_, offset) = colour::offset_of(&test, &reference_colour, &view_colour, &grid);
+    assert!(
+        (offset[0] - 2.0).abs() < 0.1 && offset[1].abs() < 0.1,
+        "{offset:?}"
+    );
+    assert!(count(&read_one(&test, &reference, &view, true)) > 100);
+    // The colour test reads no clipped texel, so the cell's test counts no
+    // sample of a view 75 levels brighter that is clipped everywhere, where
+    // it refuses every cell of the same view unclipped.
+    let lit = |x: f64, y: f64| exact_colour(x, y).map(|c| c + 75);
+    let brighter = colour_crop_of(&grid, &lit, view_centre);
+    assert_eq!(count(&read_one(&test, &reference, &brighter, true)), 0);
+    assert!(count(&read_one(&test, &reference, &clipped(brighter), true)) > 100);
 }

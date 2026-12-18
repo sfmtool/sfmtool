@@ -325,6 +325,19 @@ pub struct MaskedPlaneFit {
     /// Whether the colour test decided the visibility bits of the surface
     /// the step measured; `None` where it measured none.
     pub colour_test: Option<MaskedPlaneColourTest>,
+    /// Whether the masked fit read the views by colour: every view it reads
+    /// of the point is of an image the value's colour test judges. `false`
+    /// where it read them by ZNCC.
+    pub read_by_colour: bool,
+    /// The observations whose views were left out of the masked fit, the
+    /// surface's membership and the other views' consensus: the colour test
+    /// flagged each over the limit of clearing inconsistent colour on the
+    /// surface an earlier pass of the step measured.
+    pub left_out: Vec<usize>,
+    /// The observations whose views the colour test flags over that limit
+    /// on the surface the step measured. Their visibility bits are the
+    /// geometry's: the step clears none of them by colour.
+    pub over_colour_limit: Vec<usize>,
 }
 
 /// Whether the masked-plane normal decided a measured surface's visibility
@@ -394,10 +407,23 @@ impl std::fmt::Display for MaskedPlaneFit {
         }
         write!(
             f,
-            "masked fit {} after {} rounds",
+            "masked fit {}{} after {} rounds",
+            if self.read_by_colour {
+                "by colour "
+            } else {
+                ""
+            },
             self.outcome.reason(),
             self.rounds
         )?;
+        if !self.left_out.is_empty() {
+            let n = self.left_out.len();
+            write!(
+                f,
+                " without {n} view{} the colour test flagged over its limit",
+                if n == 1 { "" } else { "s" }
+            )?;
+        }
         match &self.warm_start {
             MaskedPlaneWarmStart::NotGiven => {}
             MaskedPlaneWarmStart::Used => write!(f, " from the per-cell state given")?,

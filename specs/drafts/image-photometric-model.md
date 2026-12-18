@@ -272,9 +272,19 @@ spec is what holds:
   reconstruction's bar and minimum region, taken once for the value the
   masked-plane normal runs on; a view of an image that is not calibrated
   keeps the cell-shift rule
-  ([core/bench/masked-plane-normal.md § The colour rule](../core/bench/masked-plane-normal.md#the-colour-rule)).
-  The masked fit, the heights and the texels' membership do not read the
-  colour model;
+  ([core/bench/masked-plane-normal.md § The colour rule](../core/bench/masked-plane-normal.md#the-colour-rule));
+- the masked fit and the texels' membership read a point by colour, and
+  are built, where the colour test judges every view the masked-plane
+  normal reads of the point: each view's offset and each cell's shift are
+  the displacements of least misfit, the squared colour difference over its
+  expected variance with nothing taken out of a tile; a cell's shift is
+  measured where the view is not over the limit of flagged samples within
+  the cell; and a texel is a member where the test flags fewer than half of
+  its views. A view the test flags over the step's limit on the measured
+  surface is left out of the fit with the bits the geometry gives it, for
+  the step to retire. A point with a view of an image that is not
+  calibrated is read by ZNCC throughout
+  ([core/bench/masked-plane-normal.md § The colour reading](../core/bench/masked-plane-normal.md#the-colour-reading));
 - the colour test's noise floors, bar and minimum region are read by the
   calibration of the colour model and stored in it (`.sfmr` version 21), and
   the step and the masked-plane normal judge by the stored figures, so a
@@ -282,10 +292,30 @@ spec is what holds:
   the colour rule as a run over the whole reconstruction does
   ([core/reconstruction/colour-model.md § The colour test of a calibration](../core/reconstruction/colour-model.md#the-colour-test-of-a-calibration)).
 
-Not built: the masked fit and the texels'
-membership reading through the colour model; the format version in which
-`applied_to.visibility_bits` is `true`; and the colour reading of a view
-against the stored bitmap, its bars and Track View's display of it. The
+Not built: the Grown Plane stage read by colour
+(below); a setting of the masked-plane normal that relaxes the bar for a
+view over the limit in place of leaving it out, for early stages on data
+with many inconsistent views, which a validation study is to choose;
+the format version in which `applied_to.visibility_bits` is `true`; and the colour reading of a
+view against the stored bitmap, its bars and Track View's display of it.
+
+**The Grown Plane stage read by colour.** The masked-plane normal's first
+stage, the grown-plane normal
+([core/bench/grown-plane-normal.md](../core/bench/grown-plane-normal.md)),
+fits its plane by ZNCC at every point, also at one the masked fit then
+reads by colour
+([core/bench/masked-plane-normal.md § The colour reading](../core/bench/masked-plane-normal.md#the-colour-reading)).
+Read by colour it needs three things the masked fit's reading does not
+give it: its objectives, each a ZNCC or a weighted mean of ZNCCs that its
+Levenberg-Marquardt fit maximises with an analytic Jacobian through the
+normalisation, as a misfit with its derivatives with respect to the
+plane's tilt and each view's shift; its settings in ZNCC units
+(`zncc_tolerance`, `min_held_zncc`, `min_improvement`) as bars in the
+misfit's units, read from the reconstruction's null as the colour test's
+bar is; and a measurement of whether an as-is objective, which a level error left by the
+colour model moves on a patch whose texture is not balanced about its
+centre ([Localization: as is against ZNCC](#localization-as-is-against-zncc)),
+brings a far start within the masked fit's reach as often as ZNCC does. The
 binding, the command and the viewer edit are
 `SfmrReconstruction.clear_inconsistent_colour`, `sfm xform
 --clear-inconsistent-colour` and `Clear Inconsistent Colour`

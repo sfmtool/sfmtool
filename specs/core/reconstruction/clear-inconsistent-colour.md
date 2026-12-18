@@ -38,7 +38,11 @@ and the test it reads from a reconstruction before it judges a view (the
 noise floors, the bar and the minimum region) in
 [inconsistent_colour/colour_test.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/colour_test.rs).
 The masked-plane normal calls that test too, to decide the visibility bits
-of the views of a surface it measures (§ "What is written").
+of the views of a surface it measures (§ "What is written"), and reads the
+statistic's expected error for two crops of a plane through
+[inconsistent_colour/crop.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/crop.rs),
+to fit that plane by colour
+([masked-plane-normal.md § The colour reading](../bench/masked-plane-normal.md#the-colour-reading)).
 Python calls it as `SfmrReconstruction.clear_inconsistent_colour`
 ([python-bindings.md § "Clearing inconsistent colour"](../../python-bindings.md#clearing-inconsistent-colour)),
 and `sfm xform --clear-inconsistent-colour` runs it
@@ -372,10 +376,13 @@ The two steps do not make the same decisions with the test. This step
 judges every view of a point, its reference view included, retires a view
 flagged over a limit and chooses another reference view for a point whose
 reference is flagged, and it leaves a point held or ranged by a constraint
-alone. The masked-plane normal retires nothing, leaves the bits of the
-stored bitmap's reference view, and of the view its cells are cut from, to
-the surface's geometry, and judges the views of a held or ranged point like
-any other's, since clearing a bit removes no observation.
+alone. The masked-plane normal retires nothing. A view it finds flagged
+over the same limit it leaves out of its fit, with the bits the surface's
+geometry gives it, so that this step finds the view as the geometry left
+it and decides whether to retire it. It leaves the bits of the stored
+bitmap's reference view, and of the view its cells are cut from, to the
+surface's geometry, and judges the views of a held or ranged point like any
+other's, since clearing a bit removes no observation.
 
 **The reference view.** Where a point's reference view has a flagged texel,
 whatever its share, the step looks for a better reference: the
@@ -436,7 +443,13 @@ exists
   observes. One view is
   read by one function for both, and the rule of a two-view point is part
   of the rule both call (`flag_views`), so the two cannot differ in the
-  statistic, the position tolerance or the rule.
+  statistic, the position tolerance or the rule. The masked-plane normal's
+  fit reads two crops of a plane with the same pieces: `ColourTest::crop`
+  takes a crop into the common colour space as `read_view` takes a tile,
+  and `ColourTest::pair` gives the expected variance of one against the
+  other from the functions `compare` reads a view against one other view
+  with (`expected_variance_at`, `noise_variance`, `blur_to`, `view_blur`,
+  `to_planes`, `outside_range`).
 - **The geometric rules have one implementation.** `surface_seen_texels`
   in
   [patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs)

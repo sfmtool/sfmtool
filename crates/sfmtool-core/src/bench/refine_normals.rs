@@ -830,12 +830,15 @@ pub(super) fn refine_normals_in(
     let asked = asked_points(options.point_indexes.as_deref(), point_count)?;
     // The copy the write needs, wrapped once for every point's steps.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
-    // The masked-plane normal judges a calibrated image's views by colour
+    // The masked-plane normal reads a point by colour where the colour test
+    // judges its views, and judges a calibrated image's views by colour
     // where it measures surfaces. The colour test is the value's, read here
-    // once before the points, which then all find it read.
-    let measures_surfaces = matches!(options.step, RefineNormalsStep::MaskedPlane(_))
-        && recon.point_set.patch_surface().is_some();
-    let (colour_test, p_refine, p_write) = if measures_surfaces {
+    // once before the points, which then all find it read. The report says
+    // how the bits were decided, so it holds the answer only where surfaces
+    // are measured.
+    let masked_plane = matches!(options.step, RefineNormalsStep::MaskedPlane(_));
+    let measures_surfaces = masked_plane && recon.point_set.patch_surface().is_some();
+    let (colour_test, p_refine, p_write) = if masked_plane {
         // The stage is opened only where the call reads the photographs.
         let (p_colour, p_refine, p_write) = if edited.base_colour_test_is_unread() {
             let [p_colour, p_refine, p_write] = progress.split([0.03, 0.92, 0.05]);
@@ -855,7 +858,7 @@ pub(super) fn refine_normals_in(
                 return Err(RefineNormalsError::ViewsMissing { got, expected })
             }
         };
-        (Some(colour_test), p_refine, p_write)
+        (measures_surfaces.then_some(colour_test), p_refine, p_write)
     } else {
         let [p_refine, p_write] = progress.split([0.95, 0.05]);
         (None, p_refine, p_write)

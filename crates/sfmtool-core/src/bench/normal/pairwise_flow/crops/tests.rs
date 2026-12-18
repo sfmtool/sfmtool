@@ -271,6 +271,7 @@ fn the_pyramids_mask_shrinks_with_its_kernel() {
         angle_deg: 0.0,
         samples_per_pixel: 1.0,
         coverage: 22.0 / 32.0,
+        stored: None,
     };
     let pyramid = CropPyramid::new(&crop, 2);
     let (image, mask) = pyramid.level(1);

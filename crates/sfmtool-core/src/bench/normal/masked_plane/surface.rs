@@ -38,7 +38,9 @@
 //!   texels; the same is read on the cells extended by every cell with a
 //!   measured height ([`SurfaceCells::extended`]).
 //! - **Membership** ([`SurfaceCells::rows`], in `membership`). The texels are
-//!   decided again by whether the views agree there, at the measured texels'
+//!   decided again by whether the views agree there (by the colour test's
+//!   flags at a point read by colour, and by the views' shared structure
+//!   otherwise), at the measured texels'
 //!   heights and the extended cells' or a membrane fill elsewhere, kept
 //!   joined to the measured centre, with one-texel links cut and small holes
 //!   filled.
@@ -48,8 +50,9 @@
 //!   an image the colour model calibrates, the colour test of clearing
 //!   inconsistent colour flags the texel; for any other view, the view's
 //!   measured shift is strong evidence against the surface. The stored
-//!   bitmap's reference observation and the reading's reference view are
-//!   judged on the first two alone.
+//!   bitmap's reference observation, the reading's reference view, a view
+//!   the colour test flags over the limit and a view left out of the fit
+//!   are judged on the first two alone.
 //!
 //! Every quantity is `f64`, as the masked fit's per-cell quantities are: a
 //! point has a few hundred cells and `R²` texels, so the precision costs
@@ -64,20 +67,21 @@ use sfmtool_sfmr_format::{
 
 use super::super::pairwise_flow::model::CommonPlane;
 use super::cells::{components, quad, rank, Analysis, CellGrid};
+use super::colour::FlaggedViewPolicy;
 use super::report::MaskedPlaneCellClass as Class;
 use crate::bench::normal::NormalError;
 use crate::camera::sampler::RegionPool;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
-use crate::reconstruction::data::{surface_seen_texels, PatchSurfaceHeights};
+use crate::reconstruction::data::{surface_seen_texels, texel_world, PatchSurfaceHeights};
 use crate::reconstruction::inconsistent_colour::{
-    ClearInconsistentColourError, ColourTest, SurfaceView,
+    ClearInconsistentColourError, ColourTest, SurfaceFlags, SurfaceView,
 };
 
 mod membership;
 
-pub(crate) use membership::ObservedImage;
+pub(crate) use membership::{ObservedImage, RowsColour};
 
 /// How many of its σ a measured cell height may lie from its local plane and
 /// still be taken onto that plane. Beyond it the height keeps its distance
@@ -843,7 +847,7 @@ impl SurfaceCells {
         views: &[ProjectedImage<'_>],
         colour: &[Option<Vec<bool>>],
     ) -> MeasuredRows {
-        let seen = self.seen_rows(&heights, observations.iter().map(|o| o.0), views);
+        let seen = Self::seen_rows(&heights, observations.iter().map(|o| o.0), views);
         let bits = observations
             .iter()
             .zip(seen)
@@ -881,7 +885,6 @@ impl SurfaceCells {
     /// ([`Self::seen_row`]): one flag per texel. An image with no view in
     /// `views` sees nothing.
     fn seen_rows(
-        &self,
         heights: &SurfaceHeights,
         images: impl Iterator<Item = u32>,
         views: &[ProjectedImage<'_>],
@@ -893,7 +896,7 @@ impl SurfaceCells {
             .collect();
         images
             .map(|image| match views.get(image as usize) {
-                Some(view) => self.seen_row(
+                Some(view) => Self::seen_row(
                     &heights.patch_frame,
                     heights.r,
                     &decoded,
@@ -906,8 +909,10 @@ impl SurfaceCells {
     }
 
     /// The texels the colour test `test` flags in the view of each of
-    /// `observations` through the surface `heights`: per observation, one
-    /// flag per texel, or `None` for a view the test does not judge.
+    /// `observations` through the surface `heights`: per observation, its
+    /// flags and where it was compared, or `None` for a view the test does
+    /// not judge. A view of an image in `left_out` is not read: it is not
+    /// judged and gives the others no consensus.
     ///
     /// Each view is read at its keypoint through `heights`, at the texels
     /// the surface's geometry lets its camera see, in the common colour
@@ -920,22 +925,25 @@ impl SurfaceCells {
     ///
     /// [`NormalError::Cancelled`] and [`NormalError::Photograph`].
     pub(crate) fn colour_flags(
-        &self,
         test: &ColourTest,
         heights: &SurfaceHeights,
         observations: &[ObservedImage],
         views: &[ProjectedImage<'_>],
+        left_out: &[u32],
         pool: &RegionPool,
         progress: &Progress<'_>,
-    ) -> Result<Vec<Option<Vec<bool>>>, NormalError> {
+    ) -> Result<Vec<Option<SurfaceFlags>>, NormalError> {
         let mut flags = vec![None; observations.len()];
         let Some(field) = PatchSurfaceHeights::from_codes(&heights.codes, heights.r) else {
             return Ok(flags);
         };
-        let seen = self.seen_rows(heights, observations.iter().map(|o| o.image), views);
+        let seen = Self::seen_rows(heights, observations.iter().map(|o| o.image), views);
         let mut rows: Vec<usize> = Vec::with_capacity(observations.len());
         let mut surface_views: Vec<SurfaceView<'_>> = Vec::with_capacity(observations.len());
         for (k, (o, seen)) in observations.iter().zip(seen).enumerate() {
+            if left_out.contains(&o.image) {
+                continue;
+            }
             if let Some(view) = views.get(o.image as usize) {
                 rows.push(k);
                 surface_views.push(SurfaceView {
@@ -968,12 +976,40 @@ impl SurfaceCells {
         Ok(flags)
     }
 
+    /// The images of the views the colour test `test` flags over `policy`'s
+    /// limit for a flat square on the flat square of `patch_frame`, each view of
+    /// `observations` but those of `left_out` read at its keypoint as
+    /// [`Self::colour_flags`] reads it through a surface. It is what a pass
+    /// that measured no surface reads, so that a view that shows something
+    /// else is found also where it kept the pass from measuring one.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn over_limit_on_flat(
+        test: &ColourTest,
+        policy: FlaggedViewPolicy,
+        patch_frame: &OrientedPatch,
+        observations: &[ObservedImage],
+        views: &[ProjectedImage<'_>],
+        left_out: &[u32],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<Vec<u32>, NormalError> {
+        let r = test.resolution();
+        let flat = SurfaceHeights {
+            patch_frame: patch_frame.clone(),
+            r,
+            codes: vec![0; r * r],
+            world: texel_world(patch_frame, r, &vec![0.0; r * r]),
+            cell: vec![0; r * r],
+        };
+        let flags = Self::colour_flags(test, &flat, observations, views, left_out, pool, progress)?;
+        Ok(policy.over_limit_images(observations, &flags, false))
+    }
+
     /// Where `view` sees a surface of heights `heights` (half-extents along
     /// `patch_frame`'s normal, `NaN` off the surface) whose texels lie at
     /// `world`: [`surface_seen_texels`], the rule every reader of a stored
     /// surface's geometric coverage shares.
     fn seen_row(
-        &self,
         patch_frame: &OrientedPatch,
         r: usize,
         decoded: &[f64],

@@ -223,3 +223,86 @@ fn the_scrambles_keep_the_views_apart_and_no_scramble_repeats_another() {
         }
     }
 }
+
+#[test]
+fn a_texel_is_a_member_by_colour_where_fewer_than_half_of_its_views_are_flagged() {
+    // Three views compared everywhere but the last texel, which one view
+    // reads alone; one view flagged over the first row, two over the
+    // second.
+    let row = |y: usize| block(0, R, y, y + 1);
+    let last = block(R - 1, R, R - 1, R);
+    let everywhere: Vec<bool> = last.iter().map(|&l| !l).collect();
+    let view = |flag: Vec<bool>, compared: Vec<bool>| Some(SurfaceFlags { flag, compared });
+    let flags = vec![
+        view(or(&row(0), &row(1)), vec![true; R * R]),
+        view(row(1), everywhere.clone()),
+        view(vec![false; R * R], everywhere),
+        // A view the test does not judge says nothing.
+        None,
+    ];
+    let measured = block(0, R, 0, 3);
+    let member = members_by_colour(&flags, R, &measured);
+    for i in 0..R * R {
+        // One of three flagged: a member. Two of three: not. Read by one
+        // view: not.
+        let expected = !row(1)[i] && !last[i];
+        assert_eq!(member[i], expected, "texel {i}");
+    }
+    // With no view compared anywhere the reading says nothing, and the
+    // measured texels are the members.
+    let silent = vec![view(vec![false; R * R], vec![false; R * R]), None];
+    assert_eq!(members_by_colour(&silent, R, &measured), measured);
+    // Two views that differ at a texel have no colour in common there.
+    let two = vec![
+        view(row(0), vec![true; R * R]),
+        view(vec![false; R * R], vec![true; R * R]),
+    ];
+    let member = members_by_colour(&two, R, &measured);
+    assert!((0..R * R).all(|i| member[i] != row(0)[i]));
+}
+
+#[test]
+fn a_view_flagged_over_the_limit_is_named_and_judged_on_the_geometry_alone() {
+    let observed = |image: u32, reference: bool| ObservedImage {
+        image,
+        reference,
+        keypoint: None,
+    };
+    let observations = [
+        observed(3, false),
+        observed(5, false),
+        observed(7, true),
+        observed(9, false),
+    ];
+    // Of 576 texels compared, a view may be flagged at 190 and stay under a
+    // third; 193 is over it. A view compared at no texel, and one the test
+    // does not judge, are not over the limit.
+    let flagged = |count: usize, compared: usize| {
+        Some(SurfaceFlags {
+            flag: (0..R * R).map(|i| i < count).collect(),
+            compared: (0..R * R).map(|i| i < compared).collect(),
+        })
+    };
+    let flags = [flagged(190, 576), flagged(193, 576), flagged(0, 0), None];
+    let policy = FlaggedViewPolicy::STRICT;
+    assert_eq!(
+        policy.over_limit_images(&observations, &flags, true),
+        vec![5]
+    );
+    // On a flat square the limit is a half: neither is over it.
+    assert!(policy
+        .over_limit_images(&observations, &flags, false)
+        .is_empty());
+    let flat = [flagged(288, 576), flagged(289, 576), None, None];
+    assert_eq!(
+        policy.over_limit_images(&observations, &flat, false),
+        vec![5]
+    );
+    // The view over the limit, the stored bitmap's reference and a view
+    // left out of the fit are judged on the geometry alone; another view is
+    // not.
+    let alone: Vec<bool> = (observations.iter())
+        .map(|o| geometry_alone(o, &[5], &[9]))
+        .collect();
+    assert_eq!(alone, [false, true, true, true]);
+}

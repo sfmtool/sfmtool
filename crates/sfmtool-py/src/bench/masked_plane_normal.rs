@@ -169,6 +169,9 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
         },
     )?;
     d.set_item("colour_test", fit.colour_test.map(|c| c.name()))?;
+    d.set_item("read_by_colour", fit.read_by_colour)?;
+    d.set_item("left_out", fit.left_out.clone())?;
+    d.set_item("over_colour_limit", fit.over_colour_limit.clone())?;
     Ok(d)
 }
 
@@ -238,7 +241,17 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// ``"used"`` or ``"ignored"``) with ``warm_start_reason``, and ``state``
 /// (``half_extent``, ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or
-/// ``None``, ``surface``, ``included_texels`` and ``colour_test``.
+/// ``None``, ``surface``, ``included_texels``, ``colour_test``,
+/// ``read_by_colour``, ``left_out`` and ``over_colour_limit``.
+///
+/// ``read_by_colour`` is ``True`` where the masked fit read the views through
+/// the reconstruction's colour model and compared them as they are, which it
+/// does where the colour test judges every view it reads of the point, and
+/// ``False`` where it read them by ZNCC. ``over_colour_limit`` lists the
+/// observations whose views the colour test flags over the limit of clearing
+/// inconsistent colour on the measured surface: their visibility bits are
+/// the geometry's. ``left_out`` lists the observations left out of the fit
+/// for that reason.
 ///
 /// In a reconstruction that holds patch surfaces the step also measures the
 /// patch's surface, as :func:`refine_normals` does for each point it turns

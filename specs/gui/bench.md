@@ -1383,7 +1383,8 @@ needs no other image's photograph where the node's colour model stores it,
 as a calibration stores it, and the step applies it. Where the model stores
 none, reading it is the one reading that would take other images'
 photographs, those of every image a point observes; it is not read from a
-slice that holds a placeholder for such an image, and the step decides the
+slice that holds a placeholder for such an image, and the step reads the
+point by ZNCC and decides the
 visibility bits by cell shift instead
 ([core/bench/masked-plane-normal.md § The colour rule](../core/bench/masked-plane-normal.md#the-colour-rule)). Each photograph reaches the kernel as
 the tiled photograph the cache handed back, and the step makes one region pool
