@@ -453,8 +453,9 @@ fn the_guard_sets_aside_what_is_over_it_at_the_start() {
 
 /// Under a derived per-image prior the solve runs twice over one set, and
 /// re-triangulates nothing between the two: a point none of whose
-/// observations is given comes back as it went in, where the kernel's second
-/// run of its one round rebuilds it from its observations.
+/// observations is given comes back as it went in. The kernel's one round
+/// runs twice too, and there the same point, solved over its observations,
+/// moves, so its start is not already where a solve would leave it.
 #[test]
 fn a_derived_prior_runs_twice_without_re_triangulating() {
     let r = Releases {
@@ -483,7 +484,7 @@ fn a_derived_prior_runs_twice_without_re_triangulating() {
     let expected: Vec<usize> = (0..included.len()).filter(|&k| included[k]).collect();
     assert_eq!(out.final_round.as_ref().unwrap().kept, expected);
 
-    // The kernel's one round, run twice, re-triangulates the point.
+    // The kernel's one round runs twice, and the point, solved there, moves.
     let mut k = make_perturbed_scene();
     let out_kernel = kernel_one_round(&mut k, None, r, LOSS_SCALE, 1);
     assert_eq!(out_kernel.round_ends.len(), 2);

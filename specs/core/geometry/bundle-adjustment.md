@@ -467,6 +467,14 @@ take part as they do in the staged loop, and the cameras, constraints,
 free-point policy, releases and image prior mean what they mean for
 `bundle_adjust`.
 
+Three values the staged loop computes at the start of a round read every
+supplied observation, included or not, as they read a trimmed one under the
+schedule: [the in-front floor](#the-in-front-floor)'s median, a free point's
+inverse-depth anchor and a released spline's reach target. The first two read
+an observation's image and point but not its pixel; the reach target reads the
+pixel of each camera's farthest observation, so an observation left out can
+raise it.
+
 The result is the kernel's `BundleAdjustment`. Its `final_round.kept` is the
 set the solve ran over, the given set less the guard's and the invalid
 residuals, and its `residual_norms` cover every supplied observation, included
@@ -2184,8 +2192,8 @@ Python's point of view).
     ones' norms, and returns the solve over the given set less them, bit for
     bit.
   - *The derived prior.* It runs two rounds over one set and leaves a point
-    none of whose observations is given where it was, where the kernel's
-    second run re-triangulates it.
+    none of whose observations is given where it was; the kernel's one round,
+    which also runs twice, moves that point when it is solved.
   - *Cancellation and refusals.* A cancelled `Progress` returns the state it
     was given; each refusal of the solve's own settings, and a kernel refusal,
     is returned before the state moves.
