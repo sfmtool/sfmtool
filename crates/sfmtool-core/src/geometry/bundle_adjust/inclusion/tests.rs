@@ -421,19 +421,24 @@ fn mismatches_are_set_aside_only_in_fitting_images_and_points_in_the_solve() {
     let obs: Vec<Obs> = vec![
         (0, 0, 10.0),          // 0: fitting image, over: set aside
         (0, 1, 1.0),           // 1: fitting image, within: kept
-        (1, 2, 10.0),          // 2: stuck image: not tested
-        (2, 3, 10.0),          // 3: unconstrained image: not tested
-        (0, 4, 10.0),          // 4: point set aside: not tested
+        (1, 2, 10.0),          // 2: stuck image: not set aside
+        (2, 3, 10.0),          // 3: unconstrained image: not set aside
+        (0, 4, 10.0),          // 4: point set aside: not set aside
         (0, 5, f64::INFINITY), // 5: no valid residual: set aside
-        (1, 6, 1.0),           // 6: set aside, now in a stuck image: kept as it is
+        (1, 6, 1.0),           // 6: set aside, in a stuck image, fits: re-admitted
         (0, 7, 1.0),           // 7: excluded by the caller: never re-admitted
+        (2, 8, 1.0),           // 8: set aside, in an unconstrained image, fits: re-admitted
+        (0, 4, 1.0),           // 9: set aside, of a point set aside, fits: re-admitted
+        (1, 9, 10.0),          // 10: set aside, in a stuck image, far off: stays set aside
     ];
     let (r, img, pt) = split(&obs);
     let mut inclusion = Inclusion::everything(obs.len(), n_points(&obs), 3);
     inclusion.images[1] = ImageClass::Stuck;
     inclusion.images[2] = ImageClass::Unconstrained;
     inclusion.points[4] = PointInclusion::Inconsistent;
-    inclusion.observations[6] = ObservationInclusion::Mismatch;
+    for o in [6, 8, 9, 10] {
+        inclusion.observations[o] = ObservationInclusion::Mismatch;
+    }
     inclusion.observations[7] = ObservationInclusion::Excluded;
     let report = test_mismatches(
         &r,
@@ -446,11 +451,14 @@ fn mismatches_are_set_aside_only_in_fitting_images_and_points_in_the_solve() {
     )
     .unwrap();
     assert_eq!(report.set_aside, vec![0, 5]);
-    assert!(report.readmitted.is_empty());
+    assert_eq!(report.readmitted, vec![6, 8, 9]);
     use ObservationInclusion::{Excluded, Included, Mismatch};
     assert_eq!(
         inclusion.observations,
-        vec![Mismatch, Included, Included, Included, Included, Mismatch, Mismatch, Excluded]
+        vec![
+            Mismatch, Included, Included, Included, Included, Mismatch, Included, Excluded,
+            Included, Included, Mismatch
+        ]
     );
 }
 
@@ -851,6 +859,143 @@ fn included_observations_needs_the_observation_and_its_point() {
             num_points: 2
         })
     );
+}
+
+#[test]
+fn an_image_that_loses_observations_to_the_mismatch_test_recovers_them() {
+    // The image sees 7 points, one more than the unconstrained minimum of 6;
+    // two of its residuals are over 5σ.
+    let (img, pt): (Vec<u32>, Vec<u32>) = (vec![0; 7], (0..7).collect());
+    let noise = flat_noise(1.0, 1);
+    let mut inclusion = Inclusion::everything(7, 7, 1);
+    let round = |r: &[f64], inclusion: &mut Inclusion| {
+        let classes = classify_images(
+            r,
+            &img,
+            &pt,
+            None,
+            &noise,
+            inclusion,
+            &ImageClassOptions::default(),
+        )
+        .unwrap();
+        let mismatches = test_mismatches(
+            r,
+            &img,
+            &pt,
+            None,
+            &noise,
+            inclusion,
+            &MismatchOptions::default(),
+        )
+        .unwrap();
+        (classes, mismatches)
+    };
+    let far = [0.5, 0.5, 0.5, 0.5, 0.5, 10.0, 10.0];
+    let (_, mismatches) = round(&far, &mut inclusion);
+    assert_eq!(mismatches.set_aside, vec![5, 6]);
+    // The next classification still counts the two set-aside observations:
+    // the data holds 7, so the image stays fitting rather than unconstrained.
+    let (classes, _) = round(&far, &mut inclusion);
+    assert_eq!(classes.observations_of_finite_points, vec![7]);
+    assert_eq!(inclusion.images[0], ImageClass::Fitting);
+    // Once the residuals are small, the set-aside observations come back.
+    let near = [0.1; 7];
+    for _ in 0..3 {
+        round(&near, &mut inclusion);
+    }
+    assert_eq!(inclusion.images[0], ImageClass::Fitting);
+    assert_eq!(
+        inclusion.observations,
+        vec![ObservationInclusion::Included; 7]
+    );
+}
+
+#[test]
+fn an_image_mostly_set_aside_is_classed_by_its_data() {
+    let mut obs = Vec::new();
+    // Image 0: 10 observations, 8 of them set aside as mismatches and the 2
+    // left within the test: fitting.
+    for k in 0..10 {
+        obs.push((0, k, if k < 8 { 100.0 } else { 0.5 }));
+    }
+    // Image 1: 10 observations, all set aside: stuck, a share of 0.
+    for k in 0..10 {
+        obs.push((1, 10 + k, 100.0));
+    }
+    let (r, img, pt) = split(&obs);
+    let mut inclusion = Inclusion::everything(20, 20, 2);
+    for o in (0..8).chain(10..20) {
+        inclusion.observations[o] = ObservationInclusion::Mismatch;
+    }
+    // One observation and one point the caller excluded do not count.
+    let mut with_excluded = obs.clone();
+    with_excluded.push((0, 20, 0.5));
+    with_excluded.push((0, 21, 0.5));
+    let classes = classify_images(
+        &r,
+        &img,
+        &pt,
+        None,
+        &flat_noise(1.0, 2),
+        &mut inclusion,
+        &ImageClassOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(classes.observations_of_finite_points, vec![10, 10]);
+    assert_eq!(
+        inclusion.images,
+        vec![ImageClass::Fitting, ImageClass::Stuck]
+    );
+
+    let (r, img, pt) = split(&with_excluded);
+    let mut inclusion = Inclusion::everything(22, 22, 2);
+    for o in (0..8).chain(10..20) {
+        inclusion.observations[o] = ObservationInclusion::Mismatch;
+    }
+    inclusion.observations[20] = ObservationInclusion::Excluded;
+    inclusion.points[21] = PointInclusion::Excluded;
+    let classes = classify_images(
+        &r,
+        &img,
+        &pt,
+        None,
+        &flat_noise(1.0, 2),
+        &mut inclusion,
+        &ImageClassOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(classes.observations_of_finite_points, vec![10, 10]);
+}
+
+#[test]
+fn an_image_mostly_set_aside_still_reads_its_own_sigma() {
+    // Fitting images 0..9 at σ 0.5; image 10 with 12 observations at σ 2,
+    // 9 of them set aside: 12 in the data, at the minimum of 10, so it reads
+    // its own median over the 3 still included.
+    let mut rng = StdRng::seed_from_u64(13);
+    let mut obs = gaussian_images(&mut rng, 0, 10, 100, 0, 0.5);
+    let first = obs.len();
+    let residuals = [2.0, 2.5, 3.0].into_iter().chain([100.0; 9]);
+    for (k, r) in residuals.enumerate() {
+        obs.push((10, (first + k) as u32, r));
+    }
+    let (r, img, pt) = split(&obs);
+    let mut inclusion = Inclusion::everything(obs.len(), n_points(&obs), 11);
+    for o in first + 3..first + 12 {
+        inclusion.observations[o] = ObservationInclusion::Mismatch;
+    }
+    let noise = median_noise(
+        &r,
+        &img,
+        &pt,
+        &inclusion,
+        1e-4,
+        &MedianNoiseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(noise.image_observations[10], 3);
+    assert_eq!(noise.image_sigma_px[10], Some(2.5 / MEDIAN_NORM_PER_SIGMA));
 }
 
 /// A valid call's arrays: two images, two points, four observations.

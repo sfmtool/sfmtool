@@ -325,6 +325,16 @@ impl Inclusion {
         self.observations[o] == ObservationInclusion::Included
             && self.points[p] == PointInclusion::Included
     }
+
+    /// Whether observation `o`, of point `p`, is part of the data: neither it
+    /// nor its point was excluded by the caller. An observation or a point
+    /// the steps set aside still is, so the counts that say whether the data
+    /// can place an image do not shrink with the steps' own decisions. Both
+    /// are in range: the callers check them first.
+    fn in_data(&self, o: usize, p: usize) -> bool {
+        self.observations[o] != ObservationInclusion::Excluded
+            && self.points[p] != PointInclusion::Excluded
+    }
 }
 
 /// The one error of the decision steps: an array not as long as what it is
@@ -557,9 +567,12 @@ fn flag(mask: Option<&[bool]>, i: usize) -> bool {
 /// The settings of [`median_noise`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MedianNoiseOptions {
-    /// An image with fewer included observations with a valid residual than
-    /// this reads the capture's σ rather than its own. 10 by default, a
-    /// provisional value that has not been measured.
+    /// An image with fewer observations in the data than this reads the
+    /// capture's σ rather than its own. The count is of every observation
+    /// the caller has not excluded, of a point the caller has not excluded,
+    /// set aside by the steps or not and whatever its residual, so that it
+    /// says what the data holds rather than what the steps decided. 10 by
+    /// default, a provisional value that has not been measured.
     pub min_image_observations: usize,
 }
 
@@ -583,7 +596,8 @@ pub struct MedianNoise {
     /// Per image, the σ the mismatch test and the track test read:
     /// `max(σ_image, σ)`, the same median over the image's own included
     /// observations floored at the capture's, or the capture's where the
-    /// image has fewer than `min_image_observations`. `None` exactly where
+    /// image has fewer than `min_image_observations` observations in the data
+    /// or no included one with a valid residual. `None` exactly where
     /// `sigma_px` is.
     pub image_sigma_px: Vec<Option<f64>>,
     /// Per image, the included observations with a valid residual its own
@@ -607,8 +621,11 @@ pub struct MedianNoise {
 /// as any other: their residuals are pixels.
 ///
 /// An image's σ is the same median over its own included observations, of any
-/// class, floored at the capture's; with fewer than
-/// `options.min_image_observations` it is the capture's. The image classes
+/// class, floored at the capture's. With fewer than
+/// `options.min_image_observations` observations in the data, every
+/// observation the caller has not excluded of a point the caller has not
+/// excluded, set aside or not, or with no included observation that has a
+/// valid residual, it is the capture's. The image classes
 /// read the capture's σ, never an image's own: a median norm is 1.1774 times
 /// the per-axis σ, so at least half of any image's residuals lie within about
 /// 1.18 of its own σ, and a misplaced image, whose residuals are all large,
@@ -644,6 +661,15 @@ pub fn median_noise(
     let counted =
         |o: usize| residual_norms[o].is_finite() && inclusion.solves(o, obs_pt[o] as usize);
 
+    // Per image, the observations in the data, set aside or not, which
+    // `min_image_observations` is compared with.
+    let mut in_data = vec![0usize; n_img];
+    for (o, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
+        if inclusion.in_data(o, p as usize) {
+            in_data[i as usize] += 1;
+        }
+    }
+
     let mut capture = Vec::new();
     let mut image_observations = vec![0usize; n_img];
     for o in (0..obs_img.len()).filter(|&o| counted(o)) {
@@ -675,8 +701,7 @@ pub fn median_noise(
     let image_sigma_px = (0..n_img)
         .map(|i| {
             sigma_px.map(|sigma| {
-                let n = image_observations[i];
-                if n == 0 || n < options.min_image_observations {
+                if image_observations[i] == 0 || in_data[i] < options.min_image_observations {
                     sigma
                 } else {
                     let own = median_in_place(&mut by_image[starts[i]..starts[i + 1]])
@@ -712,8 +737,10 @@ pub struct ImageClassOptions {
     /// solve moves it a little. 0.6 by default, a provisional value that has
     /// not been measured. In `[stuck_fraction, 1]`.
     pub leave_stuck_fraction: f64,
-    /// An image with fewer included observations of finite points than this
-    /// is unconstrained. 6 by default, a provisional value that has not been
+    /// An image with fewer observations of finite points in the data than
+    /// this is unconstrained: every observation the caller has not excluded,
+    /// of a point the caller has not excluded, set aside by the steps or not.
+    /// 6 by default, a provisional value that has not been
     /// measured: twice the three observations that fix a pose exactly, so
     /// that a pose is over-determined. At least 1.
     pub min_observations: usize,
@@ -734,8 +761,8 @@ impl Default for ImageClassOptions {
 /// [`Inclusion::images`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageClassification {
-    /// Per image, its included observations of finite points: the count
-    /// `min_observations` is compared with.
+    /// Per image, its observations of finite points in the data, set aside
+    /// or not: the count `min_observations` is compared with.
     pub observations_of_finite_points: Vec<usize>,
     /// Per image, the share of its included observations, of finite points
     /// and of points at infinity, whose residual is within
@@ -750,17 +777,25 @@ pub struct ImageClassification {
 /// classes to `inclusion.images`.
 ///
 /// An image is unconstrained when it has fewer than
-/// `options.min_observations` included observations of finite points: no
-/// adjustment can place it, and an observation of a point at infinity
-/// constrains its rotation but not its centre. It is not stuck and is never
-/// resected by these steps. An image with enough is stuck when the share of
-/// its included observations within `options.inlier_sigmas · σ`, at the
-/// capture's σ `noise.sigma_px`, is under `options.stuck_fraction`; one the
-/// last call classed stuck stays stuck until the share reaches
-/// `options.leave_stuck_fraction`. Every other image is fitting. The share
-/// counts observations of points at infinity as any other, and an
-/// observation with no valid residual as outside the test, so an image
-/// turned until its points are behind it is stuck rather than unconstrained.
+/// `options.min_observations` observations of finite points in the data:
+/// every observation the caller has not excluded, of a point the caller has
+/// not excluded, whether the steps set it aside or not and whatever its
+/// residual. No adjustment can place such an image, and an observation of a
+/// point at infinity constrains its rotation but not its centre. It is not
+/// stuck and is never resected by these steps. The count does not shrink with
+/// the steps' own decisions, so an image that loses observations to the
+/// mismatch or track test keeps its class by its data and its set-aside
+/// observations can come back.
+///
+/// An image with enough is stuck when the share of its included observations
+/// within `options.inlier_sigmas · σ`, at the capture's σ `noise.sigma_px`,
+/// is under `options.stuck_fraction`; one the last call classed stuck stays
+/// stuck until the share reaches `options.leave_stuck_fraction`. An image
+/// whose observations in the data are all set aside has a share of 0 for the
+/// test. Every other image is fitting. The share counts observations of
+/// points at infinity as any other, and an observation with no valid residual
+/// as outside the test, so an image turned until its points are behind it is
+/// stuck rather than unconstrained.
 ///
 /// The test reads the capture's σ, not the image's own, because an image's
 /// own median cannot judge the image: a misplaced image raises its own σ with
@@ -830,13 +865,13 @@ pub fn classify_images(
     let mut within = vec![0usize; n_img];
     for (o, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
         let (img, pt) = (i as usize, p as usize);
+        if inclusion.in_data(o, pt) && !flag(point_at_infinity, pt) {
+            finite[img] += 1;
+        }
         if !inclusion.solves(o, pt) {
             continue;
         }
         total[img] += 1;
-        if !flag(point_at_infinity, pt) {
-            finite[img] += 1;
-        }
         let r = residual_norms[o];
         if bound.is_some_and(|b| r.is_finite() && r <= b) {
             within[img] += 1;
@@ -860,7 +895,14 @@ pub fn classify_images(
             } else {
                 options.stuck_fraction
             };
-            if inlier_fraction[img] < bar {
+            // An image with observations in the data but none included, all
+            // of them set aside, has nothing within the test: a share of 0.
+            let share = if total[img] == 0 {
+                0.0
+            } else {
+                inlier_fraction[img]
+            };
+            if share < bar {
                 ImageClass::Stuck
             } else {
                 ImageClass::Fitting
@@ -915,18 +957,20 @@ pub struct MismatchReport {
 /// Sets aside the observations that do not fit an image and a point that
 /// otherwise fit, and re-admits those that fit again.
 ///
-/// An observation is tested where its image is fitting and its point is
-/// included, in `inclusion`: the image and the point agree with their other
-/// observations, so an observation over
+/// An included observation is tested for setting aside only where its image
+/// is fitting and its point is included, in `inclusion`: the image and the
+/// point agree with their other observations, so an observation over
 /// `options.set_aside_sigmas · max(σ_image, σ)` (`noise.image_sigma_px`) is
 /// the odd one out, and is set aside as an [`ObservationInclusion::Mismatch`].
-/// An observation with no valid residual is over every finite bound. A
-/// set-aside observation is tested again on every call, at the residual its
-/// point and image have then, and re-admitted under
-/// `options.readmit_sigmas · max(σ_image, σ)`. Observations of a stuck or
-/// unconstrained image, or of a point that is not included, keep the state
-/// they have: a misplaced image keeps the observations that would pull it
-/// back. An observation the caller excluded is never tested. A protected
+/// An observation with no valid residual is over every finite bound. An
+/// included observation of a stuck or unconstrained image, or of a point that
+/// is not included, stays included: a misplaced image keeps the observations
+/// that would pull it back. Every set-aside observation is tested again on
+/// every call, whatever its image's class and its point's state, at the
+/// residual its point and image have then, and re-admitted under
+/// `options.readmit_sigmas · max(σ_image, σ)`, so no class or state an image
+/// or point passes through keeps an observation set aside once it fits. An
+/// observation the caller excluded is never tested. A protected
 /// observation is never set aside, and one found set aside as a mismatch is
 /// re-admitted. Observations of points at infinity are tested as any other:
 /// their residuals are pixels. With no capture σ, as after a solve's
@@ -972,17 +1016,18 @@ pub fn test_mismatches(
             }
             continue;
         }
-        if inclusion.images[img] != ImageClass::Fitting
-            || inclusion.points[pt] != PointInclusion::Included
-        {
-            continue;
-        }
         let Some(sigma) = noise.image_sigma_px[img] else {
             continue;
         };
+        // Setting aside reads only fitting images and points in the solve;
+        // re-admission reads every set-aside observation.
+        let may_set_aside = inclusion.images[img] == ImageClass::Fitting
+            && inclusion.points[pt] == PointInclusion::Included;
         let r = residual_norms[o];
         match state {
-            ObservationInclusion::Included if r > options.set_aside_sigmas * sigma => {
+            ObservationInclusion::Included
+                if may_set_aside && r > options.set_aside_sigmas * sigma =>
+            {
                 inclusion.observations[o] = ObservationInclusion::Mismatch;
                 report.set_aside.push(o);
             }
@@ -1044,9 +1089,10 @@ pub struct TrackReport {
 /// the point. An included point with fewer than `options.min_track`
 /// consistent observations is set aside as a
 /// [`PointInclusion::Inconsistent`], with its observations. A set-aside point
-/// is tested again on every call, at the residuals it has then, and
-/// re-admitted when `options.min_track` of its observations are consistent
-/// under the narrower `options.readmit_sigmas · max(σ_image, σ)`. A point the
+/// is tested again on every call, whatever its images' classes, at the
+/// residuals it has then, and re-admitted when `options.min_track` of its
+/// observations are consistent under the narrower
+/// `options.readmit_sigmas · max(σ_image, σ)`. A point the
 /// caller excluded is never tested. A protected observation, where it is
 /// included, counts as consistent whatever its residual, and its point is
 /// never set aside, since setting the point aside would set the protected

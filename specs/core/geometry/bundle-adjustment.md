@@ -649,8 +649,13 @@ a solve's degenerate exit, `sigma_px` is `None`: the image classes then class
 no image stuck, and the mismatch and track tests test nothing.
 
 An image's σ is the same median over the image's own included observations,
-whatever its class, floored at the capture's, `max(σ_image, σ)`; an image
-with fewer than `min_image_observations` reads the capture's σ. The mismatch
+whatever its class, floored at the capture's, `max(σ_image, σ)`. An image
+with fewer than `min_image_observations` observations in the data, or with no
+included one that has a valid residual, reads the capture's σ. The
+observations in the data are every observation the caller has not excluded,
+of a point the caller has not excluded, whether the steps set it aside or not
+and whatever its residual, so that the count says what the data holds rather
+than what the steps decided, as the image classes' count does. The mismatch
 and track tests read it, so that an image with a blurred or rolling-shutter
 frame is not judged by the capture's sharpest, while the floor keeps a sharp
 image's own small σ from setting aside ordinary noise. The image classes read
@@ -671,7 +676,7 @@ pub struct ImageClassOptions {
 }
 
 pub struct ImageClassification {
-    pub observations_of_finite_points: Vec<usize>, // n_img, included
+    pub observations_of_finite_points: Vec<usize>, // n_img, in the data, set aside or not
     pub inlier_fraction: Vec<f64>,                 // n_img; NaN with none or with no σ
     pub changed: Vec<usize>,                       // the images whose class this call changed
 }
@@ -688,14 +693,23 @@ pub fn classify_images(
 ```
 
 An image is **unconstrained** when it has fewer than `min_observations`
-included observations of finite points: nothing in the solve corroborates its
+observations of finite points in the data: every observation the caller has
+not excluded, of a point the caller has not excluded, whether the steps set it
+aside or not and whatever its residual. Nothing in the data corroborates its
 pose, and an observation of a point at infinity constrains its rotation but
 not its centre. It is not stuck, is never resected by these steps, and is
-reported for a person to add observations to it or remove it. An image with
-enough is **stuck** when the share of its included observations within
-`inlier_sigmas · σ`, at the capture's σ, is under `stuck_fraction`: its
+reported for a person to add observations to it or remove it. The count is of
+the data rather than of the solve's set because the class tells a person that
+the data cannot place the image: an image that loses observations to the
+mismatch or track test keeps the class its data gives it, and its set-aside
+observations stay where the mismatch test re-admits them once they fit.
+
+An image with enough is **stuck** when the share of its included observations
+within `inlier_sigmas · σ`, at the capture's σ, is under `stuck_fraction`: its
 observations agree with the points poorly as a whole, which says the pose is
-wrong rather than the observations. Every other image is **fitting**. The
+wrong rather than the observations. An image whose observations in the data
+are all set aside has a share of 0 for the test. Every other image is
+**fitting**. The
 share counts observations of points at infinity like any other, and an
 observation with no valid residual as outside the test, so an image turned
 until its points are behind it is stuck rather than unconstrained. With no
@@ -731,17 +745,20 @@ pub fn test_mismatches(
 ) -> Result<MismatchReport, InclusionInputError>;
 ```
 
-An observation is tested where its image is fitting and its point is
-included: the image and the point agree with their other observations, so an
-observation over `set_aside_sigmas · max(σ_image, σ)` is the odd one out and
-is set aside as a `Mismatch`. A residual of `+∞` is over every finite bound.
-A set-aside observation is tested again on every call, at the residual its
-image and point have then, and re-admitted under the smaller
-`readmit_sigmas · max(σ_image, σ)`; without that margin an observation near
-the bound changes side as the solve moves it by a fraction of σ. Observations
-of a stuck or unconstrained image, and of a point that is not included, keep
-the state they have, so a misplaced image keeps the observations that would
-pull it back. A protected observation ([Protected
+An included observation is tested for setting aside only where its image is
+fitting and its point is included: the image and the point agree with their
+other observations, so an observation over `set_aside_sigmas · max(σ_image, σ)`
+is the odd one out and is set aside as a `Mismatch`. A residual of `+∞` is
+over every finite bound. An included observation of a stuck or unconstrained
+image, or of a point that is not included, stays included, so a misplaced
+image keeps the observations that would pull it back. Every set-aside
+observation is tested again on every call, whatever its image's class and its
+point's state, at the residual its image and point have then, and re-admitted
+under the smaller `readmit_sigmas · max(σ_image, σ)`; without that margin an
+observation near the bound changes side as the solve moves it by a fraction of
+σ. Re-admission reads every class and state so that no class an image passes
+through, and no point set aside, keeps an observation out once it fits. A
+protected observation ([Protected
 observations](#protected-observations)) is never set aside, and one found set
 aside as a mismatch is re-admitted, as the kernel's trim never trims one.
 
@@ -776,9 +793,10 @@ fitting. An observation of a stuck or unconstrained image is not judged and
 counts as consistent, as the mismatch test leaves it in: its residual says the
 image's pose is wrong, not the point. An included point with fewer than
 `min_track` consistent observations is set aside as `Inconsistent`, with its
-observations, and a set-aside point is re-admitted when `min_track` of its
-observations are consistent under the smaller `readmit_sigmas` bound, the same
-margin as the mismatch test's. An included protected observation counts as
+observations, and a set-aside point, tested again on every call whatever its
+images' classes, is re-admitted when `min_track` of its observations are
+consistent under the smaller `readmit_sigmas` bound, the same margin as the
+mismatch test's. An included protected observation counts as
 consistent whatever its residual, and its point is never set aside, since that
 would set the protected observation aside with it, as the kernel's `min_track`
 never drops one. Points at infinity are tested like finite ones: the bound is
@@ -2475,18 +2493,24 @@ Python's point of view).
     adding a stuck image's residuals, set-aside mismatches, a set-aside point,
     excluded observations and `+∞` residuals leaves it bit for bit; an image's
     σ is the capture's where its own is smaller or it has too few
-    observations, and its own median where that is larger; the keypoint
-    resolution floors it.
+    observations in the data, and its own median where that is larger, also
+    when most of its observations are set aside; the keypoint resolution
+    floors it.
   - *The image classes.* A misplaced image, nearly all of whose residuals are
     within five of its own σ, is stuck at the capture's σ, and the next pass's
     σ no longer counts it; an image with five observations far off is
     unconstrained, one with six stuck, one with none unconstrained, and one
     whose residuals are all `+∞` stuck; over repeated calls with shares of
     45% to 62% the margin changes the class twice where no margin changes it
-    four times.
+    four times; an image of 10 observations, 8 set aside, is fitting and one
+    with all 10 set aside stuck, not unconstrained, and excluded observations
+    and points do not count.
   - *The mismatch test.* Only observations of fitting images and included
-    points are set aside, a `+∞` residual among them; a set-aside observation
-    in a stuck image and an excluded one keep their state; each image's σ sets
+    points are set aside, a `+∞` residual among them; set-aside observations
+    that fit are re-admitted in a stuck image, an unconstrained image and of a
+    set-aside point, and an excluded one keeps its state; an image of seven
+    observations that loses two to the test stays fitting and gets both back
+    once its residuals are small; each image's σ sets
     its bound; over residuals stepping across 5σ the margin sets aside and
     re-admits once each where no margin flips at every step.
   - *The track test.* A point with one consistent observation is set aside,

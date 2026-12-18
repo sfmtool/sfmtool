@@ -202,8 +202,10 @@ Building it changed the sketch in four ways:
   mismatch and track tests test nothing.
 - **The per-image σ is resolved.** `image_sigma_px` holds what the tests read
   for each image, the capture's σ where the image has fewer than
-  `min_image_observations`, and `image_observations` holds the count each
-  image's median read.
+  `min_image_observations` observations in the data (every observation the
+  caller has not excluded, of a point the caller has not excluded, set aside
+  by the steps or not) or no included one with a valid residual, and
+  `image_observations` holds the count each image's median read.
 - **The track test reads the per-image σ too**, not the mismatch test alone
   (see [(f)](#f-track-consistency)).
 
@@ -213,7 +215,7 @@ Built: `classify_images`, `ImageClassOptions` and `ImageClassification`,
 specified in
 [bundle-adjustment.md § The image classes](../core/geometry/bundle-adjustment.md#the-image-classes).
 An image is **unconstrained** when it has fewer than `min_observations`
-included observations of finite points: no adjustment can place it, and an
+observations of finite points in the data: no adjustment can place it, and an
 observation of a direction constrains its rotation but not its centre. It is
 not stuck, is never resected by these steps, and is reported so that a person
 can add observations to it or remove it. An image with no observation at all
@@ -236,6 +238,18 @@ Building it changed the sketch:
   stuck rather than unconstrained. `point_at_infinity` is an
   `Option<&[bool]>`, as the solve takes it.
 - **With no capture σ** no image is stuck, and the shares are `NaN`.
+- **The unconstrained count is of the data.** The sketch counted included
+  observations, those still in the solve. Built that way, a fitting image
+  that lost observations to the mismatch test could fall under
+  `min_observations`, become unconstrained, and keep its set-aside
+  observations for good, since the mismatch test did not test an
+  unconstrained image's, while telling a person that the data cannot place an
+  image the steps had taken observations from. The count is of every
+  observation the caller has not excluded, of a point the caller has not
+  excluded, whether the steps set it aside or not, for `min_observations` and
+  `min_image_observations` alike, with the finite and infinite split as
+  before. An image whose observations in the data are all set aside has a
+  share of 0 for the stuck test.
 
 ### (d) Resecting stuck images from scratch
 
@@ -299,10 +313,11 @@ Built: `test_mismatches`, `MismatchOptions` and `MismatchReport`, specified in
 An observation is a mismatch when its residual is over `set_aside_sigmas ·
 max(σ_image, σ)` while its image is fitting and its point is in the solve: the
 image and the point agree with their other observations, so this one is the
-odd one out. Observations of a stuck or unconstrained image are never tested,
-so a misplaced image keeps the observations that would pull it back. Every
-set-aside observation is tested again on every pass, at the residual its point
-and image have then, so a later pass that moves either can re-admit it.
+odd one out. Included observations of a stuck or unconstrained image are
+never set aside, so a misplaced image keeps the observations that would pull
+it back. Every set-aside observation is tested again on every pass, whatever
+its image's class and its point's state, at the residual its point and image
+have then, so a later pass that moves either can re-admit it.
 
 Building it changed the sketch:
 
@@ -312,10 +327,11 @@ Building it changed the sketch:
 - **Protected observations.** It takes the solve's `protected` mask. A
   protected observation is never set aside, and one found set aside as a
   mismatch is re-admitted, as the kernel's trim never trims one.
-- **What is not tested keeps its state.** A set-aside observation whose image
-  is no longer fitting, or whose point is no longer in the solve, stays set
-  aside until both are again; an observation the caller excluded is never
-  tested.
+- **Re-admission reads every class and state.** Setting aside reads only
+  fitting images and points in the solve, but a set-aside observation is
+  re-admitted once it fits whatever its image's class and its point's state,
+  so no class an image passes through and no point set aside keeps it out.
+  An observation the caller excluded is never tested.
 
 ### (f) Track consistency
 
@@ -323,7 +339,8 @@ Built: `test_tracks`, `TrackOptions` and `TrackReport`, specified in
 [bundle-adjustment.md § The track test](../core/geometry/bundle-adjustment.md#the-track-test).
 A point with fewer than `min_track` consistent observations is set aside,
 with its observations, and a set-aside point with `min_track` again, under the
-re-admission bound, is re-admitted.
+re-admission bound, is re-admitted. A set-aside point is tested again on every
+call whatever its images' classes.
 
 Building it changed the sketch, which took only `obs_pt`, the `Inclusion` and
 `min_track`, and counted a point's included observations:
