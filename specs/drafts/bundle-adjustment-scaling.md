@@ -779,8 +779,7 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   before running it, that a solve is too early for it is not known.
 - **How the subset's size scales to 10,000 images.** The smallest useful
   subset ranged from 2 to 35 images, or rig frames, on captures of 26 to 349
-  images, and did not
-  follow the image count.
+  images, and did not follow the image count.
 - **The parallel pose-only refinement.** Its interface, its name, and whether
   it extends `refine_absolute_pose` with a batch form or
   `resect_images_batch` with per-image intrinsics.
