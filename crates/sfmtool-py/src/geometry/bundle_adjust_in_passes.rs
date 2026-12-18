@@ -444,7 +444,7 @@ pub fn resect_stuck_images<'py>(
 ///     max_passes: The most passes that run (default 8).
 ///     settled_fraction: A pass that changes no more than this share of the
 ///         observations in the data, resects no image and classes none newly
-///         stuck settles the passes (default 0.001).
+///         stuck settles the passes (default 0.003).
 ///     progress: A ``sfmtool.progress.Progress`` that receives a ``pass``
 ///         phase per pass, with the resection, re-triangulation, solve and
 ///         decision phases inside it. Cancelling it stops the call. The GIL

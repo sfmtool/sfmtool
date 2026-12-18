@@ -608,7 +608,7 @@ pub struct MedianNoiseOptions {
     /// the caller has not excluded, of a point the caller has not excluded,
     /// set aside by the steps or not and whatever its residual, so that it
     /// says what the data holds rather than what the steps decided. 10 by
-    /// default, a provisional value that has not been measured.
+    /// default, measured: 5 to 50 gave the same answers.
     pub min_image_observations: usize,
 }
 
@@ -761,24 +761,24 @@ pub fn median_noise(
 pub struct ImageClassOptions {
     /// The inlier test, in units of the capture's σ: an observation whose
     /// residual norm is within `inlier_sigmas · σ` agrees with its point. 5
-    /// by default, the value the measurements used. Positive; `+∞` counts
-    /// every valid residual as within.
+    /// by default, measured. Positive; `+∞` counts every valid residual as
+    /// within.
     pub inlier_sigmas: f64,
     /// An image with enough observations whose share within the inlier test
-    /// is under this is stuck. 0.5 by default, the value the measurements
-    /// used. In `[0, leave_stuck_fraction]`.
+    /// is under this is stuck. 0.5 by default, provisional: measured where an
+    /// image was displaced, not where a camera model fails over part of the
+    /// image. In `[0, leave_stuck_fraction]`.
     pub stuck_fraction: f64,
     /// A stuck image is fitting again only at or over this share, so that an
     /// image near `stuck_fraction` does not change class back and forth as a
-    /// solve moves it a little. 0.6 by default, a provisional value that has
-    /// not been measured. In `[stuck_fraction, 1]`.
+    /// solve moves it a little. 0.6 by default, provisional: no capture
+    /// measured left an image near the bound. In `[stuck_fraction, 1]`.
     pub leave_stuck_fraction: f64,
     /// An image with fewer observations of finite points in the data than
     /// this is unconstrained: every observation the caller has not excluded,
     /// of a point the caller has not excluded, set aside by the steps or not.
-    /// 6 by default, a provisional value that has not been
-    /// measured: twice the three observations that fix a pose exactly, so
-    /// that a pose is over-determined. At least 1.
+    /// 6 by default, provisional: twice the three observations that fix a
+    /// pose exactly, so that a pose is over-determined. At least 1.
     pub min_observations: usize,
 }
 
@@ -971,15 +971,14 @@ pub fn classify_images(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MismatchOptions {
     /// An included observation whose residual norm is over
-    /// `set_aside_sigmas · max(σ_image, σ)` is set aside. 5 by default, the
-    /// value the measurements used. Positive; `+∞` sets nothing aside.
+    /// `set_aside_sigmas · max(σ_image, σ)` is set aside. 5 by default,
+    /// measured. Positive; `+∞` sets nothing aside.
     pub set_aside_sigmas: f64,
     /// A set-aside observation whose residual norm is under
     /// `readmit_sigmas · max(σ_image, σ)` is re-admitted. The margin below
     /// `set_aside_sigmas` keeps an observation near the bound from changing
-    /// side as a solve moves it a fraction of σ. 4 by default, a provisional
-    /// value that has not been measured. Positive and at most
-    /// `set_aside_sigmas`.
+    /// side as a solve moves it a fraction of σ. 4 by default, measured: 3 to
+    /// 5 gave the same answers. Positive and at most `set_aside_sigmas`.
     pub readmit_sigmas: f64,
 }
 
@@ -1098,16 +1097,16 @@ pub fn decide_mismatches(
 pub struct TrackOptions {
     /// An included point with fewer consistent observations than this is set
     /// aside, and a set-aside point is re-admitted with this many. 2 by
-    /// default: one observation cannot corroborate a point.
+    /// default, measured: one observation cannot corroborate a point.
     pub min_track: usize,
     /// An observation of a fitting image is consistent with its point within
-    /// `inlier_sigmas · max(σ_image, σ)`. 5 by default, the inlier test the
-    /// measurements used. Positive; `+∞` counts every valid residual.
+    /// `inlier_sigmas · max(σ_image, σ)`. 5 by default, the image classes'
+    /// inlier test, measured. Positive; `+∞` counts every valid residual.
     pub inlier_sigmas: f64,
     /// A set-aside point counts toward re-admission only the observations of
     /// fitting images under `readmit_sigmas · max(σ_image, σ)`, the margin of
-    /// [`MismatchOptions::readmit_sigmas`]. 4 by default, a provisional value
-    /// that has not been measured. Positive and at most `inlier_sigmas`.
+    /// [`MismatchOptions::readmit_sigmas`]. 4 by default, measured with it.
+    /// Positive and at most `inlier_sigmas`.
     pub readmit_sigmas: f64,
 }
 
