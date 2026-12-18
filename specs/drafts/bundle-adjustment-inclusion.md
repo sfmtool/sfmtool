@@ -7,11 +7,13 @@
 (the schedule, `check_schedule`, and the points that do not come back). Its
 first step, the plain solve, is built and specified in
 [bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve),
-and the first two parts of its second, the shared state, the decision steps
-(b), (c), (e) and (f) and the resection of stuck images (d), in
+and the first three parts of its second, the shared state, the decision steps
+(b), (c), (e) and (f), the resection of stuck images (d) and the passes (h)
+and (i), in
 [bundle-adjustment.md § Deciding inclusion between solves](../core/geometry/bundle-adjustment.md#deciding-inclusion-between-solves).
-Nothing else here is decided. The measurements below are taken; the rest of
-the interface is a proposal shaped by them.
+The bindings, the measurements that replace the provisional defaults, the
+callers' switch and the schedule's removal are not built. The measurements
+below are taken; the rest of the interface is a proposal shaped by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
 as closely as they can onto the pixels where they were observed. Before it can
@@ -95,19 +97,22 @@ either stays in the solve or moves out:
 |----------|-----------------------|----------|
 | The residual trim, per round | [bundle-adjustment.md § The staged loop](../core/geometry/bundle-adjustment.md#the-staged-loop), step 2 | Moves out: the mismatch step. |
 | `min_track` survivors per point | the same step | Moves out: the track step. |
-| Re-triangulation between rounds, which re-admits trimmed observations | the same section, step 1 | Moves out: the passes re-triangulate the points whose observations changed, and the mismatch step re-tests every observation each pass. |
+| Re-triangulation between rounds, which re-admits trimmed observations | the same section, step 1 | Moves out: the passes re-triangulate the points set aside, and the mismatch step re-tests every observation each pass. |
 | The in-front floor and a projection that fails | [bundle-adjustment.md § The in-front floor](../core/geometry/bundle-adjustment.md#the-in-front-floor) | Stays: an observation with no valid residual cannot take part in any solve. The solve reports it, and the steps read it as not fitting. |
 | The degenerate exit under `min_obs` | the staged loop, step 2 | Stays, read over the observations given. |
 | The storage decision of a free point, a position or a direction | [bundle-adjustment.md § The storage decision](../core/geometry/bundle-adjustment.md#the-storage-decision) | Stays: it decides a point's representation, not whether it takes part. It reads the observations given rather than the final round's kept set. |
 | The scanlines race | [bundle-adjust.md § The rolling-shutter scanlines](../core/reconstruction/bundle-adjust.md#the-rolling-shutter-scanlines) | Stays: it chooses a camera model. Both solves are given the same observations, so the costs compare over one set, and the early stop's clause for rounds that kept different counts no longer arises. |
 | The per-image prior's derived widths, which make a one-round schedule run twice (`rounds_run`) | [bundle-adjustment.md § The per-image release](../core/geometry/bundle-adjustment.md#the-per-image-release) | Stays inside one solve ([open question](#open-questions)). |
 | Protected observations, never trimmed and solved at a wider loss | [bundle-adjustment.md § Protected observations](../core/geometry/bundle-adjustment.md#protected-observations) | The wider loss stays in the solve; the steps never set aside a protected observation. |
+| A free point's inverse-depth anchor, the centroid of the cameras observing it | [bundle-adjustment.md § The parametrisation](../core/geometry/bundle-adjustment.md#the-parametrisation) | Stays, read over the observations given less the guard's, so that one left out does not pull it ([The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)). |
+| The in-front floor's median, a scene length | [bundle-adjustment.md § The in-front floor](../core/geometry/bundle-adjustment.md#the-in-front-floor) | Stays, read over every supplied observation as the schedule reads it: the observations it is read over change no verdict ([The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)). |
+| A released spline's reach target, past each camera's farthest observation | `SplineTrendOptions` in [bundle_adjust.rs](../../crates/sfmtool-core/src/geometry/bundle_adjust.rs) | Stays, read over every supplied observation, so that the map still reaches the pixel of a set-aside observation the next pass tests again ([The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)). |
 
 ## The proposed interface
 
 The functions live beside the kernel, in
 [bundle_adjust/inclusion.rs](../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion.rs),
-which holds the plain solve and the steps built so far, with the
+which holds the plain solve, the steps and the passes, with the
 reconstruction-level adjustment in
 [reconstruction/bundle_adjust.rs](../../crates/sfmtool-core/src/reconstruction/bundle_adjust.rs)
 calling the composite. The steps that read residuals take the solve's
@@ -167,7 +172,7 @@ Two things were settled in building it. `BundleSolveOptions` has no `Default`:
 `BundleSolveOptions::new(loss_scale_sigmas)` takes the loss scale and defaults
 the rest (no guard, 60 iterations, a degenerate exit under 12), since no loss
 scale in units of σ has been measured; `AdjustmentPassesOptions::default`
-needs one ([What is not measured](#what-is-not-measured)). And under a derived
+carries provisional ones per pass ([(h)](#h-the-passes)). And under a derived
 per-image prior the solve runs its round twice, as the kernel does, but the
 second run re-triangulates nothing and reads the guard no more
 ([open question](#open-questions)).
@@ -360,11 +365,10 @@ Building it changed the sketch, which took only `obs_pt`, the `Inclusion` and
   consistent whatever its residual, and its point is never set aside, since
   that would set the protected observation aside with it.
 
-The passes re-triangulate each re-admitted point, and each point whose
-included observations changed, through the retriangulation operation the
-kernel's rounds use today
+The passes re-triangulate each set-aside point, through the retriangulation
+operation the kernel's rounds use today
 ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md)),
-before the next solve.
+before the next solve ([(h)](#h-the-passes)).
 
 ### (g) A margin before a decision reverses
 
@@ -376,100 +380,68 @@ kind of margin: an observation set aside at 5σ is re-admitted only below
 changes side as the solve moves it by a fraction of σ. In the measurements
 below, a version of the passes changed 0.1 to 0.3% of its observation set on
 every pass and ran until its 5-pass cap. The margins' values are provisional,
-to be measured with the passes ([What is not measured](#what-is-not-measured)).
+to be measured in step 2c-iii ([What is not measured](#what-is-not-measured)).
 
 ### (h) The passes
 
-```rust
-pub struct AdjustmentPassesOptions {
-    pub solve: BundleSolveOptions,
-    pub noise: MedianNoiseOptions,
-    pub classes: ImageClassOptions,
-    pub resection: StuckResectionOptions,
-    pub mismatch: MismatchOptions,
-    pub tracks: TrackOptions,
-    pub max_passes: usize,
-    pub settled_fraction: f64, // a pass that changes fewer decisions than this share stops
-}
+Built: `bundle_adjust_in_passes`, `AdjustmentPassesOptions`, `PassesEnd`,
+`AdjustmentPasses` and `AdjustmentPassesError`, specified, with an example
+call, in
+[bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes).
+Building it changed the sketch, which measured σ, classified, resected, tested
+the mismatches and the tracks, re-triangulated and then solved, and which
+stopped when a pass changed no image's class:
 
-pub enum PassesEnd {
-    Settled,   // a pass changed no image's class and fewer decisions than settled_fraction
-    PassLimit, // max_passes ran
-    Stopped,   // cancelled through the Progress
-}
-
-pub struct AdjustmentPasses {
-    pub solve: BundleAdjustment, // the last pass's
-    pub inclusion: Inclusion,    // as the last pass left it
-    pub passes: Vec<PassReport>,
-    pub end: PassesEnd,
-}
-
-pub fn bundle_adjust_in_passes(
-    cameras: &BaCameras<'_>,
-    quats: &mut [UnitQuaternion<f64>],
-    trans: &mut [Vector3<f64>],
-    points: &mut [[f64; 3]],
-    uv: &[[f64; 2]],
-    obs_img: &[u32],
-    obs_pt: &[u32],
-    point_at_infinity: Option<&[bool]>,
-    // … as bundle_adjust_solve
-    inclusion: Inclusion,
-    options: &AdjustmentPassesOptions,
-    progress: &Progress<'_>,
-) -> Result<AdjustmentPasses, AdjustmentPassesError>; // a BaInputError or an InclusionInputError
-```
-
-Each pass: measure σ, classify the images, which records the classes in the
-`Inclusion`, resect the stuck ones, test the mismatches, test the tracks,
-re-triangulate the points whose observations changed, then solve. The passes
-stop when one changes no image's class and fewer than `settled_fraction` of
-the observation and point decisions, or at `max_passes`. A cancel returns the
-state reached, with `end: Stopped`, as the kernel returns a stopped solve.
-With `max_passes: 1` and every test off, the call is one plain solve over
-`inclusion`.
+- **The order.** A pass resects the images the last pass found stuck and
+  re-triangulates the points it set aside, then solves, then measures σ,
+  classifies and tests at that solve's residuals. What moves the state comes
+  before the solve and the decisions after it move nothing, so the state
+  returned is always a solve's, its residual norms at the poses and points
+  handed back, and the decisions never read the start's residuals, at which a
+  perturbed start would look like mismatches everywhere.
+- **The first σ** is read at the start, over the caller's inclusion: a
+  perturbed start gives a loose first loss scale and guard, as in the
+  measurements.
+- **The solve's settings.** `AdjustmentPassesOptions` holds a loss scale per
+  pass, `loss_scale_sigmas`, 40, 16 and then 8 times σ, the default
+  schedule's 5, 2 and 1 px at σ = 1/8 px, and a guard of 20σ, the values the
+  measurements ran, with the iteration budget and the degenerate exit, in place
+  of one `BundleSolveOptions`. The defaults are provisional.
+- **The guard holds a stuck image out.** The steps leave a stuck image's
+  observations included, and the guard leaves out of each solve those its
+  start puts far off: a stuck image whose resection finds nothing better takes
+  no part, and does not drag the rest.
+- **Re-triangulation.** Only set-aside points are re-triangulated, from their
+  observations in fitting images, the set-aside ones among them, and a point
+  in the solve is never moved: the next solve starts it where the last left
+  it. A set-aside point would otherwise be tested again at the position it had
+  when it was set aside, and a point that started far off would never come
+  back. This settles the open question of testing a set-aside point again.
+- **Stopping.** The passes settle after a pass that resected no image,
+  classed no image newly stuck and changed no more than `settled_fraction` of
+  the observations in the data as members of the solve's set (0.001,
+  provisional), or stop at `max_passes` (8, provisional). Other class changes
+  do not hold the passes open: the mismatch test reads the classes the same
+  pass wrote. `PassesEnd` gains `Degenerate`, for a solve's degenerate exit or
+  a start with no residual to measure σ over, and `AdjustmentPasses::solve`
+  is an `Option`, `None` where no solve ran.
+- **The error** gains `Setting`, for the passes' own settings. Every setting
+  of every step is checked before anything moves.
 
 ### (i) What each step reports
 
-```rust
-pub struct PassReport {
-    pub sigma_px: f64,
-    pub observations: usize,        // included in the pass's solve
-    pub set_aside: Vec<usize>,      // observations, newly this pass
-    pub readmitted: Vec<usize>,
-    pub points_set_aside: Vec<usize>,
-    pub points_readmitted: Vec<usize>,
-    pub stuck: Vec<usize>,          // images
-    pub unconstrained: Vec<usize>,
-    pub resected: Vec<StuckResection>,
-    pub largest_rotation_deg: f64,  // the largest change of an image's rotation in the pass
-}
-```
+Built: `PassReport`, specified in
+[bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes).
+Besides the sketch's lists it holds what each pass's solve did, the σ it was
+read in, its loss scale, the observations given and solved over, its cost
+before and after and how its round ended, the points re-triangulated, the
+images whose class changed and the share of the observations whose
+membership changed. `largest_rotation_deg` includes the resection's moves.
 
 The lists are what a person editing a solve needs: the observations a viewer
 could show as set aside in Track View, the points it could select, and the
 stuck and unconstrained images it could list in the report with a button to
 select each. A count alone says that something is wrong but not where.
-
-### Example
-
-```rust
-use sfmtool_core::geometry::{
-    bundle_adjust_in_passes, AdjustmentPassesOptions, BaCameras, Inclusion,
-};
-use sfmtool_core::progress::Progress;
-
-let start = Inclusion::everything(uv.len(), points.len(), quats.len());
-let out = bundle_adjust_in_passes(
-    &BaCameras::shared(&cam, quats.len()),
-    &mut quats, &mut trans, &mut points, &uv, &obs_img, &obs_pt, None,
-    /* … */ start, &AdjustmentPassesOptions::default(), &Progress::none(),
-)?;
-for image in &out.passes.last().unwrap().stuck {
-    println!("image {image} does not fit its observations");
-}
-```
 
 ### The reconstruction-level adjustment
 
@@ -527,11 +499,12 @@ the passes on the test data's ground truths from perturbed starts, against the
 ground truths. The steps that read residuals are tested on synthetic residual
 norms rather than scenes, each with the answer known, and the resection on a
 synthetic scene with an image displaced 20° from its pose, which it brings
-back
-([bundle-adjustment.md § Testing requirements](../core/geometry/bundle-adjustment.md#testing-requirements));
-the tests that need a solve between two steps, the re-admission once a point
-is moved back and the displaced image becoming fitting again, come with the
-passes.
+back. The tests that need a solve between two steps, a misplaced point set
+aside, re-triangulated and re-admitted and the displaced image resected and
+fitting again, are the passes' own, on synthetic scenes
+([bundle-adjustment.md § Testing requirements](../core/geometry/bundle-adjustment.md#testing-requirements)).
+The passes on the ground truths from perturbed starts come with the
+measurements of step 2c-iii.
 
 **The `.sfmr` format is not affected.** The decisions live in the call's
 `Inclusion` and its report; no column records them, and the reconstruction
@@ -622,9 +595,11 @@ steadier within a capture.
   checking on captures that were not used to choose them.
 - The rule for resecting stuck images on an early solve: it never triggered
   on the early-stage capture, so it is untested where it would matter most.
-- The defaults of `loss_scale_sigmas`, `guard_sigmas` and `settled_fraction`,
-  which have none yet. The decision steps that are built carry provisional
-  defaults, to be measured with the passes in step 2c: `leave_stuck_fraction`
+- The passes' defaults: `loss_scale_sigmas` 40, 16 and 8 and `guard_sigmas`
+  20, the values the measurements ran but did not vary, and
+  `settled_fraction` 0.001 and `max_passes` 8, which the measurements did not
+  have. The decision steps carry provisional defaults too, to be measured in
+  step 2c-iii: `leave_stuck_fraction`
   0.6 and both `readmit_sigmas` 4, the margins of
   [(g)](#g-a-margin-before-a-decision-reverses); `min_observations` 6, twice
   the three observations that fix a pose exactly; and
@@ -637,11 +612,11 @@ steadier within a capture.
 
 ## Open questions
 
-- **Holding a stuck image out.** A stuck image whose new pose is not kept
-  stays in the solve under the robust loss. Whether it should instead be held
-  out of the next solve, so that it cannot drag the rest, is open.
-- **The guard.** Whether the solve needs `guard_sigmas` at all once the
-  passes run, and its value if it does.
+- **The guard.** The passes rely on it to hold out a stuck image whose new
+  pose is not kept, which stays included under the steps: its value, 20σ, is
+  the measurements' and is not varied, and whether a stuck image should be
+  held out by the inclusion instead, so that the guard is not needed, is
+  open.
 - **The per-image prior.** Whether the derived widths stay inside one solve,
   which runs a single round twice, or are derived once per pass. The plain
   solve keeps them inside, without re-triangulating between the two runs.
@@ -660,21 +635,17 @@ steadier within a capture.
   one.
 - **The viewer's lists.** Where the report's lists are shown, and whether a
   set-aside observation is drawn differently in Track View.
-- **Testing a set-aside point again.** A set-aside point takes no part in the
-  solve, so its residuals on the next pass are at the position it had when it
-  was set aside, against cameras that have moved since. Whether the passes
-  re-triangulate set-aside points before the track test reads them, so that
-  one whose observations were mismatched can come back, is open.
-- **Names.** `bundle_adjust_in_passes` is a proposal. *Set aside*,
-  *re-admitted* and `MedianNoise` are settled in the glossary, now that the
-  built steps carry them.
+- **A pass that settles with changes.** The state returned is the last
+  solve's, over a set that can differ from the returned inclusion by up to
+  `settled_fraction` of the observations. Whether a settled pass that changed
+  anything should run one more solve is open.
 
 ## Steps
 
 1. **The plain solve beside the schedule.** Built: `bundle_adjust_solve`,
    with the parity test against a one-round `(∞, s)` schedule
    ([bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)).
-   Its Python binding comes with step 2c.
+   Its Python binding comes with step 2c-ii.
 2. **The decision steps and the passes**, in three parts:
    1. *The steps that read residuals* (2a). Built: the shared state
       `Inclusion`, `median_noise`, `classify_images`, `decide_mismatches` and
@@ -685,12 +656,18 @@ steadier within a capture.
       displaced-image test above, the observations it reads and does not, its
       floor, each image's intrinsics, threads and cancellation
       ([bundle-adjustment.md § The resection of stuck images](../core/geometry/bundle-adjustment.md#the-resection-of-stuck-images)).
-   3. *The passes* (2c): `bundle_adjust_in_passes` with the tests above on
-      synthetic scenes and the ground truths, the Python bindings of the
-      solve and the steps, the decision on whether observations outside the
-      solve's set shape its per-round anchors, in-front floor and spline
-      reach, and the measurements, on the test data and on captures not used
-      to choose the defaults, that replace the provisional defaults.
+   3. *The passes* (2c), in three parts:
+      1. *The passes themselves* (2c-i). Built: `bundle_adjust_in_passes`,
+         with the tests on synthetic scenes, and the decision on what
+         observations outside the solve's set shape: its per-round anchors
+         read the given set less the guard's, its in-front floor and spline
+         reach every supplied observation
+         ([bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)).
+      2. *The Python bindings* (2c-ii) of the solve, the steps and the
+         passes.
+      3. *The measurements* (2c-iii), on the test data's ground truths from
+         perturbed starts and on captures not used to choose the defaults,
+         that replace the provisional defaults.
 3. **Switch the callers**, one at a time in the order of the table: the
    reconstruction-level adjustment with the viewer, the MCP tool and
    `sfm xform --bundle-adjust`, then the adjustment step with growth, then the

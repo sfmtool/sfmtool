@@ -380,6 +380,68 @@ fn an_observation_left_out_does_not_move_the_solve() {
     );
 }
 
+/// An observation left out of the solve is as if it were not supplied: the
+/// solve over every observation but one is, bit for bit, the solve over the
+/// same scene with that observation removed from the arrays, poses, points,
+/// cameras and every other observation's residual norm alike. Its point's
+/// inverse-depth anchor reads the given set, so the left-out observation's
+/// camera does not count toward it; read over every supplied observation it
+/// would, and the two solves would part.
+#[test]
+fn an_observation_left_out_is_as_if_it_were_removed() {
+    let victim = 17;
+    let base = make_perturbed_scene();
+    let point = base.obs_pt[victim];
+    // The point keeps observations enough to stay in the solve.
+    assert!(base.obs_pt.iter().filter(|&&p| p == point).count() >= 3);
+    let n_obs = base.uv.len();
+    let options = BundleSolveOptions::new(LOSS_SCALE_SIGMAS);
+
+    let mut left_out = base.clone();
+    let mut included = vec![true; n_obs];
+    included[victim] = false;
+    let out_left_out = plain_solve(
+        &mut left_out,
+        None,
+        Releases::default(),
+        &included,
+        SIGMA_PX,
+        &options,
+    )
+    .unwrap();
+
+    let mut removed = base.clone();
+    removed.uv.remove(victim);
+    removed.obs_img.remove(victim);
+    removed.obs_pt.remove(victim);
+    let out_removed = plain_solve(
+        &mut removed,
+        None,
+        Releases::default(),
+        &vec![true; n_obs - 1],
+        SIGMA_PX,
+        &options,
+    )
+    .unwrap();
+
+    assert_eq!(
+        pose_bits(&left_out.quats, &left_out.trans),
+        pose_bits(&removed.quats, &removed.trans)
+    );
+    assert_eq!(point_bits(&left_out.points), point_bits(&removed.points));
+    assert_eq!(
+        format!("{:?}", out_left_out.cameras),
+        format!("{:?}", out_removed.cameras)
+    );
+    let mut others = out_left_out.residual_norms.clone();
+    others.remove(victim);
+    assert_eq!(res_bits(&others), res_bits(&out_removed.residual_norms));
+    assert_eq!(
+        out_left_out.point_at_infinity,
+        out_removed.point_at_infinity
+    );
+}
+
 /// The guard sets aside the included observations whose residual is over it
 /// at the start, and only those: the solve is the one over the given set less
 /// them, bit for bit, and their residual norms are still reported.

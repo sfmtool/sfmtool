@@ -7,9 +7,10 @@
 //! read its residuals and choose what the next solve is given: the noise
 //! estimate, the image classes, the mismatch test and the track test. The
 //! resection of stuck images, in [`resection`], moves the poses those steps
-//! find stuck. `specs/core/geometry/bundle-adjustment.md` § "The plain solve"
-//! and § "Deciding inclusion between solves" are their design, and
-//! `specs/drafts/bundle-adjustment-inclusion.md` the plan they belong to.
+//! find stuck, and the passes, in [`passes`], compose the solve and the steps
+//! into one adjustment. `specs/core/geometry/bundle-adjustment.md` § "The
+//! plain solve" and § "Deciding inclusion between solves" are their design,
+//! and `specs/drafts/bundle-adjustment-inclusion.md` the plan they belong to.
 
 use nalgebra::{UnitQuaternion, Vector3};
 
@@ -20,7 +21,12 @@ use super::{
 use crate::numeric::median_in_place;
 use crate::progress::Progress;
 
+mod passes;
 mod resection;
+pub use passes::{
+    bundle_adjust_in_passes, AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions,
+    PassReport, PassesEnd, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
+};
 pub use resection::{
     resect_stuck_images, StuckResection, StuckResectionEnd, StuckResectionOptions,
 };
@@ -787,6 +793,42 @@ impl Default for ImageClassOptions {
     }
 }
 
+impl ImageClassOptions {
+    /// The refusals of [`classify_images`]'s settings: an `inlier_sigmas` that
+    /// is not positive, fractions outside
+    /// `0 ≤ stuck_fraction ≤ leave_stuck_fraction ≤ 1`, and a
+    /// `min_observations` of 0.
+    fn check(&self) -> Result<(), InclusionInputError> {
+        check_bound("inlier_sigmas", self.inlier_sigmas)?;
+        let fraction = |setting, value: f64, low: f64, requirement| {
+            if value >= low && value <= 1.0 {
+                Ok(())
+            } else {
+                Err(InclusionInputError::Setting {
+                    setting,
+                    value,
+                    requirement,
+                })
+            }
+        };
+        fraction("stuck_fraction", self.stuck_fraction, 0.0, "in [0, 1]")?;
+        fraction(
+            "leave_stuck_fraction",
+            self.leave_stuck_fraction,
+            self.stuck_fraction,
+            "in [stuck_fraction, 1]",
+        )?;
+        if self.min_observations == 0 {
+            return Err(InclusionInputError::Setting {
+                setting: "min_observations",
+                value: 0.0,
+                requirement: "at least 1",
+            });
+        }
+        Ok(())
+    }
+}
+
 /// What [`classify_images`] found. The classes themselves are written to
 /// [`Inclusion::images`].
 #[derive(Clone, Debug, PartialEq)]
@@ -862,32 +904,7 @@ pub fn classify_images(
         n_pt,
     )?;
     check_noise(noise, n_img)?;
-    check_bound("inlier_sigmas", options.inlier_sigmas)?;
-    let fraction = |setting, value: f64, low: f64, requirement| {
-        if value >= low && value <= 1.0 {
-            Ok(())
-        } else {
-            Err(InclusionInputError::Setting {
-                setting,
-                value,
-                requirement,
-            })
-        }
-    };
-    fraction("stuck_fraction", options.stuck_fraction, 0.0, "in [0, 1]")?;
-    fraction(
-        "leave_stuck_fraction",
-        options.leave_stuck_fraction,
-        options.stuck_fraction,
-        "in [stuck_fraction, 1]",
-    )?;
-    if options.min_observations == 0 {
-        return Err(InclusionInputError::Setting {
-            setting: "min_observations",
-            value: 0.0,
-            requirement: "at least 1",
-        });
-    }
+    options.check()?;
 
     let bound = noise.sigma_px.map(|sigma| options.inlier_sigmas * sigma);
     let mut finite = vec![0usize; n_img];
@@ -975,6 +992,16 @@ impl Default for MismatchOptions {
     }
 }
 
+impl MismatchOptions {
+    /// The refusals of [`decide_mismatches`]'s settings: a `set_aside_sigmas`
+    /// that is not positive, and a `readmit_sigmas` that is not positive or is
+    /// over it.
+    fn check(&self) -> Result<(), InclusionInputError> {
+        check_bound("set_aside_sigmas", self.set_aside_sigmas)?;
+        check_readmit("readmit_sigmas", self.readmit_sigmas, self.set_aside_sigmas)
+    }
+}
+
 /// What [`decide_mismatches`] changed, as observation indexes in index order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MismatchReport {
@@ -1028,12 +1055,7 @@ pub fn decide_mismatches(
     check_observations(residual_norms, obs_img, obs_pt, inclusion)?;
     check_mask("protected", protected, "obs_img", obs_img.len())?;
     check_noise(noise, inclusion.images.len())?;
-    check_bound("set_aside_sigmas", options.set_aside_sigmas)?;
-    check_readmit(
-        "readmit_sigmas",
-        options.readmit_sigmas,
-        options.set_aside_sigmas,
-    )?;
+    options.check()?;
 
     let mut report = MismatchReport::default();
     for (o, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
@@ -1099,6 +1121,15 @@ impl Default for TrackOptions {
     }
 }
 
+impl TrackOptions {
+    /// The refusals of [`decide_tracks`]'s settings: an `inlier_sigmas` that is
+    /// not positive, and a `readmit_sigmas` that is not positive or is over it.
+    fn check(&self) -> Result<(), InclusionInputError> {
+        check_bound("inlier_sigmas", self.inlier_sigmas)?;
+        check_readmit("readmit_sigmas", self.readmit_sigmas, self.inlier_sigmas)
+    }
+}
+
 /// What [`decide_tracks`] changed, as point indexes in index order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackReport {
@@ -1153,12 +1184,7 @@ pub fn decide_tracks(
     check_observations(residual_norms, obs_img, obs_pt, inclusion)?;
     check_mask("protected", protected, "obs_img", obs_img.len())?;
     check_noise(noise, inclusion.images.len())?;
-    check_bound("inlier_sigmas", options.inlier_sigmas)?;
-    check_readmit(
-        "readmit_sigmas",
-        options.readmit_sigmas,
-        options.inlier_sigmas,
-    )?;
+    options.check()?;
 
     let n_pt = inclusion.points.len();
     // Per point: consistent observations at the inlier bound, at the

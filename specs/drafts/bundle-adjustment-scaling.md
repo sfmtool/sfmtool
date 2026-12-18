@@ -616,7 +616,7 @@ steps, and one piece that does not.
 | 3, resection | `refine_absolute_pose` ([absolute-pose.md](../core/geometry/absolute-pose.md)) refines one image's pose from a start through the camera it is given, which can be the image's own intrinsics with its rolling shutter. `resect_pose` resects one image from no pose by RANSAC. `resect_images_batch` ([batch-resection.md](../core/geometry/batch-resection.md)) resects many images in parallel against fixed points. | `refine_absolute_pose` has no batch form, and trims by a share kept and a pixel bound rather than in units of σ; `resect_images_batch` takes one `CameraIntrinsics` for every image, so it cannot use per-image intrinsics. |
 | 3, triangulation | `triangulate_unplaced_points` ([growth-steps.md](../core/geometry/growth-steps.md)) and `retriangulate_points` ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md#retriangulating-a-reconstruction)). | Nothing. |
 | 4 | `estimate_alignment` and `fit_robust_similarity` ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md)) fit a similarity between corresponded points, such as two runs' camera centres; medians come from `sfmtool_core::numeric`. | The median pose, the spread flag and the forced subset. |
-| 5 | Nothing: the passes are proposed in the inclusion draft. | That draft's steps 1 and 2. |
+| 5 | `bundle_adjust_in_passes` ([bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)), from the inclusion draft's step 2. | Its Python binding and measured defaults, that draft's steps 2c-ii and 2c-iii. |
 | 6 | The reconstruction-level adjustment. | Nothing. |
 
 The missing piece is a **parallel pose-only refinement**: many images' poses

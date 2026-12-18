@@ -53,11 +53,13 @@ use crate::CameraIntrinsics;
 
 mod inclusion;
 pub use inclusion::{
-    bundle_adjust_solve, classify_images, decide_mismatches, decide_tracks, median_noise,
-    resect_stuck_images, BundleSolveOptions, ImageClass, ImageClassOptions, ImageClassification,
-    Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions, MismatchOptions,
-    MismatchReport, ObservationInclusion, PointInclusion, StuckResection, StuckResectionEnd,
-    StuckResectionOptions, TrackOptions, TrackReport,
+    bundle_adjust_in_passes, bundle_adjust_solve, classify_images, decide_mismatches,
+    decide_tracks, median_noise, resect_stuck_images, AdjustmentPasses, AdjustmentPassesError,
+    AdjustmentPassesOptions, BundleSolveOptions, ImageClass, ImageClassOptions,
+    ImageClassification, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
+    MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointInclusion,
+    StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
+    DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 mod reduced_system;
 use reduced_system::{
@@ -5112,14 +5114,23 @@ fn image_adjustment_inv_info(
 /// camera centres of the images observing it, one term per observation, at the
 /// poses given. `NaN` for a point that is not free or has no observation.
 ///
+/// `counted` marks the observations that count: under the plain solve, those
+/// it is given less those its guard sets aside, so an observation the caller
+/// or the guard left out does not move the anchor of a point it observes.
+/// `None`, under the schedule, counts every supplied observation. Where
+/// `counted` marks every observation the anchors are those of `None`, bit for
+/// bit, since the sums run in the same order.
+///
 /// It is the default anchor of the test's own point fit
-/// ([`fit_point_and_bearing`]), so the solve and the fit read `ρ` about the same
-/// place.
+/// ([`fit_point_and_bearing`]), which reads the observations the final round
+/// solved over, so the solve and the fit read `ρ` about the same place wherever
+/// those are the observations that count.
 fn free_point_anchors(
     quats: &[UnitQuaternion<f64>],
     trans: &[Vector3<f64>],
     obs_img: &[u32],
     obs_pt: &[u32],
+    counted: Option<&[bool]>,
     cons: &Constraints,
     n_pt: usize,
 ) -> Vec<Vector3<f64>> {
@@ -5130,7 +5141,10 @@ fn free_point_anchors(
         .collect();
     let mut sum = vec![Vector3::zeros(); n_pt];
     let mut count = vec![0usize; n_pt];
-    for (&i, &p) in obs_img.iter().zip(obs_pt) {
+    for (k, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
+        if counted.is_some_and(|c| !c[k]) {
+            continue;
+        }
         let p = p as usize;
         sum[p] += centres[i as usize];
         count[p] += 1;
@@ -5480,12 +5494,6 @@ fn bundle_adjust_staged(
                 min_track,
             );
         }
-        // Under the crossing every free point is solved in inverse depth about
-        // the centroid of its observing cameras at the poses the round starts
-        // from, fixed for the round.
-        let anchors: Option<Vec<Vector3<f64>>> = free_points
-            .cross
-            .then(|| free_point_anchors(quats, trans, obs_img, obs_pt, cons, points.len()));
         let (norms, depths) = residual_norms_depths(
             &intrinsics_now.intrinsics,
             &intrinsics_now.image_entry,
@@ -5497,6 +5505,28 @@ fn bundle_adjust_staged(
             obs_img,
             obs_pt,
         );
+        // Under the crossing every free point is solved in inverse depth about
+        // the centroid of its observing cameras at the poses the round starts
+        // from, fixed for the round. Under the plain solve only the
+        // observations it chooses from count, less those its guard sets aside:
+        // a valid residual at or over the round's trim. An observation with no
+        // valid residual counts, as it does under the schedule.
+        let counted: Option<Vec<bool>> = given_set.as_ref().map(|g| {
+            (0..n_obs)
+                .map(|k| g[k] && (is_prot(k) || norms[k] < trim_px || norms[k] >= INVALID_RESIDUAL))
+                .collect()
+        });
+        let anchors: Option<Vec<Vector3<f64>>> = free_points.cross.then(|| {
+            free_point_anchors(
+                quats,
+                trans,
+                obs_img,
+                obs_pt,
+                counted.as_deref(),
+                cons,
+                points.len(),
+            )
+        });
         // In-front: the model-aware measure from `residual_norms_depths`
         // (canonical depth for the perspective family, range for a ray-path
         // model) over the scene-scale floor for finite observations, and over
