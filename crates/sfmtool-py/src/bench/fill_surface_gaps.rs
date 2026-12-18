@@ -78,8 +78,9 @@ use crate::PySfmrReconstruction;
 /// view's bits are by its cell shift.
 ///
 /// Returns ``(SfmrReconstruction, report)``. The report carries
-/// ``colour_test``, ``points_at_infinity`` and ``unmeasured_points`` (points that are no
-/// neighbour of a site), ``candidate_pairs`` (the pairs of measured patches
+/// ``colour_test``, ``points_at_infinity`` and ``unmeasured_points``
+/// (points that are no neighbour of a site), ``candidate_pairs`` (the pairs
+/// of measured patches
 /// within ``max_separation``), ``refusals`` (a dict of the pairs refused, by
 /// the first test each failed: ``dissimilar_size``, ``too_close``,
 /// ``too_few_shared_images``, ``too_few_edge_texels``, ``depth_edge``,

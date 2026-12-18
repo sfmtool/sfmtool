@@ -109,10 +109,11 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// ``"not_available"`` where no colour test can be read from the
 /// reconstruction (its colour model calibrates no image, it has no inline
 /// keypoints, or its patch frames or colour records cannot be read) and every
-/// view's bits are by its cell shift, and ``None`` for a run that measures no surface (another
-/// method, or a reconstruction that holds no patch surface).
+/// view's bits are by its cell shift, and ``None`` for a run that measures no
+/// surface (another method, or a reconstruction that holds no patch surface).
 ///
-/// Returns ``(SfmrReconstruction, report)``, the report with ``colour_test``. The report carries the counts
+/// Returns ``(SfmrReconstruction, report)``. The report carries
+/// ``colour_test`` and the counts
 /// ``read`` (every point but those at infinity and those not asked for),
 /// ``turned``, ``unchanged`` (turned points whose record agreed with the
 /// stored one, so they were not rewritten), ``low_confidence`` (points the

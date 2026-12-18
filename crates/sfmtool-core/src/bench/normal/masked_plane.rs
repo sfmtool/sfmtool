@@ -784,7 +784,8 @@ fn masked_plane(
         Some(Err(e)) => Some(Err(e)),
         Some(Ok((cells, cell_surface, heights, reach))) => {
             // The colour test of the value the step runs on, read on the
-            // first call that needs it and has every image's photograph.
+            // first call that needs it and has the photograph of every image a
+            // point observes.
             let answer = match edited.base_colour_test(images, pool, progress) {
                 Ok(answer) => answer,
                 Err(BaseColourTestError::Cancelled) => return Err(NormalError::Cancelled),

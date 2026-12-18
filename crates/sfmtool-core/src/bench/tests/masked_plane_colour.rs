@@ -7,7 +7,7 @@
 //! test of clearing inconsistent colour flags it, a view of an image that is
 //! not calibrated keeps the cell-shift rule, the two reference views are
 //! judged on the geometry alone, and the colour test is read only from views
-//! that hold every image's photograph.
+//! that hold the photograph of every image a point observes.
 //!
 //! The block is a tint, not a grey square. The surface's texels are decided
 //! before its bits, by whether the views' grey renders agree, and with five
@@ -439,7 +439,7 @@ fn the_reference_views_keep_their_bits_under_a_block_and_the_other_views_theirs(
 }
 
 #[test]
-fn the_colour_test_is_read_only_from_views_that_hold_every_photograph() {
+fn the_colour_test_is_read_only_from_views_that_hold_every_observed_photograph() {
     let calibrated = value([true; 5]);
     let clean = measure(&calibrated, &demo_pixels());
     // The viewer's bench decodes the photographs of the track's own images
@@ -596,7 +596,7 @@ fn an_image_no_point_observes_needs_no_photograph_for_the_colour_test() {
     let (_, said) = run(&lacking, Vec::new());
     assert_eq!(said, Some(MaskedPlaneColourTest::PhotographsMissing));
     // A run with another step measures no surface and reports no colour
-    // test, and so does one over a value that holds no patch surface.
+    // test.
     let grown = RefineNormalsOptions {
         step: RefineNormalsStep::GrownPlane(Default::default()),
         point_indexes: Some(Vec::new()),
