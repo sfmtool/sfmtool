@@ -374,7 +374,22 @@ impl MaskedPlaneNormalOptions {
 /// noise (the slope taken out of the surface where it is not), and the
 /// surface's rows, in the frame the turned track holds, put on the turned
 /// track as its [`TrackPatchSurface`], measured, with the visibility bits of
-/// each image of its `in` observations. Where it measures none (the surface
+/// each image of its `in` observations. A view's bit at an included texel is
+/// set where the texel projects inside its photograph, the surface does not
+/// hide it, and the view's photograph does not disagree with the surface
+/// there: by colour for a view of an image the value's colour model
+/// calibrates, where the point has two such views, and by the view's cell
+/// shift otherwise. The colour test is the one clearing inconsistent colour
+/// applies
+/// ([`clear_inconsistent_colour`](crate::reconstruction::inconsistent_colour::clear_inconsistent_colour)),
+/// against the noise floors, the bar and the minimum region that step reads
+/// from a reconstruction at its default options. They are read from
+/// `edited`'s base on the first call that measures a surface over it, which
+/// renders every view of the base's points and reports the phases `read
+/// noise floors` and `read null views`, and kept by the base for every later
+/// call. The view the cells are cut from and the observation the track's
+/// bitmap is rendered from keep every bit the geometry gives them. Where it
+/// measures none (the surface
 /// has no included centre texel, the masked fit ended with too few member
 /// cells, or there are no cells to read), the patch is turned to the masked
 /// fit's answer and its track's surface is unmeasured.
@@ -650,6 +665,7 @@ fn masked_plane(
                     grid,
                     plane: reading.plane,
                     max_angle_deg: reading.max_angle_deg,
+                    reference_image: attempted[reference].1,
                     slot_images: reading
                         .slots
                         .iter()
@@ -763,6 +779,9 @@ fn masked_plane(
         None => None,
         Some(Err(e)) => Some(Err(e)),
         Some(Ok((cells, cell_surface, heights, reach))) => {
+            // The colour test of the value the step runs on, read on the
+            // first call that needs it.
+            let colour = edited.base_colour_test(images, pool, progress)?;
             let texels = progress.detail_phase("texels");
             Some(Ok(cells.rows(
                 cell_surface,
@@ -770,6 +789,7 @@ fn masked_plane(
                 reach,
                 &observed_images(&turned),
                 images,
+                colour.as_deref(),
                 pool,
                 &texels,
             )?))

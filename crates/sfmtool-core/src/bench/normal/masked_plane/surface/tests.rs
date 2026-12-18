@@ -46,6 +46,7 @@ fn reading(classes: Vec<Class>, heights: Vec<f64>, measuring: Vec<usize>) -> Sur
             spacing: grid.spacing,
         },
         max_angle_deg: 45.0,
+        reference_image: 0,
         slot_images: vec![1, 2],
         analysis: Analysis {
             ok: (0..2)
@@ -580,7 +581,10 @@ fn a_texel_the_surface_hides_from_a_camera_gets_no_bit_and_an_excluded_one_none(
             cam_from_world: &pose,
             source: &photograph,
         };
-        cells.visibility_row(&surface, &heights, &view, None)
+        // As the stored bitmap's reference, a view is judged on the geometry
+        // alone.
+        let rows = cells.bits(&surface, stepped(), &[(0, true)], &[view], &[]);
+        rows.bits[0].1.clone()
     };
     let included: Vec<bool> = heights
         .codes
@@ -654,11 +658,57 @@ fn the_stored_bitmaps_reference_is_not_judged_by_its_measured_shift() {
         .collect();
     // Image 1 as an ordinary observation loses every bit; image 2's view
     // measured nothing against it and keeps them.
-    let rows = cells.bits(&surface, stepped(), &[(1, false), (2, false)], &views);
+    let rows = cells.bits(&surface, stepped(), &[(1, false), (2, false)], &views, &[]);
     assert!(rows.bits[0].1.iter().all(|&b| !b));
     assert_eq!(rows.bits[1].1, included);
     // As the stored bitmap's reference it keeps every bit the geometry
     // gives it.
-    let rows = cells.bits(&surface, stepped(), &[(1, true)], &views);
+    let rows = cells.bits(&surface, stepped(), &[(1, true)], &views, &[]);
+    assert_eq!(rows.bits[0].1, included);
+}
+
+#[test]
+fn a_view_the_colour_test_judges_is_cleared_where_it_flags_and_not_by_its_cell_shift() {
+    let n = grid().cells();
+    let mut cells = reading(vec![Class::Member; n], vec![0.0; n], vec![2; n]);
+    // The views of images 1 and 2 each measured a shift strongly against the
+    // surface at cell 0, the cell every texel of `stepped` is read at.
+    cells.analysis.residual[0][0] = [6.0, 0.0];
+    cells.analysis.residual[1][0] = [6.0, 0.0];
+    let surface = cells.cell_surface();
+    let photograph =
+        TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap());
+    let camera = camera();
+    let pose = looking_at_origin([0.0, 0.0, 3.0]);
+    let views = vec![
+        ProjectedImage {
+            camera: &camera,
+            cam_from_world: &pose,
+            source: &photograph,
+        };
+        3
+    ];
+    let included: Vec<bool> = stepped()
+        .codes
+        .iter()
+        .map(|&c| c != PATCH_HEIGHT_EXCLUDED)
+        .collect();
+    // The colour test flags the right half of the square in image 1's view
+    // and does not judge image 2's.
+    let r = stepped().r;
+    let flagged: Vec<bool> = (0..r * r).map(|i| i % r >= r / 2).collect();
+    let colour = [Some(flagged.clone()), None];
+    let observations = [(1, false), (2, false)];
+    let rows = cells.bits(&surface, stepped(), &observations, &views, &colour);
+    // Image 1's view keeps the included texels the test does not flag, for
+    // all its cell shift says; image 2's is judged by its cell shift, and
+    // loses every bit.
+    let kept: Vec<bool> = (0..r * r).map(|i| included[i] && !flagged[i]).collect();
+    assert_eq!(rows.bits[0].1, kept);
+    assert!(kept.iter().any(|&b| b) && kept != included);
+    assert!(rows.bits[1].1.iter().all(|&b| !b));
+    // As the stored bitmap's reference, image 1's view keeps every bit the
+    // geometry gives it, flagged or not.
+    let rows = cells.bits(&surface, stepped(), &[(1, true)], &views, &colour);
     assert_eq!(rows.bits[0].1, included);
 }

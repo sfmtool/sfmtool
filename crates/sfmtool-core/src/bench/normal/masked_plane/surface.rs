@@ -44,9 +44,12 @@
 //!   filled.
 //! - **Visibility.** An observation's bit is set at an included texel that
 //!   projects inside its photograph, that the stored surface does not hide
-//!   from its camera, and where the view's measured shift is not strong
-//!   evidence against the surface; the stored bitmap's reference observation
-//!   is judged on the first two alone.
+//!   from its camera, and that the third rule does not clear: for a view of
+//!   an image the colour model calibrates, the colour test of clearing
+//!   inconsistent colour flags the texel; for any other view, the view's
+//!   measured shift is strong evidence against the surface. The stored
+//!   bitmap's reference observation and the reading's reference view are
+//!   judged on the first two alone.
 //!
 //! Every quantity is `f64`, as the masked fit's per-cell quantities are: a
 //! point has a few hundred cells and `R²` texels, so the precision costs
@@ -62,9 +65,15 @@ use sfmtool_sfmr_format::{
 use super::super::pairwise_flow::model::CommonPlane;
 use super::cells::{components, quad, rank, Analysis, CellGrid};
 use super::report::MaskedPlaneCellClass as Class;
+use crate::bench::normal::NormalError;
+use crate::camera::sampler::RegionPool;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::ProjectedImage;
-use crate::reconstruction::data::surface_seen_texels;
+use crate::progress::Progress;
+use crate::reconstruction::data::{surface_seen_texels, PatchSurfaceHeights};
+use crate::reconstruction::inconsistent_colour::{
+    ClearInconsistentColourError, ColourTest, SurfaceView,
+};
 
 mod membership;
 
@@ -140,7 +149,11 @@ pub(crate) struct SurfaceCells {
     /// The largest angle between the plane's normal and a rendered view's
     /// line of sight, degrees.
     pub(super) max_angle_deg: f64,
-    /// The image of each of the analysis's per-view entries.
+    /// The image of the reading's reference view, which the cells are cut
+    /// from.
+    pub(super) reference_image: u32,
+    /// The image of each of the analysis's per-view entries: the views read
+    /// against the reference.
     pub(super) slot_images: Vec<u32>,
     pub(super) analysis: Analysis,
     /// The masked-plane normal's `max_chi2`.
@@ -809,24 +822,52 @@ impl SurfaceCells {
     /// image of `observations`, which holds each image of the point's
     /// observations once with whether it is the image of the stored bitmap's
     /// reference observation. `views` holds one view per image of the
-    /// reconstruction.
+    /// reconstruction, and `colour` the texels the colour test flags in each
+    /// observation's view ([`Self::colour_flags`]), `None` for a view it does
+    /// not judge; an observation past `colour` is one it does not judge.
+    ///
+    /// An observation's bit is set at an included texel that projects inside
+    /// its photograph and that the stored surface does not hide from its
+    /// camera ([`Self::seen_row`]), and where the third rule does not clear
+    /// it. For a view the colour test judges the third rule is that test: the
+    /// bit is cleared where it flags the texel. For any other view it is the
+    /// cell shift: the bit is cleared where the view's measured shift at the
+    /// texel's cell is strong evidence against the surface. The stored
+    /// bitmap's reference observation and the reading's reference view are
+    /// judged on the geometry alone, whichever rule is the third for them.
     pub(crate) fn bits(
         &self,
         surface: &CellSurface,
         heights: SurfaceHeights,
         observations: &[(u32, bool)],
         views: &[ProjectedImage<'_>],
+        colour: &[Option<Vec<bool>>],
     ) -> MeasuredRows {
+        let seen = self.seen_rows(&heights, observations.iter().map(|o| o.0), views);
         let bits = observations
             .iter()
-            .map(|&(image, exempt)| {
-                let slot = (!exempt)
+            .zip(seen)
+            .enumerate()
+            .map(|(k, (&(image, exempt), seen))| {
+                let exempt = exempt || image == self.reference_image;
+                let flags = colour.get(k).and_then(Option::as_ref);
+                let slot = (!exempt && flags.is_none())
                     .then(|| self.slot_images.iter().position(|&i| i == image))
                     .flatten();
-                let row = match views.get(image as usize) {
-                    Some(view) => self.visibility_row(surface, &heights, view, slot),
-                    None => vec![false; heights.codes.len()],
-                };
+                let row = seen
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, seen)| {
+                        let cleared = match (exempt, flags) {
+                            (true, _) => false,
+                            (false, Some(flags)) => flags[i],
+                            (false, None) => slot.is_some_and(|slot| {
+                                self.strongly_against(surface, slot, heights.cell[i])
+                            }),
+                        };
+                        seen && !cleared
+                    })
+                    .collect();
                 (image, row)
             })
             .collect();
@@ -836,37 +877,95 @@ impl SurfaceCells {
         }
     }
 
-    /// One observation's bits: set at an included texel that projects
-    /// inside `view`'s photograph, that the stored surface does not hide from
-    /// its camera ([`Self::seen_row`]), and, where `slot` names the view's
-    /// reading, where its measured shift at the texel's cell is not strong
-    /// evidence against the surface.
-    fn visibility_row(
+    /// Where each of `images` sees the surface `heights`
+    /// ([`Self::seen_row`]): one flag per texel. An image with no view in
+    /// `views` sees nothing.
+    fn seen_rows(
         &self,
-        surface: &CellSurface,
         heights: &SurfaceHeights,
-        view: &ProjectedImage<'_>,
-        slot: Option<usize>,
-    ) -> Vec<bool> {
+        images: impl Iterator<Item = u32>,
+        views: &[ProjectedImage<'_>],
+    ) -> Vec<Vec<bool>> {
         let decoded: Vec<f64> = heights
             .codes
             .iter()
             .map(|&c| decode_patch_height(c).map_or(f64::NAN, f64::from))
             .collect();
-        let seen = self.seen_row(
-            &heights.patch_frame,
-            heights.r,
-            &decoded,
-            &heights.world,
-            view,
-        );
-        seen.into_iter()
-            .enumerate()
-            .map(|(i, seen)| {
-                seen && !slot
-                    .is_some_and(|slot| self.strongly_against(surface, slot, heights.cell[i]))
+        images
+            .map(|image| match views.get(image as usize) {
+                Some(view) => self.seen_row(
+                    &heights.patch_frame,
+                    heights.r,
+                    &decoded,
+                    &heights.world,
+                    view,
+                ),
+                None => vec![false; heights.codes.len()],
             })
             .collect()
+    }
+
+    /// The texels the colour test `test` flags in the view of each of
+    /// `observations` through the surface `heights`: per observation, one
+    /// flag per texel, or `None` for a view the test does not judge.
+    ///
+    /// Each view is read at its keypoint through `heights`, at the texels
+    /// the surface's geometry lets its camera see, in the common colour
+    /// space, and flagged against the leave-one-out consensus of the other
+    /// judged views, the stored bitmap's reference view among them
+    /// (`ColourTest::flag_surface_views`). Where the test cannot be applied
+    /// to the surface, no view is judged.
+    ///
+    /// # Errors
+    ///
+    /// [`NormalError::Cancelled`] and [`NormalError::Photograph`].
+    pub(crate) fn colour_flags(
+        &self,
+        test: &ColourTest,
+        heights: &SurfaceHeights,
+        observations: &[ObservedImage],
+        views: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<Vec<Option<Vec<bool>>>, NormalError> {
+        let mut flags = vec![None; observations.len()];
+        let Some(field) = PatchSurfaceHeights::from_codes(&heights.codes, heights.r) else {
+            return Ok(flags);
+        };
+        let seen = self.seen_rows(heights, observations.iter().map(|o| o.image), views);
+        let mut rows: Vec<usize> = Vec::with_capacity(observations.len());
+        let mut surface_views: Vec<SurfaceView<'_>> = Vec::with_capacity(observations.len());
+        for (k, (o, seen)) in observations.iter().zip(seen).enumerate() {
+            if let Some(view) = views.get(o.image as usize) {
+                rows.push(k);
+                surface_views.push(SurfaceView {
+                    image: o.image,
+                    view: *view,
+                    keypoint: o.keypoint,
+                    seen,
+                });
+            }
+        }
+        let reference = rows.iter().position(|&k| observations[k].reference);
+        let flagged = match test.flag_surface_views(
+            &heights.patch_frame,
+            &field,
+            &surface_views,
+            reference,
+            pool,
+            progress,
+        ) {
+            Ok(flagged) => flagged,
+            Err(ClearInconsistentColourError::Cancelled) => return Err(NormalError::Cancelled),
+            Err(ClearInconsistentColourError::Photograph(e)) => return Err(NormalError::from(e)),
+            // The test cannot be applied to this surface: no view is judged
+            // by colour.
+            Err(_) => return Ok(flags),
+        };
+        for (&k, flagged) in rows.iter().zip(flagged) {
+            flags[k] = flagged;
+        }
+        Ok(flags)
     }
 
     /// Where `view` sees a surface of heights `heights` (half-extents along

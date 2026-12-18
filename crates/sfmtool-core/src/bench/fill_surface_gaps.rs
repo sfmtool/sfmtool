@@ -804,13 +804,23 @@ pub fn fill_surface_gaps(
         .validate_patch_surface()
         .map_err(FillSurfaceGapsError::BadPatchSurface)?;
     options.check()?;
-    let [p_sites, p_measure, p_write] = progress.split([0.05, 0.9, 0.05]);
+    let [p_sites, mut p_measure, p_write] = progress.split([0.05, 0.9, 0.05]);
 
     let found = find_sites(recon, surface, images, options, &p_sites)?;
     progress.check_cancel()?;
 
     // Every fill-in is measured against the value the run was handed.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
+    // The masked-plane normal judges a calibrated image's views by colour.
+    // The colour test is the value's, read here once before the sites, which
+    // then all find it read.
+    if edited.base_colour_test_is_unread() {
+        let [p_colour, p_rest] = p_measure.split([0.03, 0.97]);
+        let phase = p_colour.phase("colour test");
+        edited.base_colour_test(images, pool, &phase)?;
+        drop(phase);
+        p_measure = p_rest;
+    }
     // A fill-in starts with no per-cell state, whatever the options carry.
     let masked_plane = MaskedPlaneNormalOptions {
         warm_start: None,

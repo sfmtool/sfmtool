@@ -191,6 +191,41 @@ pub(super) fn flag_point(
     Flagged { flag, compared }
 }
 
+/// [`flag_point`] with the rule of a two-view point: with two views nothing
+/// says which one differs, so every texel the rule flags in either goes to
+/// the view that is not `reference` (an index into `views`), and to that one
+/// alone, which leaves the stored bitmap whole. With more views, or where
+/// neither of two views is the reference, each view keeps the flags the rule
+/// gives it.
+pub(super) fn flag_views(
+    views: &[&View],
+    reference: Option<usize>,
+    r: usize,
+    model: &ErrorModel,
+    bar: f32,
+    min_region: usize,
+) -> Flagged {
+    let mut flagged = flag_point(views, r, model, bar, min_region);
+    if let (2, Some(reference)) = (views.len(), reference.filter(|&k| k < 2)) {
+        let other = 1 - reference;
+        for t in 0..r * r {
+            if flagged.flag[reference][t] {
+                flagged.flag[reference][t] = false;
+                flagged.flag[other][t] = true;
+                if !flagged.compared[other].ok[t] {
+                    // The other view was not compared here in the last
+                    // pass, the reference's texel being out of its
+                    // consensus: its difference is the reference's,
+                    // reversed.
+                    flagged.compared[other].ok[t] = true;
+                    flagged.compared[other].level[t] = -flagged.compared[reference].level[t];
+                }
+            }
+        }
+    }
+    flagged
+}
+
 /// One view of the null: its `q` and where it was compared.
 #[derive(Debug, Clone)]
 pub(super) struct NullView {

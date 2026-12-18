@@ -162,8 +162,10 @@ naming every image some live point observes; on the worker it
    default options, `RefineNormalsStep::GrownPlane`,
    `RefineNormalsStep::PairwiseFlow` or `RefineNormalsStep::MaskedPlane`, the
    options Track View's *Grown Plane Normal*, *Pairwise Flow Normal* and
-   *Masked Plane Normal* run, and whose stages (`refine normals`,
-   `write back`) nest under the operation's, with a region pool it makes for
+   *Masked Plane Normal* run, and whose stages (`refine normals` and
+   `write back`, with `colour test` before them where the masked-plane
+   normal runs over a value that holds patch surfaces and whose colour
+   model calibrates an image) nest under the operation's, with a region pool it makes for
    the call; a `read regions` phase after it notes how the run's reads
    reached their pixels ([../bench.md](../bench.md) § "The two steps that
    read photographs").

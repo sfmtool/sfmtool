@@ -35,8 +35,11 @@ Mode"). Over a reconstruction
 that holds patch surfaces, on the bench and in that run alike, it also
 measures the turned patch's **patch surface**, the heights, exclusions and
 visibility bits of `.sfmr` version 18: the track it returns carries it, and
-the point a commit or the run writes holds it. Over one that holds none, it
-measures none (§ "The measured patch surface"). The questions about it
+the point a commit or the run writes holds it. A view's visibility bits are
+decided by its colour where the reconstruction's colour model calibrates
+its image, and by its cells' shifts where it does not (§ "Visibility
+bits"). Over one that holds none, it measures none (§ "The measured patch
+surface"). The questions about it
 that are still open are collected in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
 
@@ -253,6 +256,16 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   first. The rule is the step's own, so a viewer press, a Python call and
   `refine_normals` over a reconstruction whose points hold measured surfaces
   follow it alike.
+- **The colour test is the value's, not an option.** Where the step
+  measures a surface it decides a calibrated image's visibility bits by
+  colour, against a bar read from the whole reconstruction (§ "The colour
+  rule"). The step takes one track, so it reads that bar from the base of
+  the `EditedReconstruction` it is given and the base keeps it
+  (`EditedReconstruction::base_colour_test`, in
+  [reconstruction/edited.rs](../../../crates/sfmtool-core/src/reconstruction/edited.rs),
+  as the base keeps its reprojection noise level). No caller passes it, so
+  a press on the bench, a Python call and a run over a reconstruction decide
+  one point's bits alike, and the signature stays every normal step's.
 - **The report says what the mask found**, not only the normal: the class
   shares over the patch's own square and over the whole read square. A mask
   share of the patch well under one says the patch holds more than one plane;
@@ -294,7 +307,10 @@ or `None`, and `state` as a dict that `warm_start` takes back. A refusal raises
 `ValueError`. The report's `surface` and `included_texels` say what the step
 measured of the patch surface (§ "The measured patch surface"), both `None`
 over a reconstruction that holds none, and the returned track's
-`patch_surface` holds it. See
+`patch_surface` holds it. No keyword sets the colour rule: the bits follow
+the colour model of `edited`'s base, and the first call over a base whose
+model calibrates an image reads that base's colour test before it returns
+(§ "The colour rule"). See
 [crates/sfmtool-py/src/bench/masked_plane_normal.rs](../../../crates/sfmtool-py/src/bench/masked_plane_normal.rs).
 
 ## Theory
@@ -749,20 +765,25 @@ surface is `1` where all three hold:
    half-extents under the surface, read bilinearly over the included texels;
    a ray that leaves the surface downward, toward a camera behind the frame,
    is hidden;
-3. the view's measured shift at the texel's cell (the cell it was followed
-   onto, or for a texel brought back the cell nearest its place on the read
-   plane) is not strong evidence against the surface: its whitened residual
-   from the cell's height has a
-   χ² per degree of freedom of at most `STRONGLY_AGAINST_FACTOR` (4) times
-   `max_chi2`. A cell where the view found no match, or that is not in the
-   included cells, is no evidence, and the
-   reading's reference, which has no shift of its own, is judged on the first
-   two alone.
+3. the view's photograph does not disagree with the surface there. Which
+   test says so depends on the view:
+   - **by colour**, for a view the colour test judges (§ "The colour
+     rule"): the colour test of clearing inconsistent colour does not flag
+     the texel, and the view's cell shift decides nothing;
+   - **by cell shift**, for every other view: the view's measured shift at
+     the texel's cell (the cell it was followed onto, or for a texel brought
+     back the cell nearest its place on the read plane) is not strong
+     evidence against the surface: its whitened residual from the cell's
+     height has a χ² per degree of freedom of at most
+     `STRONGLY_AGAINST_FACTOR` (4) times `max_chi2`. A cell where the view
+     found no match, or that is not in the included cells, is no evidence.
 
-The observation the stored bitmap is rendered from, the turned track's
-reference, is judged on the first two alone too, so its bits are its
-photograph's geometric coverage of the surface and the bitmap is not holed by
-a per-cell match against another view. An excluded texel's bit is `0` in
+Two views are judged on the first two rules alone, whichever test the third
+would be for them. One is the reading's reference, the view the cells are
+cut from, which has no shift of its own. The other is the observation the
+stored bitmap is rendered from, the turned track's reference, so its bits
+are its photograph's geometric coverage of the surface and the bitmap is not
+holed by a test against another view. An excluded texel's bit is `0` in
 every row.
 
 The first two rules are geometry alone, and are one function,
@@ -773,14 +794,89 @@ again from a stored surface to decide which texels of a view it reads, and
 writes no bit
 ([../reconstruction/clear-inconsistent-colour.md § What is written](../reconstruction/clear-inconsistent-colour.md#what-is-written)).
 
-For a view of an image the reconstruction's colour model calibrates, the
-colour test of clearing inconsistent colour replaces the third rule: the
-view's bit at an included texel that the first two rules keep is `0` where
-that test flags the texel, read by its statistic with its position
-tolerance against the reconstruction's own bar and minimum region, and the
-view's cell shift decides nothing. A view of an image the model does not
-calibrate keeps the third rule as it stands above
-([image-photometric-model.md § Stage 2](../../drafts/image-photometric-model.md#stage-2-masking-and-judging-through-the-colour-model)).
+### The colour rule
+
+Where the reconstruction's colour model calibrates images, a view's colour
+says whether its photograph shows the surface at a texel: a diffuse surface
+has one colour in every calibrated photograph, and a texel where one view
+differs is occluded, under a highlight or in a shadow that moved in that
+view. The test is the one clearing inconsistent colour applies to a view of
+a measured point
+([../reconstruction/clear-inconsistent-colour.md § The statistic](../reconstruction/clear-inconsistent-colour.md#the-statistic),
+[§ The region rule](../reconstruction/clear-inconsistent-colour.md#the-region-rule)),
+with nothing changed, and it has one implementation,
+`ColourTest` in
+[inconsistent_colour/colour_test.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/colour_test.rs),
+which that step and this one both call.
+
+- **Which views it judges.** Among the views the rows are written for (the
+  track's `in` observations, the first of each image), a view of an image
+  the colour model calibrates, where the point has at least two views of
+  such images and the view reads a texel another of them reads. Every other view is judged by
+  its cell shift: a view of an image that is not calibrated, the only
+  calibrated view of its point, and every view of a reconstruction the test
+  cannot be read from (below).
+- **What it reads.** Each judged view is rendered at its keypoint, with no
+  search for a position, through the surface the step stores, at the texels
+  the first two rules keep and under which no photograph pixel is clipped,
+  and taken into the common colour space by the colour model. The stored
+  surface is the one the bits are a statement about, and it is the surface
+  a later run of clearing inconsistent colour renders the same views
+  through. The two reference views are read and count in the others'
+  consensus; only their own bits are left to the geometry.
+- **What it flags.** A view's `q` at a texel is the part of its colour
+  outside the range the leave-one-out median of the point's other judged
+  views takes within one texel, over the expected error. Its flagged texels
+  are the 4-connected regions of at least the minimum region of texels with
+  `q` over the bar, found in that step's order: the strongest views first,
+  the consensus rebuilt without their flagged texels, and two last readings
+  against the consensus of the texels that are not flagged. With exactly two
+  judged views nothing says which one differs, and every flag of either goes
+  to the view that is not the stored bitmap's reference. The rule has no
+  limit on how much of a view it clears: a view flagged at every texel it
+  sees keeps its observation with no bit set. Retiring a view flagged over
+  much of its patch is clearing inconsistent colour's decision, not this
+  step's
+  ([../reconstruction/clear-inconsistent-colour.md § What is written](../reconstruction/clear-inconsistent-colour.md#what-is-written)).
+- **The bar.** The expected error's noise floors, the bar on `q` and the
+  minimum region are the reconstruction's own: what clearing inconsistent
+  colour reads from a reconstruction at its default options, before it
+  judges a view. They are read from the value the step runs on, the base of
+  the `EditedReconstruction` it is given, once per base
+  (`EditedReconstruction::base_colour_test` in
+  [reconstruction/edited.rs](../../../crates/sfmtool-core/src/reconstruction/edited.rs)),
+  and kept for every version that shares the base. No file stores them. A
+  run over a whole reconstruction (`refine_normals`, `fill_surface_gaps`)
+  reads them before its first point, in a phase `colour test`. One point on
+  the bench reads them on the first call that measures a surface over that
+  base, which renders every view of every point of the base twice, or three
+  times where the base has few near-identical pairs (6.9 s on
+  the 6,156 points of the `dino_dog_toy` file with surfaces, on a machine
+  running other jobs), and every
+  later call over the same base finds them read. They are the base's and
+  not the edited version's because the bar is a far quantile over the
+  near-identical view pairs of every point, which the few points an edit
+  changed do not move, and because a point measured on the bench then holds
+  the bits a run over the same value stores for it: both read the test of
+  one base. Where the test cannot be read from the base (its colour model
+  calibrates no image, it has no inline keypoints, or its patch frames or
+  colour records cannot be read), no view is judged by colour.
+- **What it does not change.** The masked fit, the cells' classes, the
+  heights and the texels' membership read neither the bits nor the colour
+  test: the plane, the frame, the included texels and their heights are the
+  same whether or not an image is calibrated, and a flagged texel leaves one
+  view's bits, not the fit. A texel that the views' pooled agreement leaves
+  out of the surface (§ "Which texels are the surface") is excluded for
+  every view before any bit is decided, so the colour rule clears a bit only
+  where the surface kept the texel: with many views, where a few of them
+  differ; with few views, where they differ in colour and not in the grey
+  structure the agreement reads.
+
+The two tests find different texels. On the `dino_dog_toy` file with
+surfaces, the colour rule clears 83,009 texels in 582 views where the
+cell-shift rule cleared 61,888 in 6,990 views of the same surfaces, and
+1,151 texels are cleared by both
+([masked-plane-colour-rule-measurements.md](masked-plane-colour-rule-measurements.md)).
 
 ### Status
 
@@ -808,7 +904,9 @@ The surface's settings are constants in
 [masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs)
 and, for the texels' membership,
 [masked_plane/surface/membership.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/membership.rs),
-not options: no caller chooses them yet. `CENTRE_SLOPE_SIGNIFICANCE` and
+not options: no caller chooses them yet. The colour rule has no constant of
+its own: its quantiles and pair limits are the defaults of clearing
+inconsistent colour (`ClearInconsistentColourOptions::default()`). `CENTRE_SLOPE_SIGNIFICANCE` and
 `AGREEMENT_QUANTILE` are conventional significance levels; the bars the
 membership compares against are read from each patch's own renders at that
 level, not set on any data. `SMALL_HOLE_TEXELS_AT_24` and
@@ -828,7 +926,7 @@ none has been varied one at a time.
 | `CONTINUITY_SIGMAS` | 2 | the noise a height step between neighbours may hold beyond its geometric part |
 | `CONTINUITY_MAX_ANGLE_DEG` | 85° | the widest view angle the geometric part is read at |
 | `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel; it lives with the function that reads it, in `patch_surface/seen.rs` |
-| `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface |
+| `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface, for a view the colour test does not judge |
 | `AGREEMENT_QUANTILE` | 0.9973 | the quantile of the scrambled renders' `F` a texel's `F` must reach for the views to agree there, and of the agreeing texels' residuals a texel's residual may reach: the coverage of 3σ in one dimension, not set on any data |
 | `NULL_DRAWS` | 4 | the most scrambles the bar on `F` is read over, each placing the views in other slots of the lattice (three for two views) |
 | `NECK_SQUARE_FRACTION` | 12 | the patch side over the side of the square the neck cut opens with (at least 2 texels) |
@@ -874,7 +972,11 @@ none has been varied one at a time.
   every observed view rendered through it), `membership` (the members by
   agreement, those kept and their heights) and `visibility bits`, `surface
   write` (the rows into the track's patch surface) and, where the surface
-  moved, `read again`. Under `rounds`, and under `surface cells` for its one
+  moved, `read again`. The call that reads the base's colour test (§ "The
+  colour rule") reports that step's phases `read noise floors` and `read
+  null views` under the step, before `texels`, with detail on or off; a call
+  that finds the test read, or a base it cannot be read from, reports
+  neither. Under `rounds`, and under `surface cells` for its one
   reading, it adds per reading `crops` (the read square laid on the plane and
   every view rendered, in parallel, with no phase per view),
   `reference cells` (the reference's templates, structure and noise), `view
@@ -903,7 +1005,14 @@ none has been varied one at a time.
   median) and about a tenth of the pairwise-flow normal's; its masked fit reads
   about as many render samples as the pairwise-flow normal. Over a
   reconstruction that holds patch surfaces, the texels' membership renders
-  every `in` view once more, an `R × R` tile each.
+  every `in` view once more, an `R × R` tile each, and the colour rule
+  renders each view of a calibrated image once more at the same size and
+  applies the colour test's rule to the point's views. On the `dino_dog_toy`
+  ground truth, whose points have 19 views each, the `visibility bits` stage
+  summed over the points is 52 s of processor time with the colour rule and
+  2.8 s without it, of about 1,130 s for the step, and the colour test is
+  read from the value once in 4 to 6 s
+  ([masked-plane-colour-rule-measurements.md § Wall time](masked-plane-colour-rule-measurements.md#wall-time)).
 
 ## Determinism and precision
 
@@ -1022,8 +1131,11 @@ the texels below its line of sight from a low camera on its side and none
 from the other side or from above, a camera behind the frame sees nothing,
 and no excluded texel has a bit; a shift of 4.5 χ² per degree of freedom is
 no evidence against the surface and one of 18 is, but not where the view
-found no match; and such a shift unsets a view's bits but not those of the
-stored bitmap's reference. The texels' membership is tested on stated masks
+found no match; such a shift unsets a view's bits but not those of the
+stored bitmap's reference; and a view the colour test judges loses the bits
+the test flags and none for its cell shift, while a view beside it that the
+test does not judge is cleared by its cell shift, and the stored bitmap's
+reference keeps every bit the geometry gives it though the test flags it. The texels' membership is tested on stated masks
 in
 [masked_plane/surface/membership/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/membership/tests.rs):
 the membrane fill between two held edges is linear and leaves a texel no held
@@ -1078,6 +1190,29 @@ observation turned `out` takes its bits with it, one turned `in` after the
 step gets the default row, and deleting an image renumbers the later images'
 bits.
 
+The colour rule is tested end to end in
+[bench/tests/masked_plane_colour.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_colour.rs)
+on the demo scene's 79 five-view points, calibrated, in a value given patch
+surfaces, with a square of one photograph tinted red at a corner of one
+point's tile. A tint, which keeps the grey values, leaves the texels under
+it in the surface, where a grey square in one view of five leaves them out
+of it for every view. The view under the tint loses between 30 and 140 of
+its 576 bits, the block covering about 80 texels, and no other view loses
+one, while with no image calibrated the same photographs clear under a
+quarter of those texels; with every image but the tinted one calibrated,
+that view has exactly the bits of a value with no image calibrated, and a
+second tinted view of a calibrated image is cleared; a model with a
+vignetting curve that calibrates no image gives the codes and bits of the
+same value with no model, and neither reads a colour test; a tint in the
+photograph of the stored bitmap's reference view, and one in that of the
+view the cells are cut from, leaves that view every bit while a tinted view
+that is neither loses its own; and the bar and the minimum region one point
+on the bench reads are those clearing inconsistent colour reports for the
+same value at its defaults, a version cloned from the value holds the same
+test and a cancelled call still gets it, a cancelled call on a value whose
+test is not read keeps none, and `refine_normals` over the value stores for
+the point the codes and bits the bench measured.
+
 The phases are tested in the same file, on the textured plane from 5° off in a
 value given patch surfaces, every point unmeasured, which runs every stage
 (Grown Plane, rounds that step, the surface measured and moved, so it is read
@@ -1125,10 +1260,15 @@ stage for the measured surface.
   interpolated to the texels, or a membrane fill where no cell measured one;
   nothing fits a texel's height to the photographs. The agreement that
   decides a texel's membership is read at those heights and moves none.
-- **Visibility per observation for a dissenting view.** Where most views
-  agree over a region and a few see something else, the region is kept for
-  every view the geometry lets see it; clearing only the dissenting views'
-  bits there is not done.
+- **Membership per view.** Which texels are the surface is decided once,
+  from every view's agreement, and a texel left out is out for every view.
+  Where most views agree over a region and a few see something else, the
+  region is kept, and the views that differ lose their bits there by the
+  third rule; nothing includes a texel for some views and excludes it for
+  others.
+- **A colour test that feeds the fit.** The colour rule decides bits on the
+  surface the step stores. It does not take a flagged view out of the
+  cells' heights, the tilt fit or the texels' membership.
 
 ## Open questions
 

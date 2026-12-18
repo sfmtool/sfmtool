@@ -13,6 +13,12 @@
 //! searches for no position; it runs after the position bars have removed
 //! wrong and mislocalized observations.
 //!
+//! The test itself, apart from what the step does with its flags, is
+//! `ColourTest` in `colour_test`: the noise floors, the bar and the minimum
+//! region read from a reconstruction, and the rule applied to the views of
+//! one patch. The masked-plane normal decides the visibility bits of a
+//! calibrated image's views with the same test.
+//!
 //! See `specs/core/reconstruction/clear-inconsistent-colour.md` for the
 //! design.
 
@@ -43,16 +49,15 @@ use crate::reconstruction::data::stored_surface_seen_texels;
 use crate::reconstruction::{ObservationReading, SfmrReconstruction};
 use crate::{progress_info, progress_note};
 
+mod colour_test;
 mod rule;
 mod statistic;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use rule::{all_null_views, bars, flag_point, pair_null_views, NullView};
-use statistic::{
-    fit_noise_floors, fit_rows, ErrorModel, FitRows, View, FALLBACK_NOISE_FLOOR_LEVELS,
-    MAX_FIT_ROWS,
-};
+pub(crate) use colour_test::{ColourTest, SurfaceView};
+use rule::flag_views;
+use statistic::{ErrorModel, View};
 
 /// The flagged share of a view's read texels over which the view is retired,
 /// for a view of a point with a measured patch surface. A chosen value: the
@@ -787,144 +792,15 @@ pub fn clear_inconsistent_colour_at_views(
     options.validate()?;
     progress.check_cancel()?;
     let image_count = recon.image_count();
-    if views.len() != image_count {
-        return Err(ClearInconsistentColourError::ViewCount {
-            views: views.len(),
-            images: image_count,
-        });
-    }
-    can_clear_inconsistent_colour(recon)?;
-    let stored = recon.colour_model();
-    let model = stored.model();
-    let Some(keypoints) = recon.keypoints_xy() else {
-        return Err(ClearInconsistentColourError::NoInlineKeypoints);
-    };
-    let cloud = PatchCloud::from_stored_patch_frames(recon)
-        .map_err(|e| ClearInconsistentColourError::PatchFrames(e.to_string()))?
-        .unwrap_or(PatchCloud {
-            patches: Vec::new(),
-            point_indexes: Vec::new(),
-        });
+    let cloud = stored_patches(recon, views)?;
+    let context = Context::new(recon, &cloud, views, pool, options.sampler)?;
     let set = &recon.point_set;
-    let errors = stored.image_record_standard_errors_stops_rgb();
-    let mut records: Vec<Option<PhotographColourRecord>> = Vec::with_capacity(image_count);
-    for (i, image) in recon.image_set.images.iter().enumerate() {
-        let record = match (&views[i], model.images()[i].calibrated) {
-            (Some(view), true) => Some(
-                model
-                    .photograph_record(
-                        i,
-                        image.camera_index as usize,
-                        view.camera.width,
-                        view.camera.height,
-                    )
-                    .map_err(ClearInconsistentColourError::Model)?,
-            ),
-            _ => None,
-        };
-        records.push(record);
-    }
-    let context = Context {
-        recon,
-        cloud: &cloud,
-        views,
-        pool,
-        records,
-        record_variances: (0..image_count)
-            .map(|i| {
-                errors.get(i).map_or([0.0; 3], |e| {
-                    e.map(|e| if e.is_finite() { e * e } else { 0.0 })
-                })
-            })
-            .collect(),
-        keypoints,
-        resolution: set.default_bitmap_resolution().max(2) as usize,
-        sampler: options.sampler,
-    };
     let r = context.resolution;
-    let leftover = stored.calibration();
-    let mut error_model = ErrorModel {
-        floors: [[0.0; 2]; 3],
-        common_stops: leftover.map_or(0.0, |c| c.held_out_leftover_common_stops),
-        chromatic_stops: leftover.map_or(0.0, |c| c.held_out_leftover_chromatic_stops),
-    };
-    let [p_floors, p_null, p_judge, p_reference, p_write] =
-        progress.split([0.25, 0.25, 0.3, 0.05, 0.15]);
+    let [p_test, p_judge, p_reference, p_write] = progress.split([0.5, 0.3, 0.05, 0.15]);
 
-    // The views the step can judge, counted without rendering, to set the
-    // shares the fit and the null are thinned to.
-    let candidate_views = (0..cloud.patches.len())
-        .map(|i| context.candidate_rows(i).len())
-        .sum::<usize>();
-
-    // ---- The noise floors ----
-    let rows = {
-        let mut phase = p_floors.phase("read noise floors");
-        let share = (MAX_FIT_ROWS as f64 / (candidate_views.max(1) * r * r) as f64).min(1.0);
-        let per_point = context.over_points(&phase, |point| {
-            fit_rows(point.point, &point.view_refs(), r, &error_model, share)
-        })?;
-        let mut rows = FitRows::default();
-        for point in per_point {
-            rows.append(point);
-        }
-        progress_note!(phase, "{} texel rows", rows.len());
-        rows
-    };
-    let fitted = fit_noise_floors(&rows);
-    error_model.floors = fitted.unwrap_or(
-        [[
-            FALLBACK_NOISE_FLOOR_LEVELS * FALLBACK_NOISE_FLOOR_LEVELS,
-            0.0,
-        ]; 3],
-    );
-    drop(rows);
-    progress.check_cancel()?;
-
-    // ---- The null, and the bars ----
-    let stride = candidate_views.div_ceil(MAX_NULL_VIEWS).max(1);
-    let (null, null_pair_count, source) = {
-        let mut phase = p_null.phase("read null views");
-        let [p_pairs, p_all] = phase.split([0.5, 0.5]);
-        let per_point = context.over_points(&p_pairs, |point| {
-            let views = point.view_refs();
-            let pairs = rule::near_identical_pairs(&views, options).len();
-            let null = if (point.point as usize).is_multiple_of(stride) {
-                pair_null_views(&views, r, &error_model, options)
-            } else {
-                Vec::new()
-            };
-            (pairs, null)
-        })?;
-        let pairs: usize = per_point.iter().map(|(pairs, _)| pairs).sum();
-        let from_pairs: Vec<NullView> = per_point.into_iter().flat_map(|(_, null)| null).collect();
-        let (null, source): (Vec<NullView>, NullSource) =
-            if from_pairs.len() >= options.min_null_pairs {
-                (from_pairs, NullSource::NearIdenticalPairs)
-            } else {
-                drop(from_pairs);
-                let per_point = context.over_points(&p_all, |point| {
-                    if (point.point as usize).is_multiple_of(stride) {
-                        all_null_views(&point.view_refs(), r, &error_model)
-                    } else {
-                        Vec::new()
-                    }
-                })?;
-                (
-                    per_point.into_iter().flatten().collect(),
-                    NullSource::AllViews,
-                )
-            };
-        progress_note!(
-            phase,
-            "{pairs} near-identical pairs, bars from {}",
-            source.name()
-        );
-        (null, pairs, source)
-    };
-    let (bar, min_region) = bars(&null, r, options);
-    let null_view_count = null.len();
-    drop(null);
+    // ---- The noise floors, the null and the bars ----
+    let test = ColourTest::read(&context, options, &p_test)?;
+    let (error_model, bar, min_region) = (test.model, test.bar, test.min_region);
     progress.check_cancel()?;
 
     // ---- The rule on every point ----
@@ -1002,11 +878,11 @@ pub fn clear_inconsistent_colour_at_views(
     let report = ClearInconsistentColourReport {
         bar,
         min_region_texels: min_region,
-        null: source,
-        null_pair_count,
-        null_view_count,
-        noise_floors_levels: error_model.floors.map(|f| f.map(f32::sqrt)),
-        noise_floors_fitted: fitted.is_some(),
+        null: test.null,
+        null_pair_count: test.null_pair_count,
+        null_view_count: test.null_view_count,
+        noise_floors_levels: test.noise_floors_levels(),
+        noise_floors_fitted: test.noise_floors_fitted,
         observations,
         counts,
         flat,
@@ -1019,6 +895,34 @@ pub fn clear_inconsistent_colour_at_views(
         changed,
     };
     Ok((if changed { out } else { recon.clone() }, report))
+}
+
+/// The patches `recon` stores, for a reconstruction and views the step can
+/// read: the checks that read no patch frame are made first.
+///
+/// # Errors
+///
+/// [`ClearInconsistentColourError::ViewCount`] where `views` does not hold one
+/// entry per image, the error of [`can_clear_inconsistent_colour`], and
+/// [`ClearInconsistentColourError::PatchFrames`] where the stored patch frames
+/// cannot be read.
+fn stored_patches(
+    recon: &SfmrReconstruction,
+    views: &[Option<ProjectedImage<'_>>],
+) -> Result<PatchCloud, ClearInconsistentColourError> {
+    if views.len() != recon.image_count() {
+        return Err(ClearInconsistentColourError::ViewCount {
+            views: views.len(),
+            images: recon.image_count(),
+        });
+    }
+    can_clear_inconsistent_colour(recon)?;
+    Ok(PatchCloud::from_stored_patch_frames(recon)
+        .map_err(|e| ClearInconsistentColourError::PatchFrames(e.to_string()))?
+        .unwrap_or(PatchCloud {
+            patches: Vec::new(),
+            point_indexes: Vec::new(),
+        }))
 }
 
 /// What [`write_back`] made of the input reconstruction.
@@ -1212,7 +1116,66 @@ impl PointRead {
     }
 }
 
-impl Context<'_> {
+impl<'a> Context<'a> {
+    /// What the passes share for `recon`, whose stored patch frames are
+    /// `cloud` ([`stored_patches`], which checks `recon` and `views`) and
+    /// whose images' views are `views`, one entry per image.
+    ///
+    /// # Errors
+    ///
+    /// [`ClearInconsistentColourError::NoInlineKeypoints`] for a
+    /// reconstruction with none, and [`ClearInconsistentColourError::Model`]
+    /// where an image's colour record cannot be taken.
+    fn new(
+        recon: &'a SfmrReconstruction,
+        cloud: &'a PatchCloud,
+        views: &'a [Option<ProjectedImage<'a>>],
+        pool: &'a RegionPool,
+        sampler: SamplerChoice,
+    ) -> Result<Self, ClearInconsistentColourError> {
+        let image_count = recon.image_count();
+        let stored = recon.colour_model();
+        let model = stored.model();
+        let Some(keypoints) = recon.keypoints_xy() else {
+            return Err(ClearInconsistentColourError::NoInlineKeypoints);
+        };
+        let errors = stored.image_record_standard_errors_stops_rgb();
+        let mut records: Vec<Option<PhotographColourRecord>> = Vec::with_capacity(image_count);
+        for (i, image) in recon.image_set.images.iter().enumerate() {
+            let record = match (&views[i], model.images()[i].calibrated) {
+                (Some(view), true) => Some(
+                    model
+                        .photograph_record(
+                            i,
+                            image.camera_index as usize,
+                            view.camera.width,
+                            view.camera.height,
+                        )
+                        .map_err(ClearInconsistentColourError::Model)?,
+                ),
+                _ => None,
+            };
+            records.push(record);
+        }
+        Ok(Self {
+            recon,
+            cloud,
+            views,
+            pool,
+            records,
+            record_variances: (0..image_count)
+                .map(|i| {
+                    errors.get(i).map_or([0.0; 3], |e| {
+                        e.map(|e| if e.is_finite() { e * e } else { 0.0 })
+                    })
+                })
+                .collect(),
+            keypoints,
+            resolution: recon.point_set.default_bitmap_resolution().max(2) as usize,
+            sampler,
+        })
+    }
+
     /// Whether point `p` is held or ranged by a constraint.
     fn constrained(&self, p: usize) -> bool {
         (self.recon.point_set.point_constraints.as_ref()).is_some_and(|c| {
@@ -1370,82 +1333,126 @@ impl Context<'_> {
             };
             surface
         });
-        let tile = render_observation_tile(
+        read_view(
             patch,
             surface.as_ref(),
-            view,
-            &mut ViewRegions::new(view.source, self.pool),
-            keypoint,
-            r,
-            self.sampler,
-            progress,
-        )?;
-        let positions = view_tile_sample_positions(
-            patch,
-            surface.as_ref().map(|surface| &surface.heights),
-            view.camera,
-            view.cam_from_world,
-            keypoint,
-            r,
-        );
-        let clipped = source_clipped_samples(view.source, &positions, tile.jacobian, progress)?;
-        let common = tile_in_common_colour(&tile, &positions, record)
-            .map_err(ClearInconsistentColourError::Model)?;
-        let texels = r * r;
-        let colour = tile.channels() >= 3;
-        let mut read = vec![false; texels];
-        let mut encoded = vec![[0.0_f32; 3]; texels];
-        let mut slope2 = vec![1.0_f32; texels];
-        for k in 0..texels {
-            let (Some(position), true) = (positions[k], common.valid[k] && !clipped[k]) else {
-                continue;
-            };
-            let (y, x) = (k / r, k % r);
-            read[k] = true;
-            encoded[k] = [0, 1, 2].map(|c| srgb_encode(common.linear_rgb[[y, x, c]]));
-            // The slope of the encoded common colour against the stored
-            // value, by a difference of two stored levels each way.
-            let stored = [0, 1, 2].map(|c| tile.samples[[y, x, if colour { c } else { 0 }]]);
-            let (hi, lo) = (
-                stored.map(|s| s.saturating_add(2)),
-                stored.map(|s| s.saturating_sub(2)),
-            );
-            let (e_hi, e_lo) = (
-                record.to_common_linear(hi, position).map(srgb_encode),
-                record.to_common_linear(lo, position).map(srgb_encode),
-            );
-            slope2[k] = (0..3)
-                .map(|c| {
-                    let span = f32::from(hi[c] - lo[c]).max(1.0);
-                    ((e_hi[c] - e_lo[c]) / span).powi(2)
-                })
-                .sum::<f32>()
-                / 3.0;
-        }
-        let direction = if patch.w == 0.0 {
-            patch.normal()
-        } else {
-            let centre = view
-                .cam_from_world
-                .rotation
-                .camera_center(&view.cam_from_world.translation);
-            (centre - tile.patch_frame.center.coords)
-                .try_normalize(0.0)
-                .unwrap_or_else(|| patch.normal())
-        };
-        Ok(View {
             row,
-            read,
-            measured: surface.is_some(),
-            encoded,
-            slope2,
-            scale: tile.jacobian.map_or(f32::NAN, |j| {
-                (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt() as f32
-            }),
-            direction: [direction.x, direction.y, direction.z],
-            record_variance: self.record_variances[image as usize],
-        })
+            view,
+            keypoint,
+            record,
+            self.record_variances[image as usize],
+            &ViewRead {
+                resolution: r,
+                sampler: self.sampler,
+                pool: self.pool,
+            },
+            progress,
+        )
     }
+}
+
+/// How [`read_view`] renders a view.
+struct ViewRead<'a> {
+    /// Texels a side.
+    resolution: usize,
+    sampler: SamplerChoice,
+    pool: &'a RegionPool,
+}
+
+/// One view of `patch` as the statistic reads it: `view`'s tile at
+/// `keypoint`, rendered through `surface` where there is one (a texel
+/// `surface` marks unseen is not read) and on the flat square otherwise, and
+/// taken into the common colour space by `record`. `row` is the view's
+/// [`View::row`], and `record_variance` the squared standard error of its
+/// image's record.
+#[allow(clippy::too_many_arguments)]
+fn read_view(
+    patch: &OrientedPatch,
+    surface: Option<&BitmapSurface>,
+    row: usize,
+    view: &ProjectedImage<'_>,
+    keypoint: Option<[f64; 2]>,
+    record: &PhotographColourRecord,
+    record_variance: [f32; 3],
+    how: &ViewRead<'_>,
+    progress: &Progress<'_>,
+) -> Result<View, ClearInconsistentColourError> {
+    let r = how.resolution;
+    let tile = render_observation_tile(
+        patch,
+        surface,
+        view,
+        &mut ViewRegions::new(view.source, how.pool),
+        keypoint,
+        r,
+        how.sampler,
+        progress,
+    )?;
+    let positions = view_tile_sample_positions(
+        patch,
+        surface.map(|surface| &surface.heights),
+        view.camera,
+        view.cam_from_world,
+        keypoint,
+        r,
+    );
+    let clipped = source_clipped_samples(view.source, &positions, tile.jacobian, progress)?;
+    let common = tile_in_common_colour(&tile, &positions, record)
+        .map_err(ClearInconsistentColourError::Model)?;
+    let texels = r * r;
+    let colour = tile.channels() >= 3;
+    let mut read = vec![false; texels];
+    let mut encoded = vec![[0.0_f32; 3]; texels];
+    let mut slope2 = vec![1.0_f32; texels];
+    for k in 0..texels {
+        let (Some(position), true) = (positions[k], common.valid[k] && !clipped[k]) else {
+            continue;
+        };
+        let (y, x) = (k / r, k % r);
+        read[k] = true;
+        encoded[k] = [0, 1, 2].map(|c| srgb_encode(common.linear_rgb[[y, x, c]]));
+        // The slope of the encoded common colour against the stored
+        // value, by a difference of two stored levels each way.
+        let stored = [0, 1, 2].map(|c| tile.samples[[y, x, if colour { c } else { 0 }]]);
+        let (hi, lo) = (
+            stored.map(|s| s.saturating_add(2)),
+            stored.map(|s| s.saturating_sub(2)),
+        );
+        let (e_hi, e_lo) = (
+            record.to_common_linear(hi, position).map(srgb_encode),
+            record.to_common_linear(lo, position).map(srgb_encode),
+        );
+        slope2[k] = (0..3)
+            .map(|c| {
+                let span = f32::from(hi[c] - lo[c]).max(1.0);
+                ((e_hi[c] - e_lo[c]) / span).powi(2)
+            })
+            .sum::<f32>()
+            / 3.0;
+    }
+    let direction = if patch.w == 0.0 {
+        patch.normal()
+    } else {
+        let centre = view
+            .cam_from_world
+            .rotation
+            .camera_center(&view.cam_from_world.translation);
+        (centre - tile.patch_frame.center.coords)
+            .try_normalize(0.0)
+            .unwrap_or_else(|| patch.normal())
+    };
+    Ok(View {
+        row,
+        read,
+        measured: surface.is_some(),
+        encoded,
+        slope2,
+        scale: tile.jacobian.map_or(f32::NAN, |j| {
+            (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt() as f32
+        }),
+        direction: [direction.x, direction.y, direction.z],
+        record_variance,
+    })
 }
 
 /// One judged view of a point.
@@ -1485,27 +1492,7 @@ fn judge_point(
         return judged;
     }
     let views = point.view_refs();
-    let mut flagged = flag_point(&views, r, model, bar, min_region);
-    if let (2, Some(reference)) = (views.len(), point.reference) {
-        // With two views nothing says which one differs. Every flagged
-        // texel goes to the view that is not the reference, which leaves
-        // the stored bitmap whole.
-        let other = 1 - reference;
-        for t in 0..r * r {
-            if flagged.flag[reference][t] {
-                flagged.flag[reference][t] = false;
-                flagged.flag[other][t] = true;
-                if !flagged.compared[other].ok[t] {
-                    // The other view was not compared here in the last
-                    // pass, the reference's texel being out of its
-                    // consensus: its difference is the reference's,
-                    // reversed.
-                    flagged.compared[other].ok[t] = true;
-                    flagged.compared[other].level[t] = -flagged.compared[reference].level[t];
-                }
-            }
-        }
-    }
+    let flagged = flag_views(&views, point.reference, r, model, bar, min_region);
     let limit = if point.measured {
         options.max_flagged_share_surface
     } else {

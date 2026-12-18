@@ -8,8 +8,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use super::rule::{bars, largest_region, near_identical_pairs, regions_at_least};
-use super::statistic::{compare, MIN_FIT_ROWS};
+use super::rule::{
+    bars, flag_point, largest_region, near_identical_pairs, regions_at_least, NullView,
+};
+use super::statistic::{compare, fit_noise_floors, fit_rows, MIN_FIT_ROWS};
 use super::*;
 use crate::camera::image::ImageU8;
 use crate::camera::sampler::test_pool;
@@ -451,10 +453,10 @@ fn options_out_of_range_are_errors() {
 // ---- The step on the demo scene ----
 
 /// A photograph's width, height and interleaved RGB bytes.
-type Pixels = (u32, u32, Vec<u8>);
+pub(crate) type Pixels = (u32, u32, Vec<u8>);
 
 /// The demo scene's five photographs.
-fn demo_pixels() -> Vec<Pixels> {
+pub(crate) fn demo_pixels() -> Vec<Pixels> {
     default_demo_scene()
         .photographs()
         .iter()
@@ -464,7 +466,14 @@ fn demo_pixels() -> Vec<Pixels> {
 
 /// `pixels` with a square of side `size` at `(x0, y0)` of photograph `image`
 /// set to the grey `value`.
-fn painted(pixels: &[Pixels], image: usize, x0: i64, y0: i64, size: i64, value: u8) -> Vec<Pixels> {
+pub(crate) fn painted(
+    pixels: &[Pixels],
+    image: usize,
+    x0: i64,
+    y0: i64,
+    size: i64,
+    value: u8,
+) -> Vec<Pixels> {
     let mut pixels = pixels.to_vec();
     let (w, h, data) = &mut pixels[image];
     for y in y0.max(0)..(y0 + size).min(i64::from(*h)) {
@@ -477,14 +486,14 @@ fn painted(pixels: &[Pixels], image: usize, x0: i64, y0: i64, size: i64, value: 
 }
 
 /// A reconstruction's cameras and poses with photographs for them.
-struct Photographs {
+pub(crate) struct Photographs {
     cameras: Vec<crate::camera::CameraIntrinsics>,
     poses: Vec<RigidTransform>,
     sources: Vec<TiledPhotograph>,
 }
 
 impl Photographs {
-    fn new(recon: &SfmrReconstruction, pixels: &[Pixels]) -> Self {
+    pub(crate) fn new(recon: &SfmrReconstruction, pixels: &[Pixels]) -> Self {
         Self {
             cameras: (recon.image_set.all_image_intrinsics().into_iter())
                 .map(std::borrow::Cow::into_owned)
@@ -499,7 +508,7 @@ impl Photographs {
         }
     }
 
-    fn views(&self) -> Vec<Option<ProjectedImage<'_>>> {
+    pub(crate) fn views(&self) -> Vec<Option<ProjectedImage<'_>>> {
         (0..self.cameras.len())
             .map(|i| {
                 Some(ProjectedImage {
@@ -515,7 +524,7 @@ impl Photographs {
 /// The demo scene's points that all five cameras see, 79 points and 395
 /// observations on flat patches, with the colour model calibrated on the
 /// scene's photographs. Built once.
-fn demo() -> &'static SfmrReconstruction {
+pub(crate) fn demo() -> &'static SfmrReconstruction {
     static RECON: OnceLock<SfmrReconstruction> = OnceLock::new();
     RECON.get_or_init(|| {
         let recon = default_demo_scene()
@@ -602,7 +611,7 @@ const OTHER_ROW: usize = 0;
 const REFERENCE_ROW: usize = 1;
 
 /// The whole pixel under the keypoint of observation `row`.
-fn keypoint_pixel(recon: &SfmrReconstruction, row: usize) -> (i64, i64) {
+pub(crate) fn keypoint_pixel(recon: &SfmrReconstruction, row: usize) -> (i64, i64) {
     let keypoints = recon.keypoints_xy().unwrap();
     (keypoints[[row, 0]] as i64, keypoints[[row, 1]] as i64)
 }
@@ -815,7 +824,10 @@ fn with_cleared_block(recon: &SfmrReconstruction, row: usize) -> SfmrReconstruct
 }
 
 /// `recon` with only the images `calibrated` marks calibrated.
-fn calibrated_only(recon: &SfmrReconstruction, calibrated: [bool; 5]) -> SfmrReconstruction {
+pub(crate) fn calibrated_only(
+    recon: &SfmrReconstruction,
+    calibrated: [bool; 5],
+) -> SfmrReconstruction {
     let images: Vec<Option<usize>> = (0..5).map(|i| calibrated[i].then_some(i)).collect();
     let stored = recon
         .colour_model()

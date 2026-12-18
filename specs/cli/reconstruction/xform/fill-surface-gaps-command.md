@@ -206,6 +206,12 @@ when its pass ends, before the later steps and the save of the output, so a
 command that fails after the pass leaves the report and no output; a pass
 that is refused or interrupted writes no report.
 
+Over a reconstruction whose colour model calibrates an image, a fourth
+stage, `colour test`, is printed between `find sites` and `measure
+fill-ins`, with `read noise floors` and `read null views` under it: the
+masked-plane normal reads the colour test of the reconstruction there, once
+([core/bench/masked-plane-normal.md § The colour rule](../../../core/bench/masked-plane-normal.md#the-colour-rule)).
+
 ## Progress and Ctrl-C
 
 While a stage runs, `_StageEcho` prints every 5 s how far its count has got,

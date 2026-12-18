@@ -36,6 +36,7 @@ use crate::patch::texel_agreement::{
 };
 use crate::progress::Progress;
 use crate::reconstruction::data::texel_world;
+use crate::reconstruction::inconsistent_colour::ColourTest;
 
 /// The quantile of the scrambled views' agreement a texel's agreement must
 /// reach for the views to share structure there, and the quantile of the
@@ -342,7 +343,10 @@ impl SurfaceCells {
     /// The point's rows: the texels of `heights` (the cell surface's texels)
     /// and `extended` (the texels of every cell with a measured height)
     /// decided by agreement (see the module's documentation), and each
-    /// image's visibility bits on the surface that leaves.
+    /// image's visibility bits on the surface that leaves. `colour` is the
+    /// colour test of the reconstruction, where it has one: a view it judges
+    /// has its bits cleared where that test flags it, and any other view
+    /// where its cell shift is strongly against the surface.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn rows(
         &self,
@@ -351,6 +355,7 @@ impl SurfaceCells {
         extended: Option<SurfaceHeights>,
         observations: &[ObservedImage],
         views: &[ProjectedImage<'_>],
+        colour: Option<&ColourTest>,
         pool: &RegionPool,
         progress: &Progress<'_>,
     ) -> Result<MeasuredRows, NormalError> {
@@ -483,8 +488,12 @@ impl SurfaceCells {
             .iter()
             .map(|o| (o.image, o.reference))
             .collect();
-        let _phase = progress.detail_phase("visibility bits");
-        Ok(self.bits(surface, finished, &images, views))
+        let phase = progress.detail_phase("visibility bits");
+        let flags = match colour {
+            Some(test) => self.colour_flags(test, &finished, observations, views, pool, &phase)?,
+            None => Vec::new(),
+        };
+        Ok(self.bits(surface, finished, &images, views, &flags))
     }
 }
 

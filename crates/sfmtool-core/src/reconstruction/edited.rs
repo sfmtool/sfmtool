@@ -26,13 +26,21 @@ use sfmtool_sfmr_format::{
     POINT_CONSTRAINT_RANGED,
 };
 
+use crate::camera::sampler::RegionPool;
+use crate::camera::PhotographReadError;
 use crate::patch::cloud::{split_halfvec, OrientedPatch};
+use crate::patch::normal_refine::ProjectedImage;
+use crate::progress::Progress;
 
 use super::data::{
     carry_patch_surface_rows, carry_visibility_row, ImageSet, ObservationReading,
     ObservationReadings, ObservationSource, OldPatchRows, PatchFrameEdit, PatchSurfaceCarry,
     Point3D, PointConstraintColumns, PointSet, SfmrReconstruction, StoredPatchFrame,
     TrackObservation,
+};
+use super::inconsistent_colour::{
+    can_clear_inconsistent_colour, ClearInconsistentColourError, ClearInconsistentColourOptions,
+    ColourTest,
 };
 
 mod row_map;
@@ -677,6 +685,9 @@ struct BaseMeasures {
     noise_px: OnceLock<Result<f64, String>>,
     /// `min_point_depth`.
     min_point_depth: OnceLock<f64>,
+    /// The colour test read from the base, or `None` where none can be read
+    /// from it. See [`EditedReconstruction::base_colour_test`].
+    colour_test: OnceLock<Option<Arc<ColourTest>>>,
 }
 
 impl Clone for EditedReconstruction {
@@ -872,6 +883,68 @@ impl EditedReconstruction {
             .base_measures
             .min_point_depth
             .get_or_init(|| self.base.min_point_depth())
+    }
+
+    /// Whether [`Self::base_colour_test`] would read the photographs: the
+    /// base's colour test has not been read yet and can be.
+    pub(crate) fn base_colour_test_is_unread(&self) -> bool {
+        self.base_measures.colour_test.get().is_none()
+            && can_clear_inconsistent_colour(&self.base).is_ok()
+    }
+
+    /// The colour test of the base: the expected error, the bar and the
+    /// minimum region clearing inconsistent colour reads from a
+    /// reconstruction at its default options, read from the base on the
+    /// first call and kept for every version that shares this base. `None`
+    /// where none can be read from the base: its colour model calibrates no
+    /// image, it has no inline keypoints, `images` does not hold one view
+    /// per image, or its patch frames or colour records cannot be read.
+    ///
+    /// It is the base's and not this version's for the reasons
+    /// [`Self::base_reprojection_noise_px`] is: the bar is a far quantile
+    /// over the near-identical view pairs of every point, which a handful of
+    /// edited points does not move, and the base is what a run of edits
+    /// shares, so the photographs are read for it once per base and not once
+    /// per edit. It is also what makes a point measured on the bench hold
+    /// the bits a run over the same value stores for it: both read the test
+    /// of the same base.
+    ///
+    /// `images` is one view per image of the base, and `progress` receives
+    /// the phases `read noise floors` and `read null views` on the call that
+    /// reads the test. Two calls that find no test at the same time both
+    /// read it, and both read the same one.
+    ///
+    /// # Errors
+    ///
+    /// [`PhotographReadError::Cancelled`] where `progress` was cancelled, and
+    /// the error of a photograph read that failed. Neither is kept: the next
+    /// call reads again.
+    pub(crate) fn base_colour_test(
+        &self,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<Option<Arc<ColourTest>>, PhotographReadError> {
+        let kept = &self.base_measures.colour_test;
+        if let Some(test) = kept.get() {
+            return Ok(test.clone());
+        }
+        let views: Vec<Option<ProjectedImage<'_>>> = images.iter().copied().map(Some).collect();
+        let test = match ColourTest::of_reconstruction(
+            &self.base,
+            &views,
+            pool,
+            &ClearInconsistentColourOptions::default(),
+            progress,
+        ) {
+            Ok(test) => Some(Arc::new(test)),
+            Err(ClearInconsistentColourError::Cancelled) => {
+                return Err(PhotographReadError::Cancelled)
+            }
+            Err(ClearInconsistentColourError::Photograph(e)) => return Err(e),
+            Err(_) => None,
+        };
+        Ok(kept.get_or_init(|| test).clone())
     }
 
     /// How many points this version holds: the base's, less the deletions, plus

@@ -1305,6 +1305,18 @@ node with no patch surfaces the step measures none and its row says nothing
 of one. An Undo or Redo of the step takes its surface back or brings it
 back with the track, and an Undo of the *Commit* takes it out of the node.
 
+**Where the node's colour model calibrates images, the surface's visibility
+bits are decided by colour.** A row of a calibrated image then has no data
+at the texels where its colour differs from what the point's other
+calibrated views agree on, in place of the texels its cell shift was
+against the surface at
+([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
+§ "The colour rule"). The colour test's bar is the node's, read from every
+point of its base reconstruction: the first *Masked Plane Normal* on a
+node's base reads it, which takes seconds on a reconstruction of some
+thousand points and shows as the phases `read noise floors` and `read null
+views`, and every later press on that base finds it read.
+
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its
 last round fitted), and the viewer keeps the last one per bench track for the

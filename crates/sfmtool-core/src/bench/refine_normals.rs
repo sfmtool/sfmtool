@@ -821,10 +821,23 @@ pub(super) fn refine_normals_in(
         .map_err(RefineNormalsError::BadOption)?;
     let point_count = recon.point_count();
     let asked = asked_points(options.point_indexes.as_deref(), point_count)?;
-    let [p_refine, p_write] = progress.split([0.95, 0.05]);
-
     // The copy the write needs, wrapped once for every point's steps.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
+    // The masked-plane normal judges a calibrated image's views by colour
+    // where it measures surfaces. The colour test is the value's, read here
+    // once before the points, which then all find it read.
+    let reads_colour_test = matches!(options.step, RefineNormalsStep::MaskedPlane(_))
+        && recon.point_set.patch_surface().is_some()
+        && edited.base_colour_test_is_unread();
+    let (p_refine, p_write) = if reads_colour_test {
+        let [p_colour, p_refine, p_write] = progress.split([0.03, 0.92, 0.05]);
+        let phase = p_colour.phase("colour test");
+        edited.base_colour_test(images, pool, &phase)?;
+        (p_refine, p_write)
+    } else {
+        let [p_refine, p_write] = progress.split([0.95, 0.05]);
+        (p_refine, p_write)
+    };
     let total = asked
         .as_ref()
         .map_or(point_count, |a| a.iter().filter(|&&x| x).count());
