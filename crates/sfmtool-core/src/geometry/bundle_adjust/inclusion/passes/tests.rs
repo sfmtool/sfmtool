@@ -695,7 +695,7 @@ fn an_image_whose_kept_pose_did_not_free_it_is_not_resected_again() {
     start.perturb();
     for o in start.rows_of_image(4) {
         let p = start.obs_pt[o] as usize;
-        if p < N_FINITE && p % 2 == 0 {
+        if p < N_FINITE && p.is_multiple_of(2) {
             start.uv[o] = [320.0 + 300.0 * jitter(o, 92), 240.0 + 230.0 * jitter(o, 93)];
         }
     }
