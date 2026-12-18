@@ -273,8 +273,9 @@ leave a cancel waiting for a whole ladder. A cancel inside an iteration ends it 
 as a ladder that found no downhill step. A stopped solve
 returns the state it had reached rather than an error, since it has no `Result`
 to put one in, and the caller asks `Progress::is_cancelled` again to find out.
-A solve stopped before any round accepted a step returns the state it was
-given, bit for bit: such a round writes nothing back, its adjustments are not
+A solve cancelled before its first round, or in it before that round accepted
+a step, returns the state it was given, bit for bit: a round a cancel stops
+before it accepts a step writes nothing back, its adjustments are not
 re-centred, and its direction rows come back as the caller wrote them rather
 than normalized. A trip through the solve's own representation (normalizing a
 direction, an inverse depth about an anchor, a focal scale's logarithm) need
