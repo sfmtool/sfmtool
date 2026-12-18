@@ -332,10 +332,11 @@ their own choosing.
 The trim decides inside the solve which observations take part, by each
 observation's residual alone, in pixels, and on the schedule's fixed
 timetable. [The plain solve](#the-plain-solve) runs over the observations its
-caller gives it instead, and
-[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-proposes the separate steps, run between such solves, that would make the
-decision in units of the measured noise.
+caller gives it instead, and [the decision
+steps](#deciding-inclusion-between-solves), run between such solves, make the
+decision in units of the measured noise; how they compose with the solve into
+passes is proposed in
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md).
 
 ### The in-front floor
 
@@ -547,6 +548,275 @@ A cancelled solve returns the state it reached.
 
 The plain solve has no Python binding yet; the draft binds it with its later
 steps.
+
+## Deciding inclusion between solves
+
+Four decision steps read the residuals a solve returns and decide what the
+next plain solve is given: the noise estimate `median_noise`, the image
+classes `classify_images`, the mismatch test `test_mismatches` and the track
+test `test_tracks`. They are in
+[bundle_adjust/inclusion.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion.rs)
+beside the plain solve. Each is a function of the current residual norms
+(`BundleAdjustment::residual_norms`, one per supplied observation, `+∞` where
+the residual is not valid) and of the decisions the steps before it left, and
+every bound is in units of the noise the residuals measure rather than in
+pixels. They are part of step 2 of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md);
+the resection of stuck images and the passes that compose the steps with the
+solve are not built yet.
+
+An observation or a point the steps leave out of the next solve is **set
+aside**; it stays in the reconstruction and is tested again on every call, and
+one that fits again is **re-admitted**. An image is never set aside, only
+classified.
+
+### The shared state
+
+```rust
+pub enum ImageClass { Fitting, Stuck, Unconstrained }
+pub enum ObservationInclusion { Included, Mismatch, Excluded }
+pub enum PointInclusion { Included, Inconsistent, Excluded }
+
+pub struct Inclusion {
+    pub observations: Vec<ObservationInclusion>, // n_obs
+    pub points: Vec<PointInclusion>,             // n_pt; not included takes its observations out
+    pub images: Vec<ImageClass>,                 // n_img, as classify_images last found them
+}
+
+impl Inclusion {
+    /// Every observation and point included, every image fitting.
+    pub fn everything(n_obs: usize, n_pt: usize, n_img: usize) -> Inclusion;
+    /// bundle_adjust_solve's `included`: the observation and its point both included.
+    pub fn included_observations(&self, obs_pt: &[u32]) -> Result<Vec<bool>, InclusionInputError>;
+}
+```
+
+`Inclusion` is a value the caller holds between solves, so it can run any
+step alone, run them in another order, or edit the entries by hand between
+two solves. Each entry that is not included says why: `Mismatch` and
+`Inconsistent` are the mismatch and track tests' own decisions, which they
+test again on every call, and `Excluded` is the caller's, which no step tests
+or re-admits. The reason is part of the state because a hand edit that set an
+observation aside as a mismatch would be undone by the next mismatch test
+wherever the observation's residual is small.
+
+Every step checks its whole input before it writes anything and returns an
+`InclusionInputError` rather than panicking: an array not as long as what it
+is parallel to (`Length`), an image or point index past `inclusion.images` or
+`inclusion.points` (`ImageIndex`, `PointIndex`), a residual norm that is
+negative or `NaN` (`ResidualNorm`), a noise level in a `MedianNoise` given to
+a step that is not positive and finite (`NoiseLevel`), and a setting out of
+its range (`Setting`, naming the setting and the range).
+
+### The noise estimate
+
+```rust
+pub struct MedianNoiseOptions {
+    pub min_image_observations: usize, // fewer: the image reads the capture's σ (10)
+}
+
+pub struct MedianNoise {
+    pub sigma_px: Option<f64>,            // the capture's per-axis σ; None with nothing to measure
+    pub image_sigma_px: Vec<Option<f64>>, // n_img: max(σ_image, σ), or σ under the minimum
+    pub image_observations: Vec<usize>,   // n_img: what each image's median read
+    pub observations: usize,              // what sigma_px read
+}
+
+pub fn median_noise(
+    residual_norms: &[f64],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,
+    keypoint_resolution_px: f64, // the least σ may be; positive and finite
+    options: &MedianNoiseOptions,
+) -> Result<MedianNoise, InclusionInputError>;
+```
+
+The capture's per-axis σ is the median residual norm over the included
+observations of fitting images and of points in the solve, divided by
+`√(2 ln 2)` ≈ 1.1774, the median norm of a two-dimensional Gaussian residual
+of unit per-axis spread, and never under the keypoint resolution, for the
+reason [the measured noise level](../reconstruction/batch-triangulation-api.md#the-measured-noise-level)
+is not. A residual of `+∞` is not noise and is not counted. The images and
+points the last pass set aside do not count, so a stuck image, a set-aside
+mismatch and a set-aside point do not raise it. Observations of points at
+infinity count like any other, since their residuals are pixels. The median
+comes from `sfmtool_core::numeric` ([numeric.md](../numeric.md)). It is a
+median rather than the reprojection noise's gated RMS because it decides which
+residuals are noise: the RMS keeps a tail up to 30 robust spreads, and that
+tail is what the steps test. With no observation to measure it over, as after
+a solve's degenerate exit, `sigma_px` is `None`, and the other steps then test
+nothing.
+
+An image's σ is the same median over the image's own included observations,
+whatever its class, floored at the capture's, `max(σ_image, σ)`; an image
+with fewer than `min_image_observations` reads the capture's σ. The mismatch
+and track tests read it, so that an image with a blurred or rolling-shutter
+frame is not judged by the capture's sharpest, while the floor keeps a sharp
+image's own small σ from setting aside ordinary noise. The image classes read
+the capture's σ instead, because an image's own median cannot judge the image:
+a median norm is 1.1774 times the per-axis σ, so at least half of any image's
+residuals lie within about 1.18 of its own σ, and a misplaced image, whose
+residuals are all large, raises its own σ with them and would never test as
+stuck.
+
+### The image classes
+
+```rust
+pub struct ImageClassOptions {
+    pub inlier_sigmas: f64,        // the inlier test, in units of the capture's σ (5)
+    pub stuck_fraction: f64,       // under this share within the test: stuck (0.5)
+    pub leave_stuck_fraction: f64, // a stuck image is fitting again at this share (0.6)
+    pub min_observations: usize,   // fewer of finite points: unconstrained (6)
+}
+
+pub struct ImageClassification {
+    pub observations_of_finite_points: Vec<usize>, // n_img, included
+    pub inlier_fraction: Vec<f64>,                 // n_img; NaN with none or with no σ
+    pub changed: Vec<usize>,                       // the images whose class this call changed
+}
+
+pub fn classify_images(
+    residual_norms: &[f64],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    point_at_infinity: Option<&[bool]>, // n_pt
+    noise: &MedianNoise,
+    inclusion: &mut Inclusion,          // the classes are written to inclusion.images
+    options: &ImageClassOptions,
+) -> Result<ImageClassification, InclusionInputError>;
+```
+
+An image is **unconstrained** when it has fewer than `min_observations`
+included observations of finite points: nothing in the solve corroborates its
+pose, and an observation of a point at infinity constrains its rotation but
+not its centre. It is not stuck, is never resected by these steps, and is
+reported for a person to add observations to it or remove it. An image with
+enough is **stuck** when the share of its included observations within
+`inlier_sigmas · σ`, at the capture's σ, is under `stuck_fraction`: its
+observations agree with the points poorly as a whole, which says the pose is
+wrong rather than the observations. Every other image is **fitting**. The
+share counts observations of points at infinity like any other, and an
+observation with no valid residual as outside the test, so an image turned
+until its points are behind it is stuck rather than unconstrained. With no
+capture σ no image is stuck.
+
+An image the last call classed stuck stays stuck until its share reaches
+`leave_stuck_fraction`, so that an image near `stuck_fraction` does not change
+class back and forth as a solve moves it by a little. The margin belongs to
+the stuck class alone: an unconstrained image that gains enough observations
+is classed as a fitting one would be.
+
+### The mismatch test
+
+```rust
+pub struct MismatchOptions {
+    pub set_aside_sigmas: f64, // over this · max(σ_image, σ): set aside (5); +∞ sets nothing aside
+    pub readmit_sigmas: f64,   // under this · max(σ_image, σ): re-admitted (4); ≤ set_aside_sigmas
+}
+
+pub struct MismatchReport {
+    pub set_aside: Vec<usize>,  // observations newly set aside
+    pub readmitted: Vec<usize>, // observations newly re-admitted
+}
+
+pub fn test_mismatches(
+    residual_norms: &[f64],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    protected: Option<&[bool]>, // n_obs
+    noise: &MedianNoise,
+    inclusion: &mut Inclusion,
+    options: &MismatchOptions,
+) -> Result<MismatchReport, InclusionInputError>;
+```
+
+An observation is tested where its image is fitting and its point is
+included: the image and the point agree with their other observations, so an
+observation over `set_aside_sigmas · max(σ_image, σ)` is the odd one out and
+is set aside as a `Mismatch`. A residual of `+∞` is over every finite bound.
+A set-aside observation is tested again on every call, at the residual its
+image and point have then, and re-admitted under the smaller
+`readmit_sigmas · max(σ_image, σ)`; without that margin an observation near
+the bound changes side as the solve moves it by a fraction of σ. Observations
+of a stuck or unconstrained image, and of a point that is not included, keep
+the state they have, so a misplaced image keeps the observations that would
+pull it back. A protected observation ([Protected
+observations](#protected-observations)) is never set aside, and one found set
+aside as a mismatch is re-admitted, as the kernel's trim never trims one.
+
+### The track test
+
+```rust
+pub struct TrackOptions {
+    pub min_track: usize,      // fewer consistent observations: set aside (2)
+    pub inlier_sigmas: f64,    // consistent within this · max(σ_image, σ) (5)
+    pub readmit_sigmas: f64,   // re-admission counts only those under this (4); ≤ inlier_sigmas
+}
+
+pub struct TrackReport {
+    pub set_aside: Vec<usize>,  // points newly set aside
+    pub readmitted: Vec<usize>, // points newly re-admitted
+}
+
+pub fn test_tracks(
+    residual_norms: &[f64],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    protected: Option<&[bool]>,
+    noise: &MedianNoise,
+    inclusion: &mut Inclusion,
+    options: &TrackOptions,
+) -> Result<TrackReport, InclusionInputError>;
+```
+
+A point's consistent observations are its included ones with a valid
+residual that lie within `inlier_sigmas · max(σ_image, σ)` where the image is
+fitting. An observation of a stuck or unconstrained image is not judged and
+counts as consistent, as the mismatch test leaves it in: its residual says the
+image's pose is wrong, not the point. An included point with fewer than
+`min_track` consistent observations is set aside as `Inconsistent`, with its
+observations, and a set-aside point is re-admitted when `min_track` of its
+observations are consistent under the smaller `readmit_sigmas` bound, the same
+margin as the mismatch test's. An included protected observation counts as
+consistent whatever its residual, and its point is never set aside, since that
+would set the protected observation aside with it, as the kernel's `min_track`
+never drops one. Points at infinity are tested like finite ones: the bound is
+in pixels, and a direction is held by two observations as a point is.
+
+```rust
+let mut inclusion = Inclusion::everything(uv.len(), points.len(), quats.len());
+let noise = median_noise(
+    &solve.residual_norms, &obs_img, &obs_pt, &inclusion,
+    keypoint_resolution_px, &MedianNoiseOptions::default(),
+)?;
+let classes = classify_images(
+    &solve.residual_norms, &obs_img, &obs_pt, Some(&point_at_infinity),
+    &noise, &mut inclusion, &ImageClassOptions::default(),
+)?;
+test_mismatches(
+    &solve.residual_norms, &obs_img, &obs_pt, None,
+    &noise, &mut inclusion, &MismatchOptions::default(),
+)?;
+test_tracks(
+    &solve.residual_norms, &obs_img, &obs_pt, None,
+    &noise, &mut inclusion, &TrackOptions::default(),
+)?;
+let included = inclusion.included_observations(&obs_pt)?; // the next solve's set
+```
+
+**The defaults.** The 5σ inlier test, the stuck share of 0.5 and the 5σ
+mismatch bound over the per-image σ floored at the capture's are the values
+the draft's measurements used. The others are provisional and unmeasured:
+`leave_stuck_fraction` 0.6 and both `readmit_sigmas` 4, the margins;
+`min_observations` 6, twice the three observations that fix a pose exactly,
+so that an image's pose is over-determined; and `min_image_observations` 10.
+
+**Cost.** Each step is one or two passes over the observations and one over
+the images or points, with a median over each image's residuals read from one
+buffer grouped by image, so the whole is linear in the observations: well
+under a second at 10,000 images and 4 million observations. They take no
+`Progress`.
 
 ## The solve
 
@@ -2197,6 +2467,41 @@ Python's point of view).
   - *Cancellation and refusals.* A cancelled `Progress` returns the state it
     was given; each refusal of the solve's own settings, and a kernel refusal,
     is returned before the state moves.
+- **The decision steps**
+  ([bundle_adjust/inclusion/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/tests.rs)),
+  on synthetic residual norms whose answer is known:
+  - *The noise estimate.* On 4,000 Gaussian residuals of per-axis σ 0.5 it
+    reads 0.5 within 5%, over four standard errors of a median of that many;
+    adding a stuck image's residuals, set-aside mismatches, a set-aside point,
+    excluded observations and `+∞` residuals leaves it bit for bit; an image's
+    σ is the capture's where its own is smaller or it has too few
+    observations, and its own median where that is larger; the keypoint
+    resolution floors it.
+  - *The image classes.* A misplaced image, nearly all of whose residuals are
+    within five of its own σ, is stuck at the capture's σ, and the next pass's
+    σ no longer counts it; an image with five observations far off is
+    unconstrained, one with six stuck, one with none unconstrained, and one
+    whose residuals are all `+∞` stuck; over repeated calls with shares of
+    45% to 62% the margin changes the class twice where no margin changes it
+    four times.
+  - *The mismatch test.* Only observations of fitting images and included
+    points are set aside, a `+∞` residual among them; a set-aside observation
+    in a stuck image and an excluded one keep their state; each image's σ sets
+    its bound; over residuals stepping across 5σ the margin sets aside and
+    re-admits once each where no margin flips at every step.
+  - *The track test.* A point with one consistent observation is set aside,
+    whether the others are far off, set aside or not valid; an observation of
+    a stuck image counts; each image's σ is read; re-admission waits for the
+    margin.
+  - *Protected observations, points at infinity and no σ.* A protected
+    observation is never set aside, and a set-aside one or its point is
+    re-admitted; observations of points at infinity count in an image's share
+    but not toward placing it, and are set aside and hold tracks like any
+    other; with every residual `+∞` there is no σ and no step changes
+    anything.
+  - *Refusals.* Each step refuses each array of the wrong length, index out of
+    range, invalid residual norm, noise level and setting out of range, and
+    writes nothing when it does.
 
 ## Points at infinity
 

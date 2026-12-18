@@ -427,6 +427,12 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
          per-image prior's derivation weighs each image's deviation by",
     ),
     (
+        "sfmtool-core/src/geometry/bundle_adjust/inclusion.rs",
+        "median_noise",
+        "delegates: the noise estimate of the bundle adjustment's decision steps, \
+         the shared median of the residual norms it gathers",
+    ),
+    (
         "sfmtool-core/src/numeric.rs",
         "median_in_place",
         "the shared median itself",
