@@ -52,7 +52,12 @@ use crate::reconstruction::triangulation::{
 use crate::CameraIntrinsics;
 
 mod inclusion;
-pub use inclusion::{bundle_adjust_solve, BundleSolveOptions};
+pub use inclusion::{
+    bundle_adjust_solve, classify_images, median_noise, test_mismatches, test_tracks,
+    BundleSolveOptions, ImageClass, ImageClassOptions, ImageClassification, Inclusion,
+    InclusionInputError, MedianNoise, MedianNoiseOptions, MismatchOptions, MismatchReport,
+    ObservationInclusion, PointInclusion, TrackOptions, TrackReport,
+};
 mod reduced_system;
 use reduced_system::{
     camera_normal_equations, eliminate_points, image_points, solve_reduced, PointElimination,
