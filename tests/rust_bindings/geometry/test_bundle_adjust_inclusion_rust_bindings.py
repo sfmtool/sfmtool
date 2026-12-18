@@ -250,7 +250,9 @@ def test_the_steps_refuse_bad_input():
     with pytest.raises(ValueError, match=r"residual_norms\[3\] is NaN"):
         geometry.median_noise(bad, obs_image, obs_point, inclusion, 0.01)
     with pytest.raises(ValueError, match="residual_norms has 39 entries"):
-        geometry.decide_mismatches(residuals[:-1], obs_image, obs_point, noise, inclusion)
+        geometry.decide_mismatches(
+            residuals[:-1], obs_image, obs_point, noise, inclusion
+        )
     with pytest.raises(ValueError, match="keypoint_resolution_px"):
         geometry.median_noise(residuals, obs_image, obs_point, inclusion, 0.0)
     with pytest.raises(ValueError, match="readmit_sigmas"):
