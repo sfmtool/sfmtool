@@ -42,8 +42,9 @@ of the views of a surface it measures (§ "What is written").
 Python calls it as `SfmrReconstruction.clear_inconsistent_colour`
 ([python-bindings.md § "Clearing inconsistent colour"](../../python-bindings.md#clearing-inconsistent-colour)),
 and `sfm xform --clear-inconsistent-colour` runs it
-([clear-inconsistent-colour-command.md](../../cli/reconstruction/xform/clear-inconsistent-colour-command.md)).
-It has no viewer edit.
+([clear-inconsistent-colour-command.md](../../cli/reconstruction/xform/clear-inconsistent-colour-command.md)),
+and SfM Explorer runs it as the `Clear Inconsistent Colour` edit
+([clear-inconsistent-colour.md](../../gui/edits/clear-inconsistent-colour.md)).
 
 ```rust
 pub const MAX_FLAGGED_SHARE_SURFACE: f32 = 0.33;

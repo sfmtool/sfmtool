@@ -106,6 +106,7 @@ impl Command {
             Command::CalibrateColourModel { .. } => "calibrate_colour_model",
             Command::CalibrateUncalibratedImages { .. } => "calibrate_uncalibrated_images",
             Command::DropColourModel { .. } => "drop_colour_model",
+            Command::ClearInconsistentColour { .. } => "clear_inconsistent_colour",
             Command::GetBench { .. } => "get_bench",
             Command::GetBenchTrack { .. } => "get_bench_track",
             Command::CreateBenchCluster { .. } => "create_bench_cluster",
@@ -270,6 +271,9 @@ impl Command {
                 reconstruction_label,
             }
             | Command::DropColourModel {
+                reconstruction_label,
+            }
+            | Command::ClearInconsistentColour {
                 reconstruction_label,
             }
             // The one bench step that writes the reconstruction. Every other
@@ -504,6 +508,7 @@ impl Command {
             | Command::CalibrateColourModel { .. }
             | Command::CalibrateUncalibratedImages { .. }
             | Command::DropColourModel { .. }
+            | Command::ClearInconsistentColour { .. }
             // The two bench steps whose row is an `Edit`, because each is one
             // (`specs/gui/edits/commit-track.md`, `specs/gui/measurement-view.md`).
             | Command::CommitBenchTrack { .. }

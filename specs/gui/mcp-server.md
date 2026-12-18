@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-two tools. Twenty-eight read -- twenty-seven that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety-four
+One hundred and thirty-three tools. Twenty-eight read -- twenty-seven that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety-five
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -264,6 +264,7 @@ spelling").
 | `calibrate_colour_model` | write | Calibrate one reconstruction's colour model jointly from its photographs, as one version, on a worker thread |
 | `calibrate_uncalibrated_images` | write | Calibrate the images of one reconstruction's colour model that are not calibrated, against its calibrated records, as one version, on a worker thread |
 | `drop_colour_model` | write | Reset one reconstruction's colour model to the identity model, as one version, on a worker thread |
+| `clear_inconsistent_colour` | write | Judge every view of one reconstruction by colour through its colour model and retire the views that differ over too much of their patch, as one version, on a worker thread |
 
 **The bench**
 
@@ -357,7 +358,7 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the twenty-seven reads and `screenshot` carry
-`readOnlyHint: true`, the ninety-four writes `destructiveHint: false` (none of
+`readOnlyHint: true`, the ninety-five writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made or loses a change no undo
 brings back: `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
@@ -5054,7 +5055,8 @@ table that say so: this one, `open_reconstruction`,
 `fill_surface_gaps`,
 `convert_to_embedded_patches`, `convert_to_patch_surfaces`,
 `drop_patch_surfaces`, `calibrate_colour_model`, `calibrate_uncalibrated_images`,
-`drop_colour_model`, `create_track_at_pixel`, `find_nearby_tracks`, `build_index_files`, and the
+`drop_colour_model`, `clear_inconsistent_colour`, `create_track_at_pixel`,
+`find_nearby_tracks`, `build_index_files`, and the
 bench's `fit_bench_track`, `fit_bench_track_normal`, `set_bench_track_stage`,
 `search_bench_track_descriptors` and `search_bench_track_geometry`. Each starts
 one of the operations `background::Operation` declares, and each answers
@@ -5554,6 +5556,44 @@ in its order (no inline keypoint, no patch frame, no posed image);
 `calibrate_uncalibrated_images` also on a colour model with no calibrated
 image, in the core's sentence, and on one whose every image is calibrated;
 `drop_colour_model` on a node that holds the identity model.
+
+### `clear_inconsistent_colour`
+
+The Scene tree's `Clear Inconsistent Colour`
+([edits/clear-inconsistent-colour.md](edits/clear-inconsistent-colour.md)):
+every view of every point judged by colour through the colour model, and the
+views that differ from their point's other views over too much of their patch
+retired ([../core/reconstruction/clear-inconsistent-colour.md](../core/reconstruction/clear-inconsistent-colour.md)).
+
+```jsonc
+// clear_inconsistent_colour { "reconstruction_label": "dino" }
+```
+
+It runs `clear_inconsistent_colour_at_views` at the step's default settings,
+reading the photograph of every image some point observes; one that cannot be
+read refuses the run. It writes no visibility bit. It is a **bulk edit**: a
+point left with fewer than two observations is dropped, and the surviving
+points after it are renumbered, so a point index an agent read before the call
+may no longer mean what it meant. It runs on a worker thread and answers as
+`prune_covered_observations` does, with `"operation": "Clear inconsistent
+colour"` in a handle; a cancelled one pushes no version. The `label` is the
+version's, which counts the views retired, and the `report` the Action Log
+sentence, in the words of
+[clear-inconsistent-colour.md](edits/clear-inconsistent-colour.md#the-version):
+
+```jsonc
+{ "reconstruction_label": "dino", "cursor": "v2", "serial": "v2",
+  "label": "Cleared inconsistent colour in dino: 419 of 23432 judged views retired",
+  "report": "Cleared inconsistent colour in dino: 419 of 23432 judged views retired; bar 6.84, minimum region 19 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21829 clean, 1184 kept whole, 419 retired; flagged 1603 views: 579 brighter, 228 darker, 796 mostly chroma; reference view flagged: 61 points (replaced by a view with no flagged texel 61) (v1 → v2)",
+  "dirty": true, "changed": true }
+```
+
+A run that retires no view and chooses no reference again pushes no version
+and replies `"changed": false`, its report reading *"Cleared inconsistent
+colour in dino: nothing changed; …"*. It is refused at once, in the sentence
+its greyed entry in the Scene tree carries: on a colour model that calibrates
+no image (`calibrate_colour_model` first) and on a node whose observations
+carry no inline keypoint.
 
 ### `retriangulate_point` / `retriangulate_all_points`
 
@@ -7992,7 +8032,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-two tools**, twenty-eight of them reads, six of the
+- **The catalog is one hundred and thirty-three tools**, twenty-eight of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

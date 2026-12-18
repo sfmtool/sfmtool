@@ -1603,6 +1603,38 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 json!({ "reconstruction_label": DINO }),
             )],
         },
+        ToolSpec {
+            name: "clear_inconsistent_colour",
+            description: "Clear one reconstruction's inconsistent colour, as one version: \
+                          every view of every point is compared, texel by texel and through \
+                          the colour model, with what the point's other views agree on, a view \
+                          is flagged where it differs by more than the reconstruction's own \
+                          near-identical view pairs differ, and a view whose flagged share of \
+                          its patch is over its point's limit (0.33 with a patch surface, 0.5 \
+                          on a flat patch) is retired: its observation removed, and a point \
+                          left with fewer than two observations dropped. A flagged reference \
+                          view is chosen again. Writes no visibility bit. At the step's default \
+                          settings, as sfm xform --clear-inconsistent-colour does. Reads the \
+                          photograph of every image some point observes; one that cannot be \
+                          read refuses the run. A bulk edit, so the surviving points are \
+                          renumbered where a point is dropped. On a worker thread, replying as \
+                          prune_covered_observations does, with the Action Log's sentence as \
+                          report: the views retired (also in the version's label), the bar \
+                          and the minimum region and what they were read from, the views \
+                          judged, clean, kept whole and retired, the directions of the flagged \
+                          views, the views not judged with their reasons, the points whose \
+                          reference view was flagged and the points dropped. A run that changes \
+                          nothing pushes no version and replies changed: false. Refused on a \
+                          reconstruction whose colour model calibrates no image \
+                          (calibrate_colour_model first) and on one with no inline keypoints.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![example(
+                "Retire the views whose colour differs from their point's other views",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
     ]
 }
 

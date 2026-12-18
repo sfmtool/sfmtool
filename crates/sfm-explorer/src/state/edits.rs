@@ -893,6 +893,7 @@ impl DecodedViews {
 
 mod colour_model;
 mod fill_surface_gaps;
+mod inconsistent_colour;
 mod patch_surfaces;
 mod refine_all_normals;
 mod refit_all_points;
@@ -910,6 +911,10 @@ pub(crate) use fill_surface_gaps::tests::{filled_state, gap_state, mixed_report}
 pub(crate) use fill_surface_gaps::{fill_surface_gaps_refusal, FillSurfaceGapsRun};
 #[cfg(feature = "mcp")]
 pub(crate) use fill_surface_gaps::{refusal_counts, worst_first};
+pub(crate) use inconsistent_colour::{
+    clear_inconsistent_colour_refusal, CLEAR_INCONSISTENT_COLOUR,
+    CLEAR_INCONSISTENT_COLOUR_OPERATION,
+};
 pub(crate) use patch_surfaces::{drop_patch_surfaces_refusal, to_patch_surfaces_refusal};
 pub(crate) use refine_all_normals::{refine_refusal, RefineAllNormalsStep};
 pub(crate) use refit_all_points::refit_refusal;

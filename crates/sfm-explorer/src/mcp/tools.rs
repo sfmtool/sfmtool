@@ -674,6 +674,9 @@ pub(crate) fn parse(
         "drop_colour_model" => Command::DropColourModel {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
+        "clear_inconsistent_colour" => Command::ClearInconsistentColour {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
         "retriangulate_point" => Command::RetriangulatePoint {
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,

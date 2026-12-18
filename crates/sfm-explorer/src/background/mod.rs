@@ -469,6 +469,24 @@ impl Operation {
         quiet: false,
     };
 
+    /// One node's inconsistent colour cleared: every view of every point
+    /// judged by colour through the colour model, and the views flagged over
+    /// their point's limit retired, as `sfm xform --clear-inconsistent-colour`
+    /// does (`specs/gui/edits/clear-inconsistent-colour.md`).
+    ///
+    /// Cancellable because the photographs are decoded with the flag polled
+    /// between them, and `clear_inconsistent_colour_at_views` polls it
+    /// between the points it reads and hands back
+    /// `ClearInconsistentColourError::Cancelled` with nothing built.
+    pub(crate) const CLEAR_INCONSISTENT_COLOUR: Operation = Operation {
+        name: crate::state::edits::CLEAR_INCONSISTENT_COLOUR_OPERATION,
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
     /// Every point of one node re-solved from its own observations, at the
     /// poses and the lenses the value already holds
     /// (`specs/gui/edits/retriangulate-point.md`).
@@ -1001,7 +1019,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 36] = [
+    pub(crate) const ALL: [Operation; 37] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -1011,6 +1029,7 @@ impl Operation {
         Operation::CALIBRATE_COLOUR_MODEL,
         Operation::CALIBRATE_IMAGES_NOT_CALIBRATED,
         Operation::DROP_COLOUR_MODEL,
+        Operation::CLEAR_INCONSISTENT_COLOUR,
         Operation::RETRIANGULATE_ALL_POINTS,
         Operation::REFIT_ALL_POINTS,
         Operation::REFINE_ALL_NORMALS,
