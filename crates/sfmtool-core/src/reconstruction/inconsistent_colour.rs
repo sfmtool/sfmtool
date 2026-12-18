@@ -1055,7 +1055,7 @@ fn write_back(
         .collect();
     let reference_changes = {
         let _phase = p_reference.phase("choose references");
-        choose_references(context, recon, observations, &retired, p_reference)?
+        choose_references(context, observations, &retired, p_reference)?
     };
     if let Some(references) = out.point_set.reference_observations.as_mut() {
         for change in &reference_changes {
@@ -1559,16 +1559,16 @@ fn judge_point(
 /// has after the step: the reference-view rule's choice among its judged
 /// views that keep their observation and have no flagged texel; the least
 /// flagged of them where every one has some; the rule's choice among the
-/// views not judged where every judged view was retired. `out` holds every
-/// observation of the input.
+/// views not judged where every judged view was retired. The views are
+/// rendered through the input's surfaces and bits, which the step does not
+/// change.
 fn choose_references(
     context: &Context<'_>,
-    out: &SfmrReconstruction,
     observations: &[ObservationColourDecision],
     retired: &[bool],
     progress: &Progress<'_>,
 ) -> Result<Vec<ReferenceChange>, ClearInconsistentColourError> {
-    let set = &out.point_set;
+    let set = &context.recon.point_set;
     if set.reference_observations.is_none() {
         return Ok(Vec::new());
     }
@@ -1641,7 +1641,7 @@ fn choose_references(
                 Some(candidates[0])
             } else {
                 context
-                    .rule_reference(out, i, &candidates, sampler, progress)?
+                    .rule_reference(i, &candidates, sampler, progress)?
                     .map(|k| candidates[k])
             };
             match chosen {
@@ -1664,11 +1664,10 @@ fn choose_references(
 impl Context<'_> {
     /// The reference-view rule's choice among the rows `candidates` of the
     /// cloud's point `i`, as an index into them, rendered through the
-    /// surfaces and bits `out` holds. `None` where the rule finds no
-    /// eligible view, or a candidate's image has no photograph.
+    /// input's surfaces and bits. `None` where the rule finds no eligible
+    /// view, or a candidate's image has no photograph.
     fn rule_reference(
         &self,
-        out: &SfmrReconstruction,
         i: usize,
         candidates: &[usize],
         sampler: SamplerChoice,
@@ -1676,7 +1675,7 @@ impl Context<'_> {
     ) -> Result<Option<usize>, ClearInconsistentColourError> {
         let patch = &self.cloud.patches[i];
         let p = self.cloud.point_indexes[i] as usize;
-        let set = &out.point_set;
+        let set = &self.recon.point_set;
         let mut views: Vec<ProjectedImage<'_>> = Vec::with_capacity(candidates.len());
         for &row in candidates {
             let Some(view) = self.views[set.tracks[row].image_index as usize] else {

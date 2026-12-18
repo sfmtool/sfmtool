@@ -11,11 +11,11 @@ in front of it, a highlight or sheen lies on it, or a shadow moved. The
 step compares each view with the point's other views texel by texel, and
 where it differs by more than two nearly identical views of the same
 reconstruction differ, the view is flagged there, and its observation is
-retired where too much of its patch differs. It writes no visibility bit. The step, its statistic, its rule and
-the words this spec uses (**judged**, **not judged**, **flagged**, **flagged
-share**, **clean**, **kept whole**, **retired**, **flat point**,
-**near-identical pair**, **null view**, **bar**, **minimum region**) are
-specified in
+retired where too much of its patch differs. It writes no visibility bit.
+The step, its statistic, its rule and the words this spec uses
+(**judged**, **not judged**, **flagged**, **flagged share**, **clean**,
+**kept whole**, **retired**, **flat point**, **near-identical pair**,
+**null view**, **bar**, **minimum region**) are specified in
 [core/reconstruction/clear-inconsistent-colour.md](../../../core/reconstruction/clear-inconsistent-colour.md).
 
 ## Command syntax

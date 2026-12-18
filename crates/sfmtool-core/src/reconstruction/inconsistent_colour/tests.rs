@@ -759,18 +759,31 @@ fn the_step_leaves_every_visibility_bit_as_stored() {
     // A measured reconstruction whose test point's views in images 2 and 3
     // hold a cleared block, as the masked-plane normal's cell-shift test
     // leaves one, though the surface's geometry sees every texel. A block in
-    // image 0 flags the test point's view there under the limit, and a cover
-    // in image 4 retires the views under it.
+    // image 1 flags the test point's reference view there under the limit,
+    // so its reference is chosen again and its bitmap rendered again; a
+    // cover in image 4 retires the views under it.
     let recon = with_cleared_block(&with_cleared_block(&measured(), 2), 3);
     let (x, y) = keypoint_pixel(demo(), 4);
-    let pixels = painted(&with_block(OTHER_ROW, 12, 235), 4, x - 20, y - 20, 40, 235);
+    let pixels = painted(
+        &with_block(REFERENCE_ROW, 12, 235),
+        4,
+        x - 20,
+        y - 20,
+        40,
+        235,
+    );
     let (out, report) = run(&recon, &pixels, &wide());
     let decision = |row: usize| report.observations[row].decision;
-    assert_eq!(decision(OTHER_ROW), ColourDecision::KeptWhole);
+    assert_eq!(decision(REFERENCE_ROW), ColourDecision::KeptWhole);
     assert_eq!(decision(4), ColourDecision::Retired);
-    for row in [2, 3] {
+    for row in [OTHER_ROW, 2, 3] {
         assert_eq!(decision(row), ColourDecision::Clean, "row {row}");
     }
+    let change = (report.reference_changes.iter())
+        .find(|c| c.point == POINT as u32)
+        .unwrap();
+    assert_eq!(change.outcome, ReferenceOutcome::ReplacedByUnflagged);
+    assert_eq!(report.remade, RemadeBitmaps::RenderedAgain);
     assert!(report.changed);
     // Every view kept holds exactly the bits it held, the cleared blocks of
     // the clean views and the full row of the flagged one included.
@@ -784,7 +797,7 @@ fn the_step_leaves_every_visibility_bit_as_stored() {
             "row {row}"
         );
     }
-    assert!(!all_set(&out, 2) && all_set(&out, OTHER_ROW));
+    assert!(!all_set(&out, 2) && all_set(&out, REFERENCE_ROW));
     out.point_set.validate_patch_surface().unwrap();
 }
 
@@ -1009,8 +1022,7 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
             };
             gone[row] = retired[row];
         }
-        let changes =
-            choose_references(&context, recon, &observations, &gone, &Progress::none()).unwrap();
+        let changes = choose_references(&context, &observations, &gone, &Progress::none()).unwrap();
         assert_eq!(changes.len(), 1);
         (changes[0].to_image, changes[0].outcome)
     };
@@ -1067,6 +1079,38 @@ fn a_second_run_on_a_result_with_no_view_retired_makes_the_same_decisions_and_ch
     );
     assert!(!again.changed && again.reference_changes.is_empty());
     assert_eq!(second.point_set.tracks.len(), 395);
+}
+
+#[test]
+fn a_view_is_judged_at_its_stored_keypoint() {
+    // A block beside the test point's tile in image 0, five pixels clear of
+    // it. At its keypoint the view is clean; with the keypoint 16 pixels
+    // towards the block its tile takes the block in and is flagged, and with
+    // the keypoint put back it is clean again.
+    let (x, y) = keypoint_pixel(demo(), OTHER_ROW);
+    let pixels = painted(&demo_pixels(), 0, x + 18, y - 7, 14, 235);
+    let options = wide_keeping();
+    let recon = measured();
+    let (_, right) = run(&recon, &pixels, &options);
+    assert_eq!(
+        right.observations[OTHER_ROW].decision,
+        ColourDecision::Clean
+    );
+
+    let mut misplaced = recon.clone();
+    misplaced.point_set.keypoints_xy.as_mut().unwrap()[[OTHER_ROW, 0]] += 16.0;
+    let (out, wrong) = run(&misplaced, &pixels, &options);
+    let view = wrong.observations[OTHER_ROW];
+    assert_eq!(view.decision, ColourDecision::KeptWhole);
+    assert!(view.flagged_texels >= 40, "{view:?}");
+
+    let mut fixed = out;
+    fixed.point_set.keypoints_xy = recon.point_set.keypoints_xy.clone();
+    let (_, after) = run(&fixed, &pixels, &options);
+    assert_eq!(
+        after.observations[OTHER_ROW].decision,
+        ColourDecision::Clean
+    );
 }
 
 #[test]

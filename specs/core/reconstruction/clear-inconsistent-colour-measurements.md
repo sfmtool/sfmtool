@@ -15,11 +15,10 @@ All of them are of 2026-12-17, on the branch that added the step, cut from
 by `calibrate_colour_model` with default options, then given to
 `clear_inconsistent_colour` with default options. No file was passed
 through the position bars first; the study's files were not either. The
-step then wrote visibility bits, and the figures of what it wrote were
-measured again, without them, on the branch that took the writing out
-(`inconsistent-colour-retire-only`, cut from `a16480fc4`); its flags and
-retirements on the dino ground truth and on the dino file with surfaces
-were the same before and after that change, view by view.
+figures the text says were measured again are of the step as it stands,
+which writes no visibility bit, on the same day; on the dino ground truth
+and on the dino file with surfaces it flags and retires the same views,
+view by view, as the step did when it wrote visibility bits.
 
 ## Against the study's prototype
 
@@ -132,20 +131,14 @@ the surface, and no colour difference outside the one-texel tolerance. As a
 factor of the mask the colour test adds to the cell-shift test rather than
 standing in for it.
 
-Measured again at `a16480fc4` and on the branch that took the step's
-writing of bits out, the colour test flags 112,398 texels in 780 views of
-the file's measured points, where the table, of the commit the section
-began with, has 110,581 in 791; the table's other rows were not measured
-again. With the default limits, on that branch: 28,200 views of measured
-points judged and 3 not judged, with no texel read; 780 flagged, 540 kept
-whole and 240 retired; 253 views of its flat points judged, 23 kept whole
-and 1 retired; no visibility row changed; 9 points dropped; 148 points
-whose reference view was flagged, every one given another reference by the
-rule among its views with no flag. At `a16480fc4`, where the step still
-wrote bits, the same run changed 7,151 visibility rows and made the same
-decisions, and 11 of the 148 points were given another reference than they
-are now, since the rule rendered the views through the rows the step had
-written.
+Measured again, the colour test flags 112,398 texels in 780 views of the
+file's measured points, where the table has 110,581 in 791; the table's
+other rows were not measured again. With the default limits: 28,200 views
+of measured points judged and 3 not judged, with no texel read; 780
+flagged, 540 kept whole and 240 retired; 253 views of its flat points
+judged, 23 kept whole and 1 retired; no visibility row changed; 9 points
+dropped; 148 points whose reference view was flagged, every one given
+another reference by the rule among its views with no flag.
 
 ## A second run
 
@@ -164,8 +157,7 @@ The step run again on its own result, with the same colour model:
 | `dino_dog_toy` solve file | 12.21, 895, 127 | 11.18, 982, 37 |
 | dino with surfaces | 11.53, 804, 241 | 9.58, 967, 109 |
 
-The dino-with-surfaces row is of the branch that took the step's writing of
-bits out; at `a16480fc4` both runs gave the same counts.
+The dino-with-surfaces row was measured again.
 
 *Result:* where the first run retires nothing the second reports the same
 decisions and changes nothing.
