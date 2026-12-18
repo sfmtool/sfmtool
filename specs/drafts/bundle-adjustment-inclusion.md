@@ -112,7 +112,8 @@ a direction's observation has a residual like any other.
 ### Words
 
 An observation or a point the steps leave out of the next solve is
-**set aside**; an image is never set aside, only classified. It stays in the reconstruction and is tested again on every
+**set aside**; an image is never set aside, only classified. A set-aside
+observation or point stays in the reconstruction and is tested again on every
 pass, and a set-aside observation that fits again is **re-admitted**. The
 words are not *trim*, which is the schedule's word this replaces, nor
 *retire*, which removes an observation from the reconstruction
@@ -223,8 +224,9 @@ pub fn median_noise(
 ```
 
 The capture's per-axis σ is the median residual norm over the included
-observations of fitting images and of points in the solve, divided by 1.1774, `√(2 ln 2)`, the median norm of a two-dimensional Gaussian
-residual of unit per-axis spread. The median comes from
+observations of fitting images and of points in the solve, divided by
+1.1774, `√(2 ln 2)`, the median norm of a two-dimensional Gaussian residual of
+unit per-axis spread. The median comes from
 `sfmtool_core::numeric` ([numeric.md](../core/numeric.md)). It is measured
 again after every solve, since the residuals shrink as the solve improves,
 and the images and points the last pass left out do not count toward it. It is
@@ -362,12 +364,12 @@ pub fn test_mismatches(
 ```
 
 An observation is a mismatch when its residual is over `set_aside_sigmas ·
-max(σ_image, σ)` while its image is fitting and its point is in the solve: the image
-and the point agree with their other observations, so this one is the odd one
-out. Observations of a stuck or unconstrained image are never tested, so a
-misplaced image keeps the observations that would pull it back. Every
-set-aside observation is tested again on every pass, at the residual its
-point and image have then, so a later pass that moves either can re-admit it.
+max(σ_image, σ)` while its image is fitting and its point is in the solve: the
+image and the point agree with their other observations, so this one is the
+odd one out. Observations of a stuck or unconstrained image are never tested,
+so a misplaced image keeps the observations that would pull it back. Every
+set-aside observation is tested again on every pass, at the residual its point
+and image have then, so a later pass that moves either can re-admit it.
 
 ### (f) Track consistency
 
@@ -445,13 +447,14 @@ pub fn bundle_adjust_in_passes(
 ) -> Result<AdjustmentPasses, AdjustmentPassesError>; // a BaInputError or an InclusionInputError
 ```
 
-Each pass: measure σ, classify the images, resect the stuck ones, test the
-mismatches, test the tracks, re-triangulate the points whose observations
-changed, then solve. The passes stop when one changes no image's class and
-fewer than `settled_fraction` of the observation and point decisions, or at
-`max_passes`. A cancel returns the state reached, with `end: Stopped`, as the
-kernel returns a stopped solve. With `max_passes: 1` and every test off, the
-call is one plain solve over `inclusion`.
+Each pass: measure σ, classify the images and record the classes in the
+`Inclusion`, resect the stuck ones, test the mismatches, test the tracks,
+re-triangulate the points whose observations changed, then solve. The passes
+stop when one changes no image's class and fewer than `settled_fraction` of
+the observation and point decisions, or at `max_passes`. A cancel returns the
+state reached, with `end: Stopped`, as the kernel returns a stopped solve.
+With `max_passes: 1` and every test off, the call is one plain solve over
+`inclusion`.
 
 ### (i) What each step reports
 
@@ -540,12 +543,13 @@ the first step's test, on the kernel's test scenes.
 
 **Tests of the steps.** Each step on a synthetic scene with what it must find:
 injected mismatches in fitting images (set aside), an observation set aside
-while its point was displaced (re-admitted once the point is moved back), an image displaced far from its pose
-(stuck, resected, then fitting), an image with three observations
-(unconstrained, never resected), a track with one consistent observation
-(set aside), a borderline observation over several passes (no reversal inside
-the margin), and points at infinity in each. Then the passes on the test
-data's ground truths from perturbed starts, against the ground truths.
+while its point was displaced (re-admitted once the point is moved back), an
+image displaced far from its pose (stuck, resected, then fitting), an image
+with three observations (unconstrained, never resected), a track with one
+consistent observation (set aside), a borderline observation over several
+passes (no reversal inside the margin), and points at infinity in each. Then
+the passes on the test data's ground truths from perturbed starts, against the
+ground truths.
 
 **The `.sfmr` format is not affected.** The decisions live in the call's
 `Inclusion` and its report; no column records them, and the reconstruction
@@ -607,11 +611,12 @@ every observation.
 
 The 143-image capture has 7 posed images with no observations, one of them
 about 29 km from the rest, and about 30 with fewer than 10. No adjustment can
-move those. Re-resection never triggered. The approaches disagreed by 0.10° to 0.24° at the median and 1.6° to
-8.8° for the worst images, all among the weakly observed ones. The subset
-pipeline failed on one or two of three seeds. On a later version of the
-capture the passes named 773 inconsistent observations and 145 points. The
-default schedule moved the most stuck images into place on this capture.
+move those. Re-resection never triggered. The approaches disagreed by 0.10° to
+0.24° at the median and 1.6° to 8.8° for the worst images, all among the
+weakly observed ones. The subset pipeline failed on one or two of three seeds.
+On a later version of the capture the passes named 773 inconsistent
+observations and 145 points. The default schedule moved the most stuck images
+into place on this capture.
 
 ### The eight versions of the street capture
 
@@ -631,7 +636,8 @@ steadier within a capture.
 ### What is not measured
 
 - The 5σ inlier test and the per-image σ of the mismatch test, floored at the
-  capture's, were chosen after seeing the 85-image capture. They need checking on captures that were not used to choose them.
+  capture's, were chosen after seeing the 85-image capture. They need
+  checking on captures that were not used to choose them.
 - The rule for resecting stuck images on an early solve: it never triggered
   on the early-stage capture, so it is untested where it would matter most.
 - The defaults of `stuck_fraction`, `min_observations`, `readmit_sigmas`,
@@ -649,7 +655,7 @@ steadier within a capture.
   which runs a single round twice, or are derived once per pass.
 - **Why re-resection never triggered on the early-stage capture.** No RANSAC
   pose beat an image's current one there. Whether that was the rule's
-  comparison at the capture's σ, the images with no observations skewing the
+  comparison at the capture's σ, the weakly observed images raising the
   capture's σ, or the capture itself is unmeasured.
 - **Early in growth.** Whether σ from a few images is good enough, or the
   growth adjustments need a floor or the keypoint-scale prior there.
