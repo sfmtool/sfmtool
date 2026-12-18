@@ -273,6 +273,13 @@ leave a cancel waiting for a whole ladder. A cancel inside an iteration ends it 
 as a ladder that found no downhill step. A stopped solve
 returns the state it had reached rather than an error, since it has no `Result`
 to put one in, and the caller asks `Progress::is_cancelled` again to find out.
+A solve stopped before any round accepted a step returns the state it was
+given, bit for bit: such a round writes nothing back, its adjustments are not
+re-centred, and its direction rows come back as the caller wrote them rather
+than normalized. A trip through the solve's own representation (normalizing a
+direction, an inverse depth about an anchor, a focal scale's logarithm) need
+not return the same bits, and which values it moves depends on the platform's
+maths library.
 `&Progress::none()` reports nothing and never stops: every method on it is a
 branch on a null sink. Reporting changes nothing the solve computes: a run that
 reports every phase into a sink returns the same output bit for bit as one
@@ -2860,7 +2867,10 @@ Python's point of view).
     none of whose observations is given where it was; the kernel's one round,
     which also runs twice, moves that point when it is solved.
   - *Cancellation and refusals.* A cancelled `Progress` returns the state it
-    was given; each refusal of the solve's own settings, and a kernel refusal,
+    was given; so does a cancel that lands as the round opens, before its
+    first iteration, with directions not of unit length, free points in
+    inverse depth and per-image adjustments of non-zero mean, poses, points,
+    cameras and adjustments bit for bit; each refusal of the solve's own settings, and a kernel refusal,
     is returned before the state moves.
 - **The decision steps**
   ([bundle_adjust/inclusion/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/tests.rs)),
