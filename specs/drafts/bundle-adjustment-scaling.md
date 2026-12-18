@@ -6,8 +6,10 @@
 "The solve") and
 [core/reconstruction/bundle-adjust.md § Stopping the trailing solve
 early](../core/reconstruction/bundle-adjust.md#stopping-the-trailing-solve-early).
-Nothing here is decided. The measurements below are taken; the proposals are
-ranked by them, and each says what it would change in the solve's output.
+Its subset pipeline builds on
+[bundle-adjustment-inclusion.md](bundle-adjustment-inclusion.md). Nothing here
+is decided. The measurements below are taken; the proposals are ranked by
+them, and each says what it would change in the solve's output.
 
 The staged bundle adjustment eliminates the points and solves the reduced
 camera system `S` as one dense matrix, which it forms and factors again on
@@ -20,6 +22,17 @@ measures where the time goes on a 333-image walking video and proposes, for
 each range of sizes, changes that make the adjustment faster **without
 changing the problem it solves**: the same robust cost, the same prior and
 penalties, and the same minimum.
+
+It also proposes a **subset pipeline**, which does not solve the whole problem
+at once: it adjusts a small random subset of the images, places the other
+images and points against that subset in one pass, compares several random
+subsets to find the images they place differently, and then runs the passes of
+[bundle-adjustment-inclusion.md](bundle-adjustment-inclusion.md) over every
+image. It is measured on nine captures. On the walking video, from a perturbed
+start, it places the median image within 0.007° of the minimum in 6 to 13 s,
+where a full adjustment from the same start takes 135 to 175 s and does not
+converge
+([A subset of the images first](#a-subset-of-the-images-first)).
 
 ## What "the same problem" means here
 
@@ -40,6 +53,11 @@ in how close they stay to today's output:
   keep a few different observations in the next round; such a proposal is
   checked by comparing the kept sets and the final state with today's on the
   test data and on the walking video.
+- **A start near the minimum.** The subset pipeline ends near a minimum, not
+  on it, and decides what takes part by the inclusion draft's steps rather
+  than by the schedule. Where the minimum itself is needed, a full adjustment
+  runs from the pipeline's result, and it reaches the minimum a full
+  adjustment from the stored solve reaches.
 
 The scanlines race chooses between two problems, rows and columns
 ([bundle-adjust.md § The rolling-shutter
@@ -191,6 +209,23 @@ row above, 0.1). A PCG iteration cost 4.5 to 5 ms with block Jacobi or a band
 and 13 to 30 ms with the fuller incomplete Cholesky factors; the dense
 product `S·x` alone is 1.0 ms (A) and 4.2 ms (B).
 
+### Loose conjugate-gradient steps
+
+A Levenberg–Marquardt step does not need to solve `S x = b` exactly: its
+worth is the decrease of the quadratic model it predicts, `bᵀx − ½xᵀSx`.
+Stopping PCG at a relative residual of 10% gave steps that captured 99.8% to
+99.97% of the predicted decrease of the exact step, with a step error of 2.4%
+to 2.9%, in 2 to 3 times fewer iterations than stopping at 10⁻⁶. With no
+preconditioner, the residual reached 10% while the step captured 0.8% of the
+decrease, so the residual alone does not say a step is good.
+
+A loose solve still costs the forming of `S`, which is most of a ladder try.
+On A it took 0.036 s against 0.055 s for the direct solve, a saving of about
+5% of a 0.38 s iteration; on B it took 0.75 s against 0.36 s. At hundreds of
+images a cheap adjustment run often, between other steps, comes from a small
+subset of the images, which shrinks `S`, not from a loose solve of the whole
+system ([A subset of the images first](#a-subset-of-the-images-first)).
+
 ### Products without forming `S`
 
 `S·x` can be computed from its parts without forming `S`: the camera blocks
@@ -214,7 +249,9 @@ At the sizes seen now an iterative solve does not pay. The best PCG on A took
 3.3 s against about 0.36 s. Forming `S`, not factoring it, is the largest cost of a
 ladder try, and PCG on a formed `S` saves only part of the factorization;
 PCG without forming `S` saves the elimination but needs a product 20 to 30 times
-the dense one's, a hundred times or more per solve. The direct solve stays.
+the dense one's, a hundred times or more per solve. Stopping PCG early does
+not change that ([Loose conjugate-gradient
+steps](#loose-conjugate-gradient-steps)). The direct solve stays.
 Four changes make the adjustment faster at these sizes, ranked here by what
 the measurements say they are worth.
 
@@ -448,12 +485,19 @@ system.
 
 For the largest reconstructions, or where even the observations do not fit:
 
+- **A subset of the images first.** The subset pipeline below adjusts a small
+  random subset and places the rest against it, so the largest solve it runs
+  before its polish is the subset's. It is measured at 26 to 349 images; how
+  the subset's size must grow toward 10,000 images is
+  [open](#open-questions).
 - **Partitioned adjustment.** Overlapping parts of the image set are
   adjusted separately and joined over the images and points they share,
   repeating until the shared variables agree. Each pass is cheap and the
   parts run in parallel; it reaches the whole problem's minimum only when
   repeated to agreement, so it serves as a start for, or a fallback from, the
-  whole solve, not a replacement.
+  whole solve, not a replacement. One pass of it, local covisibility pieces
+  adjusted and merged once, was measured as a way to build up from a subset
+  ([Building up from a subset](#building-up-from-a-subset)).
 - **Local adjustment during growth.** Growth can already adjust a window of
   the most recent images (`ba_window`), with periodic anchor adjustments of a
   covisibility-spread subset capped at 150 images (`anchor_every`), and it
@@ -462,7 +506,8 @@ For the largest reconstructions, or where even the observations do not fit:
   The dense cluster covisibility those subsets read is built only up to 4096
   images ([core/features/cluster-covisibility.md](../core/features/cluster-covisibility.md)).
   At 10,000 images the finishing adjustment over every image is the place
-  the iterative solve is for.
+  the iterative solve is for, unless the subset pipeline's result is close
+  enough for the caller.
 
 ### Risks
 
@@ -489,14 +534,19 @@ For the largest reconstructions, or where even the observations do not fit:
 A subset of the points does not shrink `S`, whose width is set by the images
 and the released parameters, so it leaves the factorization as it is. It
 shrinks the elimination, the normal equations and the linearisation, which
-are about three quarters of an iteration in both A and B.
+are about three quarters of an iteration in both A and B. A subset of the
+images shrinks all of them and `S` too, which is why the subset pipeline
+([A subset of the images first](#a-subset-of-the-images-first)) chooses
+images rather than points.
 
 Stochastic first-order methods, which step along the gradient of a random
 subset of the residuals, do not suit this problem: the adjustment is a
 least-squares problem with a scaled condition number of 3.3·10⁴ to 1.3·10⁶, and
 a first-order method needs a number of steps that grows with the condition
 number, where a Gauss–Newton step takes the curvature into account. They also
-reach the minimum only as their step length goes to zero.
+reach the minimum only as their step length goes to zero. The subset pipeline
+is random in which images it chooses, not in its steps: each of its solves
+takes Levenberg–Marquardt steps.
 
 What can save time is a **spread subset for the early iterations**: the first
 iterations of the first round run on a subset chosen by
@@ -511,6 +561,189 @@ quarter of the observations would make an iteration about 0.9 s rather than
 35 s, less whatever extra iterations the full set then takes to settle. That
 is an upper estimate, smaller than proposal 1's on calls that race, and
 it is the first to try for a call that does not, after proposal 2.
+
+## A subset of the images first
+
+An adjustment of a small subset of the images is cheap: its `S` is as wide as
+the subset, and it linearises only the subset's observations. The subset
+pipeline adjusts such a subset, places every other image and point against it
+without adjusting them together, and repeats that from several random subsets
+to find the images one subset places badly. It then decides what takes part
+and polishes the result with the passes of
+[bundle-adjustment-inclusion.md](bundle-adjustment-inclusion.md). Its answer
+is near the minimum, not on it; a caller that needs the minimum runs a full
+adjustment from it, which then has little left to do.
+
+### The pipeline
+
+1. **Choose subsets.** For each of several seeds (three in the measurements),
+   choose a small random subset of the images. On a rig capture the subset
+   is of rig frames, each frame's images chosen together.
+2. **Adjust each subset alone**, over the observations among its images,
+   with the direct solve. The seeds' subsets are independent of one another.
+3. **Place the rest in one pass.** Resect each image outside the subset
+   against the subset's points, held fixed: a pose-only refinement from the
+   image's current pose, through its own intrinsics
+   (`ImageSet::image_intrinsics`), rolling shutter included. Then triangulate
+   every point the subset's adjustment did not place, from all the posed
+   images.
+4. **Take the consensus of the seeds.** Align each seed's result to the
+   others by a similarity, take each image's median pose over the seeds, and
+   flag the images whose poses spread over a threshold between the seeds.
+   The threshold is in units derived from the noise, or in angular units,
+   not a fixed number of degrees ([open question](#open-questions)).
+   Optionally, adjust one more subset that is made to include the flagged
+   images and their three most covisible neighbours, filled to size at
+   random, and take the flagged images' poses from it.
+5. **Polish** with the inclusion draft's passes, `bundle_adjust_in_passes`,
+   over every image: a guard in units of σ, re-resection of stuck images,
+   and mismatches set aside.
+6. **Optionally finish with a full adjustment**, for a caller that needs the
+   minimum.
+
+A consensus cannot see an error that every seed's run shares, and step 4's
+flag reads only the spread between the runs.
+
+### What exists and what is missing
+
+The pipeline is a composition of pieces that exist, the inclusion draft's
+steps, and one piece that does not.
+
+| Step | What exists | What it lacks for the pipeline |
+|------|-------------|--------------------------------|
+| 1 | A random choice needs nothing. `ClusterCovisibility::thin_to` ([cluster-covisibility.md](../core/features/cluster-covisibility.md), [covisibility-selection.md](../core/features/covisibility-selection.md)) thins to about a target count by covisibility; `select_point_subset_of_tracks` ([point-subset.md](../core/reconstruction/point-subset.md)) chooses points, not images. | The dense cluster covisibility is built only up to 4096 images. |
+| 2 | The kernel `bundle_adjust`, or the inclusion draft's `bundle_adjust_solve`, over the subset's observations. | Nothing. |
+| 3, resection | `refine_absolute_pose` ([absolute-pose.md](../core/geometry/absolute-pose.md)) refines one image's pose from a start through the camera it is given, which can be the image's own intrinsics with its rolling shutter. `resect_pose` resects one image from no pose by RANSAC. `resect_images_batch` ([batch-resection.md](../core/geometry/batch-resection.md)) resects many images in parallel against fixed points. | `refine_absolute_pose` has no batch form, and trims by a share kept and a pixel bound rather than in units of σ; `resect_images_batch` takes one `CameraIntrinsics` for every image, so it cannot use per-image intrinsics. |
+| 3, triangulation | `triangulate_unplaced_points` ([growth-steps.md](../core/geometry/growth-steps.md)) and `retriangulate_points` ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md#retriangulating-a-reconstruction)). | Nothing. |
+| 4 | `estimate_alignment` and `fit_robust_similarity` ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md)) align one set of poses to another; medians come from `sfmtool_core::numeric`. | The median pose, the spread flag and the forced subset. |
+| 5 | Nothing: the passes are proposed in the inclusion draft. | That draft's steps 1 and 2. |
+| 6 | The reconstruction-level adjustment. | Nothing. |
+
+The missing piece is a **parallel pose-only refinement**: many images' poses
+refined at once against fixed points, each through its own intrinsics with
+its rolling shutter, under a robust loss in units of σ. The experiment used
+the bundle adjuster with every point held instead, and its resection step was
+the slowest part of the pipeline, 3.1 to 4.3 s on the walking video, against
+1.4 to 1.8 s for the subset's adjustment. Each image's refinement is
+independent of every other, a 6-wide system, so the step should take a small
+part of that time.
+
+### Measurements
+
+These were taken with scripts that are not in the repository, on the
+333-image walking video and on eight more captures: a 26-image backyard
+capture (360×640), a 24-frame two-fisheye rig capture, an 85-image object
+capture (2040×1536), a 337-image close-range tabletop capture (3840×2160), a
+349-image object capture, an 80-image rig capture, a 36-image 200-megapixel
+street capture and a 143-image 200-megapixel early-stage capture. Each
+capture's reference was perturbed, rotations by about 0.2° and centres by
+about 0.5% of the scene's extent, a tenth of that on the 349-image and 200 MP
+captures. Errors are each image's rotation difference in degrees and centre
+difference as a share of the scene's extent, against the minimum: the
+reference adjusted in full. Unless a figure says otherwise the adjustments ran the default schedule.
+
+#### The walking video, at 33 images
+
+A random subset of 10% of the images, 33:
+
+| Start | Subset pipeline, steps 1 to 3 | Full adjustment |
+|-------|-------------------------------|-----------------|
+| The stored solve | 4.8 to 5.8 s: subset adjustment 1.4 to 1.8 s, resection 3.1 to 4.3 s, triangulation under 0.1 s | 16 to 19 s |
+| A perturbed start | 6.3 to 12.7 s | 135 to 175 s, not converged: every round stopped at the 60-iteration limit |
+
+The pipeline placed the median image within 0.004° to 0.007° and 0.010% to
+0.019% of the minimum, and the worst within 0.022° and 0.061%. No resection
+failed. Its median reprojection error was 0.17 to 0.18 px, against 0.156 px
+at the minimum. A full adjustment from the pipeline's result reached the
+minimum, and the pipeline with that adjustment took 30 to 55 s from the
+perturbed start.
+
+#### Choosing the subset
+
+A subset chosen by the covisibility and point-cloud distribution of
+`sfm xform --include-by-distribution`
+([select-by-distribution-command.md](../cli/reconstruction/xform/select-by-distribution-command.md))
+did no better than a random one on the whole: it was within the spread of
+random subsets on most captures, worse on two, and better for the worst image
+on one. Choosing took 58 to 112 s on the walking video and 2 to 12.5 min on
+the large captures, and one choice was stopped at 15 min, where the whole
+random pipeline takes seconds. A random subset fails by leaving parts of the
+capture weakly constrained: single runs ended up to 14.3° off on the 85-image
+object capture at 17 images, and 8° to 13° off on the tabletop.
+
+#### The consensus of three seeds
+
+The worst image, in the worst of three single runs and in their consensus:
+
+| Capture | Subset | Single run | Consensus |
+|---------|--------|------------|-----------|
+| Backyard, 26 images | not recorded | 3.64° | 0.46° |
+| Object, 85 images | 17 | 14.3° | 0.49° |
+| Tabletop, 337 images | 34 | 12.8° | 2.2° |
+| Tabletop, 337 images | 67 | 8.2° | 1.1° |
+| Object, 349 images | 35 | 3.40° | 0.81° |
+
+A flag on a spread over 0.3° or 0.3% of the extent found nearly every badly
+placed image (a recall of about 1.0), and 25% to 75% of the images it flagged
+were badly placed. A further subset made to include the flagged images and
+their three most covisible neighbours placed them 2 to 100 times better than a
+random subset of the same size, in 4 of 5 cases.
+
+#### The smallest useful subset
+
+The smallest subset whose consensus put the worst image within 1° and 1%:
+
+| Capture | Smallest subset |
+|---------|-----------------|
+| Walking video, 333 images | 6 |
+| Street, 36 images | 2 |
+| A rig capture | 2 (12 for 0.5°) |
+| Backyard, 26 images | 10 |
+| Object, 349 images | 35 (16 passed, 17 did not) |
+| Object, 85 images | about 16, and never within 0.5% |
+| Tabletop, 337 images | none |
+
+The size does not follow the image count, so a fixed share of the images would
+not suit every capture.
+
+#### Building up from a subset
+
+In place of step 3's single pass, four ways of building up from a small subset
+were tried: growing outward, coarse to fine, alternating pose and point
+refinement, and local covisibility pieces adjusted and merged. No one was best,
+each from one seed:
+
+- The single pass and alternation were the most dependable on the walking
+  video, the 349-image capture and the tabletop.
+- Coarse to fine was the most accurate where it worked, but left folds,
+  images turned far from their place: 78° to 168° on the 85-image object
+  capture and 10° on the tabletop.
+- Growing outward collapsed on the tabletop, to 44°.
+- The local pieces were the only method that worked on the 85-image object
+  capture, 0.04° to 0.06°, but were weaker and the slowest elsewhere.
+
+#### With the passes as the polish
+
+With the inclusion draft's passes as step 5, the subset's size and the way of
+building up stopped mattering on these captures. The consensus reached one
+answer at every size tested: 0.005° on the walking video from 6 images, 0.010°
+on the 349-image capture at every size, and 0.044° on the tabletop at 8 and at
+34 images. Every way of building up ended at the same place: within 0.03° on
+the 85-image object capture and at 0.044° on the tabletop. A full adjustment
+by the passes took 2 to 80 s on the captures of
+[the inclusion draft's measurements](bundle-adjustment-inclusion.md#from-perturbed-starts),
+against 83 to 600 s under the default schedule or keeping every
+observation.
+
+#### Where it does not work
+
+On the early-stage capture, which has 7 posed images with no observations and
+about 30 with fewer than 10, the pipeline broke on one or two of three seeds at
+8 and at 16 images: the cost over every observation was 0.4 to 1.8 million,
+against 31 to 59 thousand for the seeds that worked. On an early solve a full
+adjustment is the tool to use. On the street capture's eight hand-edited
+versions, the pipeline placed every version from the one that changed the
+camera model onward within 0.05° of its reference, in about 1 s per seed.
 
 ## Open questions
 
@@ -527,6 +760,25 @@ it is the first to try for a call that does not, after proposal 2.
   the iteration count enough to matter. Holding parameters changes the
   solution only along the gauge, which no residual reads, but it is a change
   to the kernel's interface that the direct solve does not need.
+- **Choosing the subset beyond random.** The distribution selection did no
+  better than random and cost minutes. Cheaper checks may: that every part of
+  the capture is covered, that every image outside the subset can be resected
+  against the subset's points, or a covisibility thinning such as
+  `ClusterCovisibility::thin_to`, which is built only up to 4096 images.
+- **The consensus threshold's units.** The flag was measured at a fixed 0.3°
+  and 0.3% of the extent. A threshold in units of the noise, such as each
+  pose's standard deviation predicted from its information block and σ, or in
+  angular units of σ over the focal length, would mean the same thing on
+  every capture; which one, and at what multiple, is not measured.
+- **When to choose the pipeline over a full adjustment.** It broke on an
+  early-stage capture where a full adjustment did not. What tells a caller,
+  before running it, that a solve is too early for it is not known.
+- **How the subset's size scales to 10,000 images.** The smallest useful
+  subset ranged from 2 to 35 images on captures of 26 to 349, and did not
+  follow the image count.
+- **The parallel pose-only refinement.** Its interface, its name, and whether
+  it extends `refine_absolute_pose` with a batch form or
+  `resect_images_batch` with per-image intrinsics.
 
 ## Steps
 
@@ -544,3 +796,18 @@ it is the first to try for a call that does not, after proposal 2.
    fits.
 6. A spread subset for the first round's early iterations, judged by the kept
    sets and final states against today's.
+
+The subset pipeline depends on steps 1 and 2 of
+[the inclusion draft](bundle-adjustment-inclusion.md#steps), the plain solve
+and the passes, and on none of the steps above. Its own steps:
+
+7. **The parallel pose-only refinement**, each image through its own
+   intrinsics and rolling shutter, under a robust loss in units of σ,
+   measured against the bundle adjuster with its points held on the walking
+   video.
+8. **The pipeline** with random subsets, several seeds, the consensus and its
+   flag, and the forced subset, reporting the flagged images; measured again
+   on the test data and on captures not used here, with the threshold's units
+   settled.
+9. **A caller**, once the measurements say when the pipeline is the right
+   choice over a full adjustment.
