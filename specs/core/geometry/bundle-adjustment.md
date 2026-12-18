@@ -2653,11 +2653,6 @@ reached; the bindings raise `InterruptedError` instead, as every binding does
 for a cancelled `Progress`, so `"stopped"` and `"cancelled"` are never
 returned. The four steps are linear in the observations and take none.
 
-Two of the steps are named `test_*`, the Rust names; in a test module that
-imported them by name, pytest would try to collect them and warn
-(`PytestCollectionWarning`) that it cannot, so the tests call them through
-the module.
-
 ## Testing requirements
 
 - **Perfect-data fixpoint**: synthetic poses/points/observations with zero
