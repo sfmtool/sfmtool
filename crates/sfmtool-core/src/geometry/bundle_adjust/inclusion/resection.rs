@@ -146,8 +146,7 @@ impl StuckResection {
 /// pose. An observation or a point the caller excluded is never read, nor a
 /// point set aside as [`PointInclusion::Inconsistent`]: fewer than
 /// `min_track` of its observations agreed with its position, so the position
-/// is not one to place a camera by. The RANSAC
-/// ([`resect_pose`](crate::geometry::resect_pose::resect_pose), with no
+/// is not one to place a camera by. The RANSAC ([`resect_pose`], with no
 /// initial pose, so that it starts from nothing rather than from the pose that
 /// is stuck) reads the observations of finite points whose point row and pixel
 /// are finite, the correspondences; an observation of a point at infinity
