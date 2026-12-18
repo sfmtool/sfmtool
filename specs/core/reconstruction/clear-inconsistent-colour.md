@@ -31,9 +31,14 @@ in colour and passes: the step is not a match test.
 The step lives in
 [inconsistent_colour.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs),
 with its statistic in
-[inconsistent_colour/statistic.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/statistic.rs)
-and its rule in
-[inconsistent_colour/rule.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/rule.rs).
+[inconsistent_colour/statistic.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/statistic.rs),
+its rule in
+[inconsistent_colour/rule.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/rule.rs),
+and the test it reads from a reconstruction before it judges a view (the
+noise floors, the bar and the minimum region) in
+[inconsistent_colour/colour_test.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/colour_test.rs).
+The masked-plane normal calls that test too, to decide the visibility bits
+of the views of a surface it measures (§ "What is written").
 Python calls it as `SfmrReconstruction.clear_inconsistent_colour`
 ([python-bindings.md § "Clearing inconsistent colour"](../../python-bindings.md#clearing-inconsistent-colour)),
 and `sfm xform --clear-inconsistent-colour` runs it
@@ -331,18 +336,30 @@ from the observations they keep.
 **The step writes no visibility bit.** Every view it keeps, flagged or
 not, judged or not, holds the bits it held before, on a measured point and
 on a flat one. A point's visibility bits are its patch surface's mask, and
-the masked-plane normal writes them: the colour test replaces the
-cell-shift rule for a view of a calibrated image, by this step's statistic,
-position tolerance, bar and minimum region
-([masked-plane-normal.md § Visibility bits](../bench/masked-plane-normal.md#visibility-bits),
-[image-photometric-model.md § Stage 2](../../drafts/image-photometric-model.md#stage-2-masking-and-judging-through-the-colour-model)).
-With one writer, a bit the masked-plane normal's cell-shift test cleared is
-not set again by this step, and a masked-plane normal run after this step
-does not undo what it decided. The two tests find different texels: on a
-file of measured surfaces the colour test flags 2% of the texels the
-cell-shift test had cleared
+the masked-plane normal writes them. For a view of a calibrated image it
+decides them by this step's test, where it is given the photograph of every
+image a point observes or its reconstruction already holds the test: it reads the same
+noise floors, bar and minimum region from the reconstruction it runs on, at
+this step's default options, renders the views of the surface it measured as this step renders
+the views of a measured point, and clears a view's bit where the rule flags
+the texel, in place of its cell-shift rule
+([masked-plane-normal.md § The colour rule](../bench/masked-plane-normal.md#the-colour-rule)).
+With one writer, a bit the masked-plane normal cleared is not set again by
+this step, and a masked-plane normal run after this step does not undo what
+it decided. The two tests find different texels: on a file of measured
+surfaces the colour test flags 2% of the texels the cell-shift test had
+cleared
 ([clear-inconsistent-colour-measurements.md § The cell-shift test's
 bits](clear-inconsistent-colour-measurements.md#the-cell-shift-tests-bits)).
+
+The two steps do not make the same decisions with the test. This step
+judges every view of a point, its reference view included, retires a view
+flagged over a limit and chooses another reference view for a point whose
+reference is flagged, and it leaves a point held or ranged by a constraint
+alone. The masked-plane normal retires nothing, leaves the bits of the
+stored bitmap's reference view, and of the view its cells are cut from, to
+the surface's geometry, and judges the views of a held or ranged point like
+any other's, since clearing a bit removes no observation.
 
 **The reference view.** Where a point's reference view has a flagged texel,
 whatever its share, the step looks for a better reference: the
@@ -389,6 +406,16 @@ exists
   and the photograph reads go through the region pool. A reconstruction
   with fewer near-identical pairs than `min_null_pairs` is rendered a
   fourth time, for the null over all views.
+- **The test has one implementation.** `ColourTest::read` fits the noise
+  floors and reads the null, the bar and the minimum region; the step calls
+  it and then judges every point, and the masked-plane normal reaches it
+  through `EditedReconstruction::base_colour_test`, which reads it once
+  for a base at `ClearInconsistentColourOptions::default()`, and only from
+  views that hold, at its camera's size, the photograph of every image a
+  point observes. One view is
+  read by one function for both, and the rule of a two-view point is part
+  of the rule both call (`flag_views`), so the two cannot differ in the
+  statistic, the position tolerance or the rule.
 - **The geometric rules have one implementation.** `surface_seen_texels`
   in
   [patch_surface/seen.rs](../../../crates/sfmtool-core/src/reconstruction/data/patch_surface/seen.rs)

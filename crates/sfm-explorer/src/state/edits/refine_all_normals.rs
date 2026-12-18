@@ -17,8 +17,8 @@
 
 use sfmtool_core::bench::normal::{GrownPlaneNormalOptions, PairwiseFlowNormalOptions};
 use sfmtool_core::bench::{
-    refine_normals, NormalError, RefineNormalsError, RefineNormalsOptions, RefineNormalsOutcome,
-    RefineNormalsReport, RefineNormalsStep,
+    refine_normals, MaskedPlaneColourTest, NormalError, RefineNormalsError, RefineNormalsOptions,
+    RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::SfmrReconstruction;
@@ -249,7 +249,22 @@ fn refine_summary(report: &RefineNormalsReport) -> String {
     if median.is_finite() {
         text.push_str(&format!(", median turn {median:.1}\u{b0}"));
     }
+    text.push_str(colour_test_clause(report.colour_test));
     text
+}
+
+/// What a run's sentence says of its colour test: nothing where the test
+/// was applied, the value has none, or the run measured no surface, and why
+/// every visibility bit was decided by cell shift where the test could not
+/// be read.
+pub(crate) fn colour_test_clause(colour_test: Option<MaskedPlaneColourTest>) -> &'static str {
+    match colour_test {
+        Some(MaskedPlaneColourTest::PhotographsMissing) => {
+            ", visibility bits decided by cell shift, as the colour test was not read and \
+             needs the photograph of every image a point observes"
+        }
+        Some(MaskedPlaneColourTest::Applied | MaskedPlaneColourTest::NotAvailable) | None => "",
+    }
 }
 
 impl AppState {

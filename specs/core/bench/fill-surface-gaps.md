@@ -69,6 +69,8 @@ pub struct FillSurfaceGapsReport {
     pub candidate_pairs: usize,
     pub refusals: SiteRefusals,
     pub sites: Vec<FillSite>, // in the order the fill-ins were written
+    // Whether the value's colour test decided the fill-ins' visibility bits.
+    pub colour_test: Option<MaskedPlaneColourTest>,
 }
 
 impl FillSurfaceGapsReport {
@@ -615,7 +617,15 @@ own check refuses.
 
 `progress` names three stages: `find sites`, which counts the candidate
 pairs as `pairs`; `measure fill-ins`, which counts the sites as `sites`; and
-`write back`. The steps of one fill-in report nothing, being one of many in a
+`write back`. Over a value whose colour model calibrates an image, a fourth
+stage, `colour test`, comes before `measure fill-ins`: the masked-plane
+normal's colour rule reads its noise floors, bar and minimum region from
+the value there, once for every fill-in
+([masked-plane-normal.md § The colour rule](masked-plane-normal.md#the-colour-rule)).
+`FillSurfaceGapsReport::colour_test` is what that reading answered:
+`Applied`, `NotAvailable`, or `PhotographsMissing` where the views lacked
+the photograph of an image some point observes, when every fill-in's bits
+are decided by cell shift. The steps of one fill-in report nothing, being one of many in a
 parallel loop, and read the run's cancel flag. A cancelled run returns
 `Cancelled` and a run in which a photograph could not be read returns
 `Photograph`; neither returns a reconstruction. The run ends with an info

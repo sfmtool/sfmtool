@@ -168,6 +168,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
             _ => None,
         },
     )?;
+    d.set_item("colour_test", fit.colour_test.map(|c| c.name()))?;
     Ok(d)
 }
 
@@ -237,7 +238,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// ``"used"`` or ``"ignored"``) with ``warm_start_reason``, and ``state``
 /// (``half_extent``, ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or
-/// ``None``, ``surface`` and ``included_texels``.
+/// ``None``, ``surface``, ``included_texels`` and ``colour_test``.
 ///
 /// In a reconstruction that holds patch surfaces the step also measures the
 /// patch's surface, as :func:`refine_normals` does for each point it turns
@@ -250,6 +251,19 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// ``"too_few_cells"``), when the track's surface is unmeasured. In a
 /// reconstruction that holds none, ``surface`` and ``included_texels`` are
 /// ``None`` and no surface is measured.
+///
+/// ``colour_test`` says how the measured surface's visibility bits were
+/// decided, and is ``None`` where no surface was measured. ``"applied"``: the
+/// reconstruction's colour test decided the bits of each view of a calibrated
+/// image, in place of the view's cell shift; the first call over ``edited``
+/// reads the test from every point's views and ``edited``'s base keeps it.
+/// ``"not_available"``: no colour test can be read from the reconstruction
+/// (its colour model calibrates no image, it has no inline keypoints, or its
+/// patch frames or colour records cannot be read), so every view's bits are
+/// by its cell shift. The core has a third answer, ``"photographs_missing"``,
+/// for views that lack the photograph of an image some point observes; it
+/// does not occur here, since an entry of ``images`` that is not the size
+/// its camera says is refused before the step runs.
 ///
 /// ``progress``, a :class:`sfmtool.progress.Progress`, receives the step's
 /// phases, as :func:`grown_plane_normal`'s does; the result is the same

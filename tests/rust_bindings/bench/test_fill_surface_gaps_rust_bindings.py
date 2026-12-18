@@ -80,6 +80,8 @@ def _assert_counts_add_up(report):
     assert set(report["drops"]) == DROPS
     sites = report["sites"]
     assert report["candidate_pairs"] == sum(report["refusals"].values()) + len(sites)
+    # The fixture's colour model calibrates no image.
+    assert report["colour_test"] == "not_available"
     assert report["accepted"] + report["dropped"] == len(sites)
     outcomes = [s["outcome"] for s in sites]
     assert report["accepted"] == outcomes.count("accepted")

@@ -6,6 +6,7 @@
 //! later call can start from.
 
 use super::super::grown_plane::GrownPlaneSequence;
+use crate::reconstruction::edited::BaseColourTest;
 
 /// Where [`masked_plane_normal`](super::masked_plane_normal)'s masked fit
 /// starts.
@@ -321,6 +322,47 @@ pub struct MaskedPlaneFit {
     /// patch surfaces; `None` in one that holds none, where it measures no
     /// surface.
     pub surface: Option<MaskedPlaneSurface>,
+    /// Whether the colour test decided the visibility bits of the surface
+    /// the step measured; `None` where it measured none.
+    pub colour_test: Option<MaskedPlaneColourTest>,
+}
+
+/// Whether the masked-plane normal decided a measured surface's visibility
+/// bits by the colour test of the value it ran on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskedPlaneColourTest {
+    /// The value's colour test was applied: a view it judges has its bits
+    /// decided by colour, and every other view by its cell shift.
+    Applied,
+    /// No colour test can be read from the value (its colour model
+    /// calibrates no image, or it has no inline keypoints), so every view's
+    /// bits were decided by its cell shift.
+    NotAvailable,
+    /// The value has a colour model to test by, but its colour test was not
+    /// read yet and the views given lack the photograph of an image some
+    /// point of the value observes, so it could not be read and every view's
+    /// bits were decided by its cell shift.
+    PhotographsMissing,
+}
+
+impl MaskedPlaneColourTest {
+    /// What a step that was given `answer` for its value's colour test did.
+    pub(crate) fn of_answer(answer: &BaseColourTest) -> Self {
+        match answer {
+            BaseColourTest::Read(_) => Self::Applied,
+            BaseColourTest::NotAvailable => Self::NotAvailable,
+            BaseColourTest::PhotographsMissing => Self::PhotographsMissing,
+        }
+    }
+
+    /// The state's name, in snake case.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Applied => "applied",
+            Self::NotAvailable => "not_available",
+            Self::PhotographsMissing => "photographs_missing",
+        }
+    }
 }
 
 impl std::fmt::Display for MaskedPlaneFit {
@@ -380,10 +422,20 @@ impl std::fmt::Display for MaskedPlaneFit {
         write!(f, ", masked turn {:.1}\u{b0}", self.masked_turn_deg)?;
         match self.surface {
             None => Ok(()),
-            Some(MaskedPlaneSurface::Measured { included_texels }) => write!(
-                f,
-                "; with a measured patch surface of {included_texels} texels"
-            ),
+            Some(MaskedPlaneSurface::Measured { included_texels }) => {
+                write!(
+                    f,
+                    "; with a measured patch surface of {included_texels} texels"
+                )?;
+                if self.colour_test == Some(MaskedPlaneColourTest::PhotographsMissing) {
+                    write!(
+                        f,
+                        ", its visibility bits decided by cell shift, as the colour test was \
+                         not read and needs the photograph of every image a point observes"
+                    )?;
+                }
+                Ok(())
+            }
             Some(other) => write!(
                 f,
                 "; with no measured patch surface, as {}",

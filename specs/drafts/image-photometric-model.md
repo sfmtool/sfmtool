@@ -265,17 +265,19 @@ spec is what holds:
   One array has one writer, so the cell-shift test's bits are not set again
   by the step, and a masked-plane normal run after the step does not undo
   what the step found;
-- colour is a per-view bit rule of the masked-plane normal: for a view of an
-  image the colour model calibrates, the colour test replaces the cell-shift
-  rule (the view's cell shift strongly against the surface), by the step's
-  statistic, its position tolerance and the reconstruction's bar and
-  minimum region; a view of an image that is not calibrated keeps the
-  cell-shift rule
-  ([core/bench/masked-plane-normal.md § Visibility bits](../core/bench/masked-plane-normal.md#visibility-bits)).
+- colour is a per-view bit rule of the masked-plane normal, and is built:
+  for a view of an image the colour model calibrates, the colour test
+  replaces the cell-shift rule (the view's cell shift strongly against the
+  surface), by the step's statistic, its position tolerance and the
+  reconstruction's bar and minimum region, read once from the value the
+  masked-plane normal runs on; a view of an image that is not calibrated
+  keeps the cell-shift rule
+  ([core/bench/masked-plane-normal.md § The colour rule](../core/bench/masked-plane-normal.md#the-colour-rule)).
+  The masked fit, the heights and the texels' membership do not read the
+  colour model.
 
-Not built: a viewer edit for the step; the colour test as the masked-plane
-normal's bit rule for a view of a calibrated image, and the masked-plane
-normal reading through the colour model; the format version in which
+Not built: a viewer edit for the step; the masked fit and the texels'
+membership reading through the colour model; the format version in which
 `applied_to.visibility_bits` is `true`; and the colour reading of a view
 against the stored bitmap, its bars and Track View's display of it. The
 binding and the command are

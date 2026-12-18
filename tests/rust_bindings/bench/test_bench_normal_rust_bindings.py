@@ -1249,6 +1249,7 @@ class TestMaskedPlaneNormal:
         turned, report = masked
         e = report["estimate"]
         assert e["surface"] is None and e["included_texels"] is None
+        assert e["colour_test"] is None
         assert turned.patch_surface is None
 
     def test_the_bench_commits_the_surface_refine_normals_stores(self, ground_truth):
@@ -1269,6 +1270,9 @@ class TestMaskedPlaneNormal:
         turned, report = masked_plane_normal(track, edited, images)
         e = report["estimate"]
         assert e["surface"] == "measured", e["surface"]
+        # The ground truth's colour model calibrates no image, so the bits are
+        # decided by cell shift and the report says no colour test applies.
+        assert e["colour_test"] == "not_available"
         assert e["grown_plane_skipped"] is None and e["grown_plane"] is not None
         _, again = masked_plane_normal(turned, edited, images)
         assert again["estimate"]["grown_plane_skipped"] == "measured_surface"
@@ -1286,9 +1290,11 @@ class TestMaskedPlaneNormal:
         committed, done = commit(edited, turned)
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
-        run, _ = refine_normals(
+        run, run_report = refine_normals(
             recon, images, point_indexes=[PAIRWISE_POINT], method="masked_plane"
         )
+        # The run reports the same answer for its colour test as the step.
+        assert run_report["colour_test"] == "not_available"
         assert (
             bench.patch_surface_status[row] == run.patch_surface_status[PAIRWISE_POINT]
         )

@@ -586,6 +586,7 @@ pub(crate) fn mixed_report() -> FillSurfaceGapsReport {
                 }),
             ),
         ],
+        colour_test: None,
     }
 }
 
@@ -621,12 +622,26 @@ fn the_sentence_counts_the_run_and_names_the_worst_fill_ins() {
         "{}",
         fill_summary(&mixed_report(), 0.75)
     );
+    // A run whose colour test could not be read says so at the end.
+    let missing = FillSurfaceGapsReport {
+        colour_test: Some(sfmtool_core::bench::MaskedPlaneColourTest::PhotographsMissing),
+        ..mixed_report()
+    };
+    assert_eq!(
+        fill_summary(&missing, 3.0),
+        format!(
+            "{}, visibility bits decided by cell shift, as the colour test was not read and \
+             needs the photograph of every image a point observes",
+            fill_summary(&mixed_report(), 3.0)
+        )
+    );
     let empty = FillSurfaceGapsReport {
         points_at_infinity: 0,
         unmeasured_points: 0,
         candidate_pairs: 0,
         refusals: SiteRefusals::default(),
         sites: Vec::new(),
+        colour_test: None,
     };
     assert_eq!(
         fill_summary(&empty, 3.0),

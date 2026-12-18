@@ -301,6 +301,7 @@ def test_the_command_prints_each_pass_and_its_summary(two_passes):
 def test_the_report_is_the_bindings_as_json(two_passes):
     _, first, _, _ = two_passes
     assert set(first) == {
+        "colour_test",
         "points_at_infinity",
         "unmeasured_points",
         "candidate_pairs",

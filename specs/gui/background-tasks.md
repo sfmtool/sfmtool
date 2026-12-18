@@ -1229,7 +1229,9 @@ photograph that cannot be read fails it in its `decode images` phase.
 the core run's `find sites` (which counts the candidate pairs),
 `measure fill-ins` (which counts the sites and sets its fraction),
 `write back` and the same `read regions`
-([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)). It polls the flag
+([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)), with the core
+run's `colour test` before `measure fill-ins` over a value whose colour model
+calibrates an image. It polls the flag
 in the same places, the core polling inside
 `sfmtool_core::bench::fill_surface_gaps` in front of each stage and of each
 site's fill-in and inside the steps that measure one, and turns
@@ -1242,7 +1244,10 @@ keeping the run's report with the version in the first case.
 `Refine all normals` reports the same `decode images` and `materialise`, then
 the core refinement's `refine normals` (which counts the points and sets its
 fraction), `write back` and the same `read regions`
-([edits/refine-all-normals.md](edits/refine-all-normals.md)). It polls the
+([edits/refine-all-normals.md](edits/refine-all-normals.md)), with the core
+refinement's `colour test` before `refine normals` where the masked-plane
+normal runs over a value that holds patch surfaces and whose colour model
+calibrates an image. It polls the
 flag in the same places, the core polling inside
 `sfmtool_core::bench::refine_normals` in front of each stage and of each
 point's step and inside the step, and turns `RefineNormalsError::Cancelled` into

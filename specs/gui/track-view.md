@@ -1305,6 +1305,21 @@ node with no patch surfaces the step measures none and its row says nothing
 of one. An Undo or Redo of the step takes its surface back or brings it
 back with the track, and an Undo of the *Commit* takes it out of the node.
 
+**The press decides the surface's visibility bits by cell shift, also on a
+node whose colour model calibrates images.** Over such a node the
+masked-plane normal decides a calibrated image's bits by colour where it
+can read the node's colour test, which takes the photograph of every image
+a point observes
+([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
+§ "The colour rule"). The press decodes the photographs of the track's own
+images alone, so it reads no test, decides every row's bits by the row's
+cell shift, and its Action Log row's report ends `, its visibility bits
+decided by cell shift, as the colour test was not read and needs the
+photograph of every image a point observes`. *Refine All Normals ▸ Masked
+Plane* decodes the photograph of every image a point observes, reads the
+test and decides by colour, so on such a node a point committed from the
+bench can hold other bits than that run stores for it.
+
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its
 last round fitted), and the viewer keeps the last one per bench track for the

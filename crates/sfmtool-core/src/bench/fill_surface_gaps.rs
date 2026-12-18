@@ -28,7 +28,7 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::data::SfmrReconstruction;
-use crate::reconstruction::edited::{EditedReconstruction, PointRecord};
+use crate::reconstruction::edited::{BaseColourTestError, EditedReconstruction, PointRecord};
 use crate::reconstruction::PatchSurfaceHeights;
 use crate::{progress_info, progress_note};
 
@@ -36,7 +36,9 @@ use super::commit::{point_record, CommitError};
 use super::evaluate::{evaluate, EvaluateError};
 use super::fit::{fit, FitError};
 use super::geometry_search::{search_geometry, GeometrySearchError, GeometrySearchOptions};
-use super::normal::{masked_plane_normal, MaskedPlaneNormalOptions, NormalError};
+use super::normal::{
+    masked_plane_normal, MaskedPlaneColourTest, MaskedPlaneNormalOptions, NormalError,
+};
 use super::read_failure::ReadFailure;
 use super::refit_points::{check_preconditions, RefitPointsError};
 use super::stage::{set_stage, StageError};
@@ -484,6 +486,12 @@ pub struct FillSurfaceGapsReport {
     /// The sites, in the order their fill-ins were written: by
     /// [`FillSite::gap_px`] ascending, then by neighbours.
     pub sites: Vec<FillSite>,
+    /// Whether the value's colour test decided the visibility bits of the
+    /// fill-ins' surfaces; `None` only in a report no run made.
+    /// [`MaskedPlaneColourTest::PhotographsMissing`] says every fill-in's
+    /// bits were decided by cell shift because the views lacked the
+    /// photograph of an image some point observes.
+    pub colour_test: Option<MaskedPlaneColourTest>,
 }
 
 impl FillSurfaceGapsReport {
@@ -804,13 +812,35 @@ pub fn fill_surface_gaps(
         .validate_patch_surface()
         .map_err(FillSurfaceGapsError::BadPatchSurface)?;
     options.check()?;
-    let [p_sites, p_measure, p_write] = progress.split([0.05, 0.9, 0.05]);
+    let [p_sites, mut p_measure, p_write] = progress.split([0.05, 0.9, 0.05]);
 
     let found = find_sites(recon, surface, images, options, &p_sites)?;
     progress.check_cancel()?;
 
     // Every fill-in is measured against the value the run was handed.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
+    // The masked-plane normal judges a calibrated image's views by colour.
+    // The colour test is the value's, read here once before the sites, which
+    // then all find it read.
+    let colour_test = {
+        // The stage is opened only where the call reads the photographs.
+        let p_colour = if edited.base_colour_test_is_unread() {
+            let [p_colour, p_rest] = p_measure.split([0.03, 0.97]);
+            p_measure = p_rest;
+            Some(p_colour)
+        } else {
+            None
+        };
+        let phase = p_colour.as_ref().map(|p| p.phase("colour test"));
+        match edited.base_colour_test(images, pool, phase.as_deref().unwrap_or(progress)) {
+            Ok(answer) => MaskedPlaneColourTest::of_answer(&answer),
+            Err(BaseColourTestError::Cancelled) => return Err(FillSurfaceGapsError::Cancelled),
+            Err(BaseColourTestError::Photograph(e)) => return Err(e.into()),
+            Err(BaseColourTestError::ViewsMissing { got, expected }) => {
+                return Err(FillSurfaceGapsError::ViewsMissing { got, expected })
+            }
+        }
+    };
     // A fill-in starts with no per-cell state, whatever the options carry.
     let masked_plane = MaskedPlaneNormalOptions {
         warm_start: None,
@@ -888,6 +918,7 @@ pub fn fill_surface_gaps(
         candidate_pairs: found.candidate_pairs,
         refusals: found.refusals,
         sites,
+        colour_test: Some(colour_test),
     };
     progress_info!(
         progress,
