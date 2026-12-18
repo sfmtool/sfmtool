@@ -198,7 +198,8 @@ Building it changed the sketch in four ways:
   it is wanted.
 - **`+∞` is not noise.** An observation with no valid residual is not counted
   in either median. With nothing to count, as after a solve's degenerate exit,
-  `sigma_px` is `None`, and the other steps then test nothing.
+  `sigma_px` is `None`: the image classes then class no image stuck, and the
+  mismatch and track tests test nothing.
 - **The per-image σ is resolved.** `image_sigma_px` holds what the tests read
   for each image, the capture's σ where the image has fewer than
   `min_image_observations`, and `image_observations` holds the count each

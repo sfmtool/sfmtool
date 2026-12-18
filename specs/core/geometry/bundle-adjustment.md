@@ -645,8 +645,8 @@ comes from `sfmtool_core::numeric` ([numeric.md](../numeric.md)). It is a
 median rather than the reprojection noise's gated RMS because it decides which
 residuals are noise: the RMS keeps a tail up to 30 robust spreads, and that
 tail is what the steps test. With no observation to measure it over, as after
-a solve's degenerate exit, `sigma_px` is `None`, and the other steps then test
-nothing.
+a solve's degenerate exit, `sigma_px` is `None`: the image classes then class
+no image stuck, and the mismatch and track tests test nothing.
 
 An image's σ is the same median over the image's own included observations,
 whatever its class, floored at the capture's, `max(σ_image, σ)`; an image
