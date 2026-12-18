@@ -199,9 +199,11 @@ size takes a `Progress`, as the kernel does
 
 ```rust
 pub struct MedianNoise {
-    pub sigma_px: Option<f64>,            // per axis, over the included residuals
-    pub image_sigma_px: Vec<Option<f64>>, // n_img, over each image's included residuals
-    pub observations: usize,
+    pub sigma_px: Option<f64>,            // the capture's, per axis: included observations
+                                          // of fitting images and of points in the solve
+    pub image_sigma_px: Vec<Option<f64>>, // n_img, each image's, never under sigma_px;
+                                          // read by the mismatch test alone
+    pub observations: usize,              // what sigma_px is measured over
 }
 
 pub struct MedianNoiseOptions {
@@ -212,28 +214,37 @@ pub struct MedianNoiseOptions {
 pub fn median_noise(
     residual_norms: &[f64],          // n_obs, BundleAdjustment::residual_norms; +∞ where invalid
     obs_img: &[u32],
-    included: &[bool],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,           // the masks and the classes the last pass left
     keypoint_scales: Option<&[f64]>, // n_obs; needed under keypoint_scale
     keypoint_resolution_px: f64,     // the least σ may be
     options: &MedianNoiseOptions,
 ) -> Result<MedianNoise, InclusionInputError>;
 ```
 
-The per-axis σ is the median residual norm over the included observations,
-divided by 1.1774, `√(2 ln 2)`, the median norm of a two-dimensional Gaussian
+The capture's per-axis σ is the median residual norm over the included
+observations of fitting images and of points in the solve, divided by 1.1774, `√(2 ln 2)`, the median norm of a two-dimensional Gaussian
 residual of unit per-axis spread. The median comes from
 `sfmtool_core::numeric` ([numeric.md](../core/numeric.md)). It is measured
-again on every pass, since the residuals shrink as the solve improves. It is
+again after every solve, since the residuals shrink as the solve improves,
+and the images and points the last pass left out do not count toward it. It is
 never under the keypoint resolution, for the reason the reprojection noise is
 not ([batch-triangulation-api.md § The measured noise level](../core/reconstruction/batch-triangulation-api.md#the-measured-noise-level)).
 It is a median rather than the reprojection noise's gated RMS because it
 decides which residuals are noise: the RMS keeps a tail up to 30 robust
 spreads (`OUTLIER_GATE`), and that tail is what the steps test.
 
-A per-image σ is the same median over one image's included observations; the
-mismatch test reads it, so that an image with a blurred or rolling-shutter
-frame is not judged by the capture's sharpest. An image with fewer than
-`min_image_observations` reads the capture's σ. `keypoint_scale` divides each
+A per-image σ is the same median over one image's included observations,
+never under the capture's σ: `max(σ_image, σ)`. Only the mismatch test reads
+it, so that an image with a blurred or rolling-shutter frame is not judged by
+the capture's sharpest, while the floor keeps a sharp image's own small σ from
+setting aside ordinary noise. An image with fewer than
+`min_image_observations` reads the capture's σ. The image classes and the
+resection's comparison read the capture's σ instead, because an image's own
+median cannot judge the image: a median norm is 1.1774 times the per-axis
+σ, so at least half of any image's residuals lie within about 1.18 of its own
+σ, and a misplaced image, whose residuals are all large, raises its own σ
+with them and would never test as stuck. `keypoint_scale` divides each
 residual by its keypoint's detection scale first, which made σ similar across
 captures but no steadier within one ([measurements](#keypoint-scale-normalisation)),
 so it is off by default.
@@ -251,7 +262,7 @@ pub struct ImageClassOptions {
 pub struct ImageClassification {
     pub classes: Vec<ImageClass>,   // n_img
     pub observations: Vec<usize>,   // n_img, included observations of finite points
-    pub inlier_fraction: Vec<f64>,  // n_img, within inlier_sigmas · σ_image; NaN with none
+    pub inlier_fraction: Vec<f64>,  // n_img, within inlier_sigmas · σ, the capture's; NaN with none
 }
 
 pub fn classify_images(
@@ -273,7 +284,9 @@ resected by these steps, and is reported so that a person can add
 observations to it or remove it. An image with no observation at all is the
 *untracked* image of the resection's words ([GLOSSARY.md](../GLOSSARY.md)).
 An image is **stuck** when it has enough observations but the share within
-`inlier_sigmas · σ_image` is under `stuck_fraction`: its observations agree
+`inlier_sigmas · σ`, at the capture's σ, is under `stuck_fraction`
+(see [The noise estimate](#b-the-noise-estimate) for why not the image's
+own): its observations agree
 with the points poorly as a whole, which says the pose is wrong rather than
 the observations. Every other image is **fitting**. The pass over the
 observations is linear in their count and takes no `Progress`.
@@ -283,12 +296,12 @@ observations is linear in their count and takes no `Progress`.
 ```rust
 pub struct StuckResectionOptions {
     pub resect: ResectPoseOptions, // the RANSAC's consensus floor and seed
-    pub inlier_sigmas: f64,        // the count a new pose must beat, in units of σ (5)
+    pub inlier_sigmas: f64,        // the count a new pose must beat, in units of the capture's σ (5)
 }
 
 pub struct StuckResection {
     pub image: usize,
-    pub inliers_before: usize, // within inlier_sigmas · σ at the pose it had
+    pub inliers_before: usize, // within inlier_sigmas · σ, the capture's, at the pose it had
     pub inliers_after: usize,  // at the RANSAC pose, 0 with none
     pub kept: bool,            // the new pose replaced the old
 }
@@ -317,7 +330,8 @@ through the image's own intrinsics (`ImageSet::image_intrinsics`) and over
 its observations of finite points, as `gather_image_correspondences`
 ([growth-steps.md](../core/geometry/growth-steps.md)) gathers them. The new
 pose is kept only where more of the image's observations fall within
-`inlier_sigmas · σ_image` at it than at the old one. `resect_pose`'s own
+`inlier_sigmas · σ`, at the capture's σ, at it than at the old one; the
+image's own σ would grow with a bad pose and flatter it. `resect_pose`'s own
 inlier fraction counts within a fixed 3 px and is not read here. A stuck image
 whose new pose is not kept keeps its pose, its class and its observations,
 and is listed. The call takes a `Progress` because it runs one RANSAC per
@@ -348,7 +362,7 @@ pub fn test_mismatches(
 ```
 
 An observation is a mismatch when its residual is over `set_aside_sigmas ·
-σ_image` while its image is fitting and its point is in the solve: the image
+max(σ_image, σ)` while its image is fitting and its point is in the solve: the image
 and the point agree with their other observations, so this one is the odd one
 out. Observations of a stuck or unconstrained image are never tested, so a
 misplaced image keeps the observations that would pull it back. Every
@@ -546,7 +560,10 @@ capture, a 36-image 200-megapixel street capture in eight hand-edited
 versions, and a 143-image 200-megapixel early-stage capture. Three
 configurations were compared: the default schedule; keeping everything, one
 round with a trim of 10⁶ px; and passes of the steps above, the noise-scaled
-outer loop.
+outer loop. The passes measured the stuck share and the resection's
+comparison against the capture's σ, re-estimated after each solve over the
+observations of fitting images and of points in the solve, and read the
+per-image σ, floored at the capture's, only in the mismatch test.
 
 ### From perturbed starts
 
@@ -613,8 +630,8 @@ steadier within a capture.
 
 ### What is not measured
 
-- The 5σ inlier test and the per-image σ were chosen after seeing the 85-image
-  capture. They need checking on captures that were not used to choose them.
+- The 5σ inlier test and the per-image σ of the mismatch test, floored at the
+  capture's, were chosen after seeing the 85-image capture. They need checking on captures that were not used to choose them.
 - The rule for resecting stuck images on an early solve: it never triggered
   on the early-stage capture, so it is untested where it would matter most.
 - The defaults of `stuck_fraction`, `min_observations`, `readmit_sigmas`,
@@ -630,6 +647,10 @@ steadier within a capture.
   passes run, and its value if it does.
 - **The per-image prior.** Whether the derived widths stay inside one solve,
   which runs a single round twice, or are derived once per pass.
+- **Why re-resection never triggered on the early-stage capture.** No RANSAC
+  pose beat an image's current one there. Whether that was the rule's
+  comparison at the capture's σ, the images with no observations skewing the
+  capture's σ, or the capture itself is unmeasured.
 - **Early in growth.** Whether σ from a few images is good enough, or the
   growth adjustments need a floor or the keypoint-scale prior there.
 - **Pixel bounds outside the solve.** The resection's 3 px inlier fraction,
