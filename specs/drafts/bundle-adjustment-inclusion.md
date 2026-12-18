@@ -12,10 +12,12 @@ and the first three parts of its second, the shared state, the decision steps
 and (i), in
 [bundle-adjustment.md § Deciding inclusion between solves](../core/geometry/bundle-adjustment.md#deciding-inclusion-between-solves).
 Their Python bindings, the fourth part, are built and specified in
-[bundle-adjustment.md § The solve, the steps and the passes](../core/geometry/bundle-adjustment.md#the-solve-the-steps-and-the-passes).
-The measurements that replace the provisional defaults, the callers' switch
-and the schedule's removal are not built. The measurements
-below are taken; the rest of the interface is a proposal shaped by them.
+[bundle-adjustment.md § The solve, the steps and the passes](../core/geometry/bundle-adjustment.md#the-solve-the-steps-and-the-passes),
+and the measurements of their defaults, the fifth, are in
+[bundle-adjustment-measurements.md § The passes' defaults](../core/geometry/bundle-adjustment-measurements.md#the-passes-defaults).
+The callers' switch and the schedule's removal are not built. The
+measurements below are taken; the rest of the interface is a proposal shaped
+by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
 as closely as they can onto the pixels where they were observed. Before it can
@@ -381,8 +383,11 @@ kind of margin: an observation set aside at 5σ is re-admitted only below
 0.5 that put it there. Without the margin, an observation near the bound
 changes side as the solve moves it by a fraction of σ. In the measurements
 below, a version of the passes changed 0.1 to 0.3% of its observation set on
-every pass and ran until its 5-pass cap. The margins' values are provisional,
-to be measured in step 2c-iii ([What is not measured](#what-is-not-measured)).
+every pass and ran until its 5-pass cap. Step 2c-iii measured the margins:
+re-admission bounds of 3 to 5σ gave the same answers, so 4 is kept, and the
+leaving share of 0.6 changed nothing on the captures measured and stays
+provisional
+([bundle-adjustment-measurements.md § The passes' defaults](../core/geometry/bundle-adjustment-measurements.md#the-passes-defaults)).
 
 ### (h) The passes
 
@@ -408,7 +413,7 @@ stopped when a pass changed no image's class:
   pass, `loss_scale_sigmas`, 40, 16 and then 8 times σ, the default
   schedule's 5, 2 and 1 px at σ = 1/8 px, and a guard of 20σ, the values the
   measurements ran, with the iteration budget and the degenerate exit, in place
-  of one `BundleSolveOptions`. The defaults are provisional.
+  of one `BundleSolveOptions`. Step 2c-iii measured both and kept them.
 - **The guard holds a stuck image out.** The steps leave a stuck image's
   observations included, and the guard leaves out of each solve those its
   start puts far off: a stuck image whose resection finds nothing better takes
@@ -421,8 +426,9 @@ stopped when a pass changed no image's class:
   back. This settles the open question of testing a set-aside point again.
 - **Stopping.** The passes settle after a pass that resected no image,
   classed no image newly stuck and changed no more than `settled_fraction` of
-  the observations in the data as members of the solve's set (0.001,
-  provisional), or stop at `max_passes` (8, provisional). Other class changes
+  the observations in the data as members of the solve's set (0.003, raised
+  from 0.001 by the measurements of step 2c-iii), or stop at `max_passes` (8,
+  measured). Other class changes
   do not hold the passes open: the mismatch test reads the classes the same
   pass wrote. `PassesEnd` gains `Degenerate`, for a solve's degenerate exit or
   a start with no residual to measure σ over, and `AdjustmentPasses::solve`
@@ -505,8 +511,9 @@ back. The tests that need a solve between two steps, a misplaced point set
 aside, re-triangulated and re-admitted and the displaced image resected and
 fitting again, are the passes' own, on synthetic scenes
 ([bundle-adjustment.md § Testing requirements](../core/geometry/bundle-adjustment.md#testing-requirements)).
-The passes on the ground truths from perturbed starts come with the
-measurements of step 2c-iii.
+The passes on the ground truths from perturbed starts were measured in step
+2c-iii, and one of them, the seoul bull ground truth with three images
+displaced, is a test of the binding.
 
 **The `.sfmr` format is not affected.** The decisions live in the call's
 `Inclusion` and its report; no column records them, and the reconstruction
@@ -590,35 +597,58 @@ Dividing each residual by its keypoint's scale brought σ to 0.18 to 0.30
 across six captures, against 0.048 to 0.82 px without it, but made σ no
 steadier within a capture.
 
+### The defaults, measured in step 2c-iii
+
+Every default was varied on its own on the four test-data ground truths and
+on three captures not used to choose any of them, a 156-image hilltop
+capture and a 62-image capture, both from a two-fisheye 360° camera, and a
+260-image subset of a 2,078-image walk, from the references and from
+perturbed starts, with pixels of their own and with synthetic pixels whose
+truth is known
+([bundle-adjustment-measurements.md § The passes' defaults](../core/geometry/bundle-adjustment-measurements.md#the-passes-defaults)).
+The 5σ inlier test, the 5σ mismatch bound over the per-image σ, the loss
+scales of 40, 16 and 8σ, the 20σ guard, both re-admission bounds of 4σ,
+`min_image_observations` 10, `min_track` 2 and `max_passes` 8 are kept on
+that evidence, and `settled_fraction` is raised from 0.001 to 0.003, which
+settles one or two passes sooner with the same answers. The moves of Kerry
+Park's weakest image and of a seoul bull image from their references are the
+passes correcting a mismatch the reference was solved with and the
+capture's own precision.
+
 ### What is not measured
 
-- The 5σ inlier test and the per-image σ of the mismatch test, floored at the
-  capture's, were chosen after seeing the 85-image capture. They need
-  checking on captures that were not used to choose them.
+- The stuck share of 0.5, the leaving share of 0.6 and the resection's
+  consensus floor of 12 changed nothing on the captures measured, where no
+  image was stuck but those displaced on purpose, and no value of them kept
+  the resection from replacing sound poses on the 62-image capture, whose
+  camera model fails over the outer ring of each image. They stay
+  provisional, with the resection's keep test ([open
+  question](#open-questions)). Whether stuck images of 6 to 11
+  correspondences, which the floor reports and does not resect, are common
+  enough to need a lower floor is not measured: none of the captures had one.
+- `min_observations` 6: no capture measured had an image near it.
 - The rule for resecting stuck images on an early solve: it never triggered
   on the early-stage capture, so it is untested where it would matter most.
-- The passes' defaults: `loss_scale_sigmas` 40, 16 and 8 and `guard_sigmas`
-  20, the values the measurements ran but did not vary, and
-  `settled_fraction` 0.001 and `max_passes` 8, which the measurements did not
-  have. The decision steps carry provisional defaults too, to be measured in
-  step 2c-iii: `leave_stuck_fraction`
-  0.6 and both `readmit_sigmas` 4, the margins of
-  [(g)](#g-a-margin-before-a-decision-reverses); `min_observations` 6, twice
-  the three observations that fix a pose exactly; and
-  `min_image_observations` 10. `stuck_fraction` 0.5 is the value the
-  measurements used, but it was not varied. The resection's consensus floor
-  of 12 is growth's, and whether stuck images of 6 to 11 correspondences, which
-  it reports and does not resect, are common enough to need a lower one is not
-  measured.
 - The passes inside growth, where σ is measured over few images.
 
 ## Open questions
 
+- **The resection's keep test.** On a capture whose camera model fails over
+  part of each image, the images whose observations lie mostly there are
+  classed stuck, and the resection keeps a pose at which more of them fit,
+  pass after pass, moving sound images by degrees. Whether the keep test
+  should ask for more than "strictly more within 5σ", such as the share
+  reaching `leave_stuck_fraction` or the next solve's cost falling, is open.
+- **Settling while σ falls.** The passes settle on their decisions alone. From
+  a perturbed start whose first σ is large, the first solve can end with σ
+  still far above the noise and no decision changed, and the passes settle
+  after one pass. Whether settling should also need σ to have stopped falling,
+  or the loss scales to have reached their last entry, is open.
 - **The guard.** The passes rely on it to hold out a stuck image whose new
-  pose is not kept, which stays included under the steps: its value, 20σ, is
-  the measurements' and is not varied, and whether a stuck image should be
-  held out by the inclusion instead, so that the guard is not needed, is
-  open.
+  pose is not kept, which stays included under the steps. Its value, 20σ, is
+  measured, and without it the 62-image capture's sound images moved further;
+  whether a stuck image should be held out by the inclusion instead, so that
+  the guard is not needed, is open.
 - **The per-image prior.** Whether the derived widths stay inside one solve,
   which runs a single round twice, or are derived once per pass. The plain
   solve keeps them inside, without re-triangulating between the two runs.
@@ -671,9 +701,12 @@ steadier within a capture.
          `decide_tracks`, `resect_stuck_images` and `bundle_adjust_in_passes`
          in `sfmtool.geometry`
          ([bundle-adjustment.md § The solve, the steps and the passes](../core/geometry/bundle-adjustment.md#the-solve-the-steps-and-the-passes)).
-      3. *The measurements* (2c-iii), on the test data's ground truths from
-         perturbed starts and on captures not used to choose the defaults,
-         that replace the provisional defaults.
+      3. *The measurements* (2c-iii). Built: every default varied on the
+         test data's ground truths from perturbed starts and on captures not
+         used to choose the defaults, `settled_fraction` raised to 0.003, the
+         rest kept or left provisional, and a test of the binding on a
+         ground truth
+         ([bundle-adjustment-measurements.md § The passes' defaults](../core/geometry/bundle-adjustment-measurements.md#the-passes-defaults)).
 3. **Switch the callers**, one at a time in the order of the table: the
    reconstruction-level adjustment with the viewer, the MCP tool and
    `sfm xform --bundle-adjust`, then the adjustment step with growth, then the

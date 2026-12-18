@@ -991,14 +991,23 @@ decide_tracks(
 let included = inclusion.included_observations(&obs_pt)?; // the next solve's set
 ```
 
-**The defaults.** The 5σ inlier test, the stuck share of 0.5 and the 5σ
-mismatch bound over the per-image σ floored at the capture's are the values
-the draft's measurements used. The others are provisional and unmeasured:
-`leave_stuck_fraction` 0.6 and both `readmit_sigmas` 4, the margins;
-`min_observations` 6, twice the three observations that fix a pose exactly,
-so that an image's pose is over-determined; and `min_image_observations` 10.
-The resection's keep test of 5σ is the image classes' inlier test, and its
-consensus floor of 12 is growth's, not measured for this use.
+**The defaults.** Each was varied on its own, on captures that were not
+used to choose it as well as on those that were, in
+[bundle-adjustment-measurements.md § The passes' defaults](bundle-adjustment-measurements.md#the-passes-defaults).
+Measured and kept: the 5σ inlier test of the image classes, the track test
+and the resection's keep test, where 3σ and 4σ ran the passes to their
+limit; the 5σ mismatch bound over the per-image σ floored at the capture's,
+the closest to the truth on captures whose truth is known; both
+`readmit_sigmas` 4, where 3 to 5 gave the same answers;
+`min_image_observations` 10, where 5 to 50 did; and `min_track` 2, where 3
+set aside over 40% of the observations of a walking capture. Provisional:
+the stuck share of 0.5 and `leave_stuck_fraction` 0.6, which made no
+difference where an image was displaced and none of whose values kept the
+resection from replacing sound poses on a capture whose camera model fails
+over part of the image; `min_observations` 6, twice the three observations
+that fix a pose exactly, so that an image's pose is over-determined, which
+no capture measured put an image near; and the resection's consensus floor
+of 12, growth's, since no stuck image measured had fewer correspondences.
 
 **Cost.** Each step is one or two passes over the observations and one over
 the images or points, with a median over each image's residuals read from one
@@ -1026,7 +1035,7 @@ pub struct AdjustmentPassesOptions {
     pub mismatch: MismatchOptions,
     pub tracks: TrackOptions,
     pub max_passes: usize,           // (8)
-    pub settled_fraction: f64,       // (0.001)
+    pub settled_fraction: f64,       // (0.003)
 }
 
 pub enum PassesEnd { Settled, PassLimit, Stopped, Degenerate }
@@ -1119,9 +1128,12 @@ nothing to measure, no solve runs, and the passes end `Degenerate`.
 **The loss scale and the guard.** The loss scale falls over the first passes,
 40, 16 and then 8 times σ, the default schedule's 5, 2 and 1 px at a σ of 1/8
 px, and the guard sets aside, for one solve, an observation 20 times σ or
-more from where the solve starts. These are the values the draft's
-measurements ran and are provisional. The guard is what keeps a stuck image
-whose resection fails from dragging the rest: the decision steps leave a
+more from where the solve starts. Both are measured: no other loss
+schedule and no other guard tried did better across the captures of
+[bundle-adjustment-measurements.md § The passes' defaults](bundle-adjustment-measurements.md#the-passes-defaults),
+and without the guard the passes moved sound images further on a capture
+whose camera model fails over part of the image. The guard is what keeps a
+stuck image whose resection fails from dragging the rest: the decision steps leave a
 stuck image's observations included, so that a solve can pull a misplaced
 image back, and the guard leaves out of each solve those of them that its
 start puts far off, the whole image where its pose is wrong.
@@ -1160,12 +1172,16 @@ mismatch test reads the classes the same pass wrote. An image that stays stuck
 because its resection finds nothing better is tried again on each pass but
 does not hold the passes open. The returned inclusion of settled passes can
 differ from the last solve's set by up to `settled_fraction`, at the default
-of 0.1% a handful of observations in a thousand; at the pass limit it holds
-the last pass's decisions, which no solve has run over, however many they
-changed. The default, and `max_passes` 8, are
-provisional: the draft's measurements, with no margins, changed 0.1 to 0.3% of
-the observations every pass and ran into a 5-pass cap, and the margins of the
-decision steps are there to stop that. With `max_passes` 1 and every step
+of 0.3% three observations in a thousand; at the pass limit it holds the
+last pass's decisions, which no solve has run over, however many they
+changed. Both defaults are measured, and the share was raised from 0.1%.
+Even with the margins the share changed does not reach 0 on every capture:
+on two captures a share of 0 ran the passes to their limit while the share
+changed fell under 0.1% and stayed there, and 0.3% settled one or two passes
+sooner than 0.1% on six of seven captures, with no rotation error worse by
+more than 0.04°. Passes that settle took at most 5 in the measurements, and
+those that reached the limit of 8 did not settle at 16 either. With
+`max_passes` 1 and every step
 off (no guard, a `stuck_fraction` of 0, an infinite `set_aside_sigmas` and a
 `min_track` of 0) the call is one plain solve over `inclusion` at the start's
 σ, bit for bit.
@@ -2592,7 +2608,7 @@ bundle_adjust_in_passes(
     point_at_infinity=None, ...,              # bundle_adjust_solve's
     loss_scale_sigmas=[40.0, 16.0, 8.0], guard_sigmas=20.0, max_iters=60,
     min_obs=12, noise=None, classes=None, resection=None, mismatch=None,
-    tracks=None, max_passes=8, settled_fraction=0.001, progress=None,
+    tracks=None, max_passes=8, settled_fraction=0.003, progress=None,
 ) -> {"solve", "inclusion", "passes", "end"}
 ```
 
@@ -3099,6 +3115,12 @@ returned. The four steps are linear in the observations and take none.
     bit, with an image resected.
   - Each refusal of the inclusion's lengths, a pass setting, a step setting
     and the solve's input comes before anything moves.
+  - Through the binding, on the seoul bull ground truth `_v02` with its own
+    pixels, every image but the first turned 0.2° and three turned 20° and
+    moved: the passes resect, settle and leave every image within 0.15° of
+    the reference, where the default schedule leaves one of the three over
+    10° off
+    ([`test_bundle_adjust_in_passes_rust_bindings.py`](../../../tests/rust_bindings/geometry/test_bundle_adjust_in_passes_rust_bindings.py)).
 
 ## Points at infinity
 
