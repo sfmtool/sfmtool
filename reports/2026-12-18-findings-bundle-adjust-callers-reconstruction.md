@@ -59,3 +59,19 @@ branch `bundle-adjust-callers-reconstruction`. Each is outside that change.
 - **Proposed fix:** run the command the block describes and replace the three
   lines with its output.
 - **Effort:** small. **Risk:** none.
+
+**A rebuilt ranged point keeps the error of the position it was rebuilt from**
+
+- **Location:** `rebuild_ranged_out_of_solve` in
+  [crates/sfmtool-core/src/reconstruction/bundle_adjust.rs](../crates/sfmtool-core/src/reconstruction/bundle_adjust.rs).
+- **Problem:** a ranged point that took no part in the final solve is moved
+  back onto its distance from the final poses, but its stored
+  `rms_reprojection_error`, and its share of `median_residual_after`, are the
+  final solve's residuals at its position before the move. The stored error
+  then belongs to a slightly different position from the one stored. The
+  point's observations are all set aside as mismatches in this case, so the
+  difference is small; found by reading the code in the third audit of step
+  3a, not measured.
+- **Proposed fix:** recompute the rebuilt points' residuals at their new
+  positions before the errors and the median are written.
+- **Effort:** small. **Risk:** low.
