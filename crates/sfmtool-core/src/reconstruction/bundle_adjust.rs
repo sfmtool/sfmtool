@@ -1794,7 +1794,8 @@ fn passes_in_reconstruction(
 /// `kept` (the final solve's kept set, observation indexes into `obs_pt`) at
 /// the poses `quats` and `trans`: its row snapped onto the sphere of its
 /// distance about its reference origin, the mean of its reference cameras'
-/// centres, as the kernel reads a ranged point's incoming position. A row
+/// centres, each counted once, as the kernel reads a ranged point's incoming
+/// position. A row
 /// that sits at the origin has no direction and is left as it is.
 fn rebuild_ranged_out_of_solve(
     cons: &PointConstraints,
@@ -1816,10 +1817,16 @@ fn rebuild_ranged_out_of_solve(
         let Some(reference) = cons.reference[p].as_ref() else {
             continue;
         };
-        let images = reference.images();
+        // Each reference image once, as the kernel averages them.
+        let mut images: Vec<usize> = Vec::new();
+        for &k in reference.images() {
+            if !images.contains(&(k as usize)) {
+                images.push(k as usize);
+            }
+        }
         let mut origin = Vector3::zeros();
-        for &k in images {
-            origin += -(quats[k as usize].inverse() * trans[k as usize]);
+        for &k in &images {
+            origin += -(quats[k].inverse() * trans[k]);
         }
         origin /= images.len().max(1) as f64;
         let offset = Vector3::new(row[0], row[1], row[2]) - origin;
