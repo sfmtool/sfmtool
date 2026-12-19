@@ -401,6 +401,20 @@ fn a_point_at_infinity_comes_back_a_direction_with_the_crossing_off() {
     );
     assert_eq!(out.point_set.infinity_point_count, 1);
     assert_eq!(out.metadata.infinity_point_count, 1);
+
+    // With the passes' tests at their defaults the bearing, which fits none
+    // of its observations, is set aside and deleted rather than kept as a
+    // direction no observation supports.
+    let options = BundleAdjustOptions {
+        free_points: FreePointPolicy::NO_CROSS,
+        ..BundleAdjustOptions::default()
+    };
+    let (out, report) = bundle_adjust(&source, &options, &Progress::none()).expect("well posed");
+    let passes = report.passes.as_ref().expect("the default runs the passes");
+    assert_eq!(passes.points_set_aside, [0], "{passes:?}");
+    assert_eq!(report.points_deleted, 1);
+    assert_eq!(out.point_set.infinity_point_count, 0);
+    assert_eq!(out.metadata.infinity_point_count, 0);
 }
 
 #[test]

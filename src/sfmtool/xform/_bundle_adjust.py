@@ -143,8 +143,8 @@ def format_passes(passes: dict | None) -> str | None:
 
     ``Passes settled after 3 passes at a noise level of 0.104 px: 12
     observations and 2 points set aside, 0 images stuck, 0 unconstrained``;
-    ``at the pass limit`` in place of ``settled`` when the passes ran out, and
-    ``no noise level`` when none was measured.
+    ``stopped at the pass limit`` in place of ``settled`` when the passes ran
+    out, and ``no noise level`` when none was measured.
     """
     if passes is None:
         return None
