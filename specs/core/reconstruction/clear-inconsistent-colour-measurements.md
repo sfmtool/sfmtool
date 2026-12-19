@@ -164,7 +164,10 @@ The dino-with-surfaces row was measured again.
 decisions and changes nothing.
 Where it retires views, the second run reads a population without them:
 the bar falls, and it flags and retires more. The step is run once between
-two calibrations.
+two calibrations. These runs read the test each time; a model calibrated
+since `.sfmr` version 21 stores the test its calibration read, and a second
+run at the default options judges by that stored bar, the first run's, so
+only its consensus of fewer views changes what it flags.
 
 ## Wall time
 

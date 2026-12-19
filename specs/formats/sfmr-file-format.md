@@ -4175,10 +4175,16 @@ surface, the camera sees it. Differences are taken in three planes of the
 colour `(R, G, B)` in stored levels: the level `Y = (R + G + B) / √3` and
 the chroma planes `C1 = (R − B) / √2` and `C2 = (R − 2G + B) / √6`.
 
-**`q`.** Per texel of a view, per plane, the difference is the part of the
-view's value outside the range that the per-texel median of the point's
-other views takes over the texel and its eight neighbours: `0` inside the
-range, the distance to it outside. `q` is the sum over the three planes of
+**`q`.** The view and the point's other views are first compared at one
+blur. A view's own blur is half a texel where its photograph has at least
+one pixel per texel and half a photograph pixel where it has fewer, taken
+to the nearest, by ratio, of `0.5`, `0.75`, `1`, `1.5`, `2`, `3`, `4` and
+`6` texels; the comparison's blur is the larger of the view's own and the
+median of the other views', taken to the nearest of those levels, and each
+view sharper than it is blurred up to it with a Gaussian. Per texel of a view, per plane, the difference is then the part
+of the view's value outside the range that the per-texel median of the
+point's other views takes over the texel and its eight neighbours: `0`
+inside the range, the distance to it outside. `q` is the sum over the three planes of
 that difference squared over its expected variance
 
 ```

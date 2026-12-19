@@ -1237,6 +1237,20 @@ fn the_step_judges_by_the_test_the_colour_model_stores_where_it_was_read_at_its_
     assert_eq!(wide_stored, wide_read);
     assert_eq!(wide_read.null, NullSource::NearIdenticalPairs);
     assert_ne!(test.null_source, ColourTestNullSource::NearIdenticalPairs);
+
+    // A test read at another patch resolution is read again.
+    let other_resolution = StoredColourTest {
+        resolution: test.resolution + 1,
+        ..test
+    };
+    let model = (stored.colour_model())
+        .with_colour_test(Some(other_resolution))
+        .unwrap();
+    let elsewhere = stored.with_colour_model(model).unwrap();
+    assert_eq!(ColourTest::of_stored(&elsewhere, &default), None);
+    assert!(ColourTest::of_stored(&stored, &default).is_some());
+    let (_, read_at_its_resolution) = run(&elsewhere, &pixels, &default);
+    assert_eq!(read_at_its_resolution, read_again);
 }
 
 #[test]

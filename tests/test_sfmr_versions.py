@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `.sfmr` versions this build reads: versions 16 to 20. A file of an older
+"""The `.sfmr` versions this build reads: versions 16 to 21. A file of an older
 version some release wrote is refused by every reader with one message,
 raised as `OSError`, naming sfmtool 0.4.1 as the last release that reads it,
 and a version above the current one is refused as unsupported. See
