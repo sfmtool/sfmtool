@@ -53,11 +53,13 @@ use crate::CameraIntrinsics;
 
 mod inclusion;
 pub use inclusion::{
-    bundle_adjust_solve, classify_images, decide_mismatches, decide_tracks, median_noise,
-    resect_stuck_images, BundleSolveOptions, ImageClass, ImageClassOptions, ImageClassification,
-    Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions, MismatchOptions,
-    MismatchReport, ObservationInclusion, PointInclusion, StuckResection, StuckResectionEnd,
-    StuckResectionOptions, TrackOptions, TrackReport,
+    bundle_adjust_in_passes, bundle_adjust_solve, classify_images, decide_mismatches,
+    decide_tracks, median_noise, resect_stuck_images, AdjustmentPasses, AdjustmentPassesError,
+    AdjustmentPassesOptions, BundleSolveOptions, ImageClass, ImageClassOptions,
+    ImageClassification, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
+    MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointInclusion,
+    StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
+    DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 mod reduced_system;
 use reduced_system::{
@@ -3347,6 +3349,10 @@ struct ImageRoundResult {
     prior_cost: f64,
     /// The released splines' penalty at the state the round ended at, px².
     spline_penalty: f64,
+    /// Whether the round wrote its state back: `false` only where a
+    /// cancellation stopped it before it accepted a step, which leaves the
+    /// poses, the points and the adjustments as the round was handed them.
+    moved: bool,
 }
 
 /// Component `k` of an adjustment in the order of an image's adjustment slots
@@ -3578,7 +3584,9 @@ fn penalty_cost<'a>(penalties: &[SplinePenalty], spline_of: impl Fn(usize) -> &'
 /// with no step taken and no cost reported, and the round as
 /// [`RoundEnd::Stopped`], never as a ladder that found no downhill step. A
 /// stopped solve scatters back what the last accepted step left, which is what
-/// it would have returned had the budget run out there.
+/// it would have returned had the budget run out there; one stopped before it
+/// accepted a step writes nothing back, so the state it was handed comes back
+/// bit for bit.
 ///
 /// The linearization, the normal equations ([`camera_normal_equations`]),
 /// the Schur elimination ([`eliminate_points`]), the factorization, the
@@ -4030,6 +4038,8 @@ fn solve_lm<const CAM_COLS: usize>(
     let mut tiny_full = 0usize;
     let mut tiny_held = 0usize;
     let mut ending: Option<RoundEnd> = None;
+    // Whether the ladder has accepted a step this round.
+    let mut accepted_any = false;
     // The cameras whose distortion the latest retry held.
     let mut guard_cams: Vec<usize> = Vec::new();
     let releases_distortion =
@@ -4871,6 +4881,7 @@ fn solve_lm<const CAM_COLS: usize>(
                 prev_cost = new_cost;
                 lambda = (lambda * 0.5).max(1e-12);
                 improved = true;
+                accepted_any = true;
                 // Converged only after tiny improvements twice in a row: a
                 // single small step is how a traverse of a nearly-flat
                 // valley STARTS (the focal release walks −20% through one),
@@ -4942,6 +4953,12 @@ fn solve_lm<const CAM_COLS: usize>(
     // the round settled on; a held point is not written at all. A point in
     // inverse depth comes back as a position where `ρ > 0` and as its direction
     // where `ρ = 0` (or where `a + u/ρ` overflows).
+    //
+    // A round a cancellation stopped before it accepted a step writes nothing
+    // back: its state is the one it was handed, and the trip through the
+    // round's own representation (an inverse depth about an anchor, a range
+    // along a reference ray) need not return the same bits.
+    let write_back = accepted_any || !progress.is_cancelled();
     let owned_final;
     let xf: &[Vector3<f64>] = if has_ranged {
         owned_final = positions(&x, &q, &t);
@@ -4949,11 +4966,13 @@ fn solve_lm<const CAM_COLS: usize>(
     } else {
         &x
     };
-    for (c, &i) in img_ids.iter().enumerate() {
+    let written_images = if write_back { img_ids.as_slice() } else { &[] };
+    for (c, &i) in written_images.iter().enumerate() {
         quats[i] = q[c];
         trans[i] = t[c];
     }
-    for (c, &p) in pt_ids.iter().enumerate() {
+    let written_points = if write_back { pt_ids.as_slice() } else { &[] };
+    for (c, &p) in written_points.iter().enumerate() {
         if cp_held[c] {
             continue;
         }
@@ -4986,6 +5005,7 @@ fn solve_lm<const CAM_COLS: usize>(
     let mut image_result = ImageRoundResult {
         prior_cost: final_prior,
         spline_penalty: final_penalty,
+        moved: write_back,
         ..ImageRoundResult::default()
     };
     if image_cols {
@@ -5112,14 +5132,23 @@ fn image_adjustment_inv_info(
 /// camera centres of the images observing it, one term per observation, at the
 /// poses given. `NaN` for a point that is not free or has no observation.
 ///
+/// `counted` marks the observations that count: under the plain solve, those
+/// it is given less those its guard sets aside, so an observation the caller
+/// or the guard left out does not move the anchor of a point it observes.
+/// `None`, under the schedule, counts every supplied observation. Where
+/// `counted` marks every observation the anchors are those of `None`, bit for
+/// bit, since the sums run in the same order.
+///
 /// It is the default anchor of the test's own point fit
-/// ([`fit_point_and_bearing`]), so the solve and the fit read `ρ` about the same
-/// place.
+/// ([`fit_point_and_bearing`]), which reads the observations the final round
+/// solved over, so the solve and the fit read `ρ` about the same place wherever
+/// those are the observations that count.
 fn free_point_anchors(
     quats: &[UnitQuaternion<f64>],
     trans: &[Vector3<f64>],
     obs_img: &[u32],
     obs_pt: &[u32],
+    counted: Option<&[bool]>,
     cons: &Constraints,
     n_pt: usize,
 ) -> Vec<Vector3<f64>> {
@@ -5130,7 +5159,10 @@ fn free_point_anchors(
         .collect();
     let mut sum = vec![Vector3::zeros(); n_pt];
     let mut count = vec![0usize; n_pt];
-    for (&i, &p) in obs_img.iter().zip(obs_pt) {
+    for (k, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
+        if counted.is_some_and(|c| !c[k]) {
+            continue;
+        }
         let p = p as usize;
         sum[p] += centres[i as usize];
         count[p] += 1;
@@ -5316,10 +5348,18 @@ fn bundle_adjust_staged(
     let is_prot = |k: usize| protected.is_some_and(|m| m[k]);
 
     // Direction rows are world-frame directions: normalized on input (and
-    // kept normalized throughout, so they return normalized too).
+    // kept normalized throughout, so they return normalized too). The rows
+    // the normalization changed are kept as given, for a solve cancelled
+    // before any round moved its state to hand back: normalizing a row
+    // already of unit length can still change its last bits.
+    let mut given_dirs: Vec<(usize, [f64; 3])> = Vec::new();
     for (p, row) in points.iter_mut().enumerate() {
         if is_dir[p] {
-            *row = normalized_dir(*row);
+            let unit = normalized_dir(*row);
+            if unit.map(f64::to_bits) != row.map(f64::to_bits) {
+                given_dirs.push((p, *row));
+                *row = unit;
+            }
         }
     }
 
@@ -5436,6 +5476,9 @@ fn bundle_adjust_staged(
     // re-centring has moved into its spline.
     let mut last_costs: Option<(f64, f64, f64)> = None;
     let mut moved_radial: Vec<[f64; 2]> = vec![[0.0; 2]; cameras.len()];
+    // Whether a round has written its state back, which every round does but
+    // one a cancellation stopped before it accepted a step.
+    let mut moved = false;
     let rounds = progress.split_evenly(schedule.len());
     for ((rnd, stage), p_round) in schedule.iter().enumerate().zip(rounds) {
         // Between rounds the poses and the points hold what the last round
@@ -5480,12 +5523,6 @@ fn bundle_adjust_staged(
                 min_track,
             );
         }
-        // Under the crossing every free point is solved in inverse depth about
-        // the centroid of its observing cameras at the poses the round starts
-        // from, fixed for the round.
-        let anchors: Option<Vec<Vector3<f64>>> = free_points
-            .cross
-            .then(|| free_point_anchors(quats, trans, obs_img, obs_pt, cons, points.len()));
         let (norms, depths) = residual_norms_depths(
             &intrinsics_now.intrinsics,
             &intrinsics_now.image_entry,
@@ -5497,6 +5534,28 @@ fn bundle_adjust_staged(
             obs_img,
             obs_pt,
         );
+        // Under the crossing every free point is solved in inverse depth about
+        // the centroid of its observing cameras at the poses the round starts
+        // from, fixed for the round. Under the plain solve only the
+        // observations it chooses from count, less those its guard sets aside:
+        // a valid residual at or over the round's trim. An observation with no
+        // valid residual counts, as it does under the schedule.
+        let counted: Option<Vec<bool>> = given_set.as_ref().map(|g| {
+            (0..n_obs)
+                .map(|k| g[k] && (is_prot(k) || norms[k] < trim_px || norms[k] >= INVALID_RESIDUAL))
+                .collect()
+        });
+        let anchors: Option<Vec<Vector3<f64>>> = free_points.cross.then(|| {
+            free_point_anchors(
+                quats,
+                trans,
+                obs_img,
+                obs_pt,
+                counted.as_deref(),
+                cons,
+                points.len(),
+            )
+        });
         // In-front: the model-aware measure from `residual_norms_depths`
         // (canonical depth for the perspective family, range for a ray-path
         // model) over the scene-scale floor for finite observations, and over
@@ -5619,7 +5678,12 @@ fn bundle_adjust_staged(
         };
         last_end = end;
         round_ends.push(end);
-        if image_cols {
+        moved |= image_result.moved;
+        // A round that moved nothing has no adjustments to derive widths from
+        // or re-centre: re-centring moves the images' mean adjustment into the
+        // camera, and each focal scale through its logarithm and back, which
+        // need not return the same bits even at a zero mean.
+        if image_cols && image_result.moved {
             // Before every round after the first, each camera's widths are
             // derived from the round just finished; then the camera takes its
             // images' mean adjustment, and each image keeps its difference.
@@ -5690,6 +5754,13 @@ fn bundle_adjust_staged(
         prev_kept = kept;
         drop(round);
         progress.count(rnd as u64 + 1, Some(schedule.len() as u64), "round");
+    }
+    // A solve cancelled before any round moved its state hands back the state
+    // it was given, its direction rows as the caller wrote them.
+    if !moved && progress.is_cancelled() {
+        for (p, row) in given_dirs {
+            points[p] = row;
+        }
     }
 
     let cams_final: Vec<CameraIntrinsics> = lenses.iter().map(Lens::camera).collect();

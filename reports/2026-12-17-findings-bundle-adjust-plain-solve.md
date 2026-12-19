@@ -34,6 +34,8 @@ on the branch `bundle-adjust-plain-solve`.
 - **Effort:** Small.
 - **Risk:** Low; the schedule path is unchanged either way.
 
+> _Status (2026-12-18): **Done** — decided and specified in bundle-adjustment.md § "The plain solve", with rows in the draft's table: a free point's anchor now reads the observations the plain solve is given less those its guard sets aside (the schedule's anchors and every parity are unchanged, and leaving an observation out is now bit for bit the solve with it removed wherever the floor and the reach below come out the same); the in-front floor's median and the spline's reach target keep reading every supplied observation, the floor because the set it is read over changes no verdict, the reach so that a set-aside observation's pixel stays within the map for the next pass to re-admit it. Branch `bundle-adjust-in-passes`._
+
 ## Hygiene
 
 **The kernel does not check `protected_loss_scale`**

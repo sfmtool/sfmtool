@@ -273,6 +273,14 @@ leave a cancel waiting for a whole ladder. A cancel inside an iteration ends it 
 as a ladder that found no downhill step. A stopped solve
 returns the state it had reached rather than an error, since it has no `Result`
 to put one in, and the caller asks `Progress::is_cancelled` again to find out.
+A solve cancelled before its first round, or in it before that round accepted
+a step, returns the state it was given, bit for bit: a round a cancel stops
+before it accepts a step writes nothing back, its adjustments are not
+re-centred, and its direction rows come back as the caller wrote them rather
+than normalized. A trip through the solve's own representation (normalizing a
+direction, an inverse depth about an anchor, a focal scale's logarithm) need
+not return the same bits, and which values it moves depends on the platform's
+maths library.
 `&Progress::none()` reports nothing and never stops: every method on it is a
 branch on a null sink. Reporting changes nothing the solve computes: a run that
 reports every phase into a sink returns the same output bit for bit as one
@@ -334,9 +342,8 @@ observation's residual alone, in pixels, and on the schedule's fixed
 timetable. [The plain solve](#the-plain-solve) runs over the observations its
 caller gives it instead, and [the decision
 steps](#deciding-inclusion-between-solves), run between such solves, make the
-decision in units of the measured noise; how they compose with the solve into
-passes is proposed in
-[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md).
+decision in units of the measured noise; [the passes](#the-passes) compose
+them with the solve into one adjustment.
 
 ### The in-front floor
 
@@ -468,13 +475,36 @@ take part as they do in the staged loop, and the cameras, constraints,
 free-point policy, releases and image prior mean what they mean for
 `bundle_adjust`.
 
-Three values the staged loop computes at the start of a round read every
-supplied observation, included or not, as they read a trimmed one under the
-schedule: [the in-front floor](#the-in-front-floor)'s median, a free point's
-inverse-depth anchor and a released spline's reach target. The first two read
-an observation's image and point but not its pixel; the reach target reads the
-pixel of each camera's farthest observation, so an observation left out can
-raise it.
+Three values the staged loop computes at the start of a round read
+observations the round may not solve over, and the plain solve decides each:
+
+- **A free point's inverse-depth anchor** reads only the observations the
+  solve is given, less those its guard sets aside. The anchor is the centroid
+  of the cameras observing the point, and it is the default anchor of the
+  storage decision's own point fit, which reads only the observations the
+  final round solved over; an observation the caller left out, from an image
+  whose pose is wrong, would otherwise still pull the anchor of a point it
+  observes. Over every observation with no guard the set is every
+  observation, and the anchors are the kernel's, bit for bit, since the sums
+  run in the same order; an observation with no valid residual counts, as it
+  does in the kernel. Leaving an observation out is then, bit for bit, the
+  same solve as removing it from the arrays wherever the two values below
+  come out the same: with no released spline trend whose reach its pixel
+  sets, and with no observation's in-front verdict changed by the floor's
+  median moving.
+- **[The in-front floor](#the-in-front-floor)'s median** reads every supplied
+  observation of a finite point, as the kernel's does. It is a length the
+  scene states, and the floor sits four orders of magnitude under the nearest
+  legitimate point, so the observations it is read over change no verdict
+  short of moving the median by that much; reading the kernel's set keeps the
+  parity over a round's kept set exact.
+- **A released spline's reach target** reads every supplied observation's
+  pixel, as the kernel's does. It asks each camera's map to reach past the
+  farthest pixel at which the camera has an observation, capped at the image
+  corner. An observation left out still marks a pixel of the image, and a set
+  aside one is tested again on every pass; were the map allowed to stop short
+  of its pixel, no ray would project there and its residual could never become
+  small enough to re-admit it.
 
 The result is the kernel's `BundleAdjustment`. Its `final_round.kept` is the
 set the solve ran over, the given set less the guard's and the invalid
@@ -562,10 +592,11 @@ the residual is not valid) and of the decisions the steps before it left, and
 every bound is in units of the noise the residuals measure rather than in
 pixels. A fifth, the resection of stuck images `resect_stuck_images`, moves
 the poses of the images the classes find stuck, in
-[bundle_adjust/inclusion/resection.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/resection.rs).
-They are part of step 2 of
+[bundle_adjust/inclusion/resection.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/resection.rs),
+and [the passes](#the-passes), `bundle_adjust_in_passes`, compose the steps
+with the solve into one adjustment. They are step 2 of
 [../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md),
-whose passes compose the steps with the solve.
+whose later steps bind them and switch the callers to them.
 
 An observation or a point the steps leave out of the next solve is **set
 aside**; it stays in the reconstruction and is tested again on every call, and
@@ -975,6 +1006,219 @@ under a second at 10,000 images and 4 million observations. They take no
 `Progress`. The resection is one pass over the observations and then a
 RANSAC and a trimmed refinement for each stuck image, which over thousands of
 stuck images runs longer than a second, so it takes one.
+
+### The passes
+
+`bundle_adjust_in_passes` composes the plain solve and the decision steps into
+one adjustment that runs in passes until the decisions settle. It is in
+[bundle_adjust/inclusion/passes.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes.rs).
+
+```rust
+pub struct AdjustmentPassesOptions {
+    pub loss_scale_sigmas: Vec<f64>, // each pass's loss scale in units of σ; the last repeats ([40, 16, 8])
+    pub guard_sigmas: f64,           // each solve's guard in units of σ (20)
+    pub max_iters: usize,            // each solve's iterations (60)
+    pub min_obs: usize,              // each solve's degenerate exit (12)
+    pub noise: MedianNoiseOptions,
+    pub classes: ImageClassOptions,
+    pub resection: StuckResectionOptions,
+    pub mismatch: MismatchOptions,
+    pub tracks: TrackOptions,
+    pub max_passes: usize,           // (8)
+    pub settled_fraction: f64,       // (0.001)
+}
+
+pub enum PassesEnd { Settled, PassLimit, Stopped, Degenerate }
+
+pub struct PassReport {
+    pub resected: Vec<StuckResection>, // the images stuck when the pass began
+    pub retriangulated: Vec<usize>,    // the set-aside points it moved before its solve
+    pub solve_sigma_px: f64,           // the σ the solve's loss scale and guard were read in
+    pub loss_scale_sigmas: f64,
+    pub observations: usize,           // given to the solve
+    pub solved_over: usize,            // the solve's kept set
+    pub start_cost: Option<f64>,       // the solve's COST_VALUE before its first iteration, px²
+    pub cost: Option<f64>,             // and at its end
+    pub round_end: Option<RoundEnd>,
+    pub largest_rotation_deg: f64,     // the largest change of an image's rotation in the pass
+    pub sigma_px: Option<f64>,         // the σ the decisions read, at the solve's residuals
+    pub classes_changed: Vec<usize>,   // images
+    pub stuck: Vec<usize>,             // images, when the pass ended
+    pub unconstrained: Vec<usize>,     // images, when the pass ended
+    pub set_aside: Vec<usize>,         // observations, newly
+    pub readmitted: Vec<usize>,        // observations
+    pub points_set_aside: Vec<usize>,
+    pub points_readmitted: Vec<usize>,
+    pub changed_fraction: f64,         // of the observations in the data, as members of the solve's set
+}
+
+pub struct AdjustmentPasses {
+    pub solve: Option<BundleAdjustment>, // the last pass's; None where no solve ran
+    pub inclusion: Inclusion,            // as the last pass left it
+    pub passes: Vec<PassReport>,
+    pub end: PassesEnd,
+}
+
+pub enum AdjustmentPassesError {
+    Solve(BaInputError),
+    Inclusion(InclusionInputError),
+    Setting { setting: &'static str, value: f64, requirement: &'static str },
+}
+
+pub fn bundle_adjust_in_passes(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &mut [[f64; 3]],
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    point_at_infinity: Option<&[bool]>,
+    constraints: Option<&PointConstraints>, // … through image_prior, as `bundle_adjust_solve`
+    // …
+    image_prior: Option<&ImagePriorOptions>,
+    inclusion: Inclusion,                   // the start: Inclusion::everything, or the caller's
+    options: &AdjustmentPassesOptions,
+    progress: &Progress<'_>,
+) -> Result<AdjustmentPasses, AdjustmentPassesError>;
+```
+
+**A pass.** Each pass, counted from 0 as `k`:
+
+1. measures σ with `median_noise` at the residuals the state has, the start's
+   on the first pass and the last solve's after it, over the observations the
+   solve is about to be given;
+2. resects the images `inclusion` classes stuck, at that σ;
+3. re-triangulates each point set aside as `Inconsistent` (below);
+4. solves over the observations `inclusion` gives, at a loss scale of
+   `loss_scale_sigmas[k] · σ`, the last entry past the end, and a guard of
+   `guard_sigmas · σ`;
+5. measures σ again at the solve's residuals, classifies the images, and tests
+   the mismatches and the tracks.
+
+The steps that move the state, the resection and the re-triangulation, come
+before the solve, and the decisions after it move nothing, so the state
+returned is always the last solve's: its residual norms, cameras, image
+adjustments and point representations are those of the poses and points
+handed back. Each solve's cameras, image adjustments and point
+representations are carried to the next. The decisions of a pass read the
+residuals of the solve just run, never the start's: a perturbed start makes
+every residual large, and classifying or setting aside at it would read the
+perturbation as mismatches. A resected image is classed at the residuals of
+the solve that follows its resection, as [the resection's
+record](#the-resection-of-stuck-images) requires.
+
+**The first pass's σ.** The first solve reads σ at the start, over the
+caller's inclusion, so a start far from the solution gives a large σ and a
+loose first loss scale and guard, which tighten as σ is measured again after
+each solve. From a sound start the first σ is the noise's own. With no
+included observation of a fitting image that has a valid residual there is
+nothing to measure, no solve runs, and the passes end `Degenerate`.
+
+**The loss scale and the guard.** The loss scale falls over the first passes,
+40, 16 and then 8 times σ, the default schedule's 5, 2 and 1 px at a σ of 1/8
+px, and the guard sets aside, for one solve, an observation 20 times σ or
+more from where the solve starts. These are the values the draft's
+measurements ran and are provisional. The guard is what keeps a stuck image
+whose resection fails from dragging the rest: the decision steps leave a
+stuck image's observations included, so that a solve can pull a misplaced
+image back, and the guard leaves out of each solve those of them that its
+start puts far off, the whole image where its pose is wrong.
+
+**Re-triangulating set-aside points.** A point set aside takes no part in the
+solve, so nothing else moves it, and its residuals on the next pass would be
+read at the position it had when it was set aside, against cameras that have
+moved since. A point that started far from its observations, or was dragged
+there by a stuck image, would stay set aside for good. So at the start of each
+pass each point set aside as `Inconsistent` is re-triangulated, by the
+operation the staged loop's rounds use
+([triangulation-rules.md](../reconstruction/triangulation-rules.md)), from
+its observations in the data in fitting images: every one the caller has not
+excluded, the set-aside mismatches among them, since a misplaced point's
+observations are all set aside by the time its track is; not those of a stuck
+or unconstrained image, whose pose is not one to place a point by. Under the
+crossing a free point's change of representation is costed at the mismatch
+bound, `set_aside_sigmas · σ`, and needs the track test's `min_track`
+observations under it. The new row is kept only where it is finite, so a
+point with fewer than two such observations keeps its row. Only set-aside
+points are written: the operation runs on a copy of the rows, so no point in
+the solve moves. A point included in the solve, whose observations the steps
+changed, is not re-triangulated: the next solve moves it from where the last
+one left it, which is a better start than a triangulation of its rays. A
+re-triangulated point whose observations now fit is re-admitted by that pass's
+mismatch and track tests and solved by the next pass.
+
+**When the passes stop.** The passes settle after a pass that resected no
+image, classed no image newly stuck, and changed no more than
+`settled_fraction` of the observations in the data as members of the solve's
+set, the observations the caller has not excluded, of points the caller has
+not excluded. A resected image has not yet been solved at its new pose, and a
+newly stuck one would be resected by the next pass, so either needs another.
+Every other class change has been acted on within the pass that made it: the
+mismatch test reads the classes the same pass wrote. An image that stays stuck
+because its resection finds nothing better is tried again on each pass but
+does not hold the passes open. The returned inclusion of settled passes can
+differ from the last solve's set by up to `settled_fraction`, at the default
+of 0.1% a handful of observations in a thousand; at the pass limit it holds
+the last pass's decisions, which no solve has run over, however many they
+changed. The default, and `max_passes` 8, are
+provisional: the draft's measurements, with no margins, changed 0.1 to 0.3% of
+the observations every pass and ran into a 5-pass cap, and the margins of the
+decision steps are there to stop that. With `max_passes` 1 and every step
+off (no guard, a `stuck_fraction` of 0, an infinite `set_aside_sigmas` and a
+`min_track` of 0) the call is one plain solve over `inclusion` at the start's
+σ, bit for bit.
+
+**Points at infinity** take part in every step: a direction's observation has
+a residual in pixels, counts toward σ and the classes' shares, is set aside
+and re-admitted like any other, and a set-aside direction is re-triangulated
+as a direction.
+
+**Progress.** The passes take an even share of the range each, up to
+`max_passes`, under a phase "pass", inside which the resection's phase, a
+"re-triangulate set-aside points" phase, the solve's round with its
+`COST_VALUE`s, which the report keeps the first and last of, and a "decide
+inclusion" phase are reported, with a count of the passes and a message per
+pass naming its σ, loss scale, counts and images. A cancel is read before each
+pass, by the resection before each image, before the re-triangulation, and by
+the solve where it polls. A cancelled pass still calls its solve, which returns
+at once with the residuals of the state reached, and makes no decisions; the
+call returns that state with `end: Stopped`. A cancel before the first pass
+runs no solve.
+
+**Refusals.** Before anything moves: the plain solve's own refusals
+(`Solve`), a loss scale that is not positive and finite and a guard that is
+not positive (`Solve`, as `SolveSetting` and `GuardSigmas`), an `inclusion`
+whose `observations`, `points` or `images` are not as long as `obs_img`,
+`points` or `quats` and a step's setting out of range (`Inclusion`), and an
+empty `loss_scale_sigmas`, a `max_passes` of 0 or a `settled_fraction`
+outside `[0, 1]` (`Setting`). A residual norm the solve returns as `NaN`, as a
+`NaN` pixel gives, is read as `+∞` by the steps rather than refused.
+
+```rust
+use sfmtool_core::geometry::{
+    bundle_adjust_in_passes, AdjustmentPassesOptions, BaCameras, FreePointPolicy, Inclusion,
+    DEFAULT_PROTECTED_LOSS_SCALE,
+};
+use sfmtool_core::progress::Progress;
+
+let start = Inclusion::everything(uv.len(), points.len(), quats.len());
+let out = bundle_adjust_in_passes(
+    &BaCameras::shared(&cam, quats.len()),
+    &mut quats, &mut trans, &mut points, &uv, &obs_img, &obs_pt, None,
+    None, FreePointPolicy::default(), None, DEFAULT_PROTECTED_LOSS_SCALE,
+    false, false, false, false, false, false, false, false, None,
+    start, &AdjustmentPassesOptions::default(), &Progress::none(),
+)?;
+for image in &out.passes.last().unwrap().stuck {
+    println!("image {image} does not fit its observations");
+}
+```
+
+**Cost.** A pass is one plain solve, the resection of its stuck images, one
+re-triangulation of its set-aside points and the linear decision steps; the
+solve is nearly all of it. A settled scene costs one pass, a scene with a
+stuck image three.
 
 ## The solve
 
@@ -2614,7 +2858,8 @@ Python's point of view).
   - *The given set.* Corrupting an observation that is not included changes
     nothing the solve returns but that observation's residual norm, which is
     still reported at the corruption's size; included, the same corruption
-    moves the poses.
+    moves the poses. Leaving an observation out returns, bit for bit, the solve
+    over the arrays with it removed, its point's anchor read without it.
   - *The guard.* Over every observation, a guard between the start's clean and
     corrupted residuals keeps exactly the clean ones, reports the corrupted
     ones' norms, and returns the solve over the given set less them, bit for
@@ -2623,7 +2868,10 @@ Python's point of view).
     none of whose observations is given where it was; the kernel's one round,
     which also runs twice, moves that point when it is solved.
   - *Cancellation and refusals.* A cancelled `Progress` returns the state it
-    was given; each refusal of the solve's own settings, and a kernel refusal,
+    was given; so does a cancel that lands as the round opens, before its
+    first iteration, with directions not of unit length, free points in
+    inverse depth and per-image adjustments of non-zero mean, poses, points,
+    cameras and adjustments bit for bit; each refusal of the solve's own settings, and a kernel refusal,
     is returned before the state moves.
 - **The decision steps**
   ([bundle_adjust/inclusion/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/tests.rs)),
@@ -2693,6 +2941,45 @@ Python's point of view).
   - Each array of the wrong length, index out of range, noise level,
     `inlier_sigmas` and camera column the solve refuses is refused, and nothing
     moves.
+- **The passes**
+  ([bundle_adjust/inclusion/passes/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes/tests.rs)),
+  on ten images of 150 finite points and 10 points at infinity, their pixels
+  within 0.3 px of the true projections:
+  - An image moved 20° and 1.4 scene units, which the default schedule leaves
+    over 19° off, is classed stuck by the first pass, resected and kept by the
+    second, and fitting after it; the passes settle in three, within 0.005° of
+    the passes' answer from the true state.
+  - An image whose every observation is a random pixel is stuck on every pass
+    after the first and its resection finds no pose; its observations stay
+    included but the guard keeps over nine in ten of them out of the last
+    solve, and the other images end within 0.06° of their true rotations,
+    where one solve over every observation leaves them over 0.3° off.
+  - Twenty-five observations moved 12 px, one of a point at infinity, are set
+    aside by the first pass and never re-admitted; at the end they and nothing
+    else are set aside, within 0.001° of the passes from the true state with
+    them excluded.
+  - A point moved 2 scene units is set aside by the first pass,
+    re-triangulated and re-admitted by a later one, and ends within 0.01 of
+    the answer from the true state. The re-triangulation alone moves the
+    set-aside points it can place from fitting images and no other point, and
+    leaves a point with one such observation where it was.
+  - From the true state the passes settle after one pass, set nothing aside,
+    move no image more than 0.03°, and read σ within 0.15 to 0.20 px.
+  - An observation and a point the caller excluded keep their entries, are
+    never solved over and the point is not moved; a protected observation
+    moved 10 px stays included and solved over, where unprotected it is set
+    aside.
+  - One pass with every step off is the plain solve at the start's σ, bit for
+    bit.
+  - One pass with mismatches to set aside ends at the pass limit; a solve's
+    degenerate exit and a start with no residual end `Degenerate`, the poses and
+    finite points unmoved bit for bit.
+  - Cancelled before the call nothing moves and no solve runs; cancelled as
+    the second pass begins, the state and inclusion are those of one pass.
+  - One thread and three give the same state, reports and inclusion bit for
+    bit, with an image resected.
+  - Each refusal of the inclusion's lengths, a pass setting, a step setting
+    and the solve's input comes before anything moves.
 
 ## Points at infinity
 
