@@ -35,8 +35,10 @@ mod tests;
 
 /// The default loss scales of the passes' solves, in units of the noise level:
 /// the first pass's, the second's, and every later pass's. They are the
-/// default schedule's 5, 2 and 1 px at a noise level of 1/8 px, the values the
-/// draft's measurements ran; provisional.
+/// default schedule's 5, 2 and 1 px at a noise level of 1/8 px. Measured: no
+/// other schedule tried moved the worst rotation error by more than about
+/// 0.05° (`specs/core/geometry/bundle-adjustment-measurements.md` § "The passes'
+/// defaults").
 pub const DEFAULT_PASS_LOSS_SCALE_SIGMAS: [f64; 3] = [40.0, 16.0, 8.0];
 
 /// The settings of [`bundle_adjust_in_passes`]: each pass's solve, the
@@ -47,13 +49,12 @@ pub struct AdjustmentPassesOptions {
     /// level the solve is read in ([`BundleSolveOptions::loss_scale_sigmas`]):
     /// the first pass reads the first entry, and each pass after the last
     /// entry reads the last. [`DEFAULT_PASS_LOSS_SCALE_SIGMAS`] by default,
-    /// provisional. At least one entry, each positive and finite.
+    /// measured. At least one entry, each positive and finite.
     pub loss_scale_sigmas: Vec<f64>,
     /// Each solve's guard ([`BundleSolveOptions::guard_sigmas`]): an included
     /// observation whose residual at the solve's start is at or over this
-    /// many noise levels is left out of that solve. 20 by default, the value
-    /// the draft's measurements ran; provisional. Positive; `f64::INFINITY`
-    /// is no guard.
+    /// many noise levels is left out of that solve. 20 by default, measured.
+    /// Positive; `f64::INFINITY` is no guard.
     pub guard_sigmas: f64,
     /// Each solve's iteration budget, 60 by default.
     pub max_iters: usize,
@@ -71,13 +72,16 @@ pub struct AdjustmentPassesOptions {
     /// observations under the mismatch bound a set-aside point's
     /// re-triangulation needs to change its representation.
     pub tracks: TrackOptions,
-    /// The most passes that run. 8 by default, provisional. At least 1.
+    /// The most passes that run. 8 by default, measured: passes that settle
+    /// take at most 5 on the captures measured. At least 1.
     pub max_passes: usize,
     /// A pass whose decisions change no more than this share of the
     /// observations in the data, as members of the next solve's set, and that
     /// resected no image and classed no image newly stuck, settles the
-    /// passes. 0.001 by default, provisional. In `[0, 1]`; 0 settles only
-    /// when nothing changed.
+    /// passes. 0.003 by default, measured: it settles one or two passes
+    /// sooner than 0.001 with the same poses, where a share of 0 does not
+    /// settle on some captures before the pass limit. In `[0, 1]`; 0 settles
+    /// only when nothing changed.
     pub settled_fraction: f64,
 }
 
@@ -94,7 +98,7 @@ impl Default for AdjustmentPassesOptions {
             mismatch: MismatchOptions::default(),
             tracks: TrackOptions::default(),
             max_passes: 8,
-            settled_fraction: 0.001,
+            settled_fraction: 0.003,
         }
     }
 }

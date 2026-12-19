@@ -5,7 +5,8 @@
 ``sfmtool.geometry.resect_stuck_images``, and the adjustment in passes,
 ``bundle_adjust_in_passes`` (``specs/core/geometry/bundle-adjustment.md``
 § "The resection of stuck images" and § "The passes"), on the synthetic
-scene of ``test_bundle_adjust_solve_rust_bindings.py``.
+scene of ``test_bundle_adjust_solve_rust_bindings.py`` and on the seoul bull
+ground truth ``_v02``.
 """
 
 import numpy as np
@@ -14,6 +15,8 @@ import pytest
 
 from sfmtool.geometry import (
     Inclusion,
+    RotQuaternion,
+    bundle_adjust,
     bundle_adjust_in_passes,
     bundle_adjust_solve,
     median_noise,
@@ -21,7 +24,7 @@ from sfmtool.geometry import (
     resect_stuck_images,
 )
 from sfmtool.progress import Progress
-from tests.conftest import cancel_as_called
+from tests.conftest import SEOUL_BULL_DIR, cancel_as_called
 
 from .test_bundle_adjust_solve_rust_bindings import (
     N_IMG,
@@ -236,3 +239,97 @@ def test_resect_stuck_images_refuses_bad_input():
         progress,
         lambda: resect_stuck_images(*args(s), inclusion, noise, progress=progress),
     )
+
+
+def _seoul_bull_v02():
+    """The seoul bull ground truth ``_v02`` as the adjustment bindings take
+    it: its pixels, poses, points and every image's stored adjustments."""
+    from sfmtool.reconstruction import SfmrReconstruction
+
+    recon = SfmrReconstruction.load(
+        SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+    )
+    xyzw = np.asarray(recon.positions_xyzw, dtype=np.float64)
+    at_infinity = xyzw[:, 3] == 0
+    points = xyzw[:, :3].copy()
+    points[~at_infinity] /= xyzw[~at_infinity, 3:4]
+    adjustments = np.zeros((recon.image_count, 3))
+    adjustments[:, 0] = recon.focal_adjustments
+    adjustments[:, 1:] = recon.principal_point_adjustments_xy
+    quats = np.asarray(recon.quaternions_wxyz, dtype=np.float64)
+    positional = (
+        list(recon.cameras),
+        np.asarray(recon.camera_indexes, dtype=np.uint32),
+        quats,
+        np.asarray(recon.translations, dtype=np.float64),
+        points,
+        np.asarray(recon.keypoints_xy, dtype=np.float64),
+        np.asarray(recon.track_image_indexes, dtype=np.uint32),
+        np.asarray(recon.track_point_indexes, dtype=np.uint32),
+    )
+    keywords = {
+        "point_at_infinity": at_infinity,
+        "image_adjustments": adjustments,
+        "image_radial_bspline_adjustments": np.asarray(
+            recon.radial_bspline_adjustments, dtype=np.float64
+        ),
+        "image_rolling_shutter_rates": np.asarray(
+            recon.rolling_shutter_rates_xyz, dtype=np.float64
+        ),
+        "rolling_shutter_scanlines": list(recon.rolling_shutter_scanlines),
+    }
+    return positional, keywords
+
+
+def _matrix(q):
+    return np.asarray(RotQuaternion.from_wxyz_array(q).to_rotation_matrix())
+
+
+def _turned(q, axis, angle_deg):
+    """The rotation ``q`` turned by ``angle_deg`` about ``axis``, as wxyz."""
+    turn = RotQuaternion.from_axis_angle(np.asarray(axis), np.radians(angle_deg))
+    m = np.asarray(turn.to_rotation_matrix()) @ _matrix(q)
+    return np.asarray(RotQuaternion.from_rotation_matrix(m).to_wxyz_array())
+
+
+def _relative_rotation_errors_deg(quats, reference):
+    """Each image's rotation relative to image 0's, against the reference's."""
+    base, base_ref = _matrix(quats[0]), _matrix(reference[0])
+    errors = []
+    for q, r in zip(quats, reference):
+        est = _matrix(q) @ base.T
+        truth = _matrix(r) @ base_ref.T
+        cos = (np.trace(est @ truth.T) - 1) / 2
+        errors.append(np.degrees(np.arccos(np.clip(cos, -1, 1))))
+    return np.array(errors)
+
+
+def test_passes_bring_back_displaced_images_of_a_ground_truth():
+    """The seoul bull ground truth with every image but the first turned
+    0.2° and three of them turned 20° and moved: the passes settle with every
+    image near the reference, where the default schedule leaves one of the
+    three where it found it (``bundle-adjustment-measurements.md`` § "The
+    passes' defaults")."""
+    positional, keywords = _seoul_bull_v02()
+    reference = positional[2]
+    quats = reference.copy()
+    trans = positional[3].copy()
+    rng = np.random.default_rng(1)
+    for i in range(1, len(quats)):
+        quats[i] = _turned(quats[i], rng.normal(size=3), 0.2)
+    displaced = [3, 8, 13]
+    for i in displaced:
+        centre = -_matrix(quats[i]).T @ trans[i]
+        quats[i] = _turned(quats[i], [0.6, -0.5, 0.62], 20.0)
+        trans[i] = -_matrix(quats[i]) @ (centre + [0.4, -0.3, 0.3])
+    start = (*positional[:2], quats, trans, *positional[4:])
+
+    out = bundle_adjust_in_passes(*start, **keywords)
+    assert out["end"] == "settled"
+    assert any(r["end"] == "kept" for p in out["passes"] for r in p["resected"])
+    errors = _relative_rotation_errors_deg(out["solve"]["quaternions_wxyz"], reference)
+    assert errors.max() < 0.15, errors
+
+    schedule = bundle_adjust(*start, **keywords)
+    left = _relative_rotation_errors_deg(schedule["quaternions_wxyz"], reference)
+    assert left[displaced].max() > 10.0, left[displaced]
