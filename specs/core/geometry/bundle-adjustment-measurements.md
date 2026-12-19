@@ -1354,8 +1354,9 @@ rotation error and the worst centre error as a share of the extent.
 
 ### At the defaults
 
-The defaults as now set (the `settled_fraction` of 0.003 below), against the
-default schedule from the same start. σ, the share set aside and the passes
+The defaults as now set (the `settled_fraction` of 0.003 below, with the
+stopping rule and the keep test that the last two subsections describe),
+against the default schedule from the same start. σ, the share set aside and the passes
 are those of the first perturbed start, at the end of the passes. Rotation
 errors are median / worst, in degrees; a displaced image counts as brought back under 1°.
 
@@ -1363,23 +1364,32 @@ errors are median / worst, in degrees; a displaced image counts as brought back 
 |---|---|---|---|---|---|---|
 | seoul bull | 0.077 | 3.9% | 3 | 0.037 / 0.058 against 0.004 / 0.009 | 0.039 / 0.075 against 0.028 / 0.086 | 6 of 6 / 0 of 6 |
 | Kerry Park | 0.120 | 1.7% | 3 | 0.017 / 0.282 against 0.008 / 0.125 | 0.020 / 0.087 against 0.022 / 0.138 | 6 of 6 / 5 of 6 |
-| seattle backyard | 0.047 | 1.5% | 2 | 0.004 / 0.012 against 0.001 / 0.007 | 0.012 / 0.031 against 0.012 / 0.070 | 6 of 6 / 1 of 6 |
-| dino | 0.094 | 0.5% | 2 | 0.001 / 0.011 against 0.004 / 0.247 | 0.003 / 0.021 against 0.005 / 0.247 | 6 of 6 / 0 of 6 |
-| hilltop, 156 images | 0.50 | 1.5% | 2 | 0.075 / 0.268 against 0.077 / 0.275 | 0.012 / 0.124 against 0.011 / 0.138 | 3 of 3 / 2 of 3 |
-| 62 images | 0.45 | 5.5% | 8, at the limit | 0.193 / 6.37 against 0.625 / 135 | 0.537 / 20.5 against 0.396 / 155 | 3 of 3 / 0 of 3 |
-| walk subset, 260 images | 14.7 (0.19 from the reference) | 0.0% (2.8%) | 1 (3) | 0.388 / 2.07 against 0.115 / 1.05 | 0.388 / 2.07 against 0.111 / 2.62 | 3 of 3 / 1 of 3 |
+| seattle backyard | 0.046 | 1.6% | 3 | 0.005 / 0.013 against 0.001 / 0.007 | 0.012 / 0.031 against 0.012 / 0.070 | 6 of 6 / 1 of 6 |
+| dino | 0.094 | 0.5% | 3 | 0.001 / 0.020 against 0.004 / 0.247 | 0.003 / 0.021 against 0.005 / 0.247 | 6 of 6 / 0 of 6 |
+| hilltop, 156 images | 0.49 | 1.6% | 3 | 0.077 / 0.271 against 0.077 / 0.275 | 0.012 / 0.122 against 0.011 / 0.138 | 3 of 3 / 2 of 3 |
+| 62 images | 0.46 | 5.7% | 5 | 0.181 / 3.33 against 0.625 / 135 | 0.043 / 2.95 against 0.396 / 155 | 2 of 3 / 0 of 3 |
+| walk subset, 260 images | 0.195 | 2.9% | 5 | 0.135 / 2.25 against 0.115 / 1.05 | 0.114 / 6.37 against 0.111 / 2.62 | 3 of 3 / 1 of 3 |
 
 The passes set aside 79% to 90% of the injected outliers on the sound
 captures. Each adjustment of the four test captures took under a second; on
-the hilltop capture the passes took 13 s from a perturbed start where the
-schedule took 107 s, best of one run each on a shared machine. The 349-image
+the hilltop capture the passes took 23 s in three passes from a perturbed
+start, best of two runs, where they took 13 s in two passes under the earlier
+stopping rule and the schedule 107 s, on a shared machine. The walk subset's
+worst images, 2.25° and 6.37° off, are an image of 3 observations, which the
+image classes call unconstrained; over its 257 images of 6 or more the worst
+are 1.11° and 1.28°. The 349-image
 capture settled in 2 passes 0.010° from its reference and the 337-image
 tabletop capture in 2 passes 0.037° from its reference (0.043° in the draft's
 figures), both the same at a `settled_fraction` of 0.001 and 0.003.
 
-The last two rows are the two failures, both described below: the 62-image
-capture's camera model fails over part of each image, and the walk subset's
-passes settle after one pass from a perturbed start.
+The last two rows are the captures the stopping rule and the keep test were
+changed for, both described below: the 62-image capture's camera model fails
+over part of each image, and the walk subset's passes settled after one pass
+from a perturbed start. Under the earlier rules the 62-image capture ran to
+the pass limit 6.37° off at worst, and the walk subset settled with σ at
+14.7 px. The seattle backyard, dino and hilltop rows each take one pass more
+than they did, since the passes now run at least to the third loss scale,
+and end within 0.01° of where they did.
 
 ### Each setting
 
@@ -1402,6 +1412,8 @@ defaults' on the same start; the runs are those of the six sound captures
 | `min_track` 2 | 3 | 0/7 | none | +0.2 | kept |
 | `settled_fraction` 0.001 | 0, 0.0003, 0.003, 0.01 | 0/3, 0/0, 1/1, 1/1 | 6 runs at 0 | +1.7, +0.8, −0.7, −1.1 | changed to 0.003 |
 | `max_passes` 8 | 4, 16 | 0/0 each | 3 runs at 4 | — | kept |
+| `settled_sigma_fall` 0.1 | 0.05, 0.2, 1 | 0/0 each | none | 0 | new, kept |
+| resection `keep_fraction` 0.6 | 0, 0.5, 0.7 | 0/0 each | none | 0 | new, kept |
 | resection `min_consensus` 12 | 6, 8, 20 | 0/0 each | none | 0 | provisional |
 
 **The loss scales and the guard.** No schedule of loss scales and no guard
@@ -1444,7 +1456,13 @@ in 2 rather than 4, the seattle backyard's real starts in 2 rather than 4 and
 the walk subset's in 3 rather than 5, with every rotation error within 0.04°
 of 0.001's except one displaced start of the walk subset, which ended 2° closer
 to the truth. 0.01 settled sooner still but left one seattle backyard start
-0.024° further off; 0.003 is the default.
+0.024° further off; 0.003 is the default. These runs were made before the
+settling pass had to read the last loss scale.
+
+The two settings added since, `settled_sigma_fall` and the resection's
+`keep_fraction`, were varied on the four test captures from six starts each,
+and `settled_sigma_fall` also on the walk subset from four; they changed no
+answer there. What chose them is in the last two subsections.
 
 **The settings that change nothing measured.** The stuck share, the leaving
 share, the consensus floor and `min_observations` changed no answer on the
@@ -1507,7 +1525,37 @@ would leave a displaced image where it is: with it off, two of three displaced i
 one of three on the hilltop capture stayed 12° to 20° off. No setting of the
 stuck share, the leaving share or the consensus floor tells the two cases
 apart; the keep test, more observations within 5σ at the new pose than at the
-old, accepts a pose fitted to observations the camera model cannot place.
+old, accepted a pose fitted to observations the camera model cannot place.
+From the reference the poses it kept fitted under 3 points of share more than
+the image's own, at shares of 0.14 to 0.43.
+
+**The keep fraction.** The keep test now also asks that at least
+`keep_fraction` of the image's observations be within 5σ at the new pose, so
+that a pose at which the image would still be stuck is not kept, and the
+passes do not resect again an image whose kept pose the next solve left
+stuck. Rotation errors are the worst image's, centre errors the worst as a
+share of the extent; the displaced starts give the displaced images' errors
+and the worst of the other images:
+
+| Start | Before: passes, worst rotation, worst centre | After: `keep_fraction` 0.6 |
+|---|---|---|
+| reference | 8, at the limit; 4.38°, 24.8% | 3; 0.49°, 0.76% |
+| perturbed | 8, at the limit; 6.37°, 24.7% | 5; 3.33°, 4.97% |
+| synthetic with outliers | 8, at the limit; 20.5°, 37.2% | 4; 2.95°, 3.84% |
+| displaced, seed 1 | 8, at the limit; displaced 0.28° to 0.29°; the others 15.4°, 30.2% | 4; displaced 0.20°, 0.31° and 12.2°; the others 2.17°, 2.5% |
+| displaced, seed 2 | 8, at the limit; displaced 0.37° to 0.41°; the others 14.3°, 30.5% | 4; displaced 0.32°, 0.33° and 19.5°; the others 2.65°, 3.5% |
+
+From the real starts no pose is kept, and the passes end where they end with
+the resection off. A `keep_fraction` of 0.7 gave the same answers as 0.6; 0.5
+kept poses of two sound images and left the second perturbed start 4.94° off
+where 0.6 left it 2.86°; 0, with the passes not resecting an image again,
+settled in 3 to 5 passes rather than running to the limit, but still left
+the real starts 4.4° to 4.7° off. The displaced image each displaced start
+leaves is one whose own observations lie mostly in the outer ring: at the
+pose the resection finds for it, 35% and 24% of them fit, as few as at the sound images beside it,
+so no share of its observations tells it from them. On the sound captures the
+displaced images' resected poses fit 71% to 100% of their observations, and
+every value of `keep_fraction` up to 0.7 brought every one back.
 
 ### The walk subset from a perturbed start
 
@@ -1522,5 +1570,18 @@ passes reached 0.195 px and 2.2° by the eighth, against the schedule's
 1.05°; from the reference itself the passes end 1.06° off, since the
 subset's weakly seen images, three of them unconstrained, keep every method
 over 1°. No setting
-of the defaults changes this: the stopping rule reads the decisions, not
-whether σ is still falling.
+of the defaults then changed this: the stopping rule read the decisions, not
+whether σ was still falling.
+
+**The stopping rule.** The passes now settle no sooner than the pass that
+reads the last loss scale, and not after a pass over whose solve σ fell by
+more than `settled_sigma_fall`, a tenth, of the σ it was read in. From the
+same start they ran 5 passes, σ ending each at 14.7, 11.3, 0.21, 0.199 and
+0.195 px, and ended 0.135° off at the median, against 0.388° settled after
+one, and 1.11° at worst over the 257 images of 6 or more observations,
+against 2.07°. From the synthetic start with outliers, 0.114° and 1.28°
+against 0.388° and 2.07°. Either rule alone gave the same passes, since σ
+fell by 23% over the second pass. Where the first solve reaches the noise,
+the first rule adds passes the decisions would not: the seattle backyard,
+dino and hilltop captures settle in 3 passes where they settled in 2, within
+0.01° of where they settled before.

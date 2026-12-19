@@ -5,9 +5,11 @@
 //! stuck image the schedule leaves stuck is brought back, a gross outlier
 //! image does not drag the rest, injected mismatches are set aside and kept
 //! out, a misplaced point is re-triangulated and re-admitted, a converged
-//! scene is left where it is, the caller's exclusions and protected
-//! observations are honoured, each way the passes end, cancellation,
-//! determinism and the refusals.
+//! scene is left where it is, the passes do not settle before the last loss
+//! scale or while σ falls, an image whose kept pose did not free it is not
+//! resected again, the caller's exclusions and protected observations are
+//! honoured, each way the passes end, cancellation, determinism and the
+//! refusals.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -591,22 +593,160 @@ fn the_re_triangulation_moves_only_set_aside_points() {
     assert_eq!(points[3].map(f64::to_bits), start[3].map(f64::to_bits));
 }
 
-/// From the true state the passes settle after one pass, set nothing aside,
-/// and move no image by more than the noise does.
+/// From the true state the passes settle on the pass that reads the last of
+/// the three loss scales, set nothing aside, and move no image by more than
+/// the noise does: the first two passes change nothing, and only the loss
+/// scales hold them open.
 #[test]
 fn a_converged_scene_is_left_where_it_is() {
     let mut s = Scene::new();
     let out = passes(&mut s);
     assert_eq!(out.end, PassesEnd::Settled);
-    assert_eq!(out.passes.len(), 1);
-    let p = &out.passes[0];
-    assert!(p.set_aside.is_empty() && p.points_set_aside.is_empty() && p.stuck.is_empty());
-    assert_eq!(p.changed_fraction, 0.0);
-    assert!(p.largest_rotation_deg < 0.03, "{}", p.largest_rotation_deg);
+    assert_eq!(out.passes.len(), DEFAULT_PASS_LOSS_SCALE_SIGMAS.len());
+    for p in &out.passes {
+        assert!(p.set_aside.is_empty() && p.points_set_aside.is_empty() && p.stuck.is_empty());
+        assert_eq!(p.changed_fraction, 0.0);
+        assert!(p.largest_rotation_deg < 0.03, "{}", p.largest_rotation_deg);
+        // σ measures the pixels' noise, uniform in ±0.3 px: a per-axis 0.17
+        // px.
+        let sigma = p.sigma_px.unwrap();
+        assert!((0.15..0.20).contains(&sigma), "{sigma}");
+    }
     assert_eq!(out.inclusion, s.everything());
-    // σ measures the pixels' noise, uniform in ±0.3 px: a per-axis 0.17 px.
-    let sigma = p.sigma_px.unwrap();
-    assert!((0.15..0.20).contains(&sigma), "{sigma}");
+}
+
+/// The passes settle no sooner than the pass that reads the last loss scale,
+/// and not while σ falls by more than `settled_sigma_fall` over a solve. From
+/// a perturbed start with one loss scale, the first solve brings σ down from
+/// the perturbation's to the noise's: the passes hold open for a second pass,
+/// over which σ stays, and settle there. Letting σ fall by any amount, they
+/// settle after the first.
+#[test]
+fn the_passes_do_not_settle_before_the_last_loss_scale_or_while_sigma_falls() {
+    let mut start = Scene::new();
+    start.perturb();
+    let one_scale = AdjustmentPassesOptions {
+        loss_scale_sigmas: vec![8.0],
+        ..AdjustmentPassesOptions::default()
+    };
+    let mut s = start.clone();
+    let out = passes_with(
+        &mut s,
+        start.everything(),
+        None,
+        &one_scale,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(out.end, PassesEnd::Settled);
+    assert_eq!(out.passes.len(), 2);
+    let fall = |p: &PassReport| 1.0 - p.sigma_px.unwrap() / p.solve_sigma_px;
+    assert!(fall(&out.passes[0]) > 0.5, "{}", fall(&out.passes[0]));
+    assert_eq!(out.passes[0].changed_fraction, 0.0);
+    assert!(out.passes[0].stuck.is_empty() && out.passes[0].resected.is_empty());
+    assert!(fall(&out.passes[1]) <= one_scale.settled_sigma_fall);
+
+    let any_fall = AdjustmentPassesOptions {
+        settled_sigma_fall: 1.0,
+        ..one_scale.clone()
+    };
+    let mut s = start.clone();
+    let out = passes_with(
+        &mut s,
+        start.everything(),
+        None,
+        &any_fall,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(out.end, PassesEnd::Settled);
+    assert_eq!(out.passes.len(), 1);
+
+    // With the default three loss scales and σ free to fall, the same start
+    // still runs to the third pass, the first to read the last scale.
+    let three_scales = AdjustmentPassesOptions {
+        settled_sigma_fall: 1.0,
+        ..AdjustmentPassesOptions::default()
+    };
+    let mut s = start.clone();
+    let out = passes_with(
+        &mut s,
+        start.everything(),
+        None,
+        &three_scales,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(out.end, PassesEnd::Settled);
+    assert_eq!(out.passes.len(), 3);
+    assert!(out.passes.iter().all(|p| p.changed_fraction == 0.0));
+}
+
+/// An image whose kept pose the next solve leaves stuck is not resected
+/// again. Half of a displaced image's observations of finite points are
+/// scattered, so its true pose leaves it stuck; with a `keep_fraction` of
+/// 0.3 the resection keeps that pose, the solve that follows leaves it
+/// stuck, and the later passes report it not resected again rather than
+/// resecting it from the same points on every pass. The image ends at its
+/// true pose, and the other images where the scene puts them.
+#[test]
+fn an_image_whose_kept_pose_did_not_free_it_is_not_resected_again() {
+    let mut start = Scene::new();
+    start.perturb();
+    for o in start.rows_of_image(4) {
+        let p = start.obs_pt[o] as usize;
+        if p < N_FINITE && p.is_multiple_of(2) {
+            start.uv[o] = [320.0 + 300.0 * jitter(o, 92), 240.0 + 230.0 * jitter(o, 93)];
+        }
+    }
+    start.displace(4);
+    let options = AdjustmentPassesOptions {
+        resection: StuckResectionOptions {
+            keep_fraction: 0.3,
+            ..StuckResectionOptions::default()
+        },
+        ..AdjustmentPassesOptions::default()
+    };
+    let mut s = start.clone();
+    let out = passes_with(
+        &mut s,
+        start.everything(),
+        None,
+        &options,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(out.passes[0].stuck, [4]);
+    let resected = &out.passes[1].resected;
+    assert_eq!(resected.len(), 1);
+    assert_eq!(
+        (resected[0].image, resected[0].end),
+        (4, StuckResectionEnd::Kept)
+    );
+    assert!(
+        resected[0].share_after() < 0.6,
+        "{}",
+        resected[0].share_after()
+    );
+    assert!(out.passes[1].not_resected_again.is_empty());
+    assert_eq!(out.passes[1].stuck, [4]);
+    for p in &out.passes[2..] {
+        assert!(p.resected.is_empty());
+        assert_eq!(p.not_resected_again, [4]);
+        assert_eq!(p.stuck, [4]);
+    }
+    assert_eq!(out.end, PassesEnd::Settled);
+    assert!(
+        s.rotation_error_deg(4..5) < 0.1,
+        "{}",
+        s.rotation_error_deg(4..5)
+    );
+    let others = (0..N_IMG).filter(|&i| i != 4);
+    assert!(
+        s.rotation_error_deg(others.clone()) < 0.06,
+        "{}",
+        s.rotation_error_deg(others)
+    );
 }
 
 /// An observation and a point the caller excluded are never solved over,
@@ -720,7 +860,8 @@ fn one_pass_with_the_steps_off_is_one_plain_solve() {
         &Progress::none(),
     )
     .unwrap();
-    assert_eq!(out.end, PassesEnd::Settled);
+    // One pass that read the first of the three loss scales does not settle.
+    assert_eq!(out.end, PassesEnd::PassLimit);
     assert_eq!(out.passes.len(), 1);
 
     let mut one = start.clone();
@@ -1021,6 +1162,23 @@ fn the_passes_refuse_bad_input() {
                 ..ok()
             },
             "settled_fraction",
+        ),
+        (
+            AdjustmentPassesOptions {
+                settled_sigma_fall: -0.5,
+                ..ok()
+            },
+            "settled_sigma_fall",
+        ),
+        (
+            AdjustmentPassesOptions {
+                resection: StuckResectionOptions {
+                    keep_fraction: 2.0,
+                    ..StuckResectionOptions::default()
+                },
+                ..ok()
+            },
+            "keep_fraction",
         ),
         (
             AdjustmentPassesOptions {

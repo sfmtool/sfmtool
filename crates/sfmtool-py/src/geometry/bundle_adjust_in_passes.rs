@@ -36,6 +36,7 @@ fn resection_end_name(end: StuckResectionEnd) -> &'static str {
     match end {
         StuckResectionEnd::Kept => "kept",
         StuckResectionEnd::NotBetter => "not_better",
+        StuckResectionEnd::StillStuck => "still_stuck",
         StuckResectionEnd::NoConsensus => "no_consensus",
         StuckResectionEnd::TooFewCorrespondences => "too_few_correspondences",
         StuckResectionEnd::NoCaptureSigma => "no_capture_sigma",
@@ -83,6 +84,10 @@ fn resections_to_py<'py>(
 fn pass_to_py<'py>(py: Python<'py>, p: &PassReport) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("resected", resections_to_py(py, &p.resected)?)?;
+    d.set_item(
+        "not_resected_again",
+        indexes_to_py(py, &p.not_resected_again),
+    )?;
     d.set_item("retriangulated", indexes_to_py(py, &p.retriangulated))?;
     d.set_item("solve_sigma_px", p.solve_sigma_px)?;
     d.set_item("loss_scale_sigmas", p.loss_scale_sigmas)?;
@@ -166,13 +171,15 @@ fn resection_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<StuckResectio
     read_options(
         "resection",
         dict,
-        "'min_consensus', 'seed', 'refine_on_consensus' and 'inlier_sigmas'",
+        "'min_consensus', 'seed', 'refine_on_consensus', 'inlier_sigmas' and \
+         'keep_fraction'",
         |k, v| {
             match k {
                 "min_consensus" => o.resect.min_consensus = v.extract()?,
                 "seed" => o.resect.seed = v.extract()?,
                 "refine_on_consensus" => o.resect.refine_on_consensus = v.extract()?,
                 "inlier_sigmas" => o.inlier_sigmas = v.extract()?,
+                "keep_fraction" => o.keep_fraction = v.extract()?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -219,7 +226,8 @@ fn track_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<TrackOptions> {
 }
 
 /// Resect each image ``inclusion`` classes stuck from scratch, and keep the
-/// new pose where it fits more of the image's observations
+/// new pose where it fits more of the image's observations, and enough of
+/// them that the image would no longer be stuck
 /// (``specs/core/geometry/bundle-adjustment.md`` § "The resection of stuck
 /// images").
 ///
@@ -227,7 +235,8 @@ fn track_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<TrackOptions> {
 /// current points, which do not move, from its observations that the caller
 /// has not excluded whose point is included, and its new pose is kept only
 /// where strictly more of those observations are within ``inlier_sigmas``
-/// times the capture's σ (``noise.sigma_px``) at it than at the old pose.
+/// times the capture's σ (``noise.sigma_px``) at it than at the old pose, and
+/// at least ``keep_fraction`` of them.
 ///
 /// Args:
 ///     cameras, image_camera, quaternions_wxyz, translations, points, uv,
@@ -246,6 +255,8 @@ fn track_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<TrackOptions> {
 ///     refine_on_consensus: Refine the RANSAC pose on its consensus alone
 ///         (default True).
 ///     inlier_sigmas: The keep test in units of the capture's σ (default 5).
+///     keep_fraction: The share of the image's observations a new pose must
+///         have within the keep test to be kept (default 0.6; in [0, 1]).
 ///     progress: A ``sfmtool.progress.Progress`` that receives the phase
 ///         ``Resect stuck images`` with a count of the images done.
 ///         Cancelling it stops the call. The GIL is released while it runs.
@@ -254,8 +265,9 @@ fn track_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<TrackOptions> {
 ///     A dict ``{"quaternions_wxyz" (n_img, 4), "translations" (n_img, 3),
 ///     "resected"}``: the poses, each kept image's new and every other as
 ///     given, and one dict per stuck image, in image order, of ``image``,
-///     ``end`` (``"kept"``, ``"not_better"``, ``"no_consensus"``,
-///     ``"too_few_correspondences"`` or ``"no_capture_sigma"``),
+///     ``end`` (``"kept"``, ``"not_better"``, ``"still_stuck"``,
+///     ``"no_consensus"``, ``"too_few_correspondences"`` or
+///     ``"no_capture_sigma"``),
 ///     ``correspondences``, ``observations``, ``inliers_before`` and
 ///     ``inliers_after`` (each ``None`` where nothing was judged), and
 ///     ``share_before`` and ``share_after`` (NaN where the count is ``None``
@@ -264,8 +276,8 @@ fn track_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<TrackOptions> {
 /// Raises:
 ///     ValueError: For an array not as long as what it is parallel to, an
 ///         index out of range, cameras ``bundle_adjust`` would refuse, a
-///         noise level that is not positive and finite, and an
-///         ``inlier_sigmas`` that is not positive.
+///         noise level that is not positive and finite, an ``inlier_sigmas``
+///         that is not positive, and a ``keep_fraction`` outside [0, 1].
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
 ///     or ``progress``'s ``on_event`` raised while the call ran, which
 ///     stops it.
@@ -295,6 +307,7 @@ fn track_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<TrackOptions> {
     seed = ResectPoseOptions::default().seed,
     refine_on_consensus = ResectPoseOptions::default().refine_on_consensus,
     inlier_sigmas = StuckResectionOptions::default().inlier_sigmas,
+    keep_fraction = StuckResectionOptions::default().keep_fraction,
     progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -319,6 +332,7 @@ pub fn resect_stuck_images<'py>(
     seed: u64,
     refine_on_consensus: bool,
     inlier_sigmas: f64,
+    keep_fraction: f64,
     progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let SceneArgs {
@@ -359,6 +373,7 @@ pub fn resect_stuck_images<'py>(
             refine_on_consensus,
         },
         inlier_sigmas,
+        keep_fraction,
     };
     let inclusion = &inclusion.inner;
     let noise = &noise.inner;
@@ -404,7 +419,8 @@ pub fn resect_stuck_images<'py>(
 /// (``specs/core/geometry/bundle-adjustment.md`` § "The passes").
 ///
 /// Each pass measures σ at the residuals the state has, resects the images
-/// the inclusion classes stuck, re-triangulates the points set aside as
+/// the inclusion classes stuck (but not again one whose kept pose the next
+/// solve left stuck), re-triangulates the points set aside as
 /// inconsistent, solves over the observations the inclusion gives at a loss
 /// scale of ``loss_scale_sigmas[k]`` σ and a guard of ``guard_sigmas`` σ,
 /// then measures σ at the solve's residuals, classifies the images and tests
@@ -435,8 +451,8 @@ pub fn resect_stuck_images<'py>(
 ///         ``inlier_sigmas``, ``stuck_fraction``, ``leave_stuck_fraction``
 ///         and ``min_observations``.
 ///     resection: Optional dict of ``resect_stuck_images``'s settings,
-///         ``min_consensus``, ``seed``, ``refine_on_consensus`` and
-///         ``inlier_sigmas``.
+///         ``min_consensus``, ``seed``, ``refine_on_consensus``,
+///         ``inlier_sigmas`` and ``keep_fraction``.
 ///     mismatch: Optional dict of ``decide_mismatches``'s settings,
 ///         ``set_aside_sigmas`` and ``readmit_sigmas``.
 ///     tracks: Optional dict of ``decide_tracks``'s settings, ``min_track``,
@@ -444,7 +460,12 @@ pub fn resect_stuck_images<'py>(
 ///     max_passes: The most passes that run (default 8).
 ///     settled_fraction: A pass that changes no more than this share of the
 ///         observations in the data, resects no image and classes none newly
-///         stuck settles the passes (default 0.003).
+///         stuck settles the passes (default 0.003), if it read the last
+///         entry of ``loss_scale_sigmas`` and σ fell by no more than
+///         ``settled_sigma_fall`` in it.
+///     settled_sigma_fall: A pass over whose solve σ fell by more than this
+///         share of the σ the solve was read in does not settle the passes
+///         (default 0.1; in [0, 1]).
 ///     progress: A ``sfmtool.progress.Progress`` that receives a ``pass``
 ///         phase per pass, with the resection, re-triangulation, solve and
 ///         decision phases inside it. Cancelling it stops the call. The GIL
@@ -458,7 +479,9 @@ pub fn resect_stuck_images<'py>(
 ///     residual to measure σ over, and the state is the input's.
 ///     ``inclusion`` is the ``Inclusion`` as the last pass left it.
 ///     ``passes`` holds one dict per pass: ``resected`` (as
-///     ``resect_stuck_images`` reports it), ``retriangulated``,
+///     ``resect_stuck_images`` reports it), ``not_resected_again`` (the
+///     images stuck when the pass began that it did not resect, since a pose
+///     an earlier pass kept left them stuck), ``retriangulated``,
 ///     ``solve_sigma_px``, ``loss_scale_sigmas``, ``observations``,
 ///     ``solved_over``, ``start_cost`` and ``cost`` (or ``None``),
 ///     ``round_end`` (or ``None``), ``largest_rotation_deg``, ``sigma_px``
@@ -473,7 +496,8 @@ pub fn resect_stuck_images<'py>(
 ///         not as long as the observations, points and images, an option
 ///         dict with an unknown key or a value of the wrong type, a step's
 ///         setting out of its range, an empty ``loss_scale_sigmas``, a
-///         ``max_passes`` of 0 and a ``settled_fraction`` outside [0, 1].
+///         ``max_passes`` of 0, and a ``settled_fraction`` or
+///         ``settled_sigma_fall`` outside [0, 1].
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
 ///     or ``progress``'s ``on_event`` raised while the call ran, which
 ///     stops it.
@@ -526,6 +550,7 @@ pub fn resect_stuck_images<'py>(
     tracks = None,
     max_passes = AdjustmentPassesOptions::default().max_passes,
     settled_fraction = AdjustmentPassesOptions::default().settled_fraction,
+    settled_sigma_fall = AdjustmentPassesOptions::default().settled_sigma_fall,
     progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -573,6 +598,7 @@ pub fn bundle_adjust_in_passes<'py>(
     tracks: Option<Bound<'py, PyDict>>,
     max_passes: usize,
     settled_fraction: f64,
+    settled_sigma_fall: f64,
     progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let SceneArgs {
@@ -638,6 +664,7 @@ pub fn bundle_adjust_in_passes<'py>(
         tracks: track_options(tracks.as_ref())?,
         max_passes,
         settled_fraction,
+        settled_sigma_fall,
     };
     let trend = spline_trend(bspline_trend, bspline_trend_cubic);
 
