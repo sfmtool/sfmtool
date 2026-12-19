@@ -59,10 +59,12 @@ The other call a loop makes is `resect_pose`
 ([absolute-pose.md](absolute-pose.md) § "Resect a pose"), which fits one
 image's pose to the correspondences the steps gather. The adjustment step is
 built on `select_point_subset_of_tracks`
-([point-subset.md](../reconstruction/point-subset.md)) and on the kernel
-`bundle_adjust` ([bundle-adjustment.md](bundle-adjustment.md)); a loop that
-needs what the step does not offer, such as point constraints or protected
-observations, calls those two itself. `bundle_adjust_point_subset_at_focals`
+([point-subset.md](../reconstruction/point-subset.md)) and on the adjustment in
+passes `bundle_adjust_in_passes`
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)), or
+under an explicit schedule the kernel `bundle_adjust`; a loop that needs what
+the step does not offer, such as point constraints or protected observations,
+calls those itself. `bundle_adjust_point_subset_at_focals`
 is built on the adjustment step and on `triangulate_points_from_observations`
 ([triangulation-rules.md](../reconstruction/triangulation-rules.md)).
 
@@ -115,7 +117,8 @@ let fraction = pose_inlier_fraction(
 
 The order of the calls is what the state requires: a resection reads finite
 points only, so a new image's points are triangulated before the next count;
-the adjustment returns every point outside its observations unplaced, so
+the adjustment returns every point outside its observations unplaced, and
+every point it set aside, so
 `triangulate_unplaced_points` follows it; and the adjustment changes which
 points are placed, so a pose is scored on correspondences gathered after it.
 

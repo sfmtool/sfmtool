@@ -27,6 +27,7 @@ import pytest
 from sfmtool.geometry import (
     CameraIntrinsics,
     bundle_adjust,
+    bundle_adjust_point_subset,
     bundle_adjust_point_subset_at_focals,
 )
 from sfmtool.progress import Event, Progress
@@ -218,7 +219,8 @@ CAPS = [(3000, 250), (120, 40)]
 def _call(sc, caps, focals, **kwargs):
     """The binding with the reference's selection and adjustment settings."""
     kwargs.setdefault("free_points_cross", False)
-    kwargs.setdefault("inlier_px", 2.0)
+    if "schedule" in kwargs:
+        kwargs.setdefault("inlier_px", 2.0)
     kwargs.setdefault("max_iters", 25)
     kwargs.setdefault("images", sc.posed)
     return bundle_adjust_point_subset_at_focals(
@@ -276,7 +278,7 @@ def test_matches_rescale_triangulation_adjustment_and_score(scene, caps, nfev):
     denom = _ref_ba_selection(
         sc.posed, sc.obs_c, sc.obs_i, sc.rank, sc.n_cl, caps, min_track_length=1
     )
-    outs = _call(sc, caps, sc.focals, max_iters=nfev)
+    outs = _call(sc, caps, sc.focals, max_iters=nfev, schedule=list(DEFAULT_SCHEDULE))
     assert len(outs) == len(sc.focals)
     fractions = []
     for f_try, out in zip(sc.focals, outs):
@@ -335,7 +337,7 @@ def test_the_triangulation_reads_the_rotations_as_given(scene):
         sc.posed, sc.obs_c, sc.obs_i, sc.rank, sc.n_cl, caps, min_track_length=1
     )
     f_try = sc.focals[0]
-    out = _call(sc, caps, [f_try])[0]
+    out = _call(sc, caps, [f_try], schedule=list(DEFAULT_SCHEDULE))[0]
     as_given = _ref_scan_candidate(sc, caps, denom, f_try, 25)
     from_normalised = _ref_scan_candidate(sc, caps, denom, f_try, 25, quats=normalised)
     assert (
@@ -346,22 +348,92 @@ def test_the_triangulation_reads_the_rotations_as_given(scene):
     assert points != np.asarray(from_normalised["out"]["points"]).tobytes()
 
 
-def test_a_focal_evaluated_with_others_is_the_focal_evaluated_alone(scene):
+def _own_count(out, bound):
+    """The inlier count of one result under ``bound``: the observations it
+    was given, but those the passes left set aside, under the bound."""
+    counted = np.asarray(out["observation_in_adjustment"]).copy()
+    counted[out["passes"]["set_aside"]] = False
+    return int((counted & (np.asarray(out["residual_norms"]) < bound)).sum())
+
+
+def _assert_same_own(a, b):
+    """Two results of the binding under the passes hold the same bits in
+    every number that is the focal's own: all but the inlier bound, count and
+    fraction."""
+    for key in _ARRAYS:
+        assert np.asarray(a[key]).tobytes() == np.asarray(b[key]).tobytes(), key
+    for key in ("translation_scale", "inlier_denominator"):
+        assert a[key] == b[key], key
+    assert a["camera"].to_dict() == b["camera"].to_dict()
+    assert a["passes"]["sigma_px"] == b["passes"]["sigma_px"]
+    for key in ("set_aside", "points_set_aside"):
+        assert a["passes"][key].tobytes() == b["passes"][key].tobytes(), key
+
+
+@pytest.mark.parametrize(
+    "schedule", [None, DEFAULT_SCHEDULE], ids=["passes", "schedule"]
+)
+def test_a_focal_evaluated_with_others_is_the_focal_evaluated_alone(scene, schedule):
+    # Under the passes every number but the inlier count is the focal's own;
+    # the count is at the bound the focals evaluated together share.
     sc, caps = scene, CAPS[1]
-    together = _call(sc, caps, sc.focals)
+    kw = {} if schedule is None else {"schedule": list(schedule)}
+    together = _call(sc, caps, sc.focals, **kw)
     for f_try, out in zip(sc.focals, together):
-        alone = _call(sc, caps, [f_try])
+        alone = _call(sc, caps, [f_try], **kw)
         assert len(alone) == 1
-        _assert_same_result(out, alone[0])
+        if schedule is None:
+            _assert_same_own(out, alone[0])
+            assert alone[0]["inlier_bound_px"] == 5.0 * alone[0]["passes"]["sigma_px"]
+            assert out["inlier_count"] == _own_count(alone[0], out["inlier_bound_px"])
+        else:
+            _assert_same_result(out, alone[0])
     # In another order, and with a focal given twice.
-    again = _call(sc, caps, [sc.focals[2], sc.focals[0], sc.focals[2]])
-    _assert_same_result(again[0], together[2])
-    _assert_same_result(again[1], together[0])
-    _assert_same_result(again[2], together[2])
+    again = _call(sc, caps, [sc.focals[2], sc.focals[0], sc.focals[2]], **kw)
+    same = _assert_same_result if schedule is not None else _assert_same_own
+    same(again[0], together[2])
+    same(again[1], together[0])
+    same(again[2], together[2])
     # The results differ from one focal to the next.
     assert (
         np.asarray(together[0]["points"]).tobytes()
         != np.asarray(together[2]["points"]).tobytes()
+    )
+
+
+def test_by_default_each_focal_is_the_rescale_triangulation_and_adjustment(scene):
+    # The default, the passes: each result is the adjustment step's binding
+    # on the rescaled poses and the points triangulated at its focal, its
+    # inliers counted again at five times the smallest noise level any focal
+    # ended at; and the focal the poses were solved at scores best.
+    sc, caps = scene, CAPS[0]
+    outs = _call(sc, caps, sc.focals)
+    sigmas = [out["passes"]["sigma_px"] for out in outs]
+    bound = 5.0 * min(sigmas)
+    for f_try, out in zip(sc.focals, outs):
+        scale = f_try / sc.f_probe
+        tv_t = sc.tvec * scale
+        cam = sc.cam_at(f_try)
+        p_t = _ref_triangulate(
+            sc.obs_c, sc.obs_i, sc.u, sc.quats, tv_t, sc.posed, sc.n_cl, cam
+        )
+        ref = bundle_adjust_point_subset(
+            cam, sc.obs_c, sc.obs_i, sc.u, sc.quats, tv_t, p_t,
+            max_points=caps[0], max_observations_per_image=caps[1],
+            min_observations_per_image=0, min_track_length=2, order="rank",
+            rank=sc.rank, images=sc.posed, free_points_cross=False, max_iters=25,
+        )  # fmt: skip
+        ref["translation_scale"] = scale
+        _assert_same_own(out, ref)
+        assert out["inlier_bound_px"] == bound
+        assert out["inlier_count"] == _own_count(ref, bound)
+        assert out["inlier_fraction"] == out["inlier_count"] / ref["inlier_denominator"]
+    # The focal the poses were solved at fits best: the smallest noise level
+    # and the largest inlier fraction, by a margin.
+    fractions = [out["inlier_fraction"] for out in outs]
+    assert sigmas[1] == min(sigmas)
+    assert all(fractions[1] > f + 0.02 for k, f in enumerate(fractions) if k != 1), (
+        fractions
     )
 
 
@@ -429,7 +501,7 @@ def test_refused_input_raises_value_error(scene):
     with pytest.raises(ValueError, match="schedule"):
         _call(sc, caps, sc.focals, schedule=[])
     with pytest.raises(ValueError, match="inlier bound"):
-        _call(sc, caps, sc.focals, inlier_px=0.0)
+        _call(sc, caps, sc.focals, schedule=list(DEFAULT_SCHEDULE), inlier_px=0.0)
     with pytest.raises(ValueError, match="needs a rank"):
         bundle_adjust_point_subset_at_focals(
             [sc.cam], sc.cam, sc.obs_c, sc.obs_i, sc.u, sc.quats, sc.tvec, sc.n_cl,

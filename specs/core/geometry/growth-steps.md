@@ -178,7 +178,10 @@ unplaced before the call and are placed after it. The pose of an image
 that is not posed is not read. A loop calls it after each resection, when the
 new image gives more points a second view, and after each bundle adjustment
 given a subset of the observations, because the adjustment returns every
-point outside that subset unplaced. It is a function of its own, beside
+point outside that subset unplaced, and with it every point the adjustment in
+passes set aside as one its observations do not support
+([point-subset-adjustment.md](point-subset-adjustment.md) § "The adjustment
+step"). It is a function of its own, beside
 `triangulate_points`
 ([triangulation-rules.md](../reconstruction/triangulation-rules.md)), because
 that operation estimates every track afresh into a new homogeneous array and

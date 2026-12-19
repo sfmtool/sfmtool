@@ -18,8 +18,8 @@ use nalgebra::{UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
 use super::point_subset_adjustment::{
-    bundle_adjust_point_subset, check_length, check_options, select_rows, PointSubsetAdjustment,
-    PointSubsetAdjustmentError, PointSubsetAdjustmentOptions,
+    bundle_adjust_point_subset, check_length, check_options, count_inliers, select_rows,
+    PointSubsetAdjustment, PointSubsetAdjustmentError, PointSubsetAdjustmentOptions,
 };
 use crate::geometry::bundle_adjust::BaInputError;
 use crate::patch::PatchCounter;
@@ -341,7 +341,9 @@ fn adjust_at_focal(
 ///    rule off, over those observations in row order. A point with fewer than
 ///    two such observations is unplaced.
 /// 3. [`bundle_adjust_point_subset`] runs on those poses and points, with
-///    every observation a candidate, in `order` under `subset` and `options`.
+///    every observation a candidate, in `order` under `subset` and `options`,
+///    and under the passes its inliers are counted again at the bound the
+///    cameras share (below).
 ///
 /// The posed images are the ones `subset.images` marks, and every image when
 /// it is `None`: the images whose observations triangulate are the images the
@@ -373,10 +375,20 @@ fn adjust_at_focal(
 ///
 /// The results are in the order of `cameras`. The cameras are evaluated in
 /// parallel, and each result is the one the camera gives when it is evaluated
-/// alone: it does not depend on the other cameras or on the number of
-/// threads. The inlier denominator is the same for every camera, since it
-/// reads no point, no pose and no camera, so the inlier fractions of the
-/// results compare.
+/// alone, but for its inlier count under the passes: it does not depend on
+/// the other cameras or on the number of threads. The inlier denominator is
+/// the same for every camera, since it reads no point, no pose and no camera.
+/// Under the passes every camera's inliers are counted at one bound, the
+/// passes' inlier test (`passes.classes.inlier_sigmas`) times the smallest
+/// noise level any camera's adjustment ended at
+/// ([`PointSubsetPasses::sigma_px`](super::PointSubsetPasses::sigma_px)),
+/// since a focal that fits worse measures a larger noise level and
+/// would be counted under a looser bound of its own. The count, the fraction
+/// and [`PointSubsetAdjustment::inlier_bound_px`] are then those of the
+/// cameras evaluated together, and every other number is the camera's own.
+/// Under an explicit schedule each count is under `inlier_px`, as
+/// [`bundle_adjust_point_subset`] makes it. Either way the inlier fractions
+/// of the results compare.
 ///
 /// `progress` reports two phases, `Select reference observations` and
 /// `Adjust at each focal`, the second with a count of the focals finished,
@@ -391,7 +403,8 @@ fn adjust_at_focal(
 /// ```no_run
 /// use nalgebra::{UnitQuaternion, Vector3};
 /// use sfmtool_core::geometry::{
-///     bundle_adjust_point_subset_at_focals, PointSubsetAdjustmentOptions,
+///     bundle_adjust_point_subset_at_focals, AdjustmentPassesOptions,
+///     PointSubsetAdjustmentOptions,
 /// };
 /// use sfmtool_core::progress::Progress;
 /// use sfmtool_core::reconstruction::point_subset::{PointOrder, PointSubsetOptions};
@@ -432,8 +445,10 @@ fn adjust_at_focal(
 ///         ..PointSubsetOptions::default()
 ///     },
 ///     &PointSubsetAdjustmentOptions {
-///         max_iters: 25,
-///         inlier_px: 2.0,
+///         passes: AdjustmentPassesOptions {
+///             max_iters: 25,
+///             ..AdjustmentPassesOptions::default()
+///         },
 ///         ..PointSubsetAdjustmentOptions::default()
 ///     },
 ///     &Progress::none(),
@@ -600,6 +615,21 @@ pub fn bundle_adjust_point_subset_at_focals(
         at_focals.push(result?);
     }
     progress.check_cancel()?;
+    // Under the passes every focal is counted at one bound: the inlier test
+    // at the smallest noise level any focal's adjustment ended at, the one
+    // that fits the observations best. Each focal's own noise level grows
+    // with its misfit, so a count at its own bound would score a wrong focal
+    // under a looser bound and the fractions would not compare.
+    if options.schedule.is_none() {
+        let sigma = at_focals
+            .iter()
+            .filter_map(|r| r.adjustment.passes.as_ref().and_then(|p| p.sigma_px))
+            .reduce(f64::min);
+        let bound = sigma.map(|s| options.passes.classes.inlier_sigmas * s);
+        for r in &mut at_focals {
+            count_inliers(&mut r.adjustment, bound);
+        }
+    }
     Ok(at_focals)
 }
 

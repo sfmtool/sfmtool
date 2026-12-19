@@ -10,16 +10,15 @@ use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyDict, PyList};
 
-use sfmtool_core::geometry::bundle_adjust::{BaSchedule, CameraRelease, FreePointPolicy};
 use sfmtool_core::geometry::reconstruction_growth::{
     bundle_adjust_point_subset_at_focals as core_bundle_adjust_point_subset_at_focals,
-    PointSubsetAdjustmentAtFocalsError, PointSubsetAdjustmentOptions,
+    PointSubsetAdjustmentAtFocalsError,
 };
 use sfmtool_core::CameraIntrinsics;
 
-use crate::geometry::point_subset_adjustment::{adjustment_err, adjustment_to_py};
+use crate::geometry::point_subset_adjustment::{adjustment_err, adjustment_to_py, AdjustmentArgs};
 use crate::geometry::reconstruction_growth::read_rows;
 use crate::geometry::PyCameraIntrinsics;
 use crate::progress::{run, PyProgress, Watch};
@@ -43,10 +42,16 @@ use crate::reconstruction::point_subset::order_and_options;
 /// A result is, bit for bit, what those calls give when made one after the
 /// other for that camera alone: ``translations * (f / f_reference)``,
 /// ``triangulate_points`` on the rows of the posed images, and
-/// ``bundle_adjust_point_subset``. The cameras are evaluated in parallel, and
-/// a camera's result does not depend on the other cameras or on the number of
-/// threads. ``inlier_denominator`` is the same in every result, so the
-/// ``inlier_fraction`` values compare.
+/// ``bundle_adjust_point_subset``, but for its inlier count under the
+/// passes. The cameras are evaluated in parallel, and a camera's result does
+/// not depend on the other cameras or on the number of threads, but for that
+/// count. ``inlier_denominator`` is the same in every result. Under the
+/// passes every camera's inliers are counted at one bound,
+/// ``inlier_bound_px``: five noise levels (the passes' ``inlier_sigmas``) at
+/// the smallest ``sigma_px`` any camera's adjustment ended at, since a focal
+/// that fits worse measures a larger noise level and would be counted under
+/// a looser bound of its own. Under a ``schedule`` each count is under
+/// ``inlier_px``. Either way the ``inlier_fraction`` values compare.
 ///
 /// The function takes no points. Each point is estimated again at each
 /// focal, as a position; one ends as a direction only where the adjustment's
@@ -83,8 +88,8 @@ use crate::reconstruction::point_subset::order_and_options;
 ///     max_points, max_observations_per_image, min_observations_per_image,
 ///         min_track_length, order, seed, rank, images: the selection, as in
 ///         ``bundle_adjust_point_subset``. ``images`` marks the posed images.
-///     opt_f, opt_distortion, opt_pp, free_points_cross, schedule, max_iters,
-///         min_track, min_obs, inlier_px: the adjustment, as in
+///     opt_f, opt_distortion, opt_pp, free_points_cross, schedule, passes,
+///         max_iters, min_track, min_obs, inlier_px: the adjustment, as in
 ///         ``bundle_adjust_point_subset``, with the same defaults.
 ///     progress: A ``sfmtool.progress.Progress`` that receives the phases
 ///         ``Select reference observations`` and ``Adjust at each focal``,
@@ -139,10 +144,11 @@ use crate::reconstruction::point_subset::order_and_options;
     opt_pp = false,
     free_points_cross = true,
     schedule = None,
+    passes = None,
     max_iters = 60,
-    min_track = 2,
+    min_track = None,
     min_obs = 12,
-    inlier_px = 3.0,
+    inlier_px = None,
     progress = None,
 ))]
 pub fn bundle_adjust_point_subset_at_focals<'py>(
@@ -168,12 +174,25 @@ pub fn bundle_adjust_point_subset_at_focals<'py>(
     opt_pp: bool,
     free_points_cross: bool,
     schedule: Option<Vec<(f64, f64)>>,
+    passes: Option<Bound<'py, PyDict>>,
     max_iters: usize,
-    min_track: usize,
+    min_track: Option<usize>,
     min_obs: usize,
-    inlier_px: f64,
+    inlier_px: Option<f64>,
     progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyList>> {
+    let args = AdjustmentArgs::from_py(
+        opt_f,
+        opt_distortion,
+        opt_pp,
+        free_points_cross,
+        schedule,
+        passes.as_ref(),
+        max_iters,
+        min_track,
+        min_obs,
+        inlier_px,
+    )?;
     let (order, subset) = order_and_options(
         max_points,
         max_observations_per_image,
@@ -217,38 +236,13 @@ pub fn bundle_adjust_point_subset_at_focals<'py>(
         .into_iter()
         .map(Vector3::from)
         .collect();
-    let stages: Option<Vec<BaSchedule>> = schedule.map(|rounds| {
-        rounds
-            .into_iter()
-            .map(|(trim_px, loss_scale)| BaSchedule {
-                trim_px,
-                loss_scale,
-            })
-            .collect()
-    });
     let cams: Vec<CameraIntrinsics> = cameras.iter().map(|c| c.inner.clone()).collect();
     let reference = reference_camera.inner.clone();
 
     // The focals are adjusted on the rayon pool, whose workers run no signal
     // handler, so the calling thread watches for Ctrl+C.
     let out = run(py, progress.as_deref(), Watch::Polled, move |progress| {
-        let defaults = PointSubsetAdjustmentOptions::default();
-        let options = PointSubsetAdjustmentOptions {
-            release: CameraRelease {
-                focal: opt_f,
-                distortion: opt_distortion,
-                principal_point: opt_pp,
-                ..CameraRelease::HELD
-            },
-            free_points: FreePointPolicy {
-                cross: free_points_cross,
-            },
-            schedule: stages.as_deref().unwrap_or(defaults.schedule),
-            max_iters,
-            min_track,
-            min_obs,
-            inlier_px,
-        };
+        let options = args.options();
         core_bundle_adjust_point_subset_at_focals(
             &cams,
             &reference,
