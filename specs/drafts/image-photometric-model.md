@@ -269,12 +269,18 @@ spec is what holds:
   for a view of an image the colour model calibrates, the colour test
   replaces the cell-shift rule (the view's cell shift strongly against the
   surface), by the step's statistic, its position tolerance and the
-  reconstruction's bar and minimum region, read once from the value the
+  reconstruction's bar and minimum region, taken once for the value the
   masked-plane normal runs on; a view of an image that is not calibrated
   keeps the cell-shift rule
   ([core/bench/masked-plane-normal.md § The colour rule](../core/bench/masked-plane-normal.md#the-colour-rule)).
   The masked fit, the heights and the texels' membership do not read the
-  colour model.
+  colour model;
+- the colour test's noise floors, bar and minimum region are read by the
+  calibration of the colour model and stored in it (`.sfmr` version 21), and
+  the step and the masked-plane normal judge by the stored figures, so a
+  bench press, which decodes the photographs of one track's images, applies
+  the colour rule as a run over the whole reconstruction does
+  ([core/reconstruction/colour-model.md § The colour test of a calibration](../core/reconstruction/colour-model.md#the-colour-test-of-a-calibration)).
 
 Not built: the masked fit and the texels'
 membership reading through the colour model; the format version in which

@@ -8,7 +8,7 @@
 use ndarray::{Array1, Array2, Array3};
 use sfmtool_sfmr_format::{
     validate_colour_model, ColourCalibrationRecord, ColourImageStatus, ColourModelColumns,
-    ColourResponseStatus, ReadingSampler, StoredColourCalibrationOptions,
+    ColourResponseStatus, ReadingSampler, StoredColourCalibrationOptions, StoredColourTest,
 };
 
 use crate::camera::sampler::{Sampler, SamplerChoice};
@@ -154,6 +154,7 @@ impl StoredColourModel {
                 held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
                 held_out_leftover_levels_rgb: Some(calibration.held_out_leftover_levels_rgb),
                 options: stored_options(&calibration.options),
+                colour_test: None,
             }),
         )
     }
@@ -274,6 +275,40 @@ impl StoredColourModel {
     /// calibrated on their own since.
     pub fn calibration(&self) -> Option<&ColourCalibrationRecord> {
         self.calibration.as_ref()
+    }
+
+    /// The colour test the last calibration read from the reconstruction
+    /// through this model, where it read one: the noise floors, the bar and
+    /// the minimum region that clearing inconsistent colour and the
+    /// masked-plane normal judge a view by. `None` where the model holds no
+    /// calibration record, or the record holds no test.
+    pub fn colour_test(&self) -> Option<&StoredColourTest> {
+        self.calibration.as_ref()?.colour_test.as_ref()
+    }
+
+    /// This model with the colour test `test` in its calibration record, in
+    /// place of the one it held. A model with no calibration record holds
+    /// no test, and is returned as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Stored`] where `test` breaks a rule of the stored
+    /// colour test ([`validate_colour_model`]).
+    pub fn with_colour_test(
+        &self,
+        test: Option<StoredColourTest>,
+    ) -> Result<Self, ColourModelError> {
+        let Some(record) = &self.calibration else {
+            return Ok(self.clone());
+        };
+        Self::new(
+            self.model.clone(),
+            self.image_record_standard_errors_stops_rgb.clone(),
+            Some(ColourCalibrationRecord {
+                colour_test: test,
+                ..record.clone()
+            }),
+        )
     }
 
     /// The stored model of a reconstruction whose images and cameras were
@@ -458,13 +493,19 @@ fn stored_options(options: &ColourCalibrationOptions) -> StoredColourCalibration
         trim_share: options.trim_share,
         max_rounds: u32::try_from(options.max_rounds).unwrap_or(u32::MAX),
         tolerance_stops: options.tolerance_stops,
-        sampler: match options.sampler {
-            SamplerChoice::PerView { .. } => ReadingSampler::PerView,
-            SamplerChoice::Fixed(Sampler::Bilinear) => ReadingSampler::Bilinear,
-            SamplerChoice::Fixed(Sampler::BilinearMip) => ReadingSampler::BilinearMip,
-            SamplerChoice::Fixed(Sampler::Anisotropic) => ReadingSampler::Anisotropic,
-        },
+        sampler: reading_sampler(options.sampler),
         anisotropic_threshold: options.sampler.anisotropic_threshold(),
+    }
+}
+
+/// The sampler `choice` as a file records it, beside its threshold
+/// ([`SamplerChoice::anisotropic_threshold`]).
+pub(crate) fn reading_sampler(choice: SamplerChoice) -> ReadingSampler {
+    match choice {
+        SamplerChoice::PerView { .. } => ReadingSampler::PerView,
+        SamplerChoice::Fixed(Sampler::Bilinear) => ReadingSampler::Bilinear,
+        SamplerChoice::Fixed(Sampler::BilinearMip) => ReadingSampler::BilinearMip,
+        SamplerChoice::Fixed(Sampler::Anisotropic) => ReadingSampler::Anisotropic,
     }
 }
 
@@ -523,6 +564,7 @@ impl StoredColourModel {
                 held_out_leftover_chromatic_stops: 0.048,
                 held_out_leftover_levels_rgb: Some([3.05, 2.52, 3.15]),
                 options: stored_options(&ColourCalibrationOptions::default()),
+                colour_test: None,
             }),
         )
         .unwrap()

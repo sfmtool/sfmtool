@@ -65,7 +65,32 @@ fn calibrated_model() -> ColourModelColumns {
                 sampler: ReadingSampler::PerView,
                 anisotropic_threshold: Some(0.1),
             },
+            colour_test: Some(stored_colour_test()),
         }),
+    }
+}
+
+/// A colour test with a distinct value in every field, for
+/// [`calibrated_model`]'s calibration record.
+fn stored_colour_test() -> StoredColourTest {
+    StoredColourTest {
+        resolution: 24,
+        noise_floor_variances_levels2: [[1.21, 0.37], [0.29, 0.0], [0.33, 0.051]],
+        noise_floors_fitted: true,
+        bar: Some(31.7),
+        min_region_texels: 7,
+        null_source: ColourTestNullSource::NearIdenticalPairs,
+        null_pair_count: 4519,
+        null_view_count: 4402,
+        options: StoredColourTestOptions {
+            texel_quantile: 0.9973,
+            view_quantile: 0.99,
+            min_null_pairs: 100,
+            pair_max_angle_deg: 5.0,
+            pair_max_scale_ratio: 1.15,
+            sampler: ReadingSampler::PerView,
+            anisotropic_threshold: Some(1.5),
+        },
     }
 }
 
@@ -138,8 +163,19 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         levels.map(|l| l.map(f32::to_bits)),
         Some([5.52f32, 5.45, 6.16].map(f32::to_bits))
     );
+    // The colour test, its floats by their bits.
+    let test = read.calibration.as_ref().unwrap().colour_test.unwrap();
+    assert_eq!(test, stored_colour_test());
+    assert_eq!(
+        test.noise_floor_variances_levels2
+            .map(|p| p.map(f32::to_bits)),
+        stored_colour_test()
+            .noise_floor_variances_levels2
+            .map(|p| p.map(f32::to_bits))
+    );
+    assert_eq!(test.bar.map(f32::to_bits), Some(31.7f32.to_bits()));
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
-    assert_eq!(loaded.metadata.version, 20);
+    assert_eq!(loaded.metadata.version, 21);
 
     // The metadata states the calibration, the legend and the flags.
     let meta = stored_metadata(&path);
@@ -187,7 +223,43 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         .map(|v| v.as_f64().unwrap() as f32)
         .collect();
     assert_eq!(stored_levels, vec![5.52, 5.45, 6.16]);
-    assert_eq!(meta["calibration"].as_object().unwrap().len(), 9);
+    assert_eq!(meta["calibration"].as_object().unwrap().len(), 10);
+    let stored_test = &meta["calibration"]["colour_test"];
+    assert_eq!(stored_test.as_object().unwrap().len(), 9);
+    assert_eq!(stored_test["resolution"], 24);
+    assert_eq!(stored_test["min_region_texels"], 7);
+    assert_eq!(stored_test["null_source"], "near_identical_pairs");
+    assert_eq!(stored_test["noise_floors_fitted"], true);
+    assert_eq!(stored_test["options"]["texel_quantile"], 0.9973);
+    assert_eq!(stored_test["options"]["min_null_pairs"], 100);
+    assert_eq!(stored_test["options"]["sampler"], "per_view");
+    assert_eq!(stored_test["options"].as_object().unwrap().len(), 7);
+
+    // A test with no bar is stored with `null` in its place, and a
+    // calibration record with no test with `null` for the test.
+    for test in [
+        Some(StoredColourTest {
+            bar: None,
+            min_region_texels: 24 * 24 + 1,
+            null_source: ColourTestNullSource::AllViews,
+            null_view_count: 0,
+            noise_floors_fitted: false,
+            noise_floor_variances_levels2: [[1.0, 0.0]; 3],
+            ..stored_colour_test()
+        }),
+        None,
+    ] {
+        let mut model = calibrated_model();
+        model.calibration.as_mut().unwrap().colour_test = test;
+        let path = written(tmp.path(), "test_variant.sfmr", Some(model.clone()));
+        let stored = &stored_metadata(&path)["calibration"]["colour_test"];
+        match test {
+            Some(_) => assert_eq!(stored["bar"], serde_json::Value::Null),
+            None => assert_eq!(*stored, serde_json::Value::Null),
+        }
+        assert_eq!(read_sfmr(&path).unwrap().colour_model, Some(model));
+        assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
+    }
 
     // A calibration that did not measure the leftover in stored levels is
     // stored with `null` in its place and reads back as not measured.
@@ -795,7 +867,7 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
             |m| {
                 m["model"]["stages"].as_array_mut().unwrap().pop();
             },
-            "colour_model/metadata.json's model is not the model format version 20 defines",
+            "colour_model/metadata.json's model is not the model format version 21 defines",
         ),
         (
             |m| m["model"]["stages"][3]["definition"] = "log2_response = b*q^3".into(),
@@ -975,7 +1047,7 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
 }
 
 #[test]
-fn a_version_18_file_reads_as_the_identity_model_and_saves_as_version_20() {
+fn a_version_18_file_reads_as_the_identity_model_and_saves_as_the_current_version() {
     let tmp = tempfile::tempdir().unwrap();
     let current = written(tmp.path(), "current.sfmr", None);
     for version in [16u32, 17, 18] {
@@ -1017,7 +1089,10 @@ fn a_version_18_file_reads_as_the_identity_model_and_saves_as_version_20() {
         );
         let saved = tmp.path().join(format!("from_v{version}.sfmr"));
         write_sfmr(&saved, &mut loaded).unwrap();
-        assert_eq!(read_sfmr_metadata(&saved).unwrap().version, 20);
+        assert_eq!(
+            read_sfmr_metadata(&saved).unwrap().version,
+            SFMR_FORMAT_VERSION
+        );
         assert_eq!(
             stored_metadata(&saved)["calibration"],
             serde_json::json!({ "state": "not_calibrated" })
@@ -1030,18 +1105,44 @@ fn a_version_18_file_reads_as_the_identity_model_and_saves_as_version_20() {
     }
 }
 
-/// `entries` of a version 20 file, edited into what a writer of version 19
-/// wrote for the same records: no response entries, `metadata.json` at
-/// version 19, and `colour_model/metadata.json` with the version 19 `model`
-/// text, without the `camera_response_status_names` legend and without the
-/// calibration's `held_out_leftover_levels_rgb`.
-fn as_version_19(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
-    let edit = |raw: &[u8], f: &dyn Fn(&mut serde_json::Value)| {
-        let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
-        f(&mut json);
-        serde_json::to_vec(&json).unwrap()
-    };
+/// `raw` JSON with `f` applied.
+fn edit_json(raw: &[u8], f: &dyn Fn(&mut serde_json::Value)) -> Vec<u8> {
+    let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+    f(&mut json);
+    serde_json::to_vec(&json).unwrap()
+}
+
+/// `entries` of a file of the current version, edited into what a writer of
+/// version 20 wrote for the same model: `metadata.json` at version 20, and
+/// the calibration of `colour_model/metadata.json`, where it has one,
+/// without `colour_test`.
+fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     entries
+        .into_iter()
+        .map(|(name, raw)| {
+            let raw = match name.as_str() {
+                "metadata.json.zst" => edit_json(&raw, &|m| m["version"] = 20.into()),
+                "colour_model/metadata.json.zst" => edit_json(&raw, &|m| {
+                    if let Some(calibration) = m["calibration"].as_object_mut() {
+                        assert!(calibration.remove("colour_test").is_some());
+                    }
+                }),
+                _ => raw,
+            };
+            (name, raw)
+        })
+        .collect()
+}
+
+/// `entries` of a file of the current version, edited into what a writer of
+/// version 19 wrote for the same records: [`as_version_20`], then no
+/// response entries, `metadata.json` at version 19, and
+/// `colour_model/metadata.json` with the version 19 `model` text, without
+/// the `camera_response_status_names` legend and without the calibration's
+/// `held_out_leftover_levels_rgb`.
+fn as_version_19(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let edit = edit_json;
+    as_version_20(entries)
         .into_iter()
         .filter(|(name, _)| !name.starts_with("colour_model/camera_response_"))
         .map(|(name, raw)| {
@@ -1066,7 +1167,7 @@ fn as_version_19(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
-fn a_version_19_file_reads_with_the_identity_response_and_saves_as_version_20() {
+fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_version() {
     let tmp = tempfile::tempdir().unwrap();
     let current = written(tmp.path(), "current.sfmr", Some(calibrated_model()));
     let v19 = tmp.path().join("v19.sfmr");
@@ -1086,11 +1187,9 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_version_20() 
     let mut loaded = read_sfmr(&v19).unwrap();
     assert_eq!(loaded.metadata.version, 19);
     let mut expected = calibrated_model().with_identity_response();
-    expected
-        .calibration
-        .as_mut()
-        .unwrap()
-        .held_out_leftover_levels_rgb = None;
+    let record = expected.calibration.as_mut().unwrap();
+    record.held_out_leftover_levels_rgb = None;
+    record.colour_test = None;
     let model = loaded.colour_model.clone().unwrap();
     assert_eq!(model, expected);
     assert_eq!(model.camera_response_q2.to_vec(), vec![0.0]);
@@ -1101,10 +1200,13 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_version_20() 
     );
     assert_ne!(model, calibrated_model());
 
-    // Saved again, it is a version 20 file with all ten entries.
+    // Saved again, it is a file of the current version with all ten entries.
     let saved = tmp.path().join("from_v19.sfmr");
     write_sfmr(&saved, &mut loaded).unwrap();
-    assert_eq!(read_sfmr_metadata(&saved).unwrap().version, 20);
+    assert_eq!(
+        read_sfmr_metadata(&saved).unwrap().version,
+        SFMR_FORMAT_VERSION
+    );
     assert_eq!(
         decompressed_entries(&saved)
             .iter()
@@ -1119,7 +1221,7 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_version_20() 
     );
     assert_eq!(
         meta["model"],
-        crate::colour_model::colour_model_definition(20)
+        crate::colour_model::colour_model_definition(SFMR_FORMAT_VERSION)
     );
     assert_eq!(read_sfmr(&saved).unwrap().colour_model, Some(expected));
     assert_eq!(verify_sfmr(&saved).unwrap(), (true, vec![]));
@@ -1626,4 +1728,253 @@ fn only_columns_of_some_image_and_camera_count_are_an_identity_model() {
         }
         assert!(!path.exists());
     }
+}
+
+#[test]
+fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let current = written(tmp.path(), "current.sfmr", Some(calibrated_model()));
+    let v20 = tmp.path().join("v20.sfmr");
+    let v20_entries = as_version_20(decompressed_entries(&current));
+    super::write_restamped(&v20_entries, &v20);
+    assert_eq!(verify_sfmr(&v20).unwrap(), (true, vec![]));
+
+    // Everything as stored, and no colour test.
+    let mut loaded = read_sfmr(&v20).unwrap();
+    assert_eq!(loaded.metadata.version, 20);
+    let mut expected = calibrated_model();
+    expected.calibration.as_mut().unwrap().colour_test = None;
+    assert_eq!(loaded.colour_model, Some(expected.clone()));
+
+    // Saved again, it is a file of the current version whose calibration
+    // states `colour_test` as `null`.
+    let saved = tmp.path().join("from_v20.sfmr");
+    write_sfmr(&saved, &mut loaded).unwrap();
+    assert_eq!(
+        read_sfmr_metadata(&saved).unwrap().version,
+        SFMR_FORMAT_VERSION
+    );
+    assert_eq!(
+        stored_metadata(&saved)["calibration"]["colour_test"],
+        serde_json::Value::Null
+    );
+    assert_eq!(read_sfmr(&saved).unwrap().colour_model, Some(expected));
+    assert_eq!(verify_sfmr(&saved).unwrap(), (true, vec![]));
+
+    // A version 20 file carrying a `colour_test` key, null or not, is
+    // refused by the reader and the verifier; a version 21 file without the
+    // key is too.
+    let carrying: [(&str, serde_json::Value, u32); 3] = [
+        ("carrying", serde_json::to_value(1).unwrap(), 20),
+        ("carrying_null", serde_json::Value::Null, 20),
+        ("lacking", serde_json::Value::Bool(false), 21),
+    ];
+    for (name, test, version) in carrying {
+        let path = tmp.path().join(format!("{name}.sfmr"));
+        let entries: Vec<(String, Vec<u8>)> = v20_entries
+            .iter()
+            .cloned()
+            .map(|(entry, raw)| {
+                let raw = match entry.as_str() {
+                    "metadata.json.zst" => edit_json(&raw, &|m| m["version"] = version.into()),
+                    "colour_model/metadata.json.zst" if version == 20 => {
+                        let test = test.clone();
+                        edit_json(&raw, &move |m| {
+                            m["calibration"]["colour_test"] = test.clone();
+                        })
+                    }
+                    _ => raw,
+                };
+                (entry, raw)
+            })
+            .collect();
+        super::write_restamped(&entries, &path);
+        let expected = if version == 20 {
+            "calibration has the key colour_test, which the format does not define"
+        } else {
+            "calibration has no colour_test"
+        };
+        let message = read_error(&path);
+        assert!(message.contains(expected), "{name}: {message}");
+        let (ok, errors) = verify_sfmr(&path).unwrap();
+        assert!(
+            !ok && errors.iter().any(|e| e.contains(expected)),
+            "{name}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn the_writer_reader_and_verifier_refuse_a_colour_test_the_format_does_not_allow() {
+    type Change = fn(&mut StoredColourTest);
+    let cases: [(Change, &str); 14] = [
+        (|t| t.resolution = 1, "colour_test.resolution is 1"),
+        (
+            |t| t.noise_floor_variances_levels2[1][0] = -0.5,
+            "colour_test.noise_floor_variances_levels2[1][0] is -0.5",
+        ),
+        (
+            |t| t.noise_floor_variances_levels2[2][1] = f32::INFINITY,
+            "colour_test.noise_floor_variances_levels2[2][1] is inf",
+        ),
+        (
+            |t| t.noise_floors_fitted = false,
+            "with noise_floors_fitted false; floors that were not fitted are 1 and 0",
+        ),
+        (|t| t.bar = Some(f32::NAN), "colour_test.bar is NaN"),
+        (|t| t.bar = Some(-1.0), "colour_test.bar is -1"),
+        (
+            |t| t.bar = None,
+            "colour_test.min_region_texels is 7 with no bar; with no bar it is 577",
+        ),
+        (
+            |t| t.min_region_texels = 0,
+            "colour_test.min_region_texels is 0",
+        ),
+        (
+            |t| t.min_region_texels = 578,
+            "colour_test.min_region_texels is 578; it is from 1 to 577",
+        ),
+        (
+            |t| t.options.min_null_pairs = 5000,
+            "colour_test.null_view_count is 4402 from near-identical pairs, fewer than",
+        ),
+        (
+            |t| t.options.texel_quantile = 1.0,
+            "colour_test.options.texel_quantile is 1",
+        ),
+        (
+            |t| t.options.pair_max_angle_deg = 0.0,
+            "colour_test.options.pair_max_angle_deg is 0",
+        ),
+        (
+            |t| t.options.pair_max_scale_ratio = 0.5,
+            "colour_test.options.pair_max_scale_ratio is 0.5",
+        ),
+        (
+            |t| t.options.anisotropic_threshold = None,
+            "colour_test.options.anisotropic_threshold is None; with the sampler \"per_view\"",
+        ),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    let good = written(tmp.path(), "good.sfmr", Some(calibrated_model()));
+    let good_entries = decompressed_entries(&good);
+    for (change, expected) in cases {
+        let mut model = calibrated_model();
+        change(
+            model
+                .calibration
+                .as_mut()
+                .unwrap()
+                .colour_test
+                .as_mut()
+                .unwrap(),
+        );
+        let test = model.calibration.as_ref().unwrap().colour_test.unwrap();
+
+        // The writer refuses it and leaves no file.
+        let path = tmp.path().join("refused.sfmr");
+        let mut data = make_test_data();
+        data.colour_model = Some(model);
+        match write_sfmr(&path, &mut data) {
+            Err(SfmrError::InvalidFormat(message)) => {
+                assert!(message.contains(expected), "{message}")
+            }
+            other => panic!("{expected}: expected InvalidFormat, got {other:?}"),
+        }
+        assert!(!path.exists(), "{expected}: a refused write left a file");
+
+        // A file that stores it, its hashes restamped, is refused by the
+        // reader and the verifier. JSON holds no number that is not finite.
+        let finite = test
+            .noise_floor_variances_levels2
+            .iter()
+            .flatten()
+            .all(|f| f.is_finite())
+            && test.bar.is_none_or(f32::is_finite);
+        if !finite {
+            continue;
+        }
+        let stored = tmp.path().join("stored.sfmr");
+        let entries: Vec<(String, Vec<u8>)> = good_entries
+            .iter()
+            .cloned()
+            .map(|(entry, raw)| {
+                if entry != "colour_model/metadata.json.zst" {
+                    return (entry, raw);
+                }
+                let value = crate::colour_model::colour_test_json(&test);
+                (
+                    entry,
+                    edit_json(&raw, &move |m| {
+                        m["calibration"]["colour_test"] = value.clone();
+                    }),
+                )
+            })
+            .collect();
+        super::write_restamped(&entries, &stored);
+        let message = read_error(&stored);
+        assert!(message.contains(expected), "{message}");
+        let (ok, errors) = verify_sfmr(&stored).unwrap();
+        assert!(
+            !ok && errors.iter().any(|e| e.contains(expected)),
+            "{expected}: {errors:?}"
+        );
+    }
+
+    // A key the format does not define, a null source it does not name, and
+    // a floor of -0, which the writer stores as +0.
+    let edits: [(fn(&mut serde_json::Value), &str); 3] = [
+        (
+            |t| t["noise_floor_variances_levels2"][0][1] = serde_json::json!(-0.0),
+            "colour_test.noise_floor_variances_levels2[0][1] is -0",
+        ),
+        (
+            |t| t["threshold"] = 3.into(),
+            "colour_test has the key threshold, which the format does not define",
+        ),
+        (
+            |t| t["null_source"] = "some_views".into(),
+            "colour_test.null_source is \"some_views\", not one of",
+        ),
+    ];
+    for (edit, expected) in edits {
+        let path = tmp.path().join("edited.sfmr");
+        let entries: Vec<(String, Vec<u8>)> = good_entries
+            .iter()
+            .cloned()
+            .map(|(entry, raw)| {
+                if entry != "colour_model/metadata.json.zst" {
+                    return (entry, raw);
+                }
+                (
+                    entry,
+                    edit_json(&raw, &|m| edit(&mut m["calibration"]["colour_test"])),
+                )
+            })
+            .collect();
+        super::write_restamped(&entries, &path);
+        let message = read_error(&path);
+        assert!(message.contains(expected), "{message}");
+    }
+
+    // The edges are allowed: a bar of 0, and no bar with the null read from
+    // every view, no null view, the floors not fitted and the largest
+    // minimum region.
+    let mut model = calibrated_model();
+    model.calibration.as_mut().unwrap().colour_test = Some(StoredColourTest {
+        bar: Some(0.0),
+        ..stored_colour_test()
+    });
+    assert_eq!(validate_colour_model(&model, 3, 1), Ok(()));
+    model.calibration.as_mut().unwrap().colour_test = Some(StoredColourTest {
+        bar: None,
+        min_region_texels: 577,
+        null_source: ColourTestNullSource::AllViews,
+        null_view_count: 0,
+        noise_floors_fitted: false,
+        noise_floor_variances_levels2: [[1.0, 0.0]; 3],
+        ..stored_colour_test()
+    });
+    assert_eq!(validate_colour_model(&model, 3, 1), Ok(()));
 }

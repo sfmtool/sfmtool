@@ -97,6 +97,31 @@ def calibrated_model(images: int, cameras: int) -> dict:
                 "sampler": "per_view",
                 "anisotropic_threshold": 1.5,
             },
+            "colour_test": colour_test(),
+        },
+    }
+
+
+def colour_test() -> dict:
+    """A stored colour test with a distinct value in every place, each float
+    one a `float32` holds exactly."""
+    return {
+        "resolution": 24,
+        "noise_floor_variances_levels2": [[1.25, 0.375], [0.5, 0.0], [0.25, 0.0625]],
+        "noise_floors_fitted": True,
+        "bar": 31.75,
+        "min_region_texels": 7,
+        "null_source": "near_identical_pairs",
+        "null_pair_count": 4519,
+        "null_view_count": 4402,
+        "options": {
+            "texel_quantile": 0.9973,
+            "view_quantile": 0.99,
+            "min_null_pairs": 100,
+            "pair_max_angle_deg": 5.0,
+            "pair_max_scale_ratio": 1.15,
+            "sampler": "per_view",
+            "anisotropic_threshold": 1.5,
         },
     }
 
@@ -172,13 +197,14 @@ def test_the_dict_round_trips_a_calibrated_model_bit_for_bit(calibrated):
     path, model = calibrated
     assert verify_sfmr(path) == (True, [])
     data = read_sfmr(path)
-    assert data["metadata"]["version"] == 20
+    assert data["metadata"]["version"] == 21
     assert_same_model(data["colour_model"], model)
     assert data["colour_model"]["calibration"]["held_out_leftover_levels_rgb"] == [
         5.5,
         4.25,
         6.125,
     ]
+    assert data["colour_model"]["calibration"]["colour_test"] == colour_test()
     # Written again from what was read: the same content.
     again = path.with_name("again.sfmr")
     write_sfmr(again, data)
@@ -295,6 +321,15 @@ def test_a_response_the_format_does_not_allow_is_refused(tmp_path):
     del model["calibration"]["held_out_leftover_levels_rgb"]
     refused(model, KeyError, "held_out_leftover_levels_rgb")
     model = calibrated_model(images, cameras)
+    del model["calibration"]["colour_test"]
+    refused(model, KeyError, "colour_test")
+    model = calibrated_model(images, cameras)
+    model["calibration"]["colour_test"]["threshold"] = 3.0
+    refused(model, ValueError, "colour_test'\\] has unexpected key 'threshold'")
+    model = calibrated_model(images, cameras)
+    model["calibration"]["colour_test"]["null_source"] = "some_views"
+    refused(model, ValueError, 'null_source\'\\] is "some_views"')
+    model = calibrated_model(images, cameras)
     model["camera_response_status"] = model["camera_response_status"].astype(np.int32)
     refused(model, TypeError, r"colour_model\['camera_response_status'\] must be")
     model = calibrated_model(images, cameras)
@@ -335,6 +370,16 @@ def test_a_response_the_format_does_not_allow_is_refused(tmp_path):
             ),
             "calibration.held_out_leftover_levels_rgb\\[1\\] is -1",
         ),
+        (
+            lambda m: m["calibration"]["colour_test"].__setitem__("bar", -1.0),
+            "calibration.colour_test.bar is -1",
+        ),
+        (
+            lambda m: m["calibration"]["colour_test"].__setitem__(
+                "min_region_texels", 600
+            ),
+            "calibration.colour_test.min_region_texels is 600; it is from 1 to 577",
+        ),
     ]:
         model = calibrated_model(images, cameras)
         edit(model)
@@ -348,6 +393,14 @@ def test_a_response_the_format_does_not_allow_is_refused(tmp_path):
     write_sfmr(path, data)
     assert_same_model(read_sfmr(path)["colour_model"], model)
     assert verify_sfmr(path) == (True, [])
+    # So does a calibration that read no colour test, and a test with no bar.
+    for test in [None, {**colour_test(), "bar": None, "min_region_texels": 577}]:
+        model = calibrated_model(images, cameras)
+        model["calibration"]["colour_test"] = test
+        data["colour_model"] = model
+        write_sfmr(path, data)
+        assert_same_model(read_sfmr(path)["colour_model"], model)
+        assert verify_sfmr(path) == (True, [])
 
 
 def test_a_zero_or_a_nan_spelled_another_way_is_the_same_file_content(calibrated):
@@ -726,10 +779,10 @@ def test_a_command_that_removes_images_carries_the_model(calibrated):
         "seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr",
     ],
 )
-def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_version_20(tmp_path, name):
+def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_version_21(tmp_path, name):
     """A version 16 and a version 18 checked-in file, copied with their
-    workspace marker: `sfm ws upgrade` rewrites each at version 20 with the
-    identity model, and a calibrated version 20 file is left as it is."""
+    workspace marker: `sfm ws upgrade` rewrites each at version 21 with the
+    identity model, and a calibrated version 21 file is left as it is."""
     shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
     path = Path(shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name))
     before = read_sfmr(path)
@@ -745,7 +798,7 @@ def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_version_20(tmp_path,
     result = CliRunner().invoke(main, ["ws", "upgrade", str(tmp_path)], input="y\n")
     assert result.exit_code == 0, result.output
     after = read_sfmr(path)
-    assert after["metadata"]["version"] == 20
+    assert after["metadata"]["version"] == 21
     assert verify_sfmr(path) == (True, [])
     assert_same_model(after["colour_model"], before["colour_model"])
     assert after["colour_model"]["calibration"] is None

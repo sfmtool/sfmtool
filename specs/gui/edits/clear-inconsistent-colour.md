@@ -118,8 +118,9 @@ Calibrate Colour Model does. Nothing is read there. On the worker it:
    nothing samples, since it has no view to judge. A slot of `None` there would
    make the step drop the stored bitmaps of the points whose reference view it
    changes, as it does where an image has no photograph. The step's phases
-   (`read noise floors`, `read null views`, `judge views`, `choose
-   references`, `write back`) nest under the operation's, and a `read regions`
+   (`read noise floors` and `read null views` where the colour model stores
+   no colour test, then `judge views`, `choose references`, `write back`)
+   nest under the operation's, and a `read regions`
    phase after them notes how the reads reached their pixels.
 
 The bar splits evenly between the decode and the step (`DECODE_AND_STEP`).

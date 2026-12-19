@@ -617,10 +617,11 @@ own check refuses.
 
 `progress` names three stages: `find sites`, which counts the candidate
 pairs as `pairs`; `measure fill-ins`, which counts the sites as `sites`; and
-`write back`. Over a value whose colour model calibrates an image, a fourth
-stage, `colour test`, comes before `measure fill-ins`: the masked-plane
-normal's colour rule reads its noise floors, bar and minimum region from
-the value there, once for every fill-in
+`write back`. Over a value whose colour model calibrates an image and
+stores no colour test, a fourth stage, `colour test`, comes before `measure
+fill-ins`: the masked-plane normal's colour rule reads its noise floors,
+bar and minimum region from the value there, once for every fill-in; where
+the model stores them, the run takes them from it with no such stage
 ([masked-plane-normal.md § The colour rule](masked-plane-normal.md#the-colour-rule)).
 `FillSurfaceGapsReport::colour_test` is what that reading answered:
 `Applied`, `NotAvailable`, or `PhotographsMissing` where the views lacked

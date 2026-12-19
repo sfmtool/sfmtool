@@ -7,10 +7,14 @@
 //!
 //! [`ColourTest::read`] reads the three from a reconstruction: the noise
 //! floors fitted to its own differences, and the bar and the minimum region
-//! as quantiles over its near-identical view pairs. Clearing inconsistent
-//! colour reads them and then judges every point with them. The masked-plane
-//! normal reads them once for the reconstruction it runs on
-//! (`EditedReconstruction::base_colour_test`) and applies them to the views
+//! as quantiles over its near-identical view pairs. A calibration of the
+//! colour model reads them and stores them in the model
+//! ([`ColourTest::to_stored`]), and [`ColourTest::stored_in`] and
+//! [`ColourTest::of_stored`] take them back from there. Clearing inconsistent
+//! colour takes the stored test or reads them, and then judges every point
+//! with them. The masked-plane normal takes them once for the reconstruction
+//! it runs on (`EditedReconstruction::base_colour_test`) and applies them to
+//! the views
 //! of the surface it measures ([`ColourTest::flag_surface_views`]), where a
 //! flagged texel clears the view's visibility bit
 //! (`specs/core/bench/masked-plane-normal.md` § "Visibility bits").
@@ -21,7 +25,9 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::stored_bitmap::BitmapSurface;
 use crate::progress::Progress;
 use crate::progress_note;
-use crate::reconstruction::colour_model::PhotographColourRecord;
+use crate::reconstruction::colour_model::{
+    ColourTestNullSource, PhotographColourRecord, StoredColourTest,
+};
 use crate::reconstruction::data::PatchSurfaceHeights;
 use crate::reconstruction::SfmrReconstruction;
 
@@ -31,8 +37,9 @@ use super::statistic::{
     MAX_FIT_ROWS,
 };
 use super::{
-    read_view, stored_patches, ClearInconsistentColourError, ClearInconsistentColourOptions,
-    Context, NullSource, ViewRead, MAX_NULL_VIEWS,
+    read_view, record_variances, stored_patches, stored_resolution, stored_test_options,
+    ClearInconsistentColourError, ClearInconsistentColourOptions, Context, NullSource, ViewRead,
+    MAX_NULL_VIEWS,
 };
 
 /// What the views of one reconstruction are judged against by colour: the
@@ -212,6 +219,128 @@ impl ColourTest {
         let cloud = stored_patches(recon, views)?;
         let context = Context::new(recon, &cloud, views, pool, options.sampler)?;
         Self::read(&context, options, progress)
+    }
+
+    /// The test as a colour model stores it, with `options`, the settings it
+    /// was read at ([`Self::read`]).
+    pub(crate) fn to_stored(&self, options: &ClearInconsistentColourOptions) -> StoredColourTest {
+        StoredColourTest {
+            resolution: u32::try_from(self.resolution).unwrap_or(u32::MAX),
+            noise_floor_variances_levels2: self.model.floors,
+            noise_floors_fitted: self.noise_floors_fitted,
+            bar: self.bar.is_finite().then_some(self.bar),
+            min_region_texels: u32::try_from(self.min_region).unwrap_or(u32::MAX),
+            null_source: match self.null {
+                NullSource::NearIdenticalPairs => ColourTestNullSource::NearIdenticalPairs,
+                NullSource::AllViews => ColourTestNullSource::AllViews,
+            },
+            null_pair_count: self.null_pair_count as u64,
+            null_view_count: self.null_view_count as u64,
+            options: stored_test_options(options),
+        }
+    }
+
+    /// The test `recon`'s colour model stores, as read at `options`, taking
+    /// each image's record from `records` and `record_variances`, one per
+    /// image. `None` where the model stores no test, or stores one read at
+    /// other settings than `options`' or at another resolution than
+    /// `resolution`, the patch resolution the views would be read at.
+    fn from_stored(
+        recon: &SfmrReconstruction,
+        options: &ClearInconsistentColourOptions,
+        resolution: usize,
+        records: Vec<Option<PhotographColourRecord>>,
+        record_variances: Vec<[f32; 3]>,
+    ) -> Option<Self> {
+        let stored = recon.colour_model().colour_test()?;
+        if stored.resolution as usize != resolution
+            || stored.options != stored_test_options(options)
+        {
+            return None;
+        }
+        let leftover = recon.colour_model().calibration();
+        Some(Self {
+            model: ErrorModel {
+                floors: stored.noise_floor_variances_levels2,
+                common_stops: leftover.map_or(0.0, |c| c.held_out_leftover_common_stops),
+                chromatic_stops: leftover.map_or(0.0, |c| c.held_out_leftover_chromatic_stops),
+            },
+            bar: stored.bar.unwrap_or(f32::INFINITY),
+            min_region: stored.min_region_texels as usize,
+            null: match stored.null_source {
+                ColourTestNullSource::NearIdenticalPairs => NullSource::NearIdenticalPairs,
+                ColourTestNullSource::AllViews => NullSource::AllViews,
+            },
+            null_pair_count: usize::try_from(stored.null_pair_count).unwrap_or(usize::MAX),
+            null_view_count: usize::try_from(stored.null_view_count).unwrap_or(usize::MAX),
+            noise_floors_fitted: stored.noise_floors_fitted,
+            resolution,
+            sampler: options.sampler,
+            records,
+            record_variances,
+        })
+    }
+
+    /// The test `context`'s reconstruction stores, where it was read at
+    /// `options` and at the context's resolution, with the context's records:
+    /// what clearing inconsistent colour judges by in place of reading the
+    /// test again ([`Self::read`]).
+    pub(super) fn stored_in(
+        context: &Context<'_>,
+        options: &ClearInconsistentColourOptions,
+    ) -> Option<Self> {
+        Self::from_stored(
+            context.recon,
+            options,
+            context.resolution,
+            context.records.clone(),
+            context.record_variances.clone(),
+        )
+    }
+
+    /// The test `recon`'s colour model stores, as read at `options`, judging
+    /// a view of every calibrated image: each image's record is taken at its
+    /// camera's size, with no photograph read. `None` where the model stores
+    /// no test, one read at other settings or at another patch resolution
+    /// than `recon`'s, or where an image's colour record cannot be taken.
+    ///
+    /// Where the test was stored by the calibration of `recon`'s model and
+    /// every calibrated image's photograph is to hand, it equals the test
+    /// [`Self::of_reconstruction`] reads.
+    pub(crate) fn of_stored(
+        recon: &SfmrReconstruction,
+        options: &ClearInconsistentColourOptions,
+    ) -> Option<Self> {
+        let stored = recon.colour_model();
+        stored.colour_test()?;
+        let model = stored.model();
+        let intrinsics = recon.image_set.all_image_intrinsics();
+        let mut records = Vec::with_capacity(recon.image_count());
+        for (i, image) in recon.image_set.images.iter().enumerate() {
+            let record = if model.images()[i].calibrated {
+                let camera = intrinsics.get(i)?;
+                Some(
+                    model
+                        .photograph_record(
+                            i,
+                            image.camera_index as usize,
+                            camera.width,
+                            camera.height,
+                        )
+                        .ok()?,
+                )
+            } else {
+                None
+            };
+            records.push(record);
+        }
+        Self::from_stored(
+            recon,
+            options,
+            stored_resolution(recon),
+            records,
+            record_variances(recon),
+        )
     }
 
     /// The bar on `q`: a texel over it is a candidate for a flag.

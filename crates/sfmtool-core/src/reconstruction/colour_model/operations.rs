@@ -12,13 +12,21 @@
 use crate::camera::sampler::RegionPool;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
+use crate::reconstruction::inconsistent_colour::{
+    read_colour_test_to_store, ClearInconsistentColourError,
+};
 use crate::SfmrReconstruction;
 
 use super::{
     calibrate_colour_model_at_views, calibrate_uncalibrated_images_at_views, ColourCalibration,
-    ColourCalibrationError, ColourCalibrationOptions, SettledColourCalibration, StoredColourModel,
-    UncalibratedImageCalibration,
+    ColourCalibrationError, ColourCalibrationOptions, ColourModelError, ImageCalibrationOutcome,
+    SettledColourCalibration, StoredColourModel, UncalibratedImageCalibration,
 };
+
+/// The shares of a calibration's progress that the calibration and the
+/// reading of the colour test take, in proportion to their time on
+/// `dino_dog_toy`'s ground truth: 8.2 s and 1.2 s.
+const CALIBRATION_AND_TEST_SHARES: [f32; 2] = [7.0, 1.0];
 
 /// What [`SfmrReconstruction::drop_colour_model`] dropped: what the model
 /// held before the drop.
@@ -73,13 +81,61 @@ impl SfmrReconstruction {
         options: &ColourCalibrationOptions,
         progress: &Progress<'_>,
     ) -> Result<(Self, ColourCalibration), ColourCalibrationError> {
-        let calibration = calibrate_colour_model_at_views(self, views, pool, options, progress)?;
+        let [p_calibrate, p_test] = progress.split(CALIBRATION_AND_TEST_SHARES);
+        let calibration =
+            calibrate_colour_model_at_views(self, views, pool, options, &p_calibrate)?;
         let stored = StoredColourModel::from_calibration(&calibration)
             .map_err(ColourCalibrationError::Model)?;
         let out = self
             .with_colour_model(stored)
             .map_err(ColourCalibrationError::Model)?;
+        let out = out.with_colour_test_read(views, pool, &p_test)?;
         Ok((out, calibration))
+    }
+
+    /// This reconstruction with the colour test read through its colour
+    /// model stored in the model's calibration record
+    /// ([`read_colour_test_to_store`]), or with no test stored where none is
+    /// read. A model with no calibration record holds no test.
+    fn with_colour_test_read(
+        self,
+        views: &[Option<ProjectedImage<'_>>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<Self, ColourCalibrationError> {
+        if self.colour_model().calibration().is_none() {
+            return Ok(self);
+        }
+        let test =
+            read_colour_test_to_store(&self, views, pool, progress).map_err(|e| match e {
+                ClearInconsistentColourError::Cancelled => ColourCalibrationError::Cancelled,
+                ClearInconsistentColourError::Photograph(e) => {
+                    ColourCalibrationError::Photograph(e)
+                }
+                ClearInconsistentColourError::Model(e) => ColourCalibrationError::Model(e),
+                ClearInconsistentColourError::Options(why) => ColourCalibrationError::Options(why),
+                ClearInconsistentColourError::NoInlineKeypoints => {
+                    ColourCalibrationError::NoInlineKeypoints
+                }
+                ClearInconsistentColourError::PatchFrames(why) => {
+                    ColourCalibrationError::PatchFrames(why)
+                }
+                ClearInconsistentColourError::ViewCount { views, images } => {
+                    ColourCalibrationError::ViewCount { views, images }
+                }
+                // Neither is returned before a view is judged: the model
+                // calibrates an image, and nothing is assembled.
+                e @ (ClearInconsistentColourError::NotCalibrated
+                | ClearInconsistentColourError::Reconstruction(_)) => {
+                    ColourCalibrationError::Model(ColourModelError::Stored { why: e.to_string() })
+                }
+            })?;
+        let stored = self
+            .colour_model()
+            .with_colour_test(test)
+            .map_err(ColourCalibrationError::Model)?;
+        self.with_colour_model(stored)
+            .map_err(ColourCalibrationError::Model)
     }
 
     /// Calibrate the images this reconstruction's colour model holds as not
@@ -135,14 +191,31 @@ impl SfmrReconstruction {
             image_connected_sets: &record.image_connected_sets,
             held_out_leftover_stops_rgb: record.held_out_leftover_stops_rgb,
         };
-        let calibration =
-            calibrate_uncalibrated_images_at_views(self, views, pool, &settled, options, progress)?;
+        let [p_calibrate, p_test] = progress.split(CALIBRATION_AND_TEST_SHARES);
+        let calibration = calibrate_uncalibrated_images_at_views(
+            self,
+            views,
+            pool,
+            &settled,
+            options,
+            &p_calibrate,
+        )?;
         let next = stored
             .with_newly_calibrated_images(&calibration)
             .map_err(ColourCalibrationError::Model)?;
         let out = self
             .with_colour_model(next)
             .map_err(ColourCalibrationError::Model)?;
+        // A newly calibrated image's views are judged by the test, and read
+        // in it: the test is read again. Where none was, the model and its
+        // test are the ones given.
+        let newly_calibrated = (calibration.image_outcomes.iter())
+            .any(|outcome| *outcome == ImageCalibrationOutcome::NewlyCalibrated);
+        let out = if newly_calibrated {
+            out.with_colour_test_read(views, pool, &p_test)?
+        } else {
+            out
+        };
         Ok((out, calibration))
     }
 

@@ -125,7 +125,11 @@ step writes none. The output does not record that the step ran.
 ## Console output
 
 The step prints the step's stages as they start and end, each stage's
-closing note, and then the summary. On the demo scene
+closing note, and then the summary. Where the colour model stores the
+colour test its calibration read at the settings the step runs at, the
+step judges by it and prints no `read noise floors` or `read null views`;
+the settings below are not the defaults the calibration read it at, so the
+step reads its own. On the demo scene
 (`DemoScene.render().write_workspace(dir)`), calibrated by
 `--calibrate-colour-model` and then run with
 `pair_max_angle_deg=180,pair_max_scale_ratio=1e6,min_null_pairs=1`, so that

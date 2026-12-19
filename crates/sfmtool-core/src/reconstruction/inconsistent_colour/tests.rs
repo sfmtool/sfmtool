@@ -18,7 +18,7 @@ use crate::camera::sampler::test_pool;
 use crate::numeric::splitmix64;
 use crate::patch::stored_bitmap::render_patch_bitmap;
 use crate::progress::Event;
-use crate::reconstruction::colour_model::ColourCalibrationOptions;
+use crate::reconstruction::colour_model::{ColourCalibrationOptions, ColourTestNullSource};
 use crate::reconstruction::data::default_demo_scene;
 
 // ---- Constructed tiles ----
@@ -523,34 +523,63 @@ impl Photographs {
 
 /// The demo scene's points that all five cameras see, 79 points and 395
 /// observations on flat patches, with the colour model calibrated on the
-/// scene's photographs. Built once.
+/// scene's photographs and no colour test stored in it, as a file older than
+/// version 21 holds it: the step and the masked-plane normal read the test
+/// from the value. Built once.
 pub(crate) fn demo() -> &'static SfmrReconstruction {
     static RECON: OnceLock<SfmrReconstruction> = OnceLock::new();
     RECON.get_or_init(|| {
-        let recon = default_demo_scene()
-            .reconstruction(&Progress::none())
-            .unwrap();
-        let photographs = Photographs::new(&recon, &demo_pixels());
-        let (recon, calibration) = recon
-            .calibrate_colour_model(
-                &photographs.views(),
-                test_pool(),
-                &ColourCalibrationOptions::default(),
-                &Progress::none(),
-            )
-            .unwrap();
-        assert!(calibration.model.images().iter().all(|r| r.calibrated));
-        let offsets = &recon.point_set.observation_offsets;
-        let five: Vec<bool> = (0..recon.point_count())
-            .map(|p| offsets[p + 1] - offsets[p] == 5)
-            .collect();
-        let recon = recon.filter_points_by_mask(&five);
-        assert_eq!(
-            (recon.point_count(), recon.point_set.tracks.len()),
-            (79, 395)
-        );
-        recon
+        let recon = demo_with_full_scene_test();
+        let model = recon.colour_model().with_colour_test(None).unwrap();
+        assert!(model.colour_test().is_none());
+        recon.with_colour_model(model).unwrap()
     })
+}
+
+/// `recon` with the colour test read from the photographs `pixels` stored in
+/// its colour model: what a calibration of `recon`'s colour model stores,
+/// without fitting the model again.
+pub(crate) fn with_stored_test(
+    recon: &SfmrReconstruction,
+    pixels: &[Pixels],
+) -> SfmrReconstruction {
+    let photographs = Photographs::new(recon, pixels);
+    let test =
+        read_colour_test_to_store(recon, &photographs.views(), test_pool(), &Progress::none())
+            .unwrap();
+    assert!(test.is_some());
+    let model = recon.colour_model().with_colour_test(test).unwrap();
+    recon.with_colour_model(model).unwrap()
+}
+
+/// The demo scene's five-view points as [`demo`], with the colour test the
+/// calibration of the whole scene stored, which was read over every point of
+/// the scene.
+fn demo_with_full_scene_test() -> SfmrReconstruction {
+    let recon = default_demo_scene()
+        .reconstruction(&Progress::none())
+        .unwrap();
+    let photographs = Photographs::new(&recon, &demo_pixels());
+    let (recon, calibration) = recon
+        .calibrate_colour_model(
+            &photographs.views(),
+            test_pool(),
+            &ColourCalibrationOptions::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert!(calibration.model.images().iter().all(|r| r.calibrated));
+    let offsets = &recon.point_set.observation_offsets;
+    let five: Vec<bool> = (0..recon.point_count())
+        .map(|p| offsets[p + 1] - offsets[p] == 5)
+        .collect();
+    let recon = recon.filter_points_by_mask(&five);
+    assert_eq!(
+        (recon.point_count(), recon.point_set.tracks.len()),
+        (79, 395)
+    );
+    assert!(recon.colour_model().colour_test().is_some());
+    recon
 }
 
 /// [`demo`] holding patch surfaces, every point measured with a flat surface
@@ -1168,6 +1197,46 @@ fn the_bars_come_from_near_identical_pairs_and_from_every_view_where_there_are_t
         (fallback.bar, fallback.min_region_texels)
     );
     assert_ne!(short.bar, pairs.bar);
+}
+
+#[test]
+fn the_step_judges_by_the_test_the_colour_model_stores_where_it_was_read_at_its_settings() {
+    // The test stored is the one read from the scene's own photographs.
+    let stored = with_stored_test(demo(), &demo_pixels());
+    let test = *stored.colour_model().colour_test().unwrap();
+    let default = ClearInconsistentColourOptions::default();
+    let (_, read) = run(demo(), &demo_pixels(), &default);
+    assert_eq!(test.bar.map(f32::to_bits), Some(read.bar.to_bits()));
+    assert_eq!(test.min_region_texels as usize, read.min_region_texels);
+    let (_, from_stored) = run(&stored, &demo_pixels(), &default);
+    assert_eq!(from_stored, read);
+
+    // With photographs that differ from those it was read from, a value
+    // that stores no test reads another, and one that stores it judges by
+    // it: the bar, the minimum region, the null and the floors are the
+    // stored ones.
+    let pixels = with_cover(OTHER_ROW, 235);
+    let (_, read_again) = run(demo(), &pixels, &default);
+    assert_ne!(read_again.bar, read.bar);
+    let (out, judged) = run(&stored, &pixels, &default);
+    assert_eq!(
+        (judged.bar, judged.min_region_texels, judged.null),
+        (read.bar, read.min_region_texels, read.null)
+    );
+    assert_eq!(
+        (judged.null_pair_count, judged.null_view_count),
+        (read.null_pair_count, read.null_view_count)
+    );
+    assert_eq!(judged.noise_floors_levels, read.noise_floors_levels);
+    // The model, and the test in it, are carried.
+    assert_eq!(out.colour_model().colour_test(), Some(&test));
+
+    // At other settings the test is read again.
+    let (_, wide_stored) = run(&stored, &demo_pixels(), &wide());
+    let (_, wide_read) = run(demo(), &demo_pixels(), &wide());
+    assert_eq!(wide_stored, wide_read);
+    assert_eq!(wide_read.null, NullSource::NearIdenticalPairs);
+    assert_ne!(test.null_source, ColourTestNullSource::NearIdenticalPairs);
 }
 
 #[test]

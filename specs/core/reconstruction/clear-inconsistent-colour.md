@@ -311,6 +311,20 @@ values.
 Where a reconstruction has more than 50,000 judged views, the null is read
 from an evenly thinned share of its points.
 
+**The stored test.** A calibration of the colour model reads the noise
+floors, the bar and the minimum region with this step's function at its
+default options, from the reconstruction it calibrated, and stores them in
+the model ([colour-model.md § The colour test of a
+calibration](colour-model.md#the-colour-test-of-a-calibration)). Where the
+reconstruction's model stores a test read at the settings the step runs at
+(`texel_quantile`, `view_quantile`, `min_null_pairs`, the pair limits and
+the sampler) and at its patch resolution, the step judges by it and reads
+none: the report's bar, minimum region, null, counts and floors are the
+stored ones, and `progress` receives no `read noise floors` or `read null
+views`. Otherwise it reads the test as above. The stored test is that of
+the reconstruction as it was calibrated; the step's retirements do not
+change it, since the bar is a far quantile over every point's views.
+
 ## What is written
 
 **Keep or retire.** A view's **flagged share** is its flagged texels over
@@ -338,10 +352,11 @@ from the observations they keep.
 not, judged or not, holds the bits it held before, on a measured point and
 on a flat one. A point's visibility bits are its patch surface's mask, and
 the masked-plane normal writes them. For a view of a calibrated image it
-decides them by this step's test, where it is given the photograph of every
-image a point observes or its reconstruction already holds the test: it reads the same
-noise floors, bar and minimum region from the reconstruction it runs on, at
-this step's default options, renders the views of the surface it measured as this step renders
+decides them by this step's test, where its reconstruction's colour model
+stores it or it is given the photograph of every image a point observes: it
+judges by the same noise floors, bar and minimum region as this step at its
+default options, those the model stores or those it reads from the
+reconstruction it runs on, renders the views of the surface it measured as this step renders
 the views of a measured point, and clears a view's bit where the rule flags
 the texel, in place of its cell-shift rule
 ([masked-plane-normal.md § The colour rule](../bench/masked-plane-normal.md#the-colour-rule)).
@@ -385,8 +400,10 @@ photographs does. `report.remade` says which happened.
 **Running it again.** On a reconstruction where the first run retired no
 view, a second run reads the same views, derives the same bars and makes
 the same decisions, and changes nothing. Where the first run retired views,
-the second reads a population without them: its bars are lower and its
-consensus is of fewer views, so it flags, and can retire, more
+the second reads a population without them: its consensus is of fewer
+views, and where it reads its own bars (no test stored, or other settings)
+those are lower too, so it flags, and can retire, more; where it judges by
+the stored test the bars are the first run's
 ([clear-inconsistent-colour-measurements.md § A second
 run](clear-inconsistent-colour-measurements.md#a-second-run)). The step is
 meant to run once between two calibrations of the colour model.
@@ -409,11 +426,14 @@ exists
   fourth time, for the null over all views.
 - **The test has one implementation.** `ColourTest::read` fits the noise
   floors and reads the null, the bar and the minimum region; the step calls
-  it and then judges every point, and the masked-plane normal reaches it
-  through `EditedReconstruction::base_colour_test`, which reads it once
-  for a base at `ClearInconsistentColourOptions::default()`, and only from
-  views that hold, at its camera's size, the photograph of every image a
-  point observes. One view is
+  it, or takes the stored test (`ColourTest::stored_in`), and then judges
+  every point; a calibration calls it to store the test
+  (`read_colour_test_to_store`); and the masked-plane normal reaches it
+  through `EditedReconstruction::base_colour_test`, which takes the stored
+  test (`ColourTest::of_stored`) or reads it once for a base at
+  `ClearInconsistentColourOptions::default()`, and then only from views
+  that hold, at its camera's size, the photograph of every image a point
+  observes. One view is
   read by one function for both, and the rule of a two-view point is part
   of the rule both call (`flag_views`), so the two cannot differ in the
   statistic, the position tolerance or the rule.

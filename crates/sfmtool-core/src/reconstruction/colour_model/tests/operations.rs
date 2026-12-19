@@ -17,6 +17,7 @@ use super::super::{
 use super::{demo_photographs_through, demo_recon, demo_truth, without_response, Photographs};
 use crate::camera::sampler::test_pool;
 use crate::progress::Progress;
+use crate::reconstruction::inconsistent_colour::{ClearInconsistentColourOptions, ColourTest};
 use crate::SfmrReconstruction;
 
 /// `recon` saved under a temporary directory and read again. The demo has
@@ -75,11 +76,28 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     assert!(calibration.model.images().iter().all(|r| r.calibrated));
     // The reconstruction holds what the calibration returned and nothing of
-    // the model it held, and the input is as it was.
+    // the model it held, with the colour test read through that model from
+    // the same photographs at the default settings of clearing inconsistent
+    // colour; and the input is as it was.
+    let defaults = ClearInconsistentColourOptions::default();
+    let read = ColourTest::of_reconstruction(
+        &calibrated,
+        &photographs.views(),
+        test_pool(),
+        &defaults,
+        &Progress::none(),
+    )
+    .unwrap();
+    let test = read.to_stored(&defaults);
+    assert!(test.bar.is_some());
     assert_eq!(
         calibrated.colour_model(),
-        &StoredColourModel::from_calibration(&calibration).unwrap()
+        &StoredColourModel::from_calibration(&calibration)
+            .unwrap()
+            .with_colour_test(Some(test))
+            .unwrap()
     );
+    assert_eq!(ColourTest::of_stored(&calibrated, &defaults), Some(read));
     assert_ne!(
         calibrated.colour_model().model().vignetting(),
         held.model().vignetting()
@@ -185,6 +203,25 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
         )
     );
     assert_colour_model_carried(&added, &saved_and_read(&added));
+    // The colour test is read again, through the model with the new record,
+    // in place of the one the joint calibration stored.
+    let defaults = ClearInconsistentColourOptions::default();
+    let read_again =
+        ColourTest::of_reconstruction(&added, &views, test_pool(), &defaults, &Progress::none())
+            .unwrap()
+            .to_stored(&defaults);
+    assert_eq!(is.colour_test, Some(read_again));
+    assert_ne!(is.colour_test, was.colour_test);
+    // Where a calibrated image has no photograph, no test is read, and none
+    // is stored.
+    let mut without_image_3 = views.clone();
+    without_image_3[3] = None;
+    let (lacking, report_lacking) = reset
+        .calibrate_uncalibrated_images(&without_image_3, test_pool(), &options, &Progress::none())
+        .unwrap();
+    assert_eq!(report_lacking.image_outcomes[0], NewlyCalibrated);
+    assert!(lacking.colour_model().calibration().is_some());
+    assert_eq!(lacking.colour_model().colour_test(), None);
 
     // The result is stored only against a model of its own size, and a
     // newly calibrated record only beside a calibration record.

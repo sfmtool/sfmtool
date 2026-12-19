@@ -135,11 +135,13 @@ before a photograph is read, clones the value at the cursor and builds a
 3. calls
    [`bench::fill_surface_gaps`](../../core/bench/fill-surface-gaps.md) on that
    value, whose stages (`find sites`, which counts the candidate pairs,
-   `colour test` over a value whose colour model calibrates an image,
+   `colour test` over a value whose colour model calibrates an image and
+   stores no colour test,
    `measure fill-ins`, which counts the sites and sets the bar's fraction, and
    `write back`) nest under the operation's. The images the job decodes
-   are those some point observes, which is what the colour test reads; were
-   one of them to lack its photograph, the run would decide every fill-in's
+   are those some point observes, which is what reading the colour test
+   takes; where the model stores no test and one of them lacks its
+   photograph, the run would decide every fill-in's
    visibility bits by cell shift and its Action Log sentence would end
    `, visibility bits decided by cell shift, as the colour test was not
    read and needs the photograph of every image a point observes`. It calls

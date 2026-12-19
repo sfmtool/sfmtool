@@ -23,7 +23,8 @@ use sfmtool_core::reconstruction::colour_model::{
     VignettingNotKeptReason,
 };
 use sfmtool_sfmr_format::{
-    ColourCalibrationRecord, ColourModelColumns, StoredColourCalibrationOptions,
+    ColourCalibrationRecord, ColourModelColumns, ColourTestNullSource,
+    StoredColourCalibrationOptions, StoredColourTest, StoredColourTestOptions,
 };
 
 use crate::helpers::{
@@ -75,7 +76,7 @@ pub(crate) const COLOUR_MODEL_KEYS: [&str; 10] = [
 ];
 
 /// The keys of a colour model dict's `calibration`.
-const CALIBRATION_KEYS: [&str; 8] = [
+const CALIBRATION_KEYS: [&str; 9] = [
     "image_connected_sets",
     "point_count",
     "observation_count",
@@ -84,7 +85,119 @@ const CALIBRATION_KEYS: [&str; 8] = [
     "held_out_leftover_common_stops",
     "held_out_leftover_chromatic_stops",
     "options",
+    "colour_test",
 ];
+
+/// The keys of a calibration's `colour_test`.
+const COLOUR_TEST_KEYS: [&str; 9] = [
+    "resolution",
+    "noise_floor_variances_levels2",
+    "noise_floors_fitted",
+    "bar",
+    "min_region_texels",
+    "null_source",
+    "null_pair_count",
+    "null_view_count",
+    "options",
+];
+
+/// The keys of a colour test's `options`.
+const COLOUR_TEST_OPTION_KEYS: [&str; 7] = [
+    "texel_quantile",
+    "view_quantile",
+    "min_null_pairs",
+    "pair_max_angle_deg",
+    "pair_max_scale_ratio",
+    "sampler",
+    "anisotropic_threshold",
+];
+
+/// A stored colour test as its Python dict: the `colour_test` object of the
+/// file's calibration record, key for key, with `bar` `None` where the test
+/// has no bar.
+fn colour_test_to_py<'py>(
+    py: Python<'py>,
+    test: &StoredColourTest,
+) -> PyResult<Bound<'py, PyDict>> {
+    let t = PyDict::new(py);
+    t.set_item("resolution", test.resolution)?;
+    t.set_item(
+        "noise_floor_variances_levels2",
+        test.noise_floor_variances_levels2,
+    )?;
+    t.set_item("noise_floors_fitted", test.noise_floors_fitted)?;
+    t.set_item("bar", test.bar)?;
+    t.set_item("min_region_texels", test.min_region_texels)?;
+    t.set_item("null_source", test.null_source.name())?;
+    t.set_item("null_pair_count", test.null_pair_count)?;
+    t.set_item("null_view_count", test.null_view_count)?;
+    let o = PyDict::new(py);
+    let options = &test.options;
+    o.set_item("texel_quantile", options.texel_quantile)?;
+    o.set_item("view_quantile", options.view_quantile)?;
+    o.set_item("min_null_pairs", options.min_null_pairs)?;
+    o.set_item("pair_max_angle_deg", options.pair_max_angle_deg)?;
+    o.set_item("pair_max_scale_ratio", options.pair_max_scale_ratio)?;
+    let sampler = serde_json::to_value(options.sampler).map_err(value_err)?;
+    o.set_item("sampler", serde_to_py(py, &sampler)?)?;
+    o.set_item("anisotropic_threshold", options.anisotropic_threshold)?;
+    t.set_item("options", o)?;
+    Ok(t)
+}
+
+/// The stored colour test a calibration dict's `colour_test` holds: `None`
+/// for `None`, and otherwise a dict of the form [`colour_test_to_py`]
+/// makes, with its keys checked. The values are checked where the model is
+/// used, by the format's own rules.
+fn colour_test_from_py(
+    py: Python<'_>,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Option<StoredColourTest>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    const WHAT: &str = "colour_model['calibration']['colour_test']";
+    let t = value
+        .cast::<PyDict>()
+        .map_err(|_| PyTypeError::new_err(format!("{WHAT} must be a dict or None")))?;
+    refuse_unknown_keys(t, WHAT, &COLOUR_TEST_KEYS)?;
+    let options_value = get_item(t, "options")?;
+    let o = options_value
+        .cast::<PyDict>()
+        .map_err(|_| PyTypeError::new_err(format!("{WHAT}['options'] must be a dict")))?;
+    refuse_unknown_keys(o, &format!("{WHAT}['options']"), &COLOUR_TEST_OPTION_KEYS)?;
+    let sampler = serde_json::from_value(py_to_serde(py, &get_item(o, "sampler")?)?)
+        .map_err(|e| PyValueError::new_err(format!("{WHAT}['options']['sampler']: {e}")))?;
+    let name: String = get_item(t, "null_source")?.extract()?;
+    let null_source = ColourTestNullSource::from_name(&name).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "{WHAT}['null_source'] is {name:?}, not one of {:?}",
+            ColourTestNullSource::NAMES
+        ))
+    })?;
+    Ok(Some(StoredColourTest {
+        resolution: get_item(t, "resolution")?.extract()?,
+        noise_floor_variances_levels2: get_item(t, "noise_floor_variances_levels2")?.extract()?,
+        noise_floors_fitted: get_item(t, "noise_floors_fitted")?.extract()?,
+        // Required, `None` where the test has no bar.
+        bar: get_item(t, "bar")?.extract()?,
+        min_region_texels: get_item(t, "min_region_texels")?.extract()?,
+        null_source,
+        null_pair_count: get_item(t, "null_pair_count")?.extract()?,
+        null_view_count: get_item(t, "null_view_count")?.extract()?,
+        options: StoredColourTestOptions {
+            texel_quantile: get_item(o, "texel_quantile")?.extract()?,
+            view_quantile: get_item(o, "view_quantile")?.extract()?,
+            min_null_pairs: get_item(o, "min_null_pairs")?.extract()?,
+            pair_max_angle_deg: get_item(o, "pair_max_angle_deg")?.extract()?,
+            pair_max_scale_ratio: get_item(o, "pair_max_scale_ratio")?.extract()?,
+            sampler,
+            anisotropic_threshold: get_optional_item(o, "anisotropic_threshold")?
+                .map(|v| v.extract())
+                .transpose()?,
+        },
+    }))
+}
 
 /// The keys of a calibration's `options`.
 const OPTION_KEYS: [&str; 7] = [
@@ -217,6 +330,10 @@ pub(crate) fn colour_model_to_py<'py>(
             o.set_item("sampler", serde_to_py(py, &sampler)?)?;
             o.set_item("anisotropic_threshold", options.anisotropic_threshold)?;
             c.set_item("options", o)?;
+            match &record.colour_test {
+                None => c.set_item("colour_test", py.None())?,
+                Some(test) => c.set_item("colour_test", colour_test_to_py(py, test)?)?,
+            }
             d.set_item("calibration", c)?;
         }
     }
@@ -307,6 +424,8 @@ pub(crate) fn colour_model_from_py(
                         .map(|v| v.extract())
                         .transpose()?,
                 },
+                // Required, `None` where no colour test is stored.
+                colour_test: colour_test_from_py(py, &get_item(c, "colour_test")?)?,
             })
         }
     };

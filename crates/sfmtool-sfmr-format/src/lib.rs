@@ -32,10 +32,11 @@ mod write;
 pub use colour_model::{
     colour_response_is_increasing, colour_response_light, colour_response_log2_gain,
     colour_srgb_decode, validate_colour_model, ColourCalibrationRecord, ColourImageStatus,
-    ColourModelColumns, ColourResponseStatus, StoredColourCalibrationOptions,
-    COLOUR_CHANNEL_OFFSET_SUM_TOLERANCE, COLOUR_MODEL_APPLIED_TO_NAMES, COLOUR_MODEL_APPLY,
-    COLOUR_MODEL_CHANNEL_OFFSETS, COLOUR_MODEL_CLIPPED, COLOUR_MODEL_DECODE, COLOUR_MODEL_EXPOSURE,
-    COLOUR_MODEL_NAN, COLOUR_MODEL_RECENTRING, COLOUR_MODEL_RESPONSE, COLOUR_MODEL_VIGNETTING,
+    ColourModelColumns, ColourResponseStatus, ColourTestNullSource, StoredColourCalibrationOptions,
+    StoredColourTest, StoredColourTestOptions, COLOUR_CHANNEL_OFFSET_SUM_TOLERANCE,
+    COLOUR_MODEL_APPLIED_TO_NAMES, COLOUR_MODEL_APPLY, COLOUR_MODEL_CHANNEL_OFFSETS,
+    COLOUR_MODEL_CLIPPED, COLOUR_MODEL_DECODE, COLOUR_MODEL_EXPOSURE, COLOUR_MODEL_NAN,
+    COLOUR_MODEL_RECENTRING, COLOUR_MODEL_RESPONSE, COLOUR_MODEL_VIGNETTING,
     COLOUR_RESPONSE_START_LEVEL,
 };
 pub use depth_stats::{compute_depth_statistics, DepthStatsResult};

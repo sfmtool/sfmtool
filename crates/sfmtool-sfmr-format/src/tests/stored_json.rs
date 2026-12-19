@@ -196,7 +196,7 @@ const UNGUARDED: &[&str] = &[
 const FIXED_VALUE_JSON: &[(&str, &str)] = &[
     (
         "metadata.json.zst",
-        r#"{"version":20,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
+        r#"{"version":21,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
     ),
     (
         "cameras/metadata.json.zst",

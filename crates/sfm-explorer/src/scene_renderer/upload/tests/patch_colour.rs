@@ -80,6 +80,7 @@ fn stored_model(
             sampler: sfmtool_sfmr_format::ReadingSampler::PerView,
             anisotropic_threshold: Some(0.1),
         },
+        colour_test: None,
     };
     StoredColourModel::new(model, errors, Some(calibration)).unwrap()
 }

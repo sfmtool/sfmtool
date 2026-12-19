@@ -617,10 +617,24 @@ covered level; and `camera_response_status` `(C,)` uint8, `0` not
 calibrated and `1` calibrated. The `calibration` dict holds
 `held_out_leftover_levels_rgb`, three numbers, or `None` where the
 calibration that fitted the records did not measure it, as for a version 19
-file read:
+file read; and `colour_test`, the colour test the calibration read through
+the model, or `None` where it read none, as for a version 19 or 20 file
+read. A `colour_test` dict holds the keys of the file's `colour_test`
+object ([formats/sfmr-file-format.md § The colour test](formats/sfmr-file-format.md#the-colour-test)):
+`resolution`, `noise_floor_variances_levels2` (three lists of two floats),
+`noise_floors_fitted`, `bar` (a float, or `None` where the null views held
+no read texel), `min_region_texels`, `null_source`
+(`"near_identical_pairs"` or `"all_views"`), `null_pair_count`,
+`null_view_count` and `options`, a dict of `texel_quantile`,
+`view_quantile`, `min_null_pairs`, `pair_max_angle_deg`,
+`pair_max_scale_ratio`, `sampler` and `anisotropic_threshold`.
+`calibrate_colour_model` stores one, and `calibrate_uncalibrated_images`
+reads it again where it calibrated an image:
 
-- a key the dict, its `calibration` or the calibration's `options` does
-  not define raises `ValueError`, a column that is not an array of its
+- a key the dict, its `calibration`, the calibration's `options`, its
+  `colour_test` or the test's `options` does not define raises
+  `ValueError`, a `null_source` the format does not name raises
+  `ValueError`, a column that is not an array of its
   rank and dtype raises `TypeError`, and a missing column, or a missing
   key of a `calibration` dict or of its `options` but
   `anisotropic_threshold`, which is `None` when missing, raises `KeyError`

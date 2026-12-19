@@ -924,32 +924,38 @@ impl EditedReconstruction {
 
     /// Whether [`Self::base_colour_test`] would read the photographs, given
     /// every image's: the base's colour test has not been read yet and can
-    /// be.
+    /// be, and the base's colour model stores none read at the default
+    /// options.
     pub(crate) fn base_colour_test_is_unread(&self) -> bool {
         self.base_measures.colour_test.get().is_none()
             && can_clear_inconsistent_colour(&self.base).is_ok()
+            && ColourTest::of_stored(&self.base, &ClearInconsistentColourOptions::default())
+                .is_none()
     }
 
     /// The colour test of the base: the expected error, the bar and the
-    /// minimum region clearing inconsistent colour reads from a
-    /// reconstruction at its default options, read from the base on the
-    /// first call that is given the photograph of every image a point of the
-    /// base observes, and kept for every version that shares this base.
+    /// minimum region clearing inconsistent colour judges by at its default
+    /// options. It is the test the base's colour model stores where its
+    /// calibration stored one at those options and the base's patch
+    /// resolution, and otherwise the test read from the base on the first
+    /// call that is given the photograph of every image a point of the base
+    /// observes. Either is kept for every version that shares this base.
     ///
     /// `images` holds a view per image of the base, in image order; views
     /// past the base's images are not read. The answer is one of three:
     ///
-    /// - [`BaseColourTest::Read`], the test, kept on the base or read by this
-    ///   call. A call that finds a test kept reads no view, so its `images`
-    ///   need hold no photograph.
+    /// - [`BaseColourTest::Read`], the test, kept on the base, stored in its
+    ///   colour model, or read by this call. A call that finds a test kept
+    ///   or stored reads no view, so its `images` need hold no photograph.
     /// - [`BaseColourTest::NotAvailable`] where none can be read from the
     ///   base: its colour model calibrates no image, it has no inline
     ///   keypoints, or its patch frames or colour records cannot be read.
     ///   That is a property of the base and is kept too.
-    /// - [`BaseColourTest::PhotographsMissing`] where no test is kept and
-    ///   `images` lacks the photograph of an image some point of the base
-    ///   observes. A view whose source is not the size its camera says is no
-    ///   photograph of its image, as the one-pixel placeholder is not that a
+    /// - [`BaseColourTest::PhotographsMissing`] where no test is kept or
+    ///   stored and `images` lacks the photograph of an image some point of
+    ///   the base observes. A view whose source is not the size its camera
+    ///   says is no photograph of its image, as the one-pixel placeholder is
+    ///   not that a
     ///   caller puts in the place of an image it did not decode; clearing
     ///   inconsistent colour leaves such a photograph out, and so does this.
     ///   The test is read from every view of every point, so one read with
@@ -1000,6 +1006,11 @@ impl EditedReconstruction {
         if can_clear_inconsistent_colour(&self.base).is_err() {
             return Ok(answer(kept.get_or_init(|| None)));
         }
+        // The test the base's colour model stores needs no photograph.
+        let options = ClearInconsistentColourOptions::default();
+        if let Some(test) = ColourTest::of_stored(&self.base, &options) {
+            return Ok(answer(kept.get_or_init(|| Some(Arc::new(test)))));
+        }
         // A view that is no photograph of its image is left out, and the
         // test is read only where no point observes an image left out.
         let views: Vec<Option<ProjectedImage<'_>>> = images[..expected]
@@ -1015,13 +1026,8 @@ impl EditedReconstruction {
         if observed_without_photograph {
             return Ok(BaseColourTest::PhotographsMissing);
         }
-        let test = match ColourTest::of_reconstruction(
-            &self.base,
-            &views,
-            pool,
-            &ClearInconsistentColourOptions::default(),
-            progress,
-        ) {
+        let test = match ColourTest::of_reconstruction(&self.base, &views, pool, &options, progress)
+        {
             Ok(test) => Some(Arc::new(test)),
             Err(ClearInconsistentColourError::Cancelled) => {
                 return Err(BaseColourTestError::Cancelled)
