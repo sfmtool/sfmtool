@@ -482,7 +482,7 @@ impl SurfaceCells {
         // Every view rendered through it where it sees it.
         let world = texel_world(&patch_frame, r, &candidate);
         let by_colour = colour.test.filter(|_| colour.membership);
-        let member = if let Some(test) = by_colour {
+        let (member, membership) = if let Some(test) = by_colour {
             // By colour: the colour test's flags of the views through the
             // candidate surface.
             let through = SurfaceHeights {
@@ -504,8 +504,8 @@ impl SurfaceCells {
                 &renders_phase,
             )?;
             drop(renders_phase);
-            let _membership = progress.detail_phase("membership");
-            members_by_colour(&flags, r, &measured)
+            let membership = progress.detail_phase("membership");
+            (members_by_colour(&flags, r, &measured), membership)
         } else {
             let renders = self.structure_renders(
                 &patch_frame,
@@ -518,11 +518,10 @@ impl SurfaceCells {
                 &renders_phase,
             )?;
             drop(renders_phase);
-            let _membership = progress.detail_phase("membership");
+            let membership = progress.detail_phase("membership");
             let rendered: Vec<&ViewRender> = renders.iter().collect();
-            members(&rendered, r, &measured)
+            (members(&rendered, r, &measured), membership)
         };
-        let membership = progress.detail_phase("membership");
         let kept = keep(&member, &measured, &label, &centre_labels, &centre, r);
 
         // The heights: a measured texel kept keeps its own; another takes
