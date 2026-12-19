@@ -595,14 +595,16 @@ after it is what lets the poses be fitted with no representation imposed on a
 far point. `report.free_point_decision` says at what level the last solve
 decided the points, whether its final round converged (rather than stopping
 on its iteration budget or settling with a distortion held at its step
-guard), and, in `to_finite` and `to_direction`, how many points the returned
-value holds in the other representation from the input's. Those two counts
-are the whole adjustment's, every pass's solve, the passes' re-triangulation
-and a race included, read by comparing each point the value returns with the
-input, rather than summed over the solves: a point that crosses in one pass
-and back in a later one is counted in neither, as the value shows it
-unchanged, and a crossing is never counted twice. `unscored` is the last
-solve's.
+guard), and how many points crossed each way, `to_finite` and
+`to_direction`. Under the passes those two counts are the whole
+adjustment's, every pass's solve, the passes' re-triangulation and a race
+included, read by comparing each point the value returns with the input,
+rather than summed over the solves: a point that crosses in one pass and back
+in a later one is counted in neither, as the value shows it unchanged, and a
+crossing is never counted twice. Under an explicit schedule they are the
+kernel's last solve's, as it reported them, which the viewer's Action Log
+prints until the viewer moves to the passes; after several races that is the
+last race's solve alone. `unscored` is the last solve's on either path.
 Under `FreePointPolicy::NO_CROSS` the mask is honoured for the **whole** solve, and
 re-deciding the representation is left to
 [`../../cli/reconstruction/xform/find-points-at-infinity.md`](../../cli/reconstruction/xform/find-points-at-infinity.md)
@@ -892,7 +894,14 @@ no place could fit; the report lists it (`passes.points_set_aside`). A held
 or ranged point is never set aside by the track test and never deleted by
 this route: its position or distance is the caller's, so the adjustment keeps
 it, held exactly where it was, ranged at its distance, while its observations
-that do not fit are set aside one by one as mismatches. Under a
+that do not fit are set aside one by one as mismatches. A ranged point at a
+finite distance with every observation set aside takes no part in the final
+solve, which moves its reference cameras without it; under the passes it is
+then rebuilt from the final poses as the kernel reads a ranged point at the
+start of a round, its row snapped onto the sphere of its distance about its
+reference origin, `X = O + r·(X − O)/‖X − O‖`, so it comes back at its
+distance. A ranged point at infinity is a direction, which the poses do not
+move. Under a
 schedule, a track the trim wears below `min_track` arrives here by the second
 route, because the kernel's inter-round re-estimation cannot rebuild a track
 with fewer than two usable rays and returns it non-finite. An observation the
@@ -1240,9 +1249,13 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
   bearing; a held point moved off its rays kept exactly where it went in,
   not set aside and not deleted, its sightings set aside; a ranged point
   whose other sightings are scattered kept at its distance, not set aside and
-  not deleted, its scattered sightings set aside; and a bearing crossed to
-  finite by the first pass counted in the report's `to_finite`, though the
-  last solve crossed nothing.
+  not deleted, its scattered sightings set aside; a ranged point whose every
+  sighting, its reference image's included, is set aside rebuilt at its
+  distance from the moved reference camera; a bearing crossed to finite by
+  the first pass counted in the report's `to_finite`, though the last solve
+  crossed nothing; and on two raced cameras the same bearing counted by the
+  passes and, under the schedule, the kernel's last solve's counts kept,
+  which count no crossing.
 - A held point coming back at exactly the coordinate it went in at, with its
   constraint.
 - A point worn below `min_track` deleted under a schedule, and

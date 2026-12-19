@@ -1245,3 +1245,39 @@ fn write_scanlines_race_scenes() {
         }
     }
 }
+
+#[test]
+fn the_crossing_counts_are_the_kernels_under_a_schedule_and_the_adjustments_under_the_passes() {
+    // Point 0 of the two-camera scene stored as a bearing, though its rays
+    // have parallax. Under the schedule the first race's solve crosses it to
+    // finite and the second race's starts from it finite: the report keeps
+    // the kernel's last solve's counts, as the viewer's Action Log has always
+    // printed them, and so counts no crossing. Under the passes the counts
+    // are the whole adjustment's, and count it.
+    let mut source = two_camera_source();
+    source.point_set.points[0].w = 0.0;
+    source.point_set.points[0].position =
+        Point3::from(source.point_set.points[0].position.coords.normalize());
+    source.rebuild_derived_fields();
+    source.metadata.infinity_point_count = 1;
+    let both = CameraRelease {
+        image_radial_bspline: true,
+        image_rolling_shutter: true,
+        ..CameraRelease::HELD
+    };
+    let counts = |options: &BundleAdjustOptions| {
+        let (out, report) = bundle_adjust(&source, options, &Progress::none()).expect("well posed");
+        assert_eq!(
+            out.point_set.points[0].w, 1.0,
+            "the bearing was not given its depth"
+        );
+        assert!(report.cameras.iter().all(|c| c.scanlines_race.is_some()));
+        let decision = report.free_point_decision.expect("the default crosses");
+        (decision.to_finite, decision.to_direction)
+    };
+    assert_eq!(
+        counts(&on_schedule(BundleAdjustOptions::uniform(2, both))),
+        (0, 0)
+    );
+    assert_eq!(counts(&BundleAdjustOptions::uniform(2, both)), (1, 0));
+}

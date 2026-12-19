@@ -1058,9 +1058,10 @@ impl PyEditedReconstruction {
     ///     ``geometry.bundle_adjust`` reports it (``sigma_px``,
     ///     ``observation_count``, ``outlier_count``, ``decided``,
     ///     ``converged``, ``to_finite``, ``to_direction``, ``unscored``),
-    ///     its ``to_finite`` and ``to_direction`` the points the returned
-    ///     value holds in the other representation from this one's, over the
-    ///     whole adjustment, or
+    ///     its ``to_finite`` and ``to_direction`` under the passes the points
+    ///     the returned value holds in the other representation from this
+    ///     one's, over the whole adjustment, and under a ``schedule`` the
+    ///     kernel's last solve's, or
     ///     ``None`` with ``free_points_cross=False``, and ``round_ends``, how
     ///     each round of the solve ended as ``geometry.bundle_adjust`` reports
     ///     it (``"converged"``, ``"settled_at_guard"`` or ``"stopped"``),

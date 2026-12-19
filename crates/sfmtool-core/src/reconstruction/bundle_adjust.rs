@@ -499,13 +499,15 @@ pub struct BundleAdjustReport {
     /// One entry per camera in the solve, in camera index order.
     pub cameras: Vec<CameraAdjustment>,
     /// The storage decision of the free points: the noise level the last
-    /// solve decided them at and whether its final round converged, from that
-    /// solve, and in `to_finite` and `to_direction` how many points the
-    /// returned value holds in the other representation from the input's,
-    /// over the whole adjustment (every pass's solve, the passes'
-    /// re-triangulation and a race), so that a point that crossed in one pass
-    /// and back in a later one counts in neither. `unscored` is the last
-    /// solve's. `None` under [`FreePointPolicy::NO_CROSS`].
+    /// solve decided them at, whether its final round converged and
+    /// `unscored`, from that solve. Under the passes, `to_finite` and
+    /// `to_direction` count the points the returned value holds in the other
+    /// representation from the input's, over the whole adjustment (every
+    /// pass's solve, the passes' re-triangulation and a race), so that a
+    /// point that crossed in one pass and back in a later one counts in
+    /// neither. Under an explicit [`BundleAdjustOptions::schedule`] they are
+    /// the kernel's last solve's, as it reported them. `None` under
+    /// [`FreePointPolicy::NO_CROSS`].
     pub free_point_decision: Option<FreePointDecision>,
     /// How each round of the solve whose result is written back ended
     /// ([`BundleAdjustment::round_ends`]).
@@ -1467,7 +1469,7 @@ pub fn bundle_adjust(
     let SolveState {
         quats,
         trans,
-        points,
+        mut points,
         cameras: state_cameras,
         ..
     } = state;
@@ -1534,6 +1536,18 @@ pub fn bundle_adjust(
         );
     }
 
+    // Under the passes, a ranged point at a finite distance that took no part
+    // in the final solve, every observation of it set aside, was left where an
+    // earlier state put it while its reference cameras moved. It is rebuilt
+    // from the final poses as the kernel reads a ranged point at the start of
+    // a round: its row snapped onto the sphere of its distance about its
+    // reference origin, `X = O + r·(X − O)/‖X − O‖`. A held point owns no
+    // parameters and is returned exactly as it went in.
+    if passes_report.is_some() {
+        if let (Some(cons), Some(last)) = (constraints.as_ref(), solved.final_round.as_ref()) {
+            rebuild_ranged_out_of_solve(cons, &last.kept, &obs_pt, &quats, &trans, &mut points);
+        }
+    }
     let _write_back = p_write.phase("write back");
     // ── Writing the answer back ───────────────────────────────────────────
     let mut out = recon.clone_for_edit();
@@ -1701,16 +1715,21 @@ pub fn bundle_adjust(
         median_residual_before: median_residual(&before.residual_norms, &obs_pt, &keep),
         median_residual_after: median_residual(&solved.residual_norms, &obs_pt, &keep),
         cameras: camera_reports,
-        // The last solve's decision, its counts those of the whole
-        // adjustment: a point that crossed in one pass and back in a later one
-        // is in neither, as the value shows it unchanged.
-        free_point_decision: solved
-            .free_point_decision
-            .map(|decision| FreePointDecision {
-                to_finite,
-                to_direction,
-                ..decision
-            }),
+        // Under the passes, the last solve's decision with the whole
+        // adjustment's counts: a point that crossed in one pass and back in a
+        // later one is in neither, as the value shows it unchanged. Under a
+        // schedule, the kernel's last solve's decision as it reported it.
+        free_point_decision: if passes_report.is_some() {
+            solved
+                .free_point_decision
+                .map(|decision| FreePointDecision {
+                    to_finite,
+                    to_direction,
+                    ..decision
+                })
+        } else {
+            solved.free_point_decision
+        },
         round_ends: solved.round_ends.clone(),
         passes: passes_report,
     };
@@ -1768,6 +1787,48 @@ fn passes_in_reconstruction(
         stuck: of_class(ImageClass::Stuck),
         unconstrained: of_class(ImageClass::Unconstrained),
         inclusion,
+    }
+}
+
+/// Rebuild each ranged point at a finite distance that has no observation in
+/// `kept` (the final solve's kept set, observation indexes into `obs_pt`) at
+/// the poses `quats` and `trans`: its row snapped onto the sphere of its
+/// distance about its reference origin, the mean of its reference cameras'
+/// centres, as the kernel reads a ranged point's incoming position. A row
+/// that sits at the origin has no direction and is left as it is.
+fn rebuild_ranged_out_of_solve(
+    cons: &PointConstraints,
+    kept: &[usize],
+    obs_pt: &[u32],
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &mut [[f64; 3]],
+) {
+    let mut solved = vec![false; points.len()];
+    for &k in kept {
+        solved[obs_pt[k] as usize] = true;
+    }
+    for (p, row) in points.iter_mut().enumerate() {
+        let distance = cons.distance[p];
+        if solved[p] || cons.constraint[p] != PointConstraint::Ranged || !distance.is_finite() {
+            continue;
+        }
+        let Some(reference) = cons.reference[p].as_ref() else {
+            continue;
+        };
+        let images = reference.images();
+        let mut origin = Vector3::zeros();
+        for &k in images {
+            origin += -(quats[k as usize].inverse() * trans[k as usize]);
+        }
+        origin /= images.len().max(1) as f64;
+        let offset = Vector3::new(row[0], row[1], row[2]) - origin;
+        let norm = offset.norm();
+        if !(norm.is_finite() && norm > 0.0) {
+            continue;
+        }
+        let rebuilt = origin + offset * (distance / norm);
+        *row = [rebuilt.x, rebuilt.y, rebuilt.z];
     }
 }
 

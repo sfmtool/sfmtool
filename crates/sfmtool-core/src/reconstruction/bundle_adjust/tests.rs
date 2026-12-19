@@ -590,6 +590,51 @@ fn a_ranged_point_whose_track_does_not_fit_is_kept_and_not_set_aside() {
 }
 
 #[test]
+fn a_ranged_point_whose_every_sighting_is_set_aside_comes_back_at_its_distance() {
+    // Every sighting of ranged point 4 scattered, image 0's included: the
+    // mismatch test sets all of them aside, so the final solve does not hold
+    // the point while its reference camera moves. It is rebuilt from the
+    // final poses at its distance, and kept.
+    let mut source = perturbed();
+    let centre = |set: &SfmrReconstruction| {
+        let image = &set.image_set.images[0];
+        -(image.quaternion_wxyz.inverse() * image.translation_xyz)
+    };
+    let distance = (source.point_set.points[4].position.coords - centre(&source)).norm();
+    let rows: Vec<usize> = (0..source.point_set.tracks.len())
+        .filter(|&r| source.point_set.tracks[r].point_index == 4)
+        .collect();
+    let Some(keypoints_xy) = source.point_set.keypoints_xy.as_mut() else {
+        panic!("the fixture is embedded_patches");
+    };
+    for (k, &row) in rows.iter().enumerate() {
+        let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+        keypoints_xy[[row, 0]] += sign * (40.0 + 25.0 * k as f32);
+        keypoints_xy[[row, 1]] -= sign * (30.0 + 35.0 * k as f32);
+    }
+    let mut columns = PointConstraintColumns::all_free(source.point_set.points.len());
+    columns.point_constraints[4] = sfmtool_sfmr_format::POINT_CONSTRAINT_RANGED;
+    columns.constraint_distances[4] = distance;
+    columns.constraint_reference_images[4] = 0;
+    source.point_set.point_constraints = Some(columns);
+
+    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
+        .expect("well posed");
+    let passes = report.passes.as_ref().expect("the default runs the passes");
+    assert!(
+        rows.iter().all(|row| passes.set_aside.contains(row)),
+        "{passes:?}"
+    );
+    assert_eq!(report.points_deleted, 0);
+    assert_ne!(centre(&out), centre(&source), "the reference camera moved");
+    let now = (out.point_set.points[4].position.coords - centre(&out)).norm();
+    assert!(
+        (now - distance).abs() < 1e-9 * distance,
+        "{now} against {distance}"
+    );
+}
+
+#[test]
 fn a_point_the_trim_wears_out_is_deleted_and_the_scan_says_so() {
     // Point 5 keeps one sighting, which is below `min_track`: the round's trim
     // drops it, the re-estimation has fewer than two rays to rebuild it from,

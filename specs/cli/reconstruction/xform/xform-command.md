@@ -619,7 +619,7 @@ none comes back at infinity; it deletes the points the solve leaves
 unsupported, and rescales patch frames with their depth, as the viewer's Bundle
 Adjust does. It prints the median residual before and after, each camera's
 focal change and what was released, and what the decision did over the
-whole adjustment, the counts being the points that come back in the other
+whole adjustment of the passes, the counts being the points that come back in the other
 representation from the one they went in with (a point that crossed in one
 pass and back in a later one is in neither), at the last solve's level: `Free points
 decided at 0.412 px: 3 to finite, 25 to directions`, with `, 2 not scored: too
