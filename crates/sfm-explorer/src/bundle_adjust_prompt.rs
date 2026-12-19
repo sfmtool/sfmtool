@@ -75,8 +75,10 @@ pub(crate) const EVERY_OBSERVATION_LOSS_SCALE_SIGMAS: f64 = 8000.0;
 /// one pass, with no guard, under [`EVERY_OBSERVATION_LOSS_SCALE_SIGMAS`], and
 /// the steps after it set to decide nothing -- the mismatch test sets nothing
 /// aside, the image classes count every valid residual as within and never
-/// class an image stuck, so no image is resected, and the track test counts
-/// every valid residual of an image with an observation. The track test's
+/// class an image stuck, so no image is resected, and class an image
+/// unconstrained only where it has no observation of a finite point
+/// (`min_observations` 1, where the default is 6), and the track test counts
+/// every valid residual of an image with such an observation. The track test's
 /// `min_track` stays at its default of 2, so a point with one valid
 /// observation, which the solve cannot place, is still set aside and deleted.
 /// The one pass settles whatever it changed, so the passes end settled.

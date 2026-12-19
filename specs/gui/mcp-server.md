@@ -8375,7 +8375,7 @@ Other candidates, in rough order of value:
 | `bundle_adjust` `image_prior` | each camera's widths derived from the solve, loose 0.1 and floor 0.001, and 0.01 and 0.0001 for the radial correction and the rates | The core function's `ImagePriorOptions::default()`; the dialog has no control for it. |
 | `bundle_adjust` `cameras` | empty, every camera takes the call's defaults | An entry's left-out field takes the call's default, so an entry states only what differs. |
 | `bundle_adjust` `free_points_cross` | `true`, free points cross | The core function's default, `FreePointPolicy::CROSS`; `false` is the dialog's crossing checkbox cleared. |
-| `bundle_adjust` `decision_steps` | `true`, the adjustment in passes at their defaults | Whatever the dialog last ran on the node; `false` is one solve over every observation. |
+| `bundle_adjust` `decision_steps` | `true`, the adjustment in passes at their defaults | Not the setting the dialog last ran on the node; `false` is one solve over every observation. |
 | `switch_camera_model` `camera_model` | the camera's own model | Which makes the call a refit of a spline camera's spline. |
 | `switch_camera_model` `coeff_count` | the camera's own count for its own spline model, else `8` (`DEFAULT_COEFF_COUNT`) | A refit changes only what it names. |
 | `switch_camera_model` `spline_domain_deg` | the camera's own domain end in a refit, else the far image corner | Kept exactly, not taken through degrees and back. |

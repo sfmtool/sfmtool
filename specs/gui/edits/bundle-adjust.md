@@ -245,7 +245,12 @@ of the plain solve with the steps set to decide nothing: no guard, a loss
 scale of 8000 noise levels (1000 px at σ = 1/8 px, where the default passes'
 40, 16 and 8 are 5, 2 and 1 px), no mismatch set aside, every valid residual
 counted within the image classes' and the track test's inlier tests, and no
-image ever classed stuck, so none is resected. The track test's `min_track`
+image ever classed stuck, so none is resected. An image is classed
+unconstrained only where it has no observation of a finite point
+(`min_observations` 1, where the default is 6), so the track test, which
+counts every observation of an unconstrained image as consistent, judges the
+observations of every image that has one, and the entry's unconstrained list
+is shorter than the passes' would be. The track test's `min_track`
 stays at 2, so a point with one valid observation, which the solve cannot
 place, is still set aside and deleted. The passes then settle after that
 pass. The switch is expressed through the passes rather than a schedule so
