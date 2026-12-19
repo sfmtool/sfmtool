@@ -963,10 +963,13 @@ with `colour_model()`. It is three things kept together:
 - **the calibration record**, a `ColourCalibrationRecord`: the connected
   set of each image, and the point count, observation count, held-out
   leftover in stops and in stored levels, and options of the last joint
-  calibration. It is present exactly when some image is calibrated. Its
-  leftover in stored levels is `None` where the calibration that fitted the
-  records did not measure it, which is what a version 19 file's record reads
-  as.
+  calibration, and the colour test that calibration read through the model
+  ([The colour test of a calibration](#the-colour-test-of-a-calibration)).
+  It is present exactly when some image is calibrated. Its leftover in
+  stored levels is `None` where the calibration that fitted the records did
+  not measure it, which is what a version 19 file's record reads as, and its
+  colour test is `None` where the calibration read none, which is what a
+  version 19 or 20 file's record reads as.
 
 A reconstruction that was never calibrated holds
 `StoredColourModel::identity`, as does one loaded from a `.sfmr` file older
@@ -974,9 +977,10 @@ than version 19, which stores no colour model. A version 19 file stores the
 model without the response, and loads with every camera's response the
 identity: a coefficient of `0`, a covered level of `0`, not calibrated. No
 value of such a file changes meaning, since its records were fitted through
-the sRGB decode, which the identity response is. `load` reads the model from
+the sRGB decode, which the identity response is. A version 20 file stores
+no colour test, and loads with none. `load` reads the model from
 the file's `colour_model/` section and `save` writes it there, bit for bit,
-at version 20; the model is part of `content_xxh128`
+at version 21; the model is part of `content_xxh128`
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
 `StoredColourModel::is_identity` is true where no image is calibrated, no
 camera has a vignetting curve or a covered radius, and every camera's
@@ -1055,7 +1059,10 @@ println!("{} images were calibrated", dropped.calibrated_images);
 
 - **`calibrate_colour_model`** runs `calibrate_colour_model_at_views` and
   stores its result with `StoredColourModel::from_calibration`, which
-  replaces whatever model the reconstruction held. It returns the
+  replaces whatever model the reconstruction held, then reads the colour
+  test through that model from the same views and stores it in the
+  calibration record
+  ([The colour test of a calibration](#the-colour-test-of-a-calibration)). It returns the
   `ColourCalibration` beside the reconstruction as the report of what was
   done: the images calibrated, the held-out leftover per channel with its
   common and chromatic parts and in stored levels, the rounds of the fit on
@@ -1072,7 +1079,10 @@ println!("{} images were calibrated", dropped.calibrated_images);
   connected sets and its held-out leftover. It runs
   `calibrate_uncalibrated_images_at_views` and stores the result with
   `StoredColourModel::with_newly_calibrated_images`, and returns the
-  `UncalibratedImageCalibration` as its report. A model with no calibrated
+  `UncalibratedImageCalibration` as its report. Where it calibrated an
+  image it reads the colour test again through the model with the new
+  records and stores it in place of the one the record held; where it
+  calibrated none, the model and its test are the ones given. A model with no calibrated
   image holds no calibration record, so there is no leftover to judge a
   record by and no settled record to fit against: that is
   `ColourCalibrationError::NoSettledCalibration`, returned before anything
@@ -1097,7 +1107,11 @@ println!("{} images were calibrated", dropped.calibrated_images);
   reads the photographs once, through its own cache, and refuses a missing
   one as it chooses: `sfm xform` and the viewer refuse it, and the calibration leaves the
   image out. Each operation takes the `&Progress` it passes down, and the
-  calibrations' phases and counts are those of the functions they run.
+  calibrations' phases and counts are those of the functions they run, in
+  the first seven eighths of it, then, where the test is read, the phases
+  `read noise floors` and `read null views` of reading it, in the last
+  eighth: on `dino_dog_toy`'s ground truth the joint calibration takes 8.2 s
+  and reading the test 1.2 s.
 - **What is stored round-trips.** The stored model goes through
   `to_columns` on a save, so a save and a load give back every value of the
   section bit for bit.
@@ -1126,6 +1140,71 @@ model that calibration was settled on:
   (`ColourModelError::Stored`). A result that cannot be stored reaches the
   operation's caller as `ColourCalibrationError::Model`.
 
+### The colour test of a calibration
+
+Clearing inconsistent colour judges a view against three figures read from
+the whole reconstruction through its colour model: the noise floors of the
+expected error, the bar on `q` and the minimum region
+([clear-inconsistent-colour.md](clear-inconsistent-colour.md)), together the
+**colour test**. The masked-plane normal decides a calibrated image's
+visibility bits with the same test
+([../bench/masked-plane-normal.md § The colour rule](../bench/masked-plane-normal.md#the-colour-rule)).
+Reading it renders every view of every point two or three times, and needs
+the photograph of every image a point observes, which a caller that decodes
+only one track's images does not have. So a calibration reads it once, from
+the photographs it already holds, and the colour model stores it in its
+calibration record (`ColourCalibrationRecord::colour_test`, a
+`StoredColourTest`;
+[formats/sfmr-file-format.md § The colour test](../../formats/sfmr-file-format.md#the-colour-test)).
+
+```rust
+let (calibrated, _) = recon.calibrate_colour_model(&views, &pool, &options, &progress)?;
+let test = calibrated.colour_model().colour_test(); // Some(&StoredColourTest)
+// Clearing inconsistent colour at its defaults judges by it, with no test read:
+let (cleared, report) = clear_inconsistent_colour_at_views(
+    &calibrated, &views, &pool, &ClearInconsistentColourOptions::default(), &progress,
+)?;
+assert_eq!(report.bar, test.unwrap().bar.unwrap_or(f32::INFINITY));
+```
+
+- **What is read.** The test clearing inconsistent colour reads at
+  `ClearInconsistentColourOptions::default()`, from the reconstruction
+  holding the model just fitted, with the views the calibration was given:
+  the same function on the same inputs, so the stored figures are those a
+  run of the step over the calibrated reconstruction with the same
+  photographs reads, to the bit. It holds the settings it was read at and
+  the patch resolution of its tiles, its null source and counts, and
+  whether its floors were fitted.
+- **When none is read.** Where some calibrated image has no view, a test
+  read from the others would not be the one every calibrated image's
+  photograph gives, so the record stores none (`colour_test` `None`); and a
+  reconstruction the step cannot run on (no inline keypoints) gets none.
+  `StoredColourModel::colour_test` reads it and
+  `StoredColourModel::with_colour_test` replaces it.
+- **Who reads it.** Clearing inconsistent colour, and the masked-plane
+  normal through `EditedReconstruction::base_colour_test`, judge by the
+  stored test where it was read at the settings they judge at and at the
+  reconstruction's patch resolution, and read their own otherwise: a
+  reconstruction that stores none (a file older than `.sfmr` version 21, a
+  calibration that read none), a call at other settings, or a patch
+  resolution changed since. Where the model stores none, each reads the test
+  as it did before the model stored one.
+- **What makes it stale, and what does not.** The test is read through the
+  model's records and curves, so a calibration that changes them reads it
+  again: `calibrate_colour_model` always, and
+  `calibrate_uncalibrated_images` where it calibrated an image. An edit of
+  observations or points (a point removed, an observation retired by
+  clearing inconsistent colour, a normal or a patch surface measured) keeps
+  it, with the rest of the model: the bar is a far quantile over the views
+  of every point, which a few changed points do not move, as the
+  masked-plane normal already took it from the unedited base for that
+  reason. So a second run of clearing inconsistent colour at the defaults
+  judges by the same bar as the first, where reading the test again would
+  read it from a population without the views the first retired. The
+  operations that rearrange images and cameras keep it as they keep the
+  leftover. A caller that hands a model of its own to `clone_with_changes`
+  states the test with it.
+
 ### The operations
 
 Every operation gives its result a colour model in step with the result's
@@ -1151,8 +1230,9 @@ The rule of each operation:
 
 | Operation | Rule |
 |---|---|
-| `load` of a version 20 file | The model the file stores |
-| `load` of a version 19 file | The model the file stores, with every camera's response the identity (a coefficient of `0`, a covered level of `0`, not calibrated) and the calibration record's leftover in stored levels not measured (`None`) |
+| `load` of a version 21 file | The model the file stores |
+| `load` of a version 20 file | The model the file stores, with no colour test in the calibration record |
+| `load` of a version 19 file | The model the file stores, with every camera's response the identity (a coefficient of `0`, a covered level of `0`, not calibrated) and the calibration record's leftover in stored levels not measured (`None`) and no colour test |
 | `load` of a version 16, 17 or 18 file | The identity model, no image calibrated |
 | A reconstruction built from columns that carry no model (`from_sfmr_data` with `colour_model: None`): the COLMAP import and every solve that goes through it, the output of `sfm undistort`, the demo reconstruction and the demo scene | The identity model. An undistorted image is a new picture: its pixels are not where the record's vignetting radius places them, so the source's records are not carried |
 | A similarity of the scene (`apply_se3_transform`: `sfm align`, `sfm xform --align-to`, rotate, scale, translate) | Carried as it is |

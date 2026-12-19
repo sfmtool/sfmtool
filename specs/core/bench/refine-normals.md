@@ -544,14 +544,16 @@ surface's rows or status differ from what the step measured.
 ### Stages and progress
 
 ```text
-colour test          the masked-plane normal over a calibrated value with patch surfaces only
+colour test          the masked-plane normal over a calibrated value with patch surfaces whose colour model stores no colour test only
 refine normals       counts "k of n points" and sets its fraction
 write back           counts the "patches" it renders and reads again
 ```
 
 `colour test` is the stage in which the masked-plane normal's colour rule
 reads its noise floors, bar and minimum region from the value, once, before
-the first point
+the first point, where the value's colour model does not store them; where
+it stores them the run takes them from the model, reads no photograph for
+them and has no such stage
 ([masked-plane-normal.md § The colour rule](masked-plane-normal.md#the-colour-rule)).
 Under it are that reading's own phases, `read noise floors` and `read null
 views`. A run with another step, over a value that holds no patch surface,

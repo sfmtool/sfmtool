@@ -356,6 +356,116 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_chromatic_stops: f32,
     /// The settings the calibration ran with.
     pub options: StoredColourCalibrationOptions,
+    /// The colour test the calibration read from the reconstruction through
+    /// the model it fitted. `None` where none was read: the calibration could
+    /// not read every calibrated image's photograph, or the file is older
+    /// than [`crate::COLOUR_TEST_FORMAT_VERSION`].
+    pub colour_test: Option<StoredColourTest>,
+}
+
+/// What the null of a [`StoredColourTest`] was read from. Stored by its
+/// name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColourTestNullSource {
+    /// The near-identical view pairs of the reconstruction's points.
+    NearIdenticalPairs,
+    /// Every view against the median of its point's other views, because
+    /// the near-identical pairs gave fewer null views than
+    /// [`StoredColourTestOptions::min_null_pairs`].
+    AllViews,
+}
+
+impl ColourTestNullSource {
+    /// The names a file stores, in the order of the variants.
+    pub const NAMES: [&'static str; 2] = ["near_identical_pairs", "all_views"];
+
+    /// The source's name in a file.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::NearIdenticalPairs => Self::NAMES[0],
+            Self::AllViews => Self::NAMES[1],
+        }
+    }
+
+    /// The source named `name`, if the format defines it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "near_identical_pairs" => Some(Self::NearIdenticalPairs),
+            "all_views" => Some(Self::AllViews),
+            _ => None,
+        }
+    }
+}
+
+/// The settings a [`StoredColourTest`] was read with, the `options` object of
+/// the calibration's `colour_test`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StoredColourTestOptions {
+    /// The quantile of `q` over the null views' read texels the bar is. In
+    /// `(0, 1)`.
+    pub texel_quantile: f64,
+    /// The quantile, over the null views, of the largest region over the bar
+    /// that the minimum region is one texel more than. In `(0, 1)`.
+    pub view_quantile: f64,
+    /// The fewest null views from near-identical pairs the bar was read from;
+    /// with fewer it was read from every view.
+    pub min_null_pairs: u64,
+    /// The widest angle, in degrees, between the viewing directions of a
+    /// near-identical pair. In `(0, 180]`.
+    pub pair_max_angle_deg: f64,
+    /// The largest ratio of the scales of a near-identical pair. Finite and
+    /// at least `1`.
+    pub pair_max_scale_ratio: f64,
+    /// The sampler the views were rendered with.
+    pub sampler: ReadingSampler,
+    /// The sampler rule's threshold; `Some` exactly for
+    /// [`ReadingSampler::PerView`], and then finite.
+    pub anisotropic_threshold: Option<f64>,
+}
+
+/// The colour test a calibration read from a reconstruction: what a view of
+/// a point is judged against when it is compared, through the colour model,
+/// with the point's other views. The `colour_test` object of the
+/// calibration in `colour_model/metadata.json`, from
+/// [`crate::COLOUR_TEST_FORMAT_VERSION`] on.
+///
+/// Per texel of a view, `q` is the sum over three planes (level and two
+/// chroma planes of the colour, in stored levels) of the squared part of the
+/// view's value outside the range the median of the point's other views
+/// takes within one texel, over the variance expected of it. A texel is over
+/// the bar where `q` is greater than [`Self::bar`], and a view's flagged
+/// texels are those over the bar in 4-connected regions of at least
+/// [`Self::min_region_texels`]. See `specs/formats/sfmr-file-format.md` §
+/// "The colour test".
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StoredColourTest {
+    /// Texels a side of the tiles the test was read on: the reconstruction's
+    /// patch resolution when it was read. At least `2`.
+    pub resolution: u32,
+    /// Per plane (level, then the two chroma planes), the two noise floors of
+    /// the expected error as variances in squared stored levels: one that
+    /// does not depend on a view's scale, and one that falls as the sampler
+    /// averages photograph pixels. Finite and not negative.
+    pub noise_floor_variances_levels2: [[f32; 2]; 3],
+    /// Whether the floors were fitted to the reconstruction's own
+    /// differences. Where they were not, each plane's floors are `1` and `0`.
+    pub noise_floors_fitted: bool,
+    /// The bar on `q`: finite and not negative, or `None` where the null
+    /// views held no read texel, so that no texel is over it.
+    pub bar: Option<f32>,
+    /// The fewest texels a flagged region holds, from `1` to `resolution² +
+    /// 1`; `resolution² + 1` where [`Self::bar`] is `None`.
+    pub min_region_texels: u32,
+    /// What the null was read from.
+    pub null_source: ColourTestNullSource,
+    /// The near-identical pairs the reconstruction's judged views formed.
+    pub null_pair_count: u64,
+    /// The null views the bar and the minimum region were read from. With
+    /// [`ColourTestNullSource::NearIdenticalPairs`], at least
+    /// [`StoredColourTestOptions::min_null_pairs`].
+    pub null_view_count: u64,
+    /// The settings the test was read with.
+    pub options: StoredColourTestOptions,
 }
 
 /// The colour model of a `.sfmr` file: the nine columns of its
@@ -530,6 +640,18 @@ impl ColourModelColumns {
             if let Some(threshold) = &mut record.options.anisotropic_threshold {
                 *threshold += 0.0;
             }
+            if let Some(test) = &mut record.colour_test {
+                test.noise_floor_variances_levels2
+                    .iter_mut()
+                    .flatten()
+                    .for_each(number);
+                if let Some(bar) = &mut test.bar {
+                    number(bar);
+                }
+                if let Some(threshold) = &mut test.options.anisotropic_threshold {
+                    *threshold += 0.0;
+                }
+            }
         }
     }
 
@@ -602,6 +724,7 @@ impl ColourModelColumns {
                     "sampler": record.options.sampler,
                     "anisotropic_threshold": record.options.anisotropic_threshold,
                 },
+                "colour_test": record.colour_test.as_ref().map(colour_test_json),
             }),
         };
         json!({
@@ -614,6 +737,30 @@ impl ColourModelColumns {
             "applied_to": applied_to(),
         })
     }
+}
+
+/// The `colour_test` object of the calibration in
+/// `colour_model/metadata.json`: `null` for the bar where it is `None`.
+pub(crate) fn colour_test_json(test: &StoredColourTest) -> Value {
+    json!({
+        "resolution": test.resolution,
+        "noise_floor_variances_levels2": test.noise_floor_variances_levels2,
+        "noise_floors_fitted": test.noise_floors_fitted,
+        "bar": test.bar,
+        "min_region_texels": test.min_region_texels,
+        "null_source": test.null_source.name(),
+        "null_pair_count": test.null_pair_count,
+        "null_view_count": test.null_view_count,
+        "options": {
+            "texel_quantile": test.options.texel_quantile,
+            "view_quantile": test.options.view_quantile,
+            "min_null_pairs": test.options.min_null_pairs,
+            "pair_max_angle_deg": test.options.pair_max_angle_deg,
+            "pair_max_scale_ratio": test.options.pair_max_scale_ratio,
+            "sampler": test.options.sampler,
+            "anisotropic_threshold": test.options.anisotropic_threshold,
+        },
+    })
 }
 
 /// The `model` object `colour_model/metadata.json` holds in a file of
@@ -748,12 +895,15 @@ fn three_floats(what: &str, value: &Value) -> Result<[f32; 3], String> {
 /// record, `None` for the state `not_calibrated`. A file older than
 /// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] has no
 /// `held_out_leftover_levels_rgb` key and reads with that leftover not
-/// measured. The values are checked by [`validate_colour_model`].
+/// measured, and a file older than [`crate::COLOUR_TEST_FORMAT_VERSION`] has
+/// no `colour_test` key and reads with no colour test stored. The values are
+/// checked by [`validate_colour_model`].
 fn parse_calibration(
     value: &Value,
     version: u32,
 ) -> Result<Option<ColourCalibrationRecord>, String> {
     let with_levels = version >= crate::COLOUR_RESPONSE_FORMAT_VERSION;
+    let with_test = version >= crate::COLOUR_TEST_FORMAT_VERSION;
     let what = format!("{SECTION}'s calibration");
     let state = value
         .get("state")
@@ -782,7 +932,14 @@ fn parse_calibration(
             if with_levels {
                 keys.push("held_out_leftover_levels_rgb");
             }
+            if with_test {
+                keys.push("colour_test");
+            }
             let object = exact_object(&what, value, &keys)?;
+            let colour_test = match object.get("colour_test") {
+                None | Some(Value::Null) => None,
+                Some(test) => Some(parse_colour_test(&format!("{what}.colour_test"), test)?),
+            };
             let sets = &object["image_connected_sets"];
             let image_connected_sets: Vec<u32> = sets
                 .as_array()
@@ -827,21 +984,7 @@ fn parse_calibration(
             let small = |key: &str| {
                 count(&options_what, options, key, u64::from(u32::MAX)).map(|v| v as u32)
             };
-            let sampler: ReadingSampler = serde_json::from_value(options["sampler"].clone())
-                .map_err(|_| {
-                    format!(
-                        "{options_what}.sampler is {}, not one of \"per_view\", \"bilinear\", \
-                         \"bilinear_mip\" and \"anisotropic\"",
-                        options["sampler"]
-                    )
-                })?;
-            let threshold = &options["anisotropic_threshold"];
-            let anisotropic_threshold = match threshold {
-                Value::Null => None,
-                other => Some(other.as_f64().ok_or_else(|| {
-                    format!("{options_what}.anisotropic_threshold is {other}, not a number or null")
-                })?),
-            };
+            let (sampler, anisotropic_threshold) = parse_sampler(&options_what, options)?;
             Ok(Some(ColourCalibrationRecord {
                 image_connected_sets,
                 point_count: count(&what, object, "point_count", u64::MAX)?,
@@ -871,9 +1014,134 @@ fn parse_calibration(
                     sampler,
                     anisotropic_threshold,
                 },
+                colour_test,
             }))
         }
     }
+}
+
+/// The sampler and its threshold under `object`'s keys `sampler` and
+/// `anisotropic_threshold`, `what` naming the object in a refusal.
+fn parse_sampler(
+    what: &str,
+    object: &Map<String, Value>,
+) -> Result<(ReadingSampler, Option<f64>), String> {
+    let sampler: ReadingSampler =
+        serde_json::from_value(object["sampler"].clone()).map_err(|_| {
+            format!(
+                "{what}.sampler is {}, not one of \"per_view\", \"bilinear\", \"bilinear_mip\" \
+                 and \"anisotropic\"",
+                object["sampler"]
+            )
+        })?;
+    let threshold = match &object["anisotropic_threshold"] {
+        Value::Null => None,
+        other => Some(other.as_f64().ok_or_else(|| {
+            format!("{what}.anisotropic_threshold is {other}, not a number or null")
+        })?),
+    };
+    Ok((sampler, threshold))
+}
+
+/// The `colour_test` object of a calibration, named `what` in a refusal. The
+/// values are checked by [`validate_colour_model`].
+fn parse_colour_test(what: &str, value: &Value) -> Result<StoredColourTest, String> {
+    let object = exact_object(
+        what,
+        value,
+        &[
+            "resolution",
+            "noise_floor_variances_levels2",
+            "noise_floors_fitted",
+            "bar",
+            "min_region_texels",
+            "null_source",
+            "null_pair_count",
+            "null_view_count",
+            "options",
+        ],
+    )?;
+    let small = |key: &str| count(what, object, key, u64::from(u32::MAX)).map(|v| v as u32);
+    let floors_what = format!("{what}.noise_floor_variances_levels2");
+    let planes: Vec<[f32; 2]> = object["noise_floor_variances_levels2"]
+        .as_array()
+        .filter(|planes| planes.len() == 3)
+        .and_then(|planes| {
+            planes
+                .iter()
+                .map(|plane| {
+                    let pair = plane.as_array().filter(|pair| pair.len() == 2)?;
+                    Some([pair[0].as_f64()? as f32, pair[1].as_f64()? as f32])
+                })
+                .collect()
+        })
+        .ok_or_else(|| {
+            format!(
+                "{floors_what} is {}, not three lists of two numbers",
+                object["noise_floor_variances_levels2"]
+            )
+        })?;
+    let fitted = object["noise_floors_fitted"].as_bool().ok_or_else(|| {
+        format!(
+            "{what}.noise_floors_fitted is {}, not true or false",
+            object["noise_floors_fitted"]
+        )
+    })?;
+    let bar = match &object["bar"] {
+        Value::Null => None,
+        other => {
+            Some(float(&format!("{what}.bar"), other).map_err(|why| format!("{why} or null"))?)
+        }
+    };
+    let source = object["null_source"]
+        .as_str()
+        .and_then(ColourTestNullSource::from_name)
+        .ok_or_else(|| {
+            format!(
+                "{what}.null_source is {}, not one of {:?}",
+                object["null_source"],
+                ColourTestNullSource::NAMES
+            )
+        })?;
+    let options_what = format!("{what}.options");
+    let options = exact_object(
+        &options_what,
+        &object["options"],
+        &[
+            "texel_quantile",
+            "view_quantile",
+            "min_null_pairs",
+            "pair_max_angle_deg",
+            "pair_max_scale_ratio",
+            "sampler",
+            "anisotropic_threshold",
+        ],
+    )?;
+    let number = |key: &str| {
+        options[key]
+            .as_f64()
+            .ok_or_else(|| format!("{options_what}.{key} is {}, not a number", options[key]))
+    };
+    let (sampler, anisotropic_threshold) = parse_sampler(&options_what, options)?;
+    Ok(StoredColourTest {
+        resolution: small("resolution")?,
+        noise_floor_variances_levels2: [planes[0], planes[1], planes[2]],
+        noise_floors_fitted: fitted,
+        bar,
+        min_region_texels: small("min_region_texels")?,
+        null_source: source,
+        null_pair_count: count(what, object, "null_pair_count", u64::MAX)?,
+        null_view_count: count(what, object, "null_view_count", u64::MAX)?,
+        options: StoredColourTestOptions {
+            texel_quantile: number("texel_quantile")?,
+            view_quantile: number("view_quantile")?,
+            min_null_pairs: count(&options_what, options, "min_null_pairs", u64::MAX)?,
+            pair_max_angle_deg: number("pair_max_angle_deg")?,
+            pair_max_scale_ratio: number("pair_max_scale_ratio")?,
+            sampler,
+            anisotropic_threshold,
+        },
+    })
 }
 
 /// What `colour_model/metadata.json` says beyond the columns: the legends
@@ -1050,7 +1318,8 @@ fn canonical_column(name: &str, mut values: impl Iterator<Item = f32>) -> Result
 /// that the calibration record is present exactly when some
 /// image is calibrated, with one connected set per image, a held-out
 /// leftover that is finite and not negative, in stops and, where it is
-/// stated, in stored levels, and options in their ranges.
+/// stated, in stored levels, options in their ranges, and a colour test,
+/// where it holds one, whose values keep the rules of [`StoredColourTest`].
 ///
 /// Read, write and verify all route through this, so the three enforce the
 /// same rules.
@@ -1338,20 +1607,134 @@ pub fn validate_colour_model(
             options.tolerance_stops
         ));
     }
-    match (options.sampler, options.anisotropic_threshold) {
+    validate_sampler(
+        &format!("{what}.options"),
+        options.sampler,
+        options.anisotropic_threshold,
+    )?;
+    match &record.colour_test {
+        None => Ok(()),
+        Some(test) => validate_colour_test(&format!("{what}.colour_test"), test),
+    }
+}
+
+/// Refuse a sampler and threshold, of the options object `what`, that do not
+/// go together: `per_view` with a finite threshold, every other sampler with
+/// none.
+fn validate_sampler(
+    what: &str,
+    sampler: ReadingSampler,
+    threshold: Option<f64>,
+) -> Result<(), String> {
+    match (sampler, threshold) {
         (ReadingSampler::PerView, Some(a))
             if a.is_finite() && !(a == 0.0 && a.is_sign_negative()) =>
         {
             Ok(())
         }
-        (ReadingSampler::PerView, other) => refuse(format!(
-            "anisotropic_threshold is {other:?}; with the sampler \"per_view\" it is a finite \
-             number"
+        (ReadingSampler::PerView, other) => Err(format!(
+            "{what}.anisotropic_threshold is {other:?}; with the sampler \"per_view\" it is a \
+             finite number"
         )),
         (_, None) => Ok(()),
-        (sampler, Some(a)) => refuse(format!(
-            "anisotropic_threshold is {a} with the sampler {sampler:?}; it is null for every \
-             sampler but \"per_view\""
+        (sampler, Some(a)) => Err(format!(
+            "{what}.anisotropic_threshold is {a} with the sampler {sampler:?}; it is null for \
+             every sampler but \"per_view\""
         )),
     }
+}
+
+/// Refuse a stored colour test, the calibration's `colour_test` named `what`,
+/// whose values break a rule of the format: a resolution of at least 2,
+/// noise floors finite and not negative, `1` and `0` per plane where they
+/// were not fitted, a bar finite and not negative or none, a minimum region
+/// from 1 to one texel more than a tile holds and exactly that where there
+/// is no bar, at least `min_null_pairs` null views where they came from
+/// near-identical pairs, and options in their ranges, with every value in
+/// its one spelling.
+fn validate_colour_test(what: &str, test: &StoredColourTest) -> Result<(), String> {
+    let r = u64::from(test.resolution);
+    if r < 2 {
+        return Err(format!(
+            "{what}.resolution is {r}; a tile is at least 2 texels a side"
+        ));
+    }
+    for (p, plane) in test.noise_floor_variances_levels2.iter().enumerate() {
+        for (k, &floor) in plane.iter().enumerate() {
+            if !(floor.is_finite() && floor >= 0.0 && has_canonical_bits(floor)) {
+                return Err(format!(
+                    "{what}.noise_floor_variances_levels2[{p}][{k}] is {floor}; a noise floor \
+                     is a finite variance, 0 or more, with 0 stored as +0"
+                ));
+            }
+        }
+    }
+    if !test.noise_floors_fitted && test.noise_floor_variances_levels2 != [[1.0, 0.0]; 3] {
+        return Err(format!(
+            "{what}.noise_floor_variances_levels2 is {:?} with noise_floors_fitted false; \
+             floors that were not fitted are 1 and 0 in each plane",
+            test.noise_floor_variances_levels2
+        ));
+    }
+    let past_a_tile = r * r + 1;
+    let min_region = u64::from(test.min_region_texels);
+    match test.bar {
+        Some(bar) if !(bar.is_finite() && bar >= 0.0 && has_canonical_bits(bar)) => {
+            return Err(format!(
+                "{what}.bar is {bar}; the bar is a finite number, 0 or more, with 0 stored as \
+                 +0, or null"
+            ));
+        }
+        None if min_region != past_a_tile => {
+            return Err(format!(
+                "{what}.min_region_texels is {min_region} with no bar; with no bar it is \
+                 {past_a_tile}, one texel more than a tile of {r} by {r} holds"
+            ));
+        }
+        _ => {}
+    }
+    if !(1..=past_a_tile).contains(&min_region) {
+        return Err(format!(
+            "{what}.min_region_texels is {min_region}; it is from 1 to {past_a_tile}, one \
+             texel more than a tile of {r} by {r} holds"
+        ));
+    }
+    let options = &test.options;
+    if test.null_source == ColourTestNullSource::NearIdenticalPairs
+        && test.null_view_count < options.min_null_pairs
+    {
+        return Err(format!(
+            "{what}.null_view_count is {} from near-identical pairs, fewer than its \
+             options.min_null_pairs, {}; with fewer the null is read from every view",
+            test.null_view_count, options.min_null_pairs
+        ));
+    }
+    let options_what = format!("{what}.options");
+    for (name, q) in [
+        ("texel_quantile", options.texel_quantile),
+        ("view_quantile", options.view_quantile),
+    ] {
+        if !(q > 0.0 && q < 1.0) {
+            return Err(format!(
+                "{options_what}.{name} is {q}; it is greater than 0 and less than 1"
+            ));
+        }
+    }
+    if !(options.pair_max_angle_deg > 0.0 && options.pair_max_angle_deg <= 180.0) {
+        return Err(format!(
+            "{options_what}.pair_max_angle_deg is {}; it is greater than 0 and at most 180",
+            options.pair_max_angle_deg
+        ));
+    }
+    if !(options.pair_max_scale_ratio.is_finite() && options.pair_max_scale_ratio >= 1.0) {
+        return Err(format!(
+            "{options_what}.pair_max_scale_ratio is {}; it is finite and at least 1",
+            options.pair_max_scale_ratio
+        ));
+    }
+    validate_sampler(
+        &options_what,
+        options.sampler,
+        options.anisotropic_threshold,
+    )
 }

@@ -617,10 +617,24 @@ covered level; and `camera_response_status` `(C,)` uint8, `0` not
 calibrated and `1` calibrated. The `calibration` dict holds
 `held_out_leftover_levels_rgb`, three numbers, or `None` where the
 calibration that fitted the records did not measure it, as for a version 19
-file read:
+file read; and `colour_test`, the colour test the calibration read through
+the model, or `None` where it read none, as for a version 19 or 20 file
+read. A `colour_test` dict holds the keys of the file's `colour_test`
+object ([formats/sfmr-file-format.md § The colour test](formats/sfmr-file-format.md#the-colour-test)):
+`resolution`, `noise_floor_variances_levels2` (three lists of two floats),
+`noise_floors_fitted`, `bar` (a float, or `None` where the null views held
+no read texel), `min_region_texels`, `null_source`
+(`"near_identical_pairs"` or `"all_views"`), `null_pair_count`,
+`null_view_count` and `options`, a dict of `texel_quantile`,
+`view_quantile`, `min_null_pairs`, `pair_max_angle_deg`,
+`pair_max_scale_ratio`, `sampler` and `anisotropic_threshold`.
+`calibrate_colour_model` stores one, and `calibrate_uncalibrated_images`
+reads it again where it calibrated an image:
 
-- a key the dict, its `calibration` or the calibration's `options` does
-  not define raises `ValueError`, a column that is not an array of its
+- a key the dict, its `calibration`, the calibration's `options`, its
+  `colour_test` or the test's `options` does not define raises
+  `ValueError`, a `null_source` the format does not name raises
+  `ValueError`, a column that is not an array of its
   rank and dtype raises `TypeError`, and a missing column, or a missing
   key of a `calibration` dict or of its `options` but
   `anisotropic_threshold`, which is `None` when missing, raises `KeyError`
@@ -900,7 +914,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20) as `colour_model`, a dict of the section's nine columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20 and the colour test from version 21) as `colour_model`, a dict of the section's nine columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, each but `read_sift_metadata` with `progress=None`, a `sfmtool.progress.Progress` receiving the count of `entry`s (§ "Signal handlers during a run"), `SiftFile`, `SiftWriteQueue` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |

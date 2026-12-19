@@ -116,23 +116,30 @@ by the calibration's result, in the `.sfmr` file's `colour_model/` section
   level among it, the standard error of each calibrated image's record, and
   a calibration record of this calibration: each image's connected set, the
   points and observations it used, its held-out leftover in stops and in
-  stored levels, and its options. A calibration that calibrates no image
-  writes the identity model.
+  stored levels, its options, and the colour test read through the fitted
+  model from the same photographs: the noise floors, the bar and the
+  minimum region that `--clear-inconsistent-colour` at its defaults and the
+  masked-plane normal then judge by without reading them again
+  ([formats/sfmr-file-format.md § The colour test](../../../formats/sfmr-file-format.md#the-colour-test)).
+  A calibration that calibrates no image writes the identity model.
 - **`images=uncalibrated`**: the model held, with each newly calibrated
   image's record and standard error added. Every other record, standard
   error, curve and response is the input's bit for bit, nothing is
   recentred, and the
   calibration record still describes the last joint calibration: its counts,
   leftover and options are unchanged, and only its connected sets take the
-  set each newly calibrated image was fitted in.
+  set each newly calibrated image was fitted in. Where an image was newly
+  calibrated, the colour test is read again through the model with its
+  record; where none was, the test is the input's.
 
 The section is part of `content_xxh128`, so the output's content hash
 differs from the input's whenever the model does.
 
 ## Console output
 
-The step prints the calibration's two stages as they start and end, each
-stage's closing note, and then the summary. On the `seoul_bull_sculpture`
+The step prints the calibration's two stages and the two of reading the
+colour test as they start and end, each stage's closing note, and then the
+summary. On the `seoul_bull_sculpture`
 ground truth with no value:
 
 ```
@@ -143,6 +150,12 @@ ground truth with no value:
   fit colour model...
     ...done (0.1s)
   calibrated, 17 of 17 images
+  read noise floors...
+    ...done (0.1s)
+  492161 texel rows
+  read null views...
+    ...done (0.0s)
+  318 near-identical pairs, bars from near_identical_pairs
   Calibrated 17 of 17 images from 259 points and 1235 observations in 3 rounds
   Held-out leftover: R 0.086, G 0.075, B 0.113 stops (common 0.084, chromatic 0.047); R 3.0, G 2.5, B 3.2 stored levels
   Vignetting kept: camera 0 to radius 0.83
@@ -282,7 +295,8 @@ no output.
 runs on a copy of the seoul_bull ground truth and its photographs under a
 temporary directory, with one joint calibration shared by the module. It
 checks the option's key and its usage errors; that the calibrated file is
-version 20 with every image calibrated and verifies, and that the summary's
+version 21 with every image calibrated and a colour test stored at the
+defaults of clearing inconsistent colour, and verifies, and that the summary's
 counts, leftover in stops and in stored levels, covered radius and response
 lines are the file's; that an image whose
 record is reset is calibrated again by `images=uncalibrated`, the summary

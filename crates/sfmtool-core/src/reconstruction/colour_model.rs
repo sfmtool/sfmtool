@@ -77,7 +77,11 @@ pub use calibrate_images::{
 pub use operations::DroppedColourModel;
 /// What the last joint calibration of a stored colour model measured, and
 /// the settings it ran with, as a `.sfmr` file records them.
-pub use sfmtool_sfmr_format::{ColourCalibrationRecord, StoredColourCalibrationOptions};
+pub use sfmtool_sfmr_format::{
+    ColourCalibrationRecord, ColourTestNullSource, StoredColourCalibrationOptions,
+    StoredColourTest, StoredColourTestOptions,
+};
+pub(crate) use stored::reading_sampler;
 pub use stored::StoredColourModel;
 #[cfg(test)]
 pub(crate) use stored::{assert_colour_model_carried, with_test_colour_model};

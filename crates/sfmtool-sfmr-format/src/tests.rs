@@ -725,7 +725,10 @@ fn test_content_hash_populated() {
 
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    // Frozen at format version 20, which stamps the new version into
+    // Frozen at format version 21, which stamps the new version into
+    // `metadata.json`, hashed; the fixture's identity model has no
+    // calibration record, so no `colour_test` key. Before that it was frozen
+    // at format version 20, which stamps the new version into
     // `metadata.json`, hashed, and adds the three camera response entries,
     // the `camera_response_status_names` legend and the response stage of
     // the `model` text to the `colour_model/` section; the fixture holds the
@@ -767,7 +770,7 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "ac0f7442329493ee3cf630f161dad7cb"
+        "786f35dd4fe5d3a9ffbca617ff5d1297"
     );
 
     // All hashes should be non-empty 32-char hex strings
@@ -1180,7 +1183,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
         let dst = dir.join(format!("v{version}.sfmr"));
         relabel_version(&src, &dst, version.into());
         let expected = format!(
-            "unsupported .sfmr format version {version} (this build reads versions 16 to 20)"
+            "unsupported .sfmr format version {version} (this build reads versions 16 to 21)"
         );
         for (reader, error) in every_reader_error(&dst) {
             match error {

@@ -38,7 +38,7 @@ use crate::reconstruction::colour_model::{
 use crate::reconstruction::data::test_support::surface_rows;
 use crate::reconstruction::edited::{BaseColourTest, BaseColourTestError, EditedReconstruction};
 use crate::reconstruction::inconsistent_colour::tests::{
-    calibrated_only, demo, demo_pixels, keypoint_pixel, Photographs, Pixels,
+    calibrated_only, demo, demo_pixels, keypoint_pixel, with_stored_test, Photographs, Pixels,
 };
 use crate::reconstruction::inconsistent_colour::{
     clear_inconsistent_colour_at_views, ClearInconsistentColourOptions,
@@ -715,4 +715,75 @@ fn the_bar_is_the_one_clearing_inconsistent_colour_reads_from_the_value_read_onc
     }
     let cleared = bench.cleared_count(image);
     assert!(BLOCK_TEXELS.contains(&cleared), "{cleared} texels cleared");
+}
+
+#[test]
+fn a_press_on_a_value_that_stores_its_colour_test_applies_it_with_placeholder_views() {
+    let calibrated = value([true; 5]);
+    let clean = measure(&calibrated, &demo_pixels());
+    let judged = clean.judged_images();
+    let (blocked, absent) = (judged[0], judged[2]);
+    let pixels = with_blocks(&[blocked]);
+    // The value with the test its calibration would read from these
+    // photographs stored in its colour model.
+    let stored = with_stored_test(&calibrated, &pixels);
+    let mut decoded = [true; 5];
+    decoded[absent] = false;
+    let bench = BenchViews::new(&stored, &pixels, decoded);
+    let all = BenchViews::new(&stored, &pixels, [true; 5]);
+    let track_in = |edited: &EditedReconstruction| {
+        without_image(&track_of_point(edited, POINT, None).unwrap(), absent)
+    };
+
+    // The base's test is the stored one, with no photograph read, and is the
+    // test read from every photograph of the value that stores none.
+    let edited = EditedReconstruction::new(Arc::new(stored.clone()));
+    assert!(!edited.base_colour_test_is_unread());
+    let BaseColourTest::Read(test) = edited
+        .base_colour_test(&bench.views(), test_pool(), &Progress::none())
+        .unwrap()
+    else {
+        panic!("the value stores its test")
+    };
+    let fresh = EditedReconstruction::new(Arc::new(calibrated.clone()));
+    let BaseColourTest::Read(read) = fresh
+        .base_colour_test(&all.views(), test_pool(), &Progress::none())
+        .unwrap()
+    else {
+        panic!("every photograph was given")
+    };
+    assert_eq!(*test, *read);
+
+    // A press with a placeholder in the place of a photograph applies it,
+    // and its sentence says nothing of the cell shift. It leaves the bits a
+    // press on the value that stores no test leaves once that value's test
+    // is read.
+    let press = measure_track(&edited, &track_in(&edited), &bench.views());
+    assert_eq!(press.colour_test, MaskedPlaneColourTest::Applied);
+    assert!(!press.sentence.contains("cell shift"), "{}", press.sentence);
+    let cleared = press.cleared_count(blocked);
+    assert!(BLOCK_TEXELS.contains(&cleared), "{cleared} texels cleared");
+    let applied = measure_track(&fresh, &track_in(&fresh), &bench.views());
+    assert_eq!((&press.codes, &press.bits), (&applied.codes, &applied.bits));
+
+    // A press on the whole track gives the bits a run over the value stores.
+    let whole = measure(&stored, &pixels);
+    let (out, said) = refine_normals(
+        &stored,
+        &all.views(),
+        test_pool(),
+        &RefineNormalsOptions {
+            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            point_indexes: Some(vec![POINT]),
+        },
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(said.colour_test, Some(MaskedPlaneColourTest::Applied));
+    let (codes, bits) = surface_rows(&out.point_set, POINT as usize);
+    assert_eq!(codes, whole.codes);
+    let stored_bits: Vec<Vec<bool>> = (bits.iter())
+        .map(|packed| unpack_visibility_bits(packed, codes.len()))
+        .collect();
+    assert_eq!(stored_bits, whole.bits);
 }

@@ -25,12 +25,13 @@ system: `.sfmr` data is stored in the canonical right-handed, Z-up world /
 ## Format versions
 
 `metadata.version` records the format version. The current version, which a
-conforming writer writes, is `20`, and the oldest version a reader reads is
-`16`: every entry and key below is that of version 20, with entries added in
+conforming writer writes, is `21`, and the oldest version a reader reads is
+`16`: every entry and key below is that of version 21, with entries added in
 version 17 tagged `(Optional, version 17+)`, those added in version 18
 tagged `(Optional, version 18+)`, the section added in version 19 tagged
-`(version 19+)` and the entries added to it in version 20 tagged
-`(version 20+)`. A reader refuses a file of any other version:
+`(version 19+)`, the entries and keys added to it in version 20 tagged
+`(version 20+)` and the key added to it in version 21 tagged
+`(version 21+)`. A reader refuses a file of any other version:
 
 - **Versions 1 to 15**, which releases before sfmtool 0.4 wrote, with a
   message that names the file, its version, the oldest version read and the
@@ -51,7 +52,7 @@ tagged `(Optional, version 18+)`, the section added in version 19 tagged
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
   version: `unsupported .sfmr format version V (this build reads versions 16
-  to 20)`.
+  to 21)`.
 
 A writer always writes the current version, whatever optional columns a
 file carries.
@@ -232,6 +233,29 @@ version:
   of a camera with a strong shoulder, and
   version 19 already says that a model with another term or another formula
   is a change of format version.
+
+### Version 20 → Version 21
+
+| Area | Version 20 | Version 21 |
+|------|------------|------------|
+| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Ten: `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)) |
+
+A version 20 file's `calibration`, where it has one, reads with
+`colour_test` `null`: no colour test stored, which is what a calibration
+that read none stores. Nothing else changes, and every other value reads as
+stored. A read followed by a write rewrites it at version 21 with
+`colour_test` `null`, and a new `content_xxh128`; the photographs the test is
+read from are not in the file, so neither a reader nor `sfm ws upgrade`
+can supply it, and a file gets a test when its colour model is calibrated
+again. A reader and a verifier refuse a version 20 file whose `calibration`
+holds a `colour_test` key, `null` or not, since no writer of version 20
+wrote one, and a version 21 file whose `calibration` in the state
+`calibrated` lacks it.
+
+The version changed because a version 20 reader refuses a `calibration`
+key it does not define, so a version 21 file it read under version 20's
+rules would be refused for its key rather than as a newer file; and a
+version 20 reader that skipped the key would drop the test on a re-save.
 
 ## Coordinate System Conventions
 
@@ -3953,7 +3977,7 @@ sum to `0`, within `10⁻⁴` stops.
 
 The metadata states the model in the file itself, so that a reader with the
 file alone can apply it, and records the calibration that fitted it. In a
-version 20 file it has exactly these seven keys:
+version 21 file it has exactly these seven keys:
 
 ```json
 {
@@ -3994,6 +4018,25 @@ version 20 file it has exactly these seven keys:
       "tolerance_stops": 0.003,
       "sampler": "per_view",
       "anisotropic_threshold": 1.5
+    },
+    "colour_test": {
+      "resolution": 24,
+      "noise_floor_variances_levels2": [[32.65, 44.7], [6.68, 0.0], [2.93, 0.0]],
+      "noise_floors_fitted": true,
+      "bar": 55.31,
+      "min_region_texels": 15,
+      "null_source": "near_identical_pairs",
+      "null_pair_count": 303,
+      "null_view_count": 303,
+      "options": {
+        "texel_quantile": 0.9973,
+        "view_quantile": 0.99,
+        "min_null_pairs": 100,
+        "pair_max_angle_deg": 5.0,
+        "pair_max_scale_ratio": 1.15,
+        "sampler": "per_view",
+        "anisotropic_threshold": 1.5
+      }
     }
   },
   "applied_to": {
@@ -4006,6 +4049,8 @@ version 20 file it has exactly these seven keys:
 ```
 
 (`image_connected_sets` has one entry per image; three are shown. The
+`colour_test` shown is that of `seoul_bull_sculpture`'s second ground
+truth. The
 metadata is stored with its keys sorted, as every JSON entry is. A number
 that holds a `float32` value is written as that value exactly, so a file
 shows `0.0860000029206276` where the value is the `float32` nearest `0.086`,
@@ -4034,8 +4079,9 @@ and a reader takes the nearest `float32` of the number it reads.)
   `state` is `calibrated` exactly when at least one image is calibrated, and
   `not_calibrated` otherwise.
   - With the state `not_calibrated` the object holds `state` alone.
-  - With the state `calibrated` it holds exactly the nine keys above, and
-    in a version 19 file the eight that are not
+  - With the state `calibrated` it holds exactly the ten keys above; in a
+    version 20 file the nine that are not `colour_test`, and in a version
+    19 file the eight that are not `colour_test` or
     `held_out_leftover_levels_rgb`.
     `point_count` and `observation_count` are the points and the
     observations that calibration used. `image_connected_sets` gives, per
@@ -4075,7 +4121,10 @@ and a reader takes the nearest `float32` of the number it reads.)
     `anisotropic_threshold`, as
     [The sampler of a render](#the-sampler-of-a-render) defines them:
     `per_view` with a finite threshold, or `bilinear`, `bilinear_mip` or
-    `anisotropic` with `null`.
+    `anisotropic` with `null`. `colour_test` (version 21+) is the
+    [colour test](#the-colour-test) that calibration read from the
+    reconstruction through the model it fitted, or `null` where it read
+    none.
   - The counts, the leftover and the options are those of that calibration
     as it ran. A writer that later adds, removes or reorders images, or
     calibrates an image on its own against the records already there,
@@ -4091,7 +4140,7 @@ and a reader takes the nearest `float32` of the number it reads.)
 - **`applied_to`** names the four kinds of content of a file that are
   computed from the photographs and could be computed through the colour
   model: the patch bitmaps, the observation readings, the visibility bits
-  and the keypoints. In versions 19 and 20 each flag is `false`: nothing a file
+  and the keypoints. In versions 19 to 21 each flag is `false`: nothing a file
   holds is computed through its colour model, and every value in the other
   sections means what it means in a file with the identity model. A reader
   refuses a flag that is not `false`, so a file cannot make a claim this
@@ -4099,6 +4148,124 @@ and a reader takes the nearest `float32` of the number it reads.)
   model defines what its `true` covers
   ([drafts/image-photometric-model.md](../drafts/image-photometric-model.md#the-metadata-object)
   proposes it).
+
+#### The colour test
+
+The **colour test** (version 21+) says when one view of a point differs in
+colour from what the point's other views agree on by more than the
+reconstruction's own photographs differ between two views that show the
+same thing. A view that differs there does not show the point's surface
+there: something stands in front of it, or a highlight or a moved shadow
+lies on it. A joint calibration reads the test from the reconstruction
+through the model it fitted, from the same photographs, and stores it in
+`calibration.colour_test`, so a reader judges a view by the stored figures
+without reading every photograph again.
+
+**What is compared.** Each view of a point with a [patch
+frame](#per-point-patch-frame-optional), in a calibrated image, is rendered
+at its stored keypoint (`tracks/keypoints_xy`) on a tile of `resolution` by
+`resolution` texels over the patch, through the point's [patch
+surface](#patch-surface-optional-version-18) where it is measured and on
+the flat patch square otherwise, with the `sampler` of `options`. Each
+texel is taken into the common colour space through the model, then
+encoded back to stored levels with the sRGB encode (the inverse of the
+decode), not clamped. A texel is read where the tile holds data, no
+photograph pixel under it is 0 or 255 in any channel, and, on a measured
+surface, the camera sees it. Differences are taken in three planes of the
+colour `(R, G, B)` in stored levels: the level `Y = (R + G + B) / √3` and
+the chroma planes `C1 = (R − B) / √2` and `C2 = (R − 2G + B) / √6`.
+
+**`q`.** The view and the point's other views are first compared at one
+blur. A view's own blur is half a texel where its photograph has at least
+one pixel per texel and half a photograph pixel where it has fewer, taken
+to the nearest, by ratio, of `0.5`, `0.75`, `1`, `1.5`, `2`, `3`, `4` and
+`6` texels; the comparison's blur is the larger of the view's own and the
+median of the other views', taken to the nearest of those levels, and each
+view sharper than it is blurred up to it with a Gaussian. Per texel of a view, per plane, the difference is then the part
+of the view's value outside the range that the per-texel median of the
+point's other views takes over the texel and its eight neighbours: `0`
+inside the range, the distance to it outside. `q` is the sum over the three planes of
+that difference squared over its expected variance
+
+```
+σ_p² = f(m) · [ (n_a,p + n_b,p · min(1, 1/s²)) · J²  +  κ_c² · A_p  +  κ_x² · B_p ]  +  S_p
+```
+
+where `n_a,p` and `n_b,p` are the plane's two **noise floors**,
+`noise_floor_variances_levels2[p]`, as variances in squared stored levels:
+`n_a` does not depend on the view's scale, and `n_b` falls as the sampler
+averages more photograph pixels, `s` being the view's photograph pixels per
+grid pixel. `J²` is the squared slope of the encoded common colour against
+the stored value at the texel; `κ_c` and `κ_x` are this calibration's
+`held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops`,
+with `A_p` and `B_p` the squared changes of plane `p`, in levels, for a
+stop of gain at the median's colour, common to the three channels and per
+channel; `S_p` is the image's record standard error carried the same way;
+and `f(m)` is `2`, `1.5`, then `1 + (π/2)/m` for `m = 1`, `2`, then more
+other views read at the texel. The floors are fitted to the
+reconstruction's own differences between each view and the median of its
+point's other views; `noise_floors_fitted` is `false` where there were too
+few of those to fit, and each plane's floors are then `1` and `0`.
+
+**The bar and the minimum region.** The **null** is a set of views whose
+differences hold no occluder or highlight: from each pair of views of one
+point whose viewing directions are within `options.pair_max_angle_deg` and
+whose scales are within the ratio `options.pair_max_scale_ratio`, each the
+other's nearest such view (a **near-identical pair**), the first view
+compared with the second alone. `null_pair_count` is the number of such
+pairs. Where they give at least `options.min_null_pairs` null views,
+`null_source` is `near_identical_pairs`; otherwise every view, compared
+with the median of all its point's other views, is a null view, and
+`null_source` is `all_views`. `null_view_count` is the null views read. The
+**bar** is the `options.texel_quantile` quantile of `q` over the null views'
+read texels, and the **minimum region** (`min_region_texels`) is one more
+than the `options.view_quantile` quantile, over the null views, of the
+largest 4-connected region of a null view's texels with `q` over the bar.
+Where the null views hold no read texel, `bar` is `null`, no texel is over
+it, and `min_region_texels` is `resolution² + 1`.
+
+**What a view is judged by.** A texel of a view is **flagged** where `q` is
+over `bar` and it lies in a 4-connected region of at least
+`min_region_texels` such texels. A writer that judges views by the stored
+test at the settings it was read at, and at the file's patch resolution,
+judges by `bar`, `min_region_texels` and the floors as stored; a writer
+that judges at other settings or another resolution reads its own. The
+test is that of the reconstruction as the calibration saw it, and a writer
+that adds, removes or moves observations or points afterwards keeps it as
+it is: the bar is a far quantile over every point's views, which a few
+changed points do not move. A writer that calibrates the colour model
+again reads it again, since the records and curves the test is read
+through have changed.
+
+`colour_test` is `null` where the calibration read no test: where some
+calibrated image's photograph was not to hand, so that a test read from the
+rest would be another reconstruction's; and in a file brought from version
+20, whose photographs the reader does not have.
+
+**The object.** `colour_test` holds exactly the nine keys of the example
+above:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `resolution` | integer, at least `2` | Texels a side of the tiles the test was read on: the file's patch resolution when it was read |
+| `noise_floor_variances_levels2` | three lists of two numbers, each a `float32` that is finite and not negative | Per plane (`Y`, `C1`, `C2`), the floors `n_a` and `n_b`, in squared stored levels |
+| `noise_floors_fitted` | `true` or `false` | Whether the floors were fitted; where not, each plane's are `1` and `0` |
+| `bar` | a `float32` that is finite and not negative, or `null` | The bar on `q`; `null` where the null views held no read texel |
+| `min_region_texels` | integer from `1` to `resolution² + 1` | The fewest texels of a flagged region; `resolution² + 1` where `bar` is `null` |
+| `null_source` | `"near_identical_pairs"` or `"all_views"` | What the null was read from |
+| `null_pair_count` | integer, at least `0` | The near-identical pairs the views formed |
+| `null_view_count` | integer, at least `0`, and at least `options.min_null_pairs` with `near_identical_pairs` | The null views the bar and the minimum region were read from |
+| `options` | object | The settings the test was read at, below |
+
+`options` holds exactly seven keys: `texel_quantile` and `view_quantile`,
+each in `(0, 1)`; `min_null_pairs`, an integer at least `0`;
+`pair_max_angle_deg`, in `(0, 180]`; `pair_max_scale_ratio`, finite and at
+least `1`; and `sampler` with its `anisotropic_threshold`, as
+[The sampler of a render](#the-sampler-of-a-render) defines them:
+`per_view` with a finite threshold, or `bilinear`, `bilinear_mip` or
+`anisotropic` with `null`. The `float32` values follow
+[One spelling per value](#one-spelling-per-value): a zero floor or bar is
+`+0`.
 
 #### Keeping the model true
 
@@ -4128,8 +4295,14 @@ step:
   none, although a response does not depend on the camera's width and
   height;
 - none of these changes the record of another image or recentres, and none
-  changes the counts, the leftover or the options of `calibration`, which
-  goes to the state `not_calibrated` only when no calibrated image is left.
+  changes the counts, the leftover, the options or the colour test of
+  `calibration`, which goes to the state `not_calibrated` only when no
+  calibrated image is left;
+- one that calibrates images that were not calibrated against the records
+  already there reads the [colour test](#the-colour-test) again, through
+  the model with the new records, where it has every calibrated image's
+  photograph, and stores `null` for it otherwise; where it calibrates no
+  image it keeps the test as it is.
 
 #### One spelling per value
 
@@ -4195,7 +4368,9 @@ the reader and the verifier all enforce them:
   and the object holds exactly the keys of its state and the file's
   version, with `image_connected_sets` one entry per image, each leftover
   finite and not negative (`held_out_leftover_levels_rgb` three such
-  numbers or `null`), and each option in its range.
+  numbers or `null`), each option in its range, and, from version 21, a
+  `colour_test` that is `null` or an object whose keys and values are
+  those [The colour test](#the-colour-test) defines.
 
 ### Observation source
 
@@ -4515,7 +4690,9 @@ with `SfmrError::VersionNoLongerRead`, which the Python bindings raise as
 format crate holds the current version as `SFMR_FORMAT_VERSION`, the
 measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
 gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
-`COLOUR_MODEL_FORMAT_VERSION` (`19`), the version from which a
+`COLOUR_MODEL_FORMAT_VERSION` (`19`), the camera response gate as
+`COLOUR_RESPONSE_FORMAT_VERSION` (`20`), the colour test gate as
+`COLOUR_TEST_FORMAT_VERSION` (`21`), the version from which a
 `sift_files` file must carry `tracks/keypoints_xy` as
 `SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
 `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
@@ -5202,10 +5379,15 @@ appropriate units (e.g., "xyz: (1234.0, -567.0, 2891.0) mm" instead of bare numb
 ## Version History
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that
-reads versions 1 to 15; this build reads versions 16 to 20
+reads versions 1 to 15; this build reads versions 16 to 21
 ([Format versions](#format-versions)).
 
-- **Version 20**: the current version. Adds each camera's response to the
+- **Version 21**: the current version. Adds `colour_test` to the colour
+  model's `calibration` object: the noise floors, the bar and the minimum
+  region of the colour test the calibration read from the reconstruction,
+  the null they were read from, and the settings, or `null` where it read
+  none. A version 20 file reads with `colour_test` `null`.
+- **Version 20**: Adds each camera's response to the
   colour model, three entries in the `colour_model/` section of every file:
   per camera a response coefficient (`camera_response_q2`), the covered
   level above which the curve is held (`camera_response_covered_levels`)

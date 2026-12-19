@@ -142,7 +142,7 @@ def a_view(recon):
     return row, point, image, x, y
 
 
-def test_the_report_holds_every_view_image_and_point(calibrated, cleared):
+def test_the_report_holds_every_view_image_and_point(calibrated, cleared, images):
     out, report, events = cleared
     observations = calibrated.observation_count
     for name, dtype in OBSERVATION_COLUMNS.items():
@@ -217,6 +217,13 @@ def test_the_report_holds_every_view_image_and_point(calibrated, cleared):
     assert report["null_pair_count"] < 100
     assert np.isfinite(report["bar"]) and report["bar"] > 0
     assert report["min_region_texels"] >= 1
+    # The calibration stored the colour test at these defaults, so the step
+    # judges by it and reads none: the bar and the minimum region are the
+    # stored ones, and no phase reads them.
+    test = calibrated.colour_model["calibration"]["colour_test"]
+    assert np.float32(report["bar"]) == np.float32(test["bar"])
+    assert report["min_region_texels"] == test["min_region_texels"]
+    assert report["null_view_count"] == test["null_view_count"]
     # The phases of the run, in order.
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
     order = [
@@ -226,7 +233,23 @@ def test_the_report_holds_every_view_image_and_point(calibrated, cleared):
         "choose references",
         "write back",
     ]
+    assert [p for p in entered if p in order] == order[2:]
+    # With no test stored the step reads it, in two phases of its own, and
+    # reads the one the calibration stored.
+    model = dict(calibrated.colour_model)
+    model["calibration"] = {**model["calibration"], "colour_test": None}
+    bare = calibrated.clone_with_changes(colour_model=model)
+    events = []
+    _, read = bare.clear_inconsistent_colour(
+        images, progress=Progress(on_event=events.append)
+    )
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
     assert [p for p in entered if p in order] == order
+    assert np.float32(read["bar"]) == np.float32(report["bar"])
+    assert read["min_region_texels"] == report["min_region_texels"]
+    np.testing.assert_array_equal(
+        read["noise_floors_levels"], report["noise_floors_levels"]
+    )
 
 
 def test_the_report_hands_out_read_only_arrays(cleared):

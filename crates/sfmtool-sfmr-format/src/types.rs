@@ -852,7 +852,16 @@ impl OptionalPresence {
 /// version; [`crate::read_sfmr`] accepts every version from
 /// [`SFMR_OLDEST_READ_VERSION`] to this one. See
 /// `specs/formats/sfmr-file-format.md` § "Format versions".
-pub const SFMR_FORMAT_VERSION: u32 = 20;
+pub const SFMR_FORMAT_VERSION: u32 = 21;
+
+/// First `.sfmr` format version whose colour model calibration record holds
+/// the colour test: the `colour_test` key of the `calibration` object of
+/// `colour_model/metadata.json`, which holds the noise floors, the bar and
+/// the minimum region the calibration read from the reconstruction
+/// ([`crate::StoredColourTest`]), or `null`. A file of
+/// [`COLOUR_MODEL_FORMAT_VERSION`] up to the version before this one holds
+/// no such key and reads with no colour test stored.
+pub const COLOUR_TEST_FORMAT_VERSION: u32 = 21;
 
 /// First `.sfmr` format version whose `colour_model/` section holds the
 /// camera response: the three `camera_response_*` entries, the

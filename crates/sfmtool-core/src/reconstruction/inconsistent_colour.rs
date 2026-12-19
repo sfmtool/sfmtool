@@ -27,7 +27,9 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use sfmtool_sfmr_format::{POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
+use sfmtool_sfmr_format::{
+    StoredColourTest, StoredColourTestOptions, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
+};
 
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
 use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
@@ -43,7 +45,7 @@ use crate::patch::stored_bitmap::{render_observation_tile, render_reference, Bit
 use crate::patch::{PatchCloud, PatchCounter};
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::colour_model::{
-    srgb_encode, tile_in_common_colour, ColourModelError, PhotographColourRecord,
+    reading_sampler, srgb_encode, tile_in_common_colour, ColourModelError, PhotographColourRecord,
 };
 use crate::reconstruction::data::stored_surface_seen_texels;
 use crate::reconstruction::{ObservationReading, SfmrReconstruction};
@@ -713,6 +715,38 @@ pub fn can_clear_inconsistent_colour(
     Ok(())
 }
 
+/// The colour test of `recon` as its colour model stores it: the test the
+/// step reads at [`ClearInconsistentColourOptions::default`] from `views`,
+/// one per image (`None` for an image whose photograph is not to hand).
+/// `Ok(None)` where none is read: the step cannot run on `recon`
+/// ([`can_clear_inconsistent_colour`]), or a calibrated image has no view, so
+/// that the test read would not be the one every calibrated image's
+/// photograph gives. `progress` receives the phases `read noise floors` and
+/// `read null views`.
+///
+/// # Errors
+///
+/// As [`clear_inconsistent_colour_at_views`] before it judges a view.
+pub(crate) fn read_colour_test_to_store(
+    recon: &SfmrReconstruction,
+    views: &[Option<ProjectedImage<'_>>],
+    pool: &RegionPool,
+    progress: &Progress<'_>,
+) -> Result<Option<StoredColourTest>, ClearInconsistentColourError> {
+    if can_clear_inconsistent_colour(recon).is_err() {
+        return Ok(None);
+    }
+    let calibrated = recon.colour_model().model().images();
+    let every_calibrated_image_seen = (calibrated.iter().enumerate())
+        .all(|(i, record)| !record.calibrated || views.get(i).is_some_and(Option::is_some));
+    if !every_calibrated_image_seen {
+        return Ok(None);
+    }
+    let options = ClearInconsistentColourOptions::default();
+    let test = ColourTest::of_reconstruction(recon, views, pool, &options, progress)?;
+    Ok(Some(test.to_stored(&options)))
+}
+
 fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
     (recon.image_set.images.iter())
         .map(|image| {
@@ -749,7 +783,12 @@ fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
 /// and the minimum region are read from the reconstruction's own
 /// near-identical view pairs, or from every view where it has fewer than
 /// [`min_null_pairs`](ClearInconsistentColourOptions::min_null_pairs) of
-/// them, which the report says.
+/// them, which the report says. Where the reconstruction's colour model
+/// stores the test its calibration read at `options`' settings and at the
+/// reconstruction's patch resolution
+/// ([`StoredColourModel::colour_test`](crate::reconstruction::colour_model::StoredColourModel::colour_test)),
+/// the noise floors, the bar and the minimum region are the stored ones and
+/// none is read.
 ///
 /// **What changes.** A view whose flagged share of its read texels is over
 /// the limit of its point's state
@@ -767,9 +806,9 @@ fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
 /// otherwise ([`RemadeBitmaps`]). The points that lost an observation have
 /// their stored errors measured again.
 ///
-/// `progress` receives the phases `read noise floors`, `read null views` and
-/// `judge views`, each counting points, then `choose references` and `write
-/// back`.
+/// `progress` receives the phases `read noise floors` and `read null views`
+/// where the test is read, then `judge views`, each counting points, then
+/// `choose references` and `write back`.
 ///
 /// # Errors
 ///
@@ -799,7 +838,12 @@ pub fn clear_inconsistent_colour_at_views(
     let [p_test, p_judge, p_reference, p_write] = progress.split([0.5, 0.3, 0.05, 0.15]);
 
     // ---- The noise floors, the null and the bars ----
-    let test = ColourTest::read(&context, options, &p_test)?;
+    // The colour model's stored test where it was read at these settings,
+    // and otherwise the test read now.
+    let test = match ColourTest::stored_in(&context, options) {
+        Some(test) => test,
+        None => ColourTest::read(&context, options, &p_test)?,
+    };
     let (error_model, bar, min_region) = (test.model, test.bar, test.min_region);
     progress.check_cancel()?;
 
@@ -1084,6 +1128,41 @@ fn write_back(
     })
 }
 
+/// Texels a side of the tiles the views of `recon` are read on: its patch
+/// resolution, at least 2.
+fn stored_resolution(recon: &SfmrReconstruction) -> usize {
+    recon.point_set.default_bitmap_resolution().max(2) as usize
+}
+
+/// Per image of `recon`, the squared standard error of its colour record per
+/// channel, `0` where it is not known.
+fn record_variances(recon: &SfmrReconstruction) -> Vec<[f32; 3]> {
+    let errors = recon
+        .colour_model()
+        .image_record_standard_errors_stops_rgb();
+    (0..recon.image_count())
+        .map(|i| {
+            errors.get(i).map_or([0.0; 3], |e| {
+                e.map(|e| if e.is_finite() { e * e } else { 0.0 })
+            })
+        })
+        .collect()
+}
+
+/// The settings of the colour test a reading at `options` records: those of
+/// `options` the noise floors, the bar and the minimum region depend on.
+fn stored_test_options(options: &ClearInconsistentColourOptions) -> StoredColourTestOptions {
+    StoredColourTestOptions {
+        texel_quantile: options.texel_quantile,
+        view_quantile: options.view_quantile,
+        min_null_pairs: options.min_null_pairs as u64,
+        pair_max_angle_deg: options.pair_max_angle_deg,
+        pair_max_scale_ratio: options.pair_max_scale_ratio,
+        sampler: reading_sampler(options.sampler),
+        anisotropic_threshold: options.sampler.anisotropic_threshold(),
+    }
+}
+
 /// What the passes over the points share.
 struct Context<'a> {
     recon: &'a SfmrReconstruction,
@@ -1139,7 +1218,6 @@ impl<'a> Context<'a> {
         let Some(keypoints) = recon.keypoints_xy() else {
             return Err(ClearInconsistentColourError::NoInlineKeypoints);
         };
-        let errors = stored.image_record_standard_errors_stops_rgb();
         let mut records: Vec<Option<PhotographColourRecord>> = Vec::with_capacity(image_count);
         for (i, image) in recon.image_set.images.iter().enumerate() {
             let record = match (&views[i], model.images()[i].calibrated) {
@@ -1163,15 +1241,9 @@ impl<'a> Context<'a> {
             views,
             pool,
             records,
-            record_variances: (0..image_count)
-                .map(|i| {
-                    errors.get(i).map_or([0.0; 3], |e| {
-                        e.map(|e| if e.is_finite() { e * e } else { 0.0 })
-                    })
-                })
-                .collect(),
+            record_variances: record_variances(recon),
             keypoints,
-            resolution: recon.point_set.default_bitmap_resolution().max(2) as usize,
+            resolution: stored_resolution(recon),
             sampler,
         })
     }

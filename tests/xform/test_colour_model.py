@@ -91,12 +91,18 @@ def test_the_option_takes_which_images_to_calibrate():
 def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace):
     workspace_dir, output = workspace
     path = workspace_dir / "calibrated.sfmr"
-    assert read_sfmr_metadata(path)["version"] == 20
+    assert read_sfmr_metadata(path)["version"] == 21
     verify_sfmr(path)
     recon = SfmrReconstruction.load(path)
     model = recon.colour_model
     record = model["calibration"]
     assert model["image_status"].tolist() == [1] * 17
+    # The calibration stored the colour test it read through the model, at
+    # the default settings of clearing inconsistent colour.
+    test = record["colour_test"]
+    assert test is not None and test["bar"] > 0
+    assert test["resolution"] == 24
+    assert test["options"]["texel_quantile"] == 0.9973
     match = re.search(
         r"  Calibrated 17 of 17 images from (\d+) points and (\d+) observations "
         r"in (\d+) rounds\n",

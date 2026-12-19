@@ -6,7 +6,8 @@
 //! image no point observes, a run that changes nothing, the
 //! refusals, a photograph that cannot be read, and the sentence's words for
 //! one and for many. The runs are on the demo scene with its colour model
-//! calibrated, as the colour model's edits are tested.
+//! calibrated, as the colour model's edits are tested, and no colour test
+//! stored in it.
 
 use std::sync::Arc;
 
@@ -23,6 +24,18 @@ use crate::state::edits::colour_model_tests::{
     calibrated_demo, colour_state, colour_state_of, exposed_photograph, with_images_not_calibrated,
 };
 use crate::state::AppState;
+
+/// The calibrated demo with no colour test stored in its colour model, as a
+/// file older than `.sfmr` version 21 holds it: the step reads its own test
+/// from the photographs each test paints, as these tests expect.
+fn demo() -> &'static SfmrReconstruction {
+    static DEMO: std::sync::OnceLock<SfmrReconstruction> = std::sync::OnceLock::new();
+    DEMO.get_or_init(|| {
+        let recon = calibrated_demo();
+        let model = recon.colour_model().with_colour_test(None).unwrap();
+        recon.with_colour_model(model).unwrap()
+    })
+}
 
 /// The newest Action Log entry's text and whether it failed.
 fn newest(state: &AppState) -> (String, bool) {
@@ -89,7 +102,7 @@ fn painted(
 /// The calibrated demo's state with a grey square painted in photograph 0
 /// over each of its views of the first 40 points.
 fn blocked_state() -> (AppState, ReconId) {
-    let recon = calibrated_demo();
+    let recon = demo();
     let (state, id) = colour_state_of(recon.clone());
     state.insert_photograph(id, 0, painted(recon, 0, |p| p < 40, [240; 3]));
     (state, id)
@@ -99,7 +112,7 @@ fn blocked_state() -> (AppState, ReconId) {
 /// only in photographs 0 and 1 painted over, grey in one and green in the
 /// other, so that a run retires both views of one of them and drops it.
 fn dropping_state() -> (AppState, ReconId) {
-    let recon = calibrated_demo();
+    let recon = demo();
     let set = &recon.point_set;
     let both: Vec<u32> = (0..recon.point_count() as u32)
         .filter(|&p| {
@@ -220,7 +233,7 @@ fn a_dropped_point_renumbers_the_rest_and_the_selection_follows() {
 #[test]
 fn an_image_no_point_observes_leaves_the_stored_bitmaps_rendered_again() {
     use sfmtool_core::progress::Progress;
-    let recon = calibrated_demo();
+    let recon = demo();
     let set = &recon.point_set;
     let keep_observation: Vec<bool> = set.tracks.iter().map(|t| t.image_index != 4).collect();
     let keep_point: Vec<bool> = (0..recon.point_count())
@@ -250,7 +263,7 @@ fn an_image_no_point_observes_leaves_the_stored_bitmaps_rendered_again() {
 /// nothing changed and why no view was judged.
 #[test]
 fn a_run_that_changes_nothing_pushes_no_version() {
-    let one_calibrated = with_images_not_calibrated(calibrated_demo(), &[1, 2, 3, 4]);
+    let one_calibrated = with_images_not_calibrated(demo(), &[1, 2, 3, 4]);
     let (mut state, id) = colour_state_of(one_calibrated);
     run(&mut state, id);
     let (text, failed) = newest(&state);
@@ -296,10 +309,10 @@ fn the_step_is_refused_in_its_greyed_entry_s_sentence() {
     assert!(newest(&state).1, "the refusal is logged as a failure");
     assert_eq!(state.scene[0].history.versions().len(), 1);
 
-    let (state, id) = colour_state_of(calibrated_demo().clone());
+    let (state, id) = colour_state_of(demo().clone());
     assert_eq!(state.clear_inconsistent_colour_refusal(id), None);
 
-    let mut no_keypoints = calibrated_demo().clone();
+    let mut no_keypoints = demo().clone();
     no_keypoints.point_set.keypoints_xy = None;
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(no_keypoints));
@@ -318,7 +331,7 @@ fn the_step_is_refused_in_its_greyed_entry_s_sentence() {
 /// pushes no version.
 #[test]
 fn a_photograph_that_cannot_be_read_fails_the_run() {
-    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    let (mut state, id) = colour_state_of(demo().clone());
     // An empty cache, and the demo's workspace holds no files.
     state.photographs = Arc::new(sfmtool_core::camera::PhotographCache::new(
         sfmtool_core::camera::PhotographCacheOptions::default(),

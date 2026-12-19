@@ -461,7 +461,9 @@ impl PySfmrReconstruction {
     /// ``1`` calibrated, float32 but the statuses), and ``calibration``, the
     /// record of the last joint calibration as a dict, its
     /// ``held_out_leftover_levels_rgb`` ``None`` where that calibration did
-    /// not measure it, or ``None`` where no image is calibrated. Each value is in the
+    /// not measure it and its ``colour_test``, the noise floors, bar and
+    /// minimum region that calibration read through the model, ``None``
+    /// where it read none, or ``None`` where no image is calibrated. Each value is in the
     /// one spelling a file stores: ``+0`` for a ``-0``, and the format's one
     /// ``NaN``.
     ///
@@ -1744,8 +1746,11 @@ impl PySfmrReconstruction {
     /// a vignetting curve and a response. The reconstruction returned holds the
     /// model, each calibrated record's standard error and the calibration
     /// record, which replace whatever model this one held; this one is
-    /// unchanged. Too little data is a result, not an error: a calibration
-    /// that calibrates no image stores the identity model
+    /// unchanged. The calibration record holds the colour test read through
+    /// the model from the same images, at the defaults of
+    /// :meth:`clear_inconsistent_colour`, which that step and the
+    /// masked-plane normal then judge by. Too little data is a result, not an
+    /// error: a calibration that calibrates no image stores the identity model
     /// (``specs/core/reconstruction/colour-model.md``).
     ///
     /// ``images`` is one decoded image per image of the reconstruction, or
@@ -1757,8 +1762,9 @@ impl PySfmrReconstruction {
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
     /// ``"anisotropic"``). ``progress``, a :class:`sfmtool.progress.Progress`,
     /// receives the phases ``render tiles``, with a count of ``points``, and
-    /// ``fit colour model``, with a count of ``fits`` up to 32; cancelling it
-    /// stops the call. The points are rendered in parallel with the GIL
+    /// ``fit colour model``, with a count of ``fits`` up to 32, then
+    /// ``read noise floors`` and ``read null views`` of the colour test, each
+    /// with a count of ``points``; cancelling it stops the call. The points are rendered in parallel with the GIL
     /// released, while the calling thread takes the GIL every 50 ms to run
     /// Python's signal handlers and deliver the events, so Ctrl+C, or an
     /// exception ``on_event`` raises, stops the call and is raised from it.
@@ -2062,10 +2068,16 @@ impl PySfmrReconstruction {
     /// again, and the stored bitmap and readings of each point whose
     /// reference changed are rendered and read again.
     ///
+    /// The noise floors, the bar and the minimum region are those the colour
+    /// model stores where its calibration read them at the settings given
+    /// here (the ``colour_test`` of :attr:`colour_model`'s calibration), and
+    /// are read from the reconstruction otherwise.
+    ///
     /// ``images`` and ``progress`` are as :meth:`calibrate_colour_model`
-    /// takes them; the phases are ``read noise floors``, ``read null views``
-    /// and ``judge views``, each with a count of ``points``, then ``choose
-    /// references`` and ``write back``. A keyword left ``None`` takes the
+    /// takes them; the phases are ``read noise floors`` and ``read null
+    /// views`` where the test is read, and ``judge views``, each with a count
+    /// of ``points``, then ``choose references`` and ``write back``. A
+    /// keyword left ``None`` takes the
     /// Rust default: ``texel_quantile`` 0.9973 and ``view_quantile`` 0.99
     /// (each in ``(0, 1)``), ``max_flagged_share_surface`` 0.33 and
     /// ``max_flagged_share_flat`` 0.5 (each in ``[0, 1]``),
