@@ -172,41 +172,53 @@ def _take_arg(args: list[str], i: int, option: str) -> tuple[str, int]:
     return args[i], i
 
 
-# The one --refine-normals key, the binding's ``method``.
+# The --refine-normals keys: the binding's ``method``, and the masked-plane
+# normal's ``colour_reading``.
 _REFINE_NORMALS_KEYS: dict[str, Callable[[str], object]] = {
     "method": str,
+    "colour_reading": _parse_bool,
 }
 
 
 def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
-    """Parse a ``--refine-normals`` value: empty, or ``method=NAME``.
+    """Parse a ``--refine-normals`` value: empty, ``method=NAME`` and
+    ``colour_reading=on|off``.
 
     An empty value turns each patch to its masked-plane normal;
     ``method=grown_plane`` turns it to its grown-plane normal instead, and
-    ``method=pairwise_flow`` to its pairwise-flow normal. The steps take no
-    other settings here, and the photometric search's keys are gone. Blank
-    comma segments are tolerated, as the ``key=value`` options tolerate them;
-    any other key, a malformed token and a method that is not one of
-    ``REFINE_NORMALS_METHODS`` raise ``click.UsageError``.
+    ``method=pairwise_flow`` to its pairwise-flow normal.
+    ``colour_reading=on`` has the masked-plane normal read a point by colour
+    where the colour test judges its views; the other steps do not take it.
+    The steps take no other settings here, and the photometric search's keys
+    are gone. Blank comma segments are tolerated, as the ``key=value``
+    options tolerate them; any other key, a malformed token, a method that is
+    not one of ``REFINE_NORMALS_METHODS`` and ``colour_reading`` with another
+    method raise ``click.UsageError``.
     """
     option = "--refine-normals"
     other = [
         token.strip()
         for token in param.split(",")
-        if token.strip() and token.partition("=")[0].strip() != "method"
+        if token.strip() and token.partition("=")[0].strip() not in _REFINE_NORMALS_KEYS
     ]
     if other:
         raise click.UsageError(
-            f"{option} takes only the key method, and was given "
-            f"'{','.join(other)}'. It turns each patch to its masked-plane "
-            "normal, or with method=grown_plane to its grown-plane normal "
-            "or with method=pairwise_flow to its pairwise-flow normal, which "
-            "take no other settings here; the keys of the photometric "
-            "search it ran before were removed. A turned point's bitmap is "
-            "rendered again where the reconstruction stores bitmaps, and "
-            "--add-patch-bitmaps adds them."
+            f"{option} takes only the keys method and colour_reading, and was "
+            f"given '{','.join(other)}'. It turns each patch to its "
+            "masked-plane normal, or with method=grown_plane to its "
+            "grown-plane normal or with method=pairwise_flow to its "
+            "pairwise-flow normal, which take no other settings here; the keys "
+            "of the photometric search it ran before were removed. A turned "
+            "point's bitmap is rendered again where the reconstruction stores "
+            "bitmaps, and --add-patch-bitmaps adds them."
         )
     kwargs = _parse_kv_params(param, option, _REFINE_NORMALS_KEYS)
+    method = kwargs.get("method", "masked_plane")
+    if "colour_reading" in kwargs and method != "masked_plane":
+        raise click.UsageError(
+            f"{option} colour_reading is a setting of the masked-plane normal, "
+            f"and method is {method}"
+        )
     try:
         return RefineNormalsTransform(**kwargs)
     except ValueError:
@@ -668,6 +680,7 @@ _FILL_SURFACE_GAPS_KEYS: dict[str, Callable[[str], object]] = {
     "min_included_share": float,
     "settled_half_extents": float,
     "max_fits": int,
+    "colour_reading": _parse_bool,
     "report": str,
 }
 

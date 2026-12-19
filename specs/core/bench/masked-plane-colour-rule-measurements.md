@@ -13,7 +13,9 @@ would be flagged, and what the rule costs. The last section,
 the colour reading
 ([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)):
 what it changes in a run against the fit read by ZNCC, how many views it
-leaves out, a cross-validation on held-out views, and what it costs.
+leaves out, a cross-validation on held-out views, what it costs, and that
+the setting that turns it on, off by default, leaves the step as it was
+when off.
 
 All but that last section are of 2026-12-17, on the branch that added the rule, cut from
 `main` at `42d9bdcb8`, on copies of the files under `test-data/images/` in a
@@ -274,8 +276,10 @@ the 52.
 ## The fit read by colour
 
 The sections above measure the colour rule alone, with every point read by
-ZNCC. The masked fit and the texels' membership now read a point by colour
-where the colour test judges every view of it
+ZNCC. Under the colour reading, a setting of the masked-plane normal that
+is off by default (`MaskedPlaneNormalOptions::colour_reading`), the masked
+fit and the texels' membership read a point by colour where the colour
+test judges every view of it
 ([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)),
 and a view flagged over the limit is left out of the fit. The measurements
 of this section are of 2026-12-18. *Before* is the extension built at
@@ -486,3 +490,35 @@ runs a point again for each pass that leaves a view out.
 
 *Result:* the colour reading costs 1.8 to 3 times the step's time by
 ZNCC, more where points have many views.
+
+### The colour reading as a setting
+
+*Question:* the measurements above have the step read by colour wherever
+it can. With the reading made a setting, off by default, does the step
+give what it gave before the reading was built with the setting off, and
+what the reading gave with it on?
+
+On 2026-12-19, bull v02 and the seattle ground truth, each calibrated by
+`calibrate_colour_model` at its defaults, which stores the colour test in
+the colour model (`.sfmr` version 21), and given patch surfaces by
+`to_patch_surfaces`, were run through
+`sfmtool.bench.refine_normals(method="masked_plane")` with three
+extensions: one built at `ced4281f2`, the tip of the branch that stores the
+colour test in the colour model, with no colour reading; one built on the
+colour reading's commit put on that tip, which reads by colour wherever it
+can; and one built with the setting, run with `colour_reading` off, the
+default, and on. Each result was saved and loaded again for its content
+hash.
+
+| | bull v02 | seattle ground truth |
+|---|---|---|
+| No colour reading built: content hash, measured points | `f150205b…`, 245 | `6733c300…`, 278 |
+| The setting off | `f150205b…`, 245 | `6733c300…`, 278 |
+| The colour reading wherever it can | `a3c9a58b…`, 217 | `cfdff6f3…`, 261 |
+| The setting on | `a3c9a58b…`, 217 | `cfdff6f3…`, 261 |
+| Run time, off / on, one run each | 2.5 s / 5.3 s | 5.4 s / 13.7 s |
+
+*Result:* with the setting off the step writes, to the bit, what it wrote
+before the colour reading was built, and with it on what the colour
+reading wrote, on both inputs; the measured points are those of the
+sections above.

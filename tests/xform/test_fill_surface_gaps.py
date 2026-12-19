@@ -25,6 +25,7 @@ from click.testing import CliRunner
 
 from sfmtool._progress import _StageEcho
 from sfmtool.cli import main
+from sfmtool.patches import ImagePyramidSet
 from sfmtool.progress import Event
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.xform import FillSurfaceGapsTransform
@@ -74,6 +75,17 @@ def test_the_keys_reach_the_step():
     assert bare.options == {}
     assert bare.report is None
     assert bare.description() == "Fill surface gaps"
+
+
+def test_the_colour_reading_is_a_key_of_its_own():
+    """``colour_reading`` is a boolean, kept only where given."""
+    (on,) = parse_transform_args(["--fill-surface-gaps", "colour_reading=on"])
+    assert on.options == {"colour_reading": True}
+    assert on.description() == "Fill surface gaps (colour_reading=True)"
+    (off,) = parse_transform_args(["--fill-surface-gaps", "colour_reading=off"])
+    assert off.options == {"colour_reading": False}
+    with pytest.raises(click.UsageError, match="is not a valid boolean"):
+        parse_transform_args(["--fill-surface-gaps", "colour_reading=maybe"])
 
 
 def test_the_option_given_twice_is_two_steps():
@@ -338,6 +350,27 @@ def test_a_setting_reaches_the_run_and_no_report_is_written_unasked(workspace, c
     assert "Sites dropped" not in printed
     assert "Report of" not in printed
     assert sorted(p.name for p in workspace.rglob("*.json")) == before
+
+
+def test_the_colour_reading_reaches_the_run(workspace, capsys):
+    """Over the surfaced ground truth with its colour model calibrated,
+    ``colour_reading=True`` has the masked-plane normal read the fill-ins by
+    colour, which measures other fill-ins than the default."""
+    recon = SfmrReconstruction.load(workspace / "surfaced.sfmr")
+    calibrated, _ = recon.calibrate_colour_model(ImagePyramidSet.read(recon))
+    # The pairs within two half-extents, about half of them, are enough.
+    off = FillSurfaceGapsTransform(max_separation=2.0).apply(calibrated)
+    on = FillSurfaceGapsTransform(max_separation=2.0, colour_reading=True).apply(
+        calibrated
+    )
+    capsys.readouterr()
+    first = recon.point_count
+    assert off.point_count > first and on.point_count > first
+    added = min(off.point_count, on.point_count) - first
+    assert not np.array_equal(
+        np.asarray(off.normals)[first : first + added],
+        np.asarray(on.normals)[first : first + added],
+    )
 
 
 # ── Refusals ────────────────────────────────────────────────────────────────

@@ -58,6 +58,12 @@ def images(ground_truth):
 def surfaced(ground_truth):
     """The ground truth in patch surfaces, with the flat square of every
     finite point that has a patch marked measured."""
+    return _surfaced(ground_truth)
+
+
+def _surfaced(ground_truth):
+    """`ground_truth` in patch surfaces, with the flat square of every
+    finite point that has a patch marked measured."""
     recon = ground_truth.to_patch_surfaces()
     status = np.asarray(recon.patch_surface_status).copy()
     codes = np.asarray(recon.patch_height_codes_y_x)
@@ -169,6 +175,27 @@ def test_the_keywords_reach_the_run(surfaced, images, filled):
     )
     assert report["candidate_pairs"] < default["candidate_pairs"]
     assert report["accepted"] == 0
+
+
+def test_the_colour_reading_reaches_the_masked_plane_normal(ground_truth, images):
+    """Over the ground truth calibrated, the fill-ins are measured by the
+    masked-plane normal read by ZNCC by default, and by colour with
+    ``colour_reading=True``, which measures other fill-ins."""
+    calibrated, _ = ground_truth.calibrate_colour_model(images)
+    calibrated = _surfaced(calibrated)
+    # The pairs within two half-extents, about half of them, are enough.
+    off, by_zncc = fill_surface_gaps(calibrated, images, max_separation=2.0)
+    on, by_colour = fill_surface_gaps(
+        calibrated, images, max_separation=2.0, colour_reading=True
+    )
+    assert by_zncc["colour_test"] == by_colour["colour_test"] == "applied"
+    assert by_zncc["candidate_pairs"] == by_colour["candidate_pairs"]
+    assert by_zncc["sites"] != by_colour["sites"]
+    first = ground_truth.point_count
+    assert not np.array_equal(
+        np.asarray(off.normals)[first : first + 3],
+        np.asarray(on.normals)[first : first + 3],
+    )
 
 
 def test_the_progress_receives_the_stages_and_can_stop_the_run(surfaced, images):

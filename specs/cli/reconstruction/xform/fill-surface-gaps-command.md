@@ -38,16 +38,17 @@ report.
 | `min_included_share` | `0.5` | Share of its texels a fill-in's measured surface must include. |
 | `settled_half_extents` | `0.05` | How far one fit may move a fill-in's centre for it to count as settled, in half-extents. |
 | `max_fits` | `3` | Most fits of a fill-in after its normal is measured. |
+| `colour_reading` | `off` | A boolean (`on`, `off`, `true`, `false`, `yes`, `no`, `1` or `0`). The masked-plane normal's colour reading, as `--refine-normals` takes it: on, a fill-in whose every view is of an image the colour model calibrates is read by colour, and a view the colour test flags over the limit is left out of its fit ([masked-plane-normal.md § The colour reading](../../../core/bench/masked-plane-normal.md#the-colour-reading)). |
 | `report` | none | A path. The step writes the run's report there as JSON (§ "The report file"). |
 
-The eleven keys other than `report` are the keywords of
+The twelve keys other than `report` are the keywords of
 `sfmtool.bench.fill_surface_gaps`, which owns their defaults, their meaning
 and their ranges
 ([fill-surface-gaps.md](../../../core/bench/fill-surface-gaps.md)
 § "Parameters"). The steps that measure a fill-in run at their own defaults,
-and none of their settings is exposed here.
+and none of their settings is exposed here but `colour_reading`.
 
-A key other than the twelve, a malformed token, a repeated key, a value that
+A key other than the thirteen, a malformed token, a repeated key, a value that
 does not parse, a negative `min_views` or `max_fits` and a `report` with no
 path are usage errors before the reconstruction is loaded. A value the
 operation refuses fails when the step runs, with the operation's sentence
@@ -247,7 +248,9 @@ command giving the option twice runs two passes, each adding its fill-ins
 after the points before it, the second filling no gap the first filled and
 having a fill-in of the first among its sites' neighbours; that each pass
 prints its stages and then the summary its report gives; the report file's
-shape; that a setting reaches the run; that a reconstruction without patch
+shape; that a setting reaches the run; that `colour_reading` is a boolean of
+its own and, over the ground truth calibrated, has the fill-ins measured
+other than by default; that a reconstruction without patch
 surfaces, a setting the operation refuses, a count too large for the binding
 and a `sift_files` reconstruction
 are each refused with nothing written; and that an interrupt during a stage

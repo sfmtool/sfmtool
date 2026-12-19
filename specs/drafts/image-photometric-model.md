@@ -274,15 +274,21 @@ spec is what holds:
   keeps the cell-shift rule
   ([core/bench/masked-plane-normal.md § The colour rule](../core/bench/masked-plane-normal.md#the-colour-rule));
 - the masked fit and the texels' membership read a point by colour, and
-  are built, where the colour test judges every view the masked-plane
-  normal reads of the point: each view's offset and each cell's shift are
+  are built, as the masked-plane normal's colour reading, a setting that is
+  off by default (`colour_reading`), where the colour test judges every
+  view the masked-plane normal reads of the point. Measured on four
+  calibrated inputs it measured 6% to 20% fewer surfaces than ZNCC,
+  explained held-out views no better and took 1.8 to 3 times as long, so
+  ZNCC is the default while the reading is studied. Under it, each view's
+  offset and each cell's shift are
   the displacements of least misfit, the squared colour difference over its
   expected variance with nothing taken out of a tile; a cell's shift is
   measured where the view is not over the limit of flagged samples within
   the cell; and a texel is a member where the test flags fewer than half of
   its views. A view the test flags over the step's limit on the measured
   surface is left out of the fit with the bits the geometry gives it, for
-  the step to retire. A point with a view of an image that is not
+  the step to retire; with the setting off no view is left out, and the
+  colour rule clears a flagged view's texels as any other's. A point with a view of an image that is not
   calibrated is read by ZNCC throughout
   ([core/bench/masked-plane-normal.md § The colour reading](../core/bench/masked-plane-normal.md#the-colour-reading));
 - the colour test's noise floors, bar and minimum region are read by the

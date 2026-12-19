@@ -30,8 +30,10 @@ use crate::state::AppState;
 
 /// A `fill_surface_gaps` call: the node, and the settings it states, each
 /// the [`FillSurfaceGapsOptions`] field of the same name and `None` for the
-/// core default. The eleven the `sfm xform --fill-surface-gaps` step takes;
-/// the steps that measure a fill-in run at their own defaults.
+/// core default. The eleven of the operation's own that the `sfm xform
+/// --fill-surface-gaps` step takes; the steps that measure a fill-in run at
+/// their own defaults, so the masked-plane normal's `colour_reading`, which
+/// that step also takes, is not taken here and is off.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct FillSurfaceGapsRequest {
     pub(crate) reconstruction_label: String,

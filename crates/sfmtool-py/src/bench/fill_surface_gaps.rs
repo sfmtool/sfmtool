@@ -10,7 +10,7 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
     fill_surface_gaps as core_fill_surface_gaps, FillInDrop, FillOutcome, FillSurfaceGapsOptions,
-    FillSurfaceGapsReport,
+    FillSurfaceGapsReport, MaskedPlaneNormalOptions,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 
@@ -58,7 +58,10 @@ use crate::PySfmrReconstruction;
 /// ``max_size_ratio`` 1.5, ``min_separation`` 1.5, ``max_separation`` 3,
 /// ``min_shared_share`` 0.5, ``max_slope_difference`` 0.39, ``min_views`` 3,
 /// ``min_included_share`` 0.5, ``settled_half_extents`` 0.05, ``max_fits``
-/// 3).
+/// 3). ``colour_reading`` is :func:`masked_plane_normal`'s, ``False`` by
+/// default: ``True`` reads a fill-in by colour where the colour test judges
+/// every view the masked-plane normal reads of it, and leaves out of its fit
+/// a view the test flags over the limit.
 ///
 /// ``images`` is one decoded image per image of `recon`, or a prebuilt
 /// :class:`ImagePyramidSet`, as :func:`fit` takes them. ``progress``, a
@@ -127,6 +130,7 @@ use crate::PySfmrReconstruction;
     min_included_share = None,
     settled_half_extents = None,
     max_fits = None,
+    colour_reading = None,
     progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -145,6 +149,7 @@ fn fill_surface_gaps(
     min_included_share: Option<f64>,
     settled_half_extents: Option<f64>,
     max_fits: Option<u32>,
+    colour_reading: Option<bool>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PySfmrReconstruction, Py<PyDict>)> {
     let d = FillSurfaceGapsOptions::default();
@@ -160,6 +165,10 @@ fn fill_surface_gaps(
         min_included_share: min_included_share.unwrap_or(d.min_included_share),
         settled_half_extents: settled_half_extents.unwrap_or(d.settled_half_extents),
         max_fits: max_fits.unwrap_or(d.max_fits),
+        masked_plane: MaskedPlaneNormalOptions {
+            colour_reading: colour_reading.unwrap_or(d.masked_plane.colour_reading),
+            ..d.masked_plane.clone()
+        },
         ..d
     };
     // Refuse the settings before the photographs are decoded.

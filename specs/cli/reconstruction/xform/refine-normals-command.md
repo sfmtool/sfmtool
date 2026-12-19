@@ -17,13 +17,14 @@ the viewer's *Refine All Normals ▸ Masked Plane*, *▸ Grown Plane* or *▸ Pa
 Flow* run from
 the command line, through `sfmtool.bench.refine_normals`
 ([refine-normals.md](../../../core/bench/refine-normals.md)), with the chosen
-step's default settings. It moves no point, no camera and no keypoint, removes
+step's default settings, but for the masked-plane normal's colour reading,
+which `colour_reading=on` turns on. It moves no point, no camera and no keypoint, removes
 no point and no observation, and reads the workspace's photographs.
 
 ## Command syntax
 
 ```
-sfm xform <input.sfmr> [<output.sfmr>] --refine-normals [method=masked_plane|grown_plane|pairwise_flow] [...]
+sfm xform <input.sfmr> [<output.sfmr>] --refine-normals [method=masked_plane|grown_plane|pairwise_flow][,colour_reading=on|off] [...]
 ```
 
 The operation is `RefineNormalsTransform` in
@@ -37,13 +38,21 @@ the `--refine-normals` Click option in
 reached through its binding in
 [sfmtool-py bench/refine_normals.rs](../../../../crates/sfmtool-py/src/bench/refine_normals.rs).
 
-**Its one key is `method`**, the binding's `method`, with the values the
-wire's `refine_all_normals` takes: `masked_plane`, the default,
-`grown_plane` or `pairwise_flow`. It is a `key=value` token, as `--to-embedded-patches` chooses
-its starting normal with `normal=`, so the option's value has the form of every
-other `xform` option that takes `key=value` strings. The steps' other settings
-are those of Track View's *Masked Plane Normal*, *Grown Plane Normal* and
-*Pairwise Flow Normal*, and none is exposed here.
+**Its keys are `method` and `colour_reading`.** `method` is the binding's
+`method`, with the values the wire's `refine_all_normals` takes:
+`masked_plane`, the default, `grown_plane` or `pairwise_flow`. It is a
+`key=value` token, as `--to-embedded-patches` chooses its starting normal
+with `normal=`, so the option's value has the form of every other `xform`
+option that takes `key=value` strings. `colour_reading` is the masked-plane
+normal's colour reading, a boolean (`on`, `off`, `true`, `false`, `yes`,
+`no`, `1` or `0`), off by default: on, a point whose every view is of an
+image the colour model calibrates is read by colour, and a view the colour
+test flags over the limit is left out of its fit
+([masked-plane-normal.md § The colour reading](../../../core/bench/masked-plane-normal.md#the-colour-reading)).
+It is off by default because, measured on four calibrated inputs, it
+measured 6% to 20% fewer surfaces and took 1.8 to 3 times as long. The
+steps' other settings are those of Track View's *Masked Plane Normal*,
+*Grown Plane Normal* and *Pairwise Flow Normal*, and none is exposed here.
 
 The steps differ in cost. The masked-plane normal, the default, costs
 several times the grown plane per point and about a tenth of the
@@ -61,8 +70,8 @@ a value given to it reaches the parser rather than being read as the output
 path. `parse_refine_normals_params` refuses each of these with a
 `click.UsageError`, before the reconstruction is loaded:
 
-- any key other than `method`, saying that the option takes only the key
-  `method`, that it turns each patch to its masked-plane normal or with
+- any key other than `method` and `colour_reading`, saying that the option
+  takes only those keys, that it turns each patch to its masked-plane normal or with
   `method=grown_plane` to its grown-plane normal or with
   `method=pairwise_flow` to its pairwise-flow normal, that the keys of the
   photometric search it ran before were removed, and that
@@ -74,8 +83,11 @@ path. `parse_refine_normals_params` refuses each of these with a
   `REFINE_NORMALS_METHODS`
   ([refine-normals.md](../../../core/bench/refine-normals.md) § "Python
   binding"), so the list is kept once, in Rust;
-- a malformed token (`method` with no `=`) or a repeated `method`, with the
-  messages every `key=value` option gives.
+- `colour_reading` with a `method` other than `masked_plane`, saying that it
+  is a setting of the masked-plane normal and naming the method;
+- a malformed token (`method` with no `=`), a repeated key or a
+  `colour_reading` that is not a boolean, with the messages every
+  `key=value` option gives.
 
 Blank comma segments are tolerated. A bare `--refine-normals` followed by
 another option leaves that option alone: `--refine-normals --bundle-adjust`
@@ -211,7 +223,8 @@ and the low-confidence count, for the pairwise-flow normal, how many of the
 turned points it read from a single pair, or, for the masked-plane normal, how
 many of the turned points its masked fit took no step on and, where the
 reconstruction holds patch surfaces, how many it gave a measured patch
-surface. The refused count follows the
+surface, and, where it read any point by colour, which it does only with
+`colour_reading=on`, how many, as `; 12 read by colour`. The refused count follows the
 step's reasons for leaving a normal unchanged. Then, only when they are not
 zero, come the measured patch surfaces the grown plane or the pairwise-flow
 normal discarded, as `; 12 measured patch surfaces discarded`, and the
@@ -271,10 +284,12 @@ operation.
 
 [`tests/xform/test_refine_normals.py`](../../../../tests/xform/test_refine_normals.py)
 checks the option's value: bare is the masked plane, `method=` chooses each
-step, written separated or joined on the command line, and any other key, an
-unknown or hyphenated method and a malformed `method` are usage errors, refused
-on the command line before the reconstruction is loaded; the summary lines of
-the three steps; on two points of the seoul_bull ground truth, one of them at
+step, written separated or joined on the command line, `colour_reading=` turns
+the colour reading on or off, and any other key, an unknown or hyphenated
+method, a malformed `method`, a `colour_reading` that is not a boolean or is
+given with another method are usage errors, refused on the command line
+before the reconstruction is loaded; the summary lines of the three steps,
+with the count of points read by colour; on two points of the seoul_bull ground truth, one of them at
 infinity, that the pairwise-flow normal turns the finite normal to a normal
 other than the grown plane's, moves no point, skips the point at infinity and
 prints its own summary; that the transform's progress counter reaches every
@@ -282,7 +297,9 @@ point; that a SIGINT raised once a pairwise-flow run over the ground truth has
 counted a point aborts the command with nothing written; on every eighth point
 of the seoul_bull ground truth with `method=grown_plane`, that the finite points' normals turn while no
 position, keypoint or track moves, that the points at infinity keep their
-normals and colours, and that the run prints its summary; on an
+normals and colours, and that the run prints its summary; on the same
+points with the colour model calibrated, that the masked-plane normal reads
+them by colour with `colour_reading=True` alone, and the summary counts them; on an
 embedded-patches conversion of the seoul_bull workspace, that a reconstruction
 without bitmaps gets none and one with bitmaps has the rewritten points'
 bitmaps rendered again and the others kept; a missing image; the
@@ -298,9 +315,9 @@ rewritten points the same bitmaps.
 
 ## Non-goals
 
-- **Settings.** The steps' settings, other than which step runs, are not
-  exposed; a run with other settings calls `sfmtool.bench.refine_normals` from
-  Python.
+- **Settings.** The steps' settings, other than which step runs and the
+  masked-plane normal's colour reading, are not exposed; a run with other
+  settings calls `sfmtool.bench.refine_normals` from Python.
 - **A subset of points.** The run refines every finite point; the binding's
   `point_indexes` is not exposed.
 - **Moving a keypoint or a point.** Relocalizing the keypoints against the

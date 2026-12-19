@@ -602,7 +602,7 @@ Defined by `impl Default for FillSurfaceGapsOptions`.
 | `min_included_share` | `0.5` | Share of its texels a fill-in's measured surface must include. |
 | `settled_half_extents` | `0.05` | Movement of the centre by one fit under which it has settled. |
 | `max_fits` | `3` | Most fits after the normal step. |
-| `masked_plane` | `MaskedPlaneNormalOptions::default()` | The normal step, and through its `fit` the fit and evaluation options of every step. `warm_start` is not read. |
+| `masked_plane` | `MaskedPlaneNormalOptions::default()` | The normal step, and through its `fit` the fit and evaluation options of every step. `warm_start` is not read. Its `colour_reading` is off by default, so a fill-in is read by ZNCC ([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)). |
 | `geometry_search` | `GeometrySearchOptions::default()` | The search for more images. |
 
 `check` refuses a `keypoint_sigma_px`, `noise_bar_sigmas`, `min_separation`
@@ -644,12 +644,14 @@ one core, and the site search is 0.1 s of a run of three minutes
 noise_bar_sigmas=None, max_size_ratio=None, min_separation=None,
 max_separation=None, min_shared_share=None, max_slope_difference=None,
 min_views=None, min_included_share=None, settled_half_extents=None,
-max_fits=None, progress=None)`
+max_fits=None, colour_reading=None, progress=None)`
 ([`bench/fill_surface_gaps.rs`](../../../crates/sfmtool-py/src/bench/fill_surface_gaps.rs))
 takes an `sfmtool.reconstruction.SfmrReconstruction` and `images` as
 `sfmtool.bench.refine_normals` does (one decoded image per image, or an
 `ImagePyramidSet`). Each keyword is the option of the same name, `None` for
-the Rust default; the measurement's steps run at their defaults. A caller
+the Rust default; the measurement's steps run at their defaults, but for
+`colour_reading`, which sets `masked_plane.colour_reading` (`None` leaves it
+`False`). A caller
 holding an `EditedReconstruction` folds it first with its `materialize`.
 
 It returns `(SfmrReconstruction, report)`, the report a dict:
@@ -722,7 +724,9 @@ and counts. The drops `Step`, `NoFinitePosition`, `NotLocalizable` and
 fit that fails in one particular way, which no small scene gives.
 [`test_fill_surface_gaps_rust_bindings.py`](../../../tests/rust_bindings/bench/test_fill_surface_gaps_rust_bindings.py)
 tests the binding on the seoul_bull ground truth: the report's shape and
-counts, a second run, the keywords, the progress and the refusals.
+counts, a second run, the keywords, the progress and the refusals, and
+over the ground truth calibrated, that `colour_reading=True` measures other
+fill-ins than the default.
 
 ## Non-goals
 

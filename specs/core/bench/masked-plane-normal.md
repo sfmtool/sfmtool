@@ -39,12 +39,13 @@ the point a commit or the run writes holds it. A view's visibility bits are
 decided by its colour where the reconstruction's colour model calibrates
 its image, and by its cells' shifts where it does not (§ "Visibility
 bits"). Over one that holds none, it measures none (§ "The measured patch
-surface"). Where the colour model calibrates every view the step reads of
-a point, the masked fit and the texels' membership read that point by
-colour too: the views are compared as they are in the common colour space,
-in units of the error the colour test expects, with no mean or contrast
-taken out of a tile (§ "The colour reading"); every other point is read by
-ZNCC. The questions about it
+surface"). Under the colour reading, a setting that is off by default,
+where the colour model calibrates every view the step reads of a point,
+the masked fit and the texels' membership read that point by colour too:
+the views are compared as they are in the common colour space, in units of
+the error the colour test expects, with no mean or contrast taken out of a
+tile (§ "The colour reading"); every other point, and every point with the
+setting off, is read by ZNCC. The questions about it
 that are still open are collected in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
 
@@ -135,6 +136,7 @@ pub struct MaskedPlaneNormalOptions {
     pub read_back_drop: f64,
     pub max_step_halvings: u32,
     pub warm_start: Option<MaskedPlaneState>,  // None
+    pub colour_reading: bool,                  // false: every point read by ZNCC
     pub fit: FitOptions,                       // the reading the step ends with
 }
 
@@ -269,11 +271,31 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   first. The rule is the step's own, so a viewer press, a Python call and
   `refine_normals` over a reconstruction whose points hold measured surfaces
   follow it alike.
-- **The colour test is the value's, not an option.** The step reads a point
-  by colour where the test judges every view it reads of it (§ "The colour
-  reading"), and where it measures a surface it decides a calibrated
-  image's visibility bits by colour, against a bar read from the whole
-  reconstruction (§ "The colour rule"). The step takes one track, so it reads that bar from the base of
+- **The colour reading is a setting, off by default.**
+  `MaskedPlaneNormalOptions::colour_reading` turns it on (§ "The colour
+  reading"). Measured on calibrated copies of four inputs, it measured 6% to
+  20% fewer surfaces than the ZNCC reading, explained held-out views about
+  as well on the points both measure, was less stable when a view was
+  taken out, and took 1.8 to 3 times the step's time
+  ([masked-plane-colour-rule-measurements.md § The fit read by colour](masked-plane-colour-rule-measurements.md#the-fit-read-by-colour)).
+  So the step reads by ZNCC by default, and the colour reading is there to
+  be studied. The setting chooses the masked fit's reading, the texels'
+  membership and the rule for a view over the limit, which go together; it
+  does not choose the visibility bits' rule, and the colour rule decides a
+  calibrated view's bits with the setting on or off (§ "The colour rule").
+  Off, the step gives what it gave before the colour reading was built, to
+  the bit. `refine_normals` and `fill_surface_gaps` take it in the
+  `MaskedPlaneNormalOptions` they carry, and their Python bindings and the
+  `sfm xform` options `--refine-normals` and `--fill-surface-gaps` as
+  `colour_reading`. The viewer runs the step at its defaults everywhere
+  (Track View's press, *Refine All Normals ▸ Masked Plane*, *Fill Surface
+  Gaps* and their wire tools), so it reads by ZNCC.
+- **The colour test is the value's, not an option.** Where the step
+  measures a surface it decides a calibrated image's visibility bits by
+  colour, against a bar read from the whole reconstruction (§ "The colour
+  rule"), and under the colour reading it reads a point by colour with the
+  same test where the test judges every view it reads of it (§ "The colour
+  reading"). The step takes one track, so it reads that bar from the base of
   the `EditedReconstruction` it is given and the base keeps it
   (`EditedReconstruction::base_colour_test`, in
   [reconstruction/edited.rs](../../../crates/sfmtool-core/src/reconstruction/edited.rs),
@@ -332,14 +354,17 @@ or `None`, and `state` as a dict that `warm_start` takes back. A refusal raises
 `ValueError`. The report's `surface` and `included_texels` say what the step
 measured of the patch surface (§ "The measured patch surface"), both `None`
 over a reconstruction that holds none, and the returned track's
-`patch_surface` holds it. No keyword sets the colour reading or the colour
-rule: both follow the colour model of `edited`'s base, the first call over
-a base whose model calibrates an image and stores no colour test reads that
-base's colour test before it returns, and the report's `colour_test` is
-`"applied"`, `"not_available"` or `"photographs_missing"`, or `None` where
-no surface was measured (§ "The colour rule"). `read_by_colour` is `True`
-where the masked fit read the point by colour, and `left_out` and
-`over_colour_limit` list observation indexes (§ "The colour reading"). See
+`patch_surface` holds it. `colour_reading=True` sets the colour reading,
+`False` by default. No keyword sets the colour rule: it follows the colour
+model of `edited`'s base, the first call over a base whose model calibrates
+an image and stores no colour test, that measures a surface or reads by
+colour, reads that base's colour test before it returns, and the report's
+`colour_test` is `"applied"`, `"not_available"` or `"photographs_missing"`,
+or `None` where no surface was measured (§ "The colour rule").
+`read_by_colour` is `True` where the masked fit read the point by colour,
+and `left_out` and `over_colour_limit` list observation indexes (§ "The
+colour reading"); with `colour_reading=False` they are `False` and empty.
+See
 [crates/sfmtool-py/src/bench/masked_plane_normal.rs](../../../crates/sfmtool-py/src/bench/masked_plane_normal.rs).
 
 ## Theory
@@ -499,9 +524,12 @@ converges, or stops with one of these reasons and keeps Grown Plane's answer.
 
 ### The colour reading
 
-The sections above describe a point read by ZNCC. Where the
-reconstruction's colour model calibrates the views, the step reads the
-point through the colour model instead. A diffuse surface has one colour
+The sections above describe a point read by ZNCC, which is how the step
+reads every point by default. Under
+`MaskedPlaneNormalOptions::colour_reading`, where the reconstruction's
+colour model calibrates the views, the step reads the point through the
+colour model instead. The setting is off by default, for the figures
+§ "Why it is shaped this way" gives. A diffuse surface has one colour
 in every calibrated photograph, so the views are compared as they are:
 each crop is taken into the common colour space and the two colours are
 subtracted, with no mean, gain or contrast taken out of either crop, in
@@ -510,17 +538,21 @@ units of the error the colour test expects of two views of one surface
 The normalisation of ZNCC exists to compensate for photographs whose
 colours are not consistent, and the colour model is what makes them so.
 
-- **Which points.** A point is read by colour where the value's colour
-  test is to hand (§ "The colour rule", the answer `Applied`) and judges
-  the image of every view the step reads of the point: the `in`
+- **Which points.** Under the setting, a point is read by colour where the
+  value's colour test is to hand (§ "The colour rule", the answer
+  `Applied`) and judges the image of every view the step reads of the
+  point: the `in`
   observations, the first of each image, less the views left out (below),
   where there are at least two. One view of an image the test does not
   judge, and every reading of the point is by ZNCC: a point is read one
   way throughout, and no reading compares a colour difference with a
   ZNCC. A value whose colour model calibrates no image has no such point,
   and the step is, to the bit, what it is over a value with no colour
-  model. `MaskedPlaneFit::read_by_colour` says which way the masked fit
-  read the point.
+  model. With the setting off no point is read by colour, the colour test
+  is read only where a surface's bits are decided, and the step is, to the
+  bit, what it was before the colour reading was built.
+  `MaskedPlaneFit::read_by_colour` says which way the masked fit read the
+  point.
 - **The crops.** Each view's crop of the read square is taken into the
   common colour space sample by sample, by its image's colour record at
   the sample's place in the photograph, encoded to stored levels and not
@@ -602,10 +634,14 @@ colours are not consistent, and the colour model is what makes them so.
   not show one surface. With two views, a texel the test flags in either
   is not a member. Where no view was compared at any texel, the measured
   texels are the members.
-- **A view over the limit.** A view the colour test flags over the limit
-  of clearing inconsistent colour (`MAX_FLAGGED_SHARE_SURFACE` of the
-  texels it was compared on, on the surface the step measured) is not a
-  view of the surface as far as this step can tell. The step does not
+- **A view over the limit.** This rule belongs to the colour reading: with
+  the setting off no view is left out of the fit, and a view the colour
+  test flags over the limit has its flagged texels cleared by the colour
+  rule, as any judged view's are. Under it, a view the colour test flags
+  over the limit of clearing inconsistent colour
+  (`MAX_FLAGGED_SHARE_SURFACE` of the texels it was compared on, on the
+  surface the step measured) is not a view of the surface as far as this
+  step can tell. The step does not
   clear its bits by colour: the view keeps the bits the geometry gives it
   (rules 1 and 2 of § "Visibility bits"). And it does not count in the
   fit: the step runs the masked fit and the surface again from the same
@@ -620,16 +656,17 @@ colours are not consistent, and the colour model is what makes them so.
   in the fit, where each of its cells is measured or not by the rule
   above. `MaskedPlaneFit::left_out` lists the observations left out, and
   `over_colour_limit` those over the limit in the last pass that were not.
-  The rule holds wherever the colour test judges a view, also at a point
-  read by ZNCC because another of its views is not calibrated.
-- **A pass that measures no surface** (the masked fit found too few member
-  cells, the surface has no centre texel, or the value holds no patch
-  surface) reads the colour test once on the flat square of the frame it
-  turned the patch to, against `MAX_FLAGGED_SHARE_FLAT`, the limit that
-  step has for a flat point, and leaves the views over it out of the next
-  pass. So a view that shows something else is found also where it kept
-  the pass from measuring a surface, as a reference view under a wide
-  highlight does.
+  Under the setting the rule holds wherever the colour test judges a view,
+  also at a point read by ZNCC because another of its views is not
+  calibrated.
+- **A pass that measures no surface**, under the setting (the masked fit
+  found too few member cells, the surface has no centre texel, or the value
+  holds no patch surface), reads the colour test once on the flat square
+  of the frame it turned the patch to, against `MAX_FLAGGED_SHARE_FLAT`,
+  the limit that step has for a flat point, and leaves the views over it
+  out of the next pass. So a view that shows something else is found also
+  where it kept the pass from measuring a surface, as a reference view
+  under a wide highlight does.
 - **What still reads ZNCC at such a point.** The Grown Plane stage, which
   runs before the masked fit, fits its plane by ZNCC
   ([grown-plane-normal.md](grown-plane-normal.md)); the reading the step
@@ -984,7 +1021,9 @@ a measured point
 with nothing changed, and it has one implementation,
 `ColourTest` in
 [inconsistent_colour/colour_test.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/colour_test.rs),
-which that step and this one both call.
+which that step and this one both call. The rule decides the bits with the
+colour reading on or off: the setting chooses the fit's reading, not the
+bits' rule.
 
 - **Which views it judges.** Among the views the rows are written for (the
   track's `in` observations, the first of each image), a view of an image
@@ -1012,11 +1051,12 @@ which that step and this one both call.
   the consensus rebuilt without their flagged texels, and two last readings
   against the consensus of the texels that are not flagged. With exactly two
   judged views nothing says which one differs, and every flag of either goes
-  to the view that is not the stored bitmap's reference. A view flagged
-  over the limit of clearing inconsistent colour has no bit cleared by
-  colour: it keeps the bits the geometry gives it and is left out of the
-  fit (§ "The colour reading"). Retiring such a view is clearing
-  inconsistent colour's decision, not this step's
+  to the view that is not the stored bitmap's reference. Under the colour
+  reading, a view flagged over the limit of clearing inconsistent colour
+  has no bit cleared by colour: it keeps the bits the geometry gives it and
+  is left out of the fit (§ "The colour reading"); with the reading off,
+  its flagged texels are cleared as any judged view's are. Retiring such a
+  view is clearing inconsistent colour's decision, not this step's
   ([../reconstruction/clear-inconsistent-colour.md § What is written](../reconstruction/clear-inconsistent-colour.md#what-is-written)).
 - **The bar.** The expected error's noise floors, the bar on `q` and the
   minimum region are the reconstruction's own: what clearing inconsistent
@@ -1027,7 +1067,7 @@ which that step and this one both call.
   and kept for every version that shares the base. Where the base's colour
   model stores the test its calibration read at those options and at the
   base's patch resolution
-  ([../reconstruction/colour-model.md Â§ The colour test of a calibration](../reconstruction/colour-model.md#the-colour-test-of-a-calibration)),
+  ([../reconstruction/colour-model.md § The colour test of a calibration](../reconstruction/colour-model.md#the-colour-test-of-a-calibration)),
   the step takes it from there; it is the test that reading it from the
   base's photographs gives, to the bit, where the base's observations are
   those it was calibrated with. Otherwise the step reads it from the base,
@@ -1068,9 +1108,10 @@ which that step and this one both call.
     ends *its visibility bits decided by cell shift, as the colour test was
     not read and needs the photograph of every image a point observes*.
 
-  A run over a whole reconstruction (`refine_normals`, `fill_surface_gaps`)
-  takes the bar before its first point, in a phase `colour test` where it
-  reads it, and its report holds the same answer for the whole run
+  A run over a whole reconstruction (`refine_normals` where it measures
+  surfaces or reads by colour, and `fill_surface_gaps`) takes the bar
+  before its first point, in a phase `colour test` where it reads it, and
+  its report holds the same answer for the whole run
   (`RefineNormalsReport::colour_test`, `FillSurfaceGapsReport::colour_test`),
   so a run that fell back to the cell shift says so. The Python bindings
   are given every image's photograph. The viewer's *Refine All Normals* and
@@ -1081,19 +1122,25 @@ which that step and this one both call.
   ([../../gui/bench.md](../../gui/bench.md)), and a node's base holds no test
   read on an earlier call, since a run over the node gives a new value with
   a new base; so a *Masked Plane Normal* press there applies the test where
-  the node's colour model stores one, and otherwise reads by ZNCC and
-  decides by cell shift, when a point measured on the bench can hold other
+  the node's colour model stores one, and otherwise decides by cell
+  shift, when a point measured on the bench can hold other
   bits than *Refine All Normals* stores for it on a node whose colour model
   calibrates images. Fewer views than the base has images is the caller's
   error, refused as the step's other readings refuse it, and not kept.
 - **What it does not decide.** A texel that the membership leaves out of
   the surface (§ "Which texels are the surface") is excluded for every
   view before any bit is decided, so the colour rule clears a bit only
-  where the surface kept the texel: where fewer than half of the views
-  that read it are flagged. At a point read by ZNCC because one of its
-  views is not calibrated, the masked fit, the cells' classes, the heights
-  and the texels' membership read no colour, and the rule decides the
-  calibrated views' bits alone.
+  where the surface kept the texel. At a point read by colour that is
+  where fewer than half of the views that read it are flagged. At a point
+  read by ZNCC, which is every point with the colour reading off, and one
+  of its views not calibrated otherwise, the masked fit, the cells'
+  classes, the heights and the texels' membership read no colour: the
+  plane, the frame, the included texels and their heights are the same
+  whether or not an image is calibrated, a flagged texel leaves one view's
+  bits and not the fit, and the rule decides the calibrated views' bits
+  alone. With many views that is where a few of them differ; with few
+  views, where they differ in colour and not in the grey structure the
+  membership reads.
 
 The two tests find different texels. On the `dino_dog_toy` file with
 surfaces, with every point read by ZNCC, the colour rule cleared 83,009
@@ -1202,8 +1249,15 @@ none has been varied one at a time.
   share over which a view is left out of the fit with its geometric bits)
   is read from one value, `FlaggedViewPolicy` in
   [masked_plane/colour.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/colour.rs),
-  which `masked_plane` sets once to `FlaggedViewPolicy::STRICT` and hands
-  to the cells' reading and to the rows.
+  which `masked_plane` sets once to `FlaggedViewPolicy::STRICT` under the
+  colour reading and hands to the cells' reading and to the rows. With the
+  reading off it sets none, and the rows put no view over the limit.
+- **When the colour test is read.** `ValueColourTest` reads the base's
+  test once per call and keeps it for the call's later readings. Under the
+  colour reading `masked_plane` reads it before the Grown Plane stage, for
+  the fit; with the reading off a pass reads it only where it decides a
+  measured surface's bits, after the turn, so a call that measures no
+  surface reads none, as before the reading was built.
 - **The colour reading shares the colour test's arithmetic.** A crop is
   taken into the common colour space and a pair's expected variance read
   by `ColourTest::crop` and `ColourTest::pair` in
@@ -1214,7 +1268,8 @@ none has been varied one at a time.
   the two cannot differ in the expected error. What is the step's own is
   the search, in `colour`.
 - **The passes.** `masked_plane` runs the Grown Plane stage once and then
-  `masked_pass` until a pass flags no further view over the limit. A pass
+  `masked_pass` until a pass flags no further view over the limit, which
+  with the colour reading off is after one pass. A pass
   is the masked fit, the surface and the turn. Each pass after the first
   starts from the plane the first started from and lays its views, its
   reference and its grid from the views that are left, so its answer is
@@ -1352,6 +1407,7 @@ Defaults are `MaskedPlaneNormalOptions::default()` in
 | `read_back_drop` | 0.01 | a fall in the fitted cells' mean match at the plane over this halves the step: their ZNCC there, or by colour one less their misfit there over twice the reference's variance |
 | `max_step_halvings` | 3 | halvings before the plane before the step is kept |
 | `warm_start` | `None` | a state a call on the same patch left |
+| `colour_reading` | `false` | read a point by colour where the colour test judges every view the step reads of it, and leave a view over the limit out of the fit (§ "The colour reading"); off, every point is read by ZNCC |
 | `fit` | `FitOptions::default()` | the reading the step ends with |
 
 ## Testing
@@ -1514,32 +1570,42 @@ The colour reading and the colour rule are tested end to end in
 [bench/tests/masked_plane_colour.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_colour.rs)
 on the demo scene's 79 five-view points, calibrated with no colour test
 stored, in a value given patch surfaces, with a square of one photograph
-tinted red at a corner of one point's tile. One view of five flagged at a
-texel leaves the texel in the surface. The view under the tint loses between 30 and 140 of
-its 576 bits, the block covering about 80 texels, and no other view loses
-one, while with no image calibrated the same photographs clear under a
-quarter of those texels; with every image but the tinted one calibrated,
-the point is read by ZNCC, its normal and codes are those of a value with
-no image calibrated, that view has exactly the bits of such a value, and a
-second tinted view of a calibrated image is cleared; a model with a
-vignetting curve that calibrates no image gives the normal, codes and bits
-of the same value with no model, reads no point by colour, and neither
-reads a colour test; a tint over the middle of the tile in the photograph
-of the stored bitmap's reference view, and one in that of the view the
-cells are cut from, leaves that view every bit while a tinted view that is
-neither loses its own, and the same tint in a view that is neither
-reference puts that view over the limit; a view under a wider tint is left
-out of the fit, keeps every bit the geometry gives it, and from one start
-the normal, the codes and the other views' bits are exactly those of the
-same track without that view's observation, while a view under the corner
-tint stays in the fit with its bits under the tint cleared; on a track of
-two views, one of a photograph tinted everywhere, the tinted view is
-flagged over the limit and named, and is not left out, since a fit needs
-two views, while with a third view it is left out; a photograph
-tinted everywhere changes the normal of a value with no image calibrated
-by under a tenth of a degree and leaves the included texels as they were,
-and over the calibrated value, with the colour test read from the
-photographs as they were, its view is left out of the fit; and the bar and the
+tinted red at a corner of one point's tile. With the colour reading off,
+its default: the view under the tint loses between 30 and 140 of its 576
+bits, the block covering about 80 texels, and no other view loses one,
+while with no image calibrated the same photographs clear under a quarter
+of those texels; with every image but the tinted one calibrated, that view
+has exactly the bits of a value with no image calibrated, the codes are
+that value's, and a second tinted view of a calibrated image is cleared; a
+model with a vignetting curve that calibrates no image gives the normal,
+codes and bits of the same value with no model, reads no point by colour,
+and neither reads a colour test, with the reading off and on; a wide tint
+in the photograph of the stored bitmap's reference view, and in that of the
+view the cells are cut from, leaves that view every bit while a tinted view
+that is neither loses its own, and the same wide tint in a view that is
+neither reference clears at least 100 of its bits and leaves it in the fit;
+and a photograph tinted everywhere leaves the calibrated value's normal and
+codes exactly those of the value with no image calibrated, with no view
+left out. With the colour reading on: with every image but the tinted one
+calibrated the point is read by ZNCC, its normal and codes those of a value
+with no image calibrated, and with every image calibrated it is read by
+colour and says so; a tint over the middle of the tile in either reference
+view's photograph leaves that view every bit and no view left out, and in a
+view that is neither reference puts that view over the limit; a view under
+a wider tint is left out of the fit, keeps every bit the geometry gives it,
+and from one start the normal, the codes and the other views' bits are
+exactly those of the same track without that view's observation, while a
+view under the corner tint stays in the fit with its bits under the tint
+cleared, and with the reading off the view under the wider tint stays in
+the fit with at least 100 of its bits cleared; on a track of two views, one
+of a photograph tinted everywhere, the tinted view is flagged over the
+limit and named, and is not left out, since a fit needs two views, while
+with a third view it is left out; and a photograph tinted everywhere
+changes the normal of a value with no image calibrated by under a tenth of
+a degree and leaves the included texels as they were, while over the
+calibrated value, with the colour test read from the photographs as they
+were, its view is left out of the fit and the normal is another than the
+ZNCC reading's. The bar and the
 minimum region one point on the bench reads are those clearing inconsistent
 colour reports for the same value at its defaults, a version cloned from
 the value holds the same test and a cancelled call still gets it, a
@@ -1549,12 +1615,13 @@ bench measured. With views built as the viewer's bench builds them, a
 photograph for each image of a track that has no observation in one image
 and a one-pixel placeholder for that image, a call on a base with no test
 reads none and keeps none, reports `PhotographsMissing` with its sentence,
-reads the point by ZNCC, and writes exactly the codes and bits of the same
-call over a value with no image calibrated; fewer views than images is
-refused and not kept; and once the base holds the test read from every
-photograph, the same call with the same views reports `Applied`, reads the
-point by colour, says so in its sentence, and clears the tinted view's
-bits. Over the
+and writes exactly the codes and bits of the same call over a value with
+no image calibrated; fewer views than images is refused and not kept; and
+once the base holds the test read from every photograph, the same call
+with the same views reports `Applied`, writes the same codes and clears the
+tinted view's bits. With the colour reading on, such a call on a base with
+no test reads the point by ZNCC, and one on the base that holds the test
+reads it by colour and says so in its sentence. Over the
 same value with every observation in one image taken out, and a placeholder
 for that image as the viewer's whole-value runs give one, the test is read
 with the bar and minimum region read from all five photographs, a call
@@ -1602,7 +1669,10 @@ the track carries none; converted to patch surfaces, the track carries the
 point's unmeasured surface, the step measures one, and its commit stores the
 status, height codes and visibility bits `refine_normals` stores for the
 point, and run again on the track it turned, the step skips its Grown Plane
-stage for the measured surface.
+stage for the measured surface. Calibrated, the same point is read by ZNCC
+with no view left out by default, and by colour with
+`colour_reading=True`, its report listing the views left out and those over
+the colour limit as observation indexes.
 
 ## Non-goals
 

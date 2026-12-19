@@ -41,7 +41,7 @@ The masked-plane normal calls that test too, to decide the visibility bits
 of the views of a surface it measures (§ "What is written"), and reads the
 statistic's expected error for two crops of a plane through
 [inconsistent_colour/crop.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/crop.rs),
-to fit that plane by colour
+to fit that plane by colour under its colour reading
 ([masked-plane-normal.md § The colour reading](../bench/masked-plane-normal.md#the-colour-reading)).
 Python calls it as `SfmrReconstruction.clear_inconsistent_colour`
 ([python-bindings.md § "Clearing inconsistent colour"](../../python-bindings.md#clearing-inconsistent-colour)),
@@ -376,10 +376,12 @@ The two steps do not make the same decisions with the test. This step
 judges every view of a point, its reference view included, retires a view
 flagged over a limit and chooses another reference view for a point whose
 reference is flagged, and it leaves a point held or ranged by a constraint
-alone. The masked-plane normal retires nothing. A view it finds flagged
-over the same limit it leaves out of its fit, with the bits the surface's
-geometry gives it, so that this step finds the view as the geometry left
-it and decides whether to retire it. It leaves the bits of the stored
+alone. The masked-plane normal retires nothing. Under its colour reading, a
+setting that is off by default, a view it finds flagged over the same limit
+it leaves out of its fit, with the bits the surface's geometry gives it, so
+that this step finds the view as the geometry left it and decides whether
+to retire it; with the reading off it clears such a view's flagged texels
+as any other's. It leaves the bits of the stored
 bitmap's reference view, and of the view its cells are cut from, to the
 surface's geometry, and judges the views of a held or ranged point like any
 other's, since clearing a bit removes no observation.

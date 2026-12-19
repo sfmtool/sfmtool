@@ -350,8 +350,11 @@ pub(crate) struct RowsColour<'a> {
     /// The colour test of the reconstruction, where it has one: a view it
     /// judges has its bits decided by it.
     pub(crate) test: Option<&'a ColourTest>,
-    /// What the run does with a view the test flags.
-    pub(crate) policy: FlaggedViewPolicy,
+    /// What the run does with a view the test flags over the limit, under
+    /// the colour reading; `None` without it, when no view is taken out for
+    /// being over the limit and the test decides the bits of every view it
+    /// judges.
+    pub(crate) policy: Option<FlaggedViewPolicy>,
     /// Whether the texels' membership is decided by the test too: the point
     /// is read by colour.
     pub(crate) membership: bool,
@@ -420,14 +423,14 @@ impl SurfaceCells {
     /// decided by agreement (see the module's documentation), and each
     /// image's visibility bits on the surface that leaves; with the images
     /// of the views the colour test flags on that surface over the limit of
-    /// `colour`'s policy.
+    /// `colour`'s policy, under the colour reading.
     ///
     /// A view the colour test of `colour` judges has its bits cleared where
     /// that test flags it, and any other view where its cell shift is
-    /// strongly against the surface. A view flagged over the limit, and a
-    /// view left out of the fit, has the bits the geometry gives it: the
-    /// step does not clear the bits of a view it does not take as a view of
-    /// the surface, and retires none.
+    /// strongly against the surface. Under the colour reading, a view flagged
+    /// over the limit, and a view left out of the fit, has the bits the
+    /// geometry gives it: the step does not clear the bits of a view it does
+    /// not take as a view of the surface, and retires none.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn rows(
         &self,
@@ -591,7 +594,9 @@ impl SurfaceCells {
         // A view flagged over the limit is not one this step takes as a
         // view of the surface: its bits are the geometry's, as are those of
         // a view left out of the fit.
-        let over_limit = colour.policy.over_limit_images(observations, &flags, true);
+        let over_limit = colour.policy.map_or_else(Vec::new, |policy| {
+            policy.over_limit_images(observations, &flags, true)
+        });
         let images: Vec<(u32, bool)> = observations
             .iter()
             .map(|o| (o.image, geometry_alone(o, &over_limit, colour.left_out)))

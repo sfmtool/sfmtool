@@ -122,6 +122,7 @@ pub enum NormalTurned {
         member_cells: usize,
         sigma_deg: f64,
         surface: Option<MaskedPlaneSurface>, // None: the value holds no patch surface
+        read_by_colour: bool, // the masked fit read the point by colour
     },
 }
 
@@ -255,7 +256,12 @@ pairwise-flow normal's
 notes"). The viewer's submenu offers it as *Masked Plane*, the wire as
 `method` `masked_plane`, its default, and `sfm xform` as a bare
 `--refine-normals` or `--refine-normals method=masked_plane`, each at its
-default options. Patch surfaces are a mode
+default options. The masked-plane normal's colour reading
+(`MaskedPlaneNormalOptions::colour_reading`, off by default) is the one
+setting of the step a caller other than Rust sets: the Python binding and
+`sfm xform` take it as `colour_reading`, and the viewer keeps it off
+([`masked-plane-normal.md`](masked-plane-normal.md) § "Why it is shaped
+this way"). Patch surfaces are a mode
 of the value: where the value holds them, for each point it turns it also
 measures the patch surface its plane ends on, reading the plane once more
 against every view, and turns the patch to that surface's normal at its
@@ -320,8 +326,10 @@ keeps its surface with every other column.
     `TooFewCells` or `NoReference` after it has stepped, and then keeps where
     its steps left the plane), `member_cells` the cells the last fitted
     round read, `sigma_deg` the masked fit's `σ` along its weakest
-    direction, and `surface` what it measured of the patch surface, `None`
-    in a value that holds no patch surface:
+    direction, `read_by_colour` whether its masked fit read the point by
+    colour, which it does only under its colour reading, and `surface` what
+    it measured of the patch surface, `None` in a value that holds no patch
+    surface:
     `MaskedPlaneSurface::Measured` with the surface's included texels, or why
     it measured none, `NoCellReading` (the masked fit fitted no round, or its
     reference does not see the plane it ends on), `NoCentreTexel`,
@@ -544,7 +552,7 @@ surface's rows or status differ from what the step measured.
 ### Stages and progress
 
 ```text
-colour test          the masked-plane normal over a calibrated value with patch surfaces whose colour model stores no colour test only
+colour test          the masked-plane normal over a calibrated value whose colour model stores no colour test, with patch surfaces or under the colour reading, only
 refine normals       counts "k of n points" and sets its fraction
 write back           counts the "patches" it renders and reads again
 ```
@@ -553,14 +561,16 @@ write back           counts the "patches" it renders and reads again
 value's colour test (its noise floors, bar and minimum region), once,
 before the first point, where the value's colour model does not store it;
 where it stores it the run takes it from the model, reads no photograph for
-it and has no such stage. The masked fit reads a point by colour with the
-test
-([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)),
-and the colour rule decides a measured surface's visibility bits with it
-([§ The colour rule](masked-plane-normal.md#the-colour-rule)).
+it and has no such stage. The colour rule decides a measured surface's
+visibility bits with it
+([masked-plane-normal.md § The colour rule](masked-plane-normal.md#the-colour-rule)),
+and under the colour reading the masked fit reads a point by colour with it
+([§ The colour reading](masked-plane-normal.md#the-colour-reading)).
 Under it are that reading's own phases, `read noise floors` and `read null
-views`. A run with another step, or over a value the test cannot be read
-from (no calibrated image, no inline keypoints), has no such stage.
+views`. A run with another step, a run of the masked-plane normal with its
+colour reading off over a value that holds no patch surface, and a run over
+a value the test cannot be read from (no calibrated image, no inline
+keypoints) have no such stage.
 `RefineNormalsReport::colour_test` says how the run's measured surfaces had
 their bits decided, by what that reading answered: `Applied`,
 `NotAvailable`, or `PhotographsMissing` where the views lacked the
@@ -696,7 +706,7 @@ point (32 finite points), 0.17 s per point against 0.045 s.
 ## Python binding
 
 `sfmtool.bench.refine_normals(recon, images, *, point_indexes=None,
-resolution=None, working_resolution=None, ...,
+colour_reading=None, resolution=None, working_resolution=None, ...,
 depth_likelihood_ratio_threshold=None, progress=None)`
 ([`bench/refine_normals.rs`](../../../crates/sfmtool-py/src/bench/refine_normals.rs))
 takes an `sfmtool.reconstruction.SfmrReconstruction` and `images` as
@@ -741,8 +751,10 @@ which make up `RefineNormalsStep::PairwiseFlow`. `max_pairs`, `resolution`
 and `fit`'s four keywords are taken by both steps and set the chosen step's.
 With `"masked_plane"` the grown plane's keywords set the Grown Plane
 stage's options (its `fit` keywords set both stages' readings), the masked
-fit runs at its defaults with no per-cell state, and a pairwise-flow keyword
-is refused.
+fit runs at its defaults with no per-cell state but for `colour_reading`
+(`None`, the default, leaves it `False`; `True` sets
+`MaskedPlaneNormalOptions::colour_reading`), and a pairwise-flow keyword
+is refused, as `colour_reading` is with the other two methods.
 A keyword only the other step takes is refused with `ValueError` naming it,
 rather than ignored, and so is an unknown `method`, with a message that lists
 the methods. `sfmtool.bench.REFINE_NORMALS_METHODS` is the tuple of the
@@ -767,7 +779,8 @@ names its outcomes. A turned point's dict adds `turn_deg` and `unchanged`,
 and `joined`, `low_confidence` and `agreement` where the grown plane turned
 it, `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
 normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
-outcome word), `masked_rounds`, `member_cells`, `sigma_deg` and `surface`
+outcome word), `masked_rounds`, `member_cells`, `sigma_deg`,
+`read_by_colour` and `surface`
 (`MaskedPlaneSurface::name`; left out in a value that holds no patch
 surface), with `included_texels` beside a `"measured"`
 one, where the masked-plane normal
@@ -912,10 +925,14 @@ on the same point, turned with the masked fit's numbers, no surface measured
 or added, and no other point touched, and on the same file given patch
 surfaces, with a measured patch surface from `method="masked_plane"`, which the returned value holds and a
 saved file of it verifies, and which the grown plane run on that value then
-discards, leaving the point unmeasured with every code 0; a flow keyword
+discards, leaving the point unmeasured with every code 0; on that file
+calibrated, point 2 read by ZNCC by default and by colour with
+`colour_reading=True`, its `read_by_colour` saying so and its normal another;
+a flow keyword
 reaching the step (a flow patch wider than every crop makes point 2
 `"undetermined"`), every keyword of the step taken, and an unknown method, a
-keyword of the other step and the step's own refusals raised as `ValueError`;
+keyword of the other step, `colour_reading` with another method than the
+masked plane, and the step's own refusals raised as `ValueError`;
 `REFINE_NORMALS_METHODS` lists the masked plane first.
 
 ## Non-goals

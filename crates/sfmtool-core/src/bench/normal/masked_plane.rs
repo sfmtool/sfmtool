@@ -22,12 +22,13 @@
 //! halved, and the rounds stop when the fitted tilt is small, when a step
 //! turns back within its σ, or when no shorter step is accepted.
 //!
-//! A point whose every view the value's colour test judges is read by
-//! colour: its crops are taken into the common colour space and compared as
-//! they are, a shift being the displacement of least misfit where the ZNCC
-//! reading takes that of greatest ZNCC, and a view the colour test flags
-//! over its limit on the measured surface is left out of the fit. Every
-//! other point is read by ZNCC.
+//! With [`MaskedPlaneNormalOptions::colour_reading`], a point whose every
+//! view the value's colour test judges is read by colour: its crops are
+//! taken into the common colour space and compared as they are, a shift
+//! being the displacement of least misfit where the ZNCC reading takes that
+//! of greatest ZNCC, and a view the colour test flags over its limit on the
+//! measured surface is left out of the fit. Every other point, and every
+//! point without that setting, is read by ZNCC.
 //!
 //! - `cells`: the renders cut into cells, each view's reading of them, the
 //!   heights, the classes and the mask;
@@ -38,7 +39,7 @@
 //! - `surface`: the patch surface measured from the last plane's cells, in
 //!   a value that holds patch surfaces.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use nalgebra::{Point3, Vector3};
 
@@ -186,6 +187,13 @@ pub struct MaskedPlaneNormalOptions {
     /// placement it was left at, which is a masked fit's answer. The caller
     /// passes a state only for the placement it was left at. `None`.
     pub warm_start: Option<MaskedPlaneState>,
+    /// Whether the masked fit and the texels' membership read a point by
+    /// colour where the value's colour test judges every view the step reads
+    /// of it, and leave out of the fit a view the test flags over the limit
+    /// (`specs/core/bench/masked-plane-normal.md` § "The colour reading").
+    /// Off, every point is read by ZNCC and the colour test decides only the
+    /// visibility bits of the views of calibrated images. `false`.
+    pub colour_reading: bool,
     /// The reading the step ends with.
     pub fit: FitOptions,
 }
@@ -227,6 +235,7 @@ impl Default for MaskedPlaneNormalOptions {
             read_back_drop: 0.01,
             max_step_halvings: 3,
             warm_start: None,
+            colour_reading: false,
             fit,
         }
     }
@@ -347,8 +356,10 @@ impl MaskedPlaneNormalOptions {
 /// each next the farthest in angle from those chosen. Each round renders them on the
 /// current plane over the read square, finds each view's own offset, and
 /// cuts the square into cells; per cell and view, the shift beyond the
-/// offset is searched for, by colour where the value's colour test judges
-/// every view the step reads of the point and by ZNCC otherwise, and its
+/// offset is searched for, by colour under
+/// [`MaskedPlaneNormalOptions::colour_reading`] where the value's colour
+/// test judges every view the step reads of the point and by ZNCC otherwise,
+/// and its
 /// information taken from the reference's texture, only along the
 /// directions it locks against the noise. Per cell one height is fitted across the views along their
 /// parallax, and the cell is classed member, off the plane, fitting no one
@@ -393,14 +404,16 @@ impl MaskedPlaneNormalOptions {
 /// hide it, and the view's photograph does not disagree with the surface
 /// there: by colour for a view of an image the value's colour model
 /// calibrates, where the point has two such views, and by the view's cell
-/// shift otherwise. A view the colour test flags over the limit of clearing
-/// inconsistent colour keeps the bits the geometry gives it and is left out
-/// of the fit, which is run again without it ([`MaskedPlaneFit::left_out`]).
+/// shift otherwise. Under [`MaskedPlaneNormalOptions::colour_reading`], a
+/// view the colour test flags over the limit of clearing inconsistent colour
+/// keeps the bits the geometry gives it and is left out of the fit, which is
+/// run again without it ([`MaskedPlaneFit::left_out`]).
 /// The colour test is the one clearing inconsistent colour applies
 /// ([`clear_inconsistent_colour`](crate::reconstruction::inconsistent_colour::clear_inconsistent_colour)),
 /// against the noise floors, the bar and the minimum region that step reads
 /// from a reconstruction at its default options. They are read from
-/// `edited`'s base on the first call over it, which
+/// `edited`'s base on the first call over it that measures a surface, or
+/// under the colour reading on the first call over it, which
 /// renders every view of the base's points and reports the phases `read
 /// noise floors` and `read null views`, and kept by the base for every later
 /// call. The view the cells are cut from and the observation the track's
@@ -541,7 +554,7 @@ struct Pass {
     rows: Option<Result<surface::MeasuredRows, surface::NoSurface>>,
     /// The images of the views the colour test flags over the policy's limit
     /// ([`FlaggedViewPolicy::over_limit`]) on the surface this pass
-    /// measured.
+    /// measured, under the colour reading; empty without it.
     over_limit: Vec<u32>,
     /// How many views the pass's fit could read: the `in` views with a
     /// direction that were not left out.
@@ -552,11 +565,12 @@ struct Pass {
 /// texels a side where that is given, for a track and settings
 /// [`masked_plane_normal`] has checked, inside its phase.
 ///
-/// The masked fit and the surface are run in passes. A view the colour test
+/// The masked fit and the surface are run in passes. Under
+/// [`MaskedPlaneNormalOptions::colour_reading`], a view the colour test
 /// flags over the limit on the surface a pass measured is left out of the
 /// next pass's fit, which starts again from the same plane, until a pass
 /// flags no further view over the limit or fewer than two views would be
-/// left to fit.
+/// left to fit. Without it there is one pass.
 #[allow(clippy::type_complexity)]
 fn masked_plane(
     track: &EditableTrack,
@@ -597,24 +611,15 @@ fn masked_plane(
         }
         MaskedPlaneStart::GrownPlaneFirst => None,
     };
-    // The colour test of the value the step runs on, read on the first call
-    // that has the photograph of every image a point observes. The masked
-    // fit reads by colour with it, and the surface's bits are decided by it.
-    let answer = match edited.base_colour_test(images, pool, progress) {
-        Ok(answer) => answer,
-        Err(BaseColourTestError::Cancelled) => return Err(NormalError::Cancelled),
-        Err(BaseColourTestError::Photograph(e)) => return Err(NormalError::from(e)),
-        Err(BaseColourTestError::ViewsMissing { got, expected }) => {
-            return Err(NormalError::Evaluate(EvaluateError::ViewsMissing {
-                got,
-                expected,
-            }))
-        }
-    };
-    let used = MaskedPlaneColourTest::of_answer(&answer);
-    let colour = match answer {
-        BaseColourTest::Read(test) => Some(test),
-        BaseColourTest::NotAvailable | BaseColourTest::PhotographsMissing => None,
+    // The colour test of the value the step runs on, which decides the
+    // surface's bits. Under the colour reading it is read here, before the
+    // fit, which reads by colour with it; otherwise where a pass decides a
+    // measured surface's bits.
+    let mut value_test = ValueColourTest::new(edited, images, pool);
+    let fit_colour = if options.colour_reading {
+        value_test.read(progress)?
+    } else {
+        None
     };
     let (mut grown_plane, from) = match options.start {
         MaskedPlaneStart::GrownPlaneFirst if grown_plane_skipped.is_some() => (None, track.clone()),
@@ -638,8 +643,10 @@ fn masked_plane(
         MaskedPlaneStart::Given => (None, track.clone()),
     };
     // What the run does with a view the colour test flags is decided here,
-    // once, and carried to every reading that asks.
-    let policy = FlaggedViewPolicy::STRICT;
+    // once, and carried to every reading that asks. Without the colour
+    // reading there is no policy: no view is left out for being over the
+    // limit, and the test decides the bits of every view it judges.
+    let policy = options.colour_reading.then_some(FlaggedViewPolicy::STRICT);
     let mut left_out: Vec<u32> = Vec::new();
     loop {
         let mut pass = masked_pass(
@@ -652,7 +659,8 @@ fn masked_plane(
             pool,
             options,
             surface_resolution,
-            colour.as_deref(),
+            fit_colour.as_deref(),
+            &mut value_test,
             policy,
             &left_out,
             progress,
@@ -673,15 +681,79 @@ fn masked_plane(
             .rows
             .as_ref()
             .and_then(|rows| rows.as_ref().ok())
-            .map(|_| used);
+            .and_then(|_| value_test.used());
         return Ok((pass.turned, pass.report, pass.rows, colour_test));
+    }
+}
+
+/// The colour test of the value the step runs on, read on the first reading
+/// of a call that asks for it and kept for the call's later ones.
+struct ValueColourTest<'a, 'v> {
+    edited: &'a EditedReconstruction,
+    images: &'a [ProjectedImage<'v>],
+    pool: &'a RegionPool,
+    /// The test where the value has one to hand, and how the report names
+    /// the answer; `None` until it is read.
+    answer: Option<(Option<Arc<ColourTest>>, MaskedPlaneColourTest)>,
+}
+
+impl<'a, 'v> ValueColourTest<'a, 'v> {
+    fn new(
+        edited: &'a EditedReconstruction,
+        images: &'a [ProjectedImage<'v>],
+        pool: &'a RegionPool,
+    ) -> Self {
+        Self {
+            edited,
+            images,
+            pool,
+            answer: None,
+        }
+    }
+
+    /// The test, where the value has one to hand: the base's, which is read
+    /// on the first call over the base that has the photograph of every
+    /// image a point observes, where the base's colour model does not store
+    /// it.
+    fn read(&mut self, progress: &Progress<'_>) -> Result<Option<Arc<ColourTest>>, NormalError> {
+        if let Some((test, _)) = &self.answer {
+            return Ok(test.clone());
+        }
+        let answer = match self
+            .edited
+            .base_colour_test(self.images, self.pool, progress)
+        {
+            Ok(answer) => answer,
+            Err(BaseColourTestError::Cancelled) => return Err(NormalError::Cancelled),
+            Err(BaseColourTestError::Photograph(e)) => return Err(NormalError::from(e)),
+            Err(BaseColourTestError::ViewsMissing { got, expected }) => {
+                return Err(NormalError::Evaluate(EvaluateError::ViewsMissing {
+                    got,
+                    expected,
+                }))
+            }
+        };
+        let used = MaskedPlaneColourTest::of_answer(&answer);
+        let test = match answer {
+            BaseColourTest::Read(test) => Some(test),
+            BaseColourTest::NotAvailable | BaseColourTest::PhotographsMissing => None,
+        };
+        self.answer = Some((test.clone(), used));
+        Ok(test)
+    }
+
+    /// How the report names the answer, where the test was read.
+    fn used(&self) -> Option<MaskedPlaneColourTest> {
+        self.answer.as_ref().map(|&(_, used)| used)
     }
 }
 
 /// One pass of the masked fit from `from`, the track the Grown Plane stage
 /// left (or `track` where it did not run), without the views of the images
-/// `left_out`, and of the surface it measures. `colour` is the colour test
-/// of the value, where it has one.
+/// `left_out`, and of the surface it measures. `fit_colour` is the colour
+/// test of the value under the colour reading, where it has one; `value_test`
+/// gives it for the surface's bits; and `policy` is what the run does with a
+/// view the test flags over the limit, under the colour reading.
 #[allow(clippy::too_many_arguments)]
 fn masked_pass(
     track: &EditableTrack,
@@ -693,8 +765,9 @@ fn masked_pass(
     pool: &RegionPool,
     options: &MaskedPlaneNormalOptions,
     surface_resolution: Option<usize>,
-    colour: Option<&ColourTest>,
-    policy: FlaggedViewPolicy,
+    fit_colour: Option<&ColourTest>,
+    value_test: &mut ValueColourTest<'_, '_>,
+    policy: Option<FlaggedViewPolicy>,
     left_out: &[u32],
     progress: &Progress<'_>,
 ) -> Result<Pass, NormalError> {
@@ -724,7 +797,7 @@ fn masked_pass(
     // The point is read by colour where the colour test judges every view
     // the step reads of it: one view it does not judge, and every reading
     // of the point is by ZNCC.
-    let colour_fit = colour.filter(|test| {
+    let colour_fit = fit_colour.zip(policy).filter(|(test, _)| {
         attempted.len() >= 2 && attempted.iter().all(|&(_, image)| test.judges_image(image))
     });
     let reader = Reader {
@@ -742,7 +815,7 @@ fn masked_pass(
             .iter()
             .map(|view| Mutex::new(ViewRegions::new(view.source, pool)))
             .collect(),
-        colour: colour_fit.map(|test| ColourViews {
+        colour: colour_fit.map(|(test, policy)| ColourViews {
             test,
             policy,
             images: chosen.iter().map(|&k| attempted[k].1).collect(),
@@ -785,7 +858,7 @@ fn masked_pass(
                     .iter()
                     .map(|view| Mutex::new(ViewRegions::new(view.source, pool)))
                     .collect(),
-                colour: colour_fit.map(|test| ColourViews {
+                colour: colour_fit.map(|(test, policy)| ColourViews {
                     test,
                     policy,
                     images: order.iter().map(|&k| attempted[k].1).collect(),
@@ -927,6 +1000,7 @@ fn masked_pass(
         None => None,
         Some(Err(e)) => Some(Err(e)),
         Some(Ok((cells, cell_surface, heights, reach))) => {
+            let test = value_test.read(progress)?;
             let texels = progress.detail_phase("texels");
             let (rows, over) = cells.rows(
                 cell_surface,
@@ -935,7 +1009,7 @@ fn masked_pass(
                 &observed_images(&turned),
                 images,
                 surface::RowsColour {
-                    test: colour,
+                    test: test.as_deref(),
                     policy,
                     membership: colour_fit.is_some(),
                     left_out,
@@ -951,7 +1025,8 @@ fn masked_pass(
     // square of the frame it turned the patch to, so that a view that shows
     // something else is left out of the next pass also where it kept this
     // one from measuring a surface, and in a value that holds no surface.
-    if let (Some(test), false) = (colour, matches!(rows, Some(Ok(_)))) {
+    // Under the colour reading alone: without it no view is left out.
+    if let (Some(test), Some(policy), false) = (fit_colour, policy, matches!(rows, Some(Ok(_)))) {
         let phase = progress.detail_phase("colour test");
         over_limit = surface::SurfaceCells::over_limit_on_flat(
             test,

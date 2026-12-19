@@ -538,8 +538,11 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
         "masked_rounds",
         "member_cells",
         "sigma_deg",
+        "read_by_colour",
     }
     assert turned["outcome"] == "turned"
+    # The colour model calibrates no image, and the colour reading is off.
+    assert turned["read_by_colour"] is False
     assert report["measured_surfaces"] == 0
     assert turned["masked_outcome"] in {
         "converged",
@@ -607,6 +610,24 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
     assert valid, errors
 
 
+def test_the_colour_reading_reaches_the_masked_plane_normal():
+    """On seoul_bull v02 calibrated, every image of point 2 is calibrated:
+    the masked-plane normal reads it by ZNCC by default and by colour with
+    ``colour_reading=True``, and the turned normal differs."""
+    recon = SfmrReconstruction.load(
+        str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
+    )
+    images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+    calibrated, _ = recon.calibrate_colour_model(images)
+    off, report_off = refine_normals(calibrated, images, point_indexes=[2])
+    on, report_on = refine_normals(
+        calibrated, images, point_indexes=[2], colour_reading=True
+    )
+    assert report_off["points"][2]["read_by_colour"] is False
+    assert report_on["points"][2]["read_by_colour"] is True
+    assert not np.array_equal(np.asarray(off.normals)[2], np.asarray(on.normals)[2])
+
+
 def test_a_method_and_its_keywords_are_checked(ground_truth, images):
     # The methods the binding takes are the ones it lists, the default first,
     # and the refusal of another names them.
@@ -624,6 +645,16 @@ def test_a_method_and_its_keywords_are_checked(ground_truth, images):
         refine_normals(ground_truth, images, rounds=1)
     with pytest.raises(ValueError, match="flow_patch_size is a keyword"):
         refine_normals(ground_truth, images, method="grown_plane", flow_patch_size=8)
+    # The masked-plane normal's own keyword is refused by the other steps,
+    # whatever its value.
+    for method in ("grown_plane", "pairwise_flow"):
+        for value in (True, False):
+            with pytest.raises(
+                ValueError, match="colour_reading is a keyword of the masked plane"
+            ):
+                refine_normals(
+                    ground_truth, images, method=method, colour_reading=value
+                )
     # The masked-plane normal takes the grown plane's keywords for its Grown
     # Plane stage, refuses the pairwise flow's, and checks them.
     with pytest.raises(ValueError, match="rounds is a keyword of the pairwise"):
