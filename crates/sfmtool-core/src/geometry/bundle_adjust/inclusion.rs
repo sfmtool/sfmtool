@@ -1159,7 +1159,7 @@ pub struct TrackReport {
 /// observation aside with it; a point that holds one and was set aside is
 /// re-admitted. A point `constrained` marks, one whose position or distance
 /// the caller owns (a held or ranged point of the solve's
-/// [`PointConstraints`](super::PointConstraints)), is never set aside either,
+/// [`PointConstraints`]), is never set aside either,
 /// and one that was set aside is re-admitted: the caller placed it, so its
 /// track's fit is not the test's to judge, while its observations are still
 /// tested one by one by the mismatch test. Points at infinity are tested as
@@ -1176,7 +1176,9 @@ pub struct TrackReport {
 /// to, an index out of range, a residual norm that is negative or `NaN`, a
 /// noise level that is not positive and finite, an `inlier_sigmas` that is
 /// not positive, and a `readmit_sigmas` that is not positive or is over
-/// `inlier_sigmas`. Nothing is written on an error.
+/// `inlier_sigmas`, and a `protected` or `constrained` mask not as long as the
+/// observations or the points. Nothing is written on an error.
+#[allow(clippy::too_many_arguments)]
 pub fn decide_tracks(
     residual_norms: &[f64],
     obs_img: &[u32],
