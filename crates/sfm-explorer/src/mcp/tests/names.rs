@@ -365,11 +365,10 @@ fn track_view_names_its_boxes_and_its_icon_buttons() {
 
 // ── Dialogs ─────────────────────────────────────────────────────────────
 
-/// The text inputs and dropdowns of the Go to Point, Save As Minimal and
-/// Bundle Adjust dialogs are named: each text input by the label before it,
-/// and the schedule's preset dropdown, which has no text beside it, by a
-/// name of its own. Load Demo Data's number box is checked with the chrome
-/// that draws it, in the input tests.
+/// The controls of the Go to Point, Save As Minimal and Bundle Adjust
+/// dialogs are named: each text input by the label before it, and the Bundle
+/// Adjust dialog's decision steps' checkbox by its text. Load Demo Data's
+/// number box is checked with the chrome that draws it, in the input tests.
 #[test]
 fn the_dialogs_name_their_fields() {
     let mut state = AppState::new();
@@ -411,8 +410,12 @@ fn the_dialogs_name_their_fields() {
         "Workspace path recorded in the copy:",
     );
     assert_eq!(path["value"], json!("."), "{listing:#}");
-    the_role(&listing, "text_input", "Schedule");
-    the_role(&listing, "combo_box", "Schedule preset");
+    let steps = the_role(
+        &listing,
+        "check_box",
+        crate::bundle_adjust_prompt::DECISION_STEPS,
+    );
+    assert_eq!(steps["path"][0], json!("Bundle Adjust"), "{listing:#}");
     assert_all_named(&listing);
 }
 

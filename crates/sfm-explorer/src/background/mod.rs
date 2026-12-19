@@ -1309,6 +1309,8 @@ pub(crate) struct BundleAdjusted {
     pub(crate) text: String,
     /// The adjustment's report for each camera of the solve.
     pub(crate) cameras: Vec<sfmtool_core::CameraAdjustment>,
+    /// What the passes did and set aside, in the viewer's indexes.
+    pub(crate) passes: Option<crate::state::edits::AdjustedPasses>,
 }
 
 /// What a run of Fill Surface Gaps produced: the value, installed as
@@ -1390,6 +1392,11 @@ pub(crate) struct FinishedTask {
     /// cancelled.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) adjusted_cameras: Option<Vec<sfmtool_core::CameraAdjustment>>,
+    /// What a bundle adjustment's passes did and set aside, which
+    /// `bundle_adjust` answers with once it lands. `None` for every other
+    /// operation, and for a run that was refused or cancelled.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) adjusted_passes: Option<Box<crate::state::edits::AdjustedPasses>>,
     /// What a run of Fill Surface Gaps found and wrote, which
     /// `fill_surface_gaps` answers with once it lands: the report, and the
     /// version the run made, `None` where it wrote no fill-in and pushed
@@ -2114,6 +2121,7 @@ impl AppState {
             found_points: None,
             switched_camera: None,
             adjusted_cameras: None,
+            adjusted_passes: None,
             filled_surface_gaps: None,
             changed: false,
             took: Duration::ZERO,
@@ -2285,6 +2293,7 @@ impl AppState {
         let mut switched_camera = None;
         // An adjustment's report per camera, kept for the reply.
         let mut adjusted_cameras = None;
+        let mut adjusted_passes = None;
         // A Fill Surface Gaps run's report and the bar its agreement count is
         // stated at, kept with the version it makes and for the reply.
         let mut filled_report = None;
@@ -2334,8 +2343,10 @@ impl AppState {
                     version_label,
                     text,
                     cameras,
+                    passes,
                 } = *run;
                 adjusted_cameras = Some(cameras);
+                adjusted_passes = passes.map(Box::new);
                 Finished::Produced {
                     value,
                     map,
@@ -2645,6 +2656,7 @@ impl AppState {
             found_points,
             switched_camera: switched_camera.filter(|_| outcome.is_ok()),
             adjusted_cameras: adjusted_cameras.filter(|_| outcome.is_ok()),
+            adjusted_passes: adjusted_passes.filter(|_| outcome.is_ok()),
             filled_surface_gaps,
             changed: installed.is_some(),
             took,

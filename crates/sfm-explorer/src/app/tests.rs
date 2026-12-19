@@ -13,7 +13,7 @@ use crate::state::AppState;
 /// Run the adjustment the way the viewer does, and wait for it.
 fn adjust(state: &mut AppState, id: crate::scene::ReconId) {
     state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("the fixture is well posed");
     state.finish_background_tasks();
 }

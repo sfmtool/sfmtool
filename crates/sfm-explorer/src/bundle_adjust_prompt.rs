@@ -11,11 +11,12 @@
 //! images' focal length and principal point are, and on an `SFMTOOL_PINHOLE`
 //! camera whether each image's radial correction and rolling-shutter rates are,
 //! with the scanlines the rates are read on -- one about the points: whether a
-//! point may cross between a position and a direction -- and the trim schedule.
-//! That is the whole dialog: two lines per camera, of three shared and four
-//! per-image checkboxes and the Scanlines choice, the crossing checkbox,
-//! the schedule's text box with its presets, `Run` and `Cancel`. Everything
-//! else about the solve is the core function's defaults. A spline
+//! point may cross between a position and a direction -- and one about the
+//! observations: whether the decision steps run between solves. That is the
+//! whole dialog: two lines per camera, of three shared and four per-image
+//! checkboxes and the Scanlines choice, the crossing checkbox, the decision
+//! steps' checkbox, `Run` and `Cancel`. Everything else about the solve is the
+//! core function's defaults. A spline
 //! camera's coefficient count and domain are not the adjustment's to change:
 //! they are a refit of that camera, made from the Camera Intrinsics panel's
 //! `Switch Model…` proposal (`crate::camera_model_proposal`).
@@ -26,11 +27,13 @@
 use std::collections::HashMap;
 
 use sfmtool_core::camera::RollingShutterScanlines;
-use sfmtool_core::geometry::{BaSchedule, FreePointPolicy, DEFAULT_SCHEDULE};
+use sfmtool_core::geometry::{
+    AdjustmentPassesOptions, FreePointPolicy, ImageClassOptions, MismatchOptions, TrackOptions,
+};
 use sfmtool_core::reconstruction::bundle_adjust::{
-    check_schedule, distortion_is_releasable, focal_is_releasable,
-    image_radial_bspline_is_releasable, image_rolling_shutter_is_releasable, CameraRelease,
-    ImageAdjustmentParameter, RollingShutterScanlinesChoice,
+    distortion_is_releasable, focal_is_releasable, image_radial_bspline_is_releasable,
+    image_rolling_shutter_is_releasable, CameraRelease, ImageAdjustmentParameter,
+    RollingShutterScanlinesChoice,
 };
 use sfmtool_core::reconstruction::switch_camera_model::varied_image_adjustments;
 use sfmtool_core::{CameraModel, EditedReconstruction};
@@ -59,81 +62,54 @@ pub(crate) fn refusal(edited: &EditedReconstruction) -> Option<String> {
         .then(|| "No image of this reconstruction carries a pose.".to_string())
 }
 
-/// The schedules the preset drop-down fills the text box with, by the name it
-/// lists them under: the core function's default, which trims outliers, and
-/// one round whose trim never removes an observation, under a loss scale wide
-/// enough that the solve is close to least squares.
-pub(crate) const SCHEDULE_PRESETS: [(&str, &[BaSchedule]); 2] = [
-    ("Default (trims outliers)", &DEFAULT_SCHEDULE),
-    (
-        "Keep every observation",
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 1000.0,
-        }],
-    ),
-];
+/// The loss scale of the one solve the adjustment runs with the decision
+/// steps off, in units of the noise level: 8000, which is 1000 px at σ = 1/8
+/// px, where the passes' default 40, 16 and 8 are 5, 2 and 1 px. So much
+/// wider than the residuals, it makes the solve close to least squares.
+pub(crate) const EVERY_OBSERVATION_LOSS_SCALE_SIGMAS: f64 = 8000.0;
 
-/// `schedule` as the text box writes it: each round `(trim_px, loss_scale)`,
-/// separated by spaces, with an unbounded trim written `inf`. The default
-/// schedule reads `(50, 5) (12, 2) (4, 1)`.
-pub(crate) fn schedule_text(schedule: &[BaSchedule]) -> String {
-    schedule
-        .iter()
-        .map(|round| format!("({}, {})", round.trim_px, round.loss_scale))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The schedule the text box states, or why it states none, as the sentence
-/// the greyed `Run` button carries.
+/// The settings of the adjustment in passes with the decision steps on or
+/// off.
 ///
-/// The text is a sequence of `(trim_px, loss_scale)` rounds, with spaces or
-/// commas between them; `inf` is an unbounded trim. Once the text reads as
-/// numbers, whether they are a schedule is [`check_schedule`]'s question, so
-/// the dialog refuses what the core function refuses, in its words.
-pub(crate) fn parse_schedule(text: &str) -> Result<Vec<BaSchedule>, String> {
-    let mut rounds = Vec::new();
-    let mut rest = text.trim();
-    while !rest.is_empty() {
-        let n = rounds.len() + 1;
-        let Some(open) = rest.strip_prefix('(') else {
-            return Err(format!(
-                "Round {n} does not start with '('. Write each round as (trim px, loss scale)."
-            ));
-        };
-        let Some(close) = open.find(')') else {
-            return Err(format!("Round {n} has no closing ')'."));
-        };
-        let inner = &open[..close];
-        let number = |field: &str| field.trim().parse::<f64>().ok();
-        let round = match inner.split(',').collect::<Vec<_>>()[..] {
-            [trim, loss] => number(trim).zip(number(loss)),
-            _ => None,
-        };
-        let Some((trim_px, loss_scale)) = round else {
-            return Err(format!(
-                "Round {n}, ({inner}), is not two numbers (trim px, loss scale)."
-            ));
-        };
-        rounds.push(BaSchedule {
-            trim_px,
-            loss_scale,
-        });
-        rest = open[close + 1..].trim_start();
-        rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
+/// On, the passes' own defaults. Off, one plain solve over every observation:
+/// one pass, with no guard, under [`EVERY_OBSERVATION_LOSS_SCALE_SIGMAS`], and
+/// the steps after it set to decide nothing -- the mismatch test sets nothing
+/// aside, the image classes count every valid residual as within and never
+/// class an image stuck, so no image is resected, and the track test counts
+/// every valid residual of an image with an observation. The track test's
+/// `min_track` stays at its default of 2, so a point with one valid
+/// observation, which the solve cannot place, is still set aside and deleted.
+/// The one pass settles whatever it changed, so the passes end settled.
+///
+/// Both settings run the same function and report through the same
+/// `BundleAdjustPasses`, so the Action Log and the wire read one report
+/// either way.
+pub(crate) fn passes_options(decision_steps: bool) -> AdjustmentPassesOptions {
+    if decision_steps {
+        return AdjustmentPassesOptions::default();
     }
-    check_schedule(&rounds).map_err(|e| {
-        let why = e.to_string();
-        let mut chars = why.chars();
-        let first: String = chars
-            .next()
-            .into_iter()
-            .flat_map(char::to_uppercase)
-            .collect();
-        format!("{first}{}.", chars.as_str())
-    })?;
-    Ok(rounds)
+    AdjustmentPassesOptions {
+        loss_scale_sigmas: vec![EVERY_OBSERVATION_LOSS_SCALE_SIGMAS],
+        guard_sigmas: f64::INFINITY,
+        classes: ImageClassOptions {
+            inlier_sigmas: f64::INFINITY,
+            stuck_fraction: 0.0,
+            min_observations: 1,
+            ..ImageClassOptions::default()
+        },
+        mismatch: MismatchOptions {
+            set_aside_sigmas: f64::INFINITY,
+            ..MismatchOptions::default()
+        },
+        tracks: TrackOptions {
+            inlier_sigmas: f64::INFINITY,
+            ..TrackOptions::default()
+        },
+        max_passes: 1,
+        settled_fraction: 1.0,
+        settled_sigma_fall: 1.0,
+        ..AdjustmentPassesOptions::default()
+    }
 }
 
 /// One camera the posed images use, as its row in the dialog shows it: which
@@ -274,6 +250,10 @@ impl BundleAdjustGates {
     }
 }
 
+/// The decision steps' checkbox, named by its text in the accessibility tree
+/// and `get_widgets`.
+pub(crate) const DECISION_STEPS: &str = "Set aside observations and points that do not fit";
+
 /// What the user asked for, once they pressed `Run`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BundleAdjustAnswer {
@@ -287,9 +267,8 @@ pub(crate) struct BundleAdjustAnswer {
     /// Whether the free points cross between a position and a direction: the
     /// core function's default unless the user cleared the checkbox.
     pub(crate) free_points: FreePointPolicy,
-    /// The trim schedule the text box stated, already checked by
-    /// [`check_schedule`].
-    pub(crate) schedule: Vec<BaSchedule>,
+    /// Whether the decision steps run between solves ([`passes_options`]).
+    pub(crate) decision_steps: bool,
     /// The scanlines each camera's rolling-shutter rates are solved on, one
     /// entry per camera in the node's image set: the row's Scanlines choice
     /// for a camera whose rates the row releases, and `None` for every other
@@ -299,28 +278,29 @@ pub(crate) struct BundleAdjustAnswer {
 
 impl BundleAdjustAnswer {
     /// The options the adjustment runs with: the answer's releases, free-point
-    /// policy, schedule and scanlines, and the core function's defaults for
-    /// everything else, the per-image prior's widths among them.
-    pub(crate) fn options(self) -> sfmtool_core::BundleAdjustOptions {
+    /// policy and scanlines, and the core function's defaults for everything
+    /// else, the per-image prior's widths among them. The passes' settings
+    /// are [`Self::decision_steps`]', which `AppState::start_bundle_adjust`
+    /// takes beside these and sets.
+    pub(crate) fn options(&self) -> sfmtool_core::BundleAdjustOptions {
         sfmtool_core::BundleAdjustOptions {
-            releases: self.releases,
+            releases: self.releases.clone(),
             free_points: self.free_points,
-            schedule: Some(self.schedule),
-            rolling_shutter_scanlines: self.rolling_shutter_scanlines,
+            rolling_shutter_scanlines: self.rolling_shutter_scanlines.clone(),
             ..sfmtool_core::BundleAdjustOptions::default()
         }
     }
 }
 
-/// The dialog, what it remembers while it is up, and the schedule last run on
-/// each node.
+/// The dialog, what it remembers while it is up, and whether the decision
+/// steps ran in the last adjustment of each node.
 #[derive(Default)]
 pub(crate) struct BundleAdjustPrompt {
     pending: Option<Pending>,
-    /// The schedule of the last adjustment started on each node this session,
-    /// from the dialog or the wire, which the dialog opens with on that node.
-    /// A node with no entry opens with the core function's default.
-    last_schedule: HashMap<ReconId, Vec<BaSchedule>>,
+    /// Whether the decision steps ran in the last adjustment started on each
+    /// node this session, from the dialog or the wire, which the dialog's
+    /// checkbox opens on there. A node with no entry opens with them on.
+    last_decision_steps: HashMap<ReconId, bool>,
 }
 
 /// One camera row's seven checkboxes and its Scanlines choice, as the user
@@ -394,8 +374,8 @@ struct Pending {
     /// The crossing checkbox, ticked to start with: the core function's
     /// default.
     free_points_cross: bool,
-    /// The schedule's text box, as the user left it.
-    schedule_text: String,
+    /// The decision steps' checkbox.
+    decision_steps: bool,
 }
 
 impl Pending {
@@ -466,15 +446,12 @@ impl BundleAdjustPrompt {
     /// ticked where its camera already varies that parameter, since the
     /// reconstruction already makes that claim, and clear elsewhere. Each
     /// Scanlines choice starts on its camera's stored setting, or `Unknown`
-    /// where it stores none. The schedule starts as the one last run on
-    /// `recon` this session, or the core function's default.
+    /// where it stores none. The decision steps' checkbox starts as the last
+    /// adjustment of `recon` this session ran them, or ticked.
     pub(crate) fn ask(&mut self, recon: ReconId, label: String, gates: BundleAdjustGates) {
         if self.pending.is_none() {
             let rows = gates.cameras.iter().map(RowState::opening).collect();
-            let schedule = self
-                .last_schedule
-                .get(&recon)
-                .map_or(&DEFAULT_SCHEDULE[..], Vec::as_slice);
+            let decision_steps = self.last_decision_steps.get(&recon).copied();
             self.pending = Some(Pending {
                 recon,
                 label,
@@ -483,22 +460,23 @@ impl BundleAdjustPrompt {
                 free_points_cross: sfmtool_core::BundleAdjustOptions::default()
                     .free_points
                     .cross,
-                schedule_text: schedule_text(schedule),
+                decision_steps: decision_steps.unwrap_or(true),
             });
         }
     }
 
-    /// Remember `schedule` as the one last run on `recon`, so the dialog opens
-    /// with it there. Called when an adjustment starts, whoever asked for it.
-    pub(crate) fn remember_schedule(&mut self, recon: ReconId, schedule: &[BaSchedule]) {
-        self.last_schedule.insert(recon, schedule.to_vec());
+    /// Remember whether the decision steps ran in the adjustment just started
+    /// on `recon`, so the dialog's checkbox opens on it there. Called when an
+    /// adjustment starts, whoever asked for it.
+    pub(crate) fn remember_decision_steps(&mut self, recon: ReconId, decision_steps: bool) {
+        self.last_decision_steps.insert(recon, decision_steps);
     }
 
-    /// What the open dialog's Schedule box holds, for a test that opens the
-    /// dialog through the state.
+    /// What the open dialog's decision steps' checkbox holds, for a test that
+    /// opens the dialog through the state.
     #[cfg(test)]
-    pub(crate) fn schedule_box(&self) -> Option<&str> {
-        self.pending.as_ref().map(|p| p.schedule_text.as_str())
+    pub(crate) fn decision_steps_box(&self) -> Option<bool> {
+        self.pending.as_ref().map(|p| p.decision_steps)
     }
 
     /// Draw one frame, returning the answer on the frame `Run` is pressed.
@@ -535,15 +513,22 @@ impl BundleAdjustPrompt {
                      do not, so a point can cross between the two. Cleared, every point \
                      keeps the representation it has.",
                 );
+                ui.checkbox(&mut pending.decision_steps, DECISION_STEPS)
+                    .on_hover_text(
+                        "Run the adjustment in passes. Between solves it measures the noise \
+                         of the residuals, sets aside the observations and the points that do \
+                         not fit at that noise, takes back those that fit again, and re-poses \
+                         an image the solve left stuck. The points still set aside at the \
+                         end are deleted, and the Action Log lists what was set aside and the \
+                         stuck and unconstrained images. Cleared, one solve over every \
+                         observation, close to least squares: on a reconstruction whose bad \
+                         observations have already been removed, this keeps the observations \
+                         of distant points, which hold the focal length against the cameras' \
+                         distance from the scene.",
+                    );
                 ui.add_space(8.0);
-                schedule_row(ui, &mut pending.schedule_text);
-                ui.add_space(8.0);
-                let refusal = parse_schedule(&pending.schedule_text).err();
                 ui.horizontal(|ui| {
-                    let button = ui
-                        .add_enabled(refusal.is_none(), egui::Button::new("Run"))
-                        .on_disabled_hover_text(refusal.unwrap_or_default());
-                    if button.clicked() {
+                    if ui.button("Run").clicked() {
                         run = true;
                     }
                     if ui.button("Cancel").clicked() {
@@ -554,16 +539,13 @@ impl BundleAdjustPrompt {
                 cancel |= ui.input(|i| i.key_pressed(egui::Key::Escape));
             });
 
-        // Enter runs only what `Run` would: a box that states no schedule
-        // leaves the dialog up.
-        let schedule = parse_schedule(&pending.schedule_text).ok();
-        let answer = schedule.filter(|_| run).map(|schedule| BundleAdjustAnswer {
+        let answer = run.then(|| BundleAdjustAnswer {
             recon: pending.recon,
             releases: pending.releases(),
             free_points: FreePointPolicy {
                 cross: pending.free_points_cross,
             },
-            schedule,
+            decision_steps: pending.decision_steps,
             rolling_shutter_scanlines: pending.scanlines(),
         });
         if answer.is_some() || cancel || !still_open {
@@ -571,41 +553,6 @@ impl BundleAdjustPrompt {
         }
         answer
     }
-}
-
-/// The schedule row: its label, the text box, and the preset drop-down that
-/// fills the box. The drop-down names the preset the box states, or `Custom`.
-fn schedule_row(ui: &mut egui::Ui, text: &mut String) {
-    ui.horizontal(|ui| {
-        // The box is `labelled_by` the label, which names it; the drop-down
-        // has no text beside it, so it has a name of its own.
-        let label = ui.label("Schedule");
-        ui.add(egui::TextEdit::singleline(text).desired_width(180.0))
-            .labelled_by(label.id)
-            .on_hover_text(
-                "The adjustment's rounds, each (trim px, loss scale). Before a round, every \
-                 observation whose reprojection error is at or over its trim is left out of \
-                 it, and the round solves the rest under a soft-L1 loss of that scale. A \
-                 trim of inf leaves out only observations that do not project; a loss scale \
-                 much larger than the errors makes the solve close to least squares.",
-            );
-        let stated = parse_schedule(text).ok();
-        let selected = SCHEDULE_PRESETS
-            .iter()
-            .find(|(_, preset)| stated.as_deref() == Some(*preset))
-            .map_or("Custom", |(name, _)| *name);
-        let presets = egui::ComboBox::from_id_salt("bundle_adjust_schedule_preset")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for (name, preset) in SCHEDULE_PRESETS {
-                    if ui.selectable_label(selected == name, name).clicked() {
-                        *text = schedule_text(preset);
-                    }
-                }
-            })
-            .response;
-        crate::widget_name::set_widget_name(&presets, "Schedule preset");
-    });
 }
 
 /// The camera rows: per camera the posed images use, two lines. The first

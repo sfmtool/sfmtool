@@ -187,40 +187,29 @@ observations the solve keeps.
   § "Free points: inverse depth and the storage decision"). Cleared, every point
   keeps the representation it has, `FreePointPolicy::NO_CROSS`. Its hover text says
   both.
-- **Schedule**, a text box holding the trim schedule, one `(trim px, loss
-  scale)` pair per round, with spaces or commas between the rounds. Before each
-  round the adjustment leaves out every observation whose reprojection error is
-  at or over that round's trim, and solves the rest under a soft-L1 loss of that
-  round's scale
-  ([`../../core/geometry/bundle-adjustment.md`](../../core/geometry/bundle-adjustment.md)).
-  A trim of `inf` leaves out only the observations that do not project. Beside
-  the box, a drop-down of presets fills it:
-  - **Default (trims outliers)**, `(50, 5) (12, 2) (4, 1)`, the core function's
-    `DEFAULT_SCHEDULE`, written out from that constant.
-  - **Keep every observation**, `(inf, 1000)`: one round that leaves no
-    observation out, under a loss scale wide enough that the solve is close to
-    least squares. On a reconstruction whose bad observations have already been
-    removed, the default's final 4 px trim drops the observations of distant
-    points, which are the ones that hold the focal length against the cameras'
-    distance from the scene; with them dropped, alternating Refit All Points
-    and Bundle Adjust moves the points back and forth on every step. Under this
-    preset the alternation settles.
-
-  The drop-down shows the preset the box states, or `Custom`. The box is
-  named by its `Schedule` label in the accessibility tree and `get_widgets`,
-  and the drop-down, with no text beside it, is named `Schedule preset`. The box opens
-  with the schedule last run on this node in this session, from the dialog or
-  the wire, so a second adjustment of the node repeats the first unless it is
-  changed; a node not adjusted this session opens with the default. A schedule
-  the box does not state greys **Run**, with the reason as its hover text: text
-  that is not a sequence of `(number, number)` pairs, and the core function's
-  own refusals, `check_schedule` in
-  [`../../core/reconstruction/bundle-adjust.md`](../../core/reconstruction/bundle-adjust.md)
-  -- no rounds, a trim that is not a positive number or `inf`, and a loss scale
-  that is not a positive finite number.
+- **Set aside observations and points that do not fit**, one checkbox under
+  the crossing checkbox, the switch for the decision steps
+  ([`../../core/geometry/bundle-adjustment.md`](../../core/geometry/bundle-adjustment.md)
+  § "The passes"). **Ticked**, the adjustment runs in passes at their
+  defaults: between solves it measures the noise of the residuals, sets aside
+  the observations and the points that do not fit at that noise, takes back
+  those that fit again, and re-poses an image the solve left stuck, until the
+  decisions settle. The points still set aside when the passes end are
+  deleted, and the set-aside observations stay in their tracks. Cleared, one
+  solve over every observation, close to least squares. On a reconstruction
+  whose bad observations have already been removed, the passes can set aside
+  the observations of distant points, which are the ones that hold the focal
+  length against the cameras' distance from the scene; with them set aside,
+  alternating Refit All Points and Bundle Adjust can move the points back and
+  forth on every step, and with the checkbox cleared the alternation settles.
+  Its hover text says both. The checkbox is named by its text in the
+  accessibility tree and `get_widgets`. It opens as the last adjustment of
+  the node this session ran it, from the dialog or the wire (`decision_steps`),
+  so a second adjustment of the node repeats the first unless it is changed;
+  a node not adjusted this session opens with it ticked.
 - **Run** and **Cancel**. `Enter` runs, `Escape` cancels, and clicking the
   window's close button cancels, because this is a step in a gesture rather than
-  a window to leave lying open. `Enter` does nothing while **Run** is greyed.
+  a window to leave lying open.
 
 Asking twice while it is up does not stack a second dialog; the question already
 on screen is the one that gets answered.
@@ -237,7 +226,8 @@ version and the history entry, in
 [state/edits.rs](../../../crates/sfm-explorer/src/state/edits.rs).
 
 The dialog sets four options, through `BundleAdjustAnswer::options` in
-[bundle_adjust_prompt.rs](../../../crates/sfm-explorer/src/bundle_adjust_prompt.rs).
+[bundle_adjust_prompt.rs](../../../crates/sfm-explorer/src/bundle_adjust_prompt.rs),
+and the switch for the decision steps beside them.
 The camera rows are `releases`, which holds one `CameraRelease` per camera of
 the node's image set: each row's seven checkboxes for its camera, less
 anything its model cannot take and less a shared release its per-image box of
@@ -246,13 +236,23 @@ choices are `rolling_shutter_scanlines`, one entry per camera of the image
 set: the row's choice for a camera whose rolling shutter the row releases, and
 `None` for every other camera. The prior on the per-image releases is the
 core function's default, derived from the solve. The crossing checkbox is
-`free_points`, and the Schedule box is `schedule`, always given, so the
-viewer runs the staged kernel under the box's schedule rather than the core
-function's default adjustment in passes; the dialog moves to the passes in a
-later step of
-[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md).
-The iteration budget and the two floors are the core function's defaults,
-which are the kernel's.
+`free_points`. The viewer names no `schedule`, so the core function runs the
+adjustment in passes, under `passes`, which the decision steps' checkbox
+chooses in `AppState::start_bundle_adjust`, through `passes_options` in
+[bundle_adjust_prompt.rs](../../../crates/sfm-explorer/src/bundle_adjust_prompt.rs).
+Ticked, it is `AdjustmentPassesOptions::default()`. Cleared, it is one pass
+of the plain solve with the steps set to decide nothing: no guard, a loss
+scale of 8000 noise levels (1000 px at σ = 1/8 px, where the default passes'
+40, 16 and 8 are 5, 2 and 1 px), no mismatch set aside, every valid residual
+counted within the image classes' and the track test's inlier tests, and no
+image ever classed stuck, so none is resected. The track test's `min_track`
+stays at 2, so a point with one valid observation, which the solve cannot
+place, is still set aside and deleted. The passes then settle after that
+pass. The switch is expressed through the passes rather than a schedule so
+that both settings run one function and report through one
+`BundleAdjustPasses`, and the viewer runs nothing the schedule's removal
+would take away. The passes' iteration budget and degenerate floor are their
+defaults.
 
 The job hands these to `sfmtool_core::bundle_adjust` with its own `Progress`,
 so under `Unknown` the operation's breakdown in the Action Log and the
@@ -282,8 +282,9 @@ A bulk edit. The value is the whole new base the core function produced, with an
 empty overlay; the current value is materialised first when its overlay is not
 empty. The version's map is the chain of that materialisation's map and the
 `RowMap::by_scan` read off the core call's input and output, because the
-adjustment deletes the points it left unsupported and says how many rather than
-which. The selection follows that map: it stays on the point it was on, and
+adjustment deletes the points it left unsupported, and its report lists the
+points the passes set aside but not those it deleted for coming back
+non-finite. The selection follows that map: it stays on the point it was on, and
 clears if that point is one of the deleted.
 
 The image set does not move, so image indexes, the image and camera selections
@@ -323,8 +324,7 @@ One entry, of kind `Edit`, the label plus what the solve did:
 `Bundle adjusted bull: 17 images, 4210 points, 19882 observations, median
 residual 1.402 → 0.631 px (v3 → v4)`
 
-with the schedule appended when it is not the default, `, schedule (inf,
-1000)`, written as the dialog's box writes it, then each camera's focal change
+with the passes' clause appended, then each camera's focal change
 appended when the focal was released, then each camera's principal-point change
 when the principal point was released (a release per image of either moves the
 camera's value, so its change is stated too), each per-image release's prior,
@@ -335,7 +335,15 @@ step guard, `, 2 not scored` after the counts when
 the final round kept too few observations of some free points to score them,
 `, free points not decided` when there was no level, and nothing with the
 crossing off), and `, 12 points deleted`
-when the solve left points unsupported. A solve over one
+when the solve left points unsupported, the passes' set-aside points among
+them. The crossing counts, `to_finite` and `to_direction`, are the whole
+adjustment's: the core function reads them by comparing each point the value
+returns with the input, so they count every pass's solve, the passes'
+re-triangulation and a race, and a point that crossed in one pass and back in
+a later one in neither
+([`../../core/reconstruction/bundle-adjust.md`](../../core/reconstruction/bundle-adjust.md)
+§ "2. What goes into the solve"); the level and whether the final round converged
+are the last solve's. A solve over one
 camera reads `, focal 2803.5 → 2794.1`; one over several names each camera by
 its camera index, `, camera 0 focal 2803.5 → 2794.1, camera 1 focal 1401.2 →
 1399.8`, because a list of numbers alone would not say which lens moved. The
@@ -376,6 +384,49 @@ columns` over several cameras. The
 three counts
 are what went **into** the solve, which is not always the whole node: an unposed
 image is not in it, and neither is a point nothing posed observes.
+
+The passes' clause says how the passes ended and at what noise level, the
+median noise of the residuals at the state written back
+(`BundleAdjustPasses::sigma_px`): `, settled after 3 passes at a noise level
+of 0.142 px`, or `, 8 passes without settling, at a noise level of 0.142 px`
+where they stopped at the pass limit, and with the decision steps cleared `,
+one solve over every observation at a noise level of 0.142 px`. Then, after a
+colon, each of its lists that is not empty, by count: `: 37 observations set
+aside, 4 points set aside, 1 image stuck (IMG_0042.jpg), 5 images
+unconstrained (IMG_0001.jpg, IMG_0002.jpg, IMG_0003.jpg and 2 more)`, the
+first three images of each image list named. A stuck image is one most of
+whose observations did not fit when the passes ended, and an unconstrained
+image one with too few observations of finite points to fix its pose. These
+are the images to look at.
+
+The lists themselves are in the entry's **breakdown**, the rows the entry
+expands into ([`../action-log.md`](../action-log.md)), one row per list that
+is not empty, after the core function's own messages, each listing up to 50
+items and then how many more:
+
+- `stuck images: IMG_0042.jpg, IMG_0043.jpg`
+- `unconstrained images: IMG_0001.jpg`
+- `observations set aside, by image and point after the adjustment:
+  IMG_0003.jpg 17, 25; IMG_0042.jpg 3`, grouped by image in image order, each
+  point by its index in the version the edit pushes, which still holds it, and
+  `; 2 of deleted points` after them where a set-aside observation's point was
+  deleted
+- `points set aside and deleted, by index before the adjustment: 12, 40, 97`,
+  each by its index in the version the adjustment started from, which undo
+  returns to
+
+A row wider than the panel is cut and shown whole on hover, as every
+breakdown row is. A person finds an image by its name in the Scene panel's
+image list and a point by its index with Go to Point. No new panel is drawn
+for the lists, and a set-aside observation is not drawn differently in Track
+View ([`../../drafts/bundle-adjustment-inclusion.md`](../../drafts/bundle-adjustment-inclusion.md)
+§ "Open questions"). The lists are carried into the viewer's indexes by
+`AdjustedPasses`, in
+[state/edits/bundle_adjust_passes.rs](../../../crates/sfm-explorer/src/state/edits/bundle_adjust_passes.rs),
+from the core report's lists, which name images by their index, points by
+their index in the value the core function was handed and observations by
+their track row there; the MCP `bundle_adjust` reply carries every item of
+each list ([`../mcp-server.md`](../mcp-server.md#resect_camera_image--bundle_adjust)).
 
 A refusal is one **failed** entry, `Bundle adjust of <node> refused: <reason>`,
 carrying the sentence the core function's error writes, or the viewer's own for a
@@ -419,9 +470,14 @@ Explorer (`sfm-explorer` lib tests, headless):
   when no principal point was released; a principal point released on the
   demo's two-focal `PINHOLE`, named in the label and its change in the entry;
   the entry's free-point clause by default, and
-  none with the crossing off; no schedule clause for the default, and for
-  `(inf, 1000)` the clause naming it and the dialog reopened on the node
-  holding it; the label naming the parts released per image, alone and after
+  none with the crossing off; the passes' clause saying how they ended and
+  at what noise level; observations moved 40 px off their points counted in
+  the entry and listed in the breakdown by image name and point index; a
+  point whose every observation was moved off it counted as set aside and
+  listed by its index before the adjustment, past a point deleted below it
+  in the overlay; the decision steps off running one solve that sets
+  nothing aside, saying so in the entry, and the dialog reopened on the node
+  with them off; the label naming the parts released per image, alone and after
   shared ones, over one camera and several; the per-image widths clause
   derived and fixed, with its count of images beyond two widths, and none
   without a per-image release; and the principal point released per image on
@@ -465,11 +521,19 @@ Explorer (`sfm-explorer` lib tests, headless):
   shutter, a drawn row keeping its corrections and its Scanlines choice,
   the refusal text naming the camera, the keys that run
   and cancel it, an ordinary frame answering nothing, and a second ask not
-  stacking a second dialog; the schedule box's text read and written for the
-  default and each preset, spaces, commas and `inf` accepted, each malformed
-  or out-of-range schedule refused with its reason, `Enter` answering the
-  schedule the box states and doing nothing while it states none, and the box
-  opening with the schedule last run on that node and the default on another.
+  stacking a second dialog; the decision steps on being the passes' defaults
+  and off one pass of one solve whose steps decide nothing, settings the
+  passes accept; `Enter` answering the decision steps the checkbox states, and
+  the checkbox opening as the last adjustment of that node ran them and
+  ticked on another.
+- `state/edits/bundle_adjust_passes/tests.rs`: the passes' clause with each
+  list counted and the first three images named, an empty list left out, a
+  pass limit with and without a noise level, the decision steps off; the
+  breakdown rows grouping the set-aside observations by image and naming
+  those of deleted points, a long list cut at 50 with how many more, no row
+  for an empty list; and the wire's name for each way the passes end.
+- `action_log/tests.rs`: the adjustment's breakdown naming its own stages,
+  the passes under the solve and each pass's rounds under a pass.
 - `mcp/tests/widgets.rs`: the dialog's camera row listing **Release focal
   length**, **Release lens distortion**, **Release focal length per image**,
   **Release radial distortion per image** and **Release rolling shutter per
@@ -489,10 +553,14 @@ Explorer (`sfm-explorer` lib tests, headless):
   scanlines are omitted on a camera storing none, with the given setting and
   no race call-wide, per camera and from the stored setting, and the
   corrections' spreads and widths; and the corrections refused naming the
-  camera on the demo's `PINHOLE`; the wire's `schedule` parsed with `null` as the
-  unbounded trim, each malformed or out-of-range schedule refused at the
-  parse, and a run under `[[null, 1000]]` naming it in the report and
-  opening the dialog with it.
+  camera on the demo's `PINHOLE`; `decision_steps` on unless cleared, a value
+  that is not a boolean refused, and `schedule` refused by name; a run
+  answering with `passes`, its end, count, noise level and four lists, and a
+  run with the decision steps off answering with one settled pass and empty
+  lists, the report saying one solve, and the dialog opening with the steps
+  off.
+- `mcp/tests/names.rs`: the decision steps' checkbox named by its text in the
+  Bundle Adjust dialog.
 - `scene_graph/tests.rs`: the context-menu entry live on an adjustable node,
   directly above `Retriangulate All Points`, reporting the node it was opened
   on; and drawn but dead on a node with no inline keypoints and on a busy one.
@@ -518,9 +586,10 @@ is covered headlessly.
   whole node.
 - Choosing the per-image prior's widths from the dialog. They are derived from
   the solve; a caller that knows them states them on the wire or in Python.
-- Choosing the iteration budget or the trim floors (`min_track`, `min_obs`)
-  from the dialog. They are the core function's defaults, and a value that needs
-  different ones needs a different tool.
+- Choosing the passes' settings -- the loss scales, the guard, the iteration
+  budget, the decision steps' bounds, the pass limit -- from the dialog
+  beyond the switch for the steps. They are the passes' measured defaults,
+  and a value that needs different ones needs a different tool.
 - Reading the bench: the solve takes the reconstruction's tracks alone. Feeding
   it hand-verified bench tracks, exempt from trimming, is proposed in
   [`bench-inconsistent-fit-amendment.md`](../../drafts/bench-inconsistent-fit-amendment.md).

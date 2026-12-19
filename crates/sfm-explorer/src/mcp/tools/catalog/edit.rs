@@ -953,10 +953,15 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           is solved in inverse depth and stored as a position or a direction by \
                           the point-or-bearing test at the end of the solve, and the report says \
                           at what noise level and how many crossed each way; \
-                          free_points_cross: false keeps each point as it is. schedule sets the \
-                          trim schedule, [[50, 5], [12, 2], [4, 1]] by default; \
-                          [[null, 1000]] keeps every observation that projects and solves \
-                          close to least squares.",
+                          free_points_cross: false keeps each point as it is. By default the \
+                          adjustment runs in passes, which between solves set aside the \
+                          observations and the points that do not fit at the noise level the \
+                          residuals measure, take back those that fit again and re-pose a stuck \
+                          image; the points still set aside are deleted. decision_steps: false \
+                          runs one solve over every observation instead, close to least \
+                          squares. The reply's passes says how the passes ended, the noise \
+                          level, and lists the observations and points set aside and the \
+                          stuck and unconstrained images.",
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(
@@ -1090,29 +1095,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                         ),
                     ),
                     (
-                        "schedule",
-                        json!({
-                            "type": "array",
-                            "minItems": 1,
-                            "description":
-                                "The trim schedule, one [trim_px, loss_scale] pair per round, \
-                                 the Bundle Adjust dialog's Schedule box. Before each round every \
-                                 observation whose reprojection error is at or over trim_px is \
-                                 left out of it, and the round solves the rest under a soft-L1 \
-                                 loss of scale loss_scale, in pixels. trim_px is a positive \
-                                 number, or null for no trim, which keeps every observation that \
-                                 projects (JSON has no infinity); loss_scale is a positive \
-                                 number. Omitted, the default [[50, 5], [12, 2], [4, 1]], \
-                                 whatever the dialog last ran on the node. Refused, naming the \
-                                 round, when a value is out of range. [[null, 1000]] keeps \
-                                 every observation and solves close to least squares.",
-                            "items": {
-                                "type": "array",
-                                "minItems": 2,
-                                "maxItems": 2,
-                                "items": { "type": ["number", "null"] },
-                            },
-                        }),
+                        "decision_steps",
+                        flag(
+                            "Run the decision steps between solves, the Bundle Adjust dialog's \
+                             'Set aside observations and points that do not fit': the \
+                             adjustment runs in passes, each measuring the noise of the \
+                             residuals, setting aside the observations and the points that do \
+                             not fit at it, taking back those that fit again and re-posing an \
+                             image the solve left stuck, until the decisions settle. Defaults \
+                             to true. false runs one solve over every observation under a loss \
+                             scale far wider than the residuals, close to least squares, which \
+                             keeps the observations of distant points on a reconstruction \
+                             whose bad observations have already been removed.",
+                        ),
                     ),
                     (
                         "cameras",

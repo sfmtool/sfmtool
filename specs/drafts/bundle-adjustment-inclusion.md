@@ -19,8 +19,10 @@ The first part of the callers' switch, the reconstruction-level adjustment
 and `sfm xform --bundle-adjust` (step 3a), is built and specified in
 [core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
 and [cli/reconstruction/xform/xform-command.md](../cli/reconstruction/xform/xform-command.md);
-the viewer, its wire tool and the other callers, and the schedule's removal,
-are not built. The measurements below are taken; the rest of the interface is
+its second, the viewer's dialog and its wire tool (step 3b), in
+[gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md) and
+[gui/mcp-server.md](../gui/mcp-server.md#resect_camera_image--bundle_adjust).
+The other callers and the schedule's removal are not built. The measurements below are taken; the rest of the interface is
 a proposal shaped by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
@@ -464,8 +466,8 @@ Built in step 3a
 ([core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)):
 `BundleAdjustOptions` gains `passes: AdjustmentPassesOptions`, and its
 `schedule` becomes an `Option`, `None` by default, which runs the passes;
-`Some` runs the kernel under the schedule given, for the viewer's dialog and
-wire tool until step 3b, and the option goes, with `max_iters`, `min_track` and
+`Some` runs the kernel under the schedule given, for the Python binding,
+and the option goes, with `max_iters`, `min_track` and
 `min_obs`, which only the kernel reads, in step 4. `BundleAdjustReport` gains
 `passes: Option<BundleAdjustPasses>`: σ at the answer, how the passes ended,
 each pass's report, the final `Inclusion` with the maps from its entries to
@@ -483,8 +485,8 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 | Caller | Today | Would call |
 |--------|-------|------------|
 | The reconstruction-level adjustment, `sfmtool_core::bundle_adjust` | built (step 3a): `bundle_adjust_in_passes` by default, each race's two solves being `bundle_adjust_solve` over the passes' final inclusion; the kernel under an explicit `BundleAdjustOptions::schedule` | — |
-| The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | a Schedule box with the presets *Default (trims outliers)* and *Keep every observation*, checked by `check_schedule`; the Action Log names a schedule that is not the default ([state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)) | the passes, with a checkbox for the decision steps in place of the Schedule box (off is one plain solve, the *Keep every observation* case); the report lists the set-aside observations and points and the stuck and unconstrained images |
-| The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | a `schedule` argument of `(trim_px, loss_scale)` pairs | the same switch as the dialog, and the lists in its answer |
+| The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | built (step 3b): the passes, with the checkbox *Set aside observations and points that do not fit* for the decision steps, off being one pass of the plain solve whose steps decide nothing (`passes_options`); the Action Log entry counts the set-aside observations and points and the stuck and unconstrained images, and its breakdown lists them ([state/edits/bundle_adjust_passes.rs](../../crates/sfm-explorer/src/state/edits/bundle_adjust_passes.rs)) | — |
+| The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | built (step 3b): `decision_steps` in place of `schedule`, which is refused by name as an unknown argument, and the lists in the reply's `passes` | — |
 | `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | built (step 3a): `EditedReconstruction.bundle_adjust` at the default passes, printing σ and the counts. The pycolmap path is unchanged | — |
 | The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
 | The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | `PointSubsetAdjustmentOptions::schedule` and `inlier_px` (3 px) | the passes over the point subset, and an inlier count in units of σ |
@@ -672,8 +674,10 @@ capture's own precision.
   still finds its consensus within 4 px and trims its refinement at 3 px, as
   `resect_pose` does: about 4σ on the tabletop capture and 80σ on the 360×640
   one.
-- **The viewer's lists.** Where the report's lists are shown, and whether a
-  set-aside observation is drawn differently in Track View.
+- **The viewer's lists.** Step 3b shows them as counts in the Action Log
+  entry and as lists in its breakdown, by image name and point index. Whether
+  a set-aside observation is drawn differently in Track View, or the stuck
+  images are selectable from the entry, is open.
 - **A pass that settles with changes.** The state returned is the last
   solve's, over a set that can differ from the returned inclusion by up to
   `settled_fraction` of the observations. Whether a settled pass that changed
@@ -722,8 +726,12 @@ capture's own precision.
       and the binding, and `sfm xform --bundle-adjust` at the default passes
       ([core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md),
       [bundle-adjustment-measurements.md § The reconstruction-level adjustment in passes](../core/geometry/bundle-adjustment-measurements.md#the-reconstruction-level-adjustment-in-passes)).
-   2. *The viewer and its wire tool* (3b): the dialog's and the MCP tool's
-      switch in place of the schedule, and the viewer's lists.
+   2. *The viewer and its wire tool* (3b). Built: the dialog's checkbox and
+      the MCP tool's `decision_steps` in place of the schedule, off being one
+      pass of the plain solve whose steps decide nothing, and the lists in
+      the Action Log entry's breakdown and the tool's reply
+      ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md),
+      [gui/mcp-server.md](../gui/mcp-server.md#resect_camera_image--bundle_adjust)).
    3. *The other callers* (3c): the adjustment step with growth, the rotation
       initialisation, and the examples and scripts.
 4. **Drop the schedule**: `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,

@@ -338,22 +338,6 @@ fn scanlines_word(setting: sfmtool_core::camera::RollingShutterScanlines) -> &'s
     }
 }
 
-/// The Action Log entry's schedule clause: `, schedule (inf, 1000)` when the
-/// adjustment ran a schedule other than the kernel's default, and nothing when
-/// it ran the default or the adjustment in passes, which names no schedule.
-fn schedule_clause(schedule: Option<&[sfmtool_core::geometry::BaSchedule]>) -> String {
-    let Some(schedule) = schedule else {
-        return String::new();
-    };
-    if schedule == sfmtool_core::geometry::DEFAULT_SCHEDULE {
-        return String::new();
-    }
-    format!(
-        ", schedule {}",
-        crate::bundle_adjust_prompt::schedule_text(schedule)
-    )
-}
-
 /// The Action Log entry's free-point clause: what the storage decision did.
 ///
 /// `, free points decided at 0.412 px: 3 to finite, 25 to directions`, with `
@@ -894,6 +878,7 @@ impl DecodedViews {
     }
 }
 
+mod bundle_adjust_passes;
 mod colour_model;
 mod fill_surface_gaps;
 mod inconsistent_colour;
@@ -903,6 +888,7 @@ mod refit_all_points;
 mod sort_images;
 mod switch_camera_model;
 
+pub(crate) use bundle_adjust_passes::AdjustedPasses;
 #[cfg(test)]
 pub(crate) use colour_model::tests as colour_model_tests;
 pub(crate) use colour_model::{
@@ -1874,25 +1860,29 @@ impl AppState {
     ///
     /// The image set does not move, so image indexes and the selections keyed
     /// by them still mean what they meant.
+    ///
+    /// `decision_steps` is the dialog's checkbox and the wire's switch of the
+    /// same name: on, the adjustment in passes runs under `options.passes`;
+    /// off, `options.passes` is replaced by one plain solve over every
+    /// observation ([`crate::bundle_adjust_prompt::passes_options`]).
     pub(crate) fn start_bundle_adjust(
         &mut self,
         id: ReconId,
         options: &sfmtool_core::BundleAdjustOptions,
+        decision_steps: bool,
     ) -> Result<Option<u64>, String> {
-        let outcome = match self.bundle_adjust_job(id, options) {
+        let outcome = match self.bundle_adjust_job(id, options, decision_steps) {
             Ok(job) => self
                 .start_background_task(Operation::BUNDLE_ADJUST, id, job)
                 .map(Some),
             Err(message) => Err(message),
         };
         match &outcome {
-            // The dialog opens on this node with the schedule last run on it;
-            // an adjustment in passes names none, and leaves it as it was.
-            Ok(_) => {
-                if let Some(schedule) = &options.schedule {
-                    self.bundle_adjust_prompt.remember_schedule(id, schedule);
-                }
-            }
+            // The dialog opens on this node with the decision steps as the
+            // last adjustment of it ran them.
+            Ok(_) => self
+                .bundle_adjust_prompt
+                .remember_decision_steps(id, decision_steps),
             Err(message) => self.action_log.fail(Kind::Edit, message.clone()),
         }
         outcome
@@ -1911,11 +1901,13 @@ impl AppState {
     /// the GUI thread to be kept out of.
     ///
     /// Refuses before the worker exists, so a refusal is immediate and in the
-    /// same words the menu's own gate uses.
+    /// same words the menu's own gate uses. `decision_steps` is
+    /// [`AppState::start_bundle_adjust`]'s.
     pub(crate) fn bundle_adjust_job(
         &self,
         id: ReconId,
         options: &sfmtool_core::BundleAdjustOptions,
+        decision_steps: bool,
     ) -> Result<Job, String> {
         let node = &self.scene[self.editable_node_index(id)?];
         let label = node.label.clone();
@@ -1925,7 +1917,10 @@ impl AppState {
             return Err(format!("Bundle adjust of {label} refused: {why}"));
         }
         let edited = node.history.current().clone();
-        let options = options.clone();
+        let mut options = options.clone();
+        if !decision_steps {
+            options.passes = crate::bundle_adjust_prompt::passes_options(false);
+        }
         Ok(Box::new(move |progress| {
             let refuse = |why: String| format!("Bundle adjust of {label} refused: {why}");
 
@@ -1937,7 +1932,7 @@ impl AppState {
             } else {
                 let _phase = progress.phase("materialise");
                 let (value, map) = edited.materialize();
-                (Some(value), Some(PointMap::Rows(map)))
+                (Some(value), Some(map))
             };
             let source: &SfmrReconstruction = match materialised.as_ref() {
                 Some(value) => value,
@@ -1966,14 +1961,38 @@ impl AppState {
                     Err(e) => return Finished::Failed(refuse(e.to_string())),
                 }
             };
+            // The passes' lists, in the indexes of the version before and of
+            // the one this pushes; each list also goes into the entry's
+            // breakdown as a row, where the entry's own text names only the
+            // first few images.
+            let passes = report.passes.as_ref().map(|passes| {
+                AdjustedPasses::of(passes, decision_steps, source, mat_map.as_ref(), &scan)
+            });
+            let image_name = |i: usize| {
+                source
+                    .image_set
+                    .images
+                    .get(i)
+                    .map_or_else(|| format!("image {i}"), |image| image.name.clone())
+            };
+            let passes_text = passes
+                .as_ref()
+                .map_or(String::new(), |passes| passes.clause(image_name));
+            for row in passes
+                .as_ref()
+                .map(|passes| passes.rows(image_name))
+                .unwrap_or_default()
+            {
+                sfmtool_core::progress_info!(progress, "{row}");
+            }
+
             let mut steps = Vec::new();
-            steps.extend(mat_map);
+            steps.extend(mat_map.map(PointMap::Rows));
             steps.push(PointMap::Rows(scan));
             let map = PointMap::Chain(steps);
 
             let version_label =
                 format!("Bundle adjusted {label}{}", release_clause(&report.cameras));
-            let schedule = schedule_clause(options.schedule.as_deref());
             let focal = focal_changes(&report.cameras);
             let principal_point = principal_point_changes(&report.cameras);
             let image_prior = image_prior_clause(
@@ -1992,7 +2011,7 @@ impl AppState {
                 String::new()
             };
             let text = format!(
-                "{version_label}: {} images, {} points, {} observations, median residual {:.3} → {:.3} px{schedule}{focal}{principal_point}{image_prior}{scanlines}{free_points}{deleted}",
+                "{version_label}: {} images, {} points, {} observations, median residual {:.3} → {:.3} px{passes_text}{focal}{principal_point}{image_prior}{scanlines}{free_points}{deleted}",
                 report.images,
                 report.points,
                 report.observations,
@@ -2005,6 +2024,7 @@ impl AppState {
                 version_label,
                 text,
                 cameras: report.cameras,
+                passes,
             }))
         }))
     }

@@ -461,6 +461,7 @@ pub(super) fn add_camera_image_to_tracks(
 /// override naming a camera the image set does not have, or naming one camera
 /// twice, is refused before anything starts. `options` carries the rest of the
 /// request; its release and scanlines lists are the ones built here.
+/// `decision_steps` is [`AppState::start_bundle_adjust`]'s.
 pub(super) fn bundle_adjust(
     state: &mut AppState,
     label: &str,
@@ -470,6 +471,7 @@ pub(super) fn bundle_adjust(
     >,
     overrides: &[super::CameraReleaseOverride],
     mut options: sfmtool_core::BundleAdjustOptions,
+    decision_steps: bool,
 ) -> super::Outcome {
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,
@@ -518,7 +520,7 @@ pub(super) fn bundle_adjust(
     options.releases = releases;
     options.rolling_shutter_scanlines = scanlines;
     let since = state.action_log.revision();
-    match state.start_bundle_adjust(id, &options) {
+    match state.start_bundle_adjust(id, &options, decision_steps) {
         Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
         Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
             unchanged_reply(state, id, since)
@@ -1023,6 +1025,30 @@ pub(crate) fn image_adjustments_json(
         .collect()
 }
 
+/// The `passes` object of a `bundle_adjust` reply: whether the decision steps
+/// ran, how the passes ended and at what noise level, and every observation
+/// and point they left set aside and every image they left stuck or
+/// unconstrained. An observation names its image and its point's index in
+/// the version the call pushed, `null` where that point is one the
+/// adjustment deleted; a set-aside point, which the adjustment deletes, is
+/// named by its index in the version before.
+fn passes_json(passes: &crate::state::edits::AdjustedPasses) -> serde_json::Value {
+    json!({
+        "decision_steps": passes.decision_steps,
+        "end": passes.end_name(),
+        "passes": passes.passes,
+        "sigma_px": passes.sigma_px,
+        "set_aside_observations": passes
+            .set_aside_observations
+            .iter()
+            .map(|&(image, point)| json!({ "image_index": image, "point_index": point }))
+            .collect::<Vec<_>>(),
+        "set_aside_points": passes.set_aside_points,
+        "stuck_images": passes.stuck,
+        "unconstrained_images": passes.unconstrained,
+    })
+}
+
 /// Whether a deferred `bundle_adjust` can be answered yet, and with what.
 ///
 /// `None` means "ask again next frame", which is the only thing this waits by:
@@ -1112,6 +1138,11 @@ pub(super) fn background_reply(
                         .unwrap_or_default();
                     if !spreads.is_empty() {
                         object.insert("image_adjustments".into(), json!(spreads));
+                    }
+                    // A bundle adjustment says how its passes ended and what
+                    // they set aside.
+                    if let Some(passes) = outcome.adjusted_passes.as_deref() {
+                        object.insert("passes".into(), passes_json(passes));
                     }
                     // A run of Fill Surface Gaps says what it found and lists
                     // its fill-ins, worst first, whether or not it wrote one.
