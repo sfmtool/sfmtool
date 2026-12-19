@@ -390,6 +390,22 @@ three counts
 are what went **into** the solve, which is not always the whole node: an unposed
 image is not in it, and neither is a point nothing posed observes.
 
+The two medians are the core function's `median_residual_before` and
+`median_residual_after`: the median residual norm, before the adjustment and
+after it, over one population, the finite residuals of the observations of
+the points the adjustment kept, a set-aside observation of a kept point
+included
+([`../../core/reconstruction/bundle-adjust.md`](../../core/reconstruction/bundle-adjust.md)
+§ "3. The runs"). Where the adjustment deleted points, that is fewer
+observations than went in, and the line says so after the medians, `, median
+residual 0.285 → 0.255 px over the 584 points kept`, the count being the
+points that went in less those deleted. The breakdown's `residuals before`
+row, `median 0.302 px over 1824 observations`, is over every observation that
+projected, the deleted points' included, so where points were deleted its
+median differs from the line's before-figure, and the difference is what the
+deleted points' observations weighed. Where none was deleted the two
+populations are one, and the line names none.
+
 The passes' clause says how the passes ended and at what noise level, the
 median noise of the residuals at the state written back
 (`BundleAdjustPasses::sigma_px`): `, settled after 3 passes at a noise level
@@ -480,7 +496,11 @@ Explorer (`sfm-explorer` lib tests, headless):
   the entry and listed in the breakdown by image name and point index; a
   point whose every observation was moved off it counted as set aside and
   listed by its index before the adjustment, past a point deleted below it
-  in the overlay; the decision steps off running one solve that sets
+  in the overlay, and the line naming the points kept its medians are over;
+  on the seoul_bull solve file, read in place, the passes deleting points, the
+  line's medians over the points kept and its before under the breakdown's
+  `residuals before`, and with the decision steps off the two before-figures
+  one, the median about unchanged and the poses moved; the decision steps off running one solve that sets
   nothing aside, saying so in the entry, and the dialog reopened on the node
   with them off; the label naming the parts released per image, alone and after
   shared ones, over one camera and several; the per-image widths clause

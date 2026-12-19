@@ -1249,6 +1249,9 @@ fn the_log_entry_carries_the_counts_and_the_residuals() {
     assert!(!last.contains("focal"), "the focal was held: {last}");
     // The passes say how they ended, at what noise level.
     assert!(last.contains(" at a noise level of "), "{last}");
+    // Nothing was deleted, so the medians are over every observation and
+    // the line names no population.
+    assert!(!last.contains("points kept"), "{last}");
     assert!(
         last.contains(", settled after ") || last.contains(" without settling"),
         "{last}"
@@ -1369,6 +1372,18 @@ fn a_set_aside_point_is_named_by_its_index_before_the_adjustment() {
 
     let last = texts(&state).last().expect("one entry").clone();
     assert!(last.contains("1 point set aside"), "{last}");
+    // The medians leave the deleted point out, before and after, and the
+    // line says so, since the breakdown's `residuals before` row counts it.
+    let points: usize = last
+        .split(" images, ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .expect("the point count");
+    assert!(
+        last.contains(&format!(" px over the {} points kept", points - 1)),
+        "{last}"
+    );
     let messages = last_messages(&state);
     assert!(
         messages.contains(&format!(
@@ -4052,4 +4067,94 @@ pub(crate) fn surfaced_state() -> AppState {
         .expect("default rows may be measured");
     let (state, _) = crate::bench::tests::state_of(recon);
     state
+}
+
+/// The frozen seoul_bull solve, read in place: a solve's defects, so the
+/// passes set points aside and delete them.
+const SEOUL_BULL_SOLVE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr"
+);
+
+/// The two medians of the last entry's line, before and after.
+fn headline_medians(line: &str) -> (f64, f64) {
+    let rest = line.split("median residual ").nth(1).expect("the medians");
+    let mut numbers = rest
+        .split([' ', '→'])
+        .filter_map(|word| word.parse::<f64>().ok());
+    (
+        numbers.next().expect("before"),
+        numbers.next().expect("after"),
+    )
+}
+
+/// The median the breakdown's `residuals before` row states.
+fn breakdown_before(state: &AppState) -> f64 {
+    last_messages(state)
+        .iter()
+        .find_map(|m| m.strip_prefix("median ")?.split(' ').next()?.parse().ok())
+        .expect("the residuals before row")
+}
+
+/// On the seoul_bull solve the passes delete points, so the line's medians
+/// are over the points kept, which leaves out the deleted points' large
+/// residuals before as after: the line names that population, and its
+/// before is under the breakdown's, which is over every observation. With the
+/// decision steps off nothing is deleted, the line's before is the
+/// breakdown's, and one solve close to least squares leaves the median about
+/// where it was while it moves the poses.
+#[test]
+fn the_medians_on_a_solve_are_over_the_points_kept_and_say_so() {
+    let load = || {
+        let path = std::path::Path::new(SEOUL_BULL_SOLVE);
+        let recon = SfmrReconstruction::load(path, &sfmtool_core::progress::Progress::none())
+            .expect("the solve file loads");
+        let mut state = AppState::new();
+        state.append_node(SceneNode::from_path(path, recon));
+        let id = state.scene[0].id;
+        (state, id)
+    };
+
+    let (mut state, id) = load();
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
+        .expect("well posed");
+    state.finish_background_tasks();
+    let last = texts(&state).last().expect("one entry").clone();
+    let deleted: usize = last
+        .split(" points deleted")
+        .next()
+        .and_then(|head| head.rsplit(' ').next())
+        .and_then(|n| n.parse().ok())
+        .expect("the passes delete points on the solve");
+    assert!(
+        last.contains(&format!(" px over the {} points kept", 623 - deleted)),
+        "{last}"
+    );
+    let (before, after) = headline_medians(&last);
+    let every = breakdown_before(&state);
+    assert!((every - 0.302).abs() < 0.002, "{every}");
+    assert!(before < every - 0.01, "{before} against {every}: {last}");
+    assert!(after < before, "{last}");
+
+    let (mut state, id) = load();
+    let pose = state.scene[0].recon().image_set.images[3].translation_xyz;
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), false)
+        .expect("well posed");
+    state.finish_background_tasks();
+    let last = texts(&state).last().expect("one entry").clone();
+    assert!(!last.contains("points kept"), "{last}");
+    assert!(
+        last.contains(", one solve over every observation"),
+        "{last}"
+    );
+    let (before, after) = headline_medians(&last);
+    assert!((before - breakdown_before(&state)).abs() < 0.0005, "{last}");
+    assert!((after - before).abs() < 0.005, "{last}");
+    let moved = (state.scene[0].recon().image_set.images[3].translation_xyz - pose).norm();
+    assert!(
+        moved > 1e-4,
+        "the one solve did not move the poses: {moved}"
+    );
 }

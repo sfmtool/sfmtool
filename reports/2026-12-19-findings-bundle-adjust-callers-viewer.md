@@ -31,6 +31,30 @@ passes' lists in the Action Log and the tool's reply).
 - **Risk:** Low; the cap is shared by every operation's entry, so a change
   to it needs the Action Log's own tests of the cap.
 
+**The Bundle Adjust dialog is wider than the default window and is clipped
+at its left edge**
+
+- **Location:** `BundleAdjustPrompt::show` and `camera_rows` in
+  [`crates/sfm-explorer/src/bundle_adjust_prompt.rs`](../crates/sfm-explorer/src/bundle_adjust_prompt.rs):
+  a non-resizable window anchored at the centre, whose camera grid puts all
+  four per-image checkboxes and the Scanlines drop-down on one line.
+- **Problem:** Verified with `sfm explorer --mcp` on a copy of
+  `seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr` in the default
+  1280×720 window: `get_widgets` gives the dialog `rect_px` `[71, 257, 1139,
+  207]`, and after a click on **Release rolling shutter per image**, which
+  shows the **Scanlines** drop-down beside it, `[-16, 257, 1312, 207]`: 1312
+  px wide, starting 16 px left of the window, so its left edge (the camera
+  label's start and the checkboxes under it) is cut off. The grid is the
+  one the dialog had before the decision steps' checkbox replaced the
+  Schedule row, which was narrower than it, so the clipping predates this
+  branch; the base branch was not run to confirm it.
+- **Proposed fix:** Lay the second line of a camera row out in two lines, or
+  put the Scanlines choice on a line of its own, so the dialog fits 1280 px;
+  or let the window wrap or scroll horizontally within the screen.
+- **Effort:** Small.
+- **Risk:** Low; `mcp/tests/widgets.rs` lists the row's controls and would
+  need its expectations of their order checked.
+
 ## Spec
 
 **"The end of its schedule" for a race's winner under the passes**

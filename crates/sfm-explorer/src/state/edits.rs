@@ -2010,8 +2010,21 @@ impl AppState {
             } else {
                 String::new()
             };
+            // Both medians are over the observations of the points the
+            // adjustment kept, so they compare with each other; where it
+            // deleted points that is not every observation that went in, and
+            // not the population of the breakdown's `residuals before` row,
+            // so the line says which.
+            let over = if report.points_deleted > 0 {
+                format!(
+                    " over the {} points kept",
+                    report.points.saturating_sub(report.points_deleted)
+                )
+            } else {
+                String::new()
+            };
             let text = format!(
-                "{version_label}: {} images, {} points, {} observations, median residual {:.3} → {:.3} px{passes_text}{focal}{principal_point}{image_prior}{scanlines}{free_points}{deleted}",
+                "{version_label}: {} images, {} points, {} observations, median residual {:.3} → {:.3} px{over}{passes_text}{focal}{principal_point}{image_prior}{scanlines}{free_points}{deleted}",
                 report.images,
                 report.points,
                 report.observations,
