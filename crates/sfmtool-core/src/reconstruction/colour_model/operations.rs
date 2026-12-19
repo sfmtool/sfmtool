@@ -209,8 +209,9 @@ impl SfmrReconstruction {
         // A newly calibrated image's views are judged by the test, and read
         // in it: the test is read again. Where none was, the model and its
         // test are the ones given.
-        let newly_calibrated = (calibration.image_outcomes.iter())
-            .any(|outcome| *outcome == ImageCalibrationOutcome::NewlyCalibrated);
+        let newly_calibrated = calibration
+            .image_outcomes
+            .contains(&ImageCalibrationOutcome::NewlyCalibrated);
         let out = if newly_calibrated {
             out.with_colour_test_read(views, pool, &p_test)?
         } else {

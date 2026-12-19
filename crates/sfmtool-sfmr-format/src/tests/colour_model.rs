@@ -1924,7 +1924,8 @@ fn the_writer_reader_and_verifier_refuse_a_colour_test_the_format_does_not_allow
 
     // A key the format does not define, a null source it does not name, and
     // a floor of -0, which the writer stores as +0.
-    let edits: [(fn(&mut serde_json::Value), &str); 3] = [
+    type JsonEdit = fn(&mut serde_json::Value);
+    let edits: [(JsonEdit, &str); 3] = [
         (
             |t| t["noise_floor_variances_levels2"][0][1] = serde_json::json!(-0.0),
             "colour_test.noise_floor_variances_levels2[0][1] is -0",
