@@ -9,10 +9,17 @@ the function that runs one over a whole reconstruction value: what it gathers,
 what it refuses, what it writes back, and what it does with a point the solve can
 no longer support.
 
-It is not the solver. The solver is the staged robust array kernel in
-[`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md), which
-takes poses, points and observations as plain arrays over a list of cameras.
-What this adds is the layer between that kernel and a reconstruction: which
+It is not the solver. The solver is the adjustment in passes of
+[`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes),
+which takes poses, points and observations as plain arrays over a list of
+cameras, runs the plain solve, and decides between its solves which
+observations and points take part and which images are stuck. A caller that
+names a trim schedule gets the staged robust kernel of the same spec instead,
+as every adjustment ran before the passes; that option stays while the
+viewer's dialog and its wire tool name a schedule
+([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+§ "Steps"). What this adds is the layer between those arrays and a
+reconstruction: which
 images are posed, which cameras they were taken through, which observations
 carry a pixel, what each point's stored constraint means, and how the answer goes back into a value whose patch frames,
 colours and tracks have to come out the other side still describing the same
@@ -24,7 +31,8 @@ the adjustment succeeds or is refused.
 
 Related specs:
 [`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md) (the
-kernel, its schedule, its point constraints and its points at infinity),
+passes, the plain solve, the kernel and its schedule, the point constraints
+and the points at infinity),
 [`edited-reconstruction.md`](edited-reconstruction.md) (the value, and the row
 map a caller follows an index through),
 [`../bench/editable-track.md`](../bench/editable-track.md) (the bench fit, which
@@ -38,7 +46,8 @@ viewer's edit over it).
 The function lives in
 [bundle_adjust.rs](../../../crates/sfmtool-core/src/reconstruction/bundle_adjust.rs),
 re-exported as `sfmtool_core::{bundle_adjust, BundleAdjustOptions,
-BundleAdjustReport, CameraAdjustment, BundleAdjustError}` and bound as
+BundleAdjustReport, BundleAdjustPasses, CameraAdjustment, BundleAdjustError}`
+and bound as
 `EditedReconstruction.bundle_adjust`. `focal_is_releasable` and
 `distortion_is_releasable` are bound as functions of the same names in
 `sfmtool.reconstruction`
@@ -58,10 +67,13 @@ pub fn bundle_adjust(
 pub struct BundleAdjustOptions {
     /// One per camera of the image set, or empty for every camera held.
     pub releases: Vec<CameraRelease>,
-    pub schedule: Vec<BaSchedule>,
-    pub max_iters: usize,
-    pub min_track: usize,
-    pub min_obs: usize,
+    /// None (the default): the passes. Some: the staged kernel under it.
+    pub schedule: Option<Vec<BaSchedule>>,
+    /// The passes' settings, read where `schedule` is None.
+    pub passes: AdjustmentPassesOptions,
+    pub max_iters: usize, // the schedule's; the passes' is passes.max_iters
+    pub min_track: usize, // the schedule's
+    pub min_obs: usize,   // the schedule's; the passes' is passes.min_obs
     /// Default `FreePointPolicy::CROSS`; `FreePointPolicy::NO_CROSS` opts out.
     pub free_points: FreePointPolicy,
     /// The widths of the prior on a per-image release; derived by default.
@@ -132,6 +144,23 @@ pub struct BundleAdjustReport {
     pub free_point_decision: Option<FreePointDecision>,
     /// How each round of the solve written back ended (`BundleAdjustment::round_ends`).
     pub round_ends: Vec<RoundEnd>,
+    /// What the passes did and decided; None under a schedule.
+    pub passes: Option<BundleAdjustPasses>,
+}
+
+/// In the reconstruction's indexes: image set indexes, the input's point
+/// indexes and its track rows.
+pub struct BundleAdjustPasses {
+    pub sigma_px: Option<f64>,     // median_noise at the state written back
+    pub end: PassesEnd,            // Settled or PassLimit
+    pub passes: Vec<PassReport>,   // each pass's, its lists re-indexed
+    pub inclusion: Inclusion,      // over the solve's arrays
+    pub images: Vec<usize>,        // inclusion.images[k] is image images[k]
+    pub observations: Vec<usize>,  // inclusion.observations[o] is track row observations[o]
+    pub set_aside: Vec<usize>,     // track rows still set aside as mismatches
+    pub points_set_aside: Vec<usize>, // points still set aside: deleted
+    pub stuck: Vec<usize>,         // images
+    pub unconstrained: Vec<usize>, // images
 }
 
 pub struct CameraAdjustment {
@@ -167,7 +196,7 @@ pub struct ScanlinesRace {
 /// Where the early stop stopped the trailing solve.
 pub struct ScanlinesStop {
     pub stopped: RollingShutterScanlines, // the setting not chosen
-    pub round: usize,       // counted from 1, as the kernel runs the schedule
+    pub round: usize,       // counted from 1, as the solve runs its rounds
     pub iteration: usize,   // within the round, counted from 1
     pub gap: f64,           // D there, in units of sigma_px²
     pub winner_cost: f64,   // the winner's at the end, over its own final round
@@ -209,6 +238,7 @@ pub enum BundleAdjustError {
     NoPosedImages,
     NoObservations,
     EmptySchedule,
+    Passes(AdjustmentPassesError),                        // a setting of options.passes
     ScheduleTrim { round: usize, trim_px: f64 },          // round counted from 1
     ScheduleLossScale { round: usize, loss_scale: f64 },
     Constraints(PointConstraintsError),
@@ -241,13 +271,35 @@ There is no `&mut` on the input, so a refusal cannot leave a half-adjusted
 reconstruction behind, and the caller decides whether the answer replaces
 anything.
 
-**One options struct, and a small one.** The kernel takes eighteen arguments
-because it is an array kernel with every switch exposed. A caller here is
-adjusting a reconstruction, and the only decision that is genuinely theirs is
-which lenses move; everything else is the schedule the rest of the toolkit
-runs. So `releases` is the first field and the rest are the kernel's own
-defaults, stated rather than hidden so a caller that does need to tighten a trim
-can.
+**One options struct, and a small one.** The passes take two dozen
+arguments because they are an array function with every switch exposed. A
+caller here is adjusting a reconstruction, and the only decision that is
+genuinely theirs is which lenses move; everything else is the adjustment the
+rest of the toolkit runs. So `releases` is the first field and the rest are
+the passes' own measured defaults, stated rather than hidden so a caller that
+does need to change a setting can.
+
+**The schedule stays, as an option, for the transition.** `schedule: None`
+runs the passes, and `Some` the staged kernel under the schedule given, the
+adjustment every caller ran before the passes. The viewer's dialog and its
+wire tool still name a schedule, their presets among them, and keep running
+the kernel until they move to the passes; the option and `max_iters`,
+`min_track` and `min_obs`, which only the kernel reads, go with the
+schedule's types
+([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+§ "Steps", step 4). The passes' own iteration budget and degenerate floor
+are `passes.max_iters` and `passes.min_obs`, so each field is read by one
+path alone.
+
+**The report carries the passes' decisions in the reconstruction's
+indexes.** `report.passes` says how the passes ended, the noise level at the
+answer, each pass's report, and the lists a person editing a solve reads:
+the observations still set aside, the points still set aside, which the
+answer no longer holds, and the stuck and unconstrained images. The passes
+number images and observations by the solve's own arrays, which leave out the
+unposed images and their observations, so every list is mapped back to the
+image set's indexes and the input's track rows, and the `Inclusion` they ended
+with comes with the two maps (`images`, `observations`) that place its entries.
 
 **The releases are per camera.** Each camera has its own model, and a model
 decides what can be released at all, so the choice is made camera by camera: a
@@ -463,7 +515,7 @@ for camera in &report.cameras {
 In order, cheapest first, so a caller greying a menu entry gets the same answers
 without solving anything:
 
-- A schedule the kernel cannot run, `check_schedule`: no rounds
+- Under a schedule, a schedule the kernel cannot run, `check_schedule`: no rounds
   (`EmptySchedule`), a round whose trim is not a positive number of pixels or
   `f64::INFINITY` (`ScheduleTrim`), or one whose loss scale is not a positive
   finite number of pixels (`ScheduleLossScale`), each naming the round counted
@@ -472,6 +524,8 @@ without solving anything:
   the observations that do not project. `check_schedule` is public so a caller
   that takes a schedule from a person -- the viewer's dialog and its wire tool
   -- refuses the same schedules in the same words before starting anything.
+  Under the passes, a setting of `options.passes` out of its range, the
+  passes' own refusals (`Passes`, carrying the `AdjustmentPassesError`).
 - Observations with no pixel behind them (`NoKeypoints`): a `sift_files` value
   without the inline keypoint column (one read from a version 16 file whose
   `.sift` files cannot be read) states no coordinate for
@@ -509,14 +563,17 @@ against, so it sits the solve out and its observations do not enter; a point lef
 with no observation in the solve is not in the solve either, and comes back
 exactly as it went in.
 
-Which of those observations each round solves over is the kernel's decision,
-made by the trim of `options.schedule` (by default `DEFAULT_SCHEDULE`, trims
-of 50, 12 and 4 px); step 5 deletes a point that comes back non-finite or with
-every observation invalid.
-[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-proposes replacing the schedule with steps run between solves that decide
-which observations, points and images take part, in units of the measured
-noise, and list what they set aside.
+Which of those observations each solve runs over is the passes' decision,
+made between solves in units of the noise the residuals measure: they start
+from every observation in a posed image and every point in the solve
+included and every posed image fitting, set aside the observations that do
+not fit and the points whose tracks do not, re-admit those that fit again,
+and class each image fitting, stuck or unconstrained, resecting a stuck one
+([`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes)).
+A point no posed image observes starts excluded, so no step decides on it.
+Under an explicit `options.schedule` it is the kernel's trim instead. Step 5
+deletes a point the passes leave set aside, and one that comes back
+non-finite or with every observation invalid.
 
 The cameras of the solve are the image set's cameras the posed images use, in
 camera index order, and each posed image's index into that list goes to the kernel as
@@ -556,16 +613,17 @@ for a consumer that drops an image.
 
 ### 3. The runs
 
-The kernel runs twice, or, where a camera's scanlines are unknown, twice per
-such camera and once more. The **first** run measures: it runs the kernel over
+The **first** run measures: it runs the kernel over
 an **empty** schedule, with the crossing off, which executes no round, decides
 nothing and reports the residuals at the state it was handed: the "before"
 median is then measured by the same projection the "after" one is, through the
 same camera model, rather than by a second spelling of the reprojection in this
 module. It reads the value as it holds it, so the "before" median describes the
-input value. The rest are the adjustment: one solve, or the races of
+input value. The rest are the adjustment: the passes, whose last solve is the
+answer, and after them, where a camera's scanlines are unknown, the races of
 [The rolling-shutter scanlines](#the-rolling-shutter-scanlines), whose last
-winner is the answer.
+winner is the answer. Under a schedule the adjustment is one run of the
+kernel, or the races alone, each solve a run of the kernel.
 
 Both medians are taken over the finite residuals of the points that survive, so
 the two numbers describe one population and their difference is the improvement
@@ -591,7 +649,26 @@ rates at zero, because a rate read on rows means something else on columns.
 
 `Unknown` runs two solves, one with each setting, and keeps the one with the
 lower cost, stopping the trailing one once it cannot plausibly catch up
-([Stopping the trailing solve early](#stopping-the-trailing-solve-early)). A
+([Stopping the trailing solve early](#stopping-the-trailing-solve-early)).
+Under the passes the passes run first, with the rates of every camera whose
+scanlines are unknown held at zero, where the setting has no effect, and each
+of the race's two solves is then one plain solve over the passes' final
+inclusion, at the noise level the last pass's decisions read and at the loss
+scale and guard the next pass would run: the solve of one more pass, run once
+per setting, without that pass's resection and re-triangulation. Both solves
+start from one state and run over one set, and their guard, read at that
+state, sets aside the same observations, so the rounds the early stop pairs
+always keep the same count and the rule judges every pair, and the final
+costs compare over the same observations. Each solve running the passes
+instead would decide a different inclusion for each setting, with resections
+between solves, so the two could not be paired round by round, and the race
+would compare two adjustments of two different sets. The passes decide with
+the rates held; the race does not re-admit an observation that only the rates
+would have fitted, which is
+[open](#open-questions). The answer's state is the last race's winner, and
+the report's `passes` the passes' decisions, its `sigma_px` measured at that
+winner's residuals over the passes' final inclusion. Under a schedule each
+solve of a race is a run of the kernel over the schedule. A
 continuous weight between the two readout positions is not
 solved for instead, because the wrong choice is a local minimum: released from
 columns, a weight between the two stayed there on the dino capture
@@ -617,7 +694,8 @@ one camera's race runs, the cameras already raced use the setting their race
 chose, and those not yet raced have their rates held at zero, where the setting
 has no effect, so no setting is assumed for them; a camera given `Rows` or
 `Columns` releases its rates at that setting in every race. The first race
-starts from the caller's value. Each later race starts from the state the
+starts from the state the passes ended at, or under a schedule from the
+caller's value. Each later race starts from the state the
 previous winner reached, its poses, points, cameras and image adjustments, so
 the earlier races' work is carried forward; starting near convergence also
 makes the later races cheaper than the first, though by how much is not
@@ -657,9 +735,11 @@ its last cost. The trailing solve is stopped, through its cancel flag, when for
 `K` consecutive pairs with the same solve trailing both `D > T` and `D`
 exceeds the **budget term**: the mean of the trailing solve's last three
 decreases within the round (fewer early in a round) times the iterations it has
-left, those left in the round plus `max_iters` for each later round of the
-schedule as the kernel runs it (a one-round schedule with a derived prior runs
-as two). The pair at a round's start is skipped, neither counting nor breaking
+left, those left in the round plus the iteration budget for each later
+round of the solve as the kernel runs it: under the passes the plain solve's
+one round, or two where the prior is derived, at `passes.max_iters`; under a
+schedule its rounds at `max_iters` (a one-round schedule with a derived prior
+runs as two). The pair at a round's start is skipped, neither counting nor breaking
 a run; no pair holds while the two rounds kept different counts of
 observations, nor once the trailing solve has finished its last round and has
 no iteration left to save. These are the definitions
@@ -713,6 +793,14 @@ difference is the gap; and `stop.winner_cost` is the winner's cost at the end
 of its schedule, measured as the final comparison measures a race with one
 solve, over the observations its final round kept and in units of the `σ_n²` of
 its own residuals there, which compares with neither cost at the stop.
+
+The figures below were measured before the passes, with each race solve a
+run of the kernel. Under the passes, on the tests' synthetic scenes the rule
+stops the solve on the other setting at the first pair of the derived prior's
+second run (round 2, iteration 1), where under the default schedule it stopped
+it at round 2, iteration 6 and 3; the first run, from the passes' settled
+state with the rates at zero, still falls too fast for the budget term to let
+the gap decide.
 
 On the maintainer's `dino_dog_toy_ground_truth_candidate_v012.sfmr` (one
 `SFMTOOL_PINHOLE` camera with no stored setting, 85 images, 24931
@@ -787,12 +875,18 @@ the infinity-point count describe the value that comes back.
 
 ### 5. The points that do not come back
 
-A point in the solve is **deleted** when its coordinate came back non-finite, or
-when every one of its observations is invalid at the final state. Both are the
-same statement: nothing that saw the point can still be reconciled with it. A
-track the trim wears below `min_track` arrives here by the first route, because
-the kernel's inter-round re-estimation cannot rebuild a track with fewer than two
-usable rays and returns it non-finite.
+A point in the solve is **deleted** when the passes leave it set aside
+(`PointInclusion::Inconsistent`), when its coordinate came back non-finite, or
+when every one of its observations is invalid at the final state. All three
+are the same statement: nothing that saw the point can still be reconciled
+with it. The passes re-triangulate a set-aside point on every pass and
+re-admit it once its track fits, so one still set aside when they end is one
+no place could fit; the report lists it (`passes.points_set_aside`). Under a
+schedule, a track the trim wears below `min_track` arrives here by the second
+route, because the kernel's inter-round re-estimation cannot rebuild a track
+with fewer than two usable rays and returns it non-finite. An observation the
+passes set aside stays in its track, as one the schedule's trim left out
+does, and counts in the stored error and the medians.
 
 Deleting is the honest outcome. A point kept at a coordinate no observation
 supports is a claim about the scene with nothing behind it, and one kept at a
@@ -802,9 +896,12 @@ order, so the caller reads what happened off
 the input and the output.
 
 Every residual coming back infinite is not a per-point verdict but the kernel's
-**degenerate exit**: fewer than `min_obs` observations survived a trim, and the
-state passed through untouched. Read as a verdict it would delete the whole point
-set, so it is the call's refusal (`Degenerate`) instead, and no value comes back.
+**degenerate exit**: fewer than `min_obs` observations were left to solve
+over, and the state passed through untouched. Read as a verdict it would
+delete the whole point set, so it is the call's refusal (`Degenerate`)
+instead, and no value comes back. Passes that end `Degenerate`, a solve's
+degenerate exit or no residual to measure the noise over, are refused the
+same way, with `passes.min_obs` as the floor.
 
 ### The frame follows the depth
 
@@ -896,16 +993,17 @@ either phase.
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
 | `releases` | empty: every camera held | One `CameraRelease` per camera of the image set: `focal` releases that camera's focal, `distortion` its `k1` or spline and needs `focal` or `image_focal`, `principal_point` its principal point on any model, `image_focal` each image's focal scale where `focal` is accepted, `image_principal_point` each image's principal-point offset on any model, and `image_radial_bspline` and `image_rolling_shutter` each image's radial correction and rolling-shutter rates on `SFMTOOL_PINHOLE`. |
-| `schedule` | `DEFAULT_SCHEDULE`, `[(50, 5), (12, 2), (4, 1)]` | The staged trim schedule, `(trim_px, loss_scale)` per round; `trim_px` may be `f64::INFINITY`. |
-| `max_iters` | `60` | LM iteration budget per round. |
-| `min_track` | `2` | Trim survivors a point needs to stay in a round's solve. |
-| `min_obs` | `12` | Trim survivors below which a round exits degenerate. |
+| `schedule` | `None`: the passes | `Some`: the staged kernel under this trim schedule, `(trim_px, loss_scale)` per round; `trim_px` may be `f64::INFINITY`. The kernel's default is `DEFAULT_SCHEDULE`, `[(50, 5), (12, 2), (4, 1)]`. |
+| `passes` | `AdjustmentPassesOptions::default()`: loss scales 40, 16, 8 σ, guard 20 σ, 60 iterations, `min_obs` 12, at most 8 passes, settled at 0.003 and a σ fall of 0.1, and the steps' defaults | The passes' settings ([`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes)), read where `schedule` is `None`. |
+| `max_iters` | `60` | LM iteration budget per round of a schedule. |
+| `min_track` | `2` | Trim survivors a point needs to stay in a round of a schedule. |
+| `min_obs` | `12` | Trim survivors below which a round of a schedule exits degenerate. |
 | `free_points` | `FreePointPolicy::CROSS` | Whether free points cross between a position and a direction by the storage decision; `NO_CROSS` honours the value's representation. |
 | `image_prior` | `ImagePriorOptions::default()`: loose 0.1, 0.1, 0.01, 0.01, floor 0.001, 0.001, 1e-4, 1e-4, derived | The widths of the prior on a per-image release, the focal's of the log focal scale `ln(1 + s)`, read as a fraction, the principal point's in the short-side unit, the radial correction's in units of `ρ` and the rates' in radians per short side: the first round's and the cap, the floor, and `fixed` widths that replace the derivation. |
 | `rolling_shutter_scanlines` | empty: each camera's stored setting, or `Unknown` | One `Option<RollingShutterScanlinesChoice>` per camera of the image set: the scanlines a camera that releases its rates is solved on ([The rolling-shutter scanlines](#the-rolling-shutter-scanlines)). |
 | `bspline_trend` | `Some(SplineTrendOptions::default())` | The kernel's `BaCameras::bspline_trend`: the trend regularization of every released spline; `None` turns it off. |
 
-The defaults after `releases` are the kernel's own
+The defaults after `releases` are the passes' and the kernel's own
 ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)), stated
 here so a caller sees what it is getting.
 
@@ -914,9 +1012,18 @@ here so a caller sees what it is getting.
 `EditedReconstruction.bundle_adjust(*, opt_f=False, opt_distortion=False,
 opt_pp=False, opt_image_f=False, opt_image_pp=False,
 opt_image_radial_bspline=False, opt_image_rolling_shutter=False,
-image_prior=None, releases=None, schedule=None, max_iters=60, min_track=2,
-min_obs=12, free_points_cross=True, bspline_trend=0.01)` returns
-`(EditedReconstruction, report)`. `free_points_cross=False` is
+image_prior=None, releases=None, schedule=None, passes=None, max_iters=60,
+min_track=None, min_obs=12, free_points_cross=True, bspline_trend=0.01)`
+returns `(EditedReconstruction, report)`. `schedule=None` runs the passes and
+a list of `(trim_px, loss_scale)` pairs the staged kernel. `passes` is a dict
+of `bundle_adjust_in_passes`' settings other than the solve's budget and
+floor (`loss_scale_sigmas`, `guard_sigmas`, `noise`, `classes`, `resection`,
+`mismatch`, `tracks`, `max_passes`, `settled_fraction`,
+`settled_sigma_fall`), read as that binding reads them; an unknown key is a
+`ValueError`, and so is `passes` beside a `schedule`. `max_iters` and
+`min_obs` are each solve's under either path. `min_track` is the schedule's,
+and without one a `ValueError` naming `passes={"tracks": {"min_track": n}}`,
+the passes' own. `free_points_cross=False` is
 `FreePointPolicy::NO_CROSS`; `bspline_trend` is the trend's support weight
 `κ`, as the kernel binding takes it, and `None` turns it off. A weight that is
 not positive and finite is refused (`BundleAdjustError::SplineTrendWeight`). `opt_f`,
@@ -959,8 +1066,13 @@ the dict the kernel binding reports (`sigma_px`, `observation_count`,
 `outlier_count`, `decided`, `converged`, `to_finite`, `to_direction`,
 `unscored`) or
 `None` with the crossing off, `round_ends` a list of `"converged"`,
-`"settled_at_guard"` or `"stopped"`, and every refusal is a
-`ValueError` carrying the sentence the error writes.
+`"settled_at_guard"` or `"stopped"`, `passes` `None` under a schedule and
+otherwise a dict of `sigma_px`, `end` (`"settled"` or `"pass_limit"`),
+`passes` (one dict per pass as `bundle_adjust_in_passes` reports it, its lists
+in the reconstruction's indexes), `inclusion` (an `Inclusion`), and `images`,
+`observations`, `set_aside`, `points_set_aside`, `stuck` and `unconstrained`
+as `int64` arrays, and every refusal is a `ValueError` carrying the sentence
+the error writes.
 
 ```python
 adjusted, report = value.bundle_adjust(opt_f=True)
@@ -1073,19 +1185,24 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
   changing no bit of the answer; and a cancellation stopping both solves of a
   race, and with the early stop off ending the call before the second solve
   opens.
-- The early stop (`tests/corrections.rs`): on the planted scenes the rule
+- The early stop (`tests/corrections.rs`): on the planted scenes, under the
+  default schedule the measurement replayed, the rule
   stops the solve on the other scanlines where the measurement's replay of
   these scenes did (columns at round 2, iteration 6 with rows planted, rows
-  at round 2, iteration 3 with columns planted), the costs at the stop
+  at round 2, iteration 3 with columns planted), and under the passes at
+  round 2, iteration 1, the costs at the stop
   differing by the gap and the stopped phase's note saying where; the
-  stopped race's answer equal to the bit to two full solves' and to one solve
-  on the winner's setting, the reports differing in the race alone; a race
+  stopped race's answer equal to the bit to two full solves', under the
+  passes and under the schedule, and under the schedule to one solve on the
+  winner's setting, the reports differing in the race alone; a race
   the rule never stops (an infinite threshold) on a scene it stops by
   default, equal to two full solves to the bit, report included, with the
   columns solve's phase reported after the rows solve's; repeated runs of a
   stopped race giving the same answer and stop to the bit; two `Unknown`
-  cameras, each race stopped early, equal to the bit to two full solves per
-  race. In `race.rs`, the rule on scripted trajectories: the count, the
+  cameras raced in order under the passes and under the schedule, and under
+  the schedule each race stopped early, equal to the bit to two full solves
+  per race; a cancellation during the passes refusing the call before either
+  race solve starts. In `race.rs`, the rule on scripted trajectories: the count, the
   threshold, the budget term with its later rounds, a change of trailing
   solve restarting the count, a round's start skipped, no stop under
   different kept counts, a finished solve keeping its last cost, the gap's
@@ -1097,12 +1214,23 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
   it, with the crossing off; and by default the same bearing, whose rays carry
   plenty of parallax, coming back finite where its truth sits among the other
   points, with the decision converged and reporting one point to finite.
-- The progress messages: the size of the problem, the two medians, the
-  schedule, and the storage decision's line between them.
+- The progress messages: under the schedule the size of the problem, the two
+  medians, the schedule, and the storage decision's line between them; under
+  the passes one `pass` phase per pass under the solve, each with its round,
+  and the line saying how the passes ended; the bar reaching the end of the
+  passes' share when they settle before their limit.
+- The passes: a sighting pushed 30 px off set aside as a mismatch, listed by
+  its track row in the report and in its pass's list, kept in its track, and
+  its point placed as well as under the schedule's trim; a point whose every
+  sighting is scattered set aside, deleted and listed; a setting of the passes
+  out of range refused before anything runs; a first solve under its floor
+  refused as `Degenerate`, as a schedule's is; with the crossing off and the
+  mismatch and track tests off, a bearing whose rays have a depth kept a
+  bearing.
 - A held point coming back at exactly the coordinate it went in at, with its
   constraint.
-- A point worn below `min_track` deleted, and `RowMap::by_scan` reporting the
-  deletion and the survivors closing up.
+- A point worn below `min_track` deleted under a schedule, and
+  `RowMap::by_scan` reporting the deletion and the survivors closing up.
 - A patch frame scaling by the same ratio its placement distance did.
 - Every refusal, by its own variant.
 
@@ -1140,6 +1268,12 @@ solve under a fixed corrections prior and then used as stored, an explicit
   needs a responsive window runs it where a stall is acceptable.
 
 ## Open questions
+
+- **The race after the passes.** The passes decide with the rates of a camera
+  whose scanlines are unknown held at zero, and the race's plain solves
+  re-admit nothing, so an observation that only the rates would fit stays set
+  aside. Whether to run the decision steps once more after the race, or the
+  passes again from the winner's state, is not measured.
 
 - **The CLI's shared principal point.** `sfm xform --bundle-adjust` takes the
   per-image releases and the scanlines choice

@@ -1095,6 +1095,12 @@ pub struct AdjustmentPasses {
     pub inclusion: Inclusion,            // as the last pass left it
     pub passes: Vec<PassReport>,
     pub end: PassesEnd,
+    pub moved_radial_bspline: Vec<[f64; 2]>, // per camera, summed over every pass's solve
+}
+
+impl AdjustmentPassesOptions {
+    /// The refusals of the settings, for a caller that checks them first.
+    pub fn check(&self) -> Result<(), AdjustmentPassesError>;
 }
 
 pub enum AdjustmentPassesError {
@@ -1253,6 +1259,13 @@ the solve where it polls. A cancelled pass still calls its solve, which returns
 at once with the residuals of the state reached, and makes no decisions; the
 call returns that state with `end: Stopped`. A cancel before the first pass
 runs no solve.
+
+**What else comes back.** `moved_radial_bspline` sums each pass's solve's
+`BundleAdjustment::moved_radial_bspline`, the mean radial correction each
+re-centring moved into a camera's spline, so that a caller holding images the
+passes did not see, as the reconstruction-level adjustment holds unposed
+images, can keep their splines by taking it off their corrections; the last
+solve's alone would miss the earlier passes' moves.
 
 **Refusals.** Before anything moves: the plain solve's own refusals
 (`Solve`), a loss scale that is not positive and finite and a guard that is

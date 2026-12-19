@@ -315,6 +315,33 @@ fn full_race(planted: RollingShutterScanlines) -> &'static RaceRun {
     RUNS[race_scene(planted).0].get_or_init(|| race_run(planted, &full_solves()))
 }
 
+/// `options` under the kernel's default schedule rather than the passes: the
+/// race as it ran before the passes, which the measurement of the early stop
+/// replayed.
+fn on_schedule(options: BundleAdjustOptions) -> BundleAdjustOptions {
+    BundleAdjustOptions {
+        schedule: Some(DEFAULT_SCHEDULE.to_vec()),
+        ..options
+    }
+}
+
+/// [`default_race`] under the default schedule.
+fn schedule_race(planted: RollingShutterScanlines) -> &'static RaceRun {
+    static RUNS: [OnceLock<RaceRun>; 2] = [OnceLock::new(), OnceLock::new()];
+    RUNS[race_scene(planted).0].get_or_init(|| {
+        race_run(
+            planted,
+            &on_schedule(BundleAdjustOptions::uniform(1, CORRECTIONS)),
+        )
+    })
+}
+
+/// [`full_race`] under the default schedule.
+fn schedule_full_race(planted: RollingShutterScanlines) -> &'static RaceRun {
+    static RUNS: [OnceLock<RaceRun>; 2] = [OnceLock::new(), OnceLock::new()];
+    RUNS[race_scene(planted).0].get_or_init(|| race_run(planted, &on_schedule(full_solves())))
+}
+
 #[test]
 fn unknown_scanlines_pick_the_planted_ones() {
     // A camera with no stored scanlines and no choice falls back to UNKNOWN:
@@ -538,45 +565,59 @@ fn several_unknown_cameras_are_raced_in_order_each_from_the_last_winner() {
         image_rolling_shutter: true,
         ..CameraRelease::HELD
     };
-    let collector = Collector::recording();
-    let sink = |event: Event<'_>| collector.push(event);
+    // Under the passes and under the schedule alike, the two races run in
+    // camera index order and each picks its planted scanlines.
+    for options in [
+        BundleAdjustOptions::uniform(2, both),
+        on_schedule(BundleAdjustOptions::uniform(2, both)),
+    ] {
+        let collector = Collector::recording();
+        let sink = |event: Event<'_>| collector.push(event);
+        let (_, report) =
+            bundle_adjust(&source, &options, &Progress::to(&sink)).expect("well posed");
+        assert_eq!(
+            race_phases(&collector),
+            [
+                "solve with rows",
+                "solve with columns",
+                "solve with rows",
+                "solve with columns"
+            ]
+        );
+        assert_eq!(
+            report.cameras[0].rolling_shutter_scanlines,
+            Some(RollingShutterScanlines::Rows)
+        );
+        assert_eq!(
+            report.cameras[1].rolling_shutter_scanlines,
+            Some(RollingShutterScanlines::Columns)
+        );
+        assert!(report.cameras.iter().all(|c| c.scanlines_race.is_some()));
+        assert_eq!(report.passes.is_some(), options.schedule.is_none());
+    }
+    // Under the schedule, the answer is to the bit the one two adjustments in
+    // sequence give, each race starting from the state the last left: the
+    // passes run again in the second adjustment, so the sequence is the
+    // schedule's property alone.
     let (out, report) = bundle_adjust(
         &source,
-        &BundleAdjustOptions::uniform(2, both),
-        &Progress::to(&sink),
+        &on_schedule(BundleAdjustOptions::uniform(2, both)),
+        &Progress::none(),
     )
     .expect("well posed");
-    assert_eq!(
-        race_phases(&collector),
-        [
-            "solve with rows",
-            "solve with columns",
-            "solve with rows",
-            "solve with columns"
-        ]
-    );
-    assert_eq!(
-        report.cameras[0].rolling_shutter_scanlines,
-        Some(RollingShutterScanlines::Rows)
-    );
-    assert_eq!(
-        report.cameras[1].rolling_shutter_scanlines,
-        Some(RollingShutterScanlines::Columns)
-    );
-    assert!(report.cameras.iter().all(|c| c.scanlines_race.is_some()));
     // Each race ran the early stop and stopped the solve not chosen; the
     // answer is the one two full solves per race give.
     for camera in &report.cameras {
         let stop = camera.scanlines_race.unwrap().stop.expect("a stopped race");
         assert_ne!(Some(stop.stopped), camera.rolling_shutter_scanlines);
     }
-    let full = BundleAdjustOptions {
+    let full = on_schedule(BundleAdjustOptions {
         scanlines_early_stop: ScanlinesEarlyStopOptions {
             enabled: false,
             ..ScanlinesEarlyStopOptions::default()
         },
         ..BundleAdjustOptions::uniform(2, both)
-    };
+    });
     let (full_out, _) = bundle_adjust(&source, &full, &Progress::none()).expect("full solves");
     same_bits(
         &state_bits(&out),
@@ -584,13 +625,13 @@ fn several_unknown_cameras_are_raced_in_order_each_from_the_last_winner() {
         "against two full solves each",
     );
 
-    let first = releasing(&[
+    let first = on_schedule(releasing(&[
         both,
         CameraRelease {
             image_rolling_shutter: false,
             ..both
         },
-    ]);
+    ]));
     let (step, step_report) = bundle_adjust(&source, &first, &Progress::none()).expect("first");
     assert_eq!(step_report.points_deleted, 0);
     assert_eq!(
@@ -607,7 +648,7 @@ fn several_unknown_cameras_are_raced_in_order_each_from_the_last_winner() {
         .all(|i| i.intrinsic_adjustment.rolling_shutter == [0.0; 3]));
     let (twice, _) = bundle_adjust(
         &step,
-        &BundleAdjustOptions::uniform(2, both),
+        &on_schedule(BundleAdjustOptions::uniform(2, both)),
         &Progress::none(),
     )
     .expect("second");
@@ -866,14 +907,14 @@ fn a_cancelled_race_stops_both_solves() {
     let progress = Progress::to(&sink).cancelled_by(&collector.cancel);
     let error = bundle_adjust(
         &source,
-        &BundleAdjustOptions::uniform(1, CORRECTIONS),
+        &on_schedule(BundleAdjustOptions::uniform(1, CORRECTIONS)),
         &progress,
     )
     .err()
     .expect("the sink stopped it");
     assert_eq!(error, BundleAdjustError::Cancelled);
-    // Both solves started at once, and each left its phase: the
-    // cancellation stopped both, and nothing was written back.
+    // Under the schedule both solves started at once, and each left its
+    // phase: the cancellation stopped both, and nothing was written back.
     assert_eq!(
         race_phases(&collector),
         ["solve with rows", "solve with columns"]
@@ -895,11 +936,32 @@ fn a_cancelled_race_stops_both_solves() {
     let collector = Collector::cancelling();
     let sink = |event: Event<'_>| collector.push(event);
     let progress = Progress::to(&sink).cancelled_by(&collector.cancel);
-    let error = bundle_adjust(&source, &full_solves(), &progress)
+    let error = bundle_adjust(&source, &on_schedule(full_solves()), &progress)
         .err()
         .expect("the sink stopped it");
     assert_eq!(error, BundleAdjustError::Cancelled);
     assert_eq!(race_phases(&collector), ["solve with rows"]);
+
+    // Under the passes the cancellation, at the end of the first pass's
+    // round, reaches the passes before either race solve starts: the call is
+    // refused and writes nothing.
+    let collector = Collector::cancelling();
+    let sink = |event: Event<'_>| collector.push(event);
+    let progress = Progress::to(&sink).cancelled_by(&collector.cancel);
+    let error = bundle_adjust(
+        &source,
+        &BundleAdjustOptions::uniform(1, CORRECTIONS),
+        &progress,
+    )
+    .err()
+    .expect("the sink stopped it");
+    assert_eq!(error, BundleAdjustError::Cancelled);
+    assert!(collector.entered().iter().any(|(name, _)| *name == "pass"));
+    assert!(race_phases(&collector).is_empty());
+    assert!(collector
+        .entered()
+        .iter()
+        .all(|(name, _)| *name != "write back"));
 }
 
 /// Both corrections released per image with the early stop off: two full
@@ -924,7 +986,8 @@ fn the_stop_falls_where_the_measurement_replayed_it() {
     // The measurement's replay of the tests' synthetic scenes at the default
     // rate spread: the rule stops columns at round 2, iteration 6 with rows
     // planted, and rows at round 2, iteration 3 with columns planted
-    // (bundle-adjust-measurements.md, "Recommendation").
+    // (bundle-adjust-measurements.md, "Recommendation"). The replay ran the
+    // race under the default schedule, so this is the schedule's race.
     for (planted, stopped, iteration) in [
         (
             RollingShutterScanlines::Rows,
@@ -937,12 +1000,27 @@ fn the_stop_falls_where_the_measurement_replayed_it() {
             3,
         ),
     ] {
-        let report = &default_race(planted).report;
+        let report = &schedule_race(planted).report;
         let stop = report.cameras[0].scanlines_race.unwrap().stop.unwrap();
         assert_eq!(
             (stop.stopped, stop.round, stop.iteration),
             (stopped, 2, iteration),
             "{planted:?}: {stop:?}"
+        );
+        // Under the passes the race's two plain solves start where the passes
+        // settled, with the raced rates at zero, and the rule stops the solve
+        // on the other setting at the first pair of the derived prior's
+        // second run: the first run is still falling too fast for its budget
+        // term to let the gap decide.
+        let stop = default_race(planted).report.cameras[0]
+            .scanlines_race
+            .unwrap()
+            .stop
+            .unwrap();
+        assert_eq!(
+            (stop.stopped, stop.round, stop.iteration),
+            (stopped, 2, 1),
+            "under the passes, {planted:?}: {stop:?}"
         );
     }
 }
@@ -953,6 +1031,10 @@ fn the_winner_of_a_stopped_race_is_the_solve_it_would_be_alone() {
     // one two full solves give, and the one a solve given the winner's
     // setting gives: holding the winner in its progress sink changed nothing
     // it computed.
+    // One solve given the winner's setting is the race's answer under the
+    // schedule alone: under the passes the race follows passes run with the
+    // rates held, which a given setting runs with them released. Under the
+    // passes the stopped race is still two full solves to the bit.
     for planted in BOTH {
         let raced = default_race(planted);
         assert!(
@@ -962,10 +1044,30 @@ fn the_winner_of_a_stopped_race_is_the_solve_it_would_be_alone() {
                 .stopped_early
         );
         let full = full_race(planted);
-        let given = BundleAdjustOptions {
+        same_bits(
+            &state_bits(&raced.out),
+            &state_bits(&full.out),
+            "under the passes, against two full solves",
+        );
+        let mut without_race = raced.report.clone();
+        without_race.cameras[0].scanlines_race = None;
+        let mut full_without = full.report.clone();
+        full_without.cameras[0].scanlines_race = None;
+        assert_eq!(report_text(&without_race), report_text(&full_without));
+    }
+    for planted in BOTH {
+        let raced = schedule_race(planted);
+        assert!(
+            raced.report.cameras[0]
+                .scanlines_race
+                .unwrap()
+                .stopped_early
+        );
+        let full = schedule_full_race(planted);
+        let given = on_schedule(BundleAdjustOptions {
             rolling_shutter_scanlines: vec![Some(planted.into())],
             ..BundleAdjustOptions::uniform(1, CORRECTIONS)
-        };
+        });
         let (alone, alone_report) =
             bundle_adjust(&raced.source, &given, &Progress::none()).expect("well posed");
         same_bits(

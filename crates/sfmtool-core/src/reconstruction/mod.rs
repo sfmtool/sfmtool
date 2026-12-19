@@ -34,7 +34,8 @@ pub mod thumbnail;
 pub mod triangulation;
 
 pub use bundle_adjust::{
-    bundle_adjust, BundleAdjustError, BundleAdjustOptions, BundleAdjustReport, CameraAdjustment,
+    bundle_adjust, BundleAdjustError, BundleAdjustOptions, BundleAdjustPasses, BundleAdjustReport,
+    CameraAdjustment,
 };
 
 pub use patch_surfaces::DroppedSurfaces;

@@ -250,9 +250,28 @@ def test_bundle_adjust_cross_off_keeps_every_point_s_representation(
 
     out = capsys.readouterr().out
     assert "Free points" not in out
-    np.testing.assert_array_equal(
-        result.point_is_at_infinity, switched.point_is_at_infinity
-    )
+
+    # The passes delete the points they leave set aside, so each point that
+    # comes back is matched to the one it came from by its track, the images
+    # and keypoints that observe it, which the adjustment does not change.
+    def by_track(value):
+        tracks = {}
+        for image, (x, y), point in zip(
+            value.track_image_indexes,
+            np.asarray(value.keypoints_xy),
+            value.track_point_indexes,
+        ):
+            tracks.setdefault(int(point), []).append((int(image), float(x), float(y)))
+        return {tuple(sorted(track)): p for p, track in tracks.items()}
+
+    before = by_track(switched)
+    assert 0 < len(result.point_is_at_infinity) <= len(switched.point_is_at_infinity)
+    assert switched.point_is_at_infinity.any()
+    for track, p in by_track(result).items():
+        assert (
+            result.point_is_at_infinity[p]
+            == (switched.point_is_at_infinity[before[track]])
+        )
 
 
 def test_bundle_adjust_cross_off_is_refused_on_the_pycolmap_path(

@@ -1203,8 +1203,16 @@ fn adjustable_scene() -> (AppState, ReconId) {
 fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
     let (mut state, id) = adjustable_scene();
 
+    // A schedule, as the dialog and the wire tool always give one: the
+    // kernel's rounds sit directly under the solve.
     state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(
+            id,
+            &sfmtool_core::BundleAdjustOptions {
+                schedule: Some(sfmtool_core::geometry::DEFAULT_SCHEDULE.to_vec()),
+                ..sfmtool_core::BundleAdjustOptions::default()
+            },
+        )
         .expect("the fixture is well posed");
     state.finish_background_tasks();
 

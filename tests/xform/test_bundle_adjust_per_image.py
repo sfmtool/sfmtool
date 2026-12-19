@@ -208,10 +208,15 @@ class TestARealRun:
         raced = BundleAdjustTransform(image_rolling_shutter=True).apply(recon)
         out = capsys.readouterr().out
         (line,) = [x for x in out.splitlines() if "rolling shutter on" in x]
-        assert " chosen: cost " in line and " with rows, " in line
-        assert line.endswith("observations, both solves run to the end")
+        # Under the passes the race's trailing solve is stopped early here:
+        # the line names it, where, and the two costs at the stop.
         chosen = raced.rolling_shutter_scanlines[0]
-        assert f"rolling shutter on {chosen.lower()} chosen" in line
+        other = "columns" if chosen == "ROWS" else "rows"
+        assert (
+            f"rolling shutter on {chosen.lower()} chosen: {other} stopped at round "
+            in line
+        )
+        assert " with rows, " in line and line.endswith(" observations)")
 
         stored = recon.clone_with_changes(rolling_shutter_scanlines=["ROWS"])
         BundleAdjustTransform(image_rolling_shutter=True).apply(stored)
@@ -219,7 +224,7 @@ class TestARealRun:
         BundleAdjustTransform(image_rolling_shutter=True, scanlines="UNKNOWN").apply(
             stored
         )
-        assert " chosen: cost " in capsys.readouterr().out
+        assert " chosen: " in capsys.readouterr().out
 
 
 def _camera(**overrides):

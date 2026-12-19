@@ -1585,3 +1585,56 @@ fell by 23% over the second pass. Where the first solve reaches the noise,
 the first rule adds passes the decisions would not: the seattle backyard,
 dino and hilltop captures settle in 3 passes where they settled in 2, within
 0.01° of where they settled before.
+
+## The reconstruction-level adjustment in passes
+
+Step 3a of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+made the passes the default of the reconstruction-level adjustment
+([../reconstruction/bundle-adjust.md](../reconstruction/bundle-adjust.md)).
+Each ground truth was adjusted from itself through
+`EditedReconstruction.bundle_adjust` with every camera held, once at the
+default, the passes, and once under the explicit default schedule, the
+default before the step. The movement is that of the camera centres from the
+ground truth after a similarity fitted to them, and the rotation change the
+largest of an image's; the time is the best of three runs on one thread of
+the calling process, the solves on the rayon pool.
+
+| Ground truth | Run | Time | Median residual | Centres moved (median, worst) | Worst rotation | Deleted | σ, passes, set aside |
+|---|---|---|---|---|---|---|---|
+| seoul bull `_v02` | schedule | 0.02 s | 0.101 → 0.100 px | 0.1, 0.3 mm | 0.009° | 0 | |
+| | passes | 0.02 s | 0.100 → 0.093 px | 0.9, 2.4 mm | 0.061° | 5 | 0.077 px, settled after 3, 43 |
+| Kerry Park `_v02` | schedule | 0.07 s | 0.150 → 0.148 px | 2.2, 12.6 mm | 0.121° | 0 | |
+| | passes | 0.08 s | 0.149 → 0.143 px | 6.4, 109.2 mm | 0.282° | 2 | 0.120 px, settled after 3, 60 |
+| dino `_v01` | schedule | 0.25 s | 0.112 → 0.111 px | 0.0, 0.0 mm | 0.006° | 0 | |
+| | passes | 0.18 s | 0.112 → 0.111 px | 0.0, 0.1 mm | 0.020° | 0 | 0.093 px, settled after 3, 118 |
+| seattle backyard `_v01` | schedule | 0.05 s | 0.057 → 0.057 px | 0.1, 0.3 mm | 0.008° | 0 | |
+| | passes | 0.04 s | 0.057 → 0.055 px | 0.3, 1.3 mm | 0.014° | 0 | 0.046 px, settled after 3, 38 |
+
+The "before" median differs between the two runs where the passes delete
+points, since both medians are over the points that survive. No image was
+stuck or unconstrained. The larger moves under the passes are the ones
+[§ Kerry Park's and the seoul bull's moves from their references](#kerry-parks-and-the-seoul-bulls-moves-from-their-references)
+explains: Kerry Park's image 41, the worst centre and rotation, turning
+toward agreeing with the rig once its mismatched observation is set aside,
+and the seoul bull's image 0 within the capture's own precision. The points
+deleted are those the passes left set aside, whose tracks no place fits
+within 5σ. The times are within the runs' spread of each other: these
+ground truths start converged, so the passes settle at their minimum of three
+passes, each a short solve.
+
+**The race under the passes.** On the race tests' synthetic scenes (12
+`SFMTOOL_PINHOLE` images, rates planted on rows or on columns), the race's two
+plain solves after the passes stop the solve on the other setting at round 2,
+iteration 1, the first pair of the derived prior's second run, at a gap of
+1729 and 1645 units, and choose the planted setting; under the default
+schedule the rule stopped it at round 2, iteration 6 and 3. On the seoul bull
+`_v01` ground truth switched to `SFMTOOL_PINHOLE,coeffs=4`, releasing the focal,
+the spline and the rates (`sfm xform --bundle-adjust
+image_rolling_shutter=on`), the race after the passes stops columns at round
+1, iteration 11, at a gap of 112 units over 1199 observations; on the
+binding tests' seoul bull fixture switched to `SFMTOOL_PINHOLE,coeffs=6` with
+both corrections released, whose two solves ended nearly level under the
+schedule and were not stopped, it stops columns at round 1, iteration 8, at a
+gap of 103 units. The early stop keeps its use under the passes: both solves
+run over one set from one state, so every pair is judged.

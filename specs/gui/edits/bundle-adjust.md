@@ -246,8 +246,13 @@ choices are `rolling_shutter_scanlines`, one entry per camera of the image
 set: the row's choice for a camera whose rolling shutter the row releases, and
 `None` for every other camera. The prior on the per-image releases is the
 core function's default, derived from the solve. The crossing checkbox is
-`free_points`, and the Schedule box is `schedule`. The iteration budget and
-the two floors are the core function's defaults, which are the kernel's.
+`free_points`, and the Schedule box is `schedule`, always given, so the
+viewer runs the staged kernel under the box's schedule rather than the core
+function's default adjustment in passes; the dialog moves to the passes in a
+later step of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md).
+The iteration budget and the two floors are the core function's defaults,
+which are the kernel's.
 
 The job hands these to `sfmtool_core::bundle_adjust` with its own `Progress`,
 so under `Unknown` the operation's breakdown in the Action Log and the

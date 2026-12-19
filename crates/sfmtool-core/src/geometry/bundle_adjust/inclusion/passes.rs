@@ -133,9 +133,10 @@ impl AdjustmentPassesOptions {
         }
     }
 
-    /// Every refusal of the settings, so that none is found after a pass has
-    /// moved anything.
-    fn check(&self) -> Result<(), AdjustmentPassesError> {
+    /// Every refusal of the settings, the ones [`bundle_adjust_in_passes`]
+    /// makes before anything moves, for a caller that checks them before it
+    /// starts the work that leads up to the passes.
+    pub fn check(&self) -> Result<(), AdjustmentPassesError> {
         if self.loss_scale_sigmas.is_empty() {
             return Err(AdjustmentPassesError::Setting {
                 setting: "loss_scale_sigmas",
@@ -282,6 +283,12 @@ pub struct AdjustmentPasses {
     pub passes: Vec<PassReport>,
     /// How the passes ended.
     pub end: PassesEnd,
+    /// The radial correction moved into each camera's spline, summed over
+    /// every pass's solve ([`BundleAdjustment::moved_radial_bspline`] of
+    /// each), one entry per camera, `[0, 0]` for a camera none moved. An image
+    /// of the camera that was not in the passes keeps its spline by taking
+    /// this off its own correction.
+    pub moved_radial_bspline: Vec<[f64; 2]>,
 }
 
 /// Why [`bundle_adjust_in_passes`] refused its input.
@@ -485,6 +492,7 @@ pub fn bundle_adjust_in_passes(
     // solve that left it stuck: it is not resected again while it stays so.
     let mut not_freed = vec![false; n_img];
     let mut last: Option<BundleAdjustment> = None;
+    let mut moved_radial = vec![[0.0f64; 2]; cameras.cameras.len()];
     let mut reports: Vec<PassReport> = Vec::new();
     let mut end = PassesEnd::PassLimit;
     for (k, piece) in progress.split_evenly(options.max_passes).enumerate() {
@@ -602,6 +610,10 @@ pub fn bundle_adjust_in_passes(
             &p_solve.tapped(&tap),
         )?;
         let costs = costs.into_inner().unwrap_or_else(|e| e.into_inner());
+        for (total, m) in moved_radial.iter_mut().zip(&out.moved_radial_bspline) {
+            total[0] += m[0];
+            total[1] += m[1];
+        }
         cams_now.clone_from(&out.cameras);
         if adj_now.is_some() || out.image_adjustments.iter().any(|a| !a.is_zero()) {
             adj_now = Some(out.image_adjustments.clone());
@@ -772,6 +784,7 @@ pub fn bundle_adjust_in_passes(
         inclusion,
         passes: reports,
         end,
+        moved_radial_bspline: moved_radial,
     })
 }
 

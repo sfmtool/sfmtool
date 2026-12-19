@@ -597,16 +597,28 @@ on both paths unless `principal_point=on` is given (below), and
 for every posed image whose camera is released, and stops with the adjustment's
 own refusal, naming the camera, otherwise; a rig with one spline camera and one
 `OPENCV_FISHEYE` camera is refused bare rather than half-adjusted, and adjusts
-with `cameras=` naming the spline camera. It solves every free point in inverse
+with `cameras=` naming the spline camera. It runs the adjustment at its
+default, the adjustment in passes at the passes' measured defaults
+([`../../../core/geometry/bundle-adjustment.md § The passes`](../../../core/geometry/bundle-adjustment.md#the-passes)):
+solves between which the observations that do not fit and the points whose
+tracks do not are set aside, in units of the noise the residuals measure, and
+a stuck image is resected. It prints how the passes ended, the noise level at
+the answer and what they left set aside, `Passes settled after 3 passes at a
+noise level of 0.077 px: 43 observations and 5 points set aside, 0 images
+stuck, 0 unconstrained` (`stopped at the pass limit` where they ran out;
+`format_passes` in
+[`_bundle_adjust.py`](../../../../src/sfmtool/xform/_bundle_adjust.py)),
+deletes the points still set aside and keeps the set-aside observations in
+their tracks. It solves every free point in inverse
 depth and stores it as a position or a direction by the storage decision at the
-end of the solve
+end of each solve
 ([`../../../core/geometry/bundle-adjustment.md`](../../../core/geometry/bundle-adjustment.md)
 § "Free points: inverse depth and the storage decision"), so a point at infinity
 whose rays carry a depth comes back finite and a finite point whose rays carry
 none comes back at infinity; it deletes the points the solve leaves
 unsupported, and rescales patch frames with their depth, as the viewer's Bundle
 Adjust does. It prints the median residual before and after, each camera's
-focal change and what was released, and what the decision did: `Free points
+focal change and what was released, and what the last solve's decision did: `Free points
 decided at 0.412 px: 3 to finite, 25 to directions`, with `, 2 not scored: too
 few kept observations` when the final round kept fewer than two usable
 observations of some free points, which are then stored in the representation

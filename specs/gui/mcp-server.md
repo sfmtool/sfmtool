@@ -4904,7 +4904,10 @@ of the solve, and `false` keeps each point in the representation it has.
 pairs, one per round, `[[50, 5], [12, 2], [4, 1]]` when it is left out. JSON has
 no infinity, so a `null` trim is the unbounded one, which leaves out only the
 observations that do not project; `[[null, 1000]]` is the dialog's `Keep every
-observation` preset. An omitted `schedule` is the core function's default, not
+observation` preset. An omitted `schedule` is the kernel's default schedule,
+`DEFAULT_SCHEDULE`, given to the core function explicitly, so the tool runs
+the staged kernel rather than the core function's default adjustment in
+passes; it is not
 the schedule the dialog last ran on the node, so a call says the same thing
 whatever was run before it; a run from the wire is remembered for the dialog
 all the same. A schedule that is not an array of pairs of numbers is refused at

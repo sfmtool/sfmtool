@@ -305,7 +305,7 @@ impl BundleAdjustAnswer {
         sfmtool_core::BundleAdjustOptions {
             releases: self.releases,
             free_points: self.free_points,
-            schedule: self.schedule,
+            schedule: Some(self.schedule),
             rolling_shutter_scanlines: self.rolling_shutter_scanlines,
             ..sfmtool_core::BundleAdjustOptions::default()
         }

@@ -1275,10 +1275,10 @@ fn a_schedule_other_than_the_default_is_named_and_the_dialog_opens_with_it() {
     state.bundle_adjust_prompt = Default::default();
 
     let options = sfmtool_core::BundleAdjustOptions {
-        schedule: vec![sfmtool_core::geometry::BaSchedule {
+        schedule: Some(vec![sfmtool_core::geometry::BaSchedule {
             trim_px: f64::INFINITY,
             loss_scale: 1000.0,
-        }],
+        }]),
         ..sfmtool_core::BundleAdjustOptions::default()
     };
     state.start_bundle_adjust(id, &options).expect("well posed");
