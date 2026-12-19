@@ -426,11 +426,11 @@ fn a_bearing_whose_rays_have_a_depth_crosses_to_finite() {
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
         .expect("well posed");
 
-    // The first pass's solve crosses it; the decision reported is the last
-    // solve's, which finds every free point finite already and crosses none.
+    // The first pass's solve crosses it, and the counts are the whole
+    // adjustment's, not only the last solve's.
     let decision = report.free_point_decision.expect("the default crosses");
     assert!(decision.decided && decision.converged, "{decision:?}");
-    assert_eq!((decision.to_finite, decision.to_direction), (0, 0));
+    assert_eq!((decision.to_finite, decision.to_direction), (1, 0));
     let passes = report.passes.as_ref().expect("the default runs the passes");
     assert!(passes.points_set_aside.is_empty(), "{passes:?}");
     assert_eq!(report.points_deleted, 0);
@@ -494,6 +494,98 @@ fn a_held_point_comes_back_exactly() {
     assert_eq!(
         columns.point_constraints[3],
         sfmtool_sfmr_format::POINT_CONSTRAINT_HELD
+    );
+}
+
+#[test]
+fn a_held_point_off_its_rays_is_kept_and_not_set_aside() {
+    // Point 3 held 3 and 2 units off the place its rays meet: none of its
+    // observations fits it. The point is the caller's, so the track test does
+    // not set it aside and the adjustment does not delete it; it comes back
+    // exactly as it went in, and only its observations are set aside.
+    let mut source = perturbed();
+    let mut columns = PointConstraintColumns::all_free(source.point_set.points.len());
+    columns.point_constraints[3] = sfmtool_sfmr_format::POINT_CONSTRAINT_HELD;
+    source.point_set.point_constraints = Some(columns);
+    source.point_set.points[3].position.x += 3.0;
+    source.point_set.points[3].position.y += 2.0;
+    let held = source.point_set.points[3].position;
+
+    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
+        .expect("well posed");
+    let passes = report.passes.as_ref().expect("the default runs the passes");
+    assert!(passes.points_set_aside.is_empty(), "{passes:?}");
+    assert_eq!(report.points_deleted, 0);
+    assert_eq!(out.point_set.points.len(), source.point_set.points.len());
+    assert_eq!(out.point_set.points[3].position, held);
+    let rows: Vec<usize> = (0..source.point_set.tracks.len())
+        .filter(|&r| source.point_set.tracks[r].point_index == 3)
+        .collect();
+    assert!(
+        rows.iter().all(|row| passes.set_aside.contains(row)),
+        "{passes:?}"
+    );
+}
+
+#[test]
+fn a_ranged_point_whose_track_does_not_fit_is_kept_and_not_set_aside() {
+    // Point 4 ranged at its distance from image 0's camera, and its sightings
+    // in the other images scattered far from where any one place would put
+    // them, as in the deleted point's test above: a free point would be set
+    // aside and deleted. A ranged point is the caller's, so it is neither set
+    // aside nor deleted, comes back at its distance, and its scattered
+    // sightings are set aside one by one.
+    let mut source = perturbed();
+    let centre = |set: &SfmrReconstruction| {
+        let image = &set.image_set.images[0];
+        -(image.quaternion_wxyz.inverse() * image.translation_xyz)
+    };
+    let distance = (source.point_set.points[4].position.coords - centre(&source)).norm();
+    let rows: Vec<usize> = (0..source.point_set.tracks.len())
+        .filter(|&r| {
+            source.point_set.tracks[r].point_index == 4
+                && source.point_set.tracks[r].image_index != 0
+        })
+        .collect();
+    let Some(keypoints_xy) = source.point_set.keypoints_xy.as_mut() else {
+        panic!("the fixture is embedded_patches");
+    };
+    for (k, &row) in rows.iter().enumerate() {
+        let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+        keypoints_xy[[row, 0]] += sign * (40.0 + 25.0 * k as f32);
+        keypoints_xy[[row, 1]] -= sign * (30.0 + 35.0 * k as f32);
+    }
+    let mut columns = PointConstraintColumns::all_free(source.point_set.points.len());
+    columns.point_constraints[4] = sfmtool_sfmr_format::POINT_CONSTRAINT_RANGED;
+    columns.constraint_distances[4] = distance;
+    columns.constraint_reference_images[4] = 0;
+    source.point_set.point_constraints = Some(columns);
+
+    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
+        .expect("well posed");
+    let passes = report.passes.as_ref().expect("the default runs the passes");
+    assert!(passes.points_set_aside.is_empty(), "{passes:?}");
+    assert_eq!(report.points_deleted, 0);
+    assert_eq!(out.point_set.points.len(), source.point_set.points.len());
+    let now = (out.point_set.points[4].position.coords - centre(&out)).norm();
+    assert!(
+        (now - distance).abs() < 1e-9 * distance,
+        "{now} against {distance}"
+    );
+    assert!(
+        rows.iter()
+            .filter(|row| passes.set_aside.contains(row))
+            .count()
+            >= rows.len() - 1,
+        "{passes:?}"
+    );
+    assert_eq!(
+        out.point_set
+            .point_constraints
+            .as_ref()
+            .expect("kept")
+            .point_constraints[4],
+        sfmtool_sfmr_format::POINT_CONSTRAINT_RANGED
     );
 }
 

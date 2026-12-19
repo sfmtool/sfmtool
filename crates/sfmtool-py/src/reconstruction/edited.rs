@@ -1054,10 +1054,13 @@ impl PyEditedReconstruction {
     ///     camera's mean. ``focal_released`` and
     ///     ``principal_point_released`` are true where the per-image release
     ///     of the kind was. It also carries
-    ///     ``free_point_decision``, the storage decision as
+    ///     ``free_point_decision``, the last solve's storage decision as
     ///     ``geometry.bundle_adjust`` reports it (``sigma_px``,
     ///     ``observation_count``, ``outlier_count``, ``decided``,
-    ///     ``converged``, ``to_finite``, ``to_direction``, ``unscored``), or
+    ///     ``converged``, ``to_finite``, ``to_direction``, ``unscored``),
+    ///     its ``to_finite`` and ``to_direction`` the points the returned
+    ///     value holds in the other representation from this one's, over the
+    ///     whole adjustment, or
     ///     ``None`` with ``free_points_cross=False``, and ``round_ends``, how
     ///     each round of the solve ended as ``geometry.bundle_adjust`` reports
     ///     it (``"converged"``, ``"settled_at_guard"`` or ``"stopped"``),

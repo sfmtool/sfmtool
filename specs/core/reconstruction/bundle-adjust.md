@@ -585,17 +585,24 @@ Every live point goes in at the coordinate it holds, with the representation it
 holds: a `w = 0` row is a world-frame direction and enters the kernel's
 `point_at_infinity` mask as the representation it starts in. Under the default
 `free_points`, `FreePointPolicy::CROSS`, every free point is solved in inverse
-depth and stored as the kernel's storage decision says at the end of the solve
+depth and stored as the kernel's storage decision says at the end of each solve
 ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
 § "Free points: inverse depth and the storage decision"), so a point can come
 back in the other representation: a bearing whose rays carry a depth at the
 noise the solve measures comes back a position, and a position whose rays do
 not comes back a bearing. Deciding that during the solve rather than in a pass
 after it is what lets the poses be fitted with no representation imposed on a
-far point. `report.free_point_decision` says at what level the points were
-decided, whether the final round converged (rather than stopping on its
-iteration budget or settling with a distortion held at its step guard), and how
-many crossed each way.
+far point. `report.free_point_decision` says at what level the last solve
+decided the points, whether its final round converged (rather than stopping
+on its iteration budget or settling with a distortion held at its step
+guard), and, in `to_finite` and `to_direction`, how many points the returned
+value holds in the other representation from the input's. Those two counts
+are the whole adjustment's, every pass's solve, the passes' re-triangulation
+and a race included, read by comparing each point the value returns with the
+input, rather than summed over the solves: a point that crosses in one pass
+and back in a later one is counted in neither, as the value shows it
+unchanged, and a crossing is never counted twice. `unscored` is the last
+solve's.
 Under `FreePointPolicy::NO_CROSS` the mask is honoured for the **whole** solve, and
 re-deciding the representation is left to
 [`../../cli/reconstruction/xform/find-points-at-infinity.md`](../../cli/reconstruction/xform/find-points-at-infinity.md)
@@ -881,7 +888,11 @@ when every one of its observations is invalid at the final state. All three
 are the same statement: nothing that saw the point can still be reconciled
 with it. The passes re-triangulate a set-aside point on every pass and
 re-admit it once its track fits, so one still set aside when they end is one
-no place could fit; the report lists it (`passes.points_set_aside`). Under a
+no place could fit; the report lists it (`passes.points_set_aside`). A held
+or ranged point is never set aside by the track test and never deleted by
+this route: its position or distance is the caller's, so the adjustment keeps
+it, held exactly where it was, ranged at its distance, while its observations
+that do not fit are set aside one by one as mismatches. Under a
 schedule, a track the trim wears below `min_track` arrives here by the second
 route, because the kernel's inter-round re-estimation cannot rebuild a track
 with fewer than two usable rays and returns it non-finite. An observation the
@@ -1226,7 +1237,12 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
   out of range refused before anything runs; a first solve under its floor
   refused as `Degenerate`, as a schedule's is; with the crossing off and the
   mismatch and track tests off, a bearing whose rays have a depth kept a
-  bearing.
+  bearing; a held point moved off its rays kept exactly where it went in,
+  not set aside and not deleted, its sightings set aside; a ranged point
+  whose other sightings are scattered kept at its distance, not set aside and
+  not deleted, its scattered sightings set aside; and a bearing crossed to
+  finite by the first pass counted in the report's `to_finite`, though the
+  last solve crossed nothing.
 - A held point coming back at exactly the coordinate it went in at, with its
   constraint.
 - A point worn below `min_track` deleted under a schedule, and

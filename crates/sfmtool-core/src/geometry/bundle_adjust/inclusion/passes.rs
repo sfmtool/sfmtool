@@ -17,8 +17,8 @@ use nalgebra::{UnitQuaternion, Vector3};
 
 use super::super::{
     check_inputs, residual_norms_depths, retriangulate_round, BaCameras, BaInputError,
-    BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions, PointConstraints, RoundEnd,
-    COST_VALUE, INVALID_RESIDUAL,
+    BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions, PointConstraint,
+    PointConstraints, RoundEnd, COST_VALUE, INVALID_RESIDUAL,
 };
 use super::resection::resect_stuck_images_except;
 use super::{
@@ -358,7 +358,8 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 ///    entry past the end) and a guard of `options.guard_sigmas · σ`;
 /// 5. measures σ again at the solve's residuals, classifies the images
 ///    ([`classify_images`]), and tests the mismatches ([`decide_mismatches`])
-///    and the tracks ([`decide_tracks`]).
+///    and the tracks ([`decide_tracks`]), which never sets aside a held or
+///    ranged point of `constraints`.
 ///
 /// The decisions of step 5 move nothing; the resection and the
 /// re-triangulation, which do, come before the solve, so the state returned
@@ -454,6 +455,14 @@ pub fn bundle_adjust_in_passes(
     options.check()?;
     // An all-`false` protection mask is exactly no mask, as in the solve.
     let protected = protected.filter(|m| m.iter().any(|&b| b));
+    // The points whose position or distance the caller owns, held or ranged:
+    // the track test never sets one aside.
+    let constrained: Option<Vec<bool>> = (cons.any_held || cons.any_ranged).then(|| {
+        cons.constraint
+            .iter()
+            .map(|&c| c != PointConstraint::Free)
+            .collect()
+    });
     let resolution = cameras
         .cameras
         .iter()
@@ -698,6 +707,7 @@ pub fn bundle_adjust_in_passes(
             obs_img,
             obs_pt,
             protected,
+            constrained.as_deref(),
             &noise,
             &mut inclusion,
             &options.tracks,

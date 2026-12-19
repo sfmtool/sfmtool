@@ -578,6 +578,7 @@ fn a_point_with_fewer_than_two_consistent_observations_is_set_aside() {
         &img,
         &pt,
         None,
+        None,
         &noise,
         &mut inclusion,
         &TrackOptions::default(),
@@ -610,7 +611,17 @@ fn a_set_aside_point_is_readmitted_under_the_margin_and_does_not_flip() {
         [5.5, 4.5, 5.5, 4.5, 3.0, 4.5, 5.5]
             .iter()
             .map(|&r| {
-                decide_tracks(&[r, r], &img, &pt, None, &noise, &mut inclusion, options).unwrap();
+                decide_tracks(
+                    &[r, r],
+                    &img,
+                    &pt,
+                    None,
+                    None,
+                    &noise,
+                    &mut inclusion,
+                    options,
+                )
+                .unwrap();
                 inclusion.points[0]
             })
             .collect::<Vec<_>>()
@@ -687,6 +698,7 @@ fn protected_observations_are_never_set_aside() {
         &img,
         &pt,
         Some(&protected),
+        None,
         &flat_noise(1.0, 1),
         &mut inclusion,
         &TrackOptions::default(),
@@ -694,6 +706,53 @@ fn protected_observations_are_never_set_aside() {
     .unwrap();
     assert_eq!(report.set_aside, vec![2]);
     assert_eq!(report.readmitted, vec![1]);
+}
+
+#[test]
+fn the_track_test_never_sets_aside_a_constrained_point() {
+    // Points 0 and 1 are constrained (held or ranged: the caller owns them);
+    // point 2 is not. Each has one observation far off.
+    let obs: Vec<Obs> = vec![(0, 0, 100.0), (0, 1, 100.0), (0, 2, 100.0)];
+    let (r, img, pt) = split(&obs);
+    let constrained = [true, true, false];
+    let mut inclusion = Inclusion::everything(3, 3, 1);
+    inclusion.points[1] = PointInclusion::Inconsistent;
+    let report = decide_tracks(
+        &r,
+        &img,
+        &pt,
+        None,
+        Some(&constrained),
+        &flat_noise(1.0, 1),
+        &mut inclusion,
+        &TrackOptions::default(),
+    )
+    .unwrap();
+    // Point 0 stays, point 1 comes back, point 2 is set aside.
+    assert_eq!(report.set_aside, vec![2]);
+    assert_eq!(report.readmitted, vec![1]);
+    assert_eq!(
+        inclusion.points,
+        [
+            PointInclusion::Included,
+            PointInclusion::Included,
+            PointInclusion::Inconsistent
+        ]
+    );
+    // A mask not one per point is refused.
+    assert!(matches!(
+        decide_tracks(
+            &r,
+            &img,
+            &pt,
+            None,
+            Some(&[true]),
+            &flat_noise(1.0, 1),
+            &mut Inclusion::everything(3, 3, 1),
+            &TrackOptions::default(),
+        ),
+        Err(InclusionInputError::Length { .. })
+    ));
 }
 
 #[test]
@@ -772,6 +831,7 @@ fn points_at_infinity_take_part_in_every_step() {
         &img,
         &pt,
         None,
+        None,
         &noise,
         &mut inclusion,
         &TrackOptions::default(),
@@ -827,6 +887,7 @@ fn with_no_valid_residual_nothing_is_judged() {
         &r,
         &img,
         &pt,
+        None,
         None,
         &noise,
         &mut inclusion,
@@ -1059,6 +1120,7 @@ fn errors(
         &v.img,
         &v.pt,
         protected,
+        None,
         &v.noise,
         &mut inclusion,
         &TrackOptions::default(),
@@ -1344,6 +1406,7 @@ fn the_steps_refuse_settings_out_of_range() {
             &v.r,
             &v.img,
             &v.pt,
+            None,
             None,
             &v.noise,
             &mut inclusion,

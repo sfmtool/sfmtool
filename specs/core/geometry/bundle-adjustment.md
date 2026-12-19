@@ -973,6 +973,7 @@ pub fn decide_tracks(
     obs_img: &[u32],
     obs_pt: &[u32],
     protected: Option<&[bool]>,
+    constrained: Option<&[bool]>, // n_pt: held or ranged, never set aside
     noise: &MedianNoise,
     inclusion: &mut Inclusion,
     options: &TrackOptions,
@@ -991,8 +992,15 @@ consistent under the smaller `readmit_sigmas` bound, the same margin as the
 mismatch test's. An included protected observation counts as
 consistent whatever its residual, and its point is never set aside, since that
 would set the protected observation aside with it, as the kernel's `min_track`
-never drops one. Points at infinity are tested like finite ones: the bound is
-in pixels, and a direction is held by two observations as a point is.
+never drops one. A point `constrained` marks, one whose position or distance
+the caller owns, a held or ranged point of the solve's `PointConstraints`, is
+never set aside either, and one that was is re-admitted: the caller placed
+it, so whether its track fits is not the test's to judge. Its observations are
+still tested one by one by the mismatch test, so one that does not fit is set
+aside while the point stays in the solve with the rest. The passes give the
+test every held and ranged point of their `constraints`. Points at infinity
+are tested like finite ones: the bound is in pixels, and a direction is held
+by two observations as a point is.
 
 ```rust
 let mut inclusion = Inclusion::everything(uv.len(), points.len(), quats.len());
@@ -2655,7 +2663,8 @@ decide_mismatches(residual_norms, obs_image, obs_point, noise, inclusion, *,
                 protected=None, set_aside_sigmas=5.0, readmit_sigmas=4.0)
     -> {"inclusion", "set_aside", "readmitted"}
 decide_tracks(residual_norms, obs_image, obs_point, noise, inclusion, *,
-            protected=None, min_track=2, inlier_sigmas=5.0, readmit_sigmas=4.0)
+            protected=None, constrained=None, min_track=2, inlier_sigmas=5.0,
+            readmit_sigmas=4.0)
     -> {"inclusion", "set_aside", "readmitted"}
 
 resect_stuck_images(
@@ -3104,7 +3113,8 @@ returned. The four steps are linear in the observations and take none.
   - *The track test.* A point with one consistent observation is set aside,
     whether the others are far off, set aside or not valid; an observation of
     a stuck image counts; each image's σ is read; re-admission waits for the
-    margin.
+    margin; a constrained point is never set aside and a set-aside one is
+    re-admitted, and a `constrained` mask not one per point is refused.
   - *Protected observations, points at infinity and no σ.* A protected
     observation is never set aside, and a set-aside one or its point is
     re-admitted; observations of points at infinity count in an image's share

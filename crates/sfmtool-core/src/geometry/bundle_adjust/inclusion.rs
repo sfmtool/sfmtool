@@ -1157,10 +1157,16 @@ pub struct TrackReport {
 /// included, counts as consistent whatever its residual, and its point is
 /// never set aside, since setting the point aside would set the protected
 /// observation aside with it; a point that holds one and was set aside is
-/// re-admitted. Points at infinity are tested as any other: their residuals
-/// are pixels. With no capture σ, as after a solve's degenerate exit, whose
-/// residuals are all `+∞`, nothing is tested: only a set-aside point holding
-/// an included protected observation is re-admitted.
+/// re-admitted. A point `constrained` marks, one whose position or distance
+/// the caller owns (a held or ranged point of the solve's
+/// [`PointConstraints`](super::PointConstraints)), is never set aside either,
+/// and one that was set aside is re-admitted: the caller placed it, so its
+/// track's fit is not the test's to judge, while its observations are still
+/// tested one by one by the mismatch test. Points at infinity are tested as
+/// any other: their residuals are pixels. With no capture σ, as after a
+/// solve's degenerate exit, whose residuals are all `+∞`, nothing is tested:
+/// only a set-aside point holding an included protected observation, or
+/// constrained, is re-admitted.
 ///
 /// The call is linear in the observations and takes no `Progress`.
 ///
@@ -1176,12 +1182,14 @@ pub fn decide_tracks(
     obs_img: &[u32],
     obs_pt: &[u32],
     protected: Option<&[bool]>,
+    constrained: Option<&[bool]>,
     noise: &MedianNoise,
     inclusion: &mut Inclusion,
     options: &TrackOptions,
 ) -> Result<TrackReport, InclusionInputError> {
     check_observations(residual_norms, obs_img, obs_pt, inclusion)?;
     check_mask("protected", protected, "obs_img", obs_img.len())?;
+    check_mask("constrained", constrained, "points", inclusion.points.len())?;
     check_noise(noise, inclusion.images.len())?;
     options.check()?;
 
@@ -1232,6 +1240,11 @@ pub fn decide_tracks(
     let tested = noise.sigma_px.is_some();
     let mut report = TrackReport::default();
     for pt in 0..n_pt {
+        // A constrained point is exempt as a point holding a protected
+        // observation is.
+        if flag(constrained, pt) {
+            has_protected[pt] = true;
+        }
         match inclusion.points[pt] {
             PointInclusion::Included
                 if tested && !has_protected[pt] && within[pt] < options.min_track =>

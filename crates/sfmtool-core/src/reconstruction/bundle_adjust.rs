@@ -30,7 +30,7 @@ use crate::geometry::bundle_adjust::{
     bundle_adjust_in_passes, bundle_adjust_solve, median_noise, rho, rounds_run, AdjustmentPasses,
     AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaSchedule, BundleAdjustment,
     BundleSolveOptions, DistanceReference, FreePointDecision, FreePointPolicy, ImageClass,
-    Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraints,
+    Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraint, PointConstraints,
     PointConstraintsError, PointInclusion, RoundEnd, SplineTrendOptions,
     DEFAULT_PROTECTED_LOSS_SCALE, INVALID_RESIDUAL,
 };
@@ -498,9 +498,14 @@ pub struct BundleAdjustReport {
     pub median_residual_after: f64,
     /// One entry per camera in the solve, in camera index order.
     pub cameras: Vec<CameraAdjustment>,
-    /// The storage decision of the free points: the noise level they were
-    /// decided at, whether the final round converged, and how many crossed in
-    /// each direction. `None` under [`FreePointPolicy::NO_CROSS`].
+    /// The storage decision of the free points: the noise level the last
+    /// solve decided them at and whether its final round converged, from that
+    /// solve, and in `to_finite` and `to_direction` how many points the
+    /// returned value holds in the other representation from the input's,
+    /// over the whole adjustment (every pass's solve, the passes'
+    /// re-triangulation and a race), so that a point that crossed in one pass
+    /// and back in a later one counts in neither. `unscored` is the last
+    /// solve's. `None` under [`FreePointPolicy::NO_CROSS`].
     pub free_point_decision: Option<FreePointDecision>,
     /// How each round of the solve whose result is written back ended
     /// ([`BundleAdjustment::round_ends`]).
@@ -542,6 +547,7 @@ pub struct BundleAdjustPasses {
     pub set_aside: Vec<usize>,
     /// The points still set aside when the passes ended, which the output
     /// does not hold: each is among [`BundleAdjustReport::points_deleted`].
+    /// A held or ranged point is never among them.
     pub points_set_aside: Vec<usize>,
     /// The images classed stuck when the passes ended.
     pub stuck: Vec<usize>,
@@ -809,6 +815,8 @@ impl ImageAdjustmentParameter {
 /// result, because a point no observation can still be reconciled with is a
 /// claim about the scene with nothing behind it. So is a point the passes
 /// still set aside when they end ([`BundleAdjustPasses::points_set_aside`]),
+/// which is never a held or ranged point: the track test does not set one
+/// aside, though its observations may be set aside one by one,
 /// and, under a schedule, a track the trim wears below
 /// [`BundleAdjustOptions::min_track`]. An observation the passes set aside
 /// stays in its track.
@@ -1616,10 +1624,24 @@ pub fn bundle_adjust(
     let set_aside_points: &[usize] = passes_report
         .as_ref()
         .map_or(&[], |passes| &passes.points_set_aside);
+    // A held or ranged point is the caller's: the track test never sets one
+    // aside, and were one listed it would still not be deleted here.
+    let constrained = |p: usize| {
+        constraints
+            .as_ref()
+            .is_some_and(|c| c.constraint[p] != PointConstraint::Free)
+    };
     for &p in set_aside_points {
+        if constrained(p) {
+            continue;
+        }
         keep[p] = false;
         points_deleted += 1;
     }
+    // The points whose representation the value returned holds differs from
+    // the input's, each way: the crossings over the whole adjustment, every
+    // pass's solve, re-triangulation and race included.
+    let (mut to_finite, mut to_direction) = (0usize, 0usize);
     for p in 0..n_pt {
         if !in_solve[p] || !keep[p] {
             continue;
@@ -1632,6 +1654,8 @@ pub fn bundle_adjust(
         }
         let was_at_infinity = recon.point_set.points[p].is_at_infinity();
         let now_at_infinity = solved.point_at_infinity[p];
+        to_finite += usize::from(was_at_infinity && !now_at_infinity);
+        to_direction += usize::from(!was_at_infinity && now_at_infinity);
         let before_position = recon.point_set.points[p].position;
         let after_position = Point3::new(row[0], row[1], row[2]);
         rescale_patch_frame(
@@ -1677,7 +1701,16 @@ pub fn bundle_adjust(
         median_residual_before: median_residual(&before.residual_norms, &obs_pt, &keep),
         median_residual_after: median_residual(&solved.residual_norms, &obs_pt, &keep),
         cameras: camera_reports,
-        free_point_decision: solved.free_point_decision,
+        // The last solve's decision, its counts those of the whole
+        // adjustment: a point that crossed in one pass and back in a later one
+        // is in neither, as the value shows it unchanged.
+        free_point_decision: solved
+            .free_point_decision
+            .map(|decision| FreePointDecision {
+                to_finite,
+                to_direction,
+                ..decision
+            }),
         round_ends: solved.round_ends.clone(),
         passes: passes_report,
     };
