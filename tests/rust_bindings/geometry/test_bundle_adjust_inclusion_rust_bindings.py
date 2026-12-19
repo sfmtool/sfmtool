@@ -241,12 +241,22 @@ def test_tracks_are_set_aside_and_re_admitted_and_excluded_points_stay_out():
     )
     assert kept["set_aside"].tolist() == []
     back = geometry.decide_tracks(
-        residuals, obs_image, obs_point, noise, out["inclusion"], constrained=constrained
+        residuals,
+        obs_image,
+        obs_point,
+        noise,
+        out["inclusion"],
+        constrained=constrained,
     )
     assert back["readmitted"].tolist() == [7]
     with pytest.raises(ValueError, match="constrained"):
         geometry.decide_tracks(
-            residuals, obs_image, obs_point, noise, inclusion, constrained=constrained[:3]
+            residuals,
+            obs_image,
+            obs_point,
+            noise,
+            inclusion,
+            constrained=constrained[:3],
         )
 
     residuals[obs_point == 7] = 0.2
