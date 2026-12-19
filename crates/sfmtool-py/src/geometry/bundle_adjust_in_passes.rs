@@ -45,7 +45,7 @@ fn resection_end_name(end: StuckResectionEnd) -> &'static str {
 }
 
 /// The name the passes ended under.
-fn passes_end_name(end: PassesEnd) -> &'static str {
+pub(crate) fn passes_end_name(end: PassesEnd) -> &'static str {
     match end {
         PassesEnd::Settled => "settled",
         PassesEnd::PassLimit => "pass_limit",
@@ -81,7 +81,7 @@ fn resections_to_py<'py>(
 }
 
 /// One pass's report as a dict of `PassReport`'s fields.
-fn pass_to_py<'py>(py: Python<'py>, p: &PassReport) -> PyResult<Bound<'py, PyDict>> {
+pub(crate) fn pass_to_py<'py>(py: Python<'py>, p: &PassReport) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("resected", resections_to_py(py, &p.resected)?)?;
     d.set_item(
@@ -217,6 +217,53 @@ fn track_options(dict: Option<&Bound<'_, PyDict>>) -> PyResult<TrackOptions> {
                 "min_track" => o.min_track = v.extract()?,
                 "inlier_sigmas" => o.inlier_sigmas = v.extract()?,
                 "readmit_sigmas" => o.readmit_sigmas = v.extract()?,
+                _ => return Ok(false),
+            }
+            Ok(true)
+        },
+    )?;
+    Ok(o)
+}
+
+/// The passes' settings from a dict of `bundle_adjust_in_passes`' keyword
+/// arguments other than `max_iters` and `min_obs`, which the caller gives: a
+/// missing key at its default, an unknown key or a value of the wrong type a
+/// `ValueError`. `EditedReconstruction.bundle_adjust` reads its `passes`
+/// argument with it.
+pub(crate) fn passes_options_from_py(
+    dict: Option<&Bound<'_, PyDict>>,
+    max_iters: usize,
+    min_obs: usize,
+) -> PyResult<AdjustmentPassesOptions> {
+    let mut o = AdjustmentPassesOptions {
+        max_iters,
+        min_obs,
+        ..AdjustmentPassesOptions::default()
+    };
+    read_options(
+        "passes",
+        dict,
+        "'loss_scale_sigmas', 'guard_sigmas', 'noise', 'classes', 'resection', \
+         'mismatch', 'tracks', 'max_passes', 'settled_fraction' and 'settled_sigma_fall'",
+        |k, v| {
+            let step = || -> PyResult<Option<Bound<'_, PyDict>>> {
+                if v.is_none() {
+                    Ok(None)
+                } else {
+                    Ok(Some(v.cast::<PyDict>()?.clone()))
+                }
+            };
+            match k {
+                "loss_scale_sigmas" => o.loss_scale_sigmas = v.extract()?,
+                "guard_sigmas" => o.guard_sigmas = v.extract()?,
+                "noise" => o.noise = noise_options(step()?.as_ref())?,
+                "classes" => o.classes = class_options(step()?.as_ref())?,
+                "resection" => o.resection = resection_options(step()?.as_ref())?,
+                "mismatch" => o.mismatch = mismatch_options(step()?.as_ref())?,
+                "tracks" => o.tracks = track_options(step()?.as_ref())?,
+                "max_passes" => o.max_passes = v.extract()?,
+                "settled_fraction" => o.settled_fraction = v.extract()?,
+                "settled_sigma_fall" => o.settled_sigma_fall = v.extract()?,
                 _ => return Ok(false),
             }
             Ok(true)

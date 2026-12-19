@@ -339,9 +339,12 @@ fn scanlines_word(setting: sfmtool_core::camera::RollingShutterScanlines) -> &'s
 }
 
 /// The Action Log entry's schedule clause: `, schedule (inf, 1000)` when the
-/// adjustment ran a schedule other than the core function's default, and
-/// nothing when it ran the default.
-fn schedule_clause(schedule: &[sfmtool_core::geometry::BaSchedule]) -> String {
+/// adjustment ran a schedule other than the kernel's default, and nothing when
+/// it ran the default or the adjustment in passes, which names no schedule.
+fn schedule_clause(schedule: Option<&[sfmtool_core::geometry::BaSchedule]>) -> String {
+    let Some(schedule) = schedule else {
+        return String::new();
+    };
     if schedule == sfmtool_core::geometry::DEFAULT_SCHEDULE {
         return String::new();
     }
@@ -1883,10 +1886,13 @@ impl AppState {
             Err(message) => Err(message),
         };
         match &outcome {
-            // The dialog opens on this node with the schedule last run on it.
-            Ok(_) => self
-                .bundle_adjust_prompt
-                .remember_schedule(id, &options.schedule),
+            // The dialog opens on this node with the schedule last run on it;
+            // an adjustment in passes names none, and leaves it as it was.
+            Ok(_) => {
+                if let Some(schedule) = &options.schedule {
+                    self.bundle_adjust_prompt.remember_schedule(id, schedule);
+                }
+            }
             Err(message) => self.action_log.fail(Kind::Edit, message.clone()),
         }
         outcome
@@ -1967,7 +1973,7 @@ impl AppState {
 
             let version_label =
                 format!("Bundle adjusted {label}{}", release_clause(&report.cameras));
-            let schedule = schedule_clause(&options.schedule);
+            let schedule = schedule_clause(options.schedule.as_deref());
             let focal = focal_changes(&report.cameras);
             let principal_point = principal_point_changes(&report.cameras);
             let image_prior = image_prior_clause(

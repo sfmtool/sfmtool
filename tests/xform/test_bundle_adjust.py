@@ -382,3 +382,29 @@ def test_free_point_decision_line_names_the_unscored_points():
         "Free points decided at 0.412 px: 3 to finite, 25 to directions, "
         "2 not scored: too few kept observations"
     )
+
+
+def test_passes_line_says_how_the_passes_ended_and_what_they_set_aside():
+    """The xform line names how the passes ended, the noise level and the
+    counts of what they set aside, and is absent under a schedule."""
+    from sfmtool.xform._bundle_adjust import format_passes
+
+    passes = {
+        "sigma_px": 0.104,
+        "end": "settled",
+        "passes": [{}, {}, {}],
+        "set_aside": [4, 9],
+        "points_set_aside": [7],
+        "stuck": [],
+        "unconstrained": [3],
+    }
+    assert format_passes(passes) == (
+        "Passes settled after 3 passes at a noise level of 0.104 px: "
+        "2 observations and 1 points set aside, 0 images stuck, 1 unconstrained"
+    )
+    passes.update(end="pass_limit", sigma_px=None, passes=[{}])
+    assert format_passes(passes) == (
+        "Passes stopped at the pass limit after 1 pass at no noise level: "
+        "2 observations and 1 points set aside, 0 images stuck, 1 unconstrained"
+    )
+    assert format_passes(None) is None

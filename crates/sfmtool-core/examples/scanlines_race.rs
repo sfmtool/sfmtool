@@ -139,7 +139,7 @@ fn main() {
     let mut options = BundleAdjustOptions::uniform(cameras.len(), release);
     options.rolling_shutter_scanlines =
         vec![Some(RollingShutterScanlinesChoice::Unknown); cameras.len()];
-    options.schedule = schedule;
+    options.schedule = Some(schedule);
     options.scanlines_early_stop.enabled = flag("--early-stop");
     if flag("--no-cross") {
         options.free_points = FreePointPolicy::NO_CROSS;

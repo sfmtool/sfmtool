@@ -2056,8 +2056,9 @@ pub(crate) fn apply_with_window(
                 free_points: sfmtool_core::geometry::FreePointPolicy {
                     cross: free_points_cross,
                 },
-                schedule: schedule
-                    .unwrap_or_else(|| sfmtool_core::geometry::DEFAULT_SCHEDULE.to_vec()),
+                schedule: Some(
+                    schedule.unwrap_or_else(|| sfmtool_core::geometry::DEFAULT_SCHEDULE.to_vec()),
+                ),
                 image_prior,
                 ..sfmtool_core::BundleAdjustOptions::default()
             },

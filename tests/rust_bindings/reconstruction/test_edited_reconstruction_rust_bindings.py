@@ -730,12 +730,29 @@ class TestSwitchCameraModel:
             "stop",
         }
         assert race["observations"] > 0 and race["sigma_px"] > 0.0
-        # This fixture's two solves end nearly level, so the early stop does
-        # not fire: both ran to the end and the final costs decided.
-        assert race["stop"] is None
-        assert race["stopped_early"] is False
+        # Under the passes the race's two solves start where the passes
+        # settled, and on this fixture the early stop stops the trailing one:
+        # its cost is the higher at the stop, and the other is chosen.
+        stop = race["stop"]
+        assert race["stopped_early"] is True
+        assert set(stop) == {"stopped", "round", "iteration", "gap", "winner_cost"}
+        assert stop["gap"] > 0.0
         chosen = "ROWS" if race["rows_cost"] <= race["columns_cost"] else "COLUMNS"
+        assert stop["stopped"] != chosen
         assert camera["rolling_shutter_scanlines"] == chosen
+        assert report["passes"]["end"] in ("settled", "pass_limit")
+        # Under the default schedule the two solves end nearly level, so the
+        # early stop does not fire: both ran to the end and the final costs
+        # decided.
+        _, scheduled = spline.bundle_adjust(
+            opt_image_radial_bspline=True,
+            opt_image_rolling_shutter=True,
+            schedule=[(50.0, 5.0), (12.0, 2.0), (4.0, 1.0)],
+        )
+        assert scheduled["passes"] is None
+        scheduled_race = scheduled["cameras"][0]["scanlines_race"]
+        assert scheduled_race["stop"] is None
+        assert scheduled_race["stopped_early"] is False
         value = adjusted.materialize()[0]
         assert value.rolling_shutter_scanlines == [chosen]
         assert value.per_image_adjustments == [["radial_bspline", "rolling_shutter"]]
@@ -848,6 +865,59 @@ class TestSwitchCameraModel:
             switched.bundle_adjust(releases=[{"focus": True}])
         with pytest.raises(ValueError, match="camera 0 .* together with its focal"):
             switched.bundle_adjust(releases=[{"distortion": True}])
+
+    def test_the_passes_report_their_decisions_in_the_values_indexes(self, embedded):
+        """The default runs the passes and reports what they decided, its
+        lists in the value's own indexes; a schedule runs the kernel and
+        reports no passes."""
+        from sfmtool.geometry import Inclusion
+
+        value = embedded.materialize()[0]
+        adjusted, report = embedded.bundle_adjust(
+            passes={"max_passes": 6, "mismatch": {"set_aside_sigmas": 5.0}}
+        )
+        passes = report["passes"]
+        assert passes["end"] in ("settled", "pass_limit")
+        assert 1 <= len(passes["passes"]) <= 6
+        assert passes["sigma_px"] > 0.0
+        assert isinstance(passes["inclusion"], Inclusion)
+        n_obs = len(value.track_point_indexes)
+        # Every image of the fixture is posed, so the solve's arrays are the
+        # value's own.
+        np.testing.assert_array_equal(passes["observations"], np.arange(n_obs))
+        np.testing.assert_array_equal(
+            passes["images"], np.arange(len(value.image_names))
+        )
+        codes = passes["inclusion"].observations
+        np.testing.assert_array_equal(passes["set_aside"], np.flatnonzero(codes == 1))
+        np.testing.assert_array_equal(
+            passes["points_set_aside"],
+            np.flatnonzero(passes["inclusion"].points == 1),
+        )
+        # The points still set aside are the ones the value no longer holds.
+        assert report["points_deleted"] >= len(passes["points_set_aside"])
+        assert adjusted.materialize()[0].point_count == (
+            value.point_count - report["points_deleted"]
+        )
+        for key in ("set_aside", "points_set_aside", "stuck", "unconstrained"):
+            assert passes[key].dtype == np.int64
+        for pass_ in passes["passes"]:
+            assert pass_["loss_scale_sigmas"] in (40.0, 16.0, 8.0)
+
+        _, scheduled = embedded.bundle_adjust(schedule=[(50.0, 5.0), (12.0, 2.0)])
+        assert scheduled["passes"] is None
+
+    def test_the_passes_settings_and_the_schedule_s_are_kept_apart(self, embedded):
+        with pytest.raises(ValueError, match="passes has no key 'max_iters'"):
+            embedded.bundle_adjust(passes={"max_iters": 5})
+        with pytest.raises(ValueError, match="give one or the other"):
+            embedded.bundle_adjust(schedule=[(4.0, 1.0)], passes={})
+        with pytest.raises(ValueError, match="min_track is the schedule's"):
+            embedded.bundle_adjust(min_track=3)
+        with pytest.raises(ValueError, match="max_passes is 0; it must be at least 1"):
+            embedded.bundle_adjust(passes={"max_passes": 0})
+        _, report = embedded.bundle_adjust(schedule=[(4.0, 1.0)], min_track=3)
+        assert report["passes"] is None
 
     def test_a_schedule_out_of_range_is_refused(self, embedded):
         with pytest.raises(ValueError, match="no rounds"):

@@ -525,6 +525,9 @@ pub fn decide_mismatches<'py>(
 ///     inclusion: The ``Inclusion`` to test under; not changed.
 ///     protected: Optional (n_obs,) bool; a point with an included protected
 ///         observation is never set aside.
+///     constrained: Optional (n_pt,) bool; a point whose position or
+///         distance the caller owns (held or ranged) is never set aside, and
+///         re-admitted where it was.
 ///     min_track: Fewer consistent observations: set aside (default 2).
 ///     inlier_sigmas: Consistent within this many of the image's σ
 ///         (default 5).
@@ -549,6 +552,7 @@ pub fn decide_mismatches<'py>(
     inclusion,
     *,
     protected = None,
+    constrained = None,
     min_track = TrackOptions::default().min_track,
     inlier_sigmas = TrackOptions::default().inlier_sigmas,
     readmit_sigmas = TrackOptions::default().readmit_sigmas,
@@ -562,17 +566,20 @@ pub fn decide_tracks<'py>(
     noise: PyRef<'py, PyMedianNoise>,
     inclusion: PyRef<'py, PyInclusion>,
     protected: Option<PyReadonlyArray1<'py, bool>>,
+    constrained: Option<PyReadonlyArray1<'py, bool>>,
     min_track: usize,
     inlier_sigmas: f64,
     readmit_sigmas: f64,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mut next = inclusion.inner.clone();
     let protected = protected.as_ref().map(|m| to_contiguous!(m));
+    let constrained = constrained.as_ref().map(|m| to_contiguous!(m));
     let out = core_test_tracks(
         &to_contiguous!(residual_norms),
         &to_contiguous!(obs_image),
         &to_contiguous!(obs_point),
         protected.as_deref(),
+        constrained.as_deref(),
         &noise.inner,
         &mut next,
         &TrackOptions {

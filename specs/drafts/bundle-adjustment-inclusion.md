@@ -15,9 +15,13 @@ Their Python bindings, the fourth part, are built and specified in
 [bundle-adjustment.md § The solve, the steps and the passes](../core/geometry/bundle-adjustment.md#the-solve-the-steps-and-the-passes),
 and the measurements of their defaults, the fifth, are in
 [bundle-adjustment-measurements.md § The passes' defaults](../core/geometry/bundle-adjustment-measurements.md#the-passes-defaults).
-The callers' switch and the schedule's removal are not built. The
-measurements below are taken; the rest of the interface is a proposal shaped
-by them.
+The first part of the callers' switch, the reconstruction-level adjustment
+and `sfm xform --bundle-adjust` (step 3a), is built and specified in
+[core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
+and [cli/reconstruction/xform/xform-command.md](../cli/reconstruction/xform/xform-command.md);
+the viewer, its wire tool and the other callers, and the schedule's removal,
+are not built. The measurements below are taken; the rest of the interface is
+a proposal shaped by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
 as closely as they can onto the pixels where they were observed. Before it can
@@ -456,10 +460,19 @@ select each. A count alone says that something is wrong but not where.
 
 ### The reconstruction-level adjustment
 
-`BundleAdjustOptions` loses `schedule` and `min_track` and gains `passes:
-AdjustmentPassesOptions`; `BundleAdjustReport` gains the last pass's σ, the
-pass count and how the passes ended, and the lists, in the reconstruction's
-own image and point indexes. The points still set aside when the passes end
+Built in step 3a
+([core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)):
+`BundleAdjustOptions` gains `passes: AdjustmentPassesOptions`, and its
+`schedule` becomes an `Option`, `None` by default, which runs the passes;
+`Some` runs the kernel under the schedule given, for the viewer's dialog and
+wire tool until step 3b, and the option goes, with `max_iters`, `min_track` and
+`min_obs`, which only the kernel reads, in step 4. `BundleAdjustReport` gains
+`passes: Option<BundleAdjustPasses>`: σ at the answer, how the passes ended,
+each pass's report, the final `Inclusion` with the maps from its entries to
+the reconstruction's images and track rows, and the lists, in the
+reconstruction's own image, point and track-row indexes. A race's two solves
+are plain solves over the passes' final inclusion, after the passes have run
+with the raced cameras' rates held at zero. The points still set aside when the passes end
 are removed, as step 5 of
 [bundle-adjust.md](../core/reconstruction/bundle-adjust.md#5-the-points-that-do-not-come-back)
 removes the points the solve cannot support today, and the report lists them.
@@ -469,10 +482,10 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 
 | Caller | Today | Would call |
 |--------|-------|------------|
-| The reconstruction-level adjustment, `sfmtool_core::bundle_adjust` | the kernel under `BundleAdjustOptions::schedule`, `DEFAULT_SCHEDULE` by default, run through the scanlines race where a camera's scanlines are unknown | `bundle_adjust_in_passes`, each race's two solves being `bundle_adjust_solve` over one inclusion |
+| The reconstruction-level adjustment, `sfmtool_core::bundle_adjust` | built (step 3a): `bundle_adjust_in_passes` by default, each race's two solves being `bundle_adjust_solve` over the passes' final inclusion; the kernel under an explicit `BundleAdjustOptions::schedule` | — |
 | The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | a Schedule box with the presets *Default (trims outliers)* and *Keep every observation*, checked by `check_schedule`; the Action Log names a schedule that is not the default ([state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)) | the passes, with a checkbox for the decision steps in place of the Schedule box (off is one plain solve, the *Keep every observation* case); the report lists the set-aside observations and points and the stuck and unconstrained images |
 | The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | a `schedule` argument of `(trim_px, loss_scale)` pairs | the same switch as the dialog, and the lists in its answer |
-| `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | `EditedReconstruction.bundle_adjust` at the default schedule | the same binding at the default passes, printing σ and the counts. The pycolmap path is unchanged |
+| `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | built (step 3a): `EditedReconstruction.bundle_adjust` at the default passes, printing σ and the counts. The pycolmap path is unchanged | — |
 | The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
 | The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | `PointSubsetAdjustmentOptions::schedule` and `inlier_px` (3 px) | the passes over the point subset, and an inlier count in units of σ |
 | Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment | the adjustment step as above: a short pass limit for the growth adjustments, the default passes for the finish |
@@ -701,10 +714,18 @@ capture's own precision.
          rest kept or left provisional, and a test of the binding on a
          ground truth
          ([bundle-adjustment-measurements.md § The passes' defaults](../core/geometry/bundle-adjustment-measurements.md#the-passes-defaults)).
-3. **Switch the callers**, one at a time in the order of the table: the
-   reconstruction-level adjustment with the viewer, the MCP tool and
-   `sfm xform --bundle-adjust`, then the adjustment step with growth, then the
-   rotation initialisation. The viewer's lists come with the first.
+3. **Switch the callers**, one at a time in the order of the table, in three
+   parts:
+   1. *The reconstruction-level adjustment* (3a). Built: the passes by
+      default, the schedule an explicit option, the race's solves plain
+      solves over the passes' inclusion, the passes' decisions in the report
+      and the binding, and `sfm xform --bundle-adjust` at the default passes
+      ([core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md),
+      [bundle-adjustment-measurements.md § The reconstruction-level adjustment in passes](../core/geometry/bundle-adjustment-measurements.md#the-reconstruction-level-adjustment-in-passes)).
+   2. *The viewer and its wire tool* (3b): the dialog's and the MCP tool's
+      switch in place of the schedule, and the viewer's lists.
+   3. *The other callers* (3c): the adjustment step with growth, the rotation
+      initialisation, and the examples and scripts.
 4. **Drop the schedule**: `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
    `check_schedule`, the schedule refusals and the kernel's `schedule` and
    `min_track` arguments.

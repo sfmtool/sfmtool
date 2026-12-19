@@ -653,7 +653,7 @@ fn the_corrections_are_answered_with_the_scanlines_of_each_camera_that_releases_
         options.rolling_shutter_scanlines,
         answer.rolling_shutter_scanlines
     );
-    assert_eq!(options.schedule, answer.schedule);
+    assert_eq!(options.schedule, Some(answer.schedule));
     assert_eq!(options.free_points, answer.free_points);
     assert_eq!(
         options.image_prior,
