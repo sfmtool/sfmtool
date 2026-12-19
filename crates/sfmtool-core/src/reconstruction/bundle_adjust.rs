@@ -491,10 +491,12 @@ pub struct BundleAdjustReport {
     /// Points the solve left unsupported, which the result does not hold.
     pub points_deleted: usize,
     /// Median unweighted reprojection residual before the solve, in pixels,
-    /// over the observations that went into it.
+    /// over the finite residuals of the observations of the points that
+    /// survived: where points were deleted, fewer observations than went into
+    /// the solve.
     pub median_residual_before: f64,
-    /// The same median after it. Taken over the observations of the points that
-    /// survived, which is the population the value that comes back describes.
+    /// The same median after it, over the same observations, which are the
+    /// population the value that comes back describes.
     pub median_residual_after: f64,
     /// One entry per camera in the solve, in camera index order.
     pub cameras: Vec<CameraAdjustment>,
