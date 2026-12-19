@@ -891,8 +891,11 @@ data determine the curve's shape and not:
    `γ · log2 w_k(m) − (γ − 1) · log2 decode(m / 255)` for every camera of a
    connected set makes every pixel's brightest channel `Λ(m)^γ` where it was
    `Λ(m)`, with the other two channels keeping their ratios to it, so with
-   every exposure offset multiplied by `γ` every comparison between views is
-   as it was. (The freedom is exact for the exposure offsets and for
+   every exposure offset multiplied by `γ` every comparison the calibration
+   makes between views is as it was. The colour test of clearing
+   inconsistent colour is not: it weighs a difference of level against
+   differences of chroma, and `γ` scales the first and not the second, so a
+   different `γ` flags different texels. (The freedom is exact for the exposure offsets and for
    vignetting equal in the three channels; a channel offset changes which
    light the brightest channel holds, which leaves a little information on
    `γ` where colour balance moves between photographs. Nothing uses it.)

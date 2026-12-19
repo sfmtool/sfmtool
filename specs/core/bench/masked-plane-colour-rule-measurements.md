@@ -452,12 +452,20 @@ lower after at more points on every input, by 0.0002 to 0.004 at the
 median. The normal moves more when a view is taken out after than before
 on three of the inputs at the median and on all four at the 90th
 percentile. So on these four captures the colour
-reading does not find better surfaces than ZNCC, and it finds fewer. The
-loss follows the calibration's leftover: an as-is match is moved by a
-colour error wherever the texture is not balanced, which the step now
-carries as each shift's uncertainty, and with a leftover of 0.08 to 0.18
-stops that uncertainty is over the bar on a cell's height for most cells
-of the points that are lost.
+reading does not find better surfaces than ZNCC, and it finds fewer.
+
+The loss does not follow the transfer curve or the calibration's leftover
+(2026-12-19, on bull v02, the seattle ground truth and every fourth point of
+the dino ground truth, with the reading on). Changing the camera response by
+hand moved the member cells by +0.2% to −6.3%, and halving the held-out
+leftover moved them by +1.8% to −5.5%, where the reading loses 15% to 34%
+of them. On the same captures a gain and an offset per tile, which ZNCC
+removes and the as-is comparison does not, explain 14% to 60% of the as-is
+colour residual against at most 2.3% for an error in the curve, and the
+residuals of nearby views in one photograph are correlated (0.36 to 0.47
+within 5% of the image diagonal, about 0 beyond 10%). The loss is read as
+brightness and colour that differ between photographs region by region,
+which the colour model, one record per photograph, does not hold.
 
 ### Wall time of the colour reading
 
