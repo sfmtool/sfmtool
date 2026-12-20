@@ -58,10 +58,11 @@ fn without_consensus_start() -> AdjustmentPassesOptions {
 }
 
 /// From a start whose points were placed through a quarter of mismatched
-/// observations, the passes without the consensus start read σ many times
-/// the noise and end with the images turned by degrees; with it, the start's
-/// σ falls to the noise before the first solve, the mismatches are set aside,
-/// and the passes end on the answer the scene gives from its true state.
+/// observations, the first solve without the consensus start reads σ many
+/// times the noise and turns the images by degrees (one pass is enough to
+/// show it, and the later ones cost most of the time); with it, σ falls
+/// toward the noise before the first solve, the mismatches are set aside, and
+/// the passes end on the answer the scene gives from its true state.
 #[test]
 fn the_consensus_start_holds_a_start_placed_through_mismatches() {
     let mut start = Scene::new();
@@ -73,7 +74,10 @@ fn the_consensus_start_holds_a_start_placed_through_mismatches() {
         &mut off,
         start.everything(),
         None,
-        &without_consensus_start(),
+        &AdjustmentPassesOptions {
+            max_passes: 1,
+            ..without_consensus_start()
+        },
         &Progress::none(),
     )
     .unwrap();
@@ -83,7 +87,7 @@ fn the_consensus_start_holds_a_start_placed_through_mismatches() {
     assert_eq!(out_off.passes[0].observations, start.uv.len());
     let truth = solved_from_truth();
     let gap_off = rotation_gap_deg(&off, &truth);
-    assert!(gap_off > 0.5, "{gap_off}");
+    assert!(gap_off > 5.0, "{gap_off}");
 
     let mut on = start.clone();
     let out = passes(&mut on);
