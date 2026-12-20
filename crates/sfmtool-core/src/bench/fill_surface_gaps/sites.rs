@@ -134,7 +134,7 @@ pub(super) struct Site {
 /// What the site search found.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct FoundSites {
-    /// The sites, in the order the fill-ins are measured and written: by
+    /// The sites, in the order the fill-ins are written: by
     /// `gap_px` ascending, then by neighbours.
     pub(super) sites: Vec<Site>,
     /// Points at infinity, which are no patch on a surface.
