@@ -53,3 +53,5 @@ MCP, on the branch `retriangulate-consensus-viewer` (PR #1784), outside that cha
 - **Effort:** Medium to large, depending on the form chosen.
 - **Risk:** Low for a list or a column; a multi-selection touches every panel
   that reads the selection.
+
+> _Status (2026-12-20): **Not done** — postponed by the maintainer until the viewer's larger structural UX changes are in; the choice of form is revisited then._
