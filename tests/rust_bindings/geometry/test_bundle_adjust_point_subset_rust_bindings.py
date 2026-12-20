@@ -501,6 +501,9 @@ def test_by_default_matches_selection_passes_and_score(scene, caps, opt_f):
     rows = np.flatnonzero(live)
     set_aside = rows[np.asarray(ref["run"]["inclusion"].observations) == 1]
     np.testing.assert_array_equal(passes["set_aside"], set_aside)
+    start, ref_start = passes["consensus_start"], ref["run"]["consensus_start"]
+    assert start["sigma_px"] == ref_start["sigma_px"]
+    np.testing.assert_array_equal(start["set_aside"], rows[ref_start["set_aside"]])
     np.testing.assert_array_equal(
         passes["points_set_aside"],
         np.flatnonzero(np.asarray(ref["run"]["inclusion"].points) == 1),

@@ -30,6 +30,10 @@ to the passes; growth and the rotation initialisation were run on the passes
 and measured, and stay on the schedule for the reason
 § "A contaminated start" gives
 ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
+The consensus start that answers it is built and specified in
+[bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)
+and measured in
+[bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes).
 Their switch and the schedule's removal are not built. The measurements below are taken; the rest of the interface is
 a proposal shaped by them.
 
@@ -424,6 +428,20 @@ stopped when a pass changed no image's class:
 - **The first σ** is read at the start, over the caller's inclusion: a
   perturbed start gives a loose first loss scale and guard, as in the
   measurements.
+- **The consensus start.** Built: before the first pass, with
+  `consensus_start` on, the default, every point in the solve but a held one
+  is placed again by the consensus fit at the current poses, at a bound of
+  `mismatch.set_aside_sigmas` times σ read in up to four rounds from the
+  start's σ down, and the observations it names as disagreeing and the free
+  points it finds no consensus for are set aside before the first solve, for
+  the mismatch and track tests to re-admit. A ranged point keeps its
+  distance, and an image most of whose observations disagree keeps them. It
+  answers a start whose points were placed through mismatches, whose σ read
+  many times the noise and loosened the first solve to near least squares
+  ([bundle-adjustment.md § The
+  passes](../core/geometry/bundle-adjustment.md#the-passes),
+  [bundle-adjustment-measurements.md § The consensus start on the
+  passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
 - **The solve's settings.** `AdjustmentPassesOptions` holds a loss scale per
   pass, `loss_scale_sigmas`, 40, 16 and then 8 times σ, the default
   schedule's 5, 2 and 1 px at σ = 1/8 px, and a guard of 20σ, the values the
@@ -499,8 +517,8 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 | `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | built (step 3a): `EditedReconstruction.bundle_adjust` at the default passes, printing σ and the counts. The pycolmap path is unchanged | — |
 | The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument; `EditedReconstruction.bundle_adjust` (step 3a) and the two point-subset bindings (step 3c-i) run the passes by default and take their settings as `passes=` | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
 | The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | built (step 3c-i): the passes over the point subset by default, the points they do not name excluded and those out of the solve at the end unplaced, and the inlier count within the passes' inlier test, 5σ at the adjusted state, at several focals at the smallest σ of the focals; the kernel and `inlier_px` (3 px) under an explicit `PointSubsetAdjustmentOptions::schedule` | — |
-| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment; each given to the step explicitly, so that the step's default of the passes does not reach growth. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start") | the adjustment step as above, once the passes hold from a contaminated start: a short pass limit for the growth adjustments, the default passes for the finish |
-| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | `DEFAULT_SCHEDULE`, and each image's observations counted under its last trim, 4 px. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start") | the passes, once they hold from a contaminated start, and the count within the inlier test |
+| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment; each given to the step explicitly, so that the step's default of the passes does not reach growth. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start"); the consensus start now holds it from a contaminated start, but a newly force-accepted image still fails its verification under the guard (§ "Early in growth") | the adjustment step as above, once the guard spares a newly posed image: a short pass limit for the growth adjustments, the default passes for the finish |
+| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | `DEFAULT_SCHEDULE`, and each image's observations counted under its last trim, 4 px. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start"); with the consensus start the passes now hold its far-field cores (§ "A contaminated start") | the passes, and the count within the inlier test |
 | [examples/scanlines_race.rs](../../crates/sfmtool-core/examples/scanlines_race.rs) and [scripts/scanlines_race_early_stop.py](../../scripts/scanlines_race_early_stop.py) | built (step 3c-ii): `--solve passes`, the default, runs the passes and each race's solves over their final inclusion; `--solve plain` is one pass of the plain solve whose steps decide nothing, at 8000σ with no guard; the script names the solve where it named the schedule | — |
 
 The measurements' scripts are not in the repository, so none of them is a
@@ -676,27 +694,31 @@ capture's own precision.
   pose beat an image's current one there. Whether that was the rule's
   comparison at the capture's σ, the weakly observed images raising the
   capture's σ, or the capture itself is unmeasured.
-- **A contaminated start.** The passes read σ at the start over the
-  observations they are given, and scale the first solve's loss and guard
-  by it. When more than about half of those residuals are not noise, as in
-  growth's refilled points, which `triangulate_unplaced_points` places
-  through every observation of the cluster, mismatches included, σ is
-  inflated many times (16.7 px and 57 px on the dino ground truth's tracks
-  with 30% of keypoints moved to random pixels, against a median residual of 0.6 px without),
-  the first solve is close to least squares over the mismatches, and the
-  reconstruction slides to where no later pass brings it back. The schedule
-  is held by its first trim in pixels and by re-triangulating every point
-  between rounds from the observations it kept; the passes re-triangulate
-  only a set-aside point, and through its set-aside observations too. Step
-  3c-ii measured this in growth, in the finishing adjustment on its own and
-  in the rotation initialisation
-  ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)),
-  and kept all three on the schedule. Remedies to choose among: re-triangulate
-  every included point before the first solve from its observations within a
-  bound, a ceiling on the start's σ from the keypoint scale, or a first pass
-  whose σ is read over the observations within a bound of the noise the
-  keypoints carry. Which of them, if any, is a decision for the passes
-  rather than for a caller.
+- **A contaminated start.** Answered by the consensus start. The passes
+  read σ at the start over the observations they are given, and scale the
+  first solve's loss and guard by it. When more than about half of those
+  residuals are not noise, as in growth's refilled points, which
+  `triangulate_unplaced_points` places through every observation of the
+  cluster, mismatches included, σ is inflated many times (16.7 px and 57 px
+  on the dino ground truth's tracks with 30% of keypoints moved to random
+  pixels, against a median residual of 0.6 px without), the first solve is
+  close to least squares over the mismatches, and the reconstruction slides
+  to where no later pass brings it back. Step 3c-ii measured this in growth,
+  in the finishing adjustment on its own and in the rotation initialisation
+  ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
+  Of the remedies it listed, the passes now re-place every point that is not
+  held before the first solve, by the consensus fit at the mismatch bound
+  read in rounds from the start's σ down, and set aside what the fit names
+  (§ "(h) The passes", "The consensus start"). With it the passes hold the
+  contaminated starts measured on the dino, Kerry Park, seattle and seoul
+  bull `_v01` tracks and the rotation initialisation's two-image cores, and
+  leave the reconstruction-level adjustment's clean starts within about its
+  own reach, though on clean growth tracks the start raised the worst rotation
+  error on the seoul bull `_v01` and solve file
+  ([bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
+  The rotation initialisation can move to the passes on that evidence;
+  growth waits on the guard's effect on a newly posed image (§ "Early in
+  growth").
 - **Early in growth.** Whether σ from a few images is good enough, or the
   growth adjustments need a floor or the keypoint-scale prior there. On
   growth's synthetic scenes and the test data's tracks without mismatches
@@ -706,7 +728,11 @@ capture's own precision.
   posed by P3P at 4 px, so its verification adjustment cannot pull it in,
   and growth rejects it (an image of the seoul bull solve, its tracks with
   20% of keypoints moved, at 13% within 3 px after the passes with the
-  guard at 10σ and 59% after the schedule).
+  guard at 10σ and 59% after the schedule). The consensus start does not
+  change this: on the seoul bull solve file with 10% and 20% of keypoints
+  moved growth still stops early on the passes with it, as without it
+  ([bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
+  Whether the guard should spare a newly posed image is open.
 - **Pixel bounds outside the solve.** The resection's 3 px inlier fraction,
   `pose_inlier_fraction`'s 3 px force-accept bound in growth, and the
   adjustment step's `inlier_px`, which growth still reads under its
@@ -791,7 +817,10 @@ capture's own precision.
          the passes lost images and poses from a contaminated start where the
          schedule did not
          ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
-         They move once § "A contaminated start" is decided.
+         The consensus start, which § "A contaminated start" describes,
+         now holds the rotation initialisation's cores on the passes, so it
+         can move; growth moves once the guard's effect on a newly posed
+         image (§ "Early in growth") is settled.
 4. **Drop the schedule**, once growth and the rotation initialisation run the
    passes. It deletes `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
    `check_schedule`, the refusals `EmptySchedule`, `ScheduleTrim` and

@@ -71,6 +71,7 @@ pub struct PointSubsetAdjustment {
 pub struct PointSubsetPasses {
     pub sigma_px: Option<f64>,
     pub end: PassesEnd,
+    pub consensus_start: Option<ConsensusStart>, // its observations in the caller's rows
     pub passes: Vec<PassReport>,       // observations in the caller's rows
     pub set_aside: Vec<usize>,         // rows still set aside as mismatches
     pub points_set_aside: Vec<usize>,  // points still set aside, unplaced

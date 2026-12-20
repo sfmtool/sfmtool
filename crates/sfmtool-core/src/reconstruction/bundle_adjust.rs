@@ -29,9 +29,9 @@ use crate::camera::{CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingS
 use crate::geometry::bundle_adjust::{
     bundle_adjust_in_passes, bundle_adjust_solve, median_noise, rho, rounds_run, AdjustmentPasses,
     AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaSchedule, BundleAdjustment,
-    BundleSolveOptions, DistanceReference, FreePointDecision, FreePointPolicy, ImageClass,
-    Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraint, PointConstraints,
-    PointConstraintsError, PointInclusion, RoundEnd, SplineTrendOptions,
+    BundleSolveOptions, ConsensusStart, DistanceReference, FreePointDecision, FreePointPolicy,
+    ImageClass, Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
+    PointConstraints, PointConstraintsError, PointInclusion, RoundEnd, SplineTrendOptions,
     DEFAULT_PROTECTED_LOSS_SCALE, INVALID_RESIDUAL,
 };
 pub use crate::geometry::bundle_adjust::{
@@ -533,6 +533,9 @@ pub struct BundleAdjustPasses {
     /// How the passes ended: [`PassesEnd::Settled`] or
     /// [`PassesEnd::PassLimit`]; a cancelled or degenerate run is refused.
     pub end: PassesEnd,
+    /// What the consensus start did before the first pass, its observations
+    /// in track rows; `None` where it did not run.
+    pub consensus_start: Option<ConsensusStart>,
     /// One report per pass, its images, observations and points in the
     /// reconstruction's indexes.
     pub passes: Vec<PassReport>,
@@ -1750,6 +1753,10 @@ fn passes_in_reconstruction(
 ) -> BundleAdjustPasses {
     let images = |list: &mut Vec<usize>| list.iter_mut().for_each(|i| *i = posed[*i]);
     let rows = |list: &mut Vec<usize>| list.iter_mut().for_each(|o| *o = obs_row[*o]);
+    let consensus_start = passes.consensus_start.map(|mut start| {
+        rows(&mut start.set_aside);
+        start
+    });
     let reports: Vec<PassReport> = passes
         .passes
         .into_iter()
@@ -1776,6 +1783,7 @@ fn passes_in_reconstruction(
     BundleAdjustPasses {
         sigma_px,
         end: passes.end,
+        consensus_start,
         passes: reports,
         images: posed.to_vec(),
         observations: obs_row.to_vec(),
