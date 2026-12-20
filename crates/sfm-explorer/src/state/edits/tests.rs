@@ -2846,10 +2846,12 @@ fn the_whole_value_entry_counts_what_happened_to_each_point() {
                 // The point behind a camera was ranged, so its crossing
                 // released it.
                 released: k == 3,
+                disagreeing: 0,
             })
             .collect(),
         observations: 18,
         census: PointCensus::default(),
+        disagreeing: Vec::new(),
     };
     assert_eq!(
         super::retriangulate_summary(&report),

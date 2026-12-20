@@ -97,7 +97,12 @@ pub(crate) fn point_preview(
 ) -> PointPreview {
     let verdict = match outcome {
         RetriangulateOutcome::Held => return PointPreview::Held,
-        RetriangulateOutcome::Kept => return PointPreview::Kept,
+        // The viewer runs the fit over every observation, so it never meets a
+        // point with no consensus; one would keep its geometry, as a kept
+        // point does.
+        RetriangulateOutcome::Kept | RetriangulateOutcome::NoConsensus => {
+            return PointPreview::Kept
+        }
         RetriangulateOutcome::Solved { verdict, .. } => *verdict,
     };
     match (stored.is_at_infinity(), answer.is_at_infinity()) {

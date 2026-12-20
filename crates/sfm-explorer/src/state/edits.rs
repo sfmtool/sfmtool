@@ -570,7 +570,8 @@ pub(crate) fn direction_rule(verdict: PointVerdict) -> Option<(usize, &'static s
         | PointVerdict::FinitePruned
         | PointVerdict::Marked
         | PointVerdict::Ranged
-        | PointVerdict::Few => None,
+        | PointVerdict::Few
+        | PointVerdict::NoConsensus => None,
     }
 }
 

@@ -55,8 +55,9 @@ pub use point_subset::{
 pub use repeat_observations::RepeatObservationsReport;
 
 pub use triangulation::retriangulate::{
-    retriangulate_points, GeometryChange, RetriangulateError, RetriangulateOptions,
-    RetriangulateOutcome, RetriangulateReport, RetriangulateWhich, RetriangulatedPoint,
+    retriangulate_points, DisagreeingObservation, GeometryChange, RetriangulateError,
+    RetriangulateOptions, RetriangulateOutcome, RetriangulateReport, RetriangulateWhich,
+    RetriangulatedPoint,
 };
 
 pub(crate) use data::{mirrored_patch_codes, ray_box_entry, MARCH_BOX_PADDING};

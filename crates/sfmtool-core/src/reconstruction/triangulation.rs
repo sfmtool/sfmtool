@@ -33,7 +33,9 @@
 //! - [`points`] carries the per-track **rules** -- the angular floor,
 //!   cheirality and its per-observation prune, the reprojection bar, what a
 //!   track of one observation becomes, and a caller-held distance -- and says
-//!   which of them decided each track. With every rule off it is this solve.
+//!   which of them decided each track, over every observation or, under the
+//!   consensus fit, over those most of the track agree on. With every rule off
+//!   it is this solve.
 //! - [`retriangulate`] is the one operation a caller holding a whole
 //!   reconstruction asks for: re-solve these points of it, at its own poses and
 //!   its own lenses, and hand back the value that holds the answers.
@@ -57,13 +59,15 @@ pub use point_or_bearing::{
     DEFAULT_SOFT_L1_SCALE,
 };
 pub use points::{
-    triangulate_points_from_observations, triangulate_points_from_rays, FewObservations,
-    LikelihoodRule, ObservationSet, PointCensus, PointDistance, PointRules, PointVerdict, RaySet,
-    TriangulatedPoints, FALLBACK_DIRECTION,
+    triangulate_points_from_observations, triangulate_points_from_rays, ConsensusOptions,
+    ConsensusOptionsError, FewObservations, LikelihoodRule, ObservationSet, PointCensus,
+    PointDistance, PointFit, PointRules, PointVerdict, RaySet, TriangulatedPoints,
+    CONSENSUS_EXHAUSTIVE_OBSERVATIONS, CONSENSUS_SAMPLED_PAIRS, FALLBACK_DIRECTION,
 };
 pub use retriangulate::{
-    retriangulate_points, GeometryChange, RetriangulateError, RetriangulateOptions,
-    RetriangulateOutcome, RetriangulateReport, RetriangulateWhich, RetriangulatedPoint,
+    retriangulate_points, DisagreeingObservation, GeometryChange, RetriangulateError,
+    RetriangulateOptions, RetriangulateOutcome, RetriangulateReport, RetriangulateWhich,
+    RetriangulatedPoint,
 };
 
 use nalgebra::{Matrix3, Point3, SymmetricEigen, Vector3};

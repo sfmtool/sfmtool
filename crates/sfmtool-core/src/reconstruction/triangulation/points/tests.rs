@@ -539,6 +539,7 @@ fn the_output_is_in_the_input_order_and_repeats_itself() {
         few: FewObservations::Bearing,
         distance: None,
         likelihood: None,
+        fit: PointFit::AllObservations,
     };
     let a = triangulate_points_from_observations(&cam, obs(&uv, &img, &pt, &q, &t, 3), None, rules);
     assert_eq!(a.census.finite, 3);
@@ -579,6 +580,7 @@ fn verdict_codes_are_the_wire_contract() {
     assert_eq!(PointVerdict::FinitePruned.code(), 6);
     assert_eq!(PointVerdict::Ranged.code(), 7);
     assert_eq!(PointVerdict::NoDepth.code(), 8);
+    assert_eq!(PointVerdict::NoConsensus.code(), 9);
 }
 
 // ── The cheirality prune, read per observation ────────────────────────────

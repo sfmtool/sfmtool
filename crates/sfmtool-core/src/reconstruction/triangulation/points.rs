@@ -99,6 +99,89 @@ impl LikelihoodRule {
     }
 }
 
+/// Which of a track's observations its fit reads.
+///
+/// [`PointFit::AllObservations`] is the default and the off position: every
+/// usable observation is read, as the operation always has. Under
+/// [`PointFit::Consensus`] a track is first narrowed to the observations most
+/// of it agree on, and every rule under `few` reads that narrowed track. See
+/// "The consensus fit" in `specs/core/reconstruction/triangulation-rules.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum PointFit {
+    /// Every usable observation of the track is read.
+    #[default]
+    AllObservations,
+    /// The observations that agree on one place, a strict majority of the
+    /// track's usable observations, are read; the others are reported as
+    /// disagreeing. Reading it needs the observation form, since agreement is
+    /// measured in pixels through the camera model.
+    Consensus(ConsensusOptions),
+}
+
+/// How the consensus fit decides which observations agree.
+///
+/// The bound is checked when the options are made, so an instance always holds
+/// a usable one and no call that reads it can be handed a bad bound.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConsensusOptions {
+    bound_px: f64,
+    seed: u64,
+}
+
+impl ConsensusOptions {
+    /// The consensus fit at `bound_px`, the reprojection distance in pixels
+    /// within which an observation agrees with a place, and seed 0.
+    ///
+    /// # Errors
+    ///
+    /// [`ConsensusOptionsError::Bound`] where `bound_px` is not finite and
+    /// positive.
+    pub fn new(bound_px: f64) -> Result<Self, ConsensusOptionsError> {
+        if !(bound_px.is_finite() && bound_px > 0.0) {
+            return Err(ConsensusOptionsError::Bound(bound_px));
+        }
+        Ok(Self { bound_px, seed: 0 })
+    }
+
+    /// The same options with `seed`, which picks the pairs a track of more
+    /// than [`CONSENSUS_EXHAUSTIVE_OBSERVATIONS`] observations is sampled at.
+    pub fn with_seed(self, seed: u64) -> Self {
+        Self { seed, ..self }
+    }
+
+    /// The reprojection distance in pixels within which an observation agrees
+    /// with a place.
+    pub fn bound_px(&self) -> f64 {
+        self.bound_px
+    }
+
+    /// The seed the pair sampling of a long track starts from.
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+}
+
+/// Why [`ConsensusOptions::new`] refused.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ConsensusOptionsError {
+    /// The bound is not a finite, positive number of pixels.
+    Bound(f64),
+}
+
+impl std::fmt::Display for ConsensusOptionsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConsensusOptionsError::Bound(b) => write!(
+                f,
+                "the consensus bound must be a finite, positive number of pixels, got {}",
+                crate::readable::Readable(*b)
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ConsensusOptionsError {}
+
 /// The rules a track is judged by, each with an off position.
 ///
 /// [`PointRules::default`] is every rule off, which makes the operation the
@@ -136,6 +219,11 @@ pub struct PointRules<'a> {
     pub bar_px: Option<f64>,
     /// What a track with fewer than two usable observations becomes.
     pub few: FewObservations,
+    /// Which of a track's observations its fit reads: every usable one, the
+    /// default, or those most of the track agree on. The consensus fit reads
+    /// pixels, so the ray form, which carries none, reads every observation
+    /// whatever this says, as it ignores [`Self::bar_px`].
+    pub fit: PointFit,
 }
 
 /// Which rule decided a track.
@@ -163,6 +251,9 @@ pub enum PointVerdict {
     /// The point-or-bearing test at the likelihood rule's noise level found no
     /// depth in the rays.
     NoDepth = 8,
+    /// Under the consensus fit, no place is agreed on by a strict majority of
+    /// the track's usable observations, at least two of them.
+    NoConsensus = 9,
 }
 
 impl PointVerdict {
@@ -187,6 +278,9 @@ impl PointVerdict {
             PointVerdict::Behind => "behind a camera that sees it, so at infinity",
             PointVerdict::OverBar => "past the reprojection bar, so at infinity",
             PointVerdict::Few => "too few observations to place, so left where it was",
+            PointVerdict::NoConsensus => {
+                "no place most of its observations agree on, so left where it was"
+            }
         }
     }
 }
@@ -219,6 +313,12 @@ pub struct PointCensus {
     pub finite_pruned: usize,
     /// Observations the cheirality prune dropped, summed over those tracks.
     pub pruned_obs: usize,
+    /// Tracks the consensus fit found no place a majority of their
+    /// observations agree on.
+    pub no_consensus: usize,
+    /// Observations the consensus fit found disagreeing with the place the
+    /// rest of their track agrees on, summed over every track.
+    pub disagreeing_obs: usize,
     /// Median widest-pair angle of the finite tracks, in degrees; `None` where
     /// nothing came back finite or the floor was off.
     pub triangulation_angle_median_deg: Option<f64>,
@@ -241,6 +341,7 @@ impl PointCensus {
             (self.behind, PointVerdict::Behind),
             (self.over_bar, PointVerdict::OverBar),
             (self.few, PointVerdict::Few),
+            (self.no_consensus, PointVerdict::NoConsensus),
         ];
         let mut sole = None;
         for (count, verdict) in buckets {
@@ -271,6 +372,12 @@ pub struct TriangulatedPoints {
     /// [`PointRules::prune_behind`] off. An observation whose ray was not
     /// usable is not flagged: it was dropped before any rule was read.
     pub pruned: Vec<bool>,
+    /// One flag per observation the caller gave, true where the consensus fit
+    /// found that observation disagreeing with the place the rest of its track
+    /// agrees on, and so left it out of every rule the track was read by. All
+    /// false under [`PointFit::AllObservations`], and for a track with no
+    /// consensus, which has no place to disagree with.
+    pub disagreeing: Vec<bool>,
     /// The counts behind those verdicts.
     pub census: PointCensus,
 }
@@ -320,6 +427,55 @@ struct Track {
     marked: bool,
     /// The distance and origin the caller ranged this track at, where it did.
     distance: Option<PointDistance>,
+    /// Observation rows the consensus fit found disagreeing, in increasing
+    /// order; they are no longer in the arrays above.
+    disagreeing: Vec<usize>,
+    /// Whether the consensus fit found no place a majority agrees on.
+    no_consensus: bool,
+}
+
+impl Track {
+    /// A track of `slot` with no ray yet.
+    fn open(slot: usize, marked: bool, distance: Option<PointDistance>) -> Self {
+        Track {
+            slot,
+            dirs: Vec::new(),
+            centres: Vec::new(),
+            rows: Vec::new(),
+            weighted: Vec::new(),
+            marked,
+            distance,
+            disagreeing: Vec::new(),
+            no_consensus: false,
+        }
+    }
+
+    /// Keep only the rays `keep` lists, ascending indexes into the arrays,
+    /// and record the rows of the others as disagreeing.
+    fn keep_only(&mut self, keep: &[usize]) {
+        let mut kept = 0;
+        let mut disagreeing = Vec::new();
+        for i in 0..self.dirs.len() {
+            if keep.get(kept) == Some(&i) {
+                self.dirs[kept] = self.dirs[i];
+                self.centres[kept] = self.centres[i];
+                self.rows[kept] = self.rows[i];
+                if !self.weighted.is_empty() {
+                    self.weighted[kept] = self.weighted[i];
+                }
+                kept += 1;
+            } else {
+                disagreeing.push(self.rows[i]);
+            }
+        }
+        self.dirs.truncate(kept);
+        self.centres.truncate(kept);
+        self.rows.truncate(kept);
+        if !self.weighted.is_empty() {
+            self.weighted.truncate(kept);
+        }
+        self.disagreeing = disagreeing;
+    }
 }
 
 /// Triangulate every track of a ray set.
@@ -365,17 +521,18 @@ pub fn triangulate_points_from_rays(
                 rows.push(r);
             }
             Track {
-                slot: t,
                 dirs,
                 centres,
                 rows,
-                weighted: Vec::new(),
-                marked: marks.is_some_and(|m| m[t]),
-                distance: distance_entry(rules.distance, t),
+                ..Track::open(
+                    t,
+                    marks.is_some_and(|m| m[t]),
+                    distance_entry(rules.distance, t),
+                )
             }
         })
         .collect();
-    decide(&tracks, n_tracks, rays.dirs.len() / 3, None, rules)
+    decide(tracks, n_tracks, rays.dirs.len() / 3, None, rules)
 }
 
 /// Triangulate every track of an observation set, building the world rays
@@ -504,15 +661,11 @@ fn from_observations(
         let p = obs.obs_point[k];
         if prev != Some(p) {
             named[p as usize] = true;
-            tracks.push(Track {
-                slot: p as usize,
-                dirs: Vec::new(),
-                centres: Vec::new(),
-                rows: Vec::new(),
-                weighted: Vec::new(),
-                marked: marks.is_some_and(|m| m[p as usize]),
-                distance: distance_entry(rules.distance, p as usize),
-            });
+            tracks.push(Track::open(
+                p as usize,
+                marks.is_some_and(|m| m[p as usize]),
+                distance_entry(rules.distance, p as usize),
+            ));
             prev = Some(p);
         }
         let i = obs.obs_image[k] as usize;
@@ -541,18 +694,14 @@ fn from_observations(
     // A track no observation names has no usable ray, so it is a `few` track.
     for (slot, seen) in named.iter().enumerate() {
         if !seen {
-            tracks.push(Track {
+            tracks.push(Track::open(
                 slot,
-                dirs: Vec::new(),
-                centres: Vec::new(),
-                rows: Vec::new(),
-                weighted: Vec::new(),
-                marked: marks.is_some_and(|m| m[slot]),
-                distance: distance_entry(rules.distance, slot),
-            });
+                marks.is_some_and(|m| m[slot]),
+                distance_entry(rules.distance, slot),
+            ));
         }
     }
-    decide(&tracks, obs.n_tracks, n_obs, Some((lenses, obs)), rules)
+    decide(tracks, obs.n_tracks, n_obs, Some((lenses, obs)), rules)
 }
 
 /// The distance entry of one track, or `None` where the rule says nothing about
@@ -590,6 +739,8 @@ enum Early {
     Thin,
     /// The likelihood rule found no depth in its rays; the bearing it fits.
     NoDepth(Vector3<f64>),
+    /// The consensus fit found no place a majority of its rays agree on.
+    NoConsensus,
 }
 
 /// What the solve, and the rules read after it, made of one open track.
@@ -648,7 +799,7 @@ fn no_depth_bearing(
 /// `n_obs` is how many observations the caller handed in, which is the length
 /// of the per-observation prune mask.
 fn decide(
-    tracks: &[Track],
+    mut tracks: Vec<Track>,
     n_tracks: usize,
     n_obs: usize,
     reproject: Option<(Lenses<'_>, ObservationSet<'_>)>,
@@ -658,6 +809,23 @@ fn decide(
     let mut verdicts = vec![PointVerdict::Few; n_tracks];
     let mut in_front = vec![false; n_tracks];
     let mut pruned = vec![false; n_obs];
+    let mut disagreeing = vec![false; n_obs];
+
+    // The consensus fit narrows each track to the rays that agree before any
+    // rule under `few` reads it, so every one of them reads the narrowed track.
+    // It reads pixels, so the ray form, which carries none, skips it.
+    if let (PointFit::Consensus(options), Some((lenses, obs))) = (rules.fit, reproject) {
+        tracks.par_iter_mut().for_each(|t| {
+            if t.dirs.len() < 2 {
+                return;
+            }
+            match consensus::agreeing(t, options, lenses, obs) {
+                Some(keep) => t.keep_only(&keep),
+                None => t.no_consensus = true,
+            }
+        });
+    }
+    let tracks = &tracks[..];
 
     // The widest pair is read once, here, and only where the floor asks for it:
     // it costs O(K²) in the track's observation count, and a caller with the
@@ -667,6 +835,9 @@ fn decide(
         .map(|t| {
             if t.dirs.len() < 2 {
                 return (Some(Early::Few), None);
+            }
+            if t.no_consensus {
+                return (Some(Early::NoConsensus), None);
             }
             // A ranged track's distance is the caller's statement about it and
             // outranks both its incoming mark and the floor: it goes to the
@@ -748,6 +919,10 @@ fn decide(
         ..Default::default()
     };
     for (k, t) in tracks.iter().enumerate() {
+        census.disagreeing_obs += t.disagreeing.len();
+        for &r in &t.disagreeing {
+            disagreeing[r] = true;
+        }
         match early[k].0 {
             Some(Early::Few) => {
                 census.few += 1;
@@ -774,6 +949,13 @@ fn decide(
                 census.no_depth += 1;
                 verdicts[t.slot] = PointVerdict::NoDepth;
                 xyzw[t.slot] = unit([b.x, b.y, b.z]);
+            }
+            Some(Early::NoConsensus) => {
+                // Absent whatever `few` says: `few` is about a track with too
+                // few rays to say anything, and this one has rays that say
+                // contradictory things, so no estimate stands for them.
+                census.no_consensus += 1;
+                verdicts[t.slot] = PointVerdict::NoConsensus;
             }
             None => {}
         }
@@ -820,6 +1002,7 @@ fn decide(
         verdicts,
         in_front,
         pruned,
+        disagreeing,
         census,
     }
 }
@@ -1196,6 +1379,10 @@ fn clears_bar(
     }
     !res.is_empty() && median_in_place(&mut res) <= bar
 }
+
+mod consensus;
+
+pub use consensus::{CONSENSUS_EXHAUSTIVE_OBSERVATIONS, CONSENSUS_SAMPLED_PAIRS};
 
 #[cfg(test)]
 mod tests;

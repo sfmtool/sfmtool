@@ -24,8 +24,9 @@ use crate::reconstruction::data::{
 };
 use crate::reconstruction::edited::{EditedReconstruction, PointMap};
 use crate::reconstruction::triangulation::{
-    retriangulate_points, GeometryChange, LikelihoodRule, PointVerdict, RetriangulateError,
-    RetriangulateOptions, RetriangulateOutcome, RetriangulateReport, RetriangulateWhich,
+    retriangulate_points, ConsensusOptions, DisagreeingObservation, GeometryChange, LikelihoodRule,
+    PointFit, PointVerdict, RetriangulateError, RetriangulateOptions, RetriangulateOutcome,
+    RetriangulateReport, RetriangulateWhich,
 };
 
 use sfmtool_sfmr_format::{POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
@@ -231,8 +232,24 @@ fn assert_statuses_agree(report: &RetriangulateReport) {
         (c.behind, PointVerdict::Behind),
         (c.over_bar, PointVerdict::OverBar),
         (c.few, PointVerdict::Few),
+        (c.no_consensus, PointVerdict::NoConsensus),
     ] {
         assert_eq!(count, report.with_verdict(verdict), "{verdict:?}");
+    }
+    // Every disagreeing observation listed belongs to a point whose status
+    // counts it, and the census counts them all.
+    assert!(report.disagreeing.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(c.disagreeing_obs, report.disagreeing.len());
+    for point in &report.points {
+        let listed = report
+            .disagreeing
+            .iter()
+            .filter(|o| o.point == point.index)
+            .count();
+        assert_eq!(listed, point.disagreeing as usize, "{point:?}");
+        if !matches!(point.outcome, RetriangulateOutcome::Solved { .. }) {
+            assert_eq!(point.disagreeing, 0, "{point:?}");
+        }
     }
     let mut pruned = 0usize;
     for point in &report.points {
@@ -2086,4 +2103,168 @@ fn the_overlay_form_leaves_a_moved_point_unmeasured_and_keeps_the_others() {
             "point {p}"
         );
     }
+}
+
+// ── The consensus fit ─────────────────────────────────────────────────────
+
+/// Images the consensus scene is seen from: eight, so a point can lose two
+/// observations and keep a majority, or lose four and keep none.
+const CONSENSUS_IMAGES: usize = 8;
+
+/// The observations the consensus scene moves 40 px off their projections,
+/// as `(point, image)`: two of point 1's, half of point 3's, and one of point
+/// 4's, which the scene holds.
+const MISMATCHED: [(usize, usize); 7] = [(1, 2), (1, 5), (3, 0), (3, 1), (3, 2), (3, 3), (4, 6)];
+
+fn consensus_options() -> RetriangulateOptions {
+    RetriangulateOptions {
+        fit: PointFit::Consensus(ConsensusOptions::new(2.0).expect("a usable bound")),
+        ..Default::default()
+    }
+}
+
+/// The truth seen from eight images, and the value to retriangulate: the
+/// truth with [`MISMATCHED`] moved off, every point nudged, and point 4 held.
+fn mismatched() -> (SfmrReconstruction, SfmrReconstruction) {
+    let truth = scene(vec![pinhole()], &[0; CONSENSUS_IMAGES], |_, _| true);
+    let mut recon = truth.clone();
+    let keypoints = recon
+        .point_set
+        .keypoints_xy
+        .as_mut()
+        .expect("the scene carries keypoints");
+    for (p, i) in MISMATCHED {
+        // Every point is seen in every image, in image order, so the row of
+        // point `p` in image `i` is `p * 8 + i`.
+        keypoints[[p * CONSENSUS_IMAGES + i, 0]] += 40.0;
+    }
+    let mut recon = nudge(recon);
+    constrain(&mut recon, 4, POINT_CONSTRAINT_HELD, f64::NAN, u32::MAX);
+    (truth, recon)
+}
+
+/// Point 1's two mismatched observations, named in the caller's indexing.
+fn point_1_disagreeing(point: u32) -> Vec<DisagreeingObservation> {
+    [2, 5]
+        .map(|i| DisagreeingObservation {
+            point,
+            observation: i,
+            image_index: i,
+        })
+        .to_vec()
+}
+
+#[test]
+fn the_consensus_fit_solves_on_the_observations_that_agree_and_names_the_others() {
+    let (truth, recon) = mismatched();
+    let start = edited(recon);
+    let (next, map, report) = retriangulate_points(
+        &start,
+        RetriangulateWhich::All,
+        &consensus_options(),
+        &Progress::none(),
+    )
+    .expect("the fixture retriangulates");
+
+    for p in [0, 1, 2] {
+        assert!(
+            matches!(
+                outcome_of(&report, p),
+                RetriangulateOutcome::Solved {
+                    verdict: PointVerdict::Finite,
+                    pruned: 0,
+                    change: GeometryChange::Moved { shift: Some(_) },
+                }
+            ),
+            "point {p}: {:?}",
+            outcome_of(&report, p)
+        );
+        assert!(
+            error(&next.base, &truth, p as usize) < TRUTH_TOLERANCE,
+            "point {p}"
+        );
+    }
+    assert_eq!(report.disagreeing, point_1_disagreeing(1));
+    assert_eq!(report.point(1).expect("asked").disagreeing, 2);
+    assert_eq!(report.census.disagreeing_obs, 2);
+
+    // Half of point 3's observations are moved, so no majority agrees and it
+    // stays where it stood.
+    assert_eq!(outcome_of(&report, 3), RetriangulateOutcome::NoConsensus);
+    assert_eq!(
+        outcome_of(&report, 3).to_string(),
+        "no place most of its observations agree on, so left where it was"
+    );
+    assert_eq!(written(&next, 3), written(&start, 3));
+    assert_eq!(report.census.no_consensus, 1);
+    assert_eq!(report.with_verdict(PointVerdict::NoConsensus), 1);
+
+    // A held point is never read, so its moved observation is not named.
+    assert_eq!(outcome_of(&report, 4), RetriangulateOutcome::Held);
+    assert_eq!(written(&next, 4), written(&start, 4));
+    assert_statuses_agree(&report);
+    assert_statuses_follow_the_map(&report, &map, &start, &next);
+
+    // The fit over every observation names nothing, places point 1 off the
+    // truth, and moves point 3.
+    let (every, _, every_report) = retriangulate_points(
+        &start,
+        RetriangulateWhich::All,
+        &RetriangulateOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the fixture retriangulates");
+    assert!(every_report.disagreeing.is_empty());
+    assert_eq!(every_report.census.disagreeing_obs, 0);
+    assert!(error(&every.base, &truth, 1) > 100.0 * TRUTH_TOLERANCE);
+    assert!(outcome_of(&every_report, 3).moved());
+    assert_statuses_agree(&every_report);
+}
+
+#[test]
+fn one_point_and_the_bulk_path_name_what_every_point_names() {
+    let (_, recon) = mismatched();
+    let start = edited(recon);
+    let options = consensus_options();
+    let (all, _, all_report) =
+        retriangulate_points(&start, RetriangulateWhich::All, &options, &Progress::none())
+            .expect("the fixture retriangulates");
+    for which in [
+        RetriangulateWhich::These(&[1, 3]),
+        RetriangulateWhich::TheseInBulk(&[3, 1]),
+    ] {
+        let (next, map, report) = retriangulate_points(&start, which, &options, &Progress::none())
+            .expect("the fixture retriangulates");
+        assert_eq!(report.disagreeing, point_1_disagreeing(1), "{which:?}");
+        assert_eq!(outcome_of(&report, 3), RetriangulateOutcome::NoConsensus);
+        let new_index = report.point(1).expect("named").new_index;
+        assert_eq!(written(&next, new_index), written(&all, 1), "{which:?}");
+        assert_eq!(
+            report.point(1).map(|p| p.outcome),
+            all_report.point(1).map(|p| p.outcome)
+        );
+        assert_statuses_agree(&report);
+        assert_statuses_follow_the_map(&report, &map, &start, &next);
+    }
+}
+
+#[test]
+fn disagreeing_observations_are_named_in_the_callers_indexing_through_a_fold() {
+    let (truth, recon) = mismatched();
+    let mut start = edited(recon);
+    // With point 0 deleted, point 1 is the materialisation's row 0.
+    start.delete_point(0).expect("point 0 is live");
+    let (next, map, report) = retriangulate_points(
+        &start,
+        RetriangulateWhich::All,
+        &consensus_options(),
+        &Progress::none(),
+    )
+    .expect("the fixture retriangulates");
+    assert_eq!(report.disagreeing, point_1_disagreeing(1));
+    assert_eq!(map.forward(1), Some(0));
+    let p = &next.base.point_set.points[0];
+    assert!((p.position - truth.point_set.points[1].position).norm() < TRUTH_TOLERANCE);
+    assert_statuses_agree(&report);
+    assert_statuses_follow_the_map(&report, &map, &start, &next);
 }

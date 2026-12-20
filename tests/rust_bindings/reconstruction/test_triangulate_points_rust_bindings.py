@@ -32,6 +32,7 @@ OVER_BAR = VERDICT_CODES["over_bar"]
 FEW = VERDICT_CODES["few"]
 FINITE_PRUNED = VERDICT_CODES["finite_pruned"]
 NO_DEPTH = VERDICT_CODES["no_depth"]
+NO_CONSENSUS = VERDICT_CODES["no_consensus"]
 
 #: Identity world-to-camera rotation, WXYZ.
 IDENTITY_Q = np.array([1.0, 0.0, 0.0, 0.0])
@@ -295,6 +296,7 @@ def test_the_verdict_code_table_is_exposed():
         "finite_pruned": 6,
         "ranged": 7,
         "no_depth": 8,
+        "no_consensus": 9,
     }
 
 
@@ -661,4 +663,102 @@ def test_the_likelihood_rule_refuses_the_ray_form():
             centres=PAIR,
             offsets=np.array([0, 2], np.int64),
             likelihood_sigma_px=0.5,
+        )
+
+
+# ── The consensus fit ─────────────────────────────────────────────────────
+
+#: Eight cameras on the x axis, all looking along -Z.
+ROW = np.array([[x, 0.0, 0.0] for x in np.linspace(-1.4, 1.4, 8)])
+#: Three points in front of them.
+SCENE = np.array([[0.2, -0.1, -5.0], [-0.4, 0.3, -6.0], [0.5, 0.2, -4.5]])
+
+
+def _contaminated(moved):
+    """Every point seen in every camera, the ``(camera, track)`` observations
+    in ``moved`` shifted 40 px off their projections."""
+    cam = _cam()
+    pairs = [(i, p) for p in range(len(SCENE)) for i in range(len(ROW))]
+    uv, oi, op = _observations(cam, ROW, SCENE, pairs)
+    mask = np.array([pair in moved for pair in pairs])
+    uv[mask, 0] += 40.0
+    quats, trans = _views(ROW)
+    kw = dict(
+        uv=uv,
+        obs_image=oi,
+        obs_point=op,
+        camera=cam,
+        quaternions_wxyz=quats,
+        translations=trans,
+        n_points=len(SCENE),
+    )
+    return kw, mask
+
+
+def test_the_consensus_fit_names_the_observations_that_disagree():
+    # Two of point 0's eight observations, three of point 1's, and half of
+    # point 2's, so point 2 has no majority.
+    moved = {(1, 0), (6, 0), (0, 1), (3, 1), (5, 1), (0, 2), (2, 2), (4, 2), (6, 2)}
+    kw, mask = _contaminated(moved)
+    out = triangulate_points(fit="consensus", consensus_px=2.0, **kw)
+    npt.assert_array_equal(out["verdicts"], [FINITE, FINITE, NO_CONSENSUS])
+    npt.assert_allclose(out["xyzw"][:2, :3], SCENE[:2], atol=1e-9)
+    assert np.isnan(out["xyzw"][2]).all()
+    # The flags are over the observations given: point 2's are not named,
+    # since there is no place they disagree with.
+    want = mask & (kw["obs_point"] != 2)
+    npt.assert_array_equal(out["disagreeing"], want)
+    assert out["census"]["disagreeing_obs"] == 5
+    assert out["census"]["no_consensus"] == 1
+    # The fit over every observation, the default, names nothing and misses.
+    every = triangulate_points(**kw)
+    assert not every["disagreeing"].any()
+    assert every["census"]["disagreeing_obs"] == 0
+    assert every["census"]["no_consensus"] == 0
+    assert np.linalg.norm(every["xyzw"][0, :3] - SCENE[0]) > 1e-2
+
+
+def test_the_consensus_fit_on_clean_tracks_is_the_default_fit():
+    kw, _ = _contaminated(set())
+    every = triangulate_points(cheirality=True, prune_behind=True, **kw)
+    agreed = triangulate_points(
+        fit="consensus", consensus_px=2.0, cheirality=True, prune_behind=True, **kw
+    )
+    for key in ("xyzw", "verdicts", "in_front", "pruned", "disagreeing"):
+        npt.assert_array_equal(agreed[key], every[key])
+    assert agreed["census"] == every["census"]
+
+
+def test_the_seed_is_accepted_and_a_short_track_does_not_read_it():
+    kw, _ = _contaminated({(1, 0), (6, 0)})
+    a = triangulate_points(fit="consensus", consensus_px=2.0, consensus_seed=1, **kw)
+    b = triangulate_points(fit="consensus", consensus_px=2.0, consensus_seed=99, **kw)
+    npt.assert_array_equal(a["xyzw"], b["xyzw"])
+    npt.assert_array_equal(a["disagreeing"], b["disagreeing"])
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, np.inf, np.nan])
+def test_the_consensus_bound_is_validated(bad):
+    kw, _ = _contaminated(set())
+    with pytest.raises(ValueError, match="consensus bound"):
+        triangulate_points(fit="consensus", consensus_px=bad, **kw)
+
+
+def test_the_consensus_options_are_checked():
+    kw, _ = _contaminated(set())
+    with pytest.raises(ValueError, match="needs consensus_px"):
+        triangulate_points(fit="consensus", **kw)
+    with pytest.raises(ValueError, match="read only by fit='consensus'"):
+        triangulate_points(consensus_px=2.0, **kw)
+    with pytest.raises(ValueError, match="fit must be"):
+        triangulate_points(fit="robust", **kw)
+    dirs = np.array([[0.0, 0.0, -1.0], [0.1, 0.0, -1.0]])
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    with pytest.raises(ValueError, match="observation form"):
+        triangulate_points(
+            dirs=dirs,
+            centres=PAIR,
+            offsets=np.array([0, 2], np.int64),
+            fit="consensus",
+            consensus_px=2.0,
         )

@@ -11,9 +11,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use sfmtool_core::reconstruction::triangulation::{
-    triangulate_points_from_observations, triangulate_points_from_rays, FewObservations,
-    LikelihoodRule, ObservationSet, PointDistance, PointRules, PointVerdict, RaySet,
-    DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
+    triangulate_points_from_observations, triangulate_points_from_rays, ConsensusOptions,
+    FewObservations, LikelihoodRule, ObservationSet, PointDistance, PointFit, PointRules,
+    PointVerdict, RaySet, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
 };
 
 use crate::geometry::PyCameraIntrinsics;
@@ -31,6 +31,7 @@ fn verdict_codes(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     d.set_item("finite_pruned", PointVerdict::FinitePruned.code())?;
     d.set_item("ranged", PointVerdict::Ranged.code())?;
     d.set_item("no_depth", PointVerdict::NoDepth.code())?;
+    d.set_item("no_consensus", PointVerdict::NoConsensus.code())?;
     Ok(d)
 }
 
@@ -87,13 +88,28 @@ fn verdict_codes(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
 ///         Needs ``cheirality``.
 ///     bar_px: Reprojection bound in pixels, or None for the rule off.
 ///     few: ``"absent"`` (default) or ``"bearing"``.
+///     fit: Which of a track's observations its fit reads:
+///         ``"all_observations"`` (default), every usable one, or
+///         ``"consensus"``, those a strict majority of the track's usable
+///         observations, at least two, agree on within ``consensus_px``. Every
+///         rule under ``few`` then reads the narrowed track, the others come
+///         back flagged in ``disagreeing``, and a track no such majority agrees
+///         on is ``no_consensus`` and absent. Needs the observation form,
+///         since agreement is measured in pixels.
+///     consensus_px: The reprojection distance in pixels within which an
+///         observation agrees with a place; finite and positive. Required by,
+///         and read only under, ``fit="consensus"``.
+///     consensus_seed: The seed the pair sampling of a free track of more
+///         than 20 observations starts from (default 0). A track's samples
+///         depend on it and the track's own observations alone.
 ///
 /// Returns:
 ///     A dict with ``xyzw`` (n_track, 4) float64 (w = 1 position, w = 0
 ///     bearing, all NaN for absent), ``verdicts`` (n_track,) uint8 (see
 ///     ``VERDICT_CODES``), ``in_front`` (n_track,) bool, ``pruned`` (n_obs,)
-///     bool over the observations given, and ``census``, a dict of the counts
-///     per verdict plus ``seen``, ``pruned_obs`` and
+///     bool and ``disagreeing`` (n_obs,) bool over the observations given, and
+///     ``census``, a dict of the counts per verdict plus ``seen``,
+///     ``pruned_obs``, ``disagreeing_obs`` and
 ///     ``triangulation_angle_median_deg``.
 #[pyfunction]
 #[pyo3(signature = (
@@ -117,6 +133,9 @@ fn verdict_codes(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     prune_behind=false,
     bar_px=None,
     few="absent",
+    fit="all_observations",
+    consensus_px=None,
+    consensus_seed=0,
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn triangulate_points<'py>(
@@ -140,6 +159,9 @@ pub fn triangulate_points<'py>(
     prune_behind: bool,
     bar_px: Option<f64>,
     few: &str,
+    fit: &str,
+    consensus_px: Option<f64>,
+    consensus_seed: u64,
 ) -> PyResult<Py<PyAny>> {
     // The rule is `(distance, origin)` per track; the binding takes it as one
     // `(n_track, 4)` array so a caller can build it with numpy in one shape
@@ -181,7 +203,32 @@ pub fn triangulate_points<'py>(
         sigma_px,
         threshold: likelihood_threshold,
     });
+    let fit = match (fit, consensus_px) {
+        ("all_observations", None) => PointFit::AllObservations,
+        ("all_observations", Some(_)) => {
+            return Err(PyValueError::new_err(
+                "consensus_px is read only by fit='consensus'",
+            ))
+        }
+        ("consensus", Some(bound)) => PointFit::Consensus(
+            ConsensusOptions::new(bound)
+                .map_err(value_err)?
+                .with_seed(consensus_seed),
+        ),
+        ("consensus", None) => {
+            return Err(PyValueError::new_err(
+                "fit='consensus' needs consensus_px, the pixel bound an observation \
+                 agrees within",
+            ))
+        }
+        (other, _) => {
+            return Err(PyValueError::new_err(format!(
+                "fit must be 'all_observations' or 'consensus', got {other:?}"
+            )))
+        }
+    };
     let rules = PointRules {
+        fit,
         floor_rad,
         likelihood,
         cheirality,
@@ -249,6 +296,12 @@ pub fn triangulate_points<'py>(
             return Err(PyValueError::new_err(
                 "likelihood_sigma_px needs the observation form: a ray's noise weight \
                  comes from its pixel through the camera, and the ray form carries no pixels",
+            ));
+        }
+        if matches!(fit, PointFit::Consensus(_)) {
+            return Err(PyValueError::new_err(
+                "fit='consensus' needs the observation form: agreement is measured in \
+                 pixels, and the ray form carries none",
             ));
         }
         let dd = to_contiguous!(d);
@@ -384,6 +437,7 @@ pub fn triangulate_points<'py>(
     )?;
     dict.set_item("in_front", PyArray1::from_vec(py, out.in_front))?;
     dict.set_item("pruned", PyArray1::from_vec(py, out.pruned))?;
+    dict.set_item("disagreeing", PyArray1::from_vec(py, out.disagreeing))?;
     let c = out.census;
     let census = PyDict::new(py);
     census.set_item("seen", c.seen)?;
@@ -397,6 +451,8 @@ pub fn triangulate_points<'py>(
     census.set_item("few", c.few)?;
     census.set_item("finite_pruned", c.finite_pruned)?;
     census.set_item("pruned_obs", c.pruned_obs)?;
+    census.set_item("no_consensus", c.no_consensus)?;
+    census.set_item("disagreeing_obs", c.disagreeing_obs)?;
     census.set_item(
         "triangulation_angle_median_deg",
         c.triangulation_angle_median_deg,

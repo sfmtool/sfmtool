@@ -68,6 +68,7 @@ nothing else.
 | rule | option | what it decides |
 |---|---|---|
 | **few** | `bearing` or `absent` | a track with fewer than two usable observations. `bearing`: its single ray is its direction, or the fixed fallback direction when it has none. `absent` (the off position): the estimate is NaN, the track is not observed at this geometry. |
+| **fit** | `all_observations` or `consensus` at a pixel bound | which of a track's observations every rule under it reads. `all_observations` (the off position): every usable one. `consensus`: the ones a strict majority of the track's usable observations, at least two, agree on within the bound; the others are reported as DISAGREEING, and a track no such majority agrees on has NO CONSENSUS and is absent. See "The consensus fit" below. Requires the observation form. |
 | **distance** | a distance and an origin per track | a track the caller holds at a known distance from a known world point keeps that distance: only its direction is read from the observations, and the estimate is that direction carried at that distance. `+∞` is a direction. Off, and per track where the distance is not strictly positive, nothing is held. |
 | **marks** | incoming direction flags | a track flagged as a direction is not solved: its estimate is the normalized mean of its rays. Off, every track is solved. |
 | **floor** | an angle | a track whose widest ray pair subtends less than the floor is THIN and becomes a bearing (the normalized mean ray). The pair angle is the minimum cosine over every ray pair of the track, read as a pairwise statistic and not from the solve's spectrum, so that a track's verdict depends on its rays alone and not on the count of them. Off, no track is thin. |
@@ -100,7 +101,13 @@ own re-estimation does with it. A ranged track of one observation reads the
 same way: its direction is determined by that one pixel, but `few` is the rule
 that has already decided it.
 
-`distance` sits directly under `few` because a caller's distance is a statement
+`fit` sits directly under `few` because it decides which observations every
+rule under it reads: the distance rule's direction, the mark's mean ray, the
+floor's widest pair, the likelihood rule's score, the solve, cheirality and its
+prune, and the bar all read the observations the fit kept. It needs two rays
+to find an agreement among, which is what `few` has already guaranteed.
+
+`distance` sits directly under `fit` because a caller's distance is a statement
 about the track that outranks both the representation it currently carries and
 what its own rays would say: a ranged track is neither marked nor thin, and it
 reaches the rules under it only through the solve its start direction is read
@@ -245,16 +252,235 @@ default and a caller asks for the other one.
 
 The floor is not read this way. A minority of rays that sit far off the track's
 own angle while still in front of every camera is not a cheirality failure, and
-nothing here decides it; the
+the prune does not decide it; the
 [member-coherence](../patch/member-coherence-validation.md) primitive decides
 membership from a pairwise agreement matrix rather than from rays, so it does
-not decide it either. That case is open.
+not decide it either. The consensus fit, below, decides it where a caller asks
+for it: such rays do not reproject near the place the rest agree on.
+
+## The consensus fit
+
+The fit over every observation is the least-squares answer, and one
+observation of a point that is not that point -- a mismatched keypoint, a
+pixel of another feature -- pulls the answer toward it by as much as its
+residual allows. The consensus fit finds the place most of a track's
+observations agree on, solves the track on those, and names the others, so a
+caller can see which observations a track's place rests on and which it does
+not.
+
+Intended use: the bundle adjustment in passes reads its noise level at the
+start, and where many of a start's observations are mismatches, as in a
+growth refill that places each point through every observation of its
+cluster, that level is inflated many times over the keypoints' own noise
+([drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+§ "Open questions"). Re-solving its points with this fit, and setting aside the
+observations it names, gives the passes a start whose residuals are noise.
+That use is not built; the fit is a primitive of its own, an alternative to the
+fit over every observation, as the normal refinement offers several steps.
+
+### Interface
+
+```rust
+pub enum PointFit {
+    AllObservations,              // the default and the off position
+    Consensus(ConsensusOptions),
+}
+
+pub struct ConsensusOptions { /* bound_px, seed */ }
+impl ConsensusOptions {
+    /// Refused unless `bound_px` is finite and positive; seed 0.
+    pub fn new(bound_px: f64) -> Result<Self, ConsensusOptionsError>;
+    pub fn with_seed(self, seed: u64) -> Self;
+    pub fn bound_px(&self) -> f64;
+    pub fn seed(&self) -> u64;
+}
+
+let rules = PointRules {
+    fit: PointFit::Consensus(ConsensusOptions::new(2.0)?),
+    cheirality: true,
+    prune_behind: true,
+    ..Default::default()
+};
+let out = triangulate_points_from_observations(&camera, observations, None, rules);
+// out.disagreeing[k] is true where observation k disagrees with its track;
+// out.verdicts[t] is PointVerdict::NoConsensus where track t has no majority.
+```
+
+The choice is a field of `PointRules`, and of `RetriangulateOptions`
+(§ "Retriangulating a reconstruction"), rather than a function of its own,
+because what it changes is which observations the same rules read: every rule
+keeps its meaning and its order, and a caller states the fit beside the rest of
+its policy. It is an enum, like `FewObservations`, so a third fit is a variant
+rather than a second flag. `ConsensusOptions` checks its bound when it is made
+and keeps its fields private, so no call that reads it can be handed a bound it
+would have to refuse, and the array forms, which return no `Result`, have
+nothing to refuse. The implementation is
+[points/consensus.rs](../../../crates/sfmtool-core/src/reconstruction/triangulation/points/consensus.rs).
+
+### The search
+
+The fit draws places from minimal samples of the track's own usable
+observations and scores each by how many of the track's observations agree with
+it. An observation AGREES with a place when the place lies ahead of its camera
+along its ray, the test cheirality reads, and projects through its image's
+camera within the bound of its pixel. Which sample a place is drawn from depends
+on what the track is:
+
+- **A free track**, unmarked and unranged: a pair of rays. The place is the
+  midpoint of their closest approach where that lies ahead of both cameras,
+  and otherwise the direction half way between them, which is what two rays
+  that do not meet ahead of their cameras agree on -- a point far enough out
+  that its rays are parallel at the noise. A track of up to
+  `CONSENSUS_EXHAUSTIVE_OBSERVATIONS` (20) observations tries every pair, at
+  most 190; a longer one draws `CONSENSUS_SAMPLED_PAIRS` (200) pairs. With a
+  fraction `m` of a track's observations mismatched, all 200 draws miss a pair
+  of agreeing observations with probability about `(1 − (1 − m)²)²⁰⁰`:
+  `10⁻³⁹` at `m = 0.4` and `10⁻⁹` at `m = 0.7`.
+- **A direction**, a marked track or one ranged at an infinite distance: one
+  ray, whose direction is the place, so the search runs over bearings. Every
+  ray is tried.
+- **A ranged track** at a finite distance from its origin: one ray, the place
+  the points on it ahead of its camera at that distance from the origin, none,
+  one or two of them. Every ray is tried.
+
+The best place is the one the most observations agree with; between two that
+the same number agree with, the one whose residuals, each capped at the bound,
+have the smaller sum of squares; between two equal in both, the one drawn
+first, in the order above (pairs `(a, b)` with `a < b` ascending, or the order
+of the draws). Its agreeing observations are a CONSENSUS when there are at least
+two of them and they are more than half of the track's usable observations.
+
+The consensus is then fitted as the track would be: the midpoint solve, or the
+mean ray where that solve lands behind one of its cameras, for a free track; the
+mean ray for a direction; the distance rule's direction refinement, from the
+place's own direction from the origin, for a ranged track. The agreement is read
+again at that fit, and the set it gives replaces the consensus while it is still
+a consensus and differs from it, at most three times. So the observations
+named as disagreeing are the ones the fit over the rest does not explain within
+the bound, rather than the ones one sampled place happened not to.
+
+**The bound is in pixels, stated by the caller.** The observation arrays carry
+a pixel per observation and nothing else about it, so a bound in pixels is the
+one the array forms can read, and it is the unit of the `bar` and of the bundle
+adjustment's guard. A caller whose bound is a multiple of a noise level states
+the product: the passes would state a few times the keypoints' own noise, not
+the noise read at a start the fit is there to clean. The keypoint's own scale is
+not used: a reconstruction's observations carry a keypoint position, and an
+affine shape only where they came from SIFT, and how far a keypoint's position
+is from its feature's does not grow with the feature's size once the position
+is refined.
+
+**A track with no consensus is absent**, whatever `few` says, with the verdict
+`no_consensus`, and none of its observations is named: there is no place for
+them to disagree with. The fit over every observation would place it through
+observations that contradict one another, which is the answer this fit is asked
+for instead of; `few = bearing` gives a track one ray's direction because one
+ray says nothing against it, and a track whose rays contradict each other is
+not that case. The retriangulation keeps such a point's geometry and says so
+(§ "Retriangulating a reconstruction"), so a caller can set it aside.
+
+**The rules under it read the consensus.** The kept observations go on to the
+rules exactly as a track of only those observations would: the mark's mean ray,
+the distance rule, the floor over their pair angles, the likelihood rule over
+their rays, the solve, cheirality and its prune, which can drop observations of
+the consensus that see the solved point behind them, and the bar over their
+residuals. A disagreeing observation is not pruned, and a pruned one is not
+disagreeing: the two flags name the two rules' drops apart. A track every
+observation agrees with reaches the rules with the same rays in the same order,
+so its answer, its verdict and its flags are bit for bit those of the fit over
+every observation. An observation of a clean track further than the bound from
+the fit over the rest is named, which is what the bound says; at a bound of a
+few times the keypoints' noise that is rare (at 2 px the measurements below
+name none of three ground truths' clean observations, and 0.03% to 0.12% of
+Kerry Park's).
+
+**A held point** is not in the array forms' vocabulary: the retriangulation never
+hands one to the solve, so its observations are neither read nor named. **A
+ranged point** keeps its distance: its places are drawn at that distance, and
+its consensus is fitted by the distance rule.
+
+The ray form carries no pixels, so it cannot measure agreement, and reads every
+observation whatever `fit` says, as it ignores `bar_px`. The binding refuses the
+consensus fit on a ray set rather than accepting and ignoring it.
+
+**Cost.** A free track of `n ≤ 20` observations scores `n(n − 1)/2` places
+over `n` observations each, a longer one 200 places, and a direction or a
+ranged track `n` or `2n`; each score is a projection per observation. Tracks
+run in parallel. On the dino ground truth's tracks repeated twenty times over
+(24 860 points, 468 640 observations, 8 920 tracks longer than 20, 30% of the
+observations mismatched), the array form with cheirality and its prune took
+2.0 s over every observation and 2.3 s under the consensus fit, best of three
+through the binding, in each of two runs: on long tracks the consensus search
+is a small part of the call. The retriangulation
+reports the solve as its own stage of its `Progress`; the array forms take
+none, with either fit.
+
+### Measurements
+
+Measured by
+[scripts/consensus_point_fit_measurements.py](../../../scripts/consensus_point_fit_measurements.py)
+on each ground truth's finite points with two or more observations. Every pixel
+is carried through its own image's intrinsics to a ray and back through image
+0's, so the one-camera binding reads each observation through the lens that
+made it; then a share of the observations, drawn at random, is moved to a pixel
+drawn uniformly over the frame. Both fits run with cheirality and its prune on,
+the consensus fit at 2 px. The position error is relative: the distance from the
+ground truth's point over that point's mean distance from the cameras that see
+it. *Residual* is the median pixel residual over the placed points' kept
+observations -- every one under the fit over every observation, those neither
+disagreeing nor pruned under the consensus fit -- which is the noise level the
+passes would read at a start made by each. *Named* is the share of the moved
+observations, those more than 2 px from where they were, that the consensus fit
+names, over the tracks it gives a consensus and over every track; *clean named*
+is the share of the unmoved observations it names.
+
+| ground truth | moved | every: placed | rel. error, median (10⁻³) | worst | residual (px) | consensus: placed | no consensus | rel. error, median (10⁻³) | worst | residual (px) | named, tracks with a consensus | named, all | clean named |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| seoul_bull_sculpture | 0% | 274 | 0.08 | 0.04 | 0.10 | 274 | 0 | 0.08 | 0.04 | 0.10 | n/a | n/a | 0.00% |
+| seoul_bull_sculpture | 10% | 268 | 0.25 | 0.99 | 0.18 | 266 | 8 | 0.14 | 0.08 | 0.10 | 100.0% | 88.8% | 0.00% |
+| seoul_bull_sculpture | 20% | 256 | 200.13 | 1.00 | 31.57 | 233 | 41 | 0.24 | 0.13 | 0.09 | 100.0% | 67.7% | 0.00% |
+| seoul_bull_sculpture | 30% | 254 | 310.17 | 1.00 | 48.13 | 207 | 67 | 0.27 | 0.13 | 0.09 | 100.0% | 52.2% | 0.00% |
+| seoul_bull_sculpture | 40% | 251 | 490.18 | 1.00 | 81.42 | 160 | 114 | 0.34 | 0.12 | 0.09 | 100.0% | 37.2% | 0.00% |
+| dino_dog_toy | 0% | 1243 | 0.03 | 0.00 | 0.11 | 1243 | 0 | 0.03 | 0.00 | 0.11 | n/a | n/a | 0.00% |
+| dino_dog_toy | 10% | 1221 | 76.31 | 1.03 | 62.90 | 1233 | 10 | 0.03 | 0.00 | 0.11 | 100.0% | 99.0% | 0.00% |
+| dino_dog_toy | 20% | 1189 | 190.52 | 1.04 | 167.05 | 1198 | 45 | 0.04 | 0.01 | 0.11 | 100.0% | 97.0% | 0.00% |
+| dino_dog_toy | 30% | 1171 | 281.92 | 1.00 | 302.85 | 1121 | 122 | 0.04 | 0.00 | 0.11 | 100.0% | 92.2% | 0.00% |
+| dino_dog_toy | 40% | 1143 | 353.36 | 1.03 | 454.49 | 915 | 328 | 0.04 | 0.00 | 0.11 | 100.0% | 75.5% | 0.00% |
+| seattle_backyard | 0% | 281 | 0.29 | 0.00 | 0.06 | 281 | 0 | 0.29 | 0.00 | 0.06 | n/a | n/a | 0.00% |
+| seattle_backyard | 10% | 188 | 0.49 | 0.97 | 0.11 | 274 | 7 | 0.32 | 0.03 | 0.06 | 100.0% | 94.0% | 0.00% |
+| seattle_backyard | 20% | 127 | 1.60 | 0.99 | 11.94 | 255 | 26 | 0.36 | 0.03 | 0.06 | 100.0% | 85.4% | 0.00% |
+| seattle_backyard | 30% | 104 | 131.35 | 0.99 | 26.25 | 241 | 40 | 0.40 | 0.01 | 0.06 | 100.0% | 80.7% | 0.00% |
+| seattle_backyard | 40% | 84 | 568.02 | 1.00 | 54.23 | 176 | 105 | 0.52 | 0.08 | 0.06 | 100.0% | 50.9% | 0.00% |
+| kerry_park | 0% | 387 | 0.57 | 0.52 | 0.16 | 387 | 0 | 0.57 | 0.52 | 0.16 | n/a | n/a | 0.11% |
+| kerry_park | 10% | 340 | 0.94 | 1.00 | 0.31 | 380 | 7 | 0.69 | 0.54 | 0.15 | 100.0% | 96.0% | 0.12% |
+| kerry_park | 20% | 302 | 90.42 | 1.06 | 14.07 | 359 | 28 | 0.80 | 0.52 | 0.15 | 99.8% | 91.3% | 0.03% |
+| kerry_park | 30% | 263 | 248.19 | 1.17 | 24.95 | 324 | 63 | 0.92 | 0.92 | 0.15 | 99.9% | 80.4% | 0.04% |
+| kerry_park | 40% | 244 | 320.12 | 1.16 | 38.68 | 266 | 121 | 0.98 | 0.51 | 0.15 | 100.0% | 62.9% | 0.05% |
+
+With nothing moved the two fits give the same points, except on Kerry Park,
+where 0.11% of the clean observations lie more than 2 px from the fit over the
+rest of their track and are named. With observations moved, the fit over every
+observation puts the median point 0.25 to 568 thousandths of its distance off,
+its worst about one whole distance off, and its residual reads 12 to 454 px from
+20% moved on, where the clean reconstructions' is 0.06 to 0.16 px. The consensus
+fit keeps the median error at 1.0 to 4.3 times the clean one, its worst at 0.01
+to 0.13 of the distance on the seoul bull, dino and seattle backyard (0.00 to
+0.04 clean) and 0.51 to 0.92 on Kerry Park, whose far points are poorly placed
+even clean (0.52), and its residual at the clean level. On every track it gives
+a consensus it names at least 99.8% of the moved observations. Over every track
+it names fewer as the share moved grows, 37% to 99%, because a track whose moved
+observations leave no majority is left with no
+consensus rather than placed, 7 to 328 of them, and its observations are not
+named; a caller can set those points aside whole.
+On the ground truths themselves the consensus fit took 3 to 305 ms against 2 to
+134 ms, best of three each, times that varied by up to a factor of three
+between runs on this machine.
 
 ## Verdict and census
 
 Per track the operation returns the estimate, the direction flag, and one
 verdict: `finite`, `marked`, `thin`, `behind`, `over_bar`, `few`,
-`finite_pruned`, `ranged`, `no_depth`. A `ranged` track's estimate is a position where its
+`finite_pruned`, `ranged`, `no_depth`, `no_consensus`. A `ranged` track's estimate is a position where its
 distance is finite and a bearing where it is infinite, which is the one verdict
 that does not fix the flag on its own. Alongside, a census of the counts per verdict, the number of
 tracks seen, and the median triangulation angle (the widest pair angle) over the
@@ -270,6 +496,12 @@ those observations from its own arrays holds a track set whose every remaining
 observation the estimate was solved on. An observation whose ray was not usable
 at all is not flagged: it was dropped before any rule was read, and the flags
 report this rule's drops.
+
+Beside them, one disagreeing flag per observation, true where the consensus
+fit found that observation disagreeing with the place the rest of its track
+agrees on, and the census carries their total as `disagreeing_obs` and the
+tracks with no consensus as `no_consensus`. Under the fit over every observation
+every flag is false.
 
 The angle a rescued track contributes to the median is its SURVIVORS' widest
 pair, not the full track's, so the statistic reads the rays the estimate rests
@@ -369,10 +601,12 @@ each track is solved from its own observations alone.
 `RetriangulateOptions` is the per-track rules minus the two a reconstruction
 answers for itself: the incoming direction mark is the point's own `w`, and the
 distance rule is the value's own constraint columns. Its default is the floor
-and the likelihood rule off, cheirality and its per-observation prune on, and no
-reprojection bar -- with both off no free point crosses between a position and a
-direction on the rays' account alone, and a caller that wants that crossing
-states the angle, or the noise level, it means.
+and the likelihood rule off, cheirality and its per-observation prune on, no
+reprojection bar, and the fit over every observation -- with the floor and the
+likelihood rule off no free point crosses between a position and a direction on
+the rays' account alone, and a caller that wants that crossing states the angle,
+or the noise level, it means. A caller that wants each point solved on the
+observations most of it agree on states `fit: PointFit::Consensus(...)`.
 
 **A point's constraint is honoured.** A held point is never read: the value owns
 its coordinate, so it is not in the solve and not in the answer, and a call over
@@ -395,7 +629,10 @@ and a direction stays one.
 **A point the operation cannot speak for keeps the geometry it has.** That is a
 point fewer than two of whose observations state a usable ray, which comes back
 absent: its status says it was kept rather than a `NaN` being written, because
-saying nothing is not the same as saying a point is nowhere. Every other
+saying nothing is not the same as saying a point is nowhere. Under the consensus
+fit a point no majority of whose observations agree on a place comes back
+absent too, and keeps its geometry under its own status, `NoConsensus`, so a
+caller can tell observations that contradict each other from too few of them. Every other
 verdict is written. A point the floor calls thin, or cheirality refuses, or the
 bar turns down, becomes the direction its rays agree on; a point the likelihood
 rule finds no depth in becomes the bearing the point-or-bearing test fits; and
@@ -416,19 +653,28 @@ pub struct RetriangulateReport {
     pub points: Vec<RetriangulatedPoint>,
     pub observations: usize,
     pub census: PointCensus,
+    pub disagreeing: Vec<DisagreeingObservation>,
 }
 
 pub struct RetriangulatedPoint {
-    pub index: u32,      // in the value the call was given
-    pub new_index: u32,  // in the value it returned
+    pub index: u32,       // in the value the call was given
+    pub new_index: u32,   // in the value it returned
     pub outcome: RetriangulateOutcome,
-    pub released: bool,  // its constraint was written free
+    pub released: bool,   // its constraint was written free
+    pub disagreeing: u32, // observations the consensus fit left out
 }
 
 pub enum RetriangulateOutcome {
     Held,
     Kept,
+    NoConsensus,
     Solved { verdict: PointVerdict, pruned: u32, change: GeometryChange },
+}
+
+pub struct DisagreeingObservation {
+    pub point: u32,       // in the value the call was given
+    pub observation: u32, // its position in that point's track
+    pub image_index: u32,
 }
 
 pub enum GeometryChange {
@@ -441,8 +687,9 @@ pub enum GeometryChange {
 A status is shaped by what the operation decides about a point, which happens
 in three places. The gather decides whether the point is read at all: a held
 point is not, and its outcome is `Held`. The array solve decides the verdict: a
-point it answers with `few` comes back absent and is `Kept`, and every other
-verdict is `Solved` under that verdict, so `Solved` never carries `few`. The
+point it answers with `few` comes back absent and is `Kept`, one it answers
+with `no_consensus` comes back absent and is `NoConsensus`, and every other
+verdict is `Solved` under that verdict, so `Solved` never carries either. The
 write decides what the answer does to the stored geometry: `Unchanged` where it
 is the stored geometry bit for bit, which writes nothing; `Moved` where a
 position stays a position or a direction stays a direction, with the distance a
@@ -456,7 +703,13 @@ point's observations the cheirality prune left out of its solve, nonzero only
 under `finite_pruned`; the observations stay on the track, since leaving them
 out of a solve is not deleting them. `released` is set where the point crossed
 and was constrained, so the write released its constraint; `released()` counts
-those statuses.
+those statuses. `disagreeing` is how many of the point's observations the
+consensus fit found disagreeing and left out of its solve, zero under the fit
+over every observation and for every status but `Solved`. The report lists each
+of them in `disagreeing`, ascending by point and then by observation, naming
+the point in the caller's indexing and the observation by its position in that
+point's track, so a caller can set it aside; like a pruned observation it stays
+on the track.
 
 `index` and `new_index` name the point in the two values, and the returned map
 forwards the one to the other. A point `These` rewrites takes a new index, as
@@ -475,7 +728,9 @@ the distances `Moved` positions travelled, `NaN` where none did. A crossing has
 no distance, since subtracting a direction from a place is not a distance in the
 scene. The census is the array solve's own over the points read, and it agrees
 with the statuses: its `seen` is `read`, its `few` is `kept`, each other bucket
-is `with_verdict` of its verdict, and its `pruned_obs` is the sum of `pruned`.
+is `with_verdict` of its verdict, its `pruned_obs` is the sum of `pruned`, and
+its `disagreeing_obs` is the sum of the statuses' `disagreeing` and the length
+of the report's list.
 `point(index)` finds one point's status by binary search. An outcome displays
 as the tail of a sentence about its point -- the verdict's label, then how many
 observations the prune left out, then `unchanged` -- so every reader that shows
@@ -515,8 +770,12 @@ those tracks have been triangulated before.
 Tracks are independent and may be solved in parallel; the output order is the
 input order and the per-track arithmetic is sequential over that track's
 observations in their given order, so the result does not depend on the
-scheduling. No rule samples and nothing reads a clock. The same inputs give
-the same bytes.
+scheduling. Nothing reads a clock. The one rule that samples is the consensus
+fit, for a free track of more than 20 observations, and its stream is seeded by
+the options' seed mixed with the track's own observations -- each one's image
+and the bits of its pixel -- so a track draws the same pairs wherever it stands
+among the tracks of a call, and the retriangulation's `These`, `TheseInBulk` and
+`All` give a point the same answer. The same inputs give the same bytes.
 
 ## Binding
 
@@ -559,6 +818,15 @@ rotation back; the binding refuses one whose norm is not unit.
 
 The in-front flag comes back beside the verdicts, which is what makes
 `cheirality` off a reading rather than a silence.
+
+The fit is the keyword `fit`, `"all_observations"` (the default) or
+`"consensus"`, with `consensus_px`, the bound, and `consensus_seed` (0 by
+default) beside it: the wire's spelling of `PointFit`, as `few` is of
+`FewObservations`. `fit="consensus"` without `consensus_px`, `consensus_px`
+without it, a bound that is not finite and positive, and the consensus fit on
+the ray form are each refused. The result carries `disagreeing`, a bool array
+over the observations given, beside `pruned`, and the census carries
+`no_consensus` and `disagreeing_obs`; `no_consensus` is in the code table.
 
 ## Testing
 
@@ -608,6 +876,30 @@ The in-front flag comes back beside the verdicts, which is what makes
   of one observation reads `few`. The rule on a ray set is refused.
 - **Determinism.** Two runs on the same arrays are byte-identical, with and
   without parallelism.
+- **The consensus fit.** On ten cameras around forty points, each track with
+  one to four of its ten observations moved 30 px or more off (10% to 40%),
+  the consensus fit gives every track the bits the fit over every observation
+  gives once the mismatches are removed by hand -- the truth to `1e-9` without
+  noise -- where the fit over every observation is more than ten times as far
+  off; its flags are exactly the moved observations, with and without half a
+  pixel of noise. Clean tracks give the bits, census and flags of the fit over
+  every observation, with the rules off and on. Two of four, one of two and one
+  of three agreeing have no consensus and are absent under either `few`, and
+  name nothing; three of five are placed. A marked track and a free one whose
+  parallel rays the floor calls thin are searched over bearings and land on
+  their direction; a ranged track keeps its distance and lands on the truth, and
+  one ranged at infinity on its direction, where the fit over every observation
+  misses each. Four of ten moved puts every track over a one-pixel bar under
+  the fit over every observation and none under the consensus. Tracks of up to
+  32 observations, sampled, are recovered with their mismatches named; one and
+  four threads give the same bytes, and a long track solved alone gives the bits
+  it gets among others. A bound of 0, below 0, `NaN` or infinite is refused, and
+  the ray form reads every observation under either fit. Over a reconstruction,
+  a point with two of eight observations moved lands on the truth and the report
+  names those two in the caller's indexing, through a fold that deleted the
+  point before it as well; a point with half moved keeps its geometry as
+  `NoConsensus`; a held point is not read and nothing of it is named; `These`
+  and `TheseInBulk` name what `All` names and write the same geometry.
 - **The reconstruction.** Over a synthetic scene whose truth is known -- cameras
   on a short arc, every observation the exact projection -- points nudged off
   that truth land back on it to the precision an `f32` keypoint column carries,
