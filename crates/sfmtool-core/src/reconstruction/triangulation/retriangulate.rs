@@ -22,7 +22,7 @@ use sfmtool_sfmr_format::{
 
 use super::points::{
     triangulate_points_through_cameras, FewObservations, LikelihoodRule, ObservationSet,
-    PointCensus, PointDistance, PointRules, PointVerdict, TriangulatedPoints,
+    PointCensus, PointDistance, PointFit, PointRules, PointVerdict, TriangulatedPoints,
 };
 use crate::numeric::median_in_place;
 use crate::progress::{Cancelled, Progress};
@@ -87,6 +87,13 @@ pub struct RetriangulateOptions {
     /// off, which is the default: the operation is asked what the observations
     /// support, and a caller that wants a residual gate states it.
     pub bar_px: Option<f64>,
+    /// Which of a point's observations its fit reads.
+    /// [`PointFit::AllObservations`], the default, reads every one;
+    /// [`PointFit::Consensus`] reads those a strict majority of the track
+    /// agree on within a pixel bound, reports the others in
+    /// [`RetriangulateReport::disagreeing`], and leaves a point with no such
+    /// majority where it stands ([`RetriangulateOutcome::NoConsensus`]).
+    pub fit: PointFit,
 }
 
 impl Default for RetriangulateOptions {
@@ -97,6 +104,7 @@ impl Default for RetriangulateOptions {
             cheirality: true,
             prune_behind: true,
             bar_px: None,
+            fit: PointFit::AllObservations,
         }
     }
 }
@@ -117,6 +125,7 @@ impl RetriangulateOptions {
             // about it, and saying nothing is not the same as saying it is a
             // direction.
             few: FewObservations::Absent,
+            fit: self.fit,
         }
     }
 }
@@ -207,6 +216,26 @@ pub struct RetriangulateReport {
     pub observations: usize,
     /// How many points each rule decided, and what the finite ones look like.
     pub census: PointCensus,
+    /// The observations the consensus fit found disagreeing with the place the
+    /// rest of their point's observations agree on, ascending by point and then
+    /// by observation. Empty under [`PointFit::AllObservations`]. They stay on
+    /// their points' tracks: the fit leaves them out of the solve, and setting
+    /// them aside or deleting them is the caller's decision.
+    pub disagreeing: Vec<DisagreeingObservation>,
+}
+
+/// One observation the consensus fit found disagreeing with the place the rest
+/// of its point's observations agree on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DisagreeingObservation {
+    /// The point's index in the value the call was given, as
+    /// [`RetriangulatedPoint::index`].
+    pub point: u32,
+    /// The observation's position in that point's track: its index into
+    /// [`PointView::observations`](crate::reconstruction::PointView::observations).
+    pub observation: u32,
+    /// The image the observation was made in.
+    pub image_index: u32,
 }
 
 /// What one retriangulation did to one point, and where to find it.
@@ -232,6 +261,11 @@ pub struct RetriangulatedPoint {
     /// value does not pose -- since a held point is never read and a ranged
     /// point solved at its distance keeps its representation.
     pub released: bool,
+    /// How many of the point's observations the consensus fit found
+    /// disagreeing and left out of its solve; each is listed in
+    /// [`RetriangulateReport::disagreeing`]. Zero under
+    /// [`PointFit::AllObservations`].
+    pub disagreeing: u32,
 }
 
 /// What a retriangulation did to one point.
@@ -244,6 +278,12 @@ pub enum RetriangulateOutcome {
     /// solve's [`PointVerdict::Few`]. The operation has nothing to say about
     /// the point, so it keeps the geometry it had.
     Kept,
+    /// Under [`PointFit::Consensus`], no place is agreed on by a strict
+    /// majority of the point's usable observations, which is the solve's
+    /// [`PointVerdict::NoConsensus`]. Its observations contradict each other,
+    /// so the point keeps the geometry it had rather than taking an answer
+    /// they do not support.
+    NoConsensus,
     /// The solve answered, and the answer is what the point now holds.
     Solved {
         /// The rule that decided it, never [`PointVerdict::Few`]. Under
@@ -290,6 +330,7 @@ impl RetriangulateOutcome {
         match self {
             RetriangulateOutcome::Held => None,
             RetriangulateOutcome::Kept => Some(PointVerdict::Few),
+            RetriangulateOutcome::NoConsensus => Some(PointVerdict::NoConsensus),
             RetriangulateOutcome::Solved { verdict, .. } => Some(*verdict),
         }
     }
@@ -318,6 +359,7 @@ impl std::fmt::Display for RetriangulateOutcome {
         match self {
             RetriangulateOutcome::Held => write!(f, "held at its coordinate, so not read"),
             RetriangulateOutcome::Kept => f.write_str(PointVerdict::Few.label()),
+            RetriangulateOutcome::NoConsensus => f.write_str(PointVerdict::NoConsensus.label()),
             RetriangulateOutcome::Solved {
                 verdict,
                 pruned,
@@ -463,6 +505,13 @@ impl RetriangulateReport {
 /// A point that moved stores the RMS of its reprojection errors at its new
 /// geometry, measured from the inline keypoints; a `sift_files` value without
 /// that column keeps the error it had.
+///
+/// **Under [`PointFit::Consensus`] a point is solved on the observations that
+/// agree.** Its observations are first narrowed to those a strict majority of
+/// them agree on within the options' pixel bound, every rule reads the narrowed
+/// track, and the others are listed in [`RetriangulateReport::disagreeing`]. A
+/// point no majority agrees on keeps the geometry it had, under
+/// [`RetriangulateOutcome::NoConsensus`].
 ///
 /// **The report says what happened to every point asked about.**
 /// [`RetriangulateReport::points`] holds one [`RetriangulatedPoint`] per point,
@@ -619,7 +668,9 @@ pub fn retriangulate_points(
         new_index: index,
         outcome: RetriangulateOutcome::Held,
         released: false,
+        disagreeing: 0,
     }));
+    let mut disagreeing = disagreeing_observations(&gathered, &estimates);
     let map = match folded {
         Some(materialised) => {
             // Every status was written in `work`'s indexing, which is the
@@ -632,15 +683,22 @@ pub fn retriangulate_points(
                     .inverse(point.index)
                     .expect("every materialised row has a source");
             }
+            for observation in &mut disagreeing {
+                observation.point = materialised
+                    .inverse(observation.point)
+                    .expect("every materialised row has a source");
+            }
             PointMap::Chain(vec![materialised, map])
         }
         None => map,
     };
     points.sort_unstable_by_key(|p| p.index);
+    disagreeing.sort_unstable();
     let report = RetriangulateReport {
         points,
         observations: gathered.obs_point.len(),
         census: estimates.census,
+        disagreeing,
     };
     progress_info!(
         progress,
@@ -664,6 +722,9 @@ struct Gathered {
     uv: Vec<f64>,
     obs_image: Vec<u32>,
     obs_point: Vec<u32>,
+    /// Per observation, its position in its point's track, which is how the
+    /// report names it.
+    obs_position: Vec<u32>,
     quats_wxyz: Vec<f64>,
     translations: Vec<f64>,
     /// Per target, whether the value carries it as a direction.
@@ -741,6 +802,7 @@ fn gather(
     let mut uv = Vec::new();
     let mut obs_image = Vec::new();
     let mut obs_point = Vec::new();
+    let mut obs_position = Vec::new();
     let mut marks = Vec::with_capacity(targets.len());
     let mut distance = Vec::with_capacity(targets.len());
     let mut any_ranged = false;
@@ -756,6 +818,7 @@ fn gather(
             uv.push(f64::from(y));
             obs_image.push(observation.image_index);
             obs_point.push(slot as u32);
+            obs_position.push(k as u32);
         }
     }
     Ok(Gathered {
@@ -764,6 +827,7 @@ fn gather(
         uv,
         obs_image,
         obs_point,
+        obs_position,
         quats_wxyz,
         translations,
         marks,
@@ -845,14 +909,21 @@ fn decide_point(
 ) -> Decision {
     let xyzw = estimates.xyzw[slot];
     let verdict = estimates.verdicts[slot];
-    // The rules hand `Few` back as an absent estimate, and it is the only
-    // verdict that comes back absent: every other one is a solve over two or
-    // more finite rays, or their mean. The test is on the estimate itself, so
+    // The rules hand `Few` and `NoConsensus` back as an absent estimate, and
+    // they are the only verdicts that come back absent: every other one is a
+    // solve over two or more finite rays, or their mean. The test is on the estimate itself, so
     // no `NaN` is ever written whatever verdict it came under.
     if !xyzw.iter().all(|c| c.is_finite()) {
-        debug_assert_eq!(verdict, PointVerdict::Few);
+        debug_assert!(matches!(
+            verdict,
+            PointVerdict::Few | PointVerdict::NoConsensus
+        ));
         return Decision {
-            outcome: RetriangulateOutcome::Kept,
+            outcome: if verdict == PointVerdict::NoConsensus {
+                RetriangulateOutcome::NoConsensus
+            } else {
+                RetriangulateOutcome::Kept
+            },
             write: None,
         };
     }
@@ -881,11 +952,41 @@ fn decide_point(
 
 /// Per track slot, how many of its observations the cheirality prune left out.
 fn pruned_per_slot(gathered: &Gathered, estimates: &TriangulatedPoints) -> Vec<u32> {
+    per_slot(gathered, &estimates.pruned)
+}
+
+/// Per track slot, how many of its observations the consensus fit found
+/// disagreeing.
+fn disagreeing_per_slot(gathered: &Gathered, estimates: &TriangulatedPoints) -> Vec<u32> {
+    per_slot(gathered, &estimates.disagreeing)
+}
+
+/// Per track slot, how many of its observations `flags` marks.
+fn per_slot(gathered: &Gathered, flags: &[bool]) -> Vec<u32> {
     let mut counts = vec![0u32; gathered.targets.len()];
-    for (&slot, &dropped) in gathered.obs_point.iter().zip(&estimates.pruned) {
-        counts[slot as usize] += u32::from(dropped);
+    for (&slot, &flag) in gathered.obs_point.iter().zip(flags) {
+        counts[slot as usize] += u32::from(flag);
     }
     counts
+}
+
+/// The observations the consensus fit found disagreeing, named by their
+/// point's index in `work`'s indexing and their position in its track.
+fn disagreeing_observations(
+    gathered: &Gathered,
+    estimates: &TriangulatedPoints,
+) -> Vec<DisagreeingObservation> {
+    estimates
+        .disagreeing
+        .iter()
+        .enumerate()
+        .filter(|&(_, &flag)| flag)
+        .map(|(k, _)| DisagreeingObservation {
+            point: gathered.targets[gathered.obs_point[k] as usize],
+            observation: gathered.obs_position[k],
+            image_index: gathered.obs_image[k],
+        })
+        .collect()
 }
 
 /// The answers written into a fresh base, for a retriangulation of every point
@@ -908,6 +1009,7 @@ fn write_in_place(
     // frame rescale.
     let centroid = out.image_set.camera_centroid();
     let pruned = pruned_per_slot(gathered, estimates);
+    let disagreeing = disagreeing_per_slot(gathered, estimates);
     let mut points = Vec::with_capacity(gathered.targets.len() + gathered.held.len());
     let mut moved = vec![false; out.point_set.points.len()];
     for (slot, &index) in gathered.targets.iter().enumerate() {
@@ -930,6 +1032,7 @@ fn write_in_place(
             new_index: index,
             outcome: decision.outcome,
             released,
+            disagreeing: disagreeing[slot],
         });
         let Some((position, w)) = decision.write else {
             continue;
@@ -976,6 +1079,7 @@ fn write_overlay(
     // Every image's intrinsics, for scoring the moved points.
     let intrinsics = edited.base.image_set.all_image_intrinsics();
     let pruned = pruned_per_slot(gathered, estimates);
+    let disagreeing = disagreeing_per_slot(gathered, estimates);
     let mut points = Vec::with_capacity(gathered.targets.len() + gathered.held.len());
     let mut moves = Vec::new();
     for (slot, &index) in gathered.targets.iter().enumerate() {
@@ -991,6 +1095,7 @@ fn write_overlay(
                 new_index: index,
                 outcome: decision.outcome,
                 released: false,
+                disagreeing: disagreeing[slot],
             });
             continue;
         };
@@ -1040,6 +1145,7 @@ fn write_overlay(
             new_index: to,
             outcome: decision.outcome,
             released,
+            disagreeing: disagreeing[slot],
         });
     }
     Ok((next, PointMap::Replaced(moves), points))
