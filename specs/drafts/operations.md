@@ -16,9 +16,10 @@ crate low in the dependency graph, `sfmtool-params`, which also holds a
 apart from the objects an op reads and writes (*ports*); an op family with an
 **op choice** parameter replaces closed enums such as `RefineNormalsStep`;
 ops can be assembled into **pipelines** stored as data; the work goes one op
-at a time, starting with the normal steps and Refine All Normals. The names,
-and several details listed under [Open questions](#open-questions), are not
-decided.
+at a time, starting with the normal steps and Refine All Normals; and
+*params* is the name for the parameters provided to an op, beside the
+glossary's `*Options` suffix for settings structs. Several names and details,
+listed under [Open questions](#open-questions), are not decided.
 
 ## Purpose
 
@@ -95,7 +96,18 @@ same for settings, and an op layer above core that uses it.
 everything above can use it. A companion proc-macro crate holds the derive.
 
 The derive goes directly on core's existing `*Options` structs, so that a
-setting's default and its doc comment have one home:
+setting's default and its doc comment have one home.
+
+*Params* is the name for the parameters provided to an operation, decided by
+the maintainer: the crate `sfmtool-params`, the `Params` derive and trait,
+and `Op::Params`. This does not change the glossary's `*Options` and
+`*Params` rows ([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"), which
+govern the suffix of a struct's name. A core settings struct keeps the
+`*Options` suffix and derives `Params`, `Op::Params` is bound to such a
+struct, and no new settings struct is named `*Params`. Step 1 of the
+[migration plan](#migration-plan) adds a glossary row for **params (of an
+operation)** saying this, and reads the `*Options` row's "not `*Params`" as
+being about struct suffixes.
 
 ```rust
 /// How the grown plane normal runs (abridged; the attributes are examples).
@@ -293,6 +305,17 @@ embedded patches, or patch surfaces. `OpContext` carries what a run shares
 across ops, such as the photograph cache and a region pool. A registry lists
 every op.
 
+`Op` has a `const ID` and associated types, so it is not object-safe, and a
+registry cannot hold `dyn Op`. The registry holds a type-erased wrapper,
+`DynOp`, which a blanket impl provides for every `Op`. A `DynOp` gives the
+op's id and meta, the schema of its params and its lists of input and output
+ports, and `check` and `run` that take the ports as `ObjectValue`s and the
+params as the dynamic JSON-like value. It converts the params to and from
+the typed `Params` and downcasts the ports to the op's `Inputs`, so a wrong
+kind or a bad setting is an error, not a panic. Every surface and the
+pipeline runner go through `DynOp`; a typed Rust caller calls the `Op`
+directly.
+
 The facts replace two hand-written checks: Python's `required_feature_source`
 in `apply_transforms`, and the viewer's refusal gates such as `refine_refusal`
 for the parts that are facts rather than state (a node being busy stays the
@@ -348,7 +371,10 @@ implements.
 A parameter of kind **op choice** names a family and a default member. Its
 value is `{ "op": "masked_plane_normal", "params": { … } }`. Refine All
 Normals' options would hold `normal: OpChoice<dyn TrackNormal>` in place of
-the closed `RefineNormalsStep`. The surfaces show the chosen op's own
+the closed `RefineNormalsStep`. The family's members are found in the
+registry: its `DynOp` entries whose op implements the family's trait, the
+`op` field naming one by id and the `params` field converted through that
+`DynOp` to the member's typed `Params`. The surfaces show the chosen op's own
 settings:
 
 - The property sheet shows a combo of the family's registered ops and the
@@ -435,14 +461,10 @@ value are that record's natural form.
   be `masked_plane_normal` and so on. Either keep the old names as aliases
   for one release or switch at once, and record the choice in
   [GLOSSARY.md](../GLOSSARY.md).
-- **The words themselves.** The glossary and
-  [STANDARDS.md](../STANDARDS.md#a-settings-struct-is-named-options) reserve
-  `*Params` for values computed per call and `*Options` for settings a caller
-  chooses. A crate named `sfmtool-params`, a `Params` derive and an
-  `Op::Params` associated type all holding `*Options` structs use the word
-  the other way. The viewer also already has `background::Operation`, a kind
-  of background task, which an `Op` would sit beside. Both need a glossary
-  entry before code is written.
+- **`background::Operation`.** The viewer already has
+  `background::Operation`, a kind of background task, which an `Op` would
+  sit beside. Whether one of them is renamed, and the glossary entry that
+  tells the two apart, are to be settled before code is written.
 - **How the CLI spells an op choice.** Nested flags with `--param`, a call
   syntax such as `--refine-normals normal=masked_plane_normal(...)`, or
   settings only through a pipeline file. The maintainer leans to a pipeline
@@ -461,8 +483,10 @@ value are that record's natural form.
 
 One op at a time, each step leaving every surface working:
 
-1. `sfmtool-params` with its derive and the property sheet model, and the
-   derive placed on the normal steps' `*Options` structs.
+1. `sfmtool-params` with its derive and the property sheet model, the
+   derive placed on the normal steps' `*Options` structs, and the glossary
+   row for **params (of an operation)** (see
+   [`sfmtool-params`](#sfmtool-params-describing-settings)).
 2. The normal family and Refine All Normals end to end through every surface:
    the five normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
    registry, the generic MCP schema and parse for these ops, the Python
