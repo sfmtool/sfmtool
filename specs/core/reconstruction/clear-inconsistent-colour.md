@@ -269,7 +269,17 @@ that are not fitted, on five regressors: the two floors' and three that take
 up what registration error and blur add (the consensus's squared gradient,
 the same over `s²`, and its squared Laplacian). The tolerant statistic then
 leaves those three out. Each of eight rounds drops the texels whose squared
-difference is over 6.635 times the round's prediction. The fit reads at
+difference is over 6.635 times the round's prediction, the 0.99 quantile of
+a χ² of one degree of freedom, and divides each kept squared difference by
+0.9247, the mean of the squared values a unit normal takes under that bound,
+so that it again estimates the prediction. Each row is scaled by one over
+the prediction, so the least squares weigh it by one over the prediction
+squared, which is the variance of its squared difference up to a constant
+factor. A row's target, its squared difference less the terms that are
+not fitted, is not clipped at zero: where those terms are near or above the
+floors, a row whose noise came out low has a negative target, and raising it
+to zero while keeping the high ones would fit the floors high. Only the
+fitted coefficients are held non-negative. The fit reads at
 most 500,000 texel rows, sampled evenly by a hash of the point, the view
 and the texel. With fewer than 200 rows the floors are one stored level and
 zero, and the report says they were not fitted.

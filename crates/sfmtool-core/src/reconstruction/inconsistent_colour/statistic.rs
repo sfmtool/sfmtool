@@ -555,6 +555,20 @@ pub(super) struct FitRows {
 }
 
 impl FitRows {
+    /// Appends one row whose consensus is a median of several views.
+    #[cfg(test)]
+    pub(super) fn push_for_test(
+        &mut self,
+        squared: [f32; 3],
+        regressors: [[f32; FIT_COLUMNS]; 3],
+        fixed: [f32; 3],
+    ) {
+        self.squared.push(squared);
+        self.regressors.push(regressors);
+        self.fixed.push(fixed);
+        self.several.push(true);
+    }
+
     pub(super) fn append(&mut self, mut other: Self) {
         self.squared.append(&mut other.squared);
         self.regressors.append(&mut other.regressors);
@@ -812,11 +826,16 @@ fn non_negative_least_squares(
 }
 
 /// The two noise floors per plane, as variances in stored levels², fitted to
-/// `rows`: non-negative least squares of each row's squared difference less
-/// its fixed variance on its regressors, weighted by one over the predicted
-/// variance, over the rows whose squared difference is under [`FIT_TRIM`]
-/// times the prediction, repeated [`FIT_ROUNDS`] times. `None` with fewer
-/// than [`MIN_FIT_ROWS`] rows.
+/// `rows`: non-negative least squares of each row's squared difference over
+/// [`FIT_TRIM_FACTOR`] less its fixed variance on its regressors, each row
+/// scaled by one over the predicted variance, over the rows whose squared
+/// difference is under [`FIT_TRIM`] times the prediction, repeated
+/// [`FIT_ROUNDS`] times. `None` with fewer than [`MIN_FIT_ROWS`] rows.
+///
+/// A row's target is not clipped at zero: where the fixed variance is near
+/// or above the floors, a row whose noise came out low has a negative
+/// target, and clipping it while keeping the high ones would fit the floors
+/// high. Only the coefficients are held non-negative.
 ///
 /// The rows whose consensus is a median of at least two other views are
 /// used where there are enough of them, and every row otherwise.
@@ -851,7 +870,7 @@ pub(super) fn fit_noise_floors(rows: &FitRows) -> Option<[[f32; 2]; 3]> {
                     continue;
                 }
                 let weight = 1.0 / predicted;
-                let target = (y / FIT_TRIM_FACTOR - fixed).max(0.0) * weight;
+                let target = (y / FIT_TRIM_FACTOR - fixed) * weight;
                 for c in 0..FIT_COLUMNS {
                     aty[c] += x[c] * weight * target;
                     for d in 0..FIT_COLUMNS {

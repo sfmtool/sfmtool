@@ -298,6 +298,27 @@ fn the_noise_floors_are_fitted_to_the_views_own_differences() {
     assert_eq!(fit_rows(7, &refs[..1], &[], R, &model, 1.0).len(), 0);
 }
 
+#[test]
+fn the_noise_floors_are_fitted_without_clipping_rows_under_the_fixed_variance() {
+    // Rows whose squared difference is drawn as `(9 + fixed) χ²₁`: a floor
+    // of 9 levels² under a fixed variance of none, 9 and 36 levels² in the
+    // three planes. A row whose noise came out low has a squared difference
+    // under its fixed variance; clipping its target at zero while keeping
+    // the high ones would fit the floor high where the fixed variance is
+    // like the floor or larger.
+    let fixed = [0.0_f32, 9.0, 36.0];
+    let mut state = 41;
+    let mut rows = super::statistic::FitRows::default();
+    for _ in 0..50_000 {
+        let squared = fixed.map(|f| (9.0 + f) * normal(&mut state).powi(2));
+        rows.push_for_test(squared, [[1.0, 0.0, 0.0, 0.0, 0.0]; 3], fixed);
+    }
+    let floors = fit_noise_floors(&rows).unwrap();
+    for (p, floor) in floors.iter().enumerate() {
+        assert!((8.5..9.5).contains(&floor[0]), "plane {p}: {floor:?}");
+    }
+}
+
 /// One point's images and its views, one each per view.
 type ImagesAndViews = (Vec<u32>, Vec<View>);
 
