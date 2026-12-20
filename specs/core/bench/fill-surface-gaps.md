@@ -582,7 +582,7 @@ so this order changes no answer. The bench steps a fill-in runs are
 themselves deterministic. A test compares a one-thread run with the default
 pool's, value and report, and another a run over the sites in their own
 order on one thread with one in the bulk order on four threads through a
-region pool of half the bytes, value and report.
+region pool of half the first run's peak, value and report.
 
 **The site search and the agreement compute in `f64`.** A reconstruction's
 positions are `f64` world coordinates, and the quantities compared are
