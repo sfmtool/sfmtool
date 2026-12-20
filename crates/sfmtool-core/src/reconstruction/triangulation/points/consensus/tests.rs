@@ -12,7 +12,7 @@ use super::super::{
     ConsensusOptionsError, FewObservations, ObservationSet, PointDistance, PointFit, PointRules,
     PointVerdict, RaySet, TriangulatedPoints,
 };
-use super::{CONSENSUS_EXHAUSTIVE_OBSERVATIONS, CONSENSUS_SAMPLED_PAIRS};
+use super::CONSENSUS_EXHAUSTIVE_OBSERVATIONS;
 use crate::camera::{CameraIntrinsics, CameraModel};
 
 /// The bound the tests read agreement at, in pixels.
@@ -564,10 +564,6 @@ fn long_tracks_are_sampled_and_still_recovered() {
     assert!(specs
         .iter()
         .any(|s| s.images.len() > CONSENSUS_EXHAUSTIVE_OBSERVATIONS));
-    assert!(
-        CONSENSUS_EXHAUSTIVE_OBSERVATIONS * (CONSENSUS_EXHAUSTIVE_OBSERVATIONS - 1) / 2
-            <= CONSENSUS_SAMPLED_PAIRS
-    );
     let out = scene.solve(None, consensus_rules());
     for (p, spec) in specs.iter().enumerate() {
         assert_eq!(out.verdicts[p], PointVerdict::Finite, "track {p}");

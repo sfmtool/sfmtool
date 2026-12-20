@@ -269,14 +269,14 @@ caller can see which observations a track's place rests on and which it does
 not.
 
 Intended use: the bundle adjustment in passes reads its noise level at the
-start, and where many of a start's observations are mismatches, as in a
-growth refill that places each point through every observation of its
-cluster, that level is inflated many times over the keypoints' own noise
-([drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-§ "Open questions"). Re-solving its points with this fit, and setting aside the
-observations it names, gives the passes a start whose residuals are noise.
-That use is not built; the fit is a primitive of its own, an alternative to the
-fit over every observation, as the normal refinement offers several steps.
+start, over the observations it is given, and where many of them are
+mismatches, as in a growth refill that places each point through every
+observation of its cluster, that level reads many times the keypoints' own
+noise ([drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+§ "Open questions"). The passes could re-solve their points with this fit and
+set aside the observations it names before they read it. That use is not
+built: the fit is a primitive of its own, an alternative to the fit over every
+observation, as the normal refinement offers several steps.
 
 ### Interface
 
@@ -335,7 +335,7 @@ on what the track is:
   most 190; a longer one draws `CONSENSUS_SAMPLED_PAIRS` (200) pairs. With a
   fraction `m` of a track's observations mismatched, all 200 draws miss a pair
   of agreeing observations with probability about `(1 − (1 − m)²)²⁰⁰`:
-  `10⁻³⁹` at `m = 0.4` and `10⁻⁹` at `m = 0.7`.
+  about `10⁻³⁹` at `m = 0.4` and `6·10⁻⁹` at `m = 0.7`.
 - **A direction**, a marked track or one ranged at an infinite distance: one
   ray, whose direction is the place, so the search runs over bearings. Every
   ray is tried.
@@ -361,14 +361,14 @@ the bound, rather than the ones one sampled place happened not to.
 
 **The bound is in pixels, stated by the caller.** The observation arrays carry
 a pixel per observation and nothing else about it, so a bound in pixels is the
-one the array forms can read, and it is the unit of the `bar` and of the bundle
-adjustment's guard. A caller whose bound is a multiple of a noise level states
-the product: the passes would state a few times the keypoints' own noise, not
-the noise read at a start the fit is there to clean. The keypoint's own scale is
-not used: a reconstruction's observations carry a keypoint position, and an
-affine shape only where they came from SIFT, and how far a keypoint's position
-is from its feature's does not grow with the feature's size once the position
-is refined.
+one the array forms can read, and it is the unit the `bar` reads and the bundle
+adjustment's guard is applied in. A caller whose bound is a multiple of a noise
+level states the product: the passes would state a few times the keypoints' own
+noise, not the noise read at a start the fit is there to clean. The keypoint's
+own scale is not read: the observation arrays carry none, and a reconstruction
+carries one only where its observations came with an affine shape. A bound
+that grew with each keypoint's scale would be one bound per observation, which
+this fit does not take.
 
 **A track with no consensus is absent**, whatever `few` says, with the verdict
 `no_consensus`, and none of its observations is named: there is no place for
@@ -410,8 +410,8 @@ run in parallel. On the dino ground truth's tracks repeated twenty times over
 (24 860 points, 468 640 observations, 8 920 tracks longer than 20, 30% of the
 observations mismatched), the array form with cheirality and its prune took
 2.0 s over every observation and 2.3 s under the consensus fit, best of three
-through the binding, in each of two runs: on long tracks the consensus search
-is a small part of the call. The retriangulation
+through the binding, in each of two runs, so here the consensus search is a
+small part of the call. The retriangulation
 reports the solve as its own stage of its `Progress`; the array forms take
 none, with either fit.
 

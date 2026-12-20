@@ -34,8 +34,15 @@ pub const CONSENSUS_EXHAUSTIVE_OBSERVATIONS: usize = 20;
 /// With a fraction `m` of the track's observations mismatched, a draw is two
 /// agreeing observations with probability about `(1 − m)²`, so all 200 draws
 /// miss with probability `(1 − (1 − m)²)²⁰⁰`: about `10⁻³⁹` at `m = 0.4` and
-/// `10⁻⁹` at `m = 0.7`.
+/// `6·10⁻⁹` at `m = 0.7`.
 pub const CONSENSUS_SAMPLED_PAIRS: usize = 200;
+
+// Every pair of the longest track tried pair by pair is no more than a sampled
+// track draws, so no track tries more places than a sampled one.
+const _: () = assert!(
+    CONSENSUS_EXHAUSTIVE_OBSERVATIONS * (CONSENSUS_EXHAUSTIVE_OBSERVATIONS - 1) / 2
+        <= CONSENSUS_SAMPLED_PAIRS
+);
 
 /// How many times the agreement is re-read at the fit over the agreeing
 /// observations before the set is taken as it stands.
@@ -262,7 +269,7 @@ fn on_sphere(track: &Track, i: usize, origin: Vector3<f64>, distance: f64) -> Ve
     let oc = c - origin;
     let half_b = d.dot(&oc);
     let disc = half_b * half_b - (oc.norm_squared() - distance * distance);
-    if !(disc >= 0.0) {
+    if disc.is_nan() || disc < 0.0 {
         return Vec::new();
     }
     let root = disc.sqrt();
