@@ -1,7 +1,7 @@
 # Findings: rotation-init-passes
 
 Findings made while moving the rotation initialisation's finishing adjustment
-to the adjustment in passes, on branch `rotation-init-passes`, outside that
+to the adjustment in passes, on branch `rotation-init-passes` (PR #1778), outside that
 change.
 
 ## Spec
