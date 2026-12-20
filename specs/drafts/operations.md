@@ -75,8 +75,8 @@ Track View's two boxes, *pieces per axis* and *piece overlap (%)*, which
 and those were written by hand for those two buttons.
 
 The same pattern repeats for every whole-reconstruction viewer edit. Thirteen
-`AppState::*_job` methods under
-[`state/`](../../crates/sfm-explorer/src/state/edits.rs) build a background
+`AppState::*_job` methods in
+[`state/edits`](../../crates/sfm-explorer/src/state/edits.rs) and its submodules build a background
 edit's job, and each restates the target resolution, the refusal, the
 materialisation of pending point edits, the `PointMap` chain, the version
 label and the summary, and, where it reads photographs, their decode.
@@ -323,8 +323,8 @@ binding submodules today.
 
 ## Op families and op choice
 
-The bench has five normal steps with one signature. Four are in
-[`bench/normal/`](../../crates/sfmtool-core/src/bench/normal.rs)
+The bench has five normal steps with one signature. Four are in the submodules of
+[`bench/normal.rs`](../../crates/sfmtool-core/src/bench/normal.rs)
 (`grown_plane_normal`, `pairwise_flow_normal`, `masked_plane_normal`,
 `grid_plane_normal`) and the fifth, `finite_difference_normal`, is in
 `bench/normal.rs` itself. Each is
