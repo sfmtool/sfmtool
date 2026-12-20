@@ -12,6 +12,7 @@ use super::rule::{
     bars, flag_point, largest_region, near_identical_pairs, regions_at_least, NullView,
 };
 use super::statistic::{compare, fit_noise_floors, fit_rows, MIN_FIT_ROWS};
+use super::tile_gain::{read_gains, GainReading, TileGains};
 use super::*;
 use crate::camera::image::ImageU8;
 use crate::camera::sampler::test_pool;
@@ -272,7 +273,7 @@ fn the_noise_floors_are_fitted_to_the_views_own_differences() {
         floors: [[0.0; 2]; 3],
         ..UNIT_MODEL
     };
-    let rows = fit_rows(7, &refs, R, &model, 1.0);
+    let rows = fit_rows(7, &refs, &[], R, &model, 1.0);
     assert_eq!(rows.len(), 5 * R * R);
     let floors = fit_noise_floors(&rows).unwrap();
     for (p, floor) in floors.iter().enumerate() {
@@ -280,20 +281,131 @@ fn the_noise_floors_are_fitted_to_the_views_own_differences() {
         assert!((2.4..3.6).contains(&levels), "plane {p}: {levels}");
     }
     // A share of the texels is a share of the rows, the same ones each time.
-    let some = fit_rows(7, &refs, R, &model, 0.25);
+    let some = fit_rows(7, &refs, &[], R, &model, 0.25);
     assert!((500..940).contains(&some.len()), "{}", some.len());
-    assert_eq!(some.len(), fit_rows(7, &refs, R, &model, 0.25).len());
+    assert_eq!(some.len(), fit_rows(7, &refs, &[], R, &model, 0.25).len());
     // Too few rows fit nothing.
     let few = fit_rows(
         7,
         &refs,
+        &[],
         R,
         &model,
         (MIN_FIT_ROWS / 4) as f64 / (5 * R * R) as f64,
     );
     assert!(few.len() < MIN_FIT_ROWS);
     assert_eq!(fit_noise_floors(&few), None);
-    assert_eq!(fit_rows(7, &refs[..1], R, &model, 1.0).len(), 0);
+    assert_eq!(fit_rows(7, &refs[..1], &[], R, &model, 1.0).len(), 0);
+}
+
+/// The Y-plane noise floor, in stored levels, fitted to `points`, each a
+/// point's views with their images, with each view's gain from `gains`
+/// divided out where it is given and nothing divided out otherwise.
+fn level_floor(points: &[(Vec<u32>, Vec<View>)], gains: Option<&TileGains>) -> f32 {
+    let model = ErrorModel {
+        floors: [[0.0; 2]; 3],
+        ..UNIT_MODEL
+    };
+    let mut rows = super::statistic::FitRows::default();
+    for (p, (images, views)) in points.iter().enumerate() {
+        let refs: Vec<&View> = views.iter().collect();
+        let shrunk: Vec<f32> = match gains {
+            Some(gains) => (images.iter().zip(read_gains(&refs, R)))
+                .map(|(&image, reading)| gains.shrunk(image, reading.as_ref()))
+                .collect(),
+            None => Vec::new(),
+        };
+        rows.append(fit_rows(p as u32, &refs, &shrunk, R, &model, 0.25));
+    }
+    let floors = fit_noise_floors(&rows).unwrap();
+    (floors[0][0] + floors[0][1]).sqrt()
+}
+
+#[test]
+fn the_noise_floors_are_fitted_with_each_view_s_tile_gain_divided_out() {
+    // Thirty points, each seen by five of eight images. A view is a grey of
+    // 100 stored levels with its light times its image's gain (a spread of
+    // 0.3 stops between images) and its tile's own (0.15 stops), and noise
+    // of 3 levels at each texel and channel. A gain common to the channels
+    // moves the level plane by about 57 levels a stop there, so the tiles'
+    // own gains are some 9 levels and the images' 17 against the noise's 3.
+    let images = 8_u32;
+    let mut state = 23;
+    let trend: Vec<f32> = (0..images).map(|_| 0.3 * normal(&mut state)).collect();
+    let linear = sfmtool_sfmr_format::colour_srgb_decode(100.0);
+    let points: Vec<(Vec<u32>, Vec<View>)> = (0..30_u32)
+        .map(|p| {
+            let seen: Vec<u32> = (0..5).map(|k| (p + 3 * k) % images).collect();
+            let views = (seen.iter().enumerate())
+                .map(|(row, &image)| {
+                    let gain = trend[image as usize] + 0.15 * normal(&mut state);
+                    let grey = srgb_encode(linear * gain.exp2());
+                    let noise: Vec<[f32; 3]> = (0..R * R)
+                        .map(|_| [0; 3].map(|_| grey + 3.0 * normal(&mut state)))
+                        .collect();
+                    tile(row, |y, x| noise[y * R + x])
+                })
+                .collect();
+            (seen, views)
+        })
+        .collect();
+    let readings: Vec<(u32, GainReading)> = (points.iter())
+        .flat_map(|(images, views)| {
+            let refs: Vec<&View> = views.iter().collect();
+            (images.iter().copied().zip(read_gains(&refs, R)))
+                .filter_map(|(image, reading)| Some((image, reading?)))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(readings.len(), 150);
+    let gains = TileGains::fit(&readings, images as usize);
+    // The tiles' own spread is read back.
+    let pooled = gains.pooled2.sqrt();
+    assert!((0.1..0.22).contains(&pooled), "{pooled}");
+    // With the gains divided out, the level floor is the noise; with
+    // nothing divided out it holds the tiles' gains as well.
+    let divided = level_floor(&points, Some(&gains));
+    assert!((2.4..3.6).contains(&divided), "{divided}");
+    let as_they_are = level_floor(&points, None);
+    assert!(as_they_are > 6.0, "{as_they_are}");
+}
+
+#[test]
+fn an_image_s_tile_spread_is_not_widened_by_a_few_glare_views() {
+    // Image 0's views deviate from its trend with a spread of 0.1 stops,
+    // and a tenth of them are a stop brighter, as under glare; image 1's
+    // spread is 0.2 stops. Image 2 has one view, two stops off.
+    let mut state = 41;
+    let reading = |gain: f32| GainReading {
+        gain,
+        spread: 0.05,
+        texels: 400,
+        halves: None,
+        views: 20,
+    };
+    let mut readings: Vec<(u32, GainReading)> = Vec::new();
+    let mut plain = Vec::new();
+    for k in 0..400 {
+        let glare = if k % 10 == 0 { 1.0 } else { 0.0 };
+        let deviation = 0.1 * normal(&mut state) + glare;
+        plain.push(deviation);
+        readings.push((0, reading(0.2 + deviation)));
+        readings.push((1, reading(-0.1 + 0.2 * normal(&mut state))));
+    }
+    readings.push((2, reading(2.0)));
+    let gains = TileGains::fit(&readings, 3);
+    let mean = plain.iter().sum::<f32>() / plain.len() as f32;
+    let sd = (plain.iter().map(|d| (d - mean).powi(2)).sum::<f32>() / plain.len() as f32).sqrt();
+    assert!(sd > 0.3, "the glare views widen a plain spread: {sd}");
+    let [own0, own1, own2] = [0, 1, 2].map(|i| gains.spread2[i].sqrt());
+    assert!((0.08..0.13).contains(&own0), "{own0}");
+    assert!((0.16..0.24).contains(&own1), "{own1}");
+    // The image with one view takes about the pooled spread.
+    let pooled = gains.pooled2.sqrt();
+    assert!(
+        (own2 - pooled).abs() < 0.2 * pooled,
+        "{own2} against {pooled}"
+    );
 }
 
 /// One point read as `views`, with `reference` among them.

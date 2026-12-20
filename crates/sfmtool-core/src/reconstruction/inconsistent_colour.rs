@@ -57,6 +57,7 @@ mod rule;
 mod statistic;
 #[cfg(test)]
 pub(crate) mod tests;
+mod tile_gain;
 
 pub(crate) use colour_test::{ColourTest, SurfaceFlags, SurfaceView};
 pub(crate) use crop::{ColourCrop, ColourPair};
@@ -85,6 +86,15 @@ pub const POSITION_TOLERANCE_TEXELS: usize = 1;
 /// The most null views the bars are read from. A reconstruction with more
 /// near-identical pairs reads an evenly thinned share of its points' pairs.
 const MAX_NULL_VIEWS: usize = 50_000;
+
+/// The most views the tile gains the noise-floor fit divides out are read
+/// from, for the images' trends and spreads. A reconstruction with more
+/// judged views reads them from an evenly thinned share of its points. Each
+/// image's trend and spread are read from medians over its views, which a
+/// few hundred views settle: this many leaves that many to each image of a
+/// reconstruction of up to a hundred or so images, and bounds what the pass
+/// renders, as [`MAX_NULL_VIEWS`] bounds the null's.
+const MAX_GAIN_VIEWS: usize = 50_000;
 
 /// A flagged region whose mean level difference, over its expected error, is
 /// past this is brighter or darker; within it the difference is mostly
@@ -1317,8 +1327,24 @@ impl<'a> Context<'a> {
         progress: &Progress<'_>,
         f: impl Fn(&PointRead) -> T + Sync,
     ) -> Result<Vec<T>, ClearInconsistentColourError> {
-        let counter = PatchCounter::new(self.cloud.patches.len(), "points", progress);
-        let results: Vec<Result<T, ClearInconsistentColourError>> = (0..self.cloud.patches.len())
+        self.over_thinned_points(1, progress, f)
+    }
+
+    /// Run `f` on the points of the cloud whose point index is a multiple of
+    /// `stride`, as read from the photographs, in parallel, and return its
+    /// results in the cloud's order. The other points are not read.
+    /// `progress` counts the points read.
+    fn over_thinned_points<T: Send>(
+        &self,
+        stride: usize,
+        progress: &Progress<'_>,
+        f: impl Fn(&PointRead) -> T + Sync,
+    ) -> Result<Vec<T>, ClearInconsistentColourError> {
+        let kept: Vec<usize> = (0..self.cloud.patches.len())
+            .filter(|&i| (self.cloud.point_indexes[i] as usize).is_multiple_of(stride.max(1)))
+            .collect();
+        let counter = PatchCounter::new(kept.len(), "points", progress);
+        let results: Vec<Result<T, ClearInconsistentColourError>> = kept
             .into_par_iter()
             .filter_map(|i| {
                 if progress.is_cancelled() {
