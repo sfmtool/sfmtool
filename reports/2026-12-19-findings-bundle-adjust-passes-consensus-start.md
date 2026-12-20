@@ -1,7 +1,7 @@
 # Findings: bundle-adjust-passes-consensus-start
 
 Findings made while adding the consensus start to the adjustment in passes,
-on branch `bundle-adjust-passes-consensus-start`, outside that change.
+on branch `bundle-adjust-passes-consensus-start` (PR #1774), outside that change.
 
 ## Spec
 
