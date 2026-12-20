@@ -96,7 +96,8 @@ fn the_difference_is_over_the_expected_error_of_the_floors_and_the_view_count() 
     // One view 10 levels brighter in every channel over a block, against
     // three that agree: the level plane differs by 10·√3, the chroma planes
     // by nothing, and the expected variance is the floor of 4 levels² times
-    // 1 + (π/2)/3 for a median of three others.
+    // one plus the variance of a median of three others over one's, which is
+    // `1 − √3/π` for normal values.
     let block = |y: usize, x: usize| (4..12).contains(&y) && (4..12).contains(&x);
     let views = [
         tile(0, |_, _| [100.0; 3]),
@@ -111,7 +112,7 @@ fn the_difference_is_over_the_expected_error_of_the_floors_and_the_view_count() 
         ..UNIT_MODEL
     };
     let compared = compare(&refs, &read, &read, R, &model);
-    let expected = 300.0 / (4.0 * (1.0 + std::f32::consts::FRAC_PI_2 / 3.0));
+    let expected = 300.0 / (4.0 * (2.0 - 3.0_f32.sqrt() / std::f32::consts::PI));
     let inside = 6 * R + 6;
     assert!((compared[3].q[inside] - expected).abs() < 1e-3 * expected);
     assert!(compared[3].level[inside] > 0.0);
@@ -317,6 +318,49 @@ fn the_noise_floors_are_fitted_without_clipping_rows_under_the_fixed_variance() 
     for (p, floor) in floors.iter().enumerate() {
         assert!((8.5..9.5).contains(&floor[0]), "plane {p}: {floor:?}");
     }
+}
+
+#[test]
+fn the_variance_of_a_median_is_that_of_the_median_of_normal_values() {
+    // Against the variance of the median of `m` normal values drawn here,
+    // over 40,000 draws each: the sampling error of each is about 0.7% of
+    // it, and the median's variance is 0.298 for four values, not the
+    // `π/8 = 0.393` the large-count limit `π/(2m)` gives.
+    use super::statistic::median_variance;
+    let mut state = 43;
+    let draws = 40_000;
+    for m in 3..=8 {
+        let mut values = vec![0.0_f32; m];
+        let mut sum2 = 0.0_f64;
+        for _ in 0..draws {
+            values.iter_mut().for_each(|v| *v = normal(&mut state));
+            sum2 += f64::from(crate::numeric::median(&values)).powi(2);
+        }
+        let read = sum2 / draws as f64;
+        let want = f64::from(median_variance(m));
+        assert!(
+            (read / want - 1.0).abs() < 0.03,
+            "m = {m}: {read} against {want}"
+        );
+    }
+    assert_eq!(median_variance(1), 1.0);
+    assert_eq!(median_variance(2), 0.5);
+    let three = 1.0 - 3.0_f32.sqrt() / std::f32::consts::PI;
+    assert!((median_variance(3) - three).abs() < 1e-6);
+    // Past the table the variance falls on toward `π/(2m)`, an even count's
+    // under it by more for its size than an odd one's.
+    for m in 30..80 {
+        assert!(median_variance(m + 1) < median_variance(m), "{m}");
+        if m % 2 == 0 {
+            let (even, odd) = (
+                m as f32 * median_variance(m),
+                (m - 1) as f32 * median_variance(m - 1),
+            );
+            assert!(even < odd, "{m}");
+        }
+    }
+    let far = median_variance(10_000) * 10_000.0;
+    assert!((far - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{far}");
 }
 
 /// One point's images and its views, one each per view.

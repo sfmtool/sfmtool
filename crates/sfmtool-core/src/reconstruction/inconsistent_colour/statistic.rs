@@ -196,15 +196,42 @@ pub(super) fn blur_to<'a>(
     )
 }
 
-/// The variance of a view less a median of `others` other views, over the
-/// variance of one view: 2 for one other view, 1.5 for two, `1 + (π/2)/m`
-/// beyond.
-fn consensus_factor(others: usize) -> f32 {
-    match others {
-        0 | 1 => 2.0,
-        2 => 1.5,
-        m => 1.0 + std::f32::consts::FRAC_PI_2 / m as f32,
+/// The variance of the median of `m` independent normal values over the
+/// variance of one, for `m` from 1 to 32, the median of an even count being
+/// the mean of the two middle values. Each was read by numerical integration
+/// over the density of the middle order statistics, the two middle ones
+/// jointly for an even count. The value for three is `1 − √3/π`.
+const MEDIAN_VARIANCES: [f32; 32] = [
+    1.0, 0.5, 0.448_671, 0.298_200, 0.286_834, 0.214_743, 0.210_447, 0.168_182, 0.166_101,
+    0.138_328, 0.137_162, 0.117_518, 0.116_799, 0.102_170, 0.101_695, 0.090_378, 0.090_047,
+    0.081_032, 0.080_791, 0.073_441, 0.073_260, 0.067_152, 0.067_012, 0.061_857, 0.061_746,
+    0.057_337, 0.057_247, 0.053_434, 0.053_359, 0.050_028, 0.049_966, 0.047_031,
+];
+
+/// The variance of the median of `m` independent normal values over the
+/// variance of one: [`MEDIAN_VARIANCES`] up to 32, and past it
+/// `(π/2 − c/m)/m`, with `c` 0.677 for an odd count and 2.12 for an even
+/// one, which the integrated values from 33 to 64 fit to within 0.03% of the
+/// variance. An even count's `m` times its variance is the smaller, its
+/// median being the mean of two values rather than one; both tend to `π/2`.
+/// `m = 0` is taken as 1.
+pub(super) fn median_variance(m: usize) -> f32 {
+    match m {
+        0 => 1.0,
+        m if m <= MEDIAN_VARIANCES.len() => MEDIAN_VARIANCES[m - 1],
+        m => {
+            let c = if m % 2 == 1 { 0.677 } else { 2.12 };
+            let m = m as f32;
+            (std::f32::consts::FRAC_PI_2 - c / m) / m
+        }
     }
+}
+
+/// The variance of a view less a median of `others` other views, over the
+/// variance of one view: one plus the median's ([`median_variance`]), since
+/// the view is not among the values the median is taken over.
+fn consensus_factor(others: usize) -> f32 {
+    1.0 + median_variance(others)
 }
 
 /// Stored levels per stop of gain at the encoded level `encoded`.

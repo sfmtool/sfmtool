@@ -232,9 +232,16 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    ```
 
    `f(m)`, for `m` other views read at the texel, is the variance of a view
-   less a median of `m` others over the variance of one view: 2, 1.5, then
-   `1 + (π/2)/m`. It is what carries a point with two or three views: its
-   differences are judged against a wider error, not by another rule.
+   less a median of `m` others over the variance of one view: `1 + v(m)`,
+   with `v(m)` the variance of the median of `m` independent normal values
+   over one's, the median of an even count being the mean of the two middle
+   values. `v(m)` is 1, ½, `1 − √3/π ≈ 0.449`, 0.298, 0.287, 0.215, …,
+   read by numerical integration up to `m = 32` and past it
+   `(π/2 − c/m)/m`, with `c` 0.677 for an odd `m` and 2.12 for an even one.
+   An even `m` has the smaller `m · v(m)`, its median being the mean of two
+   values, and both approach `π/(2m)`. `f(m)` is what carries a point with
+   two or three views: its differences are judged against a wider error, not
+   by another rule.
    `κ_c` and `κ_x` are the calibration's held-out leftover, common and
    chromatic, in stops, and `A_p` and `B_p` turn them into levels² of plane
    `p` at the consensus colour. An error of `e_c` stops in channel `c` moves
@@ -312,10 +319,10 @@ differences are taken for the fit, in
 - **An image's spread** `σ_i²` is the variance of its views' own deviations
   from its trend. A view's `x − t_i` holds its own deviation and the noise
   of its gain, less the deviation of the median of the `n` views it was read
-  against, which changes its variance by `b(n) σ̄²`: the median's variance (1,
-  ½, then `(π/2)/n` times one view's) less twice its covariance with the
-  view (`1/n` of one view's variance for normal values), with `σ̄²` the
-  pooled spread. Each spread is read by moments: the variance of the
+  against, which changes its variance by `b(n) σ̄²`: the median's variance
+  (`v(n)` times one view's, as in `f(m)` above) less twice its covariance
+  with the view (`1/n` of one view's variance for normal values), with
+  `σ̄²` the pooled spread. Each spread is read by moments: the variance of the
   image's `x − t_i`, taken as the square of 1.4826 times their median
   absolute value so that glare or an occluder over a few tiles does not
   widen it, less the median over its views of the other two terms. The

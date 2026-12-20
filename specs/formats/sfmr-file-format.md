@@ -4201,8 +4201,11 @@ the stored value at the texel; `κ_c` and `κ_x` are this calibration's
 with `A_p` and `B_p` the squared changes of plane `p`, in levels, for a
 stop of gain at the median's colour, common to the three channels and per
 channel; `S_p` is the image's record standard error carried the same way;
-and `f(m)` is `2`, `1.5`, then `1 + (π/2)/m` for `m = 1`, `2`, then more
-other views read at the texel. The floors are fitted to the
+and `f(m)` is one plus the variance of the median of `m` independent
+normal values over the variance of one, for `m` other views read at the
+texel, the median of an even count being the mean of the two middle values:
+`2`, `1.5`, `2 − √3/π ≈ 1.449`, `1.298`, `1.287`, `1.215` for `m = 1` to `6`,
+and toward `1 + π/(2m)` as `m` grows. The floors are fitted to the
 reconstruction's own differences between each view and the median of its
 point's other views, with each view's light first divided by a gain common
 to its three channels. A view's own gain is the median over its texels of
