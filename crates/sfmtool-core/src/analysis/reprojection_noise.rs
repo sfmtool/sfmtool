@@ -18,6 +18,7 @@ use ndarray::Array2;
 
 use crate::geometry::bundle_adjust::{median_noise, Inclusion, MedianNoiseOptions};
 use crate::numeric::median_in_place;
+use crate::progress::Progress;
 use crate::reconstruction::data::observation_reprojection_residual;
 use crate::reconstruction::triangulation::observed_ray;
 use crate::reconstruction::{ReconstructionError, SfmrReconstruction};
@@ -42,6 +43,10 @@ use crate::reconstruction::{ReconstructionError, SfmrReconstruction};
 /// `specs/core/reconstruction/batch-triangulation-api.md` § "The measured
 /// noise level" for the comparison with other estimators.
 pub const OUTLIER_GATE: f64 = 30.0;
+
+/// How many observations [`SfmrReconstruction::median_noise_px`] measures
+/// between two reads of its cancel flag.
+pub const MEDIAN_NOISE_BLOCK: usize = 65_536;
 
 /// `1 / Φ⁻¹(3/4)`: the median absolute value of a zero-mean Gaussian sample
 /// times this is its standard deviation.
@@ -234,35 +239,55 @@ impl SfmrReconstruction {
     ///
     /// Each observation's pixel is the inline keypoint when the reconstruction
     /// carries the column, and otherwise its `.sift` feature's position, read
-    /// from the workspace. The call is linear in the observations.
+    /// from the workspace. The call is linear in the observations, and reads
+    /// every `.sift` file where there is no inline column, so it reports
+    /// through `progress`: a `read pixels` phase, then a `residuals` phase
+    /// counting the observations, and it reads the cancel flag before each
+    /// and between blocks of [`MEDIAN_NOISE_BLOCK`] observations.
     ///
     /// # Errors
     ///
     /// [`ReconstructionError::SiftRead`] where a `.sift` file the pixels come
-    /// from cannot be read.
+    /// from cannot be read, and [`ReconstructionError::Cancelled`] where
+    /// `progress` was cancelled.
     ///
     /// # Example
     ///
     /// ```no_run
+    /// use sfmtool_core::progress::Progress;
     /// use sfmtool_core::SfmrReconstruction;
     /// # fn run(recon: &SfmrReconstruction) -> Result<(), Box<dyn std::error::Error>> {
-    /// if let Some(sigma) = recon.median_noise_px()? {
+    /// if let Some(sigma) = recon.median_noise_px(&Progress::none())? {
     ///     println!("median noise {sigma:.3} px");
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub fn median_noise_px(&self) -> Result<Option<f64>, ReconstructionError> {
+    pub fn median_noise_px(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Option<f64>, ReconstructionError> {
         let n_img = self.image_set.images.len();
-        let pixels = self.observation_pixels(&vec![true; n_img])?;
+        progress.check_cancel()?;
+        let pixels = {
+            let _phase = progress.phase("read pixels");
+            self.observation_pixels(&vec![true; n_img])?
+        };
+        progress.check_cancel()?;
+        let _phase = progress.phase("residuals");
         let images = &self.image_set.images;
         let points = &self.point_set.points;
         let tracks = &self.point_set.tracks;
+        let total = tracks.len() as u64;
         let intrinsics = self.image_set.all_image_intrinsics();
         let mut norms = Vec::with_capacity(tracks.len());
         let mut obs_img = Vec::with_capacity(tracks.len());
         let mut obs_pt = Vec::with_capacity(tracks.len());
         for (row, obs) in tracks.iter().enumerate() {
+            if row % MEDIAN_NOISE_BLOCK == 0 {
+                progress.check_cancel()?;
+                progress.count(row as u64, Some(total), "observations");
+            }
             let pixel = [pixels[[row, 0]] as f64, pixels[[row, 1]] as f64];
             let image = &images[obs.image_index as usize];
             let point = &points[obs.point_index as usize];
@@ -299,6 +324,7 @@ impl SfmrReconstruction {
             &MedianNoiseOptions::default(),
         )
         .map_err(|e| ReconstructionError::Unsupported(e.to_string()))?;
+        progress.count(total, Some(total), "observations");
         Ok(noise.sigma_px)
     }
 }

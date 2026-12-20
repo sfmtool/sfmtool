@@ -462,7 +462,7 @@ fn the_default_bound_is_read_again_in_rounds_on_a_contaminated_value() {
         retriangulate_every_point(&placed, RetriangulateFit::CONSENSUS, &Progress::none())
             .expect("the fixture retriangulates");
     let bound = bound.expect("a consensus run states its bound");
-    let first = default_consensus_bound(&placed).expect("a measured noise");
+    let first = default_consensus_bound(&placed, &Progress::none()).expect("a measured noise");
     assert!(bound.round > 1, "{bound:?}");
     assert!(bound.bound_px < first.bound_px, "{bound:?} / {first:?}");
     let (_, _, once, _) = retriangulate_every_point(
@@ -480,4 +480,27 @@ fn the_default_bound_is_read_again_in_rounds_on_a_contaminated_value() {
         named(&report),
         named(&once)
     );
+}
+
+/// A cancel while the default bound's median noise is measured ends the run
+/// as cancelled, and keeps no noise for the base, so the next run measures it.
+#[test]
+fn a_cancel_while_the_default_bound_is_measured_ends_the_run() {
+    use std::sync::atomic::AtomicBool;
+    let s = spoiled();
+    let edited = s.state.scene[0].edited().clone();
+    let flag = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&flag);
+    assert!(matches!(
+        retriangulate_every_point(&edited, RetriangulateFit::CONSENSUS, &cancelled),
+        Err(RunEnd::Cancelled)
+    ));
+    assert!(matches!(
+        RetriangulateFit::CONSENSUS.resolve(&edited, &cancelled),
+        Err(RunEnd::Cancelled)
+    ));
+    let (_, bound) = RetriangulateFit::CONSENSUS
+        .resolve(&edited, &Progress::none())
+        .expect("measured on a later call");
+    assert!(bound.and_then(|b| b.median_noise_px).is_some());
 }

@@ -392,7 +392,10 @@ fn residuals_are_read_through_each_images_intrinsics() {
 #[test]
 fn the_median_noise_recovers_a_known_level_and_is_not_moved_by_a_tail() {
     let clean = noisy_demo(1000, [0.5, 0.5], 9);
-    let sigma = clean.median_noise_px().unwrap().unwrap();
+    let sigma = clean
+        .median_noise_px(&crate::progress::Progress::none())
+        .unwrap()
+        .unwrap();
     // 2,000 residual norms: the median is within a few percent of 0.5.
     assert!((sigma - 0.5).abs() < 0.03, "sigma {sigma}");
 
@@ -401,7 +404,10 @@ fn the_median_noise_recovers_a_known_level_and_is_not_moved_by_a_tail() {
     for row in (0..k.nrows()).step_by(20) {
         set_keypoint(&mut moved, row, [k[[row, 0]] + 2.0, k[[row, 1]] - 2.0]);
     }
-    let median = moved.median_noise_px().unwrap().unwrap();
+    let median = moved
+        .median_noise_px(&crate::progress::Progress::none())
+        .unwrap()
+        .unwrap();
     let rms = moved.reprojection_noise().unwrap();
     assert_eq!(rms.outlier_count, 0, "the gate kept the tail");
     let rms = rms.sigma_px.unwrap();
@@ -416,11 +422,19 @@ fn the_median_noise_recovers_a_known_level_and_is_not_moved_by_a_tail() {
 #[test]
 fn the_median_noise_of_no_valid_residual_is_none() {
     let mut recon = noisy_demo(20, [0.5, 0.5], 10);
-    assert!(recon.median_noise_px().unwrap().is_some());
+    assert!(recon
+        .median_noise_px(&crate::progress::Progress::none())
+        .unwrap()
+        .is_some());
     if let Some(k) = recon.point_set.keypoints_xy.as_mut() {
         k.fill(f32::NAN);
     }
-    assert_eq!(recon.median_noise_px().unwrap(), None);
+    assert_eq!(
+        recon
+            .median_noise_px(&crate::progress::Progress::none())
+            .unwrap(),
+        None
+    );
 }
 
 /// Points at infinity count, as they do in the adjustment's estimate: their
@@ -470,6 +484,22 @@ fn the_median_noise_reads_points_at_infinity() {
         set_keypoint(&mut recon, row, [f32::NAN, f32::NAN]);
     }
     assert_eq!(recon.reprojection_noise_px().unwrap(), None);
-    let sigma = recon.median_noise_px().unwrap().unwrap();
+    let sigma = recon
+        .median_noise_px(&crate::progress::Progress::none())
+        .unwrap()
+        .unwrap();
     assert!((sigma - 0.5).abs() < 0.05, "sigma {sigma}");
+}
+
+/// A cancelled measurement of the median noise says so rather than answering.
+#[test]
+fn the_median_noise_reports_a_cancel() {
+    use std::sync::atomic::AtomicBool;
+    let recon = noisy_demo(20, [0.5, 0.5], 13);
+    let flag = AtomicBool::new(true);
+    let progress = crate::progress::Progress::none().cancelled_by(&flag);
+    assert!(matches!(
+        recon.median_noise_px(&progress),
+        Err(crate::reconstruction::ReconstructionError::Cancelled)
+    ));
 }

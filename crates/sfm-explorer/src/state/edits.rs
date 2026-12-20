@@ -1180,15 +1180,19 @@ impl AppState {
 
         let edited = self.scene[index].history.current();
         // The default bound reads the base's median noise, measured once per
-        // base, so the first consensus run on a base is timed with it.
+        // base, so the first consensus run on a base is timed with it. It is
+        // measured here, on this thread: the gate above admits only a value
+        // with inline keypoints, so the measure reads no file and costs about
+        // 0.1 µs per observation (`specs/gui/edits/retriangulate-point.md` §
+        // "On a worker").
         let (fit_rule, bound) = match fit {
-            RetriangulateFit::AllObservations => fit.resolve(edited),
+            RetriangulateFit::AllObservations => fit.resolve(edited, &collector.progress()),
             RetriangulateFit::Consensus { .. } => {
                 let _phase = collector.phase("consensus bound");
-                fit.resolve(edited)
+                fit.resolve(edited, &collector.progress())
             }
         }
-        .map_err(refuse)?;
+        .map_err(|end| refuse(end.sentence()))?;
         let (next, map, report) = {
             let _phase = collector.phase("retriangulate");
             retriangulate_points(

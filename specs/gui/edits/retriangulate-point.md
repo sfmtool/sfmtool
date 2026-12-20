@@ -176,8 +176,16 @@ answer, under a `round` of its own; the flag is also read before each round.
 The single-point action is synchronous, because one track's rays are a
 microsecond of arithmetic whatever the reconstruction's size. Under the
 consensus fit at its default bound, the first run on a base also measures that
-base's median noise, which is linear in the observations, in a `consensus
-bound` stage of its own.
+base's median noise, in a `consensus bound` stage of its own, on the same
+thread, through the edit's own progress. That measurement is bounded by the
+value's size and reads no file: the gate admits only a value with inline
+keypoints, so it is one projection per observation and a median, measured at
+about 0.1 µs per observation in a release build (4 ms over the dino solve
+subset's 29,961 observations, 77 ms over 800,000), so it stays under a second
+up to about ten million observations, and it is taken once per base: every
+later run on a version of that base reads the value kept. A measurement that is
+cancelled or fails keeps nothing, so a whole-value run cancelled in its
+`consensus bound` stage leaves the next run to measure again.
 
 ---
 
@@ -433,6 +441,9 @@ half the observations of an even track moved, each its own way:
   point back byte for byte.
 - **A cancelled consensus run pushes no version** and writes its operation's
   cancelled entry.
+- **A cancel while the default bound is measured** ends the whole-value run
+  and the bound's resolution as cancelled, and a later call measures the
+  noise, since nothing was kept.
 - **A bound given is read as given**, with no median noise and in one round,
   and a negative one is refused in the core's words and pushes nothing.
 - **The selection rule**: the point with the most disagreeing observations,

@@ -35,8 +35,8 @@ use crate::progress::Progress;
 use super::data::{
     carry_patch_surface_rows, carry_visibility_row, ImageSet, ObservationReading,
     ObservationReadings, ObservationSource, OldPatchRows, PatchFrameEdit, PatchSurfaceCarry,
-    Point3D, PointConstraintColumns, PointSet, SfmrReconstruction, StoredPatchFrame,
-    TrackObservation,
+    Point3D, PointConstraintColumns, PointSet, ReconstructionError, SfmrReconstruction,
+    StoredPatchFrame, TrackObservation,
 };
 use super::inconsistent_colour::{
     can_clear_inconsistent_colour, ClearInconsistentColourError, ClearInconsistentColourOptions,
@@ -720,8 +720,8 @@ fn is_camera_sized(view: &ProjectedImage<'_>) -> bool {
 struct BaseMeasures {
     /// `reprojection_noise_px`, or why there is none, as a sentence.
     noise_px: OnceLock<Result<f64, String>>,
-    /// `median_noise_px`, or why there is none, as a sentence.
-    median_noise_px: OnceLock<Result<f64, String>>,
+    /// `median_noise_px`, kept only once a measurement completed.
+    median_noise_px: OnceLock<Option<f64>>,
     /// `min_point_depth`.
     min_point_depth: OnceLock<f64>,
     /// The colour test read from the base, or `None` where none can be read
@@ -916,31 +916,35 @@ impl EditedReconstruction {
 
     /// The base's median noise, in px: its
     /// [`median_noise_px`](SfmrReconstruction::median_noise_px), the capture's
-    /// σ the adjustment in passes reads, measured on the first call and kept
-    /// as [`Self::base_reprojection_noise_px`] is, and the base's rather than
-    /// this version's for the same reason.
+    /// σ the adjustment in passes reads, `None` where no observation has a
+    /// valid residual. It is the base's rather than this version's for the
+    /// reason [`Self::base_reprojection_noise_px`] is.
+    ///
+    /// Measured through `progress` on the first call that completes, and kept
+    /// for every later call on a version that shares this base, which reads
+    /// no progress. A call that is cancelled or fails keeps nothing, so the
+    /// next call measures again.
     ///
     /// The noise level the viewer's consensus retriangulation states its
     /// default pixel bound in.
     ///
     /// # Errors
     ///
-    /// A sentence saying why there is no level: no observation with a valid
-    /// residual to measure it from, or pixels that could not be read. The
-    /// error is kept too.
-    pub fn base_median_noise_px(&self) -> Result<f64, String> {
-        self.base_measures
-            .median_noise_px
-            .get_or_init(|| match self.base.median_noise_px() {
-                Ok(Some(s)) => Ok(s),
-                Ok(None) => Err(
-                    "the reconstruction has no observation with a valid residual \
-                     to measure its median noise from"
-                        .to_string(),
-                ),
-                Err(e) => Err(format!("the median noise could not be measured: {e}")),
-            })
-            .clone()
+    /// [`median_noise_px`](SfmrReconstruction::median_noise_px)'s:
+    /// [`ReconstructionError::Cancelled`] where `progress` was cancelled, and
+    /// [`ReconstructionError::SiftRead`] where pixels could not be read.
+    pub fn base_median_noise_px(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Option<f64>, ReconstructionError> {
+        let kept = &self.base_measures.median_noise_px;
+        if let Some(sigma) = kept.get() {
+            return Ok(*sigma);
+        }
+        let sigma = self.base.median_noise_px(progress)?;
+        // Another thread may have kept one meanwhile; both measured the same
+        // base, so either answer is the one kept.
+        Ok(*kept.get_or_init(|| sigma))
     }
 
     /// The base's [`min_point_depth`](SfmrReconstruction::min_point_depth),

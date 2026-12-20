@@ -17,6 +17,7 @@ use sfmtool_core::reconstruction::triangulation::{
     retriangulate_points, ConsensusOptions, PointFit, PointVerdict, RetriangulateError,
     RetriangulateOptions, RetriangulateReport, RetriangulateWhich,
 };
+use sfmtool_core::reconstruction::ReconstructionError;
 use sfmtool_core::EditedReconstruction;
 
 use crate::document::PointMap;
@@ -64,12 +65,15 @@ impl RetriangulateFit {
     ///
     /// # Errors
     ///
-    /// A sentence where the bound given is not a finite, positive number of
-    /// pixels, or where the default bound cannot be measured on `edited`.
+    /// [`RunEnd::Refused`] where the bound given is not a finite, positive
+    /// number of pixels or the default bound cannot be measured on `edited`,
+    /// and [`RunEnd::Cancelled`] where `progress`, which the measurement of
+    /// the default bound reports through, was cancelled.
     pub(crate) fn resolve(
         self,
         edited: &EditedReconstruction,
-    ) -> Result<(PointFit, Option<ConsensusBound>), String> {
+        progress: &Progress<'_>,
+    ) -> Result<(PointFit, Option<ConsensusBound>), RunEnd> {
         let bound = match self {
             RetriangulateFit::AllObservations => return Ok((PointFit::AllObservations, None)),
             RetriangulateFit::Consensus {
@@ -79,9 +83,12 @@ impl RetriangulateFit {
                 median_noise_px: None,
                 round: 1,
             },
-            RetriangulateFit::Consensus { bound_px: None } => default_consensus_bound(edited)?,
+            RetriangulateFit::Consensus { bound_px: None } => {
+                default_consensus_bound(edited, progress)?
+            }
         };
-        let options = ConsensusOptions::new(bound.bound_px).map_err(|e| e.to_string())?;
+        let options =
+            ConsensusOptions::new(bound.bound_px).map_err(|e| RunEnd::Refused(e.to_string()))?;
         Ok((PointFit::Consensus(options), Some(bound)))
     }
 
@@ -147,6 +154,19 @@ pub(crate) enum RunEnd {
     Cancelled,
     /// It refused, in the sentence given.
     Refused(String),
+}
+
+impl RunEnd {
+    /// The end as a sentence, for a caller that reports a cancellation as a
+    /// refusal.
+    pub(crate) fn sentence(self) -> String {
+        match self {
+            RunEnd::Cancelled => "the median noise was asked to stop before it was \
+                                  measured"
+                .to_string(),
+            RunEnd::Refused(why) => why,
+        }
+    }
 }
 
 impl From<RetriangulateError> for RunEnd {
@@ -228,7 +248,7 @@ pub(crate) fn retriangulate_every_point(
     let settled = AdjustmentPassesOptions::default().settled_sigma_fall;
     let mut sigma = {
         let _phase = progress.phase("consensus bound");
-        base_noise(edited).map_err(RunEnd::Refused)?
+        base_noise(edited, progress)?
     };
     let mut kept: Option<EveryPoint> = None;
     for (k, piece) in progress.split_evenly(CONSENSUS_ROUNDS).enumerate() {
@@ -239,10 +259,15 @@ pub(crate) fn retriangulate_every_point(
             ConsensusOptions::new(bound_px).map_err(|e| RunEnd::Refused(e.to_string()))?;
         let (next, map, report) = once(PointFit::Consensus(options), &round)?;
         // The answer's own noise, which the next round's bound is stated in;
-        // an answer whose noise cannot be measured ends the rounds.
+        // an answer whose noise cannot be measured ends the rounds, and a
+        // cancel during the measurement ends the run.
         let after = {
             let _phase = round.phase("median noise");
-            next.base.median_noise_px().ok().flatten()
+            match next.base.median_noise_px(&round) {
+                Ok(after) => after,
+                Err(ReconstructionError::Cancelled) => return Err(RunEnd::Cancelled),
+                Err(_) => None,
+            }
         };
         let bound = ConsensusBound {
             bound_px,
@@ -273,11 +298,14 @@ pub(crate) fn retriangulate_every_point(
 ///
 /// # Errors
 ///
-/// The base's sentence where its median noise cannot be measured.
+/// [`RunEnd::Refused`] with the reason where the base's median noise cannot be
+/// measured, and [`RunEnd::Cancelled`] where `progress` was cancelled while it
+/// was.
 pub(crate) fn default_consensus_bound(
     edited: &EditedReconstruction,
-) -> Result<ConsensusBound, String> {
-    let sigma = base_noise(edited)?;
+    progress: &Progress<'_>,
+) -> Result<ConsensusBound, RunEnd> {
+    let sigma = base_noise(edited, progress)?;
     Ok(ConsensusBound {
         bound_px: MismatchOptions::default().set_aside_sigmas * sigma,
         median_noise_px: Some(sigma),
@@ -285,12 +313,24 @@ pub(crate) fn default_consensus_bound(
     })
 }
 
-/// The base's median noise, or the sentence a refusal gives where it cannot
-/// be measured.
-fn base_noise(edited: &EditedReconstruction) -> Result<f64, String> {
-    edited
-        .base_median_noise_px()
-        .map_err(|why| format!("the consensus fit's default bound cannot be measured: {why}"))
+/// The base's median noise, measured through `progress` where the base has
+/// not kept one, or why there is none.
+fn base_noise(edited: &EditedReconstruction, progress: &Progress<'_>) -> Result<f64, RunEnd> {
+    let why = |reason: String| {
+        RunEnd::Refused(format!(
+            "the consensus fit's default bound cannot be measured: {reason}"
+        ))
+    };
+    match edited.base_median_noise_px(progress) {
+        Ok(Some(sigma)) => Ok(sigma),
+        Ok(None) => Err(why(
+            "the reconstruction has no observation with a valid residual to measure its \
+             median noise from"
+                .to_string(),
+        )),
+        Err(ReconstructionError::Cancelled) => Err(RunEnd::Cancelled),
+        Err(e) => Err(why(format!("the median noise could not be measured: {e}"))),
+    }
 }
 
 /// `1 disagreeing observation kept` or `N disagreeing observations kept`.
