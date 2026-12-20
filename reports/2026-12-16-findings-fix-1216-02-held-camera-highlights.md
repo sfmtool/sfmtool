@@ -32,3 +32,12 @@ outside that change.
   cursor where `follow_camera_view_image` retakes the highlighted points.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-19): **Done** — a cursor move under a held lock now
+> retakes the whole lock (stored pose, intrinsics, observations, stored
+> residual, highlighted points and extent) from the version at the cursor,
+> through `CameraLock::of`, which entering the lock uses too; the viewport stays
+> at the pending pose. Specs `edits/move-camera.md` § "Undo",
+> `edit-history.md` and `mcp-server.md` say so, and a test covers an undo of an
+> earlier Move Camera under a held lock, branch
+> `fix-1219-01-held-camera-version`._

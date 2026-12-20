@@ -2681,7 +2681,9 @@ fn done(reply: JsonReply) -> Outcome {
 /// around these `AppState` calls is made here too, the viewport being
 /// [`Viewer3D`]'s and not the state's. `camera_lock::resnap_camera_view` is a
 /// no-op with no camera view open, and while a camera is held in hand it only
-/// moves camera view and the lock to their photograph's new index.
+/// moves camera view and the lock to their photograph's new index and has the
+/// lock take its stored pose again from the version landed on, leaving the
+/// viewport at the pending pose.
 ///
 /// Only where the move succeeded: a refusal landed on no version, and snapping
 /// then would take a free-look offset away from the human for nothing.

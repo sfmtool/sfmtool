@@ -216,7 +216,11 @@ through by index and name too, and is moved the same way, landing with no
 camera view where its photograph is gone. An edit of the node ends a camera
 held in hand on it first ([edits/move-camera.md](edits/move-camera.md)); a
 cursor move does not, and moves the held camera to its photograph's new index
-with camera view, so a commit moves the photograph it was taken on. Where the
+with camera view, so a commit moves the photograph it was taken on. The lock
+takes everything it measures against again from the version at the cursor: the
+stored pose `Escape` puts back and the dead band measures from, and the
+intrinsics, observations and stored residual the lock banner reads
+([edits/move-camera.md](edits/move-camera.md) § "Undo"). Where the
 version at the cursor has no image of that name, the lock is dropped with
 nothing committed, since there is no image to commit the pose to, and camera
 view ends.

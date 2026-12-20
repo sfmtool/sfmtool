@@ -170,8 +170,9 @@ impl Command {
     /// about the caches a succeeded command invalidated -- the cursor moves are
     /// there and not here, because a cursor move under a held lock is what
     /// `camera_lock::resnap_camera_view` follows, moving the lock to its
-    /// photograph's new index, rather than something the lock has to be given
-    /// up for.
+    /// photograph's new index and taking its stored pose again from the
+    /// version the cursor lands on, rather than something the lock has to be
+    /// given up for.
     pub(super) fn edits(&self) -> Option<&str> {
         match self {
             Command::DeletePoint {

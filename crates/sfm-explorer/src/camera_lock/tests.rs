@@ -436,6 +436,62 @@ fn undo_of_a_move_puts_the_viewport_back_on_the_restored_pose() {
     );
 }
 
+/// An undo of an earlier Move Camera of the held image, under a held lock,
+/// has the lock measure against the version the cursor lands on: the stored
+/// pose `Escape` puts back and the dead band measures from, and the
+/// observations and intrinsics the banner's residuals project. The viewport
+/// stays where the hand holds it.
+#[test]
+fn a_held_camera_measures_against_the_version_an_undo_lands_on() {
+    let (mut state, mut viewer, id) = measured();
+    let before = stored_pose(&state);
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    viewer.camera.nodal_pan(60.0, 20.0);
+    commit(&mut viewer, &mut state).expect("a movable camera");
+    let moved = stored_pose(&state);
+    assert!(apart(&moved, &before).0 > 1.0, "the commit moved nothing");
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    let held = pending_pose(&viewer, &state.scene[0]);
+
+    state.undo(id).expect("the move to undo");
+    resnap_camera_view(&mut viewer, &state);
+
+    let lock = viewer.camera_lock.as_ref().expect("a held lock");
+    let (degrees, distance) = apart(&lock.stored, &before);
+    assert!(
+        degrees < 1e-9 && distance < 1e-9,
+        "the lock kept the pose the undo took away: {degrees} deg, {distance}"
+    );
+    let pending = pending_pose(&viewer, &state.scene[0]);
+    let (degrees, distance) = apart(&pending, &held);
+    assert!(
+        degrees < 1e-9 && distance < 1e-9,
+        "the held camera was snapped: {degrees} deg, {distance}"
+    );
+    // The residuals, computed directly from the version at the cursor.
+    let node = &state.scene[0];
+    let samples = edited_image_reprojection_samples(node.edited(), IMAGE);
+    let camera = node.recon().image_set.image_intrinsics(IMAGE);
+    let expected_now = residual_quantiles_px(&camera, &pending, &samples);
+    let expected_stored = residual_quantiles_px(&camera, &before, &samples);
+    assert!(
+        expected_stored.is_some(),
+        "the fixture measures no residual"
+    );
+    assert_eq!(residuals(lock, &pending), (expected_now, expected_stored));
+    assert!(
+        !in_dead_band(lock, &pending),
+        "a hand left at the moved pose reads as unmoved"
+    );
+
+    cancel(&mut viewer, &mut state);
+    let (degrees, distance) = apart(&pending_pose(&viewer, &state.scene[0]), &before);
+    assert!(
+        degrees < 1e-9 && distance < 1e-9,
+        "Escape put back a pose the value no longer holds: {degrees} deg, {distance}"
+    );
+}
+
 // ── The keys ────────────────────────────────────────────────────────────
 
 /// Run one headless frame that presses `key`, and report what the lock's key
