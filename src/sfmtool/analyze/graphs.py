@@ -10,11 +10,11 @@ import numpy as np
 
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._histogram_utils import estimate_z_from_histogram
-from .._image_pair_graph import _has_valid_depth_statistics
 from .._sfmtool.analysis import (
     build_covisibility_pairs,
     build_frustum_intersection_pairs,
 )
+from .depth import _has_valid_depth_statistics
 
 
 def print_covisibility_graph(recon: SfmrReconstruction, recon_name: str | None = None):

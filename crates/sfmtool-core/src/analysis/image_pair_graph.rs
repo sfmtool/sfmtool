@@ -439,6 +439,13 @@ pub fn build_frustum_intersection_pairs(
     Ok(pairs)
 }
 
+/// [`compute_camera_directions`] over a reconstruction's poses: each image's
+/// world-space viewing direction, as a flat `Vec<f64>` of `N*3` unit vectors
+/// in image order.
+pub fn reconstruction_camera_directions(recon: &SfmrReconstruction) -> Vec<f64> {
+    compute_camera_directions(&pose_quaternions(recon), recon.image_count())
+}
+
 /// [`build_covisibility_pairs`] over a reconstruction's images and tracks:
 /// the pairs of images that share points, with how many, sorted by that
 /// count descending.

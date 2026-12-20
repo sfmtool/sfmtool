@@ -14506,7 +14506,6 @@ packages:
   - numpy>=2
   - opencv-python-headless
   - pycolmap>=4.1.1,<5
-  - xxhash>=3.4
   requires_python: '>=3.14'
 - pypi: https://files.pythonhosted.org/packages/05/c7/aa4282b498f5c012b3aac6a5d0d88b06d63f64102eece701cd57f33d8d2e/xxhash-3.8.2-cp314-cp314-win_amd64.whl
   name: xxhash
