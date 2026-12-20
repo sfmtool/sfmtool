@@ -15,13 +15,7 @@ __all__ = [
     "normalize_workspace_path",
     "MIPMAP_DIR_NAME",
     "under_mipmap_directory",
-    "SIFT_IMAGE_EXTENSIONS",
 ]
-
-# The extensions of the files `sfm sift` takes for images when it expands a
-# directory, which `sfm ws mipmaps` takes for photographs in the same way, so
-# the two commands read the same images under the same paths.
-SIFT_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
 
 # The directory at a workspace root that holds its mip level files, named as
 # `sfmtool_core::camera::mipmap::MIPMAP_DIR_NAME` names it. Every search for a
@@ -43,8 +37,9 @@ def under_mipmap_directory(path: Path, root: Path) -> bool:
 
 
 def has_extension(path: Path, extensions: tuple[str, ...]) -> bool:
-    """Whether `path` ends in one of `extensions` (such as `(".jpg", ".png")`),
-    compared without regard to case.
+    """Whether `path` ends in one of `extensions` (such as
+    `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`, each lower case with its
+    leading `.`), compared without regard to case.
 
     This is the test `expand_paths` keeps a directory's files by, and the one
     a command applies to the members of a named image list, so the two select
@@ -85,8 +80,6 @@ def expand_paths(
 
                 # Filter by extension if needed
                 if extensions:
-                    # extensions are typically passed as (".jpg", ".png")
-                    # path.suffix includes the dot
                     dir_contents = [
                         p for p in dir_contents if has_extension(p, extensions)
                     ]

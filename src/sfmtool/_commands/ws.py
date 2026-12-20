@@ -212,7 +212,8 @@ def mipmaps(paths, check, prune):
 
         sfm ws mipmaps --prune .
     """
-    from .._filenames import SIFT_IMAGE_EXTENSIONS, expand_paths
+    from .._filenames import expand_paths
+    from ..workspace import PHOTOGRAPH_EXTENSIONS
     from ..photographs import PhotographCache, check_mipmaps, prune_mipmaps
 
     if check and prune:
@@ -224,7 +225,7 @@ def mipmaps(paths, check, prune):
                 report = prune_mipmaps(list(paths), progress=progress)
             lines, failed = prune_lines(report)
         else:
-            images = expand_paths(paths, extensions=SIFT_IMAGE_EXTENSIONS)
+            images = expand_paths(paths, extensions=PHOTOGRAPH_EXTENSIONS)
             if not images:
                 raise click.UsageError("There were no image files under the paths.")
             if check:

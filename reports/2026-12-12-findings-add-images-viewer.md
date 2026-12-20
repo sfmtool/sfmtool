@@ -35,3 +35,31 @@ Findings found while making the change on the branch `add-images-viewer`
 - **Effort:** Small to medium.
 - **Risk:** Low; a command that lists `.tif` today would stop if the narrower
   set were taken for it.
+
+> _Status (2026-12-19): **Partially done** — the rules are stated once, in
+> `sfmtool_core::workspace::photograph_files`, as two named constants:
+> `PHOTOGRAPH_EXTENSIONS` (`.png`, `.jpg`, `.jpeg`) and
+> `IMAGE_FILE_EXTENSIONS` (those and `.tif`, `.tiff`, `.bmp`), with
+> `is_photograph_file_name` for the viewer. They are bound as
+> `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS` and `IMAGE_FILE_EXTENSIONS`, and
+> every copy (the eight named here and those in `_commands/match.py`,
+> `_commands/inspect.py` and `rig/pano2rig.py`) now reads them, the viewer's
+> *Add Images...* included. No command lists different files. A test fails on
+> a new copy in `src/sfmtool` or `crates`. Branch
+> `fix-1219-15-photograph-extensions`._
+>
+> _Status (2026-12-19): **Needs decision** — whether to make the two rules
+> one. The Rust image readers decode TIFF and BMP as well (the `image` crate
+> with its default features), and `sfm sift` is already handed a `.tif` named
+> directly on the command line, since `expand_paths` keeps a named file
+> whatever its extension (whether its OpenCV and COLMAP backends read one is
+> not confirmed by running).
+> Unifying would make `sfm sift`, `match`, `solve`, `pick-images`,
+> `estimate-intrinsics`, `ws mipmaps`, `camrig cp` and `inspect`, and the
+> viewer's *Add Images...*, take `.tif`, `.tiff` and `.bmp` files from a
+> directory or a named image list. A `.camrig` that `sfm camrig create` writes
+> for `.tif` sensor images is solved only when the images are named one by
+> one, since `sfm solve`'s directory expansion skips them (not confirmed by
+> running). Keeping two rules keeps today's behaviour, now documented in
+> `specs/workspace/workspace.md` § "Which files are photographs". Branch
+> `fix-1219-15-photograph-extensions`._

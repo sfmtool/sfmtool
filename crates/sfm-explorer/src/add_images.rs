@@ -21,6 +21,7 @@ use sfmtool_core::camera::image::image_dimensions;
 use sfmtool_core::reconstruction::add_images::{
     add_images, choose_camera, AddImagesError, CameraChoice, ImageToAdd,
 };
+use sfmtool_core::workspace::{is_photograph_file_name, PHOTOGRAPH_EXTENSIONS};
 use sfmtool_core::{ObservationSource, SfmrReconstruction};
 
 use crate::background::{Finished, Job, Operation};
@@ -35,10 +36,15 @@ pub(crate) mod tests;
 /// What the entry is called, in the menu and in the tests that aim at it.
 pub(crate) const ADD_IMAGES: &str = "Add Images...";
 
-/// The extensions of the files the dialog lists as photographs, compared
-/// without regard to case: the ones `sfm sift` and `sfm solve` take from a
-/// directory (`SIFT_IMAGE_EXTENSIONS` in `src/sfmtool/_filenames.py`).
-pub(crate) const IMAGE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
+/// The extensions of [`PHOTOGRAPH_EXTENSIONS`], the files the dialog lists as
+/// photographs, as a sentence names them: `.png, .jpg or .jpeg`.
+fn photograph_extensions_text() -> String {
+    match PHOTOGRAPH_EXTENSIONS.split_last() {
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
 
 /// Why `Add Images` is greyed when nothing is checked.
 pub(crate) const NOTHING_CHECKED: &str = "Check the images to add.";
@@ -88,13 +94,6 @@ pub(crate) fn node_refusal(recon: &SfmrReconstruction) -> Option<String> {
         return None;
     };
     Some(error_sentence(&error))
-}
-
-/// Whether `file_name` ends in one of [`IMAGE_EXTENSIONS`].
-pub(crate) fn is_image_file_name(file_name: &str) -> bool {
-    file_name
-        .rsplit_once('.')
-        .is_some_and(|(_, ext)| IMAGE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
 /// The directories, relative to the workspace, that `recon`'s image names are
@@ -157,7 +156,7 @@ impl Candidate {
 
 /// The photographs in `recon`'s own image directories that it does not hold,
 /// in the image name order: each file directly in one of those directories
-/// whose extension is one of [`IMAGE_EXTENSIONS`] and whose name is an image
+/// whose name [`is_photograph_file_name`] accepts and whose name is an image
 /// name. Reads each one's header, and no pixel.
 pub(crate) fn list_candidates(recon: &SfmrReconstruction) -> Vec<Candidate> {
     let present: HashSet<&str> = recon
@@ -175,7 +174,7 @@ pub(crate) fn list_candidates(recon: &SfmrReconstruction) -> Vec<Candidate> {
             let Ok(file_name) = entry.file_name().into_string() else {
                 continue;
             };
-            if !is_image_file_name(&file_name) || !entry.path().is_file() {
+            if !is_photograph_file_name(&file_name) || !entry.path().is_file() {
                 continue;
             }
             let name = if directory.is_empty() {
@@ -221,10 +220,11 @@ pub(crate) fn browsed_name(recon: &SfmrReconstruction, path: &Path) -> Result<St
     let name = parts
         .ok_or_else(|| format!("{} is not a UTF-8 path.", path.display()))?
         .join("/");
-    if !is_image_file_name(&name) {
+    if !is_photograph_file_name(&name) {
         return Err(format!(
-            "{} is not a .png, .jpg or .jpeg file.",
-            path.display()
+            "{} is not a {} file.",
+            path.display(),
+            photograph_extensions_text()
         ));
     }
     validate_image_name(&name).map_err(|reason| {

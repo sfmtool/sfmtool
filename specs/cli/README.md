@@ -151,8 +151,10 @@ list's order, as absolute paths. Only the members that are image files are
 used, by the same extension test the command's own directory expansion applies
 (`.png`, `.jpg` and `.jpeg` for `sift`, `match`, `pick-images` and `solve`;
 those and `.tif`, `.tiff` and `.bmp` for `motion`; compared without regard to
-case), so a pattern such as `images/**` does not hand a command a `.sift` or
-`.json` file. The others are skipped without a message, as a directory listing
+case; the two rules of
+[workspace.md § Which files are photographs](../workspace/workspace.md#which-files-are-photographs)),
+so a pattern such as `images/**` does not hand a command a `.sift` or `.json`
+file. The others are skipped without a message, as a directory listing
 skips them, and a list none of whose members is an image file is an error
 naming the list. A slice indexes the image files that test leaves, and the
 command takes them in the slice's order. `match`, `pick-images` and `solve` use

@@ -12,6 +12,7 @@ from .._cli_utils import timed_command
 from .._filenames import expand_paths
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from ._range_options import parse_image_selection, range_option, resolve_list_images
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 
 # Options that only have an effect under one matching method. Passing one of
@@ -289,7 +290,7 @@ def match(
             "two-view geometries."
         )
 
-    extensions = (".png", ".jpg", ".jpeg")
+    extensions = PHOTOGRAPH_EXTENSIONS
     if selection.list_name is not None:
         list_images = resolve_list_images(selection, extensions=extensions)
         absolute_paths = [Path(os.path.normpath(p)) for p in list_images.paths]

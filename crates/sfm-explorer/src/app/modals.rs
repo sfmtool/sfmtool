@@ -94,8 +94,11 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
             let _ = app_state.start_add_images(answer.recon, answer.images);
         }
         Some(crate::add_images::AddImagesReply::Browse { recon, directory }) => {
+            // The filter takes the extensions without their leading `.`.
+            let extensions = sfmtool_core::workspace::PHOTOGRAPH_EXTENSIONS
+                .map(|extension| extension.trim_start_matches('.'));
             if let Some(paths) = rfd::FileDialog::new()
-                .add_filter("Photographs", &crate::add_images::IMAGE_EXTENSIONS)
+                .add_filter("Photographs", &extensions)
                 .set_directory(directory)
                 .pick_files()
             {

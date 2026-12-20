@@ -64,7 +64,10 @@ does nothing while `Add` is greyed. It closes when its node is closed.
 image names are in, relative to the workspace. The dialog lists every file
 directly in one of them whose extension is `.png`, `.jpg` or `.jpeg` in any
 case (the extensions `sfm sift` and `sfm solve` take from a directory,
-`SIFT_IMAGE_EXTENSIONS` in `src/sfmtool/_filenames.py`), whose name is an
+`sfmtool_core::workspace::PHOTOGRAPH_EXTENSIONS`, read by
+`is_photograph_file_name`; see
+[workspace.md § Which files are photographs](../../workspace/workspace.md#which-files-are-photographs)),
+whose name is an
 image name, and which the node does not hold, in the image name order
 (`compare_image_names`, so `f_9.jpg` comes before `f_10.jpg`). Subdirectories
 and other directories are not walked. Listing reads each file's header for its

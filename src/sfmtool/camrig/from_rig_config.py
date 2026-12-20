@@ -43,9 +43,7 @@ import numpy as np
 
 from .._filenames import has_extension, under_mipmap_directory
 from .cp import CamrigCpError, _write
-
-# The image files `sfm solve` and `sfm pick-images` take from a directory.
-_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 # How many file names a message lists before it gives the rest as a count.
 _NAMES_SHOWN = 10
@@ -73,7 +71,7 @@ def _sensor_images(root: Path, rig_configs: list[dict]) -> dict[tuple, list[str]
             for path in folder.rglob("*"):
                 if (
                     path.is_file()
-                    and has_extension(path, _IMAGE_EXTENSIONS)
+                    and has_extension(path, PHOTOGRAPH_EXTENSIONS)
                     and not under_mipmap_directory(path, root)
                 ):
                     candidates.add(path.relative_to(root).as_posix())

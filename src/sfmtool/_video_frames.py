@@ -36,6 +36,8 @@ from pathlib import Path
 
 import click
 
+from .workspace import IMAGE_FILE_EXTENSIONS
+
 # The file name pattern of the frames in each video's directory.
 FRAME_PATTERN = "frame_%06d.jpg"
 
@@ -91,10 +93,6 @@ _HDR_SWS_FLAGS = "area+accurate_rnd+full_chroma_int"
 # how many decoded frames may wait for a thread.
 _HDR_WRITERS = 4
 _HDR_PENDING_FRAMES = 8
-
-# Image extensions the commands collect; ffmpeg would open such a file as a
-# one-frame video.
-_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 
 _INSTALL_HINT = (
     "Install ffmpeg 5.1 or newer (https://ffmpeg.org/download.html; "
@@ -530,7 +528,8 @@ def plan_extraction(
                 f"{video}: its name has a '*', which a named image list's "
                 "pattern cannot hold"
             )
-        if suffix in _IMAGE_EXTENSIONS:
+        # ffmpeg would open an image file as a one-frame video.
+        if suffix in IMAGE_FILE_EXTENSIONS:
             problems.append(f"{video}: an image, not a video")
             continue
         if video.is_dir():

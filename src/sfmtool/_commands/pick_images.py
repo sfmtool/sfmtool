@@ -26,8 +26,7 @@ from .._workspace_init_options import (
     workspace_init_options,
 )
 from ._range_options import parse_image_selection, range_option, resolve_list_images
-
-IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 # The options that only `--new-workspace` takes, by parameter name.
 _NEW_WORKSPACE_ONLY = {
@@ -291,7 +290,7 @@ def pick_images(
         )
 
     if selection.list_name is not None:
-        listed = resolve_list_images(selection, extensions=IMAGE_EXTENSIONS)
+        listed = resolve_list_images(selection, extensions=PHOTOGRAPH_EXTENSIONS)
         filenames = listed.paths
         workspace_dir = listed.workspace_dir
         given = f"Given {selection.describe_list()}"
@@ -305,7 +304,7 @@ def pick_images(
         if selection.range_expr is not None:
             numbers = RangeExpr(selection.range_expr)
         filenames = expand_paths(
-            [Path(p) for p in paths], extensions=IMAGE_EXTENSIONS, numbers=numbers
+            [Path(p) for p in paths], extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers
         )
         if not filenames:
             raise click.UsageError(
@@ -650,7 +649,7 @@ def _pick_from_videos(
         click.echo("")
         filenames = expand_paths(
             [video.frame_dir for video in extracted],
-            extensions=IMAGE_EXTENSIONS,
+            extensions=PHOTOGRAPH_EXTENSIONS,
             numbers=numbers,
         )
         if not filenames:
