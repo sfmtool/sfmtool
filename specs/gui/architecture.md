@@ -408,8 +408,8 @@ and pick ID textures every frame using `wgpu::Buffer::map_async`. This serves:
 
 - **Hover overlay**: Shows entity info under cursor (point index, camera name,
   depth value)
-- **Click picking**: Alt+click reads depth to set orbit target; regular click
-  reads pick ID to select/deselect cameras
+- **Click picking**: Alt+click reads depth to set orbit target and selects
+  nothing; a click without Alt reads pick ID to select/deselect cameras
 - **Fuzzy matching**: Center-first search (center pixel → 3x3 → 5x5) makes it
   easy to click on thin wireframe lines
 

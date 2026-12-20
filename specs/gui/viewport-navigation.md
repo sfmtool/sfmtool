@@ -59,7 +59,7 @@ during Zoom to Fit to center on the point cloud.
 | Nodal pan | Alt + Left button drag | Pivot camera in place; target orbits around camera (see [Target Control](#target-control-alt-mode)) |
 | Target push/pull | Alt + Scroll | Move target forward/backward along view direction |
 | Pan | Alt + Shift + Left button drag | Pan camera and target (same as Shift+drag, target visible) |
-| Set target | Alt + Click | Set target to the point under the cursor (depth pick) |
+| Set target | Alt + Click | Set target to the point under the cursor (depth pick); selects nothing (see [Depth-Under-Cursor Auto-Targeting](#depth-under-cursor-auto-targeting)) |
 | Enter camera view | Double-click frustum | Select frustum and enter camera view mode (see [camera-views.md](camera-views.md)) |
 | Point menu | Right button click on a point | Open that point's context menu (see [The point context menu](#the-point-context-menu)) |
 | Image menu | Right button click on a frustum | Open the image menu on that frustum's image (see [The image menu on a frustum](#the-image-menu-on-a-frustum)) |
@@ -227,8 +227,9 @@ direction, and the orbit distance becomes the point's depth. The point moves to
 the centre of the viewport at the size it was drawn, over the same ~200ms eased
 transition and target flash as Alt + Click. Being a pan, it leaves camera view.
 It moves nothing when a camera is in hand (the motion would move the held
-camera, which the double-click does not ask for), for a point behind the camera,
-or with Alt held, where the Alt + Click depth pick has already set the target.
+camera, which the double-click does not ask for) or for a point behind the
+camera. With Alt held the double-click is two Alt + Clicks, which set the
+target and do none of this.
 A double-click on a track's Bench row in the Scene tree moves the viewport onto
 the track's own point under G4 ([scene-graph.md](scene-graph.md) § "Tree
 rows").
@@ -928,6 +929,17 @@ in Houdini (Space+Z), CloudCompare (Pick Rotation Center), and Potree/RealityCap
    may fall between points.
 4. If no point is found within the search window, do nothing (ignore the click).
    Do not move the target to an arbitrary depth — this would be confusing.
+
+Alt + Click selects nothing. Alt is the 3D view's target-control modifier
+([Target Control](#target-control-alt-mode)), and Alt + Click is a navigation
+gesture like Alt + drag, not one of the clicks of
+[interaction-rules.md](interaction-rules.md) G1, which select and never move the
+3D view. So an Alt + Click on a point or a frustum leaves the selection as it
+was, one on empty space clears nothing, an Alt double-click does none of a
+double-click's actions (G2), and none of them writes an Action Log row
+([action-log.md](action-log.md)). Selecting the point the target was set on is
+a click without Alt (`apply_viewport_click` in
+[app.rs](../../crates/sfm-explorer/src/app.rs)).
 
 **Why depth buffer rather than kd-tree query?**
 - The depth buffer is already rendered and available — no additional computation

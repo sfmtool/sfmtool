@@ -1438,110 +1438,22 @@ impl App {
 
         // Handle click using the same readback result
         if let Some(click_pixel) = self.viewer_3d.pending_click.take() {
-            // Alt+Click: set orbit target from depth
-            if self.viewer_3d.pending_click_is_alt {
-                if let Some(depth) = readback.depth {
-                    let current_time = self.egui_ctx.input(|i| i.time);
-                    self.viewer_3d
-                        .apply_pick_result(depth, click_pixel, current_time);
-                }
-            }
-
-            // Entity pick: select frustum or point. A Ctrl-click (G1) clears the
-            // one already selected, and a Ctrl double-click, which is two
-            // Ctrl-clicks, does none of a double-click's actions.
-            let click = self.viewer_3d.pending_click_kind;
-            let is_double = self.viewer_3d.pending_click_is_double && !click.toggles();
-            match readback.pick {
-                Some(PickTarget::Image(image)) => {
-                    // Selecting an entity selects its reconstruction too — the
-                    // viewport can pick into any visible node, so this is where
-                    // a click can move the selection between files.
-                    self.state.click_image(image, None, click);
-                    if is_double {
-                        // Double-clicking another frustum is a step away from a
-                        // camera held in hand, and a step away commits it.
-                        let moved = crate::camera_lock::exit_implicitly(
-                            &mut self.viewer_3d,
-                            &mut self.state,
-                        );
-                        forget_selected(
-                            moved,
-                            &mut self.image_browser,
-                            &mut self.image_detail,
-                            &mut self.track_view,
-                            &mut self.intrinsics_detail,
-                        );
-                        // Double-click on frustum → enter/switch camera view mode
-                        if let Some(node) = crate::scene::node_by_id(&self.state.scene, image.recon)
-                        {
-                            let current_time = self.egui_ctx.input(|i| i.time);
-                            if self.viewer_3d.camera_view.is_some() {
-                                self.viewer_3d.animated_switch_camera_view(
-                                    image,
-                                    node,
-                                    current_time,
-                                    &mut self.state.action_log,
-                                );
-                            } else {
-                                self.viewer_3d.enter_camera_view(
-                                    image,
-                                    node,
-                                    current_time,
-                                    &mut self.state.action_log,
-                                );
-                            }
-                        }
-                    }
-                }
-                Some(PickTarget::Point(point)) if point_is_live(&self.state, point) => {
-                    apply_point_click(&mut self.state, point, is_double, click);
-                    // An Alt double-click has already set the target from the
-                    // depth pick above; the move is the plain double-click's.
-                    if is_double && !self.viewer_3d.pending_click_is_alt {
-                        let current_time = self.egui_ctx.input(|i| i.time);
-                        match crate::scene::world_point(&self.state.scene, point) {
-                            Some(crate::scene::WorldPoint::At(position)) => {
-                                self.viewer_3d.move_target_to(position, current_time);
-                            }
-                            Some(crate::scene::WorldPoint::Toward(direction)) => {
-                                self.viewer_3d.turn_toward_bearing(direction, current_time);
-                            }
-                            None => {}
-                        }
-                    }
-                }
-                None if !self.viewer_3d.pending_click_is_alt && !click.toggles() => {
-                    // Clicked on background (non-Alt) — deselect. The image
-                    // goes; the camera it named stays, per the coupling rule
-                    // in `AppState::select_image`. A Ctrl-click there names no
-                    // item, so it changes nothing (G1).
-                    //
-                    // One entry for the click rather than one per field it
-                    // dropped: the two inner calls are muted and what they
-                    // between them achieved is recorded once.
-                    let had_image = self.state.selected_image.is_some();
-                    let had_point = self.state.selected_point.is_some();
-                    self.state.action_log.mute();
-                    self.state.select_image(None);
-                    self.state.selected_point = None;
-                    self.state.action_log.unmute();
-                    let text = match (had_image, had_point) {
-                        (true, true) => Some("Cleared selection"),
-                        (true, false) => Some("Deselected image"),
-                        (false, true) => Some("Deselected point"),
-                        (false, false) => None,
-                    };
-                    if let Some(text) = text {
-                        self.state
-                            .action_log
-                            .record(crate::action_log::Kind::Selection, text);
-                    }
-                }
-                // A pick that named a point this version deleted, or a
-                // background click while Alt or Ctrl is held: nothing to do.
-                _ => {}
-            }
+            let current_time = self.egui_ctx.input(|i| i.time);
+            let moved = apply_viewport_click(
+                &mut self.state,
+                &mut self.viewer_3d,
+                click_pixel,
+                readback.depth,
+                readback.pick,
+                current_time,
+            );
+            forget_selected(
+                moved,
+                &mut self.image_browser,
+                &mut self.image_detail,
+                &mut self.track_view,
+                &mut self.intrinsics_detail,
+            );
         }
     }
 }
@@ -1789,6 +1701,121 @@ pub(crate) fn apply_measurement_open(
     );
     let points = crate::measurements::world_endpoints(&state.scene, measurement);
     viewer_3d.frame_keeping_orientation(&points, current_time);
+}
+
+/// A click in the 3D view at `click_pixel`, resolved with the `depth` and the
+/// `pick` read back at its pixel. Returns the node a Move Camera commit pushed
+/// a version on, whose panel caches the caller drops.
+///
+/// An Alt+click sets the orbit target from the depth under the pointer
+/// ([`crate::viewer_3d::Viewer3D::apply_pick_result`]) and does nothing else:
+/// it is a navigation gesture, as every Alt gesture in the 3D view is, and not
+/// one of G1's clicks, which never move the 3D view. So it selects nothing,
+/// clears nothing on empty space, and an Alt double-click does none of a
+/// double-click's actions.
+///
+/// Any other click selects what the pick names (G1), or on a double-click also
+/// does what it stands for (G2): camera view through a frustum's image, the
+/// bench and Track View for a point ([`apply_point_click`]) with the pan onto
+/// it. A click on empty space clears the image and the point, except a
+/// Ctrl-click, which names no item and changes nothing.
+fn apply_viewport_click(
+    state: &mut crate::state::AppState,
+    viewer_3d: &mut crate::viewer_3d::Viewer3D,
+    click_pixel: [u32; 2],
+    depth: Option<f32>,
+    pick: Option<PickTarget>,
+    current_time: f64,
+) -> Option<crate::scene::ReconId> {
+    if viewer_3d.pending_click_is_alt {
+        if let Some(depth) = depth {
+            viewer_3d.apply_pick_result(depth, click_pixel, current_time);
+        }
+        return None;
+    }
+
+    // Entity pick: select frustum or point. A Ctrl-click (G1) clears the
+    // one already selected, and a Ctrl double-click, which is two
+    // Ctrl-clicks, does none of a double-click's actions.
+    let click = viewer_3d.pending_click_kind;
+    let is_double = viewer_3d.pending_click_is_double && !click.toggles();
+    let mut moved = None;
+    match pick {
+        Some(PickTarget::Image(image)) => {
+            // Selecting an entity selects its reconstruction too — the
+            // viewport can pick into any visible node, so this is where
+            // a click can move the selection between files.
+            state.click_image(image, None, click);
+            if is_double {
+                // Double-clicking another frustum is a step away from a
+                // camera held in hand, and a step away commits it.
+                moved = crate::camera_lock::exit_implicitly(viewer_3d, state);
+                // Double-click on frustum → enter/switch camera view mode
+                if let Some(node) = crate::scene::node_by_id(&state.scene, image.recon) {
+                    if viewer_3d.camera_view.is_some() {
+                        viewer_3d.animated_switch_camera_view(
+                            image,
+                            node,
+                            current_time,
+                            &mut state.action_log,
+                        );
+                    } else {
+                        viewer_3d.enter_camera_view(
+                            image,
+                            node,
+                            current_time,
+                            &mut state.action_log,
+                        );
+                    }
+                }
+            }
+        }
+        Some(PickTarget::Point(point)) if point_is_live(state, point) => {
+            apply_point_click(state, point, is_double, click);
+            if is_double {
+                match crate::scene::world_point(&state.scene, point) {
+                    Some(crate::scene::WorldPoint::At(position)) => {
+                        viewer_3d.move_target_to(position, current_time);
+                    }
+                    Some(crate::scene::WorldPoint::Toward(direction)) => {
+                        viewer_3d.turn_toward_bearing(direction, current_time);
+                    }
+                    None => {}
+                }
+            }
+        }
+        None if !click.toggles() => {
+            // Clicked on background — deselect. The image goes; the camera
+            // it named stays, per the coupling rule in
+            // `AppState::select_image`. A Ctrl-click there names no item, so
+            // it changes nothing (G1).
+            //
+            // One entry for the click rather than one per field it
+            // dropped: the two inner calls are muted and what they
+            // between them achieved is recorded once.
+            let had_image = state.selected_image.is_some();
+            let had_point = state.selected_point.is_some();
+            state.action_log.mute();
+            state.select_image(None);
+            state.selected_point = None;
+            state.action_log.unmute();
+            let text = match (had_image, had_point) {
+                (true, true) => Some("Cleared selection"),
+                (true, false) => Some("Deselected image"),
+                (false, true) => Some("Deselected point"),
+                (false, false) => None,
+            };
+            if let Some(text) = text {
+                state
+                    .action_log
+                    .record(crate::action_log::Kind::Selection, text);
+            }
+        }
+        // A pick that named a point this version deleted, or a
+        // background Ctrl-click: nothing to do.
+        _ => {}
+    }
+    moved
 }
 
 /// What a viewport click that picked a point does to the document: select it,

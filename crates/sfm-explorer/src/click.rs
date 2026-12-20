@@ -21,7 +21,9 @@ mod tests;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Click {
     /// A click: select the item. Every click that is not a Ctrl-click is
-    /// this one, a Shift-click and an Alt-click among them.
+    /// this one, a Shift-click and an Alt-click among them. The 3D view's
+    /// Alt-click is not one of G1's clicks: it sets the orbit target and
+    /// selects nothing, whatever its kind (`apply_viewport_click`).
     #[default]
     Select,
     /// A Ctrl-click, Ctrl (⌘ on macOS) held with neither Shift nor Alt:
