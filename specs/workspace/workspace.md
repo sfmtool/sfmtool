@@ -547,8 +547,9 @@ with their leading `.`:
 - **`IMAGE_FILE_EXTENSIONS`**, those and `.tif`, `.tiff` and `.bmp`: the image
   files the commands that take images from outside that pipeline accept. These
   are the image sequence `sfm motion` reads, the files a sensor's pattern may
-  match in `sfm camrig create`, the panoramas `sfm pano2rig` reads, and the
-  files `sfm extract-frames` and `sfm pick-images` refuse as a video because
+  match in `sfm camrig create` and in the `.camrig` `sfm estimate-intrinsics`
+  writes, the panoramas `sfm pano2rig` reads, and the files
+  `sfm extract-frames` and `sfm pick-images` refuse as a video because
   ffmpeg would open them as a one-frame video.
 
 The commands that expand a directory use a file named directly on the command

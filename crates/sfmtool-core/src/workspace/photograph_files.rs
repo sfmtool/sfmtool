@@ -25,8 +25,9 @@ pub const PHOTOGRAPH_EXTENSIONS: [&str; 3] = [".png", ".jpg", ".jpeg"];
 /// The extensions of the image files the commands that take images from
 /// outside the pipeline of [`PHOTOGRAPH_EXTENSIONS`] accept: the image
 /// sequence `sfm motion` reads, the files a `.camrig` sensor's pattern may
-/// match in `sfm camrig create`, the panoramas `sfm pano2rig` reads, and the
-/// files `sfm extract-frames` and `sfm pick-images` refuse as a video because
+/// match in `sfm camrig create` and in the `.camrig` `sfm estimate-intrinsics`
+/// writes, the panoramas `sfm pano2rig` reads, and the files
+/// `sfm extract-frames` and `sfm pick-images` refuse as a video because
 /// they are images.
 ///
 /// It holds every extension of [`PHOTOGRAPH_EXTENSIONS`] and `.tif`, `.tiff`
