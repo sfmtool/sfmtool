@@ -18,7 +18,10 @@ apart from the objects an op reads and writes (*ports*); an op family with an
 ops can be assembled into **pipelines** stored as data; the work goes one op
 at a time, starting with the normal steps and Refine All Normals; and
 *params* is the name for the parameters provided to an op, beside the
-glossary's `*Options` suffix for settings structs. Several names and details,
+glossary's `*Options` suffix for settings structs; and the viewer's
+`background::Operation` is replaced by `Op`, so every task its background
+queues run is an op, which also settles the word *operation*, since no
+second type of that name is left. Several names and details,
 listed under [Open questions](#open-questions), are not decided.
 
 ## Purpose
@@ -417,6 +420,96 @@ commit", as Refit All Points is "for each point, run the fit, then commit"
 is a **for-each-point(track op)** combinator; Refine All Normals stays the
 named op people see, with its own title and summary.
 
+## The viewer's background operations become ops
+
+Decided by the maintainer: the viewer's `background::Operation`
+([`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs),
+[gui/background-tasks.md](../gui/background-tasks.md)) is replaced by `Op`.
+Every task the background queues run is a `DynOp` run, and the struct and its
+constants are removed. That also resolves the question this draft had open
+about the word *operation* beside `background::Operation`: no second type of
+that name is left.
+
+### The struct's fields
+
+`Operation` has six fields. Each moves as follows:
+
+- **`name`** (what the panel, the refusals and the Action Log call it)
+  becomes `OpMeta`'s title.
+- **`cancellable`** moves into `OpMeta` and stays a declaration. The code
+  says why: a kernel that never polls the cancel flag cannot be told from one
+  that has not reached a poll yet, so nothing can infer it. The test that
+  holds it to the claim, `every_operation_that_says_it_is_cancellable_really_is`
+  in [`background/tests.rs`](../../crates/sfm-explorer/src/background/tests.rs),
+  walks the registry instead of `Operation::ALL`. Every constant says `true`
+  today.
+- **`queue`** (`Queue::Slow` or `Queue::Fast`) becomes `OpMeta`'s cost class,
+  which the viewer maps to a queue. It stays fixed per op rather than
+  estimated from the reconstruction's size, for the reason the spec gives:
+  the same op always waits behind the same work.
+- **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
+  `File`, `Display` or `Query(..)` among the constants), follows from the
+  output port roles of what the run produced: `Replaces` a reconstruction is
+  `Edit`, `Replaces` a track is `Bench`, `New` is `File`, and `Side` alone is
+  `Query` or `Display`. Where this does not hold today:
+  - Side-only does not choose between `Query` and `Display`. Find Points is
+    `Query("find_points")`, named after the tool whose read it serves; the
+    op declares that.
+  - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
+    new tracks on the bench and commit them into the reconstruction. Find
+    Nearby Tracks already writes its row as `Edit` when it committed points,
+    so its kind is decided by what the run produced, which is what the rule
+    does.
+  - Build SIFT Files and Build Index Files are `Bench`, the kind of the index
+    the files feed, though their output is files. Build SIFT Files writes its
+    row as `Edit` when it pushed a switch of the workspace definition.
+  - Live Evaluation is `Bench` and Camera Model Proposal is `Edit`, though
+    neither pushes a version. Both are quiet, and a quiet task writes no row,
+    so their kind is never read; the code says so for Track Table Columns,
+    Track Table Reference Picks and Build Mipmaps.
+- **`locks`** follows from the roles by default: a `Replaces` output locks
+  that input's node, and `New` and `Side` lock none. An op may declare it
+  where that is wrong. Every constant that pushes a version of its node locks
+  it today, and Open and Load Demo Data, which make a new node, lock none, so
+  the default holds for all but Build SIFT Files and Build Index Files
+  ([Open questions](#open-questions)).
+- **`quiet`** is not a property of the op but of the run: who started it, the
+  viewer keeping a panel current or a person or an agent asking. It becomes
+  an argument of starting a run, so one op can run quietly or be asked for.
+  Find Points and Track Table Columns show the case today: both compute the
+  track table's columns with `TrackTable::compute` for the version at the
+  cursor, one asked for by the `find_points` tool and one started by the
+  Track Table panel.
+
+The per-task `Job` closure goes with it. Today each starter builds a `Job`
+(`Box<dyn FnOnce(&Progress) -> Finished + Send>`) that captures its inputs,
+and the job returns one of fifteen `Finished` variants. The common one is
+`Finished::Produced { value, map, version_label, text }`: the next value, its
+`PointMap`, the version's label and the Action Log sentence. The others
+carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
+report beside the value (`BundleAdjusted`, `FilledSurfaceGaps`,
+`SwitchedCamera`), and the like. Under the runner these are the run's
+outputs, each handled by its port role, the index map, and the report's
+summary sentence, so the thirteen `*_job` methods of the whole-reconstruction
+edits, and the job builders of the other tasks, are removed.
+
+### Every constant as an op
+
+`Operation` has 37 constants, all listed in `Operation::ALL`:
+
+| Constants | As ops |
+|-----------|--------|
+| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Refit All Points, Refine All Normals, Fill Surface Gaps, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (16) | ops whose output `Replaces` the reconstruction; slow cost class |
+| Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
+| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal, Grid Plane Normal (5) | the same, and exactly the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
+| Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
+| Find Points (1) | an op with `Side` output only: the track table columns the cache lacks |
+| Live Evaluation (1) | a `Side`-output op run quietly: one bench track evaluated against its current inputs |
+| Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
+| Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
+| Build SIFT Files, Build Index Files (2) | workspace ops, whose outputs are files: the `.sift` files of the node's images, and the `.kdf` index and cluster-patches file beside its `.sfmr` |
+| Track Table Columns, Track Table Reference Picks, Build Mipmaps (3) | **internal ops**: they implement `DynOp` and run through the same queues, but are registered as internal, hidden from MCP, Python and the menus. A registration test checks that every internal op is run only quietly |
+
 ## Pipelines
 
 A pipeline is data:
@@ -451,10 +544,15 @@ value are that record's natural form.
   reports. These are the viewer edits in [gui/edits/](../gui/edits/README.md)
   and the `sfm xform` steps, which overlap.
 - **Then**: analyses, whose outputs are reports.
+- **With the background queue's refactor**: every task the viewer's
+  background queues run
+  ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
+  That brings two workspace steps in, Build SIFT Files and Build Index
+  Files, and the viewer's internal tasks as internal ops.
 - **Not ops**: the MCP tools that control the viewer itself (the camera, the
   selection, screenshots, the layout).
-- **Later**: workspace steps (`sfm sift`, `sfm match`, `sfm solve`), whose
-  inputs and outputs are files in a workspace.
+- **Later**: the other workspace steps (`sfm match`, `sfm solve`, and the
+  `sfm sift` command), whose inputs and outputs are files in a workspace.
 
 ## Open questions
 
@@ -462,10 +560,32 @@ value are that record's natural form.
   be `masked_plane_normal` and so on. Either keep the old names as aliases
   for one release or switch at once, and record the choice in
   [GLOSSARY.md](../GLOSSARY.md).
-- **`background::Operation`.** The viewer already has
-  `background::Operation`, a kind of background task, which an `Op` would
-  sit beside. Whether one of them is renamed, and the glossary entry that
-  tells the two apart, are to be settled before code is written.
+- **The locks of Build SIFT Files and Build Index Files.** Both lock their
+  node though their output is files. Neither
+  [gui/background-tasks.md](../gui/background-tasks.md) nor
+  [gui/index-files.md](../gui/index-files.md) nor
+  [gui/sift-index.md](../gui/sift-index.md) states why for these two; the
+  code shows it:
+  - Build SIFT Files can push a version: when the node's workspace
+    definition names another feature tool, a build that wrote every file
+    pushes a switch of the definition to the `sfmtool` tool
+    ([`sift_files.rs`](../../crates/sfm-explorer/src/sift_files.rs)). A task
+    that pushes a version locks its node.
+  - Build Index Files pushes no version ("Neither building nor opening nor
+    closing is a version", [gui/sift-index.md](../gui/sift-index.md)). Its
+    job reads the node's image names and `.sift` files from the version at
+    the cursor when it is queued (`BuildPlan::of` in
+    [`sift_index.rs`](../../crates/sfm-explorer/src/sift_index.rs)), and the
+    files it writes are installed on that node and classified against it.
+    The lock keeps that version at the cursor, and the node open, until the
+    files land, which is the general rule
+    [gui/background-tasks.md](../gui/background-tasks.md) states for a job
+    that captures the value at the cursor.
+
+  The two ways to keep this under `Op`: declare `locks` explicitly on these
+  two ops, or give each a `Replaces` port of a new object kind for the
+  node's attached file set (its `.sift` files, its index and its
+  cluster-patches file), which states the reason in the type. Not decided.
 - **How the CLI spells an op choice.** Nested flags with `--param`, a call
   syntax such as `--refine-normals normal=masked_plane_normal(...)`, or
   settings only through a pipeline file. The maintainer leans to a pipeline
@@ -495,3 +615,10 @@ One op at a time, each step leaving every surface working:
    Track View for the normal buttons and in a Refine All Normals dialog.
 3. Evaluate the schema, the sheet and the registration tests on that one
    family before moving any further op.
+4. Move the viewer's background queues onto `DynOp`
+   ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
+   This need not wait for every op: an adapter, a `DynOp` that wraps an
+   existing `Operation` constant and its `Job`, lets the queues, the
+   Background Tasks panel, the lock and the cancel test run on `DynOp` while
+   the constants are converted one at a time, and the adapter and
+   `background::Operation` are removed with the last of them.
