@@ -429,13 +429,14 @@ A single `pending_click: Option<[u32; 2]>` field with a `pending_click_is_alt: b
 flag tracks whether a click needs to be resolved.
 
 On click result:
-- **Alt+Click**: Uses `depth` to set orbit target via `apply_pick_result()`
-- **Any click**: Uses `pick` to select frustums, under the interaction rules
+- **Alt+Click**: Uses `depth` to set orbit target via `apply_pick_result()`,
+  and selects nothing ([viewport-navigation.md](viewport-navigation.md#depth-under-cursor-auto-targeting))
+- **Any other click**: Uses `pick` to select frustums, under the interaction rules
   ([interaction-rules.md](interaction-rules.md)):
   - Click a frustum: G1 (`selected_image = Some(idx)`).
   - Double-click a frustum: G2, enter camera view through its image, or
     switch camera when already in camera view.
-  - Click background (neither Alt nor Ctrl held): G1, which clears the
+  - Click background (Ctrl not held): G1, which clears the
     selection.
 
 ### Why GPU picking over CPU ray testing

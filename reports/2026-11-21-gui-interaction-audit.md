@@ -125,6 +125,16 @@ Alt+click sets the orbit target from the depth under the pointer and also
 selects what is there (`app.rs:1283-1336`). `viewport-navigation.md` mentions
 only the target. Either the spec says it selects, or the click stops selecting.
 
+> _Status (2026-12-19): **Done** — confirmed: an Alt+click on a point or a
+> frustum set the target and selected it too, and an Alt double-click staged
+> the point's track or entered camera view, while an Alt+click on empty space
+> already cleared nothing. The click stops selecting: Alt+click is a navigation
+> gesture, and a G1 click never moves the 3D view. The click handling moved
+> into `apply_viewport_click`, whose Alt branch sets the target and returns.
+> Test `an_alt_click_in_the_3d_view_selects_nothing`; specs
+> `viewport-navigation.md`, `camera-views.md` and `architecture.md` updated,
+> branch `fix-1219-02-alt-click-selects`._
+
 ### 8. Zoom to fit has no Move Camera check
 
 G4: nothing moves the 3D view while a camera is held for Move Camera.

@@ -262,6 +262,72 @@ fn a_ctrl_click_on_the_selected_point_deselects_it() {
     assert!(state.scene[0].history.current_bench().entries().is_empty());
 }
 
+// ── An Alt+click in the 3D view ─────────────────────────────────────────
+
+/// A viewer holding a click read back at its pixel, made with Alt held or
+/// not, single or double.
+fn clicked(alt: bool, double: bool) -> crate::viewer_3d::Viewer3D {
+    let mut viewer = crate::viewer_3d::Viewer3D::new();
+    viewer.pending_click_is_alt = alt;
+    viewer.pending_click_is_double = double;
+    viewer.pending_click_kind = Click::Select;
+    viewer
+}
+
+/// Resolve the click `viewer` holds against `pick`, with no depth under it.
+fn resolve(
+    state: &mut AppState,
+    viewer: &mut crate::viewer_3d::Viewer3D,
+    pick: Option<crate::scene_renderer::PickTarget>,
+) {
+    super::apply_viewport_click(state, viewer, [10, 10], None, pick, 0.0);
+}
+
+/// An Alt+click sets the orbit target and is not one of G1's clicks, which
+/// never move the 3D view: on a point or a frustum it selects nothing, on
+/// empty space it clears nothing, and an Alt double-click stages no track and
+/// enters no camera view. The same clicks without Alt do each of those, so
+/// the fixture is one in which they can happen.
+#[test]
+fn an_alt_click_in_the_3d_view_selects_nothing() {
+    use crate::scene_renderer::PickTarget;
+    let (mut state, id) = edits::adjustable_state();
+    let point = PointRef::new(id, 11);
+    let image = ImageRef::new(id, 1);
+    let before = texts(&state);
+
+    for double in [false, true] {
+        let mut viewer = clicked(true, double);
+        resolve(&mut state, &mut viewer, Some(PickTarget::Point(point)));
+        resolve(&mut state, &mut viewer, Some(PickTarget::Image(image)));
+        assert_eq!(state.selected_point, None, "double: {double}");
+        assert_eq!(state.selected_image, None, "double: {double}");
+        assert!(viewer.camera_view.is_none(), "double: {double}");
+        assert!(viewer.pending_camera_view().is_none(), "double: {double}");
+    }
+    assert!(state.scene[0].history.current_bench().entries().is_empty());
+    assert_eq!(texts(&state), before, "an Alt+click wrote a row");
+
+    let mut viewer = clicked(false, false);
+    resolve(&mut state, &mut viewer, Some(PickTarget::Point(point)));
+    assert_eq!(state.selected_point, Some(point));
+    resolve(&mut state, &mut clicked(true, false), None);
+    assert_eq!(
+        state.selected_point,
+        Some(point),
+        "an Alt+click on empty space cleared the point"
+    );
+    resolve(&mut state, &mut viewer, None);
+    assert_eq!(state.selected_point, None, "a click on empty space kept it");
+
+    let mut viewer = clicked(false, true);
+    resolve(&mut state, &mut viewer, Some(PickTarget::Image(image)));
+    assert_eq!(state.selected_image, Some(image));
+    assert!(viewer.camera_view.is_some() || viewer.pending_camera_view().is_some());
+    resolve(&mut state, &mut viewer, Some(PickTarget::Point(point)));
+    assert_eq!(state.scene[0].history.current_bench().entries().len(), 1);
+}
+
 // ── The `,` / `.` image-step keys ───────────────────────────────────────
 
 /// A demo node, selected, with the panel structs a frame's shortcuts need.
