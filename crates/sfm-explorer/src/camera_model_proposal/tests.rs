@@ -589,7 +589,7 @@ fn the_nodes_other_edits_are_refused_while_a_proposal_is_open() {
     let why = state.delete_points(id, &[0]).expect_err("greyed");
     assert_eq!(why, PROPOSAL_OPEN_HINT);
     let why = state
-        .start_retriangulate_all_points(id)
+        .start_retriangulate_all_points(id, crate::state::edits::RetriangulateFit::AllObservations)
         .expect_err("greyed");
     assert_eq!(why, PROPOSAL_OPEN_HINT);
     let menu = state.image_menu(id).expect("a menu");
@@ -610,7 +610,9 @@ fn the_nodes_other_edits_are_refused_while_a_proposal_is_open() {
 #[test]
 fn switch_model_is_greyed_for_the_three_reasons() {
     let (mut state, id) = spline_state();
-    state.start_retriangulate_all_points(id).expect("starts");
+    state
+        .start_retriangulate_all_points(id, crate::state::edits::RetriangulateFit::AllObservations)
+        .expect("starts");
     let why = state
         .switch_model_refusal(CameraRef::new(id, 1))
         .expect("busy");

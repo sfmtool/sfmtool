@@ -1298,3 +1298,38 @@ fn stated_bits_stand_on_the_heights_the_edit_leaves() {
         Err(EditError::PatchSurface(m)) if m.contains("no patch surface")
     ));
 }
+
+// ── The base's median noise ─────────────────────────────────────────────
+
+/// A measurement of the base's median noise that is cancelled reports the
+/// cancel and keeps nothing, so the next call measures; one that completes is
+/// kept, and a later call reads it without measuring, cancelled or not.
+#[test]
+fn a_cancelled_median_noise_is_reported_and_not_kept() {
+    use std::sync::atomic::AtomicBool;
+    let recon = crate::analysis::reprojection_noise::tests::noisy_demo(50, [0.5, 0.5], 12);
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let flag = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&flag);
+
+    assert!(matches!(
+        edited.base_median_noise_px(&cancelled),
+        Err(ReconstructionError::Cancelled)
+    ));
+    assert_eq!(edited.base_measures.median_noise_px.get(), None);
+
+    let sigma = edited
+        .base_median_noise_px(&Progress::none())
+        .expect("measured")
+        .expect("the demo has residuals");
+    assert_eq!(
+        edited.base_measures.median_noise_px.get(),
+        Some(&Some(sigma))
+    );
+    // A version sharing the base reads what was kept, without measuring.
+    let version = edited.clone();
+    assert_eq!(
+        version.base_median_noise_px(&cancelled).unwrap(),
+        Some(sigma)
+    );
+}

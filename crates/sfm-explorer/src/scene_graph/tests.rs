@@ -3965,10 +3965,12 @@ fn the_bundle_adjust_entry_is_greyed_while_the_node_is_busy() {
     state.finish_background_tasks();
 }
 
-/// `Retriangulate All Points` is live on a node whose observations carry a
-/// pixel, and reports the node it was opened on.
+/// `Retriangulate All Points ▸` is live on a node whose observations carry a
+/// pixel, opens on `All Observations` then `Consensus`, and each entry
+/// reports the node it was opened on with its own fit.
 #[test]
 fn the_retriangulate_entry_is_live_on_a_node_with_keypoints() {
+    use crate::state::edits::RetriangulateFit;
     let mut state = resectable_scene();
     let (mut panel, ctx) = settled(&mut state);
     let id = state.scene[0].id;
@@ -3981,13 +3983,55 @@ fn the_retriangulate_entry_is_live_on_a_node_with_keypoints() {
         "the reconstruction row's menu offered no {}",
         super::menus::RETRIANGULATE_ALL_POINTS
     );
+    // Opening the submenu runs nothing.
     let response = click(
         &mut panel,
         &ctx,
         &mut state,
         row_id(id, "retriangulate_all_points"),
     );
-    assert_eq!(response.retriangulate_all_points, Some(id));
+    assert_eq!(
+        response.retriangulate_all_points, None,
+        "the submenu ran a fit"
+    );
+    run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    let all = panel
+        .hit_rect(row_id(id, "retriangulate_all_points_all_observations"))
+        .expect("the submenu offered All Observations");
+    let consensus = panel
+        .hit_rect(row_id(id, "retriangulate_all_points_consensus"))
+        .expect("the submenu offered Consensus");
+    assert!(
+        consensus.top() >= all.bottom() - 1.0,
+        "Consensus is not under All Observations"
+    );
+
+    for (name, fit) in [
+        (
+            "retriangulate_all_points_all_observations",
+            RetriangulateFit::AllObservations,
+        ),
+        (
+            "retriangulate_all_points_consensus",
+            RetriangulateFit::CONSENSUS,
+        ),
+    ] {
+        let (mut panel, ctx) = settled(&mut state);
+        open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+        click(
+            &mut panel,
+            &ctx,
+            &mut state,
+            row_id(id, "retriangulate_all_points"),
+        );
+        run_frame(&mut panel, &ctx, &mut state, Vec::new());
+        let response = click(&mut panel, &ctx, &mut state, row_id(id, name));
+        assert_eq!(
+            response.retriangulate_all_points,
+            Some((id, fit)),
+            "{name} reported another node or another fit"
+        );
+    }
 }
 
 /// On a node whose observations are `.sift` feature indexes it is drawn and

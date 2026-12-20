@@ -282,36 +282,70 @@ fn show_bundle_adjust_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeO
     }
 }
 
-/// What the entry that re-solves every point of a node is called, in the menu
-/// and in the tests that aim at it.
+/// What the submenu that re-solves every point of a node is called, in the
+/// menu and in the tests that aim at it.
 pub(crate) const RETRIANGULATE_ALL_POINTS: &str = "Retriangulate All Points";
 
-/// `Retriangulate All Points`: every point of the node re-read from its own
-/// observations, at the poses and the lenses the value already holds.
+/// What the hover text of each entry says after the fit it reads.
+const RETRIANGULATE_HOVER_TAIL: &str = "as one version. Moves no camera. Runs on a worker thread \
+     and can be cancelled; Undo (Ctrl+Z) puts the geometry back.";
+
+/// `Retriangulate All Points ▸`: every point of the node re-read from its own
+/// observations, at the poses and the lenses the value already holds, by the
+/// fit the entry names: `All Observations` or `Consensus`.
 ///
+/// A submenu of the two fits, as `Refine All Normals ▸` is of its steps.
 /// Greyed rather than hidden when it cannot run, for the reason
 /// [`show_convert_entry`] is, and on `AppState`'s own sentence so the greyed
-/// entry and a call that asks anyway give one answer.
+/// entry and a call that asks anyway give one answer; greyed as a plain
+/// button, since a greyed submenu would not show why.
 fn show_retriangulate_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
-    let refusal = crate::state::edits::retriangulate_refusal(node, out.edit_refusal(node.id));
-    let entry = ui
-        .add_enabled(
-            refusal.is_none(),
-            egui::Button::new(RETRIANGULATE_ALL_POINTS),
-        )
-        .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(
-            "Re-solve every point from its own observations at these poses and these lenses, \
-             as one version. Moves no camera. Runs on a worker thread and can be cancelled; Undo \
-             (Ctrl+Z) puts the geometry back.",
-        );
-    if out
-        .hit(row_id(node.id, "retriangulate_all_points"), entry)
-        .clicked()
-    {
-        out.response.retriangulate_all_points = Some(node.id);
-        ui.close();
+    use crate::state::edits::RetriangulateFit;
+    use crate::state::edits::{ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL};
+    let id = node.id;
+    if let Some(refusal) = crate::state::edits::retriangulate_refusal(node, out.edit_refusal(id)) {
+        let entry = ui
+            .add_enabled(false, egui::Button::new(RETRIANGULATE_ALL_POINTS))
+            .on_disabled_hover_text(refusal);
+        out.hit(row_id(id, "retriangulate_all_points"), entry);
+        return;
     }
+    let menu = crate::context_menu::submenu(ui, RETRIANGULATE_ALL_POINTS, |ui| {
+        let entries = [
+            (
+                RetriangulateFit::AllObservations,
+                ALL_OBSERVATIONS_LABEL,
+                "retriangulate_all_points_all_observations",
+                format!(
+                    "Re-solve every point from all of its observations at these poses and \
+                     these lenses, {RETRIANGULATE_HOVER_TAIL}"
+                ),
+            ),
+            (
+                RetriangulateFit::CONSENSUS,
+                CONSENSUS_LABEL,
+                "retriangulate_all_points_consensus",
+                format!(
+                    "Re-solve every point from the observations a majority of its track agree \
+                     on, within {} times the median noise of the reprojection errors, at these \
+                     poses and these lenses, {RETRIANGULATE_HOVER_TAIL} Keeps every \
+                     observation: the ones that disagree stay in their tracks and are counted, \
+                     and one is selected. A point no majority agrees on is left where it was.",
+                    sfmtool_core::geometry::bundle_adjust::MismatchOptions::default()
+                        .set_aside_sigmas
+                ),
+            ),
+        ];
+        for (fit, label, name, hover) in entries {
+            let entry = ui.button(label).on_hover_text(hover);
+            if out.hit(row_id(id, name), entry).clicked() {
+                out.response.retriangulate_all_points = Some((id, fit));
+                // Both levels, as `Refine All Normals ▸`'s entries close them.
+                egui::Popup::close_all(ui.ctx());
+            }
+        }
+    });
+    out.hit(row_id(id, "retriangulate_all_points"), menu.response);
 }
 
 /// What the entry that refits every point of a node is called, in the menu and

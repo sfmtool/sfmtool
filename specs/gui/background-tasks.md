@@ -65,7 +65,8 @@ candidates it found; the geometry search polls around reference construction,
 between scored views, and between appended candidates. The adjustment polls
 between its rounds and its iterations, the
 conversion between its three stages and the images of its `.sift` read, the
-retriangulation between its own three, and the index-files build, in its index
+retriangulation between its own three (and the consensus fit's also before
+each of its rounds), and the index-files build, in its index
 half, between the images it reads, as each leaf of the forest is placed, and
 between batches of the blocks it writes, and in its cluster-patches half in
 front of every query of the self-join, between the photographs it decodes and
@@ -175,6 +176,7 @@ pub(crate) struct Operation {
 | Drop colour model | slow | yes | no |
 | Clear inconsistent colour | slow | yes | no |
 | Retriangulate all points | slow | yes | no |
+| Retriangulate all points with the consensus fit | slow | yes | no |
 | Refit all points | slow | yes | no |
 | Refine all normals | slow | yes | no |
 | Fill surface gaps | slow | yes | no |

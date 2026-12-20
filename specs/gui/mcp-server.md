@@ -241,7 +241,7 @@ spelling").
 |------|------|--------------|
 | `delete_point` | write | Delete one 3D point and its track |
 | `delete_points` | write | Delete many 3D points of one reconstruction and their tracks, as one version |
-| `retriangulate_point` | write | Re-solve one 3D point from its own observations at the poses and lenses the reconstruction holds |
+| `retriangulate_point` | write | Re-solve one 3D point from its own observations at the poses and lenses the reconstruction holds, by every observation or by the consensus fit (`fit`) |
 | `retriangulate_all_points` | write | Re-solve every 3D point the same way, on a worker thread |
 | `refit_all_points` | write | Fit every 3D point to the render of its reference observation and commit it, as Track View's Fit and Commit do for one track, on a worker thread |
 | `refine_all_normals` | write | Turn every finite 3D point's patch to its masked-plane, grown-plane or pairwise-flow normal (`method`, masked-plane by default) and commit it, as Track View's Masked Plane Normal, Grown Plane Normal or Pairwise Flow Normal and Commit do for one track, on a worker thread |
@@ -5636,7 +5636,23 @@ reconstruction already holds, and no camera and no lens moves
 ```jsonc
 // retriangulate_point      { "reconstruction_label": "seoul_bull", "point": 1207 }
 // retriangulate_all_points { "reconstruction_label": "seoul_bull" }
+// retriangulate_point      { "reconstruction_label": "seoul_bull", "point": 1207,
+//                            "fit": "consensus" }
+// retriangulate_all_points { "reconstruction_label": "seoul_bull",
+//                            "fit": "consensus", "consensus_px": 2.0 }
 ```
+
+Both take `fit`, which of each point's observations the solve reads:
+`"all_observations"`, the default, reads every usable one, and `"consensus"`
+reads those a strict majority of its track agree on within a pixel bound,
+keeps every observation in its track, and selects one that disagrees
+([edits/retriangulate-point.md](edits/retriangulate-point.md) § "The consensus
+fit"), the entries `All Observations` and `Consensus` of the menus.
+`consensus_px` states the bound; without it the bound is 5 times the
+reconstruction's median noise, read again in rounds by
+`retriangulate_all_points`. A `consensus_px` that is not a finite, positive
+number, one given with the fit over every observation, and a `fit` the viewer
+does not know are refused in a sentence.
 
 `retriangulate_point` is a **point edit** and finishes inside the call: one
 track's rays are a microsecond of arithmetic whatever the reconstruction's size.
@@ -5654,20 +5670,27 @@ the point: first the verdict the observations supported, one of
 - `behind a camera that sees it, so at infinity`
 - `past the reprojection bar, so at infinity`
 - `too few observations to place, so left where it was`
+- `no place most of its observations agree on, so left where it was`
 
 then how many observations the cheirality prune left out where it left any out,
-then `unchanged` where the answer is the geometry the point had, and last `now
+then `unchanged` where the answer is the geometry the point had, then, under the
+consensus fit, how many disagreeing observations were kept, and last `now
 point N` where the point was rewritten and took index `N`. The verdict's words
 are `PointVerdict::label` in
 [`points.rs`](../../crates/sfmtool-core/src/reconstruction/triangulation/points.rs)
 the prune count and `unchanged` are `RetriangulateOutcome`'s `Display` in
 [`retriangulate.rs`](../../crates/sfmtool-core/src/reconstruction/triangulation/retriangulate.rs),
 and `AppState::retriangulate_point` in
-[`state/edits.rs`](../../crates/sfm-explorer/src/state/edits.rs) adds `now point
-N`, so the Action Log and the wire say the same words:
+[`state/edits.rs`](../../crates/sfm-explorer/src/state/edits.rs) adds the
+disagreeing count and `now point N`, and under the consensus fit names the fit
+in the label and the bound after it, so the Action Log and the wire say the
+same words:
 
 ```text
 Retriangulated point 1207 in seoul_bull: finite, now point 5310 (v3 → v4)
+Retriangulated point 1207 in seoul_bull with the consensus fit at 0.428 px
+(5 × median noise 0.086 px): finite, 1 disagreeing observation kept, now point
+5310 (v3 → v4)
 ```
 
 That status is the answer an agent came for: a call that moved nothing because
@@ -5676,7 +5699,8 @@ and the new index is the one the next call about the point has to name.
 
 `retriangulate_all_points` is a **bulk edit** that runs on a worker thread and
 answers the two ways `bundle_adjust` does, with `"operation": "Retriangulate all
-points"`. It deletes no point and creates none, so every index still means what
+points"`, or `"Retriangulate all points with the consensus fit"` under the
+consensus fit. It deletes no point and creates none, so every index still means what
 it meant, unless a point edit was pending, whose deleted slots close up first
 (§ "The editing family"); no cache is dropped for it until the version lands.
 It polls the cancel flag between its stages, so `cancel_background_tasks` stops
@@ -5685,8 +5709,34 @@ cancelled retriangulation pushes no version. Its `report` counts the per-point
 statuses: points moved, crossed to or from infinity, turned into directions by
 each rule (too thin, no depth at the noise level, behind a camera, past the
 reprojection bar), placed on the observations that agree, kept for too few
-observations, and held ([edits/retriangulate-point.md](edits/retriangulate-point.md)
+observations, left where they were with no consensus, disagreeing observations
+kept, and held ([edits/retriangulate-point.md](edits/retriangulate-point.md)
 § "The version").
+
+Under the consensus fit, either reply also carries a `consensus` object, in the
+indexes of the version the call pushed, with every observation still in its
+track (`mcp::edit::consensus_json`):
+
+```jsonc
+"consensus": {
+  "bound_px": 0.428,            // the bound the run read
+  "median_noise_px": 0.0856,    // what the default bound is 5 times; null for consensus_px
+  "moved_points": 272,
+  "no_consensus_count": 3,
+  "no_consensus_points": [41, 177, 230],   // left where they were
+  "disagreeing_count": 39,
+  "disagreeing_observations": [
+    { "point_index": 12, "observation": 4, "image_index": 9 }
+    // ...
+  ],
+  "selected": { "point_index": 98, "image_index": 3 }   // null where nothing was selected
+}
+```
+
+`observation` is the observation's position in its point's track. `selected` is
+what the run selected: the first disagreeing observation of the point with the
+most, as its point and its image, or, where none disagrees, the first point with
+no consensus, with `image_index` null.
 
 Both refuse in `AppState`'s own words, which are the words the greyed
 `Retriangulate All Points` entry in the Scene tree carries: a reconstruction

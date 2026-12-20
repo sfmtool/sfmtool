@@ -53,7 +53,7 @@ in the viewer, where the points they name can be selected and seen.
 Right-click a reconstruction's row in the Scene tree and choose `Fill Surface
 Gaps` (G3 of [../interaction-rules.md](../interaction-rules.md) opens the menu;
 the entry is a control, G10). The whole-reconstruction entries read `Bundle
-Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All
+Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
 Normals ▸`, `Fill Surface Gaps`, `Prune Covered Observations`. It sits
 directly under `Refine All Normals` because it is the same kind of run over
 the bench's steps, and reads the patch surfaces that entry's *Masked Plane*

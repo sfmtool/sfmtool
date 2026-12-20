@@ -227,15 +227,60 @@ pub(super) fn delete_points(state: &mut AppState, label: &str, points: &[u32]) -
 /// geometry is unchanged --
 /// and the new index a rewritten point took, so an agent learns what the
 /// observations supported and where to find the point next, not merely that
-/// something moved.
+/// something moved. Under the consensus fit the reply also carries a
+/// `consensus` object ([`consensus_json`]).
 pub(super) fn retriangulate_point(
     state: &mut AppState,
     label: &str,
     query: &PointQuery,
+    fit: crate::state::edits::RetriangulateFit,
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(label))?;
     let point = resolve_point_in(state, id, query)?;
-    edited(state, id, |state| state.retriangulate_point(point))
+    let mut found = None;
+    let mut reply = edited(state, id, |state| {
+        found = state.retriangulate_point(point, fit)?;
+        Ok(())
+    })?;
+    if let Some(found) = &found {
+        reply
+            .as_object_mut()
+            .expect("a version reply is an object")
+            .insert("consensus".into(), consensus_json(found));
+    }
+    Ok(reply)
+}
+
+/// The `consensus` object of a `retriangulate_point` or
+/// `retriangulate_all_points` reply under the consensus fit: the bound it
+/// read and the median noise a default bound is a multiple of (`null` for a
+/// bound the call gave), how many points moved, the points left where they
+/// were with no consensus and the disagreeing observations, each with its
+/// count, all in the indexes of the version the call pushed, and what the run
+/// selected (`null` where it selected nothing). Every observation is still in
+/// its track.
+pub(super) fn consensus_json(found: &crate::state::edits::ConsensusFound) -> Value {
+    json!({
+        "bound_px": found.bound.bound_px,
+        "median_noise_px": found.bound.median_noise_px,
+        "moved_points": found.moved,
+        "no_consensus_count": found.no_consensus.len(),
+        "no_consensus_points": found.no_consensus,
+        "disagreeing_count": found.disagreeing.len(),
+        "disagreeing_observations": found
+            .disagreeing
+            .iter()
+            .map(|d| json!({
+                "point_index": d.point,
+                "observation": d.observation,
+                "image_index": d.image,
+            }))
+            .collect::<Vec<_>>(),
+        "selected": found.selected.map(|s| json!({
+            "point_index": s.point,
+            "image_index": s.image,
+        })),
+    })
 }
 
 /// `retriangulate_all_points`: start the whole-value retriangulation, and
@@ -246,14 +291,19 @@ pub(super) fn retriangulate_point(
 /// track, so a large node outlives [`REPLY_DIRECTLY_WITHIN`] and answers with a
 /// [`BackgroundReply`] the frame resolves. A refusal to begin is immediate and
 /// in `AppState`'s own words, which are the words the greyed menu entry
-/// carries.
-pub(super) fn retriangulate_all_points(state: &mut AppState, label: &str) -> super::Outcome {
+/// carries. Under the consensus fit the version's reply also carries a
+/// `consensus` object ([`consensus_json`]).
+pub(super) fn retriangulate_all_points(
+    state: &mut AppState,
+    label: &str,
+    fit: crate::state::edits::RetriangulateFit,
+) -> super::Outcome {
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,
         Err(error) => return super::Outcome::Done(Err(error)),
     };
     let since = state.action_log.revision();
-    match state.start_retriangulate_all_points(id) {
+    match state.start_retriangulate_all_points(id, fit) {
         Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
         Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
             unchanged_reply(state, id, since)
@@ -1143,6 +1193,11 @@ pub(super) fn background_reply(
                     // they set aside.
                     if let Some(passes) = outcome.adjusted_passes.as_deref() {
                         object.insert("passes".into(), passes_json(passes));
+                    }
+                    // A retriangulation by the consensus fit says what it
+                    // found and what it selected.
+                    if let Some(found) = outcome.consensus_found.as_deref() {
+                        object.insert("consensus".into(), consensus_json(found));
                     }
                     // A run of Fill Surface Gaps says what it found and lists
                     // its fill-ins, worst first, whether or not it wrote one.

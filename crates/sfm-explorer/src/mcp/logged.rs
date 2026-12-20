@@ -189,6 +189,7 @@ impl Command {
             }
             | Command::RetriangulateAllPoints {
                 reconstruction_label,
+                ..
             }
             | Command::RefitAllPoints {
                 reconstruction_label,

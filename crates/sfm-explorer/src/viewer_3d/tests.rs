@@ -285,6 +285,28 @@ fn click_entry(
     }
 }
 
+/// Choose `entry` of the point menu's `Retriangulate Point ▸`: open the
+/// submenu with a click on its item, let a frame lay its entries out, and
+/// click the entry.
+fn choose_retriangulate(
+    viewer: &mut Viewer3D,
+    ctx: &egui::Context,
+    state: &mut AppState,
+    pick: Option<PickTarget>,
+    entry: &str,
+) {
+    click_entry(viewer, ctx, state, pick, None, RETRIANGULATE_POINT_LABEL);
+    assert_eq!(viewer.point_menu, None, "opening the submenu ran a fit");
+    let at = viewer
+        .menu_entry_rects
+        .iter()
+        .find(|(text, _)| *text == RETRIANGULATE_POINT_LABEL)
+        .map(|(_, rect)| rect.center())
+        .expect("the submenu's item");
+    run_frame(viewer, ctx, state, Vec::new(), at, pick, None);
+    click_entry(viewer, ctx, state, pick, None, entry);
+}
+
 #[test]
 fn a_right_click_on_a_point_opens_its_menu_and_names_the_point() {
     let (mut viewer, ctx, mut state) = settled();
@@ -753,22 +775,27 @@ fn choosing_an_image_menu_entry_reports_the_image_the_menu_opened_on() {
     );
 }
 
+/// `Retriangulate Point ▸` opens on `All Observations` and `Consensus`, and
+/// each reports the point the menu was opened on with its own fit.
 #[test]
 fn choosing_retriangulate_reports_the_point_the_menu_opened_on() {
+    use crate::state::edits::{RetriangulateFit, ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL};
     let (mut viewer, ctx, mut state) = settled();
     let point = picked(&state);
     let pick = Some(PickTarget::Point(point));
-    right_click(&mut viewer, &ctx, &mut state, pick, None);
-    viewer.point_menu = None;
-    click_entry(
-        &mut viewer,
-        &ctx,
-        &mut state,
-        pick,
-        None,
-        RETRIANGULATE_POINT_LABEL,
-    );
-    assert_eq!(viewer.point_menu, Some(PointGesture::Retriangulate(point)));
+    for (entry, fit) in [
+        (ALL_OBSERVATIONS_LABEL, RetriangulateFit::AllObservations),
+        (CONSENSUS_LABEL, RetriangulateFit::CONSENSUS),
+    ] {
+        right_click(&mut viewer, &ctx, &mut state, pick, None);
+        viewer.point_menu = None;
+        choose_retriangulate(&mut viewer, &ctx, &mut state, pick, entry);
+        assert_eq!(
+            viewer.point_menu,
+            Some(PointGesture::Retriangulate(point, fit)),
+            "{entry}"
+        );
+    }
 }
 
 /// The viewport's half of the double-click: the click is recorded with the
@@ -1266,6 +1293,71 @@ fn a_busy_node_greys_both_entries() {
         EDIT_ON_BENCH_LABEL,
     );
     assert_eq!(viewer.point_menu, None, "a greyed entry cannot be chosen");
+    // And `Retriangulate Point` is a greyed item, not a submenu: a click
+    // on it opens neither of its fits.
+    let at = viewer
+        .menu_entry_rects
+        .iter()
+        .find(|(text, _)| *text == RETRIANGULATE_POINT_LABEL)
+        .map(|(_, rect)| rect.center())
+        .expect("the greyed item");
+    click_entry(
+        &mut viewer,
+        &ctx,
+        &mut state,
+        pick,
+        busy,
+        RETRIANGULATE_POINT_LABEL,
+    );
+    run_frame(&mut viewer, &ctx, &mut state, Vec::new(), at, pick, busy);
+    assert!(
+        !viewer
+            .menu_entry_rects
+            .iter()
+            .any(|(text, _)| *text == crate::state::edits::ALL_OBSERVATIONS_LABEL),
+        "a busy node's retriangulation opened its fits"
+    );
+    assert_eq!(viewer.point_menu, None, "a greyed entry cannot be chosen");
+}
+
+/// On a node whose observations carry no pixel, `Retriangulate Point` is a
+/// greyed item rather than a submenu, on the edit's own gate (G3): a click on
+/// it opens neither fit and asks for nothing.
+#[test]
+fn retriangulate_point_is_greyed_on_a_node_with_no_pixel_per_observation() {
+    let mut state = AppState::new();
+    state.append_node(SceneNode::demo(
+        crate::test_support::without_inline_keypoints(SfmrReconstruction::demo(64)),
+    ));
+    assert!(crate::state::edits::retriangulate_refusal(&state.scene[0], None).is_some());
+    let (mut viewer, ctx, mut state) = settled_over(state);
+    let point = picked(&state);
+    let pick = Some(PickTarget::Point(point));
+    right_click(&mut viewer, &ctx, &mut state, pick, None);
+    let at = viewer
+        .menu_entry_rects
+        .iter()
+        .find(|(text, _)| *text == RETRIANGULATE_POINT_LABEL)
+        .map(|(_, rect)| rect.center())
+        .expect("drawn rather than hidden");
+    viewer.point_menu = None;
+    click_entry(
+        &mut viewer,
+        &ctx,
+        &mut state,
+        pick,
+        None,
+        RETRIANGULATE_POINT_LABEL,
+    );
+    run_frame(&mut viewer, &ctx, &mut state, Vec::new(), at, pick, None);
+    assert!(
+        !viewer
+            .menu_entry_rects
+            .iter()
+            .any(|(text, _)| *text == crate::state::edits::ALL_OBSERVATIONS_LABEL),
+        "a node with no pixel per observation offered its fits"
+    );
+    assert_eq!(viewer.point_menu, None);
 }
 
 // ---- The bench figure's handles --------------------------------------------
@@ -3140,15 +3232,20 @@ fn the_set_endpoint_entries_are_greyed_on_a_point_with_no_reference_pixel() {
     // again, still runs.
     right_click(&mut viewer, &ctx, &mut state, pick, None);
     viewer.point_menu = None;
-    click_entry(
+    choose_retriangulate(
         &mut viewer,
         &ctx,
         &mut state,
         pick,
-        None,
-        RETRIANGULATE_POINT_LABEL,
+        crate::state::edits::ALL_OBSERVATIONS_LABEL,
     );
-    assert_eq!(viewer.point_menu, Some(PointGesture::Retriangulate(point)));
+    assert_eq!(
+        viewer.point_menu,
+        Some(PointGesture::Retriangulate(
+            point,
+            crate::state::edits::RetriangulateFit::AllObservations
+        ))
+    );
 }
 
 // ── New Measurement from Here ───────────────────────────────────────────

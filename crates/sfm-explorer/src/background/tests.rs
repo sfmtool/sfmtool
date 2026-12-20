@@ -700,6 +700,12 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Drop colour model", Slow, true, false),
         ("Clear inconsistent colour", Slow, true, false),
         ("Retriangulate all points", Slow, true, false),
+        (
+            "Retriangulate all points with the consensus fit",
+            Slow,
+            true,
+            false,
+        ),
         ("Refit all points", Slow, true, false),
         ("Refine all normals", Slow, true, false),
         ("Fill surface gaps", Slow, true, false),
@@ -1082,10 +1088,18 @@ fn real_task(operation: Operation) -> RealTask {
         // Every point re-solved, over the adjustment's own fixture: it needs
         // exactly what the adjustment needs -- a pixel per observation and at
         // least one posed image.
-        "Retriangulate all points" => {
+        // The consensus fit over the same fixture, at the default bound, which
+        // measures the median noise and runs in rounds.
+        "Retriangulate all points" | "Retriangulate all points with the consensus fit" => {
+            use crate::state::edits::RetriangulateFit;
             let (state, id) = adjustable();
+            let fit = if operation == Operation::RETRIANGULATE_ALL_POINTS {
+                RetriangulateFit::AllObservations
+            } else {
+                RetriangulateFit::CONSENSUS
+            };
             let job = state
-                .retriangulate_all_points_job(id)
+                .retriangulate_all_points_job(id, fit)
                 .expect("the fixture is well posed");
             RealTask {
                 state,

@@ -51,7 +51,7 @@ for a reviewer to ask for afterwards
 
 Right-click a reconstruction row in the Scene Graph tree and choose
 `Prune Covered Observations`. It sits directly under `Fill Surface Gaps`,
-after the entries that re-read the points (`Retriangulate All Points`, `Refit
+after the entries that re-read the points (`Retriangulate All Points ▸`, `Refit
 All Points`, `Refine All Normals ▸`) and the one that adds to them, because it
 is what a reviewer reaches for with them: they re-read what each track says,
 and this decides which tracks should still be saying it.

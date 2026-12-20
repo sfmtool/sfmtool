@@ -433,6 +433,16 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
          the shared median of the residual norms it gathers",
     ),
     (
+        "sfmtool-core/src/analysis/reprojection_noise.rs",
+        "median_noise_px",
+        "delegates: a reconstruction's residual norms handed to `median_noise`",
+    ),
+    (
+        "sfmtool-core/src/reconstruction/edited.rs",
+        "base_median_noise_px",
+        "delegates: the base's `median_noise_px`, kept once measured",
+    ),
+    (
         "sfmtool-core/src/numeric.rs",
         "median_in_place",
         "the shared median itself",

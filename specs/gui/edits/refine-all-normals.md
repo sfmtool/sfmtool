@@ -50,7 +50,7 @@ Normals ▸`, a submenu of three entries, one per normal step:
 Each entry is named as Track View names its step, less the *Normal* the
 submenu already says, and runs that step at its default options, the ones
 Track View's entry runs. The whole-reconstruction entries read `Bundle
-Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All
+Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
 Normals ▸`, `Fill Surface Gaps`, `Prune Covered Observations`. It sits directly under `Refit All
 Points` because it is the same kind of run over the bench's steps: the refit
 moves each point and keeps the way it faces, this turns each patch and keeps

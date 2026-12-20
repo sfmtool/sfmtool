@@ -43,13 +43,13 @@ use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
 };
 use sfmtool_core::reconstruction::triangulation::{
-    retriangulate_points, PointVerdict, RetriangulateError, RetriangulateOptions,
-    RetriangulateReport, RetriangulateWhich,
+    retriangulate_points, PointVerdict, RetriangulateOptions, RetriangulateReport,
+    RetriangulateWhich,
 };
 use sfmtool_core::{EditedReconstruction, RowMap, SfmrReconstruction};
 
 use crate::action_log::{version_step_text, Kind};
-use crate::background::{Finished, Job, Operation};
+use crate::background::{Finished, Job, Operation, Retriangulated};
 use crate::document::{PointMap, VersionSerial};
 use crate::progress::Collector;
 use crate::scene::{ImageRef, PointRef, ReconId};
@@ -106,11 +106,12 @@ pub(crate) fn convert_refusal(
 /// Why `node` cannot be retriangulated, or `None` when it can.
 ///
 /// The two reasons a caller can see without solving anything, and they are the
-/// core operation's own refusals ([`RetriangulateError`]) asked before the
-/// gesture rather than after it: the observations carry no pixel to cast a ray
-/// through, and no image carries a pose. How many cameras the posed images are
-/// taken through is not a reason: each observation is solved through its own
-/// image's camera.
+/// core operation's own refusals
+/// ([`RetriangulateError`](sfmtool_core::reconstruction::triangulation::RetriangulateError))
+/// asked before the gesture rather than after it: the observations carry no
+/// pixel to cast a ray through, and no image carries a pose. How many cameras
+/// the posed images are taken through is not a reason: each observation is
+/// solved through its own image's camera.
 ///
 /// A free function over the node and the busy sentence for the reason
 /// [`convert_refusal`] is one: the Scene tree's menu is drawn inside a walk
@@ -618,6 +619,22 @@ fn retriangulate_summary(report: &RetriangulateReport) -> String {
             ", {kept} left where they were for too few observations"
         ));
     }
+    // The consensus fit's two counts, both zero under the fit over every
+    // observation: the points no majority agrees on, which keep their
+    // geometry, and the observations it found disagreeing, which stay in
+    // their tracks.
+    let no_consensus = report.with_verdict(PointVerdict::NoConsensus);
+    if no_consensus > 0 {
+        text.push_str(&format!(
+            ", {no_consensus} left where they were with no consensus"
+        ));
+    }
+    if !report.disagreeing.is_empty() {
+        text.push_str(&format!(
+            ", {}",
+            retriangulate_fit::disagreeing_kept(report.disagreeing.len())
+        ));
+    }
     let held = report.held();
     if held > 0 {
         text.push_str(&format!(", {held} held"));
@@ -886,6 +903,7 @@ mod inconsistent_colour;
 mod patch_surfaces;
 mod refine_all_normals;
 mod refit_all_points;
+mod retriangulate_fit;
 mod sort_images;
 mod switch_camera_model;
 
@@ -908,6 +926,9 @@ pub(crate) use inconsistent_colour::{
 pub(crate) use patch_surfaces::{drop_patch_surfaces_refusal, to_patch_surfaces_refusal};
 pub(crate) use refine_all_normals::{refine_refusal, RefineAllNormalsStep};
 pub(crate) use refit_all_points::refit_refusal;
+pub(crate) use retriangulate_fit::{
+    ConsensusFound, RetriangulateFit, ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL,
+};
 pub(crate) use sort_images::{sort_images_refusal, SORT_IMAGES_BY_NAME};
 
 #[cfg(feature = "mcp")]
@@ -944,9 +965,9 @@ pub(crate) enum PointGesture {
     /// `Edit on Bench` was chosen, or the point was double-clicked: put its
     /// track on the bench and show Track View.
     EditOnBench(PointRef),
-    /// `Retriangulate Point` was chosen: re-solve this point from its own
-    /// observations.
-    Retriangulate(PointRef),
+    /// An entry of `Retriangulate Point ▸` was chosen: re-solve this point
+    /// from its own observations, by the fit the entry names.
+    Retriangulate(PointRef, RetriangulateFit),
     /// `Set Endpoint A Here` or `Set Endpoint B Here` was chosen: set that
     /// endpoint of the focused measurement item to the pixel that shows this
     /// spot on the point.
@@ -1053,7 +1074,7 @@ impl AppState {
     pub(crate) fn apply_point_gesture(&mut self, request: PointGesture, from: crate::dock::Tab) {
         let point = match request {
             PointGesture::EditOnBench(point)
-            | PointGesture::Retriangulate(point)
+            | PointGesture::Retriangulate(point, _)
             | PointGesture::SavePatch(point) => point,
             PointGesture::SetEndpointHere(spot, _) | PointGesture::NewMeasurementHere(spot) => {
                 spot.point
@@ -1071,8 +1092,8 @@ impl AppState {
                     Err(why) => self.action_log.fail(Kind::Bench, why),
                 }
             }
-            PointGesture::Retriangulate(point) => {
-                let _ = self.retriangulate_point(point);
+            PointGesture::Retriangulate(point, fit) => {
+                let _ = self.retriangulate_point(point, fit);
             }
             // After the selection: a point on the item's node keeps the item
             // focused, and one on another node has unfocused it, so the step
@@ -1108,17 +1129,32 @@ impl AppState {
     /// answer is the geometry it has is not rewritten, says `unchanged`, and
     /// keeps its index.
     ///
+    /// `fit` says which of the point's observations the solve reads. Under the
+    /// consensus fit the sentence also states the bound and counts the
+    /// disagreeing observations, every one of which stays in the track, and
+    /// once the row is written the run selects what it found
+    /// ([`AppState::select_consensus_found`]); what it found is returned, for
+    /// the wire's reply.
+    ///
     /// See `specs/gui/edits/retriangulate-point.md`.
-    pub(crate) fn retriangulate_point(&mut self, point: PointRef) -> Result<(), String> {
+    pub(crate) fn retriangulate_point(
+        &mut self,
+        point: PointRef,
+        fit: RetriangulateFit,
+    ) -> Result<Option<ConsensusFound>, String> {
         let started = Instant::now();
         // The level the Action Log toolbar's checkbox last left, read as the
         // operation starts so that a change to it takes effect on the next one.
         let collector = Collector::new(self.action_log.detailed_timing());
-        match self.retriangulate_point_inner(point, &collector) {
-            Ok(message) => {
+        match self.retriangulate_point_inner(point, fit, &collector) {
+            Ok((message, mut found)) => {
                 self.action_log
                     .record_done(Kind::Edit, started, message, collector.take());
-                Ok(())
+                // After the row, as a commit selects the point it wrote.
+                if let Some(found) = found.as_mut() {
+                    self.select_consensus_found(point.recon, found);
+                }
+                Ok(found)
             }
             Err(message) => {
                 self.action_log.fail(Kind::Edit, message.clone());
@@ -1127,13 +1163,14 @@ impl AppState {
         }
     }
 
-    /// The edit itself: `Ok` carries the Action Log's sentence, `Err` the
-    /// refusal's.
+    /// The edit itself: `Ok` carries the Action Log's sentence and what a
+    /// consensus run found, `Err` the refusal's sentence.
     fn retriangulate_point_inner(
         &mut self,
         point: PointRef,
+        fit: RetriangulateFit,
         collector: &Collector,
-    ) -> Result<String, String> {
+    ) -> Result<(String, Option<ConsensusFound>), String> {
         let index = self.editable_node_index(point.recon)?;
         let label = self.scene[index].label.clone();
         let refuse = |why: String| format!("Cannot retriangulate point {}: {why}", point.point);
@@ -1142,12 +1179,29 @@ impl AppState {
         }
 
         let edited = self.scene[index].history.current();
+        // The default bound reads the base's median noise, measured once per
+        // base, so the first consensus run on a base is timed with it. It is
+        // measured here, on this thread: the gate above admits only a value
+        // with inline keypoints, so the measure reads no file and costs about
+        // 0.1 µs per observation (`specs/gui/edits/retriangulate-point.md` §
+        // "On a worker").
+        let (fit_rule, bound) = match fit {
+            RetriangulateFit::AllObservations => fit.resolve(edited, &collector.progress()),
+            RetriangulateFit::Consensus { .. } => {
+                let phase = collector.phase("consensus bound");
+                fit.resolve(edited, &phase)
+            }
+        }
+        .map_err(|end| refuse(end.sentence()))?;
         let (next, map, report) = {
             let _phase = collector.phase("retriangulate");
             retriangulate_points(
                 edited,
                 RetriangulateWhich::These(&[point.point]),
-                &RetriangulateOptions::default(),
+                &RetriangulateOptions {
+                    fit: fit_rule,
+                    ..Default::default()
+                },
                 &collector.progress(),
             )
             .map_err(|e| refuse(e.to_string()))?
@@ -1160,6 +1214,12 @@ impl AppState {
             .point(point.point)
             .map_or_else(String::new, |status| {
                 let mut tail = format!(": {}", status.outcome);
+                if status.disagreeing > 0 {
+                    tail.push_str(&format!(
+                        ", {}",
+                        retriangulate_fit::disagreeing_kept(status.disagreeing as usize)
+                    ));
+                }
                 if status.new_index != status.index {
                     tail.push_str(&format!(", now point {}", status.new_index));
                 }
@@ -1168,7 +1228,13 @@ impl AppState {
                 }
                 tail
             });
-        let text = format!("Retriangulated point {} in {label}", point.point);
+        let found = bound.map(|bound| ConsensusFound::from_report(&report, bound));
+        let text = format!(
+            "Retriangulated point {} in {label}{}",
+            point.point,
+            fit.label_tail()
+        );
+        let bound_words = bound.map_or_else(String::new, |bound| format!(" {}", bound.words()));
         let node = &mut self.scene[index];
         let serial = {
             let _phase = collector.phase("push version");
@@ -1176,10 +1242,9 @@ impl AppState {
         };
         let parent = version_before(node, serial);
         self.follow_selection_forward(point.recon);
-        Ok(version_step_text(
-            &format!("{text}{outcome}"),
-            parent,
-            serial,
+        Ok((
+            version_step_text(&format!("{text}{bound_words}{outcome}"), parent, serial),
+            found,
         ))
     }
 
@@ -1197,14 +1262,23 @@ impl AppState {
     /// the instant the operation started and in the name of whoever asked for
     /// it. An `Err` is a refusal to *begin*, logged the way the synchronous
     /// edits log theirs.
+    ///
+    /// `fit` says which of each point's observations the solve reads, and
+    /// names the operation: [`Operation::RETRIANGULATE_ALL_POINTS`] for the
+    /// fit over every observation,
+    /// [`Operation::RETRIANGULATE_ALL_POINTS_CONSENSUS`] for the consensus
+    /// fit, whose run selects what it found when it lands.
     pub(crate) fn start_retriangulate_all_points(
         &mut self,
         id: ReconId,
+        fit: RetriangulateFit,
     ) -> Result<Option<u64>, String> {
-        let outcome = match self.retriangulate_all_points_job(id) {
-            Ok(job) => self
-                .start_background_task(Operation::RETRIANGULATE_ALL_POINTS, id, job)
-                .map(Some),
+        let operation = match fit {
+            RetriangulateFit::AllObservations => Operation::RETRIANGULATE_ALL_POINTS,
+            RetriangulateFit::Consensus { .. } => Operation::RETRIANGULATE_ALL_POINTS_CONSENSUS,
+        };
+        let outcome = match self.retriangulate_all_points_job(id, fit) {
+            Ok(job) => self.start_background_task(operation, id, job).map(Some),
             Err(message) => Err(message),
         };
         if let Err(message) = &outcome {
@@ -1219,8 +1293,15 @@ impl AppState {
     /// The closure owns what it reads, the way the adjustment's does: the
     /// overlay fold and the solve are pure functions of the value at the cursor,
     /// so what crosses to the worker is a clone of [`EditedReconstruction`]
-    /// whose `base` is the very `Arc` the node goes on drawing.
-    pub(crate) fn retriangulate_all_points_job(&self, id: ReconId) -> Result<Job, String> {
+    /// whose `base` is the very `Arc` the node goes on drawing. A consensus
+    /// fit at the default bound measures the base's median noise on the
+    /// worker, as its first stage, and runs in rounds
+    /// (`retriangulate_fit::retriangulate_every_point`).
+    pub(crate) fn retriangulate_all_points_job(
+        &self,
+        id: ReconId,
+        fit: RetriangulateFit,
+    ) -> Result<Job, String> {
         let label = self
             .node(id)
             .map(|node| node.label.clone())
@@ -1244,31 +1325,44 @@ impl AppState {
 
             // The core operation's own three stages nest directly under the
             // operation's, since this `Progress` is at the top of it, and the
-            // overlay fold it does is one of them.
-            let (next, map, report) = match retriangulate_points(
-                &edited,
-                RetriangulateWhich::All,
-                &RetriangulateOptions::default(),
-                progress,
-            ) {
-                Ok(solved) => solved,
-                // The one error that is not a refusal: the operation was asked
-                // to stop and did, which the log words as a cancellation rather
-                // than as a failure of the solve.
-                Err(RetriangulateError::Cancelled) => return Finished::Cancelled,
-                Err(e) => return Finished::Failed(refuse(e.to_string())),
-            };
+            // overlay fold it does is one of them; the consensus fit's rounds
+            // each nest them under a round of their own.
+            let (next, map, report, bound) =
+                match retriangulate_fit::retriangulate_every_point(&edited, fit, progress) {
+                    Ok(solved) => solved,
+                    // The one end that is not a refusal: the operation was
+                    // asked to stop and did, which the log words as a
+                    // cancellation rather than as a failure of the solve.
+                    Err(retriangulate_fit::RunEnd::Cancelled) => return Finished::Cancelled,
+                    Err(retriangulate_fit::RunEnd::Refused(why)) => {
+                        return Finished::Failed(refuse(why))
+                    }
+                };
 
-            let version_label = format!("Retriangulated {label}");
-            let text = format!("{version_label}: {}", retriangulate_summary(&report));
-            Finished::Produced {
-                // `RetriangulateWhich::All` folds the overlay in, so the value
-                // that comes back is a base with nothing over it, and taking it
-                // out of the version is a move rather than a materialisation.
-                value: Arc::unwrap_or_clone(next.base),
-                map,
-                version_label,
-                text,
+            let version_label = format!("Retriangulated {label}{}", fit.label_tail());
+            let bound_words = bound.map_or_else(String::new, |bound| format!(" {}", bound.words()));
+            let text = format!(
+                "{version_label}{bound_words}: {}",
+                retriangulate_summary(&report)
+            );
+            // `RetriangulateWhich::All` folds the overlay in, so the value
+            // that comes back is a base with nothing over it, and taking it
+            // out of the version is a move rather than a materialisation.
+            let value = Arc::unwrap_or_clone(next.base);
+            match bound {
+                None => Finished::Produced {
+                    value,
+                    map,
+                    version_label,
+                    text,
+                },
+                Some(bound) => Finished::Retriangulated(Box::new(Retriangulated {
+                    value,
+                    map,
+                    version_label,
+                    text,
+                    found: ConsensusFound::from_report(&report, bound),
+                })),
             }
         }))
     }

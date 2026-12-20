@@ -161,7 +161,7 @@ fn point_style_row_id(recon: ReconId, style: PointStyle) -> egui::Id {
 }
 
 /// What the Scene panel reports back to `dock.rs`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct SceneGraphResponse {
     /// An image row was clicked.
     pub(crate) select_image: Option<ImageRef>,
@@ -268,12 +268,13 @@ pub(crate) struct SceneGraphResponse {
     /// the node's images in the image name order as its next version, through
     /// `AppState::sort_images_by_name`, on the GUI thread after the frame.
     pub(crate) sort_images_by_name: Option<ReconId>,
-    /// `Retriangulate All Points` chosen from a reconstruction's context menu:
-    /// re-solve every point from its own observations at the poses and the
-    /// lenses the value already holds, as the node's next version. A bulk edit,
-    /// and a long one, so `AppState::start_retriangulate_all_points` sends it to
-    /// a worker after the frame.
-    pub(crate) retriangulate_all_points: Option<ReconId>,
+    /// An entry of `Retriangulate All Points ▸` chosen from a reconstruction's
+    /// context menu: re-solve every point from its own observations at the
+    /// poses and the lenses the value already holds, by the fit the entry
+    /// names, as the node's next version. A bulk edit, and a long one, so
+    /// `AppState::start_retriangulate_all_points` sends it to a worker after
+    /// the frame.
+    pub(crate) retriangulate_all_points: Option<(ReconId, crate::state::edits::RetriangulateFit)>,
     /// `Refit All Points` chosen from a reconstruction's context menu: fit
     /// every point to the render of its reference observation and commit it,
     /// as the node's next version. A bulk edit that reads every photograph the

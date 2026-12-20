@@ -272,7 +272,10 @@ fn the_targets_follow_the_overlay_into_the_base_and_additions_buffers() {
         .expect("deletes");
     // A retriangulation of one point rewrites it as an addition.
     state
-        .retriangulate_point(PointRef::new(id, rewritten as usize))
+        .retriangulate_point(
+            PointRef::new(id, rewritten as usize),
+            crate::state::edits::RetriangulateFit::AllObservations,
+        )
         .expect("retriangulates");
     let edited = state.scene[0].edited().clone();
     let base_count = edited.base_point_count();

@@ -14,7 +14,7 @@ use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::Entry;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
-use crate::state::edits::PointGesture;
+use crate::state::edits::{PointGesture, RetriangulateFit};
 use crate::state::AppState;
 use crate::test_support::{assert_timed_from_the_work, phase_rows};
 
@@ -2645,7 +2645,7 @@ fn retriangulating_a_point_leaves_the_base_alone_and_moves_only_that_point() {
     let away = (live_position(&state, 11) - truth).norm();
 
     state
-        .retriangulate_point(PointRef::new(id, 11))
+        .retriangulate_point(PointRef::new(id, 11), RetriangulateFit::AllObservations)
         .expect("the fixture retriangulates");
 
     let node = &state.scene[0];
@@ -2667,7 +2667,7 @@ fn a_retriangulated_point_takes_a_new_index_the_selection_follows() {
     state.selected_point = Some(PointRef::new(id, 11));
 
     state
-        .retriangulate_point(PointRef::new(id, 11))
+        .retriangulate_point(PointRef::new(id, 11), RetriangulateFit::AllObservations)
         .expect("the fixture retriangulates");
 
     let selected = state.selected_point.expect("the point survived");
@@ -2680,7 +2680,7 @@ fn a_retriangulated_point_takes_a_new_index_the_selection_follows() {
 fn the_point_entry_names_the_version_and_the_verdict() {
     let (mut state, id) = nudged_point_state(11);
     state
-        .retriangulate_point(PointRef::new(id, 11))
+        .retriangulate_point(PointRef::new(id, 11), RetriangulateFit::AllObservations)
         .expect("the fixture retriangulates");
 
     assert_eq!(
@@ -2726,8 +2726,8 @@ fn a_point_entry_that_moved_nothing_says_so_and_names_no_new_index() {
     ));
     let id = state.scene[0].id;
     let first = state
-        .retriangulate_point(PointRef::new(id, 11))
-        .map(|()| newest(&state).text.clone())
+        .retriangulate_point(PointRef::new(id, 11), RetriangulateFit::AllObservations)
+        .map(|_| newest(&state).text.clone())
         .expect("the fixture retriangulates");
     // A first pass may still move the point by the rounding of its f32
     // pixels, so the second pass is the one asked about.
@@ -2736,7 +2736,10 @@ fn a_point_entry_that_moved_nothing_says_so_and_names_no_new_index() {
         .live_index_of_base(11)
         .expect("the point survived");
     state
-        .retriangulate_point(PointRef::new(id, index as usize))
+        .retriangulate_point(
+            PointRef::new(id, index as usize),
+            RetriangulateFit::AllObservations,
+        )
         .expect("the fixture retriangulates");
     let text = newest(&state).text.clone();
     assert!(
@@ -2752,7 +2755,7 @@ fn undo_puts_the_point_back_where_it_was() {
     let (mut state, id) = nudged_point_state(11);
     let before = live_position(&state, 11);
     state
-        .retriangulate_point(PointRef::new(id, 11))
+        .retriangulate_point(PointRef::new(id, 11), RetriangulateFit::AllObservations)
         .expect("the fixture retriangulates");
     assert_ne!(live_position(&state, 11), before);
     state.undo(id).expect("one version to take back");
@@ -2764,7 +2767,10 @@ fn retriangulating_a_point_a_reconstruction_no_longer_holds_is_refused() {
     let (mut state, id) = nudged_point_state(11);
     let count = state.scene[0].point_count();
     let why = state
-        .retriangulate_point(PointRef::new(id, count + 5))
+        .retriangulate_point(
+            PointRef::new(id, count + 5),
+            RetriangulateFit::AllObservations,
+        )
         .expect_err("that index names nothing");
     assert!(why.contains("Cannot retriangulate point"), "{why}");
     assert_eq!(state.scene[0].history.versions().len(), 1);
@@ -2781,7 +2787,7 @@ fn retriangulating_every_point_pushes_one_version_with_a_new_base() {
     state.selected_point = Some(PointRef::new(id, 11));
 
     state
-        .start_retriangulate_all_points(id)
+        .start_retriangulate_all_points(id, RetriangulateFit::AllObservations)
         .expect("the fixture is well posed");
     state.finish_background_tasks();
 
@@ -2808,8 +2814,8 @@ fn retriangulating_every_point_pushes_one_version_with_a_new_base() {
 #[test]
 fn the_whole_value_entry_counts_what_happened_to_each_point() {
     use sfmtool_core::reconstruction::triangulation::{
-        GeometryChange, PointCensus, PointVerdict, RetriangulateOutcome, RetriangulateReport,
-        RetriangulatedPoint,
+        DisagreeingObservation, GeometryChange, PointCensus, PointVerdict, RetriangulateOutcome,
+        RetriangulateReport, RetriangulatedPoint,
     };
     let solved = |verdict, pruned, change| RetriangulateOutcome::Solved {
         verdict,
@@ -2833,6 +2839,7 @@ fn the_whole_value_entry_counts_what_happened_to_each_point() {
         solved(PointVerdict::NoDepth, 0, GeometryChange::Crossed),
         solved(PointVerdict::NoDepth, 0, GeometryChange::Crossed),
         RetriangulateOutcome::Kept,
+        RetriangulateOutcome::NoConsensus,
         RetriangulateOutcome::Held,
     ];
     let report = RetriangulateReport {
@@ -2851,15 +2858,24 @@ fn the_whole_value_entry_counts_what_happened_to_each_point() {
             .collect(),
         observations: 18,
         census: PointCensus::default(),
-        disagreeing: Vec::new(),
+        // Two observations of the first point disagree with the rest of it.
+        disagreeing: [1, 3]
+            .map(|observation| DisagreeingObservation {
+                point: 0,
+                observation,
+                image_index: observation,
+            })
+            .to_vec(),
     };
     assert_eq!(
         super::retriangulate_summary(&report),
-        "6 of 8 points moved, 4 crossed to or from infinity, \
+        "6 of 9 points moved, 4 crossed to or from infinity, \
          1 released from their constraint, 1 too thin to place, \
          2 with no depth in their rays at the noise level, \
          1 behind a camera that sees them, 1 placed on the observations that agree, \
-         1 left where they were for too few observations, 1 held, median shift 1.0000"
+         1 left where they were for too few observations, \
+         1 left where they were with no consensus, 2 disagreeing observations kept, \
+         1 held, median shift 1.0000"
     );
 }
 
@@ -2870,7 +2886,7 @@ fn a_node_whose_images_are_taken_through_two_cameras_is_retriangulated() {
     let count = state.scene[0].point_count();
 
     state
-        .start_retriangulate_all_points(id)
+        .start_retriangulate_all_points(id, RetriangulateFit::AllObservations)
         .expect("two cameras are retriangulated, not refused");
     state.finish_background_tasks();
 
@@ -2887,7 +2903,7 @@ fn a_cancelled_whole_value_retriangulation_pushes_no_version() {
     let (mut state, id) = nudged_point_state(11);
     let before = live_position(&state, 11);
     state
-        .start_retriangulate_all_points(id)
+        .start_retriangulate_all_points(id, RetriangulateFit::AllObservations)
         .expect("the fixture is well posed");
     state.cancel_background_tasks();
     state.finish_background_tasks();
@@ -2917,7 +2933,7 @@ fn a_reconstruction_with_no_pixels_is_refused_in_the_menu_s_own_words() {
         .expect("the demo value carries no keypoints");
     assert!(why.contains("no inline"), "{why}");
     let refused = state
-        .start_retriangulate_all_points(id)
+        .start_retriangulate_all_points(id, RetriangulateFit::AllObservations)
         .expect_err("with no pixels there is nothing to solve from");
     assert!(refused.contains(&why), "{refused}");
     assert_eq!(state.scene[0].history.versions().len(), 1);
@@ -3268,7 +3284,7 @@ fn choosing_retriangulate_selects_the_point_and_pushes_its_version() {
     let (mut state, id) = nudged_point_state(11);
     let point = PointRef::new(id, 11);
     state.apply_point_gesture(
-        PointGesture::Retriangulate(point),
+        PointGesture::Retriangulate(point, RetriangulateFit::AllObservations),
         crate::dock::Tab::Viewer3D,
     );
     assert_eq!(state.scene[0].history.versions().len(), 2);

@@ -255,6 +255,211 @@ fn retriangulate_all_points_accepts_two_cameras() {
     assert_eq!(version_count(&state), 2);
 }
 
+/// `fit` and `consensus_px` are read by both retriangulation tools: absent,
+/// the fit over every observation; `consensus` with or without a bound; and a
+/// bound that is not a finite, positive number, one given with the fit over
+/// every observation, a fit the viewer does not know and a bound that is not a
+/// number are refused in a sentence, not a panic.
+#[test]
+fn the_retriangulation_tools_read_a_fit_and_a_bound() {
+    use crate::state::edits::RetriangulateFit;
+    for (tool, extra) in [
+        ("retriangulate_point", json!({ "point": 3 })),
+        ("retriangulate_all_points", json!({})),
+    ] {
+        let parsed = |arguments: Value| {
+            let mut map = extra.as_object().cloned().expect("an object");
+            map.insert("reconstruction_label".into(), json!("run_a"));
+            map.extend(arguments.as_object().cloned().expect("an object"));
+            tools::parse(tool, Some(&map)).map(|command| match command {
+                Command::RetriangulatePoint { fit, .. }
+                | Command::RetriangulateAllPoints { fit, .. } => fit,
+                _ => panic!("{tool} parsed as another command"),
+            })
+        };
+        assert_eq!(
+            parsed(json!({})).unwrap(),
+            RetriangulateFit::AllObservations
+        );
+        assert_eq!(
+            parsed(json!({ "fit": "all_observations" })).unwrap(),
+            RetriangulateFit::AllObservations
+        );
+        assert_eq!(
+            parsed(json!({ "fit": "consensus" })).unwrap(),
+            RetriangulateFit::CONSENSUS
+        );
+        assert_eq!(
+            parsed(json!({ "fit": "consensus", "consensus_px": 2.5 })).unwrap(),
+            RetriangulateFit::Consensus {
+                bound_px: Some(2.5)
+            }
+        );
+        for (arguments, words) in [
+            (
+                json!({ "fit": "consensus", "consensus_px": 0.0 }),
+                "finite, positive number of pixels",
+            ),
+            (
+                json!({ "fit": "consensus", "consensus_px": -1.0 }),
+                "finite, positive number of pixels",
+            ),
+            (
+                json!({ "consensus_px": 2.0 }),
+                "only with fit \"consensus\"",
+            ),
+            (
+                json!({ "fit": "all_observations", "consensus_px": 2.0 }),
+                "only with fit \"consensus\"",
+            ),
+            (
+                json!({ "fit": "ransac" }),
+                "does not know the fit \"ransac\"",
+            ),
+            (
+                json!({ "fit": "consensus", "consensus_px": "two" }),
+                "consensus_px to be a number",
+            ),
+        ] {
+            let error = parsed(arguments.clone()).expect_err("refused");
+            assert!(error.0.contains(words), "{tool} {arguments}: {}", error.0);
+        }
+    }
+}
+
+/// Move observation 1 of the first point of `run_a` with at least five
+/// observations 30 px along each axis, toward the middle of its image, and
+/// return that point and the image the observation was made in.
+fn contaminate_one_observation(state: &mut AppState) -> (u32, u32) {
+    let recon = state.scene[0].recon_mut();
+    let counts = recon.point_set.observation_counts.clone();
+    let point = counts.iter().position(|&c| c >= 5).expect("a long track");
+    let row = recon.point_set.observation_offsets[point] + 1;
+    let image = recon.point_set.tracks[row].image_index;
+    let camera =
+        &recon.image_set.cameras[recon.image_set.images[image as usize].camera_index as usize];
+    let extent = [camera.width as f32, camera.height as f32];
+    let keypoints = recon.point_set.keypoints_xy.as_mut().expect("inline");
+    for axis in 0..2 {
+        let sign = if keypoints[[row, axis]] > extent[axis] / 2.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        keypoints[[row, axis]] += sign * 30.0;
+    }
+    (point as u32, image)
+}
+
+/// `retriangulate_point` with the consensus fit pushes its version, and its
+/// reply's `consensus` object gives the bound, the counts, the disagreeing
+/// observation and what was selected.
+#[test]
+fn retriangulate_point_by_consensus_reports_what_it_found_and_selected() {
+    let (mut state, mut viewer) = editable();
+    let (point, image) = contaminate_one_observation(&mut state);
+    let reply = call(
+        &mut state,
+        &mut viewer,
+        "retriangulate_point",
+        json!({ "reconstruction_label": "run_a", "point": point, "fit": "consensus" }),
+    );
+    assert_eq!(version_count(&state), 2);
+    assert_eq!(
+        reply["label"],
+        json!(format!(
+            "Retriangulated point {point} in run_a with the consensus fit"
+        ))
+    );
+    let now = state.scene[0]
+        .edited()
+        .live_index_of_base(point)
+        .expect("the point survived");
+    let consensus = &reply["consensus"];
+    let sigma = consensus["median_noise_px"]
+        .as_f64()
+        .expect("a measured noise");
+    assert_eq!(consensus["bound_px"].as_f64(), Some(5.0 * sigma), "{reply}");
+    assert_eq!(consensus["moved_points"], json!(1), "{reply}");
+    assert_eq!(consensus["no_consensus_count"], json!(0), "{reply}");
+    assert_eq!(consensus["disagreeing_count"], json!(1), "{reply}");
+    assert_eq!(
+        consensus["disagreeing_observations"],
+        json!([{ "point_index": now, "observation": 1, "image_index": image }]),
+        "{reply}"
+    );
+    assert_eq!(
+        consensus["selected"],
+        json!({ "point_index": now, "image_index": image }),
+        "{reply}"
+    );
+    // The fit over every observation carries no such object.
+    let reply = call(
+        &mut state,
+        &mut viewer,
+        "retriangulate_point",
+        json!({ "reconstruction_label": "run_a", "point": 3 }),
+    );
+    assert_eq!(reply.get("consensus"), None, "{reply}");
+}
+
+/// `retriangulate_all_points` with the consensus fit runs as its own
+/// operation, and the version it comes back with carries the `consensus`
+/// object at the bound the call gave.
+#[test]
+fn retriangulate_all_points_by_consensus_comes_back_with_what_it_found() {
+    let (mut state, mut viewer) = editable();
+    let (point, image) = contaminate_one_observation(&mut state);
+    let map = json!({
+        "reconstruction_label": "run_a",
+        "fit": "consensus",
+        "consensus_px": 2.0,
+    })
+    .as_object()
+    .cloned()
+    .expect("an object");
+    let command = tools::parse("retriangulate_all_points", Some(&map)).expect("a well-formed call");
+    let pending = match agent(&mut state, &mut viewer, command) {
+        Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
+        Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
+        _ => panic!("the retriangulation must defer"),
+    };
+    assert_eq!(
+        pending.operation_name,
+        "Retriangulate all points with the consensus fit"
+    );
+    state.finish_background_tasks();
+
+    let reply = match super::super::edit::background_reply(&state, &pending).expect("it finished") {
+        Ok(ToolOutput::Json(value)) => value,
+        Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
+        Err(e) => panic!("expected success, got refusal: {e}"),
+    };
+    assert_eq!(version_count(&state), 2);
+    assert_eq!(
+        reply["label"],
+        json!("Retriangulated run_a with the consensus fit"),
+        "{reply}"
+    );
+    let consensus = &reply["consensus"];
+    assert_eq!(consensus["bound_px"], json!(2.0), "{reply}");
+    assert_eq!(consensus["median_noise_px"], Value::Null, "{reply}");
+    assert_eq!(consensus["disagreeing_count"], json!(1), "{reply}");
+    assert_eq!(
+        consensus["selected"],
+        json!({ "point_index": point, "image_index": image }),
+        "{reply}"
+    );
+    let report = reply["report"].as_str().expect("a report");
+    assert!(
+        report.contains(" with the consensus fit at 2.000 px: "),
+        "{report}"
+    );
+    assert!(
+        report.contains(", 1 disagreeing observation kept"),
+        "{report}"
+    );
+}
 /// The refit of every point goes to a worker, and the version it comes back
 /// with is the node's next one. Over the bench's fixture, an embedded_patches
 /// node with a patch frame per point and a photograph cached for every image.
