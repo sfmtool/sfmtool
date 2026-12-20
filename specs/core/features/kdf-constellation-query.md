@@ -80,7 +80,7 @@ pub struct ConstellationMatch {
 }
 
 pub fn constellation_query<S, I, F>(index: &I, sources: &F,
-    query: &Constellation<'_, S>, params: &ConstellationParams)
+    query: &Constellation<'_, S>, params: &ConstellationParams, progress: &Progress)
     -> Result<Vec<ConstellationMatch>, KdfError>
 where S: ForestScalar, I: NeighborIndex<S> + ?Sized, F: FeatureSources + ?Sized;
 
@@ -100,7 +100,7 @@ where I: NeighborIndex<u8> + ?Sized, F: FeatureSources + ?Sized;
 
 pub fn constellation_from_keypoints<I, F>(index: &I, sources: &F,
     keypoints: &ImageKeypoints, image_index: u32,
-    center: [f32; 2], radius: f32, params: &ConstellationParams)
+    center: [f32; 2], radius: f32, params: &ConstellationParams, progress: &Progress)
     -> Result<PatchConstellation, KdfError>
 where I: NeighborIndex<u8> + ?Sized, F: FeatureSources + ?Sized;
 
@@ -160,11 +160,20 @@ answer differently, and keeps for itself the one thing it adds: the fallback for
 an image the corpus does **not** index, whose descriptors have to come out of
 the `.sift` file because the corpus has none of them.
 
-**Why `constellation_at_pixel` takes a `Progress`.** That fallback reads the
+**Why the query takes a `Progress`.** It runs the index batch, which takes a
+`Progress`, and then a three-point RANSAC per candidate image, so
+`constellation_query` splits its `Progress` in two halves: the batch reports
+the count of `descriptor` queries answered to the first, and the fits report
+the count of candidate `image`s fitted to the second, a candidate being an
+image with enough correspondences to be fitted at all. A cancel stops the
+batch, or the fits before the next candidate image, with `KdfError::Cancelled`
+and no answer, never the images fitted so far. `constellation_from_keypoints`
+passes its own `Progress` to the query. `constellation_at_pixel` passes its own
+to `constellation_from_keypoints` for an indexed image. For an image the corpus
+does not index, it splits it in two halves: the first goes to the read of the
 `.sift` file's descriptor entry with `read_sift_partial`, a read whose cost
-grows with the file and which takes a `Progress`, so the query passes its own
-down: the read counts its `entry`s and a cancel stops it with
-`KdfError::Cancelled`.
+grows with the file, which counts its `entry`s there and stops at a cancel in
+the same way, and the second goes to the query.
 
 **Why the centre is part of the constellation and not of the params.** It is a
 fact about the patch, as the positions are, and the two `*_at_pixel` /
@@ -589,10 +598,10 @@ build than the query does to answer.
 `constellation_at_pixel(sift_path, center, radius, *, image_index=None, ...)`
 returns one dict with `feature_rows` (the `.sift` rows the constellation was
 built from), `feature_ids` (their corpus IDs, empty when the image is not
-indexed) and `matches`. Its keyword `progress=None`, a
-`sfmtool.progress.Progress`, is passed to the read of the `.sift` file's
-descriptors for an image the corpus does not index, which counts its `entry`s
-in it and stops at a cancel, raising `InterruptedError`. The `KdForest` forms
+indexed) and `matches`. Both methods take a keyword `progress=None`, a
+`sfmtool.progress.Progress`, that the call reports to and stops at as the Rust
+function does ("Why the query takes a `Progress`" above), raising
+`InterruptedError` at a cancel. The `KdForest` forms
 take `sources` as an extra positional argument, after `positions` and after
 `radius` respectively.
 

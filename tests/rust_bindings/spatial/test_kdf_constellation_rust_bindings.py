@@ -413,8 +413,12 @@ def test_progress_reaches_the_sift_read_of_an_unindexed_image(duplicated_capture
     )
     plain = lazy.constellation_at_pixel(sift_path, at, radius, **_KNOBS)
     assert _same(reported["matches"], plain["matches"])
-    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
-    assert counts and counts[-1] == (7, 7, "entry")
+    counts = [
+        (e.done, e.total)
+        for e in events
+        if isinstance(e, Event.Count) and e.unit == "entry"
+    ]
+    assert counts and counts[-1] == (7, 7)
 
     calls = [
         lambda p: lazy.constellation_at_pixel(
@@ -428,6 +432,56 @@ def test_progress_reaches_the_sift_read_of_an_unindexed_image(duplicated_capture
         progress = Progress()
         ended = cancel_as_called(
             "constellation_at_pixel", progress, lambda: call(progress)
+        )
+        assert ended == ["c_exception"]
+        assert progress.is_cancelled
+
+
+def test_the_query_counts_its_fits_and_stops_at_a_cancel(duplicated_capture):
+    """`constellation_query` reports the count of `descriptor` queries its
+    index batch answers and then of the candidate `image`s it fits, gives the
+    answer a call with no `progress` gives, and a cancel that lands while it
+    runs stops it on either forest with `InterruptedError`."""
+    centre, _, inside = _patch(duplicated_capture)
+    positions = duplicated_capture["positions"][inside]
+    ids = inside.astype(np.uint32).tolist()
+    at = (float(centre[0]), float(centre[1]))
+    lazy = duplicated_capture["lazy"]
+    forest = duplicated_capture["forest"]
+    sources = duplicated_capture["sources"]
+
+    events = []
+    reported = lazy.constellation_query(
+        positions,
+        feature_ids=ids,
+        image_index=0,
+        center=at,
+        progress=Progress(on_event=events.append),
+        **_KNOBS,
+    )
+    plain = lazy.constellation_query(
+        positions, feature_ids=ids, image_index=0, center=at, **_KNOBS
+    )
+    assert reported and _same(reported, plain)
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    n = len(ids)
+    assert (n, n, "descriptor") in counts
+    # Image 1 is the only image besides the excluded query image, so it is the
+    # one candidate fitted, and the fit count runs from none to it.
+    assert [c for c in counts if c[2] == "image"] == [(0, 1, "image"), (1, 1, "image")]
+
+    calls = [
+        lambda p: lazy.constellation_query(
+            positions, feature_ids=ids, image_index=0, progress=p, **_KNOBS
+        ),
+        lambda p: forest.constellation_query(
+            positions, sources, feature_ids=ids, image_index=0, progress=p, **_KNOBS
+        ),
+    ]
+    for call in calls:
+        progress = Progress()
+        ended = cancel_as_called(
+            "constellation_query", progress, lambda: call(progress)
         )
         assert ended == ["c_exception"]
         assert progress.is_cancelled

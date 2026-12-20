@@ -153,9 +153,14 @@ impl From<Cancelled> for SearchError {
     }
 }
 
+/// A cancel reaches the search through the index query as well as through its
+/// own checks, and is the same [`SearchError::Cancelled`] either way.
 impl From<KdfError> for SearchError {
     fn from(e: KdfError) -> Self {
-        SearchError::Index(e.to_string())
+        match e {
+            KdfError::Cancelled(_) => SearchError::Cancelled,
+            e => SearchError::Index(e.to_string()),
+        }
     }
 }
 
@@ -364,12 +369,12 @@ pub fn search_descriptors(
         min_inliers: options.min_inliers,
         ..options.constellation
     };
-    // The two places a cancel can land: in front of the forest query, which is
-    // one call and runs to its end once entered, and between the candidates it
-    // found, each of which grows the track.
+    // Where a cancel can land: in front of the forest query; inside it, in
+    // its index batch and before each candidate image it fits; and between
+    // the candidates it found, each of which grows the track.
     progress.check_cancel()?;
     let found = {
-        let _phase = progress.phase("query index");
+        let phase = progress.phase("query index");
         constellation_from_keypoints(
             forest,
             forest,
@@ -378,6 +383,7 @@ pub fn search_descriptors(
             [center[0] as f32, center[1] as f32],
             options.radius_px,
             &params,
+            &phase,
         )?
     };
     if found.feature_rows.is_empty() {

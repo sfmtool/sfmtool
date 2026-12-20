@@ -209,6 +209,7 @@ pub(crate) fn query<'py>(
     image_index: Option<u32>,
     center: Option<(f32, f32)>,
     options: &QueryOptions<'_>,
+    progress: Option<&PyProgress>,
 ) -> PyResult<Py<PyList>> {
     let positions = read_positions(positions)?;
     let params = ConstellationParams::try_from(options)?;
@@ -225,7 +226,7 @@ pub(crate) fn query<'py>(
                 )));
             }
             let data: std::borrow::Cow<[u8]> = to_contiguous!(descriptors);
-            py.detach(|| {
+            run(py, progress, Watch::AtEvents, |p| {
                 constellation_query(
                     index,
                     sources,
@@ -236,10 +237,11 @@ pub(crate) fn query<'py>(
                         center,
                     },
                     &params,
+                    p,
                 )
-            })
+            })?
         }
-        (None, Some(ids)) => py.detach(|| {
+        (None, Some(ids)) => run(py, progress, Watch::AtEvents, |p| {
             constellation_query(
                 index,
                 sources,
@@ -250,8 +252,9 @@ pub(crate) fn query<'py>(
                     center,
                 },
                 &params,
+                p,
             )
-        }),
+        })?,
         _ => {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "pass exactly one of descriptors or feature_ids",

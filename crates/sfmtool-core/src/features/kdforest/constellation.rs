@@ -384,11 +384,18 @@ fn out_of_range(id: u32) -> KdfError {
 /// the resident and file-backed forests, given the same neighbours, return
 /// identical warps and inlier sets. The spec's "Seeding per candidate image"
 /// section says why the generator is per image.
+///
+/// `progress` is split in two halves. The index batch reports to the first the
+/// count of `descriptor` queries answered, and the fits report to the second
+/// the count of candidate `image`s fitted. A cancel stops the batch, or the
+/// fits before the next candidate image, with [`KdfError::Cancelled`] and no
+/// answer.
 pub fn constellation_query<S, I, F>(
     index: &I,
     sources: &F,
     query: &Constellation<'_, S>,
     params: &ConstellationParams,
+    progress: &Progress,
 ) -> Result<Vec<ConstellationMatch>, KdfError>
 where
     S: ForestScalar,
@@ -423,13 +430,14 @@ where
         return Ok(Vec::new());
     }
 
+    let [search_progress, fit_progress] = progress.split([0.5, 0.5]);
     let (neighbors, distances) = index.search_batch_with_distances(
         descriptors,
         n,
         params.k,
         params.max_leaf_checks,
         None,
-        &crate::progress::Progress::none(),
+        &search_progress,
     )?;
 
     // Every hit, in encounter order, so the origin and geometry lookups below
@@ -510,11 +518,15 @@ where
             .fold(0.0f64, f64::max)
     });
 
+    let candidates: Vec<(u32, Vec<ConstellationCorrespondence>)> = by_image
+        .into_iter()
+        .filter(|(_, pairs)| pairs.len() >= params.min_correspondences.max(3))
+        .collect();
+    let total = candidates.len() as u64;
     let mut matches = Vec::new();
-    for (image, pairs) in by_image {
-        if pairs.len() < params.min_correspondences.max(3) {
-            continue;
-        }
+    for (done, (image, pairs)) in candidates.into_iter().enumerate() {
+        fit_progress.check_cancel()?;
+        fit_progress.count(done as u64, Some(total), "image");
         let src: Vec<[f64; 2]> = pairs
             .iter()
             .map(|c| {
@@ -545,6 +557,8 @@ where
             inlier_correspondences: inliers.into_iter().map(|i| pairs[i]).collect(),
         });
     }
+
+    fit_progress.count(total, Some(total), "image");
 
     // A stable sort over an ascending-index list leaves equal inlier counts in
     // image order, so a tie is broken by identity rather than by hash order.
@@ -951,9 +965,9 @@ pub fn radius_for_feature_count(
 /// reported warp is fitted towards the pixel that was asked about, as
 /// [`ConstellationParams::refit`] says.
 ///
-/// `progress` is passed to the read of the `.sift` file's descriptors, the
-/// one read here whose cost grows with the file, which stops with
-/// [`KdfError::Cancelled`] when it is cancelled.
+/// `progress` is passed to the read of the `.sift` file's descriptors, for an
+/// image the corpus does not index, and then to [`constellation_query`]. Both
+/// stop with [`KdfError::Cancelled`] when it is cancelled.
 pub fn constellation_at_pixel<I, F>(
     index: &I,
     sources: &F,
@@ -977,12 +991,13 @@ where
     };
     if let Some(indexed) = image.image_index {
         return constellation_from_keypoints(
-            index, sources, keypoints, indexed, center, radius, params,
+            index, sources, keypoints, indexed, center, radius, params, progress,
         );
     }
 
     let rows = keypoints.within(center, radius);
-    let descriptors = read_sift_rows(image.sift_path, &rows, progress)?;
+    let [read_progress, query_progress] = progress.split([0.5, 0.5]);
+    let descriptors = read_sift_rows(image.sift_path, &rows, &read_progress)?;
     let positions: Vec<[f32; 2]> = rows
         .iter()
         .map(|&row| keypoints.positions[row as usize])
@@ -993,7 +1008,7 @@ where
         image_index: None,
         center: Some(center),
     };
-    let matches = constellation_query(index, sources, &query, params)?;
+    let matches = constellation_query(index, sources, &query, params, &query_progress)?;
     Ok(PatchConstellation {
         feature_rows: rows,
         feature_ids: Vec::new(),
@@ -1018,6 +1033,10 @@ where
 /// index built over a subset stays usable, and candidates from `image_index`
 /// itself are never reported. `center` is carried into the constellation as
 /// well as used to select it, so the reported warp is fitted towards it.
+///
+/// `progress` is passed to [`constellation_query`], which reports to it and
+/// stops with [`KdfError::Cancelled`] when it is cancelled.
+#[allow(clippy::too_many_arguments)]
 pub fn constellation_from_keypoints<I, F>(
     index: &I,
     sources: &F,
@@ -1026,6 +1045,7 @@ pub fn constellation_from_keypoints<I, F>(
     center: [f32; 2],
     radius: f32,
     params: &ConstellationParams,
+    progress: &Progress,
 ) -> Result<PatchConstellation, KdfError>
 where
     I: NeighborIndex<u8> + ?Sized,
@@ -1045,7 +1065,7 @@ where
         image_index: Some(image_index),
         center: Some(center),
     };
-    let matches = constellation_query(index, sources, &query, params)?;
+    let matches = constellation_query(index, sources, &query, params, progress)?;
     Ok(PatchConstellation {
         feature_rows: rows,
         feature_ids,

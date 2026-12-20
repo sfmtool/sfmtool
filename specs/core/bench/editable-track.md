@@ -2767,7 +2767,10 @@ window already holds every image's keypoints to draw them over the photograph
 and a read per gesture would be a second copy of what is on screen. The only
 file this step reads is the index, and it reads it as file I/O rather than as
 pixels, which is why it is a background task in the viewer and takes a
-`Progress` with one phase, `query index`.
+`Progress` with one phase, `query index`. The constellation query inside that
+phase reports its counts to it and checks it for a cancel, which the search
+returns as `SearchError::Cancelled`, as it does a cancel it finds in front of
+the query or between the candidates.
 
 `SearchOptions::min_inliers` is the bar, and it is the *only* place the bar is
 written: it is what the report states a refusal against, and it is written into

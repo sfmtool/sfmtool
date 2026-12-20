@@ -316,7 +316,7 @@ impl PyKdForest {
                         same_image_ratio=DEFAULTS.same_image_ratio,
                         min_inliers=DEFAULTS.min_inliers, max_scale=DEFAULTS.max_scale,
                         refit=DEFAULT_REFIT, refit_sigma=DEFAULT_REFIT_SIGMA,
-                        seed=DEFAULTS.seed))]
+                        seed=DEFAULTS.seed, progress=None))]
     #[allow(clippy::too_many_arguments)]
     fn constellation_query<'py>(
         &self,
@@ -339,6 +339,7 @@ impl PyKdForest {
         refit: &str,
         refit_sigma: f64,
         seed: u64,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Py<pyo3::types::PyList>> {
         let sources = super::constellation_query::parse_resident_sources(sources)?;
         super::constellation_query::query(
@@ -364,6 +365,7 @@ impl PyKdForest {
                 refit_sigma,
                 seed,
             },
+            progress.as_deref(),
         )
     }
 
