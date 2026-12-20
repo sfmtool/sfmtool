@@ -27,6 +27,7 @@ use crate::patch::cloud::mean_viewing_normal;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::PatchCounter;
 use crate::progress::{Cancelled, Progress};
+use crate::reconstruction::bulk_point_order::BulkPointOrder;
 use crate::reconstruction::data::SfmrReconstruction;
 use crate::reconstruction::edited::{BaseColourTestError, EditedReconstruction, PointRecord};
 use crate::reconstruction::PatchSurfaceHeights;
@@ -753,7 +754,11 @@ impl From<RefitPointsError> for FillSurfaceGapsError {
 /// the fill-ins measured in parallel, each against `recon` as it was handed
 /// in and none reading another's answer, and the sites are chosen and the
 /// points written in one order: by the gap between the neighbours' surfaces,
-/// ascending, then by the neighbours' indexes.
+/// ascending, then by the neighbours' indexes. The fill-ins are measured in
+/// the bulk kernels' point order of each site's lower-index neighbour
+/// (`BulkPointOrder`: by reference image, then by the reference keypoint's
+/// row and column), so the sites measured together read nearby tiles of the
+/// same photographs, and each answer is put back at its site.
 ///
 /// `images` is one [`ProjectedImage`] per image of `recon`, indexed by image
 /// index, as [`fit`] takes them. Reading the photographs is the caller's.
@@ -798,6 +803,22 @@ pub fn fill_surface_gaps(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     options: &FillSurfaceGapsOptions,
+    progress: &Progress<'_>,
+) -> Result<(SfmrReconstruction, FillSurfaceGapsReport), FillSurfaceGapsError> {
+    fill_surface_gaps_in(recon, images, pool, options, None, progress)
+}
+
+/// [`fill_surface_gaps`] measuring the fill-ins in `order`, whose positions
+/// index the sites in the order of [`FillSurfaceGapsReport::sites`], or, for
+/// `None`, in the bulk kernels' point order of each site's lower-index
+/// neighbour; a test passes the order of the sites, which is the order the
+/// run took before it took the bulk kernels'.
+pub(super) fn fill_surface_gaps_in(
+    recon: &SfmrReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    options: &FillSurfaceGapsOptions,
+    order: Option<&BulkPointOrder>,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, FillSurfaceGapsReport), FillSurfaceGapsError> {
     progress.check_cancel()?;
@@ -855,16 +876,28 @@ pub fn fill_surface_gaps(
         masked_plane: &masked_plane,
         failure: &ReadFailure::default(),
     };
+    // A site lies between its neighbours, so the lower-index one's reference
+    // keypoint is near where the site is in that image.
+    let bulk_order;
+    let order = match order {
+        Some(order) => order,
+        None => {
+            let lower: Vec<u32> = found.sites.iter().map(|s| s.neighbours[0]).collect();
+            bulk_order = BulkPointOrder::of_points(&recon.point_set, &lower);
+            &bulk_order
+        }
+    };
     let measured: Option<Vec<Result<Measured, FillInDrop>>> = {
         let mut phase = p_measure.phase("measure fill-ins");
         // Each step reads the run's cancel flag, and what it reports is
         // dropped: per-site phases from a parallel loop are not reported.
         let step_progress = p_measure.silenced();
         let counter = PatchCounter::new(found.sites.len(), "sites", &phase);
-        let measured = found
-            .sites
+        let measured: Option<Vec<_>> = order
+            .positions()
             .par_iter()
-            .map(|site| {
+            .map(|&k| {
+                let site = &found.sites[k];
                 if phase.is_cancelled() {
                     return None;
                 }
@@ -878,7 +911,7 @@ pub fn fill_surface_gaps(
             })
             .collect();
         progress_note!(phase, "{} sites", found.sites.len());
-        measured
+        measured.map(|in_order| order.restore(in_order))
     };
     // A site whose reads failed stops the run as a cancel does, and the
     // failure is the run's answer.
