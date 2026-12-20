@@ -49,10 +49,10 @@ mod tests;
 pub const DEFAULT_PASS_LOSS_SCALE_SIGMAS: [f64; 3] = [40.0, 16.0, 8.0];
 
 /// The most rounds the consensus start runs, each at a bound read in the σ
-/// second or third round read σ within a few times the noise, and the fourth was
-/// second round read σ within a few times the noise, and the fourth was
-/// sometimes still falling, which the passes' own solves then finished
-/// (`specs/core/reconstruction/bundle-adjust-measurements.md` § "The consensus
+/// the round before it left. Measured: from starts at σ 8 to 210 px the
+/// second or third round read σ within a few times the noise, and the fourth
+/// was sometimes still falling, which the passes' own solves then finished
+/// (`specs/core/geometry/bundle-adjustment-measurements.md` § "The consensus
 /// start on the passes").
 pub const CONSENSUS_START_MAX_ROUNDS: usize = 4;
 

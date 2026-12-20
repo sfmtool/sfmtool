@@ -9,8 +9,10 @@ principal point, and those behind each image's radial correction and
 rolling-shutter rates. Two sections time the parallel Schur
 elimination and a cancellation inside the damping ladder, and the one-triangle
 elimination and Cholesky factorization that replaced that elimination and
-LU. The last measures the defaults of the passes and the decision steps that
-decide inclusion between solves.
+LU. Later sections measure the defaults of the passes and the decision steps
+that decide inclusion between solves, the callers moved to the passes, and
+the consensus start that holds the passes from a start placed through
+mismatches.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -1738,3 +1740,147 @@ passes start from σ of about 88 px over the pair's observations, and the
 pair's relative rotation moved from 0.003° to 0.07° off to 5.6° to 43°, with
 every inlier fraction 0, where the schedule kept it, and four of the eleven
 counted 0.73 to 0.79 of the observations within 4 px.
+
+## The consensus start on the passes
+
+These runs decided the consensus start of the adjustment in passes and its
+default
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)):
+before the first solve every point that is not held is placed again by the
+consensus fit at a bound of `mismatch.set_aside_sigmas` (5) times σ, read in
+up to four rounds from the start's σ down, and what the fit names is set
+aside. They repeat the measurements of § "Growth and the rotation
+initialisation on the passes" above, step 3c-ii's, of growth and the rotation
+initialisation on the passes
+([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+§ "A contaminated start") with the start on and off, against the schedule
+each caller runs today, and check the start on clean data. Growth and the
+rotation initialisation were switched to the passes for these runs only, by a
+build that is not in the repository, as step 3c-ii switched them.
+
+**Growth.** `grow_reconstruction` at its defaults was given the tracks of one
+camera's images of a test-data file, the camera without per-image
+adjustments, and three images seeded at their poses in that file: the image
+with the most observations and the two that share the most points with it.
+A share of the observations, drawn at random with seed 7, had its keypoint
+moved to a pixel drawn uniformly over the frame. Each growth adjustment ran
+at most three passes, the finishing adjustment the default passes, the
+release unchanged. The poses grown were compared by image name with the
+dataset's ground truth (seoul bull `_v02` for its solve file) after a
+similarity fitted to the camera centres. Each cell is the images registered,
+the median centre error, the median and worst rotation error, the median
+residual over every observation of the result, and the time, the best of
+three runs at 0% and one run otherwise. The draw differs from step 3c-ii's,
+so the rows with keypoints moved are not the same cases as its table's.
+
+| Tracks | Moved | Schedule | Passes | Passes with the consensus start |
+|---|---|---|---|---|
+| seoul bull solve file | 0% | 17/17, 43.5 mm, 1.81° (3.10°), 0.28 px, 0.21 s | 17/17, 32.4 mm, 1.89° (3.06°), 0.26 px, 0.80 s | 17/17, 49.3 mm, 1.89° (4.41°), 0.24 px, 0.15 s |
+| | 10% | 17/17, 50.6 mm, 1.66° (2.85°), 0.37 px, 0.63 s | 17/17, 50.0 mm, 1.58° (2.70°), 0.34 px, 3.97 s | 8/17, 13.4 mm, 1.22° (2.35°), 0.22 px, 0.10 s |
+| | 20% | 9/17, 69.9 mm, 7.87° (8.50°), 0.58 px, 0.32 s | 7/17, 20.8 mm, 1.58° (2.61°), 0.52 px, 0.65 s | 9/17, 420 mm, 7.80° (10.40°), 0.30 px, 0.21 s |
+| | 30% | 6/17, 14.8 mm, 2.86° (3.33°), 7.52 px, 0.23 s | 6/17, 384 mm, 74.3° (131°), 49.8 px, 5.73 s | 7/17, 11.2 mm, 1.60° (2.13°), 0.40 px, 0.10 s |
+| Kerry Park `_v02`, camera 0 | 0% | 24/24, 23.3 mm, 0.03° (0.16°), 0.13 px, 0.25 s | 24/24, 23.8 mm, 0.07° (0.15°), 0.13 px, 0.47 s | 24/24, 25.0 mm, 0.07° (0.18°), 0.13 px, 0.23 s |
+| | 10% | 24/24, 30.8 mm, 0.09° (0.20°), 0.16 px, 0.59 s | 24/24, 27.5 mm, 0.08° (0.19°), 0.15 px, 0.59 s | 24/24, 26.4 mm, 0.05° (0.14°), 0.13 px, 0.27 s |
+| | 20% | 24/24, 36.4 mm, 0.12° (0.25°), 0.19 px, 1.75 s | 22/24, 26.9 mm, 0.20° (0.26°), 0.18 px, 3.34 s | 24/24, 22.3 mm, 0.08° (0.19°), 0.14 px, 0.26 s |
+| | 30% | 22/24, 2.09 m, 13.8° (81.4°), 0.41 px, 1.96 s | 16/24, 6.20 m, 154° (171°), 61.0 px, 47.8 s | 23/24, 27.1 mm, 0.07° (0.23°), 0.15 px, 0.31 s |
+| seoul bull `_v01` | 0% | 17/17, 5.2 mm, 0.14° (0.42°), 0.25 px, 0.19 s | 17/17, 6.7 mm, 0.31° (0.66°), 0.23 px, 0.21 s | 17/17, 8.0 mm, 0.43° (1.22°), 0.21 px, 0.12 s |
+| | 20% | 17/17, 442 mm, 11.9° (58.9°), 0.91 px, 0.83 s | 17/17, 13.2 mm, 0.34° (0.80°), 0.59 px, 0.30 s | 17/17, 7.6 mm, 0.88° (1.32°), 0.27 px, 0.13 s |
+| seattle `_v01` | 0% | 26/26, 13.3 mm, 0.98° (1.32°), 0.11 px, 0.25 s | 26/26, 12.8 mm, 0.98° (1.33°), 0.11 px, 0.26 s | 26/26, 12.9 mm, 0.80° (1.13°), 0.10 px, 0.30 s |
+| | 20% | 26/26, 16.0 mm, 0.53° (2.31°), 0.17 px, 0.81 s | 21/26, 11.9 mm, 0.91° (1.09°), 0.17 px, 0.37 s | 26/26, 13.2 mm, 0.75° (1.11°), 0.12 px, 0.30 s |
+| dino `_v01` | 0% | 85/85, 5.6 mm, 0.66° (1.35°), 0.59 px, 4.69 s | 85/85, 5.6 mm, 0.67° (1.37°), 0.64 px, 2.01 s | 85/85, 5.8 mm, 0.68° (1.38°), 0.52 px, 2.30 s |
+| | 10% | 85/85, 5.7 mm, 0.66° (1.33°), 0.71 px, 9.30 s | 85/85, 5.6 mm, 0.66° (1.35°), 0.83 px, 1.95 s | 85/85, 5.9 mm, 0.70° (1.46°), 0.57 px, 2.66 s |
+| | 20% | 85/85, 5.8 mm, 0.67° (1.33°), 0.98 px, 6.54 s | 85/85, 5.5 mm, 0.65° (1.33°), 1.39 px, 2.93 s | 85/85, 5.7 mm, 0.73° (1.37°), 0.66 px, 2.56 s |
+| | 30% | 85/85, 5.5 mm, 0.69° (1.35°), 68.0 px, 2.98 s | 29/85, 274 mm, 26.7° (160°), 65.5 px, 160 s | 85/85, 5.7 mm, 0.69° (1.42°), 0.85 px, 2.64 s |
+
+The rotations are the shared camera's, without the ground truths' per-image
+adjustments, so the degree of error on seattle is the model's and not
+growth's. With the start, the passes register every image of the dino, Kerry
+Park and seattle tracks at every share measured but Kerry Park's 30% (23 of
+24), at the clean runs' errors, where without it they lost 56 of 85 images
+of the dino tracks and 8 of 24 of Kerry Park's at 30%, and the schedule left
+Kerry Park's 30% 2.09 m and 13.8° off and the seoul bull `_v01` at 20% 0.44 m
+off. On clean tracks the start changes the errors by no more than the
+passes' own spread against the schedule, but for the seoul bull `_v01`,
+whose worst rotation error rose from 0.66° to 1.22°.
+
+The seoul bull solve file, 17 images and 623 points, is the exception: with
+keypoints moved, growth stops early under all three, and which one registers
+the most changes with the draw. At 10% and 20% with the draws of seeds 7, 8
+and 9:
+
+| Moved | Schedule | Passes | Passes with the consensus start |
+|---|---|---|---|
+| 10% | 17, 17, 17 | 17, 8, 17 | 8, 17, 17 |
+| 20% | 9, 17, 17 | 7, 8, 11 | 9, 8, 11 |
+
+Each cell is the images registered with each draw. The stops are the second
+effect step 3c-ii found, the guard against a new pose: a force-accepted
+image is posed by P3P within 4 px while σ is about 0.2 px, so the guard leaves
+most of its observations out of its verification adjustment and growth
+rejects it. The consensus start does not change that, and on these tracks
+the schedule still registers more images at 20%.
+
+**The rotation initialisation.** `rotation_init` was run on the far-field
+scene of its tests (`far_field_scene` with 130 near and 160 far clusters and
+0.2 px of noise), 10 images, scene seeds 11 to 16, with 10% of keypoints
+moved to random pixels. Each cell is the images posed and the median and
+worst rotation error after aligning to the truth.
+
+| Seed | Schedule | Passes | Passes with the consensus start |
+|---|---|---|---|
+| 11 | 10, 0.021° (0.031°) | 10, 0.003° (0.004°) | 10, 0.010° (0.023°) |
+| 12 | 2, 0.008° | 2, 13.3° | 2, 0.009° |
+| 13 | 2, 0.022° | 2, 5.15° | 2, 0.011° |
+| 14 | 2, 5.72° | 2, 5.75° | 2, 0.007° |
+| 15 | 2, 0.009° | 2, 42.6° | 2, 0.009° |
+| 16 | 10, 0.015° (0.029°) | 10, 0.005° (0.010°) | 10, 0.013° (0.032°) |
+
+On the two-image cores, where the passes start from σ of 60 to 210 px, the
+consensus start brings σ to 0.2 to 0.7 px before the first solve and the pair
+ends within 0.011° of the truth, where without it it ended 5° to 43° off and
+the schedule 5.7° off on one seed. On the ten-image cores it is between the
+schedule and the passes without it, all within 0.04°. Without moved
+keypoints, on the six seeds of 10 and of 24 images, the start moves the
+passes' median rotation error by at most 0.0005°, but on one 24-image
+scene, where it brought it from 0.032° to 0.008°, the schedule's 0.007°; on
+4 of those 12 scenes no round lowered σ and nothing changed. The 24-image scenes with 10% moved
+pose nothing under any of the three.
+
+**Clean starts.** The reconstruction-level adjustment at its defaults
+(`EditedReconstruction.bundle_adjust`) was run on each test-data file as it
+stands, with the start off and on. The table gives the largest difference
+between the two answers and, beside it, the largest change the adjustment
+itself made to the file's poses with the start off.
+
+| File | Median residual, off / on | Between the answers | The adjustment's own move |
+|---|---|---|---|
+| seoul bull `_v01` | 0.221 / 0.219 px | 0.185°, 7.4 mm | 0.398°, 22.9 mm |
+| seoul bull `_v02` | 0.093 / 0.091 px | 0.022°, 1.1 mm | 0.061°, 3.0 mm |
+| seoul bull solve file | 0.255 / 0.239 px | 0.377°, 15.7 mm | 0.987°, 70.4 mm |
+| dino `_v01` | 0.111 / 0.109 px | 0.036°, 0.15 mm | 0.020°, 0.14 mm |
+| dino solve file | 0.938 / 0.921 px | 0.072°, 1.2 mm | 0.156°, 2.0 mm |
+| seattle `_v01` | 0.055 / 0.055 px | 0.016°, 1.1 mm | 0.014°, 1.2 mm |
+| seattle solve file | 0.209 / 0.194 px | 0.120°, 8.5 mm | 0.199°, 8.3 mm |
+| Kerry Park `_v02` | 0.143 / 0.143 px | 0, 0 | 0.282°, 119 mm |
+
+The answers differ by less than the adjustment moves the file, or by about as
+much on the dino and seattle ground truths, where it moves them by
+hundredths of a degree; on Kerry Park no round lowered σ and the answer is
+the same. The times were within a few hundredths of a second of each other.
+
+**The default.** The start is on by default: it holds every contaminated
+start measured on the dino, Kerry Park, seattle and seoul bull `_v01` tracks
+and on the rotation initialisation's two-image cores, which the passes
+without it lost, and on clean data it changes the answer within the
+adjustment's own reach. Its bound is the mismatch test's, five σ, so the
+start sets aside what the first pass's mismatch test would, read before the
+solve rather than after it.
+
+**What this says about switching.** The rotation initialisation's finishing
+adjustment now holds on the passes wherever the schedule does, and on one
+seed where the schedule does not. Growth on the passes with the start holds
+the contaminated dino, Kerry Park and seattle tracks better than the
+schedule, but the seoul bull solve file still loses images to the guard
+against a new pose at 10% and 20%, and the seoul bull `_v01`'s worst clean
+rotation error is higher, so growth should move only once the guard's effect
+on a force-accepted image is settled.
