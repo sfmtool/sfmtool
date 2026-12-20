@@ -707,8 +707,6 @@ def print_reconstruction_summary(
         click.echo(f"  Mean observations per point: {mean_obs:.2f}")
 
     # Camera information
-    from ..camera.cameras import _CAMERA_PARAM_NAMES
-
     # Each camera's shared intrinsics, which of them its images adjust, the
     # scanlines its images' rolling-shutter rates are read on, and how large
     # its images' radial corrections and rolling shutters are in pixels.
@@ -730,21 +728,12 @@ def print_reconstruction_summary(
             click.echo(f"    {line}")
         params = cam.parameters
         if params:
-            canonical_order = _CAMERA_PARAM_NAMES.get(cam.model)
-            if canonical_order is not None:
-                keys = list(canonical_order)
-                extra = sorted(set(params.keys()) - set(keys))
-                keys.extend(extra)
-            else:
-                keys = list(params.keys())
-
+            keys = cam.parameter_names
             name_width = max(len(k) for k in keys)
             click.echo(f"    {'Parameter':<{name_width}}  {'Value':>14}")
             click.echo(f"    {'-' * name_width}  {'-' * 14}")
             for key in keys:
-                val = params.get(key)
-                if val is not None:
-                    click.echo(f"    {key:<{name_width}}  {val:>14.6f}")
+                click.echo(f"    {key:<{name_width}}  {params[key]:>14.6f}")
 
     # Rig information
     rfd = recon.rig_frame_data

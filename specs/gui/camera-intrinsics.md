@@ -174,9 +174,9 @@ the other three.
 The parameter table needs the model's parameters **in declaration order**.
 `SfmrCamera::parameters` is a `BTreeMap<String, f64>`, so it can only offer
 lexicographic order, which is wrong twice over: it separates related terms, and
-for the spline models it orders `bspline_c10` before `bspline_c2`. The Python
-side already keeps a hand-written `_CAMERA_PARAM_NAMES` table for exactly this
-reason (`camera/cameras.py`, used by `sfm inspect`).
+for the spline models it orders `bspline_c10` before `bspline_c2`. Python reads
+the same order through the binding `CameraIntrinsics.parameter_names`, which
+`sfm inspect` prints its parameter table in.
 
 The registry macro already has the ordered field list of every fixed-arity
 model, so it generates the accessor rather than anyone writing a second copy —
@@ -2034,14 +2034,6 @@ name.
   in the browser answers "which images" better than a nested list would, and
   nesting a virtualized list inside a group inside a node is a layout the tree
   does not do.
-- **Wiring the Python `_CAMERA_PARAM_NAMES` table to `parameter_names()`.**
-  Right to do, unrelated to this feature's UI, and it touches the PyO3 surface —
-  a separate change. Until it happens the two are **not** in sync: the Python
-  table has no entry for `EQUIRECTANGULAR`, `EQUIDISTANT_FISHEYE`,
-  `SFMTOOL_FISHEYE` or `SFMTOOL_PINHOLE`, so for those four `sfm inspect` falls
-  back to the map's lexicographic order — including the
-  `bspline_c10`-before-`bspline_c2` ordering `parameter_names()` exists to avoid.
-  The GUI and `sfm inspect` therefore do not yet agree glyph for glyph.
 
 ---
 

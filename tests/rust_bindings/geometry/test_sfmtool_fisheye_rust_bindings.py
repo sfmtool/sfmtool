@@ -313,7 +313,8 @@ def test_export_to_pycolmap_is_rejected():
 
 
 def test_model_is_deliberately_not_user_specifiable():
-    from sfmtool.camera.cameras import CAMERA_MODEL_NAMES, _CAMERA_PARAM_NAMES
+    from sfmtool.camera.cameras import CAMERA_MODEL_NAMES
+    from sfmtool.geometry import camera_model_parameter_names
 
     assert "SFMTOOL_FISHEYE" not in CAMERA_MODEL_NAMES
-    assert "SFMTOOL_FISHEYE" not in _CAMERA_PARAM_NAMES
+    assert "SFMTOOL_FISHEYE" not in camera_model_parameter_names()

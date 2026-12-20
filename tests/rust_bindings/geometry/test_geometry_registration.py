@@ -26,6 +26,7 @@ def test_all_geometry_bindings_registered():
 
 
 _EXPECTED_FUNCTIONS = (
+    "camera_model_parameter_names",
     "estimate_absolute_pose",
     "resect_pose",
     "p3p_solve",

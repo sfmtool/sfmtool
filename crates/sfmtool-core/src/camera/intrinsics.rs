@@ -24,6 +24,7 @@ pub use sfmtool_sfmr_format::RollingShutterScanlines;
 mod registry;
 
 pub(crate) use registry::fixed_arity_model_by_name;
+pub use registry::FIXED_ARITY_CAMERA_MODELS;
 
 /// Re-exported so a test corpus outside this module — `camera::report`'s, in
 /// particular — can assert its own completeness against the registry without

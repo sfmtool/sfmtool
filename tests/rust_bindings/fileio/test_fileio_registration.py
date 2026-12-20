@@ -34,3 +34,9 @@ def test_fileio_submodule_public_name():
     """The submodule reports its public `__name__`, so `from sfmtool.fileio
     import read_kdf` names the binding."""
     assert fileio.__name__ == "sfmtool.fileio"
+
+
+def test_colmap_camera_model_names_registered():
+    """COLMAP's camera models are a public tuple of names."""
+    assert isinstance(fileio.COLMAP_CAMERA_MODEL_NAMES, tuple)
+    assert "COLMAP_CAMERA_MODEL_NAMES" in fileio.__all__

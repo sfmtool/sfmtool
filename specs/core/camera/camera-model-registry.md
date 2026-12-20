@@ -112,6 +112,10 @@ From that one table the macro generates:
 - `fixed_arity_from_sfmr(&str, &BTreeMap<…>) -> Result<CameraModel, …>` — the
   read half, with the same `stringify!` supplying each lookup, and an
   `UnknownModel` error for any name not in the table.
+- `FIXED_ARITY_CAMERA_MODELS: &[(&str, &[&str])]` — every fixed-arity model's
+  name with its parameter names, models and names both in declaration order.
+  It is public, re-exported as `sfmtool_core::camera::FIXED_ARITY_CAMERA_MODELS`,
+  and is what the Python binding of § "Python" reads.
 - `fixed_arity_model_by_name(&str) -> Option<(&'static str, &'static [&'static str])>`
   — a fixed-arity model's name and its parameter names in declaration order,
   looked up by model name before there is a camera of that model, and `None`
@@ -126,7 +130,9 @@ From that one table the macro generates:
 For a fixed-arity model the serialized key is therefore **never written as a
 string at all**. The name appears twice as an *identifier* — the enum's field
 declaration and the registry entry — and those two are checked against each
-other by the compiler (see the table below), so they cannot drift apart.
+other by the compiler (see the table below), so they cannot drift apart. The
+`sfmtool` Python package holds no list of its own either: it reads the names
+through the bindings of § "Python".
 
 The conversions carry the model, the image size and the parameters, and
 nothing else. `From<&CameraIntrinsics>` writes `per_image_adjustments` empty
@@ -173,6 +179,35 @@ models' design, specified in
 [../../formats/sfmtool-camera-models.md](../../formats/sfmtool-camera-models.md), and
 must not be flattened into the table.
 
+## Python
+
+The bindings give Python the registry's names, so no module of the `sfmtool`
+package keeps a table of parameter names:
+
+- `sfmtool.geometry.camera_model_parameter_names()` returns a new dict from
+  each fixed-arity model's name to a tuple of its parameter names, both in
+  declaration order, read from `FIXED_ARITY_CAMERA_MODELS`
+  ([camera_intrinsics.rs](../../../crates/sfmtool-py/src/geometry/camera_intrinsics.rs)).
+  The custom models are not keys, since their names depend on a camera's
+  coefficient count.
+- `CameraIntrinsics.parameter_names` is a camera's names in declaration order,
+  `CameraModel::parameter_names()`, the custom models' included. A table of a
+  camera's parameters, such as `sfm inspect`'s, prints them in this order.
+- `sfmtool.fileio.COLMAP_CAMERA_MODEL_NAMES` is the tuple of COLMAP's models,
+  in the order of their COLMAP model IDs, from `sfmtool-colmap`
+  ([colmap_binary.rs](../../../crates/sfmtool-py/src/fileio/colmap_binary.rs)).
+  The registry does not say which of its models are COLMAP's; that is the
+  COLMAP interop layer's knowledge (§ "Out of scope").
+
+[cameras.py](../../../src/sfmtool/camera/cameras.py) builds its tables from
+these: `CAMERA_MODEL_NAMES`, the vocabulary of `--camera-model` on `solve`,
+`match`, `to-colmap-db` and `camrig create`, is `COLMAP_CAMERA_MODEL_NAMES`;
+the internal `_CAMERA_PARAM_NAMES` holds those models' rows of
+`camera_model_parameter_names()`, and `_NATIVE_CAMERA_PARAM_NAMES` the row of
+`EQUIDISTANT_FISHEYE`, the one model that is not COLMAP's but crosses into
+COLMAP through a carrier. `EQUIRECTANGULAR` and the two spline models are in
+neither, since COLMAP cannot hold them.
+
 ## Testing requirements
 
 - **Round-trip, every model.** Each registered model round-trips
@@ -191,6 +226,14 @@ must not be flattened into the table.
   registered model. The two are one list for a fixed-arity model, but the
   custom models' names are hand-written twice — once to serialize, once to
   order — and this is what holds those two copies together.
+- **The Python names are the registry's.**
+  [test_camera_model_parameter_names_rust_bindings.py](../../../tests/rust_bindings/geometry/test_camera_model_parameter_names_rust_bindings.py)
+  pins `camera_model_parameter_names()` against the registry's table, models
+  and names in declaration order, and checks that a camera's
+  `parameter_names` is its model's row; the Rust test
+  `fixed_arity_camera_models_list_each_fixed_arity_model_with_its_names`
+  checks `FIXED_ARITY_CAMERA_MODELS` against `parameter_names()` for every
+  model.
 - **Custom-model validation** is unchanged and specified with the model, in
   [../../formats/sfmtool-camera-models.md](../../formats/sfmtool-camera-models.md).
 

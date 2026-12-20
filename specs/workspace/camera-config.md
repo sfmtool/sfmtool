@@ -55,8 +55,12 @@ shape (a `model` string plus a `parameters` object).
 | `height` | integer | Image height in pixels |
 | `parameters` | object | Model-specific named parameters |
 
-The parameter names per model are defined in `_CAMERA_PARAM_NAMES` in
-`src/sfmtool/camera/cameras.py`. For example, `PINHOLE` takes `focal_length_x`,
+The model is one of COLMAP's, as `CAMERA_MODEL_NAMES` in
+`src/sfmtool/camera/cameras.py` lists them, and its parameter names are the
+ones the camera model registry declares for it, which
+`sfmtool.geometry.camera_model_parameter_names()` returns
+([camera-model-registry.md § "Python"](../core/camera/camera-model-registry.md#python)).
+For example, `PINHOLE` takes `focal_length_x`,
 `focal_length_y`, `principal_point_x`, `principal_point_y`, while `OPENCV` adds
 `radial_distortion_k1`, `radial_distortion_k2`, `tangential_distortion_p1`, and
 `tangential_distortion_p2`.

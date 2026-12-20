@@ -369,6 +369,12 @@ pub fn colmap_model_id(model_name: &str) -> Result<i32, ColmapIoError> {
         .ok_or_else(|| ColmapIoError::UnknownModelName(model_name.to_string()))
 }
 
+/// The names of COLMAP's camera models, in the order of their COLMAP model
+/// IDs: the models a camera can be written to COLMAP as without a carrier.
+pub fn colmap_camera_model_names() -> impl ExactSizeIterator<Item = &'static str> {
+    CAMERA_MODELS.iter().map(|(_, name, _, _)| *name)
+}
+
 /// Look up the model name string from a COLMAP integer model ID.
 pub(crate) fn colmap_model_name(model_id: i32) -> Result<&'static str, ColmapIoError> {
     CAMERA_MODELS

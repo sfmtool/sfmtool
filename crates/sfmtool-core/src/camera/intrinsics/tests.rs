@@ -1726,6 +1726,31 @@ fn parameter_names_are_in_declaration_order() {
     assert_ne!(names, written[..]);
 }
 
+/// `FIXED_ARITY_CAMERA_MODELS` holds every fixed-arity model once, with the
+/// names a camera of it gives, and no custom model.
+#[test]
+fn fixed_arity_camera_models_list_each_fixed_arity_model_with_its_names() {
+    let custom = ["SFMTOOL_FISHEYE", "SFMTOOL_PINHOLE"];
+    assert_eq!(FIXED_ARITY_CAMERA_MODELS.len(), MODEL_COUNT - custom.len());
+    for cam in all_cameras() {
+        let name = cam.model_name();
+        let listed = FIXED_ARITY_CAMERA_MODELS
+            .iter()
+            .filter(|(model, _)| *model == name)
+            .collect::<Vec<_>>();
+        if custom.contains(&name) {
+            assert!(listed.is_empty(), "custom model '{name}' is listed");
+            continue;
+        }
+        assert_eq!(listed.len(), 1, "'{name}' is listed {} times", listed.len());
+        assert_eq!(
+            cam.model.parameter_names(),
+            listed[0].1,
+            "'{name}' is listed with other names than a camera of it gives"
+        );
+    }
+}
+
 /// A spline model names its coefficients in **index** order, after the named
 /// parameters and its domain end.
 #[test]
