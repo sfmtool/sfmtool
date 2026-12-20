@@ -389,6 +389,21 @@ fn test_frustum_intersection_input_errors() {
     assert!(call(&two, &hist).is_ok());
 }
 
+/// The demo scene's cameras all look at the origin, so each direction is the
+/// unit vector from the camera centre toward the origin.
+#[test]
+fn reconstruction_camera_directions_point_from_each_camera_to_the_origin() {
+    let recon = SfmrReconstruction::demo(10);
+    let dirs = reconstruction_camera_directions(&recon);
+    assert_eq!(dirs.len(), recon.image_count() * 3);
+    for (i, image) in recon.image_set.images.iter().enumerate() {
+        let toward_origin = (-image.camera_center().coords).normalize();
+        assert_relative_eq!(dirs[i * 3], toward_origin.x, epsilon = 1e-10);
+        assert_relative_eq!(dirs[i * 3 + 1], toward_origin.y, epsilon = 1e-10);
+        assert_relative_eq!(dirs[i * 3 + 2], toward_origin.z, epsilon = 1e-10);
+    }
+}
+
 #[test]
 fn reconstruction_covisibility_pairs_reads_the_poses_and_tracks() {
     let recon = SfmrReconstruction::demo(200);

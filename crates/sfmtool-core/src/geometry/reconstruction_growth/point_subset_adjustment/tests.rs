@@ -528,10 +528,9 @@ fn the_adjustment_is_the_selection_then_the_passes() {
     // norm, and is not an inlier.
     assert_eq!(passes.set_aside, [mismatch]);
     assert!(out.residual_norms[mismatch] > 20.0);
-    assert!(passes
-        .passes
-        .iter()
-        .any(|pass| pass.set_aside.contains(&mismatch)));
+    // The consensus start sets it aside before the first solve.
+    let start = passes.consensus_start.as_ref().unwrap();
+    assert!(start.set_aside.contains(&mismatch), "{start:?}");
     // A point the observations do not name comes back unplaced: the unplaced
     // ones, the one whose observations are not candidates, and none other
     // that is placed.
@@ -1053,12 +1052,12 @@ fn it_reports_its_phases_and_stops_when_cancelled() {
             "Adjust poses and points"
         ]
     );
-    // Each selection's three phases, and one per pass.
+    // Each selection's three phases, the consensus start's, and one per pass.
     let passes = out.passes.as_ref().unwrap().passes.len();
     assert!(passes > 0);
     assert_eq!(
         entered.iter().filter(|(_, depth)| *depth == 1).count(),
-        3 + 3 + passes
+        3 + 3 + 1 + passes
     );
     assert_eq!(
         entered

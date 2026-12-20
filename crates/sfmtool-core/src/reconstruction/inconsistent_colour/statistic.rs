@@ -578,6 +578,16 @@ fn with_gain_divided(view: &View, gain: f32) -> (Cow<'_, [[f32; 3]]>, Cow<'_, [f
 /// past its end has none divided out: a gain every texel of a tile shares is
 /// not noise from sample to sample.
 ///
+/// The terms of `model` that are not fitted are taken off each row, but
+/// for a view with a gain divided out the calibration's common leftover is
+/// not among them. That leftover is the spread of a view's brightness
+/// against its point's other views that the colour model does not explain,
+/// the part a gain common to the channels divides out: the image's trend in
+/// full, and of the tile's own deviation from it all but the share `1 − w`
+/// its reading's noise holds back. What that share leaves, `(1 − w)² σ_i²`,
+/// is at most a quarter of the noise of the gain's reading, `k s²/n`, itself
+/// the texels' own noise over their count, so it is left to the floors.
+///
 /// The regressors are, each times the consensus factor: the squared slope of
 /// the encoding; the same times `min(1, 1/s²)` for a view at `s` photograph
 /// pixels per grid pixel; the squared gradient of the consensus; the same
@@ -634,6 +644,16 @@ pub(super) fn fit_rows(
             1.0
         };
         let inverse = 1.0 / scale.max(1e-3).powi(2);
+        let divided;
+        let model = if j < gains.len() {
+            divided = ErrorModel {
+                common_stops: 0.0,
+                ..*model
+            };
+            &divided
+        } else {
+            model
+        };
         for t in (0..texels).filter(|&t| views[j].read[t] && others[j][t] >= 1) {
             let mut state = (u64::from(point) << 40) ^ ((views[j].row as u64) << 12) ^ t as u64;
             if splitmix64(&mut state) > threshold {

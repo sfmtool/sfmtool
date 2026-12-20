@@ -74,14 +74,16 @@ impl<S: KdfScalar> LazyKdForest<S> {
     pub fn search_with_stats(&self, query: &[S], k: usize, max_leaf_checks: usize,
         max_dist: Option<f32>) -> Result<(Vec<Neighbor>, LazyQueryStats), KdfError>;
     pub fn search_batch_with_distances(&self, queries: &[S], n_queries: usize,
-        k: usize, max_leaf_checks: usize, max_dist: Option<f32>)
+        k: usize, max_leaf_checks: usize, max_dist: Option<f32>,
+        progress: &Progress<'_>)
         -> Result<(Vec<u32>, Vec<f32>), KdfError>;
     pub fn search_batch_with_distances_ordered(&self, queries: &[S],
         n_queries: usize, k: usize, max_leaf_checks: usize,
-        max_dist: Option<f32>, order: &[u32])
+        max_dist: Option<f32>, order: &[u32], progress: &Progress<'_>)
         -> Result<(Vec<u32>, Vec<f32>), KdfError>;
     pub fn search_batch_with_stats(&self, queries: &[S], n_queries: usize,
-        k: usize, max_leaf_checks: usize, max_dist: Option<f32>)
+        k: usize, max_leaf_checks: usize, max_dist: Option<f32>,
+        progress: &Progress<'_>)
         -> Result<(Vec<u32>, Vec<f32>, LazyQueryStats), KdfError>;
     pub fn self_join_with_distances(&self, k: usize, max_leaf_checks: usize,
         max_dist: Option<f32>, progress: &Progress<'_>)
@@ -122,8 +124,12 @@ summed over the batch, which is what read amplification is computed from.
 `self_join_with_distances` queries every stored descriptor against the forest,
 reading each query from the file rather than taking the corpus as a slice, so a
 whole-corpus self-join needs memory for the cache and the `n * k` result table,
-not for the corpus; it reports a count of answered queries through `progress`
-and stops with `KdfError::Cancelled` when that is cancelled. `new_scratch`
+not for the corpus. A batch over a corpus is seconds of searches and file
+reads, so the three batch calls and the self-join each take a `progress`, as
+the in-memory forest's batches do: each reports the count of `descriptor`
+queries answered, once per 1,024 queries and at the end, reads the cancel flag
+in front of every query, and stops with `KdfError::Cancelled` and no table when
+that is cancelled. `new_scratch`
 returns a `LazySearchScratch`, the per-worker queue, dedup sets and buffers that
 the batch calls allocate once per worker rather than once per query.
 
@@ -655,6 +661,11 @@ io = lazy.io_stats()
 amplification = io["decoded_bytes"] / (stats["checks"] * lazy.dim)
 geometry = lazy.resolve_feature_geometry(indices.ravel())
 ```
+
+`query` and `query_with_stats` take `progress=None`, a
+`sfmtool.progress.Progress`, and run the batch under it through the binding's
+`progress::run`: it receives the `descriptor` count, and a cancel raises
+`InterruptedError`.
 
 Three things about that surface follow from what it is for rather than from
 the Rust API it wraps.

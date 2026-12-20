@@ -79,7 +79,8 @@ use std::sync::{Mutex, PoisonError};
 use crate::progress::{Cancelled, Progress};
 
 /// How many batch queries pass between two counts a batch search
-/// ([`KdForest::search_batch`] and its two siblings) reports.
+/// ([`KdForest::search_batch`] and its two siblings, and the file-backed
+/// forest's batches and self-join) reports.
 ///
 /// Large enough that the reporting costs nothing against the searches, and
 /// small enough that the bar moves many times over a corpus of a few thousand

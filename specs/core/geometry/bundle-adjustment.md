@@ -1071,6 +1071,18 @@ pub struct AdjustmentPassesOptions {
     pub max_passes: usize,           // (8)
     pub settled_fraction: f64,       // (0.003)
     pub settled_sigma_fall: f64,     // σ falling by more over a solve holds the passes open (0.1)
+    pub consensus_start: bool,       // place the points again by the consensus fit first (true)
+}
+
+pub const CONSENSUS_START_MAX_ROUNDS: usize = 4;
+
+pub struct ConsensusStart {
+    pub start_sigma_px: f64,          // σ at the caller's start, which the first bound is read in
+    pub bounds_px: Vec<f64>,          // each round's bound; the last may be a round that was dropped
+    pub sigma_px: Option<f64>,        // σ at the state kept; None where no round lowered it
+    pub placed: Vec<usize>,           // points whose row or representation it changed
+    pub set_aside: Vec<usize>,        // observations, as mismatches
+    pub points_set_aside: Vec<usize>, // points with no consensus, as inconsistent
 }
 
 pub enum PassesEnd { Settled, PassLimit, Stopped, Degenerate }
@@ -1099,6 +1111,7 @@ pub struct PassReport {
 }
 
 pub struct AdjustmentPasses {
+    pub consensus_start: Option<ConsensusStart>, // None where it did not run
     pub solve: Option<BundleAdjustment>, // the last pass's; None where no solve ran
     pub inclusion: Inclusion,            // as the last pass left it
     pub passes: Vec<PassReport>,
@@ -1162,11 +1175,69 @@ the solve that follows its resection, as [the resection's
 record](#the-resection-of-stuck-images) requires.
 
 **The first pass's σ.** The first solve reads σ at the start, over the
-caller's inclusion, so a start far from the solution gives a large σ and a
-loose first loss scale and guard, which tighten as σ is measured again after
-each solve. From a sound start the first σ is the noise's own. With no
-included observation of a fitting image that has a valid residual there is
-nothing to measure, no solve runs, and the passes end `Degenerate`.
+observations it is given, after the consensus start below, so a start far from
+the solution gives a large σ and a loose first loss scale and guard, which
+tighten as σ is measured again after each solve. From a sound start the first
+σ is the noise's own. With no included observation of a fitting image that
+has a valid residual there is nothing to measure, no solve runs, and the
+passes end `Degenerate`.
+
+**The consensus start.** A start whose points were placed through mismatched
+observations reads a σ many times the noise: growth's refill places each point
+through every observation of its cluster, and on the dino ground truth's
+tracks with 30% of keypoints moved to random pixels the start of a growth
+adjustment read 16.7 px against a noise of about 0.6 px. Read in that σ the
+first solve's loss scale and guard keep the mismatches in, the solve is close
+to least squares over them, and the reconstruction slides to where no later
+pass brings it back. So, with `consensus_start` on, the default, before the
+first pass every point in the solve that is not held is placed again by the
+consensus fit ([triangulation-rules.md § The consensus
+fit](../reconstruction/triangulation-rules.md#the-consensus-fit)), from its
+included observations in fitting images, at the current poses, under the
+rules the staged loop's re-triangulation uses, a ranged point at its
+distance. The observations the fit names as disagreeing are set aside as
+mismatches, and a free point with no consensus is set aside as inconsistent,
+so the mismatch test and the track test re-admit them in later passes as
+they re-admit any other. The fit's bound is `mismatch.set_aside_sigmas` times
+σ, the bound at which the mismatch test would set the same observation aside
+after a solve. It is read in rounds: the first at the start's σ, each later
+one at the σ the round before it left, over the observations it left
+included. A round is kept where it lowers σ, and is followed by another while
+σ falls by more than `settled_sigma_fall` of the σ it was read in, up to
+`CONSENSUS_START_MAX_ROUNDS`; a round that does not lower σ is dropped and
+ends the start. From a start at σ 50 to 200 px the first round's bound of
+several hundred pixels still rejects most observations drawn at random over
+the frame, and the second or third round reads σ within a few times the
+noise; on the measured starts the fourth round was sometimes still falling,
+and the passes' own solves took σ the rest of the way. Each
+round places the points from the caller's rows and inclusion, so the kept
+round's decisions replace the start's whole.
+
+Four things keep the start from changing what it should not. A held point is
+not read; a ranged point keeps its distance and, with no consensus, its row,
+and stays in the solve; a point holding an included protected observation is
+not read, since that observation is never set aside. An image most of whose
+observations read disagree, under `classes.stuck_fraction` of them agreeing,
+keeps every observation: its pose is wrong rather than its observations, as
+the mismatch test sets aside only a fitting image's, and those observations
+are what a solve or the resection of a stuck image places it by. From a sound
+start the round's σ is no lower than the start's, or lower only by the few
+observations over the bound, so it is dropped or changes the answer within
+the noise: on the test data's ground truths and solve files, the
+reconstruction-level adjustment with the start on and off ended within the
+distance the adjustment itself moved the poses, or, on the dino and seattle
+ground truths, which it moved by hundredths of a degree, within about twice
+that
+([bundle-adjustment-measurements.md § The consensus start on the
+passes](bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
+Placing the points again moves the start within the adjustment's free gauge,
+as the staged loop's re-triangulation does, so an answer can come back in a
+slightly different gauge: on the reconstruction-level adjustment's
+noise-free test fixture, whose answers fit every pixel exactly, the scale of
+the answer moved by 0.06% against the start off.
+With `mismatch.set_aside_sigmas` infinite the bound is not finite and the
+start does not run, so a caller that turns the mismatch test off turns it off
+too.
 
 **The loss scale and the guard.** The loss scale falls over the first passes,
 40, 16 and then 8 times σ, the default schedule's 5, 2 and 1 px at a σ of 1/8
@@ -1256,7 +1327,9 @@ a residual in pixels, counts toward σ and the classes' shares, is set aside
 and re-admitted like any other, and a set-aside direction is re-triangulated
 as a direction.
 
-**Progress.** The passes take an even share of the range each, up to
+**Progress.** With the consensus start on, it takes the first 5% of the range
+under a phase "consensus start", with a message naming its σs and counts, and
+the passes the rest. The passes take an even share of that each, up to
 `max_passes`, under a phase "pass", inside which the resection's phase, a
 "re-triangulate set-aside points" phase, the solve's round with its
 `COST_VALUE`s, which the report keeps the first and last of, and a "decide
@@ -1307,7 +1380,10 @@ for image in &out.passes.last().unwrap().stuck {
 **Cost.** A pass is one plain solve, the resection of its stuck images, one
 re-triangulation of its set-aside points and the linear decision steps; the
 solve is nearly all of it. A settled scene costs one pass, a scene with a
-stuck image three.
+stuck image three. The consensus start adds one to four consensus fits over
+the points, each followed by a residual and σ evaluation; growth on the
+dino tracks with 30% of keypoints moved took 2.6 s with it, against 3.0 s
+under the schedule.
 
 ## The solve
 
@@ -2682,8 +2758,8 @@ bundle_adjust_in_passes(
     loss_scale_sigmas=[40.0, 16.0, 8.0], guard_sigmas=20.0, max_iters=60,
     min_obs=12, noise=None, classes=None, resection=None, mismatch=None,
     tracks=None, max_passes=8, settled_fraction=0.003,
-    settled_sigma_fall=0.1, progress=None,
-) -> {"solve", "inclusion", "passes", "end"}
+    settled_sigma_fall=0.1, consensus_start=True, progress=None,
+) -> {"solve", "consensus_start", "inclusion", "passes", "end"}
 ```
 
 **The inclusion as codes.** An `Inclusion` holds its three arrays as `uint8`
@@ -2731,7 +2807,11 @@ fields with its `round_end` as `bundle_adjust`'s `round_ends` names it. The
 passes' `solve` is the last solve as `bundle_adjust_solve` returns it, whose
 poses, points, cameras and image adjustments are the state the passes ended
 at, or `None` where no solve ran and the state is the input's; their `end` is
-`"settled"`, `"pass_limit"` or `"degenerate"`.
+`"settled"`, `"pass_limit"` or `"degenerate"`; their `consensus_start` is
+`None` where the consensus start did not run, and otherwise a dict of
+`ConsensusStart`'s fields, `bounds_px` a list of floats.
+`EditedReconstruction.bundle_adjust` takes the setting as the `passes` dict's
+key `consensus_start`.
 
 **Progress and cancellation.** The three that can run longer than a second
 take `progress`: `bundle_adjust_solve` runs on the calling thread, watched at

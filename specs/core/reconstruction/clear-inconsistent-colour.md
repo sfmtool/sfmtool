@@ -312,11 +312,22 @@ differences are taken for the fit, in
   `w`. A view with no texel read by another view has the trend alone
   divided out. The squared slope `J²` of each texel is carried through the
   change of its encoded value.
+- **The common leftover is not taken off again.** `κ_c` is the spread of a
+  view's brightness against its point's other views that the colour model
+  does not explain, common to the three channels: what the gain divides
+  out. Of it the division leaves the share `1 − w` of the tile's own
+  deviation, a variance of `(1 − w)² σ_i²`, which is at most a quarter of
+  the noise of the gain's reading `k s²/n`, itself the texels' own noise
+  over their count. So the terms the fit takes off a view's rows are its
+  chromatic leftover `κ_x² · B_p` and its record error `S_p`, and not
+  `κ_c² · A_p`, which would take the same brightness spread off twice and
+  leave the floors under the noise.
 
 The images' trends and spreads are read from at most 50,000 views, an
 evenly thinned share of the points where there are more. Only the fit sees
 the gains: the statistic, the null, the bar and the minimum region compare
-the views as they are, with no gain applied to any tile.
+the views as they are, with no gain applied to any tile, and their expected
+error keeps the `κ_c² · A_p` term.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has

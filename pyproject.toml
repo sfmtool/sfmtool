@@ -47,7 +47,6 @@ dependencies = [
     "numpy>=2",
     "opencv-python-headless",
     "pycolmap>=4.1.1,<5",
-    "xxhash>=3.4",
 ]
 
 [project.urls]

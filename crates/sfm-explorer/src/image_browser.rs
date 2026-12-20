@@ -141,8 +141,12 @@ struct AnimationState {
     direction: PlayDirection,
     /// Playback speed in frames per second.
     fps: f32,
-    /// Wall-clock time of the last frame advance (from `ui.input(|i| i.time)`).
+    /// The time the last advance was due, on the clock of
+    /// `ui.input(|i| i.time)`: the next one is due 1 / `fps` after it.
     last_time: f64,
+    /// Whether an advance came due while the 3D view waited for a
+    /// photograph, so the advance after the wait restarts the schedule.
+    held: bool,
     /// Whether to loop at sequence boundaries.
     looping: bool,
 }
@@ -154,6 +158,7 @@ impl AnimationState {
             direction: PlayDirection::Forward,
             fps: 10.0,
             last_time: 0.0,
+            held: false,
             looping: true,
         }
     }
@@ -161,6 +166,48 @@ impl AnimationState {
     fn reset(&mut self) {
         self.playing = false;
         self.last_time = 0.0;
+        self.held = false;
+    }
+
+    /// Starts the schedule at `now`, the time of the frame playback starts
+    /// in: the first advance is due 1 / `fps` later.
+    fn start(&mut self, now: f64) {
+        self.last_time = now;
+        self.held = false;
+    }
+
+    /// Whether the frame drawn at `now`, `frame_dt` seconds after the frame
+    /// before it, steps one image, moving the schedule on when it does.
+    /// `holding` is true while the 3D view waits for the photograph of the
+    /// image the last advance stepped to.
+    ///
+    /// Each advance is due 1 / `fps` after the one before was due, not after
+    /// the frame that made it, so the steps average the set rate whatever
+    /// the window's frame rate. A frame steps when it is drawn no more than
+    /// half a frame period, and no more than half an interval, before the
+    /// due time, so the step lands in the drawn frame nearest that time and a
+    /// frame drawn a little early does not wait one more frame. A frame steps
+    /// at most once. The schedule restarts from `now` when the advance ends a
+    /// hold, or when playback has fallen more than an interval behind, so a
+    /// stall steps one image and not several.
+    fn advance_due(&mut self, now: f64, frame_dt: f64, holding: bool) -> bool {
+        let interval = 1.0 / self.fps as f64;
+        let early = 0.5 * frame_dt.clamp(0.0, interval);
+        let due = self.last_time + interval;
+        if now < due - early {
+            return false;
+        }
+        if holding {
+            self.held = true;
+            return false;
+        }
+        self.last_time = if self.held || now - due > interval {
+            now
+        } else {
+            due
+        };
+        self.held = false;
+        true
     }
 
     /// The image the next advance shows after `current` of `num_images`, or
@@ -596,7 +643,7 @@ impl ImageBrowser {
             if space {
                 self.animation.playing = !self.animation.playing;
                 if self.animation.playing {
-                    self.animation.last_time = ui.input(|i| i.time);
+                    self.animation.start(ui.input(|i| i.time));
                     // Auto-select first/last image if none selected.
                     if selected_image.is_none() {
                         let start = match self.animation.direction {
@@ -666,16 +713,16 @@ impl ImageBrowser {
 
         // ── Animation frame advance ──────────────────────────────────
         if self.animation.playing && num_images >= 2 {
-            let now = ui.input(|i| i.time);
-            let dt = now - self.animation.last_time;
-            let frame_interval = 1.0 / self.animation.fps as f64;
+            let (now, frame_dt) = ui.input(|i| (i.time, f64::from(i.unstable_dt)));
 
             // While the 3D view waits for the photograph of the image the
             // last frame stepped to, the animation holds on it rather than
             // step on, so every image is drawn with its own photograph and
             // the rate drops to the rate the photographs are read at.
-            if dt >= frame_interval && !camera_view_switching {
-                self.animation.last_time = now;
+            if self
+                .animation
+                .advance_due(now, frame_dt, camera_view_switching)
+            {
                 let current = selected_image.unwrap_or(0);
                 let step = self.animation.step(current, num_images);
                 let ended = step.is_none();
@@ -1054,7 +1101,7 @@ impl ImageBrowser {
             if pointer_in_play_btn && panel_response.clicked() {
                 self.animation.playing = !self.animation.playing;
                 if self.animation.playing {
-                    self.animation.last_time = ui.input(|i| i.time);
+                    self.animation.start(ui.input(|i| i.time));
                     if selected_image.is_none() && num_images >= 2 {
                         response.selection_changed = Some(Some(0));
                     }

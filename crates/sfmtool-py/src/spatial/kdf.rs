@@ -36,7 +36,7 @@ use sfmtool_core::features::kdforest::{KdfOpenOptions, LazyKdForestU8};
 use super::constellation_query::{DEFAULTS, DEFAULT_REFIT, DEFAULT_REFIT_SIGMA};
 use super::kdforest::extract_u8_2d;
 use crate::fileio::kdf::to_py_err;
-use crate::progress::PyProgress;
+use crate::progress::{run, PyProgress, Watch};
 
 /// A `.kdf` opened for queries that decode only what they reach.
 ///
@@ -169,6 +169,9 @@ impl PyLazyKdForest {
     ///         eager forest, a `.kdf` stores no build-time default to fall back
     ///         on, so this is always the caller's choice.
     ///     max_dist: Optional Euclidean distance cutoff (None = unbounded).
+    ///     progress: Optional `sfmtool.progress.Progress`. The count of
+    ///         `descriptor` queries answered is reported through it, and
+    ///         cancelling it stops the query.
     ///
     /// Returns:
     ///     Tuple (indices, distances) shaped (M, k), with 2**32-1 and +inf in
@@ -178,7 +181,8 @@ impl PyLazyKdForest {
     ///     OSError: A chunk this query reached is damaged. Opening validates
     ///         structure but decodes nothing, so this is the first point a
     ///         corrupt payload can surface.
-    #[pyo3(signature = (descriptors, k=2, max_leaf_checks=128, max_dist=None))]
+    ///     InterruptedError: the progress was cancelled.
+    #[pyo3(signature = (descriptors, k=2, max_leaf_checks=128, max_dist=None, progress=None))]
     fn query<'py>(
         &self,
         py: Python<'py>,
@@ -186,20 +190,32 @@ impl PyLazyKdForest {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
-        let (indices, distances, _) =
-            self.run_batch(py, descriptors, k, max_leaf_checks, max_dist)?;
+        let (indices, distances, _) = self.run_batch(
+            py,
+            descriptors,
+            k,
+            max_leaf_checks,
+            max_dist,
+            progress.as_deref(),
+        )?;
         Ok((indices, distances))
     }
 
-    /// `query`, plus the traversal counters the batch accumulated.
+    /// `query`, plus the traversal counters the batch accumulated. It takes
+    /// the same arguments, `progress` among them.
     ///
     /// Returns:
     ///     Tuple (indices, distances, stats), where stats is a dict with
     ///     `checks`, `pushes` and `pops` summed over the batch. `checks` is the
     ///     denominator of read amplification: pair it with the `decoded_bytes`
     ///     that `io_stats` reports across the same call.
-    #[pyo3(signature = (descriptors, k=2, max_leaf_checks=128, max_dist=None))]
+    ///
+    /// Raises:
+    ///     OSError: as `query`.
+    ///     InterruptedError: the progress was cancelled.
+    #[pyo3(signature = (descriptors, k=2, max_leaf_checks=128, max_dist=None, progress=None))]
     fn query_with_stats<'py>(
         &self,
         py: Python<'py>,
@@ -207,9 +223,16 @@ impl PyLazyKdForest {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<(Py<PyAny>, Py<PyAny>, Py<PyDict>)> {
-        let (indices, distances, stats) =
-            self.run_batch(py, descriptors, k, max_leaf_checks, max_dist)?;
+        let (indices, distances, stats) = self.run_batch(
+            py,
+            descriptors,
+            k,
+            max_leaf_checks,
+            max_dist,
+            progress.as_deref(),
+        )?;
         let d = PyDict::new(py);
         d.set_item("checks", stats.checks)?;
         d.set_item("pushes", stats.pushes)?;
@@ -561,6 +584,7 @@ impl PyLazyKdForest {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: Option<&PyProgress>,
     ) -> PyResult<(
         Py<PyAny>,
         Py<PyAny>,
@@ -576,12 +600,11 @@ impl PyLazyKdForest {
             )));
         }
         let data: Cow<[u8]> = to_contiguous!(descriptors);
-        let (indices, dist_sq, stats) = py
-            .detach(|| {
-                self.inner
-                    .search_batch_with_stats(&data, m, k, max_leaf_checks, max_dist)
-            })
-            .map_err(to_py_err)?;
+        let (indices, dist_sq, stats) = run(py, progress, Watch::Polled, |progress| {
+            self.inner
+                .search_batch_with_stats(&data, m, k, max_leaf_checks, max_dist, progress)
+        })?
+        .map_err(to_py_err)?;
         // Euclidean, matching `KdForest.query`; sqrt(inf) stays inf.
         let distances: Vec<f32> = dist_sq.into_iter().map(|d| d.sqrt()).collect();
         let idx = numpy::PyArray1::from_vec(py, indices).reshape([m, k])?;

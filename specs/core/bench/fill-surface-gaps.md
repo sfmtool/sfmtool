@@ -368,7 +368,8 @@ their neighbours' indexes. A pair whose centre is within its `e_m` of a site
 chosen earlier is refused as `next_to_site`, so that where several pairs
 would place a fill-in at one place, such as the two diagonals of four patches
 at the corners of a square, the best-aligned pair is filled. The fill-ins are
-measured and written in that same order.
+written in that same order, whatever order they were measured in (§
+"Determinism and precision").
 
 ### Measurement
 
@@ -571,9 +572,17 @@ points after the input's.
 **The output is the same for every thread count.** The pairs are judged and
 the fill-ins measured in parallel, each against the reconstruction as it was
 handed in and none reading another's answer; the sites are chosen and the
-points written in the one order of § "Order". The bench steps a fill-in runs
-are themselves deterministic. A test compares a one-thread run with the
-default pool's, value and report.
+points written in the one order of § "Order". The fill-ins are measured in
+the bulk kernels' point order of each site's lower-index neighbour, by its
+reference image and then by its reference keypoint's row and column
+([camera/view-region-pyramids.md](../camera/view-region-pyramids.md#rust-api)):
+a site lies between its neighbours, so the sites measured together read
+nearby tiles of the same photographs. Each answer is put back at its site,
+so this order changes no answer. The bench steps a fill-in runs are
+themselves deterministic. A test compares a one-thread run with the default
+pool's, value and report, and another a run over the sites in their own
+order on one thread with one in the bulk order on four threads through a
+region pool of half the first run's peak, value and report.
 
 **The site search and the agreement compute in `f64`.** A reconstruction's
 positions are `f64` world coordinates, and the quantities compared are
@@ -698,6 +707,8 @@ photograph, and only a site's fill-in is measured:
 - a second run over the answer adds nothing, each filled pair refused as
   covered;
 - one thread and the default pool give the same value and report;
+- a run in the bulk kernels' order gives the value and report of a run over
+  the sites in their own order;
 - a depth edge is refused at the default noise and is a site at ten times
   it, where the fill-in lands on the plane the photographs show, agrees with
   the neighbour on it and stands off the other by the gap;

@@ -62,7 +62,6 @@ pycolmap = ">=4.1.1,<5"
 click = ">=8"
 deadline = ">=0.60.7"
 opencv-python-headless = "*"
-xxhash = ">=3.4"
 
 # The editable sfmtool self-install compiles the PyO3 extension via maturin at
 # `pixi install` time. It lives in its own feature so CI can build a runtime
@@ -156,6 +155,9 @@ pytest-cov = ">=7.1.0, <8"
 # on the instrumented Linux coverage job. Worker count is capped at min(4, cpu)
 # in CI (see scripts/coverage.sh); pytest-cov auto-combines per-worker data.
 pytest-xdist = ">=3.8.0, <4"
+# The tests check the bindings' XXH128 digests against an independent
+# implementation; sfmtool itself hashes in Rust.
+xxhash = ">=3.4"
 
 [feature.test.activation.env]
 # Force UTF-8 stdio on Windows so histogram block characters (▁..█) and other

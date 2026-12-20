@@ -9,7 +9,7 @@
 //! scale or while σ falls, an image whose kept pose did not free it is not
 //! resected again, the caller's exclusions and protected observations are
 //! honoured, each way the passes end, cancellation, determinism and the
-//! refusals.
+//! refusals; `consensus_start` holds the consensus start's own.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -18,6 +18,8 @@ use crate::camera::CameraModel;
 use crate::geometry::bundle_adjust::{
     bundle_adjust, StuckResectionEnd, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
+
+mod consensus_start;
 
 /// Deterministic pseudo-random in [-1, 1] from an index.
 fn jitter(i: usize, salt: u64) -> f64 {
@@ -228,6 +230,24 @@ fn passes(s: &mut Scene) -> AdjustmentPasses {
         inclusion,
         None,
         &AdjustmentPassesOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap()
+}
+
+/// The passes at the default settings but with the consensus start off,
+/// from every observation included: what the decision steps do on their
+/// own, which the consensus start would otherwise do before them.
+fn passes_without_consensus_start(s: &mut Scene) -> AdjustmentPasses {
+    let inclusion = s.everything();
+    passes_with(
+        s,
+        inclusion,
+        None,
+        &AdjustmentPassesOptions {
+            consensus_start: false,
+            ..AdjustmentPassesOptions::default()
+        },
         &Progress::none(),
     )
     .unwrap()
@@ -446,7 +466,9 @@ fn a_gross_outlier_image_does_not_drag_the_rest() {
 /// Twenty-five observations moved 12 px, one of them of a point at infinity,
 /// are set aside by the first pass and stay out: the passes end with exactly
 /// those set aside and every other observation included, on the answer the
-/// passes give from the true state with those observations excluded.
+/// passes give from the true state with those observations excluded. The
+/// consensus start is off: this is the mismatch test.
+
 #[test]
 fn injected_mismatches_are_set_aside_and_kept_out() {
     let mut start = Scene::new();
@@ -463,7 +485,7 @@ fn injected_mismatches_are_set_aside_and_kept_out() {
         start.uv[o][1] += 12.0 * a.sin();
     }
     let mut s = start.clone();
-    let out = passes(&mut s);
+    let out = passes_without_consensus_start(&mut s);
     assert_eq!(out.end, PassesEnd::Settled);
     let set_aside: Vec<usize> = (0..s.uv.len())
         .filter(|&o| out.inclusion.observations[o] != ObservationInclusion::Included)
@@ -503,14 +525,15 @@ fn injected_mismatches_are_set_aside_and_kept_out() {
 /// A point moved 2 scene units off at the start has every observation over
 /// the guard: it is not solved, the first pass sets aside its observations
 /// and the point, and the next pass re-triangulates it from them, re-admits
-/// it, and the last solves it where its pixels put it.
+/// it, and the last solves it where its pixels put it. The consensus start, which
+/// would place it again before the first solve, is off.
 #[test]
 fn a_misplaced_point_is_re_triangulated_and_re_admitted() {
     let victim = 10;
     let mut s = Scene::new();
     s.perturb();
     s.points[victim][0] += 2.0;
-    let out = passes(&mut s);
+    let out = passes_without_consensus_start(&mut s);
     assert_eq!(out.end, PassesEnd::Settled);
     assert!(out.passes[0].points_set_aside.contains(&victim));
     let back = out
@@ -620,13 +643,15 @@ fn a_converged_scene_is_left_where_it_is() {
 /// a perturbed start with one loss scale, the first solve brings σ down from
 /// the perturbation's to the noise's: the passes hold open for a second pass,
 /// over which σ stays, and settle there. Letting σ fall by any amount, they
-/// settle after the first.
+/// settle after the first. The consensus start, which would bring σ
+/// down before the first solve, is off.
 #[test]
 fn the_passes_do_not_settle_before_the_last_loss_scale_or_while_sigma_falls() {
     let mut start = Scene::new();
     start.perturb();
     let one_scale = AdjustmentPassesOptions {
         loss_scale_sigmas: vec![8.0],
+        consensus_start: false,
         ..AdjustmentPassesOptions::default()
     };
     let mut s = start.clone();
@@ -666,6 +691,7 @@ fn the_passes_do_not_settle_before_the_last_loss_scale_or_while_sigma_falls() {
     // still runs to the third pass, the first to read the last scale.
     let three_scales = AdjustmentPassesOptions {
         settled_sigma_fall: 1.0,
+        consensus_start: false,
         ..AdjustmentPassesOptions::default()
     };
     let mut s = start.clone();
@@ -933,7 +959,9 @@ fn one_pass_with_the_steps_off_is_one_plain_solve() {
 
 /// The ways the passes end besides settling: at the pass limit with
 /// decisions still changing, at a solve's degenerate exit, and with no
-/// residual at the start to measure the first solve's noise over.
+/// residual at the start to measure the first solve's noise over. The first
+/// case has the consensus start off, which would set the moved observations
+/// aside before the one pass.
 #[test]
 fn the_passes_end_at_the_limit_and_when_degenerate() {
     let mut start = Scene::new();
@@ -944,6 +972,7 @@ fn the_passes_end_at_the_limit_and_when_degenerate() {
     let mut s = start.clone();
     let one = AdjustmentPassesOptions {
         max_passes: 1,
+        consensus_start: false,
         ..AdjustmentPassesOptions::default()
     };
     let out = passes_with(&mut s, start.everything(), None, &one, &Progress::none()).unwrap();
@@ -955,6 +984,7 @@ fn the_passes_end_at_the_limit_and_when_degenerate() {
     let mut s = start.clone();
     let degenerate = AdjustmentPassesOptions {
         min_obs: 1_000_000,
+        consensus_start: false,
         ..AdjustmentPassesOptions::default()
     };
     let out = passes_with(

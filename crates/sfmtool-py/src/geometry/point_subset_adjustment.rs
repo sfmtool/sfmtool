@@ -21,7 +21,7 @@ use sfmtool_core::geometry::reconstruction_growth::{
 
 use crate::geometry::bundle_adjust::free_point_decision_to_py;
 use crate::geometry::bundle_adjust_in_passes::{
-    pass_to_py, passes_end_name, passes_options_from_py,
+    consensus_start_to_py, pass_to_py, passes_end_name, passes_options_from_py,
 };
 use crate::geometry::bundle_adjust_inclusion::indexes_to_py;
 use crate::geometry::reconstruction_growth::{read_rows, rows_to_py};
@@ -237,7 +237,9 @@ impl AdjustmentArgs {
 ///     solve's. ``passes`` is ``None`` under a ``schedule``, and otherwise a
 ///     dict of ``sigma_px`` (the noise level at the adjusted state, or
 ///     ``None``), ``end`` (``"settled"``, ``"pass_limit"`` or
-///     ``"degenerate"``), ``passes`` (one dict per pass, as
+///     ``"degenerate"``), ``consensus_start`` (as
+///     ``bundle_adjust_in_passes`` reports it, its ``set_aside`` in this
+///     call's rows, or ``None``), ``passes`` (one dict per pass, as
 ///     ``bundle_adjust_in_passes`` reports it, its observations in this
 ///     call's rows), ``set_aside`` (the rows still set aside as mismatches),
 ///     ``points_set_aside`` (the points still set aside, which come back
@@ -450,6 +452,14 @@ fn passes_to_py<'py>(
     let d = PyDict::new(py);
     d.set_item("sigma_px", passes.sigma_px)?;
     d.set_item("end", passes_end_name(passes.end))?;
+    d.set_item(
+        "consensus_start",
+        passes
+            .consensus_start
+            .as_ref()
+            .map(|c| consensus_start_to_py(py, c))
+            .transpose()?,
+    )?;
     let list = PyList::empty(py);
     for pass in &passes.passes {
         list.append(pass_to_py(py, pass)?)?;

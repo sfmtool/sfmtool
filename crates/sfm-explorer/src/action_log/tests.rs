@@ -1227,6 +1227,7 @@ fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
             "gather arrays",
             "residuals before",
             "solve",
+            "consensus start",
             "pass",
             "round",
             "decide inclusion",
@@ -1245,6 +1246,12 @@ fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
             .map(|(_, depth, runs)| (depth, runs))
             .unwrap_or_else(|| panic!("no {wanted} row"))
     };
+    let (depth, runs) = depth_and_runs("consensus start");
+    assert_eq!(
+        (depth, runs),
+        (1, 1),
+        "the consensus start did not run once under the solve"
+    );
     let (depth, runs) = depth_and_runs("pass");
     assert_eq!(depth, 1, "the passes did not nest under the solve");
     assert!(runs >= 1, "the passes folded into nothing");

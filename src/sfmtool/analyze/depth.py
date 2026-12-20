@@ -14,7 +14,6 @@ from .._histogram_utils import (
     print_histogram,
     render_histogram_string,
 )
-from .._image_pair_graph import _has_valid_depth_statistics
 from .point_or_bearing import point_or_bearing_report, print_point_or_bearing
 
 # The inverse-depth z under which the report counts a point as near infinity:
@@ -22,6 +21,12 @@ from .point_or_bearing import point_or_bearing_report, print_point_or_bearing
 # diagnostic only; what is stored as a point or a bearing is decided by the
 # point-or-bearing test.
 DEPTH_RELIABILITY_Z_CUTOFF = 4.0
+
+
+def _has_valid_depth_statistics(depth_stats: dict) -> bool:
+    """Check if depth statistics contain valid per-image data."""
+    images = depth_stats.get("images", [])
+    return any(img.get("histogram_min_z") is not None for img in images)
 
 
 def print_z_range(recon: SfmrReconstruction, recon_name: str | None = None):

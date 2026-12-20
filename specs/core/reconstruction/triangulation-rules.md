@@ -268,14 +268,14 @@ observations agree on, solves the track on those, and names the others, so a
 caller can see which observations a track's place rests on and which it does
 not.
 
-Intended use: the bundle adjustment in passes reads its noise level at the
-start, over the observations it is given, and where many of them are
+Its first caller is the bundle adjustment in passes, which reads its noise
+level at the start, over the observations it is given; where many of them are
 mismatches, as in a growth refill that places each point through every
 observation of its cluster, that level reads many times the keypoints' own
-noise ([drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-§ "Open questions"). The passes could re-solve their points with this fit and
-set aside the observations it names before they read it. That use is not
-built: the fit is a primitive of its own, an alternative to the fit over every
+noise. The passes' consensus start places their points again with this fit and
+sets aside the observations it names before the first solve reads σ
+([core/geometry/bundle-adjustment.md § The passes](../geometry/bundle-adjustment.md#the-passes)).
+The fit is a primitive of its own, an alternative to the fit over every
 observation, as the normal refinement offers several steps.
 
 ### Interface
@@ -363,8 +363,10 @@ the bound, rather than the ones one sampled place happened not to.
 a pixel per observation and nothing else about it, so a bound in pixels is the
 one the array forms can read, and it is the unit the `bar` reads and the bundle
 adjustment's guard is applied in. A caller whose bound is a multiple of a noise
-level states the product: the passes would state a few times the keypoints' own
-noise, not the noise read at a start the fit is there to clean. The keypoint's
+level states the product: the passes state their mismatch bound, five times σ,
+read first at the start and then, round by round, at the σ the fit's own
+answer leaves, so the bound falls from the contaminated start's σ to a few
+times the noise. The keypoint's
 own scale is not read: the observation arrays carry none, and a reconstruction
 carries one only where its observations came with an affine shape. A bound
 that grew with each keypoint's scale would be one bound per observation, which
@@ -543,6 +545,13 @@ one.
   accumulates its observations in the order the caller listed them, and the
   adjustment's re-estimation is defined by the observation order it was handed
   rather than by a sort's tie-breaking.
+- **The passes' consensus start.** The inter-round re-estimation's rules,
+  `marks` from the start's representations, `few = absent`, `cheirality` with
+  the crossing, the `distance` rule for ranged points at their reference's
+  origin at the start's poses, under `fit = consensus` at the mismatch bound,
+  over the included observations in fitting images of every point that is not
+  held, once per round of the start. The passes set aside what it names
+  ([bundle-adjustment.md § The passes](../geometry/bundle-adjustment.md#the-passes)).
 - **Admitting new tracks at a settled geometry.** `floor` at the caller's
   angular bound, `cheirality` on, `bar` at the adjustment's final pixel
   bound, `few = bearing`, `marks` off. Every candidate track is estimated

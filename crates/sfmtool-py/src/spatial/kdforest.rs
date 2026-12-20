@@ -15,7 +15,6 @@ use numpy::{PyArrayMethods, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 
 use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8};
-use sfmtool_core::progress::Progress;
 
 use super::constellation_query::{DEFAULTS, DEFAULT_REFIT, DEFAULT_REFIT_SIGMA};
 use crate::progress::{cancelled_err, run, PyProgress, Watch};
@@ -112,16 +111,24 @@ impl PyKdForest {
     ///     leaf_size: Override the max points per leaf bucket.
     ///     max_leaf_checks: Override the default per-query budget (L_max).
     ///     seed: Override the base RNG seed.
+    ///     progress: Optional `sfmtool.progress.Progress`, keyword only. The
+    ///         build reports the fraction of points placed through it, and
+    ///         cancelling it stops the build.
+    ///
+    /// Raises:
+    ///     InterruptedError: the progress was cancelled.
     #[new]
-    #[pyo3(signature = (descriptors, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None))]
-    fn new(
-        py: Python<'_>,
-        descriptors: &Bound<'_, PyAny>,
+    #[pyo3(signature = (descriptors, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None, *, progress=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn new<'py>(
+        py: Python<'py>,
+        descriptors: &Bound<'py, PyAny>,
         preset: Option<&str>,
         num_trees: Option<usize>,
         leaf_size: Option<usize>,
         max_leaf_checks: Option<usize>,
         seed: Option<u64>,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Self> {
         let descriptors = extract_u8_2d(descriptors, "descriptors")?;
         let shape = descriptors.shape();
@@ -144,10 +151,10 @@ impl PyKdForest {
 
         let data: Cow<[u8]> = to_contiguous!(descriptors);
 
-        let inner = py.detach(|| {
-            KdForestU8::build(&data, n, dim, params, &Progress::none())
-                .expect("nothing asked it to stop")
-        });
+        let inner = run(py, progress.as_deref(), Watch::Polled, |progress| {
+            KdForestU8::build(&data, n, dim, params, progress)
+        })?
+        .map_err(cancelled_err)?;
         Ok(Self { inner })
     }
 
