@@ -44,34 +44,33 @@ const DEAD_BAND_EXTENT_FRACTION: f64 = 1e-6;
 /// One held lock: which camera is in hand, where it stood, and what the
 /// residual readout measures against.
 ///
-/// Everything here but the image and its highlighted points is fixed for the
-/// lock's life; those two follow a move of the history cursor
-/// ([`follow_camera_view_image`]). The pending pose is not a field: it is the
-/// viewport's, read back through [`pending_pose`] whenever it is wanted, so
-/// there is one statement of where the camera is rather than two that can
-/// disagree.
+/// Every field is read from the version at the node's cursor, when the lock is
+/// entered and again whenever the cursor moves under it
+/// ([`follow_camera_view_image`]); nothing else changes the value while a lock
+/// is held, since an edit of the node ends the lock first. The pending pose is
+/// not a field: it is the viewport's, read back through [`pending_pose`]
+/// whenever it is wanted, so there is one statement of where the camera is
+/// rather than two that can disagree.
 pub(crate) struct CameraLock {
     /// The image being moved.
     pub(crate) image: ImageRef,
-    /// Where it stood when the lock was entered, world-from-camera in the
-    /// node's **own** frame. What `Escape` puts back and the dead band
-    /// measures against.
+    /// Where the version at the cursor stands it, world-from-camera in the
+    /// node's **own** frame. What `Escape` puts back, the dead band measures
+    /// against and the background mesh is pre-rotated by.
     pub(crate) stored: Se3Transform,
     /// The intrinsics the residual readout projects through: the image's own,
     /// its camera with its intrinsic adjustment applied.
     camera: CameraIntrinsics,
-    /// This image's observations as of the lock: the point where the value has
-    /// it and the pixel that saw it. Fixed, because nothing in the value moves
-    /// while the lock is held.
+    /// This image's observations in the version at the cursor: the point where
+    /// the value has it and the pixel that saw it.
     samples: Vec<ReprojectionSample>,
     /// The residual pair under the stored pose, which the banner shows beside
     /// the pending one.
     stored_residual: Option<[f64; 2]>,
-    /// The points this image observes in the version at the node's cursor,
-    /// which are drawn in the hover tint for the lock's duration: they are the
-    /// ones the commit will move. Taken again whenever the cursor moves,
-    /// because a version that drops points or folds in point edits gives the
-    /// same points other indexes.
+    /// The points this image observes in the version at the cursor, which are
+    /// drawn in the hover tint for the lock's duration: they are the ones the
+    /// commit will move. A version that drops points or folds in point edits
+    /// gives the same points other indexes.
     pub(crate) highlighted: HashSet<u32>,
     /// The capture's own extent -- the radius of its camera cloud -- which the
     /// dead band's translation floor is a fraction of.
@@ -79,6 +78,32 @@ pub(crate) struct CameraLock {
 }
 
 impl CameraLock {
+    /// A lock on `image` of `node`, every field read from the version at the
+    /// node's cursor.
+    ///
+    /// What entering the lock takes, and what a move of the cursor takes again
+    /// ([`follow_camera_view_image`]): the version there can hold another pose
+    /// for the image, other intrinsics or other point positions, and the lock
+    /// measures against the value as it stands, not as it stood when the camera
+    /// was taken in hand.
+    fn of(node: &SceneNode, image: ImageRef) -> Self {
+        let edited = node.edited();
+        let recon = node.recon();
+        let stored = sfmtool_core::reconstruction::move_camera::pose_of(recon, image.index());
+        let samples = edited_image_reprojection_samples(edited, image.index());
+        let camera = recon.image_set.image_intrinsics(image.index()).into_owned();
+        let stored_residual = residual_quantiles_px(&camera, &stored, &samples);
+        CameraLock {
+            image,
+            stored,
+            camera,
+            samples,
+            stored_residual,
+            highlighted: observed_points(edited, image.image),
+            extent: capture_extent(recon),
+        }
+    }
+
     /// The image's basename, as every label and log line names it.
     fn basename<'a>(&self, node: &'a SceneNode) -> &'a str {
         node.recon()
@@ -151,22 +176,8 @@ pub(crate) fn enter(viewer: &mut Viewer3D, state: &mut AppState) -> Result<(), S
     let node = state
         .node(image.recon)
         .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
-    let edited = node.history.current();
     let recon = node.recon();
-    let stored = sfmtool_core::reconstruction::move_camera::pose_of(recon, image.index());
-    let samples = edited_image_reprojection_samples(edited, image.index());
-    let camera = recon.image_set.image_intrinsics(image.index()).into_owned();
-    let stored_residual = residual_quantiles_px(&camera, &stored, &samples);
-    let highlighted = observed_points(edited, image.image);
-    let lock = CameraLock {
-        image,
-        stored,
-        camera,
-        samples,
-        stored_residual,
-        highlighted,
-        extent: capture_extent(recon),
-    };
+    let lock = CameraLock::of(node, image);
     let basename = lock.basename(node).to_string();
     let label = node.label.clone();
 
@@ -507,9 +518,9 @@ pub(crate) fn exit_implicitly_on_look_through_key(
 /// The photograph is found by its name first
 /// ([`follow_camera_view_image`]), since a move across a version that put the
 /// images in another order leaves it at another index; a camera held in hand
-/// moves with it. The viewport is not snapped while a camera is held: a
-/// commit is what releases a lock, and until then the viewport shows the
-/// pending pose.
+/// moves with it and takes its stored pose again from that version. The
+/// viewport is not snapped while a camera is held: a commit is what releases a
+/// lock, and until then the viewport shows the pending pose.
 pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
     follow_camera_view_image(viewer, state);
     if viewer.camera_lock.is_some() {
@@ -544,13 +555,16 @@ pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
 /// A transition easing into camera view holds the view it will take up
 /// ([`Viewer3D::pending_camera_view_mut`]); where its photograph is gone it
 /// lands with no camera view. A camera held in hand moves to the new index
-/// with camera view, so a commit moves the photograph it was taken on, and its
-/// highlighted points are taken again from that version, whose point indexes
-/// can differ from those of the version the lock was taken in; where that
-/// photograph is gone the lock is dropped with nothing committed, there
-/// being no image left to commit the pose to, and camera view ends. An edit
-/// of the node ends a lock held on it before the edit is made, so only a
-/// move of the cursor reaches a held lock here.
+/// with camera view, so a commit moves the photograph it was taken on, and
+/// everything else the lock holds is taken again from that version
+/// ([`CameraLock::of`]): the stored pose `Escape` puts back and the dead band
+/// measures against, the intrinsics, observations and stored residual the
+/// banner reads, and the highlighted points, whose indexes can differ from
+/// those of the version the lock was taken in. The viewport stays at the
+/// pending pose. Where that photograph is gone the lock is dropped with
+/// nothing committed, there being no image left to commit the pose to, and
+/// camera view ends. An edit of the node ends a lock held on it before the
+/// edit is made, so only a move of the cursor reaches a held lock here.
 pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) {
     if let Some(pending) = viewer.pending_camera_view_mut() {
         if let Some(view) = pending.as_mut() {
@@ -574,10 +588,9 @@ pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) 
             if let Some(view) = viewer.camera_view.as_mut() {
                 view.image = image;
             }
-            if let Some(lock) = viewer.camera_lock.as_mut().filter(|_| lock_follows) {
-                lock.image = image;
+            if lock_follows {
                 if let Some(node) = state.node(image.recon) {
-                    lock.highlighted = observed_points(node.edited(), image.image);
+                    viewer.camera_lock = Some(CameraLock::of(node, image));
                 }
             }
         }

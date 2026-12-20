@@ -7175,8 +7175,9 @@ and `jump_to_version` call `camera_lock::resnap_camera_view` after the state's
 own call, which is where the Edit menu makes the same call, so the photograph
 goes back with the pose. It is a no-op with no camera view open; while a
 camera is held in hand it moves camera view and the lock to their photograph's
-new index and does not snap; and it is skipped for a refused move, which landed
-on no version.
+new index, has the lock take its stored pose, intrinsics and observations again
+from the version landed on, and does not snap; and it is skipped for a refused
+move, which landed on no version.
 
 One tool words its own entries, and for one reason — no state method owns the
 change. `set_window_layout` goes through `AppState::apply_window_layout`, which

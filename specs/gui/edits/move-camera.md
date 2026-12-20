@@ -261,6 +261,18 @@ the photograph in front of the reviewer exactly as their own Undo would. A
 camera held in hand suppresses the re-snap either way: a commit is what releases
 a lock, and until then the viewport is showing the pending pose.
 
+The lock itself does follow the cursor. Everything it holds besides the pending
+pose is taken again from the version the cursor lands on: the stored pose, which
+`Escape` puts back, the dead band measures from and the photograph's mesh is
+built around; the image's intrinsics and its observations, which the residual
+readout projects; and the stored residual the banner shows. So after an undo of
+an earlier Move Camera of the held image, `Escape` puts the camera where the
+version at the cursor stands it, a commit with the hand unmoved since the undo
+pushes a version that puts the camera back where the hand holds it, and the
+banner measures the observations' points where that version has them, through
+its intrinsics. A cursor move does not end the lock, since a step of the
+history is not a step away from the camera in hand.
+
 A cursor move that crosses a `Sort Images by Name` or a `Delete Image` gives the
 held photograph another index. The lock follows it by name, with camera view
 (`camera_lock::follow_camera_view_image`), so a commit moves the photograph that
@@ -304,9 +316,11 @@ Explorer (`sfm-explorer` lib tests, headless):
   computation, the banner's wording with and without keypoints, commit, cancel,
   the dead band, the implicit exit, the keys (`Z` on another image committing
   first among them), a selection in another node committing and one in the
-  held node or before the lock keeping it, the undo re-snap, the highlighted
-  set and its following an undo that renumbers the points, a lock whose node
-  is closed under it, and that holding the lock leaves the value alone.
+  held node or before the lock keeping it, the undo re-snap, the stored pose,
+  the stored residual, the dead band and the observations following an undo
+  under a held lock, the highlighted set and its following an undo that
+  renumbers the points, a lock whose node is closed under it, and that holding
+  the lock leaves the value alone.
 - `viewer_3d/tests.rs`: `Z` on the held image refused in a whole viewport
   frame, leaving the pose, camera view and the lock as they were.
 - `state/edits/tests.rs`: the version pushed and its new base, the image set
