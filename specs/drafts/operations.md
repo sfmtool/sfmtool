@@ -372,9 +372,10 @@ A parameter of kind **op choice** names a family and a default member. Its
 value is `{ "op": "masked_plane_normal", "params": { … } }`. Refine All
 Normals' options would hold `normal: OpChoice<dyn TrackNormal>` in place of
 the closed `RefineNormalsStep`. The family's members are found in the
-registry: its `DynOp` entries whose op implements the family's trait, the
-`op` field naming one by id and the `params` field converted through that
-`DynOp` to the member's typed `Params`. The surfaces show the chosen op's own
+registry: its `DynOp` entries registered as members of the family, since
+whether a type implements a trait cannot be asked at run time. The `op`
+field names one by id, and that `DynOp` converts the `params` field to the
+member's typed `Params` and builds the configured op, a `dyn TrackNormal`. The surfaces show the chosen op's own
 settings:
 
 - The property sheet shows a combo of the family's registered ops and the
