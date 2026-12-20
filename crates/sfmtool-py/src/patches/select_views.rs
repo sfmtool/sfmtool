@@ -4,16 +4,14 @@
 //! `PatchCloud.select_views`: photometric view selection.
 
 use numpy::IntoPyArray;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::view_selection::{select_patch_cloud_views, ViewSelectParams};
-use sfmtool_core::patch::{track_keypoints_from_reconstruction, track_views_from_reconstruction};
 
-use super::args::{parse_patch_window, parse_sampler};
+use super::args::{parse_patch_window, parse_sampler, patch_view_lists, PatchViewLists};
 use super::cloud::PyPatchCloud;
 use super::views::{resolve_patch_scene, resolve_pyramids};
 use crate::progress::{run, PyProgress, Watch};
@@ -156,59 +154,22 @@ impl PyPatchCloud {
         // overrides the listed points (and is the only source in views mode). An
         // empty list makes a patch's selection trivially empty, so `point_indexes`
         // selects a subset by clearing the rest.
-        let overrides = track_views;
-        let mut track_views = match recon_opt {
-            Some(recon) => track_views_from_reconstruction(recon, &self.inner),
-            None => vec![Vec::new(); self.inner.len()],
-        };
-        // Stored keypoints for those base views, parallel to `track_views`. Only a
-        // reconstruction has them; a `CameraViews` scene renders at projections.
-        let mut keypoints: Option<Vec<Vec<Option<[f64; 2]>>>> = match (keypoint_anchor, recon_opt) {
-            (true, Some(recon)) => Some(track_keypoints_from_reconstruction(recon, &self.inner)),
-            _ => None,
-        };
-        if let Some(map) = &overrides {
-            for vs in map.values() {
-                if let Some(&bad) = vs.iter().find(|&&i| i >= n_images) {
-                    return Err(PyValueError::new_err(format!(
-                        "track_views contains image index {bad} out of range for this \
-                         scene's {n_images} views"
-                    )));
-                }
-            }
-            for (i, &pid) in self.inner.point_indexes.iter().enumerate() {
-                let Some(vs) = map.get(&pid) else { continue };
-                // An overridden base list is re-keyed against the point's own track:
-                // an image it observes contributes that observation's keypoint, an
-                // image it does not is anchored at its projection.
-                if let Some(kps) = keypoints.as_mut() {
-                    let track = &track_views[i];
-                    let own = &kps[i];
-                    kps[i] = vs
-                        .iter()
-                        .map(|img| {
-                            track
-                                .iter()
-                                .position(|t| t == img)
-                                .and_then(|at| own.get(at).copied().flatten())
-                        })
-                        .collect();
-                }
-                track_views[i] = vs.clone();
-            }
-        }
-        let selected_mask: Option<std::collections::HashSet<u32>> =
-            point_indexes.map(|ids| ids.into_iter().collect());
-        if let Some(keep) = &selected_mask {
-            for (i, &pid) in self.inner.point_indexes.iter().enumerate() {
-                if !keep.contains(&pid) {
-                    track_views[i].clear();
-                    if let Some(kps) = keypoints.as_mut() {
-                        kps[i].clear();
-                    }
-                }
-            }
-        }
+        // The stored keypoints for those base views come with them, where
+        // `keypoint_anchor` asks and the scene is a reconstruction; a
+        // `CameraViews` scene renders at projections.
+        let PatchViewLists {
+            views: track_views,
+            keypoints,
+            selected: selected_mask,
+        } = patch_view_lists(
+            recon_opt,
+            &self.inner,
+            track_views.as_ref(),
+            "track_views",
+            point_indexes,
+            n_images,
+            keypoint_anchor,
+        )?;
 
         let results = run(py, progress.as_deref(), Watch::Polled, |progress| {
             select_patch_cloud_views(
