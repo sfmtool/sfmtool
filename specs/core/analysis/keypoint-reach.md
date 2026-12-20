@@ -12,7 +12,7 @@ what each rule then tests of a pair stays with that rule.
 The domain is the image plane. A KEYPOINT here is a row of a track set: an
 image index, a pixel position, and its own query radius (its REACH) in pixels.
 This is the pixel-domain counterpart of the world-space queries on
-`spatial::PointCloud`: that index answers proximity between 3D points in world
+`spatial::PointCloud`: that index answers proximity between 3D points in scene
 units at a shared radius; this operation answers proximity between 2D keypoints
 in pixels, per image, each keypoint carrying its own radius. The
 [observation adjacency graph](observation-adjacency-graph.md) sits above both,

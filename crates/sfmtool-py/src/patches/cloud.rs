@@ -44,7 +44,7 @@ impl PyPatchCloud {
     ///         × each observation's keypoint scale back-projected to world, reduced
     ///         by ``feature_reduce``; reads the ``.sift`` files and raises
     ///         ``ValueError`` if a point has no readable scale in any view),
-    ///         ``"fixed"`` (world
+    ///         ``"fixed"`` (scene
     ///         units = ``extent_value``), ``"relative_spacing"`` (``extent_value`` ×
     ///         median point spacing), or ``"pixel_radius"`` (back-project
     ///         ``extent_value`` px in each observing view, reduced by ``pixel_reduce``).

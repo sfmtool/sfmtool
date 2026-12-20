@@ -183,7 +183,7 @@ It is the **hardware** depth buffer and not the linear-depth attachment. A
 patch, a frustum and an image quad all write zero to the linear attachment, and
 a square sunk into the surface a rendered patch draws has to read as behind it.
 Under the infinite reversed-Z projection `ndc_z = near / view_depth`, so
-dividing the two stored depths back out recovers the gap between them in world
+dividing the two stored depths back out recovers the gap between them in scene
 units; that is what lets the falloff be expressed in the patch's own size:
 `fog_distance` is `4h`, two side lengths, taken through the node's similarity
 scale. A square sunk a fraction of its size into a surface reads as slightly

@@ -114,9 +114,9 @@ where
 ///
 /// The file stores the sharpness and five of the observation-reading columns
 /// as `float16`, and the two scores, plain and blur-matched, as their `float16`
-/// ZNCC deficits `1 − z`; they read as float32 arrays, the five and the sharpness widened
-/// exactly and each score as `1 − w`, and a write rounds them to the nearest
-/// `float16`.
+/// ZNCC deficits `1 − z`; they read as float32 arrays, the five and the
+/// sharpness widened exactly and each score as `1 − w`, and a write rounds them
+/// to the nearest `float16`.
 ///
 /// `positions_xyzw` is the homogeneous `(P, 4)` point array. Every optional
 /// column is emitted as `None` when the file does not carry it: the normals and

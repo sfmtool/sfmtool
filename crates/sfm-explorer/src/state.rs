@@ -714,7 +714,7 @@ pub(crate) struct AppState {
     pub(crate) measurement_auto_commit: bool,
 
     /// On-screen splat radius (pixels) for points at infinity. A direction has
-    /// no distance, so infinity points are sized in pixels rather than world
+    /// no distance, so infinity points are sized in pixels rather than scene
     /// units like finite points.
     pub(crate) infinity_point_px: f32,
 

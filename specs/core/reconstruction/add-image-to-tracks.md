@@ -138,7 +138,8 @@ pool the caller made. Each candidate reads its point's views through one
 (`TrackReferences::build`, which takes each reference's image with its
 regions), the search and the score (`TrackReferences::search` and `score`,
 which take the target's), the sub-pixel step (`refine_view_against_reference`,
-which takes the target's) and the `BitmapScorer` scores share, dropped
+which takes the target's) and the plain and blur-matched scores
+(`BitmapScorer`) share, dropped
 once the candidate is measured. A failed read is never a refusal: where a
 search or a score turns a buffer too large to allocate into `no_peak` or
 `unscorable`, a read that fails is the call's error, and

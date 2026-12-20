@@ -383,7 +383,7 @@ waits for admission while holding a different chunk pin, avoiding cache deadlock
 
 `cache_bytes` needs to cover the query's working set, not just the largest item
 the file declares. The 256 MiB default admits the blocks of a 9.7M-descriptor
-index, but repeated patch searches against such an index evict blocks they need
+SIFT index, but repeated patch searches against such an index evict blocks they need
 again
 ([measurements](lazy-kdforest-query-measurements.md#cache-budget-for-repeated-searches)).
 Callers with a large index should compare repeated-query latency at several

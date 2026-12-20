@@ -239,7 +239,7 @@ pub(crate) struct Figure {
     /// One per observation whose keypoint ray meets the patch frame, in the
     /// track's own observation order.
     pub(crate) marks: Vec<Mark>,
-    /// How far behind the scene a fragment fades to the floor opacity, in world
+    /// How far behind the scene a fragment fades to the floor opacity, in scene
     /// units: [`FOG_DISTANCE`] half-lengths, so the fade is stated in the
     /// patch's own size rather than in the scene's.
     pub(crate) fog_distance: f32,

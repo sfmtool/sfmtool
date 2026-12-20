@@ -515,7 +515,7 @@ each start on a grid laid at the plane the growth has reached:
   angle, `perp` the unit direction the arc leaves `n₀` in, the frame's own `u`
   at a half turn), without `tilt_patch`'s stop at `MAX_TILT_DEG` from a camera,
   since the square is a working grid and not the patch. It is centred on the
-  same anchor, with the same side `W` and the same sample spacing in world
+  same anchor, with the same side `W` and the same sample spacing in scene
   units, `2·half_extent/W`, and its axes are `u = R·u₀`, `v = R·v₀`. The
   rotation is taken from the starting frame each time, so the grid laid at a
   plane depends on that plane alone, not on the path the growth took to it.

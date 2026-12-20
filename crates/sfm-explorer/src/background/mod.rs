@@ -738,7 +738,7 @@ impl Operation {
     };
 
     /// One bench track searched from, in the node's SIFT index
-    /// (`specs/core/bench/editable-track.md` § "Searching the descriptor
+    /// (`specs/core/bench/editable-track.md` § "Searching the SIFT
     /// index").
     ///
     /// Cancellable in front of the forest query and between the candidates it

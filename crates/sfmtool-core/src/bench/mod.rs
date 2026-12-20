@@ -19,7 +19,7 @@
 //! nothing half-applied.
 //!
 //! Two modules read and write files of their own rather than the
-//! reconstruction or a photograph: [`search_descriptors`] asks a descriptor
+//! reconstruction or a photograph: [`search_descriptors`] asks a SIFT
 //! index which other photographs hold the patch around one observation and
 //! adds each as a candidate, and [`patch_file`] saves one track or point as a
 //! `.sfmr-patch.json` file and reads one back as an editable track.
