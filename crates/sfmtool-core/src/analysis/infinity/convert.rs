@@ -88,7 +88,7 @@ pub struct InfinityReclassification {
 
 /// Patch-frame adjustment for a point crossing the finite/infinity boundary.
 ///
-/// A finite point's patch half-vectors are world-unit in-plane extents; a
+/// A finite point's patch half-vectors are in-plane extents in scene units; a
 /// point at infinity anchors its patch on a unit *direction*, with `u`, `v`
 /// tangent to the direction sphere and `u × v` along `−d` (see the patch
 /// frame section of `specs/formats/sfmr-file-format.md`). Without an
@@ -658,8 +658,8 @@ impl SfmrReconstruction {
 
             pt.position = Point3::from(origin.coords + t * d);
             pt.w = 1.0;
-            // Angular patch extents on the direction sphere become world-unit
-            // extents at the placement depth (the inverse of the demotion
+            // Angular patch extents on the direction sphere become extents in
+            // scene units at the placement depth (the inverse of the demotion
             // rescale in `classify_points_at_infinity`).
             patch_fixes.push((pidx, PatchFix::Scale(t)));
         }

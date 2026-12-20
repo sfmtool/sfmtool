@@ -1158,7 +1158,7 @@ impl PySfmrReconstruction {
     /// ``(N,)`` ``float64``, or ``None`` when this reconstruction constrains no
     /// point.
     ///
-    /// A strictly positive world-unit distance, or ``+inf`` where the point is
+    /// A strictly positive distance in scene units, or ``+inf`` where the point is
     /// a direction; ``NaN`` on every free and held row. See :attr:`point_constraints`.
     ///
     /// A read-only view of the column this object holds: it copies nothing,

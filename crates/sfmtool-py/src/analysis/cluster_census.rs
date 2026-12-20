@@ -65,7 +65,7 @@ use crate::helpers::value_err;
 ///     is set, and also ``None`` when the companion has nothing to say (fewer
 ///     than two groups, or no eligible measurable bridge). Otherwise it is
 ///     ``{"corrections": list of {"group": int, "rotation_wxyz": (4,) float64,
-///     "translation": (3,) float64 world units, "log_scale": float} ascending
+///     "translation": (3,) float64 scene units, "log_scale": float} ascending
 ///     by group, "explained_pct": float, "n_explained": int,
 ///     "n_unsatisfied_before": int, "net_before": int,
 ///     "net_after": int}``. A correction acts on its group's content as

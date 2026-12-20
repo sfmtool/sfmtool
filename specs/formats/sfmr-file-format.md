@@ -2205,7 +2205,7 @@ re-estimates the reconstruction is free to change. They annotate
 
 - **Shape**: `(N,)` where N = point_count
 - **Data type**: `float64` (little-endian)
-- **Format**: a ranged point's distance from its reference, in world units: a
+- **Format**: a ranged point's distance from its reference, in scene units: a
   strictly positive value, or `+inf` where the point is a direction. `NaN` on
   every free and held row.
 

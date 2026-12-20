@@ -127,9 +127,9 @@ pub struct SfmrPatchData {
     /// The confidence in the point's normal, `0` (no support from the data)
     /// to `255` (fully derived from the data), where the source holds one.
     pub normal_confidence: Option<u8>,
-    /// The patch frame's `u` half-extent vector, in world units.
+    /// The patch frame's `u` half-extent vector, in scene units.
     pub patch_u_halfvec_xyz: [f32; 3],
-    /// The patch frame's `v` half-extent vector, in world units.
+    /// The patch frame's `v` half-extent vector, in scene units.
     pub patch_v_halfvec_xyz: [f32; 3],
     /// `R`, the edge of the texel grid every grid in the file shares.
     pub resolution: usize,

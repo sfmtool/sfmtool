@@ -65,7 +65,7 @@ For a `.sfmr` file:
 - **Counts:** images, posed images, points, points at infinity, observations,
   cameras, and rigs, sensors and frames when present.
 - **Provenance:** the operation, tool and tool version that wrote it, the
-  timestamp, the world unit, the feature source (`sift_files` or
+  timestamp, the world-space unit, the feature source (`sift_files` or
   `embedded_patches`), and the workspace it records, with a note when that is
   not the workspace of the nodes already open.
 - **Quality:** the median reprojection error over its observations.

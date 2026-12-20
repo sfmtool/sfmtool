@@ -193,7 +193,7 @@ the arrays changes for it. It affects three things:
   texels.
 - **Coarser texels and height steps.** At the same `R` a larger square has
   larger texels on the surface and, since heights are in half-extents,
-  coarser height steps in world units.
+  coarser height steps in scene units.
 - **The centre texels stay included.** The square stays centred on the
   point, so an asymmetric region can reach far to one side of the point but
   must contain a centre texel.

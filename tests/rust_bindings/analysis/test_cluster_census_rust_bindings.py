@@ -135,7 +135,7 @@ class Scene:
         self.n_bridge = n_bridge
 
     def candidate(self, shift, n_a):
-        """Poses with group B (images `n_a`..`n_posed`) shifted `shift` world
+        """Poses with group B (images `n_a`..`n_posed`) shifted `shift` scene
         units along +Y — a rigid move, so group B still explains its own clusters
         and only the bridges disagree. Returns (R, C, posed mask)."""
         rots = self.rots.copy()

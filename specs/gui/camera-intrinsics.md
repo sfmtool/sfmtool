@@ -1548,7 +1548,7 @@ takes the 3D view to the camera whose pose the block prints.
 | Translation `t` | 3-vector, world-to-camera |
 | `[R \| t]` | the 3×4 pose matrix, as one grid, `Copy`-able |
 | Quaternion | `w, x, y, z` |
-| Camera centre `C` | `−Rᵀt`, in world units, suffixed with `metadata.world_space_unit` when the file names one |
+| Camera centre `C` | `−Rᵀt`, in scene units, suffixed with `metadata.world_space_unit` when the file names one |
 | Axes in world | `right`, `up`, `forward` = `Rᵀe₀`, `Rᵀe₁`, `−Rᵀe₂` |
 | `P = K · S · [R \| t]` | 3×4, **perspective models only** — for fisheye and equirectangular models the row is replaced by `Not a linear projection — this model has no 3×4 P` rather than being silently omitted or, worse, printed anyway. `K` is the image's own, its camera's with its intrinsic adjustment applied, so `P` projects into this photograph; the panel's parameter rows above stay the shared camera's |
 

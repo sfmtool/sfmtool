@@ -1221,7 +1221,7 @@ pub struct SfmrData {
     /// so the file's own numbering never reaches a consumer.
     pub point_constraints: Option<Array1<u8>>,
     /// `(P,)` distance a ranged point sits at from its reference: a positive
-    /// world-unit distance, or `+inf` for a direction (which needs no
+    /// distance in scene units, or `+inf` for a direction (which needs no
     /// reference). `NaN` on every free and held row. `None` together with
     /// [`Self::point_constraints`].
     ///

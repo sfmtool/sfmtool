@@ -785,7 +785,7 @@ fn embedded_state() -> AppState {
 /// Built here rather than through `to_embedded_patches`, which reads the `.sift`
 /// companions the demo value has no files for.
 /// The in-plane half-extent of the patch frame the two demo fixtures carry, in
-/// world units. At the demo's focal of 1000 and its cameras' distance of
+/// scene units. At the demo's focal of 1000 and its cameras' distance of
 /// roughly 5, it projects to a few pixels.
 pub(crate) const PATCH_HALF_EXTENT: f32 = 0.02;
 

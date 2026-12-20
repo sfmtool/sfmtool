@@ -1534,7 +1534,7 @@ fn build_index_files_makes_the_missing_cluster_patches_on_the_wire() {
 
 /// A step reports **its own** sentence, even when it sets something else off.
 ///
-/// Putting the first item on a bench looks for the node's default descriptor
+/// Putting the first item on a bench looks for the node's default SIFT
 /// index, and finding one writes an Action Log row of its own -- after the
 /// step's. The reply reads the log back for what the call did, so that row is
 /// the viewer's rather than the caller's, and the reply skips it.

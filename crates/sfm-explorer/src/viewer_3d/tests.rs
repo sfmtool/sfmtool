@@ -1505,7 +1505,7 @@ struct Dragged {
     /// The cursor the viewport asked for while the pointer hovered the handle,
     /// before any button went down.
     cursor: egui::CursorIcon,
-    /// How far the **eye** moved over the gesture, in world units. Zero is the
+    /// How far the **eye** moved over the gesture, in scene units. Zero is the
     /// claim a handle drag makes: the scene holds still for the whole of it.
     orbited: f64,
 }

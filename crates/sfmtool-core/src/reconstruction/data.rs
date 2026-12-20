@@ -198,7 +198,7 @@ pub struct PointConstraintColumns {
     /// One constraint per point: [`POINT_CONSTRAINT_FREE`],
     /// [`POINT_CONSTRAINT_RANGED`] or [`POINT_CONSTRAINT_HELD`].
     pub point_constraints: Vec<u8>,
-    /// One distance per point: positive world units or `+∞` where the
+    /// One distance per point: positive scene units or `+∞` where the
     /// constraint is ranged, `NaN` everywhere else.
     pub constraint_distances: Vec<f64>,
     /// One image index per point where a finite distance is measured from that

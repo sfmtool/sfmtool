@@ -755,9 +755,9 @@ transform.
   for the version in view it reads `(all shown until the Track Table
   updates)` (`viewer_3d/overlay.rs::scene_stats_text`).
 - **Infinity point size slider** — `infinity_point_px` in the HUD's Size
-  section ("∞ (px)"), range 1–16 px, default 3. Separate from the world-unit
-  `point_size_log2` slider. The 1–16 px range proved fine in practice; the
-  carried-over open question is resolved.
+  section ("∞ (px)"), range 1–16 px, default 3. Separate from the
+  `point_size_log2` slider, which sizes points in scene units. The 1–16 px
+  range proved fine in practice; the carried-over open question is resolved.
 
 ## Non-goals
 
@@ -772,7 +772,7 @@ transform.
   drawn every frame. Nothing decimates the cloud at distance, so the practical
   ceiling is what one instanced draw sustains rather than what an LOD scheme
   could.
-- **Distance attenuation of point size.** A point's world-unit size is constant;
+- **Distance attenuation of point size.** A point's size in scene units is constant;
   splats shrink on screen only through perspective.
 - **A `length_scale` that tracks the camera.** It is computed once from the
   scene bounds on upload (see [Length Scale](#length-scale)) and does not adapt as

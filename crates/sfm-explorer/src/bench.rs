@@ -1767,7 +1767,7 @@ impl AppState {
     /// How large the patch now is, as the phrase the resize sentence ends on.
     ///
     /// In the pixels of the sighting the resize was named at, because a world
-    /// half-length says nothing to someone looking at a photograph; in world
+    /// half-length says nothing to someone looking at a photograph; in scene
     /// units only when the gesture named no sighting or the patch does not
     /// project into its image. A resize in the **3D viewer** names none: the
     /// square dragged there is the patch itself, in the world, so the world
@@ -2539,7 +2539,7 @@ impl AppState {
     /// keypoints around the observation are looked up in the index, the images
     /// whose hits agree on a warp are found, and each one the track does not
     /// already name becomes a candidate seeded by that warp
-    /// (`specs/core/bench/editable-track.md` § "Searching the descriptor
+    /// (`specs/core/bench/editable-track.md` § "Searching the SIFT
     /// index").
     ///
     /// **What the track, the index and the `.sift` file decide is decided

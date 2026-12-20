@@ -1205,7 +1205,7 @@ of shrinking to pinpricks.
 **Frustum geometry works the other way.** Frustum stubs and image quads are
 built in the node's own coordinates and *then* scaled by `model`, so `app.rs`
 divides the global `length_scale` by the node's scale before uploading them.
-What reaches the screen is `length_scale` in world units whatever frame the node
+What reaches the screen is `length_scale` in scene units whatever frame the node
 was solved in — which is the other half of what makes the shared-frustum-size
 compromise below dissolve on alignment.
 

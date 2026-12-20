@@ -44,7 +44,7 @@ const WORLD: [[f64; 3]; 5] = [
 ];
 /// The bitmap column's tile resolution.
 const TILE: usize = 4;
-/// The patch frame's half-extent, in world units at the depth its point stands.
+/// The patch frame's half-extent, in scene units at the depth its point stands.
 const HALF_EXTENT: f32 = 0.12;
 
 fn pinhole() -> CameraIntrinsics {

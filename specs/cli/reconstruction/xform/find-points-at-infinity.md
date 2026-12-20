@@ -343,7 +343,7 @@ Head-to-head (sweeping `ε` ∈ {0.1°, 0.5°}, descriptor threshold ∈ {200, 3
 | kerry_park | 0.5° | 300 | NAIVE | 10716 | 5112 | 34 | 34% | 83% | 73% |
 | | | | REFINED | 10308 | 4302 | **23** | **0%** | 84% | **85%** |
 
-Context per dataset: scene radius p50 ≈ 5.0 / 5.5 / 1.7 / 20.8 world units; max
+Context per dataset: scene radius p50 ≈ 5.0 / 5.5 / 1.7 / 20.8 scene units; max
 camera baseline ≈ 9.7 / 12.3 / 15.6 / 17.5; so `ε = 0.1°` ⇒ distance cutoff ≈
 5500–10000 units (≈ 1000–5000× the scene radius, effectively infinite),
 `ε = 0.5°` ⇒ ≈ 1100–2000 (~200–1000×, merely "distant").
@@ -382,7 +382,7 @@ What the numbers say:
   **tight `ε`** (≈0.05–0.1°) together with `min_views ≥ 3` is what suppresses the
   residual false positives.
 - **`ε` sets the distance cutoff, as predicted.** `~min dist = B_max/ε`: ≈5500–10000
-  world units at `ε = 0.1°` (effectively infinite) down to ~1100–2000 at
+  scene units at `ε = 0.1°` (effectively infinite) down to ~1100–2000 at
   `ε = 0.5°` (merely "distant"). Loosening this one parameter brings in the
   "finite but distant" candidates, and the point-or-bearing test decides which
   of them are bearings.

@@ -51,7 +51,7 @@ pub enum FewObservations {
 /// nothing about how the origin was arrived at.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointDistance {
-    /// Distance from [`Self::origin`], in world units. `+∞` is a direction, and
+    /// Distance from [`Self::origin`], in scene units. `+∞` is a direction, and
     /// any value that is not strictly positive -- `NaN` included -- says the
     /// track is not ranged, which is the rule's off position per track.
     pub distance: f64,

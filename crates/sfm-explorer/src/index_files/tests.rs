@@ -432,7 +432,7 @@ fn open_and_close_refuse_when_there_is_nothing_to_do() {
 /// the separators, as a native dialog's or a wire caller's path can, and on
 /// every platform the `.` is a spelling the build never produces. Opening
 /// adopts a stale file, so the files only have to open: a four-descriptor
-/// index and cluster patches made from the node's tracks.
+/// SIFT index and cluster patches made from the node's tracks.
 #[test]
 fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
     use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8, KdfWriteOptions};

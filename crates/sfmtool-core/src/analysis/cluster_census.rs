@@ -98,7 +98,7 @@ pub struct GroupCorrection {
     pub group: u32,
     /// Rotation of the similarity (WXYZ).
     pub rotation_wxyz: [f64; 4],
-    /// Translation of the similarity, in world units.
+    /// Translation of the similarity, in scene units.
     pub translation: [f64; 3],
     /// Log scale of the similarity.
     pub log_scale: f64,

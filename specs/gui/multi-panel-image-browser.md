@@ -818,7 +818,7 @@ differs by stage:
   to the outline, and one leaving the hollow centre would part from its own
   square by the projection offset. The slid patch is the patch moved across its
   own plane, so its normal line is parallel to the patch's and a depth or a
-  facing read off either is the same. The arrow is `2h` long in world units, the 3D
+  facing read off either is the same. The arrow is `2h` long in scene units, the 3D
   viewer's `NORMAL_LENGTH`, its barbs `0.5h` back and `0.2h` to either side
   along `n x (eye - tip)` with this photograph's camera centre as the eye, so it
   is the patch's size, foreshortens with the view exactly as the square does,
