@@ -21,7 +21,9 @@ at a time, starting with the normal steps and Refine All Normals; and
 glossary's `*Options` suffix for settings structs; and the viewer's
 `background::Operation` is replaced by `Op`, so every task its background
 queues run is an op, which also settles the word *operation*, since no
-second type of that name is left. Several names and details,
+second type of that name is left; and an op outputs **values**, named and
+typed measurements of its run described in the same schema language as its
+params, from which the sentence a person reads is built. Several names and details,
 listed under [Open questions](#open-questions), are not decided.
 
 ## Purpose
@@ -178,7 +180,6 @@ pub enum ObjectKind {
     TriangleMesh,
     CamRig,
     PatchFile,
-    Report,
     // …
 }
 
@@ -215,7 +216,9 @@ so that a surface knows what to do with it:
 - `Replaces(input)`: the output is the next version of the named input. The
   viewer pushes it as a version of that node, with its index map.
 - `New`: a new object. The viewer adds a scene node for it.
-- `Side`: a report, written to the Action Log or returned in the MCP reply.
+
+What a run found, as opposed to an object it made, is not a port: it is the
+op's values ([Values](#values)).
 
 ## How each surface handles objects
 
@@ -229,6 +232,108 @@ Each surface implements one trait whose methods match on `ObjectKind`:
 
 These implementations live in crates that already depend on core (the viewer,
 the bindings, the runner), so every dependency still points downward.
+
+## Values
+
+Decided by the maintainer: an op outputs **values** as well as objects. An
+op's outputs are of three kinds:
+
+- **Objects**, its output ports, each `Replaces` or `New`
+  ([Port roles](#port-roles)).
+- **Values**: named, typed measurements of the run, small enough to show and
+  to serialise. The tree already computes many and returns them in report
+  structs, for example:
+  - Calibrate Colour Model's held-out leftover,
+    `ColourCalibration::held_out_leftover_stops_rgb`, in stops per channel
+    ([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs));
+  - bundle adjustment's median reprojection residual before and after the
+    solve, `BundleAdjustReport::median_residual_before` and
+    `median_residual_after`, in pixels
+    ([`reconstruction/bundle_adjust.rs`](../../crates/sfmtool-core/src/reconstruction/bundle_adjust.rs));
+  - how well the measurements agree when a reconstruction is scaled to their
+    median, `ScaleFactorStatistics` (`median_absolute_deviation`,
+    `max_abs_deviation_percent`, `disagrees`) in
+    [`measurement_scale.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_scale.rs);
+  - Refine All Normals' median turn, `RefineNormalsReport::median_turn_deg`.
+- **The narrative**: the sentence a person reads in the Action Log, built
+  from the values. It replaces the three summary sentences Refine All Normals
+  has today, core's `progress_info!`, the viewer's `refine_summary` and
+  Python's `_summary` ([What one operation costs today](#what-one-operation-costs-today)),
+  with one, written once beside the values it reads.
+
+Values are described in the same schema language as params: kinds, units and
+doc comments. So `sfmtool-params` describes both the settings that go into
+an op and the values that come out, and the same derive, placed on the op's
+report struct, gives that struct's schema. The `Op` trait's `type Values` is
+bound to such a struct ([The `Op` trait](#the-op-trait)), and `DynOp::run`
+returns the values as the dynamic JSON-like value beside the output objects.
+
+**A report is values, not a port.** There is no port role for a report
+(such as a `Side` role) and no `Report` object kind, because a report is not
+something a later op reads: by the rule in
+[Values versus object state](#values-versus-object-state) it is a value, and
+as a value it has a schema, so every surface can show it, serialise it and
+bind to it without a hook per kind. An op that makes no object, such as Find
+Points, has values only.
+
+### Values keyed to an object's elements
+
+A value can be keyed by the index of an object's elements: per image, per
+camera or per point, for example `residual: PerPoint<f32>` or
+`turn_deg: PerPoint<f64>`. Reports hold such arrays today without saying what
+they are keyed by: `ColourCalibration::image_record_standard_errors_stops_rgb`
+is one entry per image, `ReprojectionNoise::per_camera_sigma_px`
+([`analysis/reprojection_noise.rs`](../../crates/sfmtool-core/src/analysis/reprojection_noise.rs))
+one per camera, and `RefineNormalsReport::points` one record per point.
+
+What each surface does with a keyed value:
+
+- **The viewer** would show a per-image value as an Image Browser column and
+  a per-point value as a Track Table column, and scalars in a read-only
+  property sheet under the Action Log entry, built by the same sheet model as
+  the params. Today the Image Browser is a strip of thumbnails with no
+  columns ([gui/multi-panel-image-browser.md](../gui/multi-panel-image-browser.md)),
+  and the Track Table's columns are the stored and computed track table
+  columns ([gui/track-table.md](../gui/track-table.md)), so both would gain
+  columns from op values. A per-point value as a colour source in the 3D
+  view is also proposed, but
+  [gui/point-cloud-rendering.md](../gui/point-cloud-rendering.md) § "Non-goals"
+  rules out colouring the cloud by a track table column, so that part waits
+  on the maintainer ([Open questions](#open-questions)).
+- **MCP** gets a structured result with an output schema. A large per-point
+  array is summarised in the reply, with a handle to read the whole array,
+  as `get_fill_surface_gaps_report` reads back the report of a Fill Surface
+  Gaps run today.
+- **Python** gets a typed result object, with per-element values as numpy
+  arrays.
+- **A pipeline** can bind a later step to it ([Pipelines](#pipelines)).
+
+Because the key is an object's index, the index maps of the edited-object
+pattern apply ([Every kind is an edited object](#every-kind-is-an-edited-object)):
+a per-point value measured at one version can be followed to the current
+version through the `PointMap`s between them, as the selection is followed
+today.
+
+### Values versus object state
+
+The rule: what a later op reads belongs in the object, as a `Replaces`
+output; what describes what the run found is a value. A calibrated colour
+model is object state, since the renders that follow read it; the held-out
+leftover measured while calibrating it is a value. Promoting a value into an
+object, so that it is stored in a file, is a file format change, made as
+[formats/format-versions.md](../formats/format-versions.md) says.
+
+### Live and final values share names
+
+`Progress::value(name, x)` already reports named numbers during a run
+([gui/operation-progress.md](../gui/operation-progress.md) § "A value is not
+a message"). Bundle adjustment reports `"cost"` (`COST_VALUE`) at the start
+and end of each round's iterations, and `"noise"` and `"kept observations"`
+before a round's first cost
+([`geometry/bundle_adjust.rs`](../../crates/sfmtool-core/src/geometry/bundle_adjust.rs)),
+but its report holds no final cost. A value output can declare that it is
+also reported live under the same name, so a panel can plot a cost as it
+falls and then show the final one from the same schema.
 
 ## Every kind is an edited object
 
@@ -284,7 +389,7 @@ pub trait Op {
     type Params: Params;   // a core *Options struct
     type Inputs: Ports;
     type Outputs: Ports;
-    type Report;
+    type Values: Params;   // the op's report struct; the same derive gives its schema
 
     fn meta() -> OpMeta;
 
@@ -296,7 +401,7 @@ pub trait Op {
         params: &Self::Params,
         ctx: &OpContext,
         progress: &Progress<'_>,
-    ) -> Result<(Self::Outputs, Self::Report), OpError>;
+    ) -> Result<(Self::Outputs, Self::Values), OpError>;
 }
 ```
 
@@ -311,9 +416,10 @@ every op.
 `Op` has a `const ID` and associated types, so it is not object-safe, and a
 registry cannot hold `dyn Op`. The registry holds a type-erased wrapper,
 `DynOp`, which a blanket impl provides for every `Op`. A `DynOp` gives the
-op's id and meta, the schema of its params and its lists of input and output
-ports, and `check` and `run` that take the ports as `ObjectValue`s and the
-params as the dynamic JSON-like value. It converts the params to and from
+op's id and meta, the schemas of its params and its values, its lists of
+input and output ports, and `check` and `run` that take the ports as
+`ObjectValue`s and the params as the dynamic JSON-like value, `run`
+returning the values in that form too. It converts the params to and from
 the typed `Params` and downcasts the ports to the op's `Inputs`, so a wrong
 kind or a bad setting is an error, not a panic. Every surface and the
 pipeline runner go through `DynOp`; a typed Rust caller calls the `Op`
@@ -450,9 +556,9 @@ that name is left.
 - **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
   `File`, `Display` or `Query(..)` among the constants), follows from the
   output port roles of what the run produced: `Replaces` a reconstruction is
-  `Edit`, `Replaces` a track is `Bench`, `New` is `File`, and `Side` alone is
-  `Query` or `Display`. Where this does not hold today:
-  - Side-only does not choose between `Query` and `Display`. Find Points is
+  `Edit`, `Replaces` a track is `Bench`, `New` is `File`, and values with no
+  object are `Query` or `Display`. Where this does not hold today:
+  - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
     op declares that.
   - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
@@ -468,10 +574,10 @@ that name is left.
     so their kind is never read; the code says so for Track Table Columns,
     Track Table Reference Picks and Build Mipmaps.
 - **`locks`** follows from the roles by default: a `Replaces` output locks
-  that input's node, and `New` and `Side` lock none. An op may declare it
-  where that is wrong. Every constant that pushes a version of its node locks
-  it today, and Open and Load Demo Data, which make a new node, lock none, so
-  the default holds for all but Build SIFT Files and Build Index Files
+  that input's node, and a `New` output or values alone lock none. An op
+  may declare it where that is wrong. Every constant that pushes a version
+  of its node locks it today, and Open and Load Demo Data, which make a new
+  node, lock none, so the default holds for all but Build SIFT Files and Build Index Files
   ([Open questions](#open-questions)). A run whose `Replaces` output is kept
   as a preview rather than installed locks none, as Camera Model Proposal
   does today ([Every constant as an op](#every-constant-as-an-op)).
@@ -491,10 +597,10 @@ and the job returns one of fifteen `Finished` variants. The common one is
 carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
 report beside the value (`BundleAdjusted`, `FilledSurfaceGaps`,
 `SwitchedCamera`), and the like. Under the runner these are the run's
-outputs, each handled by its port role, the index map, and the report's
-summary sentence, so the fifteen `*_job` methods of the whole-reconstruction
-edits (the two calibrations share one), and the job builders of the other
-tasks, are removed.
+output objects, each handled by its port role, the index map, and its values
+with the narrative built from them ([Values](#values)), so the fifteen
+`*_job` methods of the whole-reconstruction edits (the two calibrations
+share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
@@ -506,8 +612,8 @@ tasks, are removed.
 | Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
 | Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal, Grid Plane Normal (5) | the same, and exactly the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
-| Find Points (1) | an op with `Side` output only: the track table columns the cache lacks |
-| Live Evaluation (1) | a `Side`-output op run quietly: one bench track evaluated against its current inputs |
+| Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
+| Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
 | Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
 | Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
 | Build SIFT Files, Build Index Files (2) | workspace ops, whose outputs are files: the `.sift` files of the node's images, and the `.kdf` index and cluster-patches file beside its `.sfmr` |
@@ -534,6 +640,31 @@ port kinds, and run with a shared context, such as the photograph cache that
 chain is the case where each step's `Replaces` output feeds the input of the
 same name in the next step.
 
+A step's param can be a reference to an earlier step's value instead of a
+literal, written `{ "from": "<step>.<value>" }`, where a step is named by an
+`id` of its own. The static check confirms that the value exists and that its
+type fits the field. A per-element value can bind as a selection: the points
+whose per-point value is above a bound, for example. In this example the
+second step refines the normals of the points the first step's bundle
+adjustment left with a residual over 2 pixels:
+
+```json
+{
+  "steps": [
+    { "id": "adjust", "op": "bundle_adjust", "params": {}, "enabled": true },
+    { "op": "refine_all_normals",
+      "params": {
+        "point_indexes": { "from": "adjust.residual", "above": 2.0 },
+        "normal": { "op": "masked_plane_normal", "params": {} }
+      },
+      "enabled": true }
+  ]
+}
+```
+
+Bundle adjustment has no per-point residual value today; it is named here as
+the kind of value the example needs.
+
 Pipelines would be used by `sfm xform`, by a possible MCP `run_pipeline` tool,
 and by a viewer *Copy as pipeline* on the Action Log, which writes the edits
 of a run of versions as a pipeline. That last overlaps with
@@ -546,7 +677,7 @@ value are that record's natural form.
 - **First**: transforms from a reconstruction to a reconstruction, with their
   reports. These are the viewer edits in [gui/edits/](../gui/edits/README.md)
   and the `sfm xform` steps, which overlap.
-- **Then**: analyses, whose outputs are reports.
+- **Then**: analyses, whose outputs are values ([Values](#values)).
 - **With the background queue's refactor**: every task the viewer's
   background queues run
   ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
@@ -600,6 +731,14 @@ value are that record's natural form.
   [formats/format-versions.md](../formats/format-versions.md), or plain JSON
   until its shape settles.
 - **Index maps** for kinds other than a reconstruction.
+- **How far binding goes.** Whether a param bound to an earlier step's value
+  stays limited to settings and selections, as proposed for now, or any input,
+  an object port included, can be bound that way.
+- **Colouring the 3D view by a per-point value.** It would reverse the
+  non-goal in [gui/point-cloud-rendering.md](../gui/point-cloud-rendering.md)
+  § "Non-goals", which keeps the cloud's own colours and filters it through
+  the Track Table's query instead. Whether op values change that is the
+  maintainer's call.
 - **Images as a port**: whether an owned `ImageSet` is worth its memory
   against each op reading through the photograph cache.
 
@@ -616,6 +755,9 @@ One op at a time, each step leaving every surface working:
    registry, the generic MCP schema and parse for these ops, the Python
    binding, the `xform` step, and the viewer's first egui property sheet, in
    Track View for the normal buttons and in a Refine All Normals dialog.
+   These are also the first values: the derive on `NormalReport` and
+   `RefineNormalsReport`, the per-point turn as a `PerPoint` value, and one
+   narrative in place of the three summary sentences.
 3. Evaluate the schema, the sheet and the registration tests on that one
    family before moving any further op.
 4. Move the viewer's background queues onto `DynOp`
