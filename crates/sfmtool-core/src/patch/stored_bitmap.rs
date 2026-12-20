@@ -404,10 +404,11 @@ pub struct ReferenceRender {
 ///
 /// [`PatchKernelError::Photograph`] with the error of a read of a view's
 /// photograph that failed, and, before reading anything,
-/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`
-/// or `keypoints` is not parallel to `patch_views`, and, after the views are
-/// read, when their tiles differ in channel count, as the views of a grey and
-/// a colour photograph do ([`PatchInputError::TileMismatch`]).
+/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`,
+/// `keypoints` is not parallel to `patch_views`, or the photographs of the
+/// images of `patch_views` differ in channel count, as a grey and a colour
+/// photograph do ([`PatchInputError::ChannelCounts`]), since the rule compares
+/// the views' tiles with each other.
 #[allow(clippy::too_many_arguments)]
 pub fn render_reference<'r, 's>(
     patch: &OrientedPatch,
@@ -429,6 +430,8 @@ pub fn render_reference<'r, 's>(
         || "keypoints".to_string(),
         || "patch_views".to_string(),
     )?;
+    let images: Vec<u32> = patch_views.iter().map(|(v, _)| *v).collect();
+    PatchInputError::check_channels(views, &images, || "patch_views".to_string())?;
     let resolution = resolution.max(2) as usize;
     let mut tiles: Vec<ViewTile> = Vec::with_capacity(patch_views.len());
     for (k, ((v, view_regions), &kp)) in patch_views.iter_mut().zip(keypoints).enumerate() {
@@ -509,9 +512,10 @@ pub fn render_reference<'r, 's>(
 ///
 /// [`PatchKernelError::Photograph`] with the error of a read of a view's
 /// photograph that failed, and, before reading anything,
-/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`
-/// or `keypoints` is not parallel to `patch_views`, whatever the count of
-/// views.
+/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`,
+/// `keypoints` is not parallel to `patch_views`, whatever the count of views,
+/// or, with two views or more, the photographs of the images of `patch_views`
+/// differ in channel count ([`render_reference`]).
 #[allow(clippy::too_many_arguments)]
 pub fn render_patch_bitmap<'s>(
     patch: &OrientedPatch,

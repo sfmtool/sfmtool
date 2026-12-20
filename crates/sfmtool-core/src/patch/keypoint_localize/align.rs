@@ -77,7 +77,11 @@ pub(in crate::patch) fn faces_view(
 /// gives, for a position in `patch_views`, the point's measured surface as that view sees it:
 /// each tile the rule reads follows it, and the rule's scores weight the tiles as they are
 /// rendered ([`PatchWindow::for_render`]). Where the
-/// rule finds no eligible view there is no reference. A read of a photograph that fails is
+/// rule finds no eligible view there is no reference, and so where the facing views'
+/// photographs differ in channel count, since the rule compares their tiles with each other.
+/// [`localize_patch_keypoints`](super::localize_patch_keypoints) and
+/// [`refine_patch_keypoints`](crate::patch::keypoint_subpixel::refine_patch_keypoints)
+/// refuse such views before they get here. A read of a photograph that fails is
 /// returned as its error.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_reference<'r, 's>(
@@ -98,6 +102,10 @@ pub(crate) fn resolve_reference<'r, 's>(
         .collect();
     if given.is_some() || facing.len() < 2 {
         return Ok(given.or((facing.len() == 1).then(|| facing[0])));
+    }
+    let channels = |k: usize| views[patch_views[k].0 as usize].source.channels();
+    if facing.iter().any(|&k| channels(k) != channels(facing[0])) {
+        return Ok(None);
     }
     let seeds: Vec<Option<[f64; 2]>> = facing.iter().map(|&k| seeds[k]).collect();
     let mut facing_views: Vec<(u32, &mut ViewRegions<'r>)> = patch_views
@@ -881,10 +889,11 @@ fn surface_template(
 /// the ZNCC at the integer peak, or `None` when no shift could be scored in
 /// frame or no channel the template scores on is in the tile.
 ///
-/// **Mixed channel counts.** A view can be narrower than the template (a
-/// grayscale frame beside a colour reference). The mask is truncated to the
-/// tile's own width, which can only remove trailing kept channels, so the
-/// template's leading rows still line up.
+/// **Mixed channel counts.** [`localize_patch_keypoints`](super::localize_patch_keypoints)
+/// refuses views whose photographs differ in channel count, so a tile here is
+/// as wide as the template. The mask is truncated to the tile's own width all
+/// the same, which could only remove trailing kept channels, as
+/// `TrackReferences::search` does for a view narrower than its template.
 #[allow(clippy::too_many_arguments)]
 fn search_tile(
     tile: &ContextTile,

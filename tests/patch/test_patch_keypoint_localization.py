@@ -356,6 +356,37 @@ def test_bad_reference_images_entries_are_a_value_error(seoul_bull_workspace: Pa
         assert len(out) == len(pids)
 
 
+def test_images_of_mixed_channel_counts_are_a_value_error(
+    seoul_bull_workspace: Path,
+):
+    """Both kernels compare every view with one reference render, so a
+    point's views whose images differ in channel count (a colour image beside
+    grey ones) are a ValueError naming the two images, not a panic or a
+    misread render."""
+    import pytest
+
+    recon = SfmrReconstruction.load(seoul_bull_workspace).to_embedded_patches(
+        normal="mean_viewing", extent_value=5.0
+    )
+    images = load_images(recon)
+    grey = [images[0]] + [im.mean(axis=2).astype(np.uint8) for im in images[1:]]
+    cloud = recon.patches
+    pid = int(np.asarray(cloud.point_indexes)[0])
+    for name in ["localize_keypoints", "refine_keypoints"]:
+        with pytest.raises(
+            ValueError,
+            match=r"names image 1, whose photograph has 1 channels, where "
+            r".* names image 0, whose photograph has 3",
+        ):
+            getattr(cloud, name)(
+                recon,
+                grey,
+                patch_views={pid: [0, 1]},
+                point_indexes=[pid],
+                resolution=12,
+            )
+
+
 def _selection(cloud, recon, images, sample):
     """The full ``select_views`` output keyed by point id, for the sampled points."""
     sel = cloud.select_views(recon, images, point_indexes=sample, resolution=12)

@@ -49,7 +49,10 @@ impl PyPatchCloud {
     ///     images: One source image (HxWxC uint8 numpy array) per reconstruction
     ///         image, parallel to ``recon`` (index = image index), **or** an
     ///         :class:`ImagePyramidSet` prebuilt from those images (decode the
-    ///         pyramids once, share them across kernel calls).
+    ///         pyramids once, share them across kernel calls). The images of
+    ///         one point's views must have one channel count, since every view
+    ///         is compared with one reference render; otherwise the call
+    ///         raises ``ValueError``.
     ///     patch_views: Optional mapping ``point_index -> [image_index, ...]`` giving the
     ///         patch views to localize per point (typically the output of
     ///         :meth:`select_views`). Points absent from the map fall back to their

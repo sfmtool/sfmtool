@@ -815,8 +815,10 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// views, was cancelled, rather than running the whole set out.
 /// [`LocalizeError::Photograph`] when a read of a photograph through `pool`
 /// failed. Before reading anything, [`LocalizeError::Input`] when an image of
-/// `patch_views` is past `views` or `patch_keypoints` is given and not
-/// parallel to `patch_views`.
+/// `patch_views` is past `views`, `patch_keypoints` is given and not
+/// parallel to `patch_views`, or the photographs of the images of
+/// `patch_views` differ in channel count, since every view is searched with
+/// the reference's render as its template.
 ///
 /// # Example
 ///
@@ -874,6 +876,7 @@ pub fn localize_patch_keypoints<'s>(
         "patch_keypoints",
         None,
     )?;
+    PatchInputError::check_channels(views, patch_views, || "patch_views".into())?;
     prof::TOTAL.time(|| {
         align::align_to_reference(
             patch,
@@ -924,8 +927,9 @@ pub fn localize_patch_keypoints<'s>(
 /// failed. Before reading anything, [`LocalizeError::Input`] when
 /// `patch_views`, or `patch_keypoints` or `references` where given, is not
 /// parallel to the cloud, a patch's non-empty `patch_keypoints` entry is not
-/// parallel to its `patch_views` entry, or an image of `patch_views` is past
-/// `views`.
+/// parallel to its `patch_views` entry, an image of `patch_views` is past
+/// `views`, or the photographs of a patch's `patch_views` entry differ in
+/// channel count.
 #[allow(clippy::too_many_arguments)]
 pub fn localize_patch_cloud_keypoints(
     cloud: &PatchCloud,
@@ -967,6 +971,7 @@ pub fn localize_patch_cloud_keypoints(
             "patch_keypoints",
             Some(i),
         )?;
+        PatchInputError::check_channels(views, pv, || format!("patch_views[{i}]"))?;
     }
     if prof::enabled() {
         prof::reset();

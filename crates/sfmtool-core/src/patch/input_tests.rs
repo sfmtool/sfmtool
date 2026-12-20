@@ -4,8 +4,11 @@
 //! The patch kernels refuse caller input that does not fit together, before
 //! reading anything: an image index past the views, keypoints or per-patch
 //! lists that are not parallel to what they belong to, a matrix, bitmap or
-//! tile of the wrong size, tiles that are not one shape, and a search no
-//! machine can allocate buffers for.
+//! tile of the wrong size, tiles that are not one shape, views whose
+//! photographs differ in channel count where the kernel compares their
+//! renders, and a search no machine can allocate buffers for.
+
+use std::sync::atomic::AtomicBool;
 
 use nalgebra::{Point3, Vector3};
 use ndarray::Array3;
@@ -17,7 +20,7 @@ use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_localize::{
     localize_patch_cloud_keypoints, localize_patch_keypoints, KeypointLocalizeParams,
-    LocalizeError, TrackReferences,
+    LocalizeError, NoTemplate, TrackReferences,
 };
 use crate::patch::keypoint_subpixel::{
     refine_patch_cloud_keypoints, refine_patch_keypoints, refine_view_against_reference,
@@ -69,6 +72,16 @@ fn photograph() -> TiledPhotograph {
         }
     }
     let pyramid = ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 3).unwrap();
+    TiledPhotograph::cut(&pyramid, crate::camera::PHOTOGRAPH_TILE_SIZE)
+}
+
+/// A grey photograph the size of [`photograph`]'s.
+fn grey_photograph() -> TiledPhotograph {
+    let (w, h) = (320u32, 240u32);
+    let data = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (((x * 7 + y * 13) ^ (x * y)) % 251) as u8))
+        .collect();
+    let pyramid = ImageU8Pyramid::build(&ImageU8::new(w, h, 1, data).unwrap(), 3).unwrap();
     TiledPhotograph::cut(&pyramid, crate::camera::PHOTOGRAPH_TILE_SIZE)
 }
 
@@ -803,4 +816,174 @@ fn the_bitmap_scores_refuse_a_bitmap_or_tile_of_the_wrong_size() {
         Some(side("observations[1]"))
     );
     assert!(score_against_bitmap(&planes, &[&whole, &whole], &[None; 2], None, window).is_ok());
+}
+
+#[test]
+fn the_keypoint_kernels_refuse_views_whose_photographs_differ_in_channel_count() {
+    let scene = Scene::new();
+    let grey = grey_photograph();
+    // Image 1 is grey, images 0 and 2 colour.
+    let mut views = scene.views();
+    views[1].source = &grey;
+    let source = |v: u32| if v == 1 { &grey } else { &scene.source };
+    let channels = |v: u32| if v == 1 { 1 } else { 3 };
+    let differs = |argument: &str, position: usize, image: u32, first_image: u32| {
+        PatchInputError::ChannelCounts {
+            argument: argument.to_string(),
+            position,
+            image,
+            channels: channels(image),
+            first_image,
+            first_channels: channels(first_image),
+        }
+    };
+    // Cancelled, so a kernel that read a photograph before refusing would
+    // return the cancellation rather than the refusal.
+    let stop = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&stop);
+    let none = Progress::none();
+
+    let refine = |patch_views: &[u32], progress: &Progress<'_>| {
+        refine_patch_keypoints(
+            &patch(),
+            &views,
+            test_pool(),
+            patch_views,
+            None,
+            None,
+            |_| None,
+            &refine_params(),
+            progress,
+        )
+    };
+    assert_eq!(
+        refine(&[0, 1, 2], &cancelled).err(),
+        Some(PatchKernelError::Input(differs("patch_views", 1, 1, 0)))
+    );
+    assert_eq!(
+        refine(&[1, 2], &cancelled).err(),
+        Some(PatchKernelError::Input(differs("patch_views", 1, 2, 1)))
+    );
+    assert!(refine(&[0, 2], &none).is_ok());
+    let cloud = cloud(2);
+    let refine_batch = |patch_views: &[Vec<u32>]| {
+        refine_patch_cloud_keypoints(
+            &cloud,
+            &views,
+            test_pool(),
+            patch_views,
+            None,
+            None,
+            None,
+            &refine_params(),
+            &cancelled,
+        )
+        .err()
+    };
+    assert_eq!(
+        refine_batch(&[vec![0, 2], vec![2, 1]]),
+        Some(PatchKernelError::Input(differs("patch_views[1]", 1, 1, 2)))
+    );
+
+    let localize = |patch_views: &[u32], progress: &Progress<'_>| {
+        localize_patch_keypoints(
+            &patch(),
+            &views,
+            test_pool(),
+            patch_views,
+            None,
+            None,
+            |_| None,
+            &localize_params(),
+            progress,
+        )
+    };
+    assert_eq!(
+        localize(&[0, 1, 2], &cancelled).err(),
+        Some(LocalizeError::Input(differs("patch_views", 1, 1, 0)))
+    );
+    assert!(localize(&[0, 2], &none).is_ok());
+    assert_eq!(
+        localize_patch_cloud_keypoints(
+            &cloud,
+            &views,
+            test_pool(),
+            &[vec![1, 0], vec![0, 2]],
+            None,
+            None,
+            None,
+            &localize_params(),
+            &cancelled,
+        )
+        .err(),
+        Some(LocalizeError::Input(differs("patch_views[0]", 1, 0, 1)))
+    );
+
+    let reference = |patch_views: &[u32], progress: &Progress<'_>| {
+        let mut read: Vec<(u32, ViewRegions<'_>)> = patch_views
+            .iter()
+            .map(|&v| (v, ViewRegions::new(source(v), test_pool())))
+            .collect();
+        render_reference(
+            &patch(),
+            &views,
+            &mut read,
+            &vec![KP; patch_views.len()],
+            |_| None,
+            R,
+            SamplerChoice::default(),
+            &ReferenceViewOptions::default(),
+            progress,
+        )
+        .err()
+    };
+    assert_eq!(
+        reference(&[0, 1], &cancelled),
+        Some(PatchKernelError::Input(differs("patch_views", 1, 1, 0)))
+    );
+    assert_eq!(reference(&[0, 2], &none), None);
+    let kp = [160.0, 120.0];
+    let bitmap = |patch_views: &[u32]| {
+        render_patch_bitmap(
+            &patch(),
+            &views,
+            test_pool(),
+            patch_views,
+            &vec![kp; patch_views.len()],
+            |_| None,
+            &refine_params(),
+            &cancelled,
+        )
+    };
+    assert_eq!(
+        bitmap(&[2, 0, 1]).err(),
+        Some(PatchKernelError::Input(differs("patch_views", 2, 1, 2)))
+    );
+    // One view is no bitmap, whatever its photograph.
+    assert_eq!(bitmap(&[1]), Ok(None));
+
+    // The track references take references of mixed channel counts, but the
+    // reference-view rule compares their renders with each other, so with no
+    // stored bitmap or reference observation it picks none.
+    let build = |images: &[u32]| {
+        let mut references: Vec<(u32, ViewRegions<'_>)> = images
+            .iter()
+            .map(|&v| (v, ViewRegions::new(source(v), test_pool())))
+            .collect();
+        TrackReferences::build(
+            &patch(),
+            &views,
+            &mut references,
+            &vec![kp; images.len()],
+            None,
+            None,
+            |_| None,
+            &localize_params(),
+            &none,
+        )
+        .expect("nothing to refuse")
+        .err()
+    };
+    assert_eq!(build(&[0, 1, 2]), Some(NoTemplate::NoReferenceView));
+    assert_eq!(build(&[0, 2]), None);
 }
