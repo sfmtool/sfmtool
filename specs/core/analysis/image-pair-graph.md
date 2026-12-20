@@ -125,6 +125,6 @@ uses both builders to choose sweep pairs.
 
 Sibling `tests.rs` under `analysis/image_pair_graph/` covers direction-sign
 conventions (identity pose looks down world −Z), the reconstruction form of
-the directions, covisibility counting and
-ordering, histogram percentile estimation, frustum volume against the
-closed form, and intersection estimates on known-overlap configurations.
+the directions, covisibility counting and ordering, histogram percentile
+estimation, frustum volume against the closed form, and intersection
+estimates on known-overlap configurations.
