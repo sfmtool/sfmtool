@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The strip's labels, its hover tooltip and its animation keys,
-//! drawn headless through whole egui frames.
+//! drawn headless through whole egui frames, and the animation's schedule
+//! of advances over given frame times.
 
 use std::path::Path;
 
