@@ -328,6 +328,7 @@ fn the_planted_image_wins_with_the_planted_warp() {
         &sources,
         &query(&corpus, &corpus.query_ids),
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -371,6 +372,7 @@ fn the_query_image_and_the_thin_candidate_are_absent() {
         &sources,
         &query(&corpus, &corpus.query_ids),
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -390,7 +392,8 @@ fn the_query_image_and_the_thin_candidate_are_absent() {
     // which is what makes excluding it worth doing.
     let mut including = query(&corpus, &corpus.query_ids);
     including.image_index = None;
-    let found = constellation_query(&forest, &sources, &including, &params()).unwrap();
+    let found =
+        constellation_query(&forest, &sources, &including, &params(), &Progress::none()).unwrap();
     assert_eq!(found[0].image_index, 0);
     assert_eq!(found[0].inliers, PLANTED);
 }
@@ -405,6 +408,7 @@ fn a_mirrored_or_an_inflated_candidate_is_refused_and_a_doubled_one_is_not() {
         &sources,
         &query(&corpus, &corpus.query_ids),
         &params(),
+        &Progress::none(),
     )
     .unwrap();
 
@@ -437,6 +441,7 @@ fn a_mirrored_or_an_inflated_candidate_is_refused_and_a_doubled_one_is_not() {
         &sources,
         &query(&corpus, &corpus.query_ids),
         &unbounded,
+        &Progress::none(),
     )
     .unwrap();
     let inflated = found
@@ -467,6 +472,7 @@ fn a_second_hit_of_one_feature_in_one_image_collapses_to_its_nearest() {
             &sources,
             &query(&corpus, &corpus.query_ids),
             params,
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -648,6 +654,7 @@ fn a_jittered_consensus_is_refitted_nearer_the_centre_than_its_three_point_model
                 &sources,
                 &query(&corpus, &corpus.query_ids),
                 params,
+                &Progress::none(),
             )
             .unwrap(),
         )
@@ -859,6 +866,7 @@ fn a_constellation_with_no_centre_is_refitted_flat() {
             &sources,
             &query,
             &ConstellationParams { refit, ..params() },
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -917,12 +925,19 @@ fn the_two_forests_answer_identically() {
         &sources,
         &query(&corpus, &corpus.query_ids),
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     // The file carries its own origins and geometry, so the lazy arm supplies
     // neither: agreement here covers the sources as well as the search.
-    let file_backed =
-        constellation_query(&lazy, &lazy, &query(&corpus, &corpus.query_ids), &params()).unwrap();
+    let file_backed = constellation_query(
+        &lazy,
+        &lazy,
+        &query(&corpus, &corpus.query_ids),
+        &params(),
+        &Progress::none(),
+    )
+    .unwrap();
     assert_eq!(eager, file_backed);
 
     // Same again with the descriptors handed over directly rather than read
@@ -938,6 +953,7 @@ fn the_two_forests_answer_identically() {
             center: Some(corpus.query_positions[0]),
         },
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(eager, direct);
@@ -1048,6 +1064,93 @@ fn a_pixel_and_a_radius_find_the_patch_through_the_sift_file() {
         matches!(cancelled, Err(KdfError::Cancelled(_))),
         "{cancelled:?}"
     );
+}
+
+/// The query counts its index batch's descriptors and then its candidate images
+/// up to all of them, answers what it answers silently, and stops with a cancel
+/// set before the batch or one set while it fits.
+#[test]
+fn the_query_counts_its_fits_and_stops_when_asked() {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    // The doubled image is a second candidate that reaches the fits with a
+    // whole patch, so the fits have more than one image to stop between.
+    let corpus = corpus_with(&[doubled_affine], 0, 0.0);
+    let forest = forest(&corpus);
+    let sources = resident(&corpus);
+    let ask = query(&corpus, &corpus.query_ids);
+    let silent = constellation_query(&forest, &sources, &ask, &params(), &Progress::none())
+        .expect("nothing asked it to stop");
+    assert_eq!(silent[0].inliers, PLANTED);
+
+    let descriptors = Mutex::new(Vec::new());
+    let images = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            match unit {
+                "descriptor" => descriptors.lock().unwrap().push((done, total)),
+                "image" => images.lock().unwrap().push((done, total)),
+                other => panic!("an unexpected unit {other}"),
+            }
+        }
+    };
+    let reported = constellation_query(&forest, &sources, &ask, &params(), &Progress::to(&sink))
+        .expect("nothing asked it to stop");
+    assert_eq!(reported, silent);
+    let n = corpus.query_positions.len() as u64;
+    assert_eq!(
+        descriptors.into_inner().unwrap().last(),
+        Some(&(n, Some(n)))
+    );
+    let images = images.into_inner().unwrap();
+    let total = images
+        .last()
+        .and_then(|&(_, total)| total)
+        .expect("a total");
+    // Images 1, 4 and 5 hold patch features, so at least those three are
+    // fitted; the count runs from none of them to all of them, one at a time.
+    assert!(total >= 3, "{images:?}");
+    let expected: Vec<(u64, Option<u64>)> = (0..=total).map(|done| (done, Some(total))).collect();
+    assert_eq!(images, expected);
+
+    // A cancel already set stops the index batch.
+    let flag = AtomicBool::new(true);
+    let stopped = constellation_query(
+        &forest,
+        &sources,
+        &ask,
+        &params(),
+        &Progress::none().cancelled_by(&flag),
+    );
+    assert!(
+        matches!(stopped, Err(KdfError::Cancelled(_))),
+        "{stopped:?}"
+    );
+
+    // A cancel set while the first image is fitted stops the query before the
+    // second, with no answer rather than the images fitted so far.
+    let flag = AtomicBool::new(false);
+    let fitted = Mutex::new(0u64);
+    let cancel_at_first_fit = |event: Event<'_>| {
+        if let Event::Count { unit: "image", .. } = event {
+            *fitted.lock().unwrap() += 1;
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let stopped = constellation_query(
+        &forest,
+        &sources,
+        &ask,
+        &params(),
+        &Progress::to(&cancel_at_first_fit).cancelled_by(&flag),
+    );
+    assert!(
+        matches!(stopped, Err(KdfError::Cancelled(_))),
+        "{stopped:?}"
+    );
+    assert_eq!(fitted.into_inner().unwrap(), 1);
 }
 
 /// Rows of image 0 inside the radius, which for this corpus are exactly the

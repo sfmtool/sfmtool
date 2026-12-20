@@ -410,6 +410,10 @@ impl PyLazyKdForest {
     ///         the constellation's radius about `center`. Read only by
     ///         `"center_weighted"`, and must be finite and positive.
     ///     seed: Base RNG seed; candidate image i draws from `seed + i`.
+    ///     progress: A `sfmtool.progress.Progress`. The index batch reports
+    ///         its `descriptor` count to the first half of it and the fits
+    ///         their `image` count to the second, and the query stops at a
+    ///         cancel, in the batch or before the next candidate image's fit.
     ///
     /// Returns:
     ///     A list of dicts, most inliers first, with keys `image_index`,
@@ -422,6 +426,7 @@ impl PyLazyKdForest {
     ///     TypeError: `positions` is not a float32 array.
     ///     ValueError: The arrays disagree, or the file carries no SIFT
     ///         sources, so its features have no image or geometry.
+    ///     InterruptedError: `progress` was cancelled.
     #[pyo3(signature = (positions, *, descriptors=None, feature_ids=None, image_index=None,
                         center=None, k=DEFAULTS.k, max_leaf_checks=DEFAULTS.max_leaf_checks,
                         threshold_px=DEFAULTS.threshold_px, iterations=DEFAULTS.iterations,
@@ -430,7 +435,7 @@ impl PyLazyKdForest {
                         same_image_ratio=DEFAULTS.same_image_ratio,
                         min_inliers=DEFAULTS.min_inliers, max_scale=DEFAULTS.max_scale,
                         refit=DEFAULT_REFIT, refit_sigma=DEFAULT_REFIT_SIGMA,
-                        seed=DEFAULTS.seed))]
+                        seed=DEFAULTS.seed, progress=None))]
     #[allow(clippy::too_many_arguments)]
     fn constellation_query<'py>(
         &self,
@@ -452,6 +457,7 @@ impl PyLazyKdForest {
         refit: &str,
         refit_sigma: f64,
         seed: u64,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Py<PyList>> {
         super::constellation_query::query(
             py,
@@ -476,6 +482,7 @@ impl PyLazyKdForest {
                 refit_sigma,
                 seed,
             },
+            progress.as_deref(),
         )
     }
 
@@ -495,9 +502,10 @@ impl PyLazyKdForest {
     ///         towards, so `refit="center_weighted"` needs nothing further.
     ///     radius: Patch radius in that image's pixels.
     ///     image_index: Its index in the file's image table, when indexed.
-    ///     progress: A `sfmtool.progress.Progress` that the read of the
-    ///         `.sift` file's descriptors, for an image not indexed, reports
-    ///         its `entry` count to and stops at when it is cancelled.
+    ///     progress: A `sfmtool.progress.Progress`. The read of the `.sift`
+    ///         file's descriptors, for an image not indexed, reports its
+    ///         `entry` count to it and the query then reports as
+    ///         `constellation_query` does, and both stop at a cancel.
     ///     Remaining arguments are as `constellation_query`.
     ///
     /// Returns:

@@ -406,6 +406,39 @@ fn a_bar_no_image_reaches_adds_nothing() {
     );
 }
 
+/// A cancel set once the forest query has begun lands inside it, and the search
+/// reports it as its own cancel rather than as the index refusing, with the
+/// track left as it was.
+#[test]
+fn a_cancel_inside_the_index_query_is_the_searchs_cancel() {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let corpus = corpus();
+    let (_dir, forest) = index(&corpus);
+    let track = track(&[]);
+
+    let flag = AtomicBool::new(false);
+    let cancel_on_query = |event: Event<'_>| {
+        if let Event::Enter {
+            phase: "query index",
+            ..
+        } = event
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let stopped = search_descriptors(
+        &track,
+        0,
+        &corpus.keypoints,
+        &forest,
+        &options(8),
+        &Progress::to(&cancel_on_query).cancelled_by(&flag),
+    );
+    assert_eq!(stopped, Err(SearchError::Cancelled));
+}
+
 #[test]
 fn a_search_from_an_observation_with_no_place_is_refused() {
     let corpus = corpus();
