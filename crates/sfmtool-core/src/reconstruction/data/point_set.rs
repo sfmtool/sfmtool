@@ -16,6 +16,51 @@ use sfmtool_sfmr_format::{
 use super::PointConstraintColumns;
 use super::{compute_observation_offsets, count_points_at_infinity, Point3D, TrackObservation};
 
+/// A row list given to a [`PointSet`] selection names a row the set does not
+/// have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PointSetRowError {
+    /// `point_rows[position]` is `row`, past the set's `point_count` points.
+    PointRow {
+        position: usize,
+        row: usize,
+        point_count: usize,
+    },
+    /// `observation_rows[position]` is `row`, past the set's
+    /// `observation_count` observation rows.
+    ObservationRow {
+        position: usize,
+        row: usize,
+        observation_count: usize,
+    },
+}
+
+impl std::fmt::Display for PointSetRowError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PointSetRowError::PointRow {
+                position,
+                row,
+                point_count,
+            } => write!(
+                f,
+                "point_rows[{position}] is {row}, past the point set's {point_count} points"
+            ),
+            PointSetRowError::ObservationRow {
+                position,
+                row,
+                observation_count,
+            } => write!(
+                f,
+                "observation_rows[{position}] is {row}, past the point set's \
+                 {observation_count} observation rows"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PointSetRowError {}
+
 /// How a reconstruction's observations are identified, selected once at the
 /// array level (the file is wholly one mode — see "Observation source" in
 /// `specs/formats/sfmr-file-format.md`). Each variant owns exactly its mode's
@@ -453,24 +498,45 @@ impl PointSet {
     /// such observation, so `observation_rows` must keep each point's
     /// observations together, as the tracks are.
     ///
+    /// # Errors
+    ///
+    /// [`PointSetRowError`] naming the first entry of `point_rows` past the
+    /// points or of `observation_rows` past the tracks, checked whether or not
+    /// the set carries the column.
+    ///
     /// ```
-    /// # use sfmtool_core::reconstruction::PointSet;
-    /// # fn run(set: &PointSet) {
+    /// # use sfmtool_core::reconstruction::{PointSet, PointSetRowError};
+    /// # fn run(set: &PointSet) -> Result<(), PointSetRowError> {
     /// // Keep every point, and drop each point's first observation.
     /// let points: Vec<usize> = (0..set.point_count()).collect();
     /// let rows: Vec<usize> = (0..set.point_count())
     ///     .flat_map(|p| set.observation_offsets[p] + 1..set.observation_offsets[p + 1])
     ///     .collect();
-    /// let references = set.select_reference_observations(&points, &rows);
+    /// let references = set.select_reference_observations(&points, &rows)?;
     /// # let _ = references;
+    /// # Ok(())
     /// # }
     /// ```
     pub fn select_reference_observations(
         &self,
         point_rows: &[usize],
         observation_rows: &[usize],
-    ) -> Option<Vec<i32>> {
-        let references = self.reference_observations.as_ref()?;
+    ) -> Result<Option<Vec<i32>>, PointSetRowError> {
+        self.check_point_rows(point_rows)?;
+        if let Some((position, &row)) = observation_rows
+            .iter()
+            .enumerate()
+            .find(|(_, &row)| row >= self.tracks.len())
+        {
+            return Err(PointSetRowError::ObservationRow {
+                position,
+                row,
+                observation_count: self.tracks.len(),
+            });
+        }
+        let Some(references) = self.reference_observations.as_ref() else {
+            return Ok(None);
+        };
         let mut new_point_of = vec![usize::MAX; self.points.len()];
         for (q, &p) in point_rows.iter().enumerate() {
             if new_point_of[p] == usize::MAX {
@@ -487,7 +553,7 @@ impl PointSet {
                 run_start[q] = k;
             }
         }
-        Some(
+        Ok(Some(
             point_rows
                 .iter()
                 .enumerate()
@@ -505,14 +571,41 @@ impl PointSet {
                     }
                 })
                 .collect(),
-        )
+        ))
     }
 
     /// [`Self::display_only_references`]'s rows for `point_rows`, the points a
     /// pass keeps, in their new order.
-    pub fn select_display_only_references(&self, point_rows: &[usize]) -> Option<Vec<bool>> {
-        let marks = self.display_only_references.as_ref()?;
-        Some(point_rows.iter().map(|&p| marks[p]).collect())
+    ///
+    /// # Errors
+    ///
+    /// [`PointSetRowError::PointRow`] naming the first entry of `point_rows`
+    /// past the points, checked whether or not the set carries the column.
+    pub fn select_display_only_references(
+        &self,
+        point_rows: &[usize],
+    ) -> Result<Option<Vec<bool>>, PointSetRowError> {
+        self.check_point_rows(point_rows)?;
+        Ok(self
+            .display_only_references
+            .as_ref()
+            .map(|marks| point_rows.iter().map(|&p| marks[p]).collect()))
+    }
+
+    /// The first entry of `point_rows` past the points, as an error.
+    fn check_point_rows(&self, point_rows: &[usize]) -> Result<(), PointSetRowError> {
+        match point_rows
+            .iter()
+            .enumerate()
+            .find(|(_, &row)| row >= self.points.len())
+        {
+            Some((position, &row)) => Err(PointSetRowError::PointRow {
+                position,
+                row,
+                point_count: self.points.len(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// Clear the scores of point `point`'s observations to `NaN`, keeping the

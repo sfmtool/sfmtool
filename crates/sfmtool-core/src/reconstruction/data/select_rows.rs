@@ -120,8 +120,13 @@ impl SfmrReconstruction {
                 .map(|r| r.select(&kept_obs)),
             // A point whose reference observation is taken out keeps its
             // bitmap and loses its reference.
-            reference_observations: set.select_reference_observations(&keep_idx, &kept_obs),
-            display_only_references: set.select_display_only_references(&keep_idx),
+            // `keep_idx` and `kept_obs` are drawn from the set's own rows.
+            reference_observations: set
+                .select_reference_observations(&keep_idx, &kept_obs)
+                .expect("a pass selects only the set's own rows"),
+            display_only_references: set
+                .select_display_only_references(&keep_idx)
+                .expect("a pass selects only the set's own rows"),
             // Settled below, once the rows are.
             patch_surface: None,
             observation_offsets: Vec::new(),

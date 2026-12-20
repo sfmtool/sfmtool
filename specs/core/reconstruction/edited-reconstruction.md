@@ -85,9 +85,12 @@ impl PointSet {
     pub fn observation_count(&self) -> usize;
     pub fn observations_for_point(&self, point_idx: usize) -> &[TrackObservation];
     // The reference observations of a set built by selecting points and
-    // observation rows of this one, each index moved with its observation.
+    // observation rows of this one, each index moved with its observation;
+    // a row past the points or the tracks is a `PointSetRowError`.
     pub fn select_reference_observations(&self, point_rows: &[usize],
-        observation_rows: &[usize]) -> Option<Vec<i32>>;
+        observation_rows: &[usize]) -> Result<Option<Vec<i32>>, PointSetRowError>;
+    pub fn select_display_only_references(&self, point_rows: &[usize])
+        -> Result<Option<Vec<bool>>, PointSetRowError>;
     pub fn reference_observation_row(&self, point: usize) -> Option<usize>;
     pub fn observation_row(&self, image_index: usize, point_index: u32, feature_index: u32)
         -> Option<usize>;

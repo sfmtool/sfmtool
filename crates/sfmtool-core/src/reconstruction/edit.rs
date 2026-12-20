@@ -510,8 +510,11 @@ impl SfmrReconstruction {
                 // A point whose reference observation was in a dropped image
                 // keeps its bitmap and loses its reference.
                 self.point_set
-                    .select_reference_observations(&keep_idx, &kept_obs),
-                self.point_set.select_display_only_references(&keep_idx),
+                    .select_reference_observations(&keep_idx, &kept_obs)
+                    .expect("a pass selects only the set's own rows"),
+                self.point_set
+                    .select_display_only_references(&keep_idx)
+                    .expect("a pass selects only the set's own rows"),
             )
         } else {
             // Keep all points, with the per-point counts of the filtered tracks.
@@ -524,10 +527,12 @@ impl SfmrReconstruction {
                 self.point_set.patch_bitmaps_y_x_rgba.clone(),
                 self.point_set.normal_confidence.clone(),
                 self.point_set.point_constraints.clone(),
-                self.point_set.select_reference_observations(
-                    &(0..self.point_set.points.len()).collect::<Vec<_>>(),
-                    &kept_obs,
-                ),
+                self.point_set
+                    .select_reference_observations(
+                        &(0..self.point_set.points.len()).collect::<Vec<_>>(),
+                        &kept_obs,
+                    )
+                    .expect("a pass selects only the set's own rows"),
                 self.point_set.display_only_references.clone(),
             )
         };
@@ -855,10 +860,16 @@ impl SfmrReconstruction {
                 observation_readings: new_observation_readings,
                 // A surviving point keeps all its observations, so its index
                 // comes across unchanged.
+                // `mask` matches the points, so `keep_idx` and `kept` are
+                // the set's own rows.
                 reference_observations: self
                     .point_set
-                    .select_reference_observations(&keep_idx, &kept),
-                display_only_references: self.point_set.select_display_only_references(&keep_idx),
+                    .select_reference_observations(&keep_idx, &kept)
+                    .expect("a pass selects only the set's own rows"),
+                display_only_references: self
+                    .point_set
+                    .select_display_only_references(&keep_idx)
+                    .expect("a pass selects only the set's own rows"),
                 observations: new_observations,
                 keypoints_xy: new_keypoints_xy,
                 image_feature_to_point: new_image_feature_to_point,
