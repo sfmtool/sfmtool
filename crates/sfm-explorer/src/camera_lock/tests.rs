@@ -1006,6 +1006,44 @@ fn a_held_camera_s_highlighted_points_follow_an_undo_that_renumbers_them() {
     assert_eq!(lock.highlighted, expected);
 }
 
+/// An undo of a Delete Point under a held lock gives the residual readout the
+/// point's observation back: the lock's samples are the observations of the
+/// version the cursor lands on.
+#[test]
+fn a_held_camera_s_readout_takes_back_the_observations_an_undo_restores() {
+    let (mut state, mut viewer, id) = measured();
+    let point = *observed_by(&state, IMAGE)
+        .iter()
+        .min()
+        .expect("an observed point");
+    state
+        .delete_point(PointRef::new(id, point as usize))
+        .expect("a live point");
+    enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    viewer.camera.nodal_pan(60.0, 20.0);
+    let taken = viewer
+        .camera_lock
+        .as_ref()
+        .expect("a held lock")
+        .samples
+        .len();
+
+    state.undo(id).expect("the deletion to undo");
+    resnap_camera_view(&mut viewer, &state);
+
+    let node = &state.scene[0];
+    let samples = edited_image_reprojection_samples(node.edited(), IMAGE);
+    assert!(samples.len() > taken, "the undo restored no observation");
+    let lock = viewer.camera_lock.as_ref().expect("a held lock");
+    assert_eq!(lock.samples.len(), samples.len());
+    let pending = pending_pose(&viewer, node);
+    let camera = node.recon().image_set.image_intrinsics(IMAGE);
+    assert_eq!(
+        residuals(lock, &pending).0,
+        residual_quantiles_px(&camera, &pending, &samples)
+    );
+}
+
 /// A redo that deletes the held photograph drops the lock with nothing
 /// committed and ends camera view.
 #[test]

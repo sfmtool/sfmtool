@@ -317,10 +317,10 @@ Explorer (`sfm-explorer` lib tests, headless):
   the dead band, the implicit exit, the keys (`Z` on another image committing
   first among them), a selection in another node committing and one in the
   held node or before the lock keeping it, the undo re-snap, the stored pose,
-  the stored residual and the dead band following an undo under a held lock,
-  the highlighted set and its following an undo that renumbers the points, a
-  lock whose node
-  is closed under it, and that holding the lock leaves the value alone.
+  the stored residual, the dead band and the observations following an undo
+  under a held lock, the highlighted set and its following an undo that
+  renumbers the points, a lock whose node is closed under it, and that holding
+  the lock leaves the value alone.
 - `viewer_3d/tests.rs`: `Z` on the held image refused in a whole viewport
   frame, leaving the pose, camera view and the lock as they were.
 - `state/edits/tests.rs`: the version pushed and its new base, the image set
