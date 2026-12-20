@@ -701,12 +701,12 @@ capture's own precision.
   growth adjustments need a floor or the keypoint-scale prior there. On
   growth's synthetic scenes and the test data's tracks without mismatches
   the passes register every image, so σ from the seed's three images was
-  good enough there. A second effect of a small σ: the guard, 20σ of about
-  0.2 px, leaves out most observations of an image a force-accept has just
+  good enough there. A second effect of a small σ: the guard, 10σ or 20σ of
+  about 0.2 px, leaves out most observations of an image a force-accept has just
   posed by P3P at 4 px, so its verification adjustment cannot pull it in,
   and growth rejects it (an image of the seoul bull solve, its tracks with
-  20% of keypoints moved, at 13% within 3 px after the passes and 59% after
-  the schedule).
+  20% of keypoints moved, at 13% within 3 px after the passes with the
+  guard at 10σ and 59% after the schedule).
 - **Pixel bounds outside the solve.** The resection's 3 px inlier fraction,
   `pose_inlier_fraction`'s 3 px force-accept bound in growth, and the
   adjustment step's `inlier_px`, which growth still reads under its
@@ -803,10 +803,18 @@ capture's own precision.
    bindings `sfmtool.geometry.bundle_adjust`,
    `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and
    `bundle_adjust_point_subset_at_focals`, and the binding's default-schedule
-   helper; and the tests that run an explicit schedule, in
+   helper; the one-round `BaSchedule` through which `bundle_adjust_solve`
+   reaches the staged loop, which then takes its guard and loss scale
+   directly; and the tests that pass a schedule: the kernel's own, in
+   `geometry/bundle_adjust/tests.rs` and its `tests/` modules (`solve.rs`,
+   whose parity test is against a one-round schedule, `per_image.rs`,
+   `per_image/corrections.rs` and `trend.rs`), the passes' comparison with
+   the default schedule in `inclusion/passes/tests.rs`, those in
    `reconstruction/bundle_adjust/tests.rs` and `tests/corrections.rs`, the
-   adjustment step's and its form at several focals', and the Python tests
-   of those bindings. The callers that run a schedule by default are growth
+   adjustment step's and its form at several focals', the Python tests of
+   those bindings, and the Python tests of `bundle_adjust_solve` and
+   `bundle_adjust_in_passes` that compare with the `bundle_adjust` binding's
+   schedule. The callers that run a schedule by default are growth
    (`GROW_SCHEDULE` and `DEFAULT_SCHEDULE`, given to the adjustment step)
    and the rotation initialisation (`DEFAULT_SCHEDULE`, given to the kernel);
    every other caller runs it only when asked.
