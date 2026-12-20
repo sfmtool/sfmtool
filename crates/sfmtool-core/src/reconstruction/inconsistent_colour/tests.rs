@@ -298,15 +298,14 @@ fn the_noise_floors_are_fitted_to_the_views_own_differences() {
     assert_eq!(fit_rows(7, &refs[..1], &[], R, &model, 1.0).len(), 0);
 }
 
+/// One point's images and its views, one each per view.
+type ImagesAndViews = (Vec<u32>, Vec<View>);
+
 /// The Y-plane noise floor, in stored levels, fitted to `points`, each a
 /// point's views with their images, with each view's gain from `gains`
 /// divided out where it is given and nothing divided out otherwise, under a
 /// calibration whose common leftover is `common_stops`.
-fn level_floor(
-    points: &[(Vec<u32>, Vec<View>)],
-    gains: Option<&TileGains>,
-    common_stops: f32,
-) -> f32 {
+fn level_floor(points: &[ImagesAndViews], gains: Option<&TileGains>, common_stops: f32) -> f32 {
     let model = ErrorModel {
         floors: [[0.0; 2]; 3],
         common_stops,
@@ -334,12 +333,12 @@ fn level_floor(
 /// moves the level plane by about 57 levels a stop there, so the tiles' own
 /// gains are some 9 levels and the images' 17 against the noise's 3. With
 /// the images' trends and spreads of the tile gains read from the views.
-fn tile_gain_points() -> (Vec<(Vec<u32>, Vec<View>)>, TileGains) {
+fn tile_gain_points() -> (Vec<ImagesAndViews>, TileGains) {
     let images = 8_u32;
     let mut state = 23;
     let trend: Vec<f32> = (0..images).map(|_| 0.3 * normal(&mut state)).collect();
     let linear = sfmtool_sfmr_format::colour_srgb_decode(100.0);
-    let points: Vec<(Vec<u32>, Vec<View>)> = (0..30_u32)
+    let points: Vec<ImagesAndViews> = (0..30_u32)
         .map(|p| {
             let seen: Vec<u32> = (0..5).map(|k| (p + 3 * k) % images).collect();
             let views = (seen.iter().enumerate())
