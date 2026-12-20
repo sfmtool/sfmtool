@@ -1801,7 +1801,11 @@ of the dino tracks and 8 of 24 of Kerry Park's at 30%, and the schedule left
 Kerry Park's 30% 2.09 m and 13.8° off and the seoul bull `_v01` at 20% 0.44 m
 off. On clean tracks the start changes the errors by no more than the
 passes' own spread against the schedule, but for the seoul bull `_v01`,
-whose worst rotation error rose from 0.66° to 1.22°.
+whose worst rotation error rose from 0.66° to 1.22°, and the seoul bull
+solve file, whose worst rotation error rose from 3.06° to 4.41° and median
+centre error from 32.4 mm to 49.3 mm. With 20% moved on the seoul bull
+`_v01` tracks the passes without the start held too, at a lower median
+rotation error, 0.34° against 0.88°.
 
 The seoul bull solve file, 17 images and 623 points, is the exception: with
 keypoints moved, growth stops early under all three, and which one registers
@@ -1870,11 +1874,15 @@ the same. The times were within a few hundredths of a second of each other.
 
 **The default.** The start is on by default: it holds every contaminated
 start measured on the dino, Kerry Park, seattle and seoul bull `_v01` tracks
-and on the rotation initialisation's two-image cores, which the passes
-without it lost, and on clean data it changes the answer within the
-adjustment's own reach. Its bound is the mismatch test's, five σ, so the
-start sets aside what the first pass's mismatch test would, read before the
-solve rather than after it.
+and on the rotation initialisation's two-image cores, where the passes
+without it lost images of the dino tracks at 30%, of Kerry Park's at 20% and
+30% and of the seattle tracks at 20%, and left the two-image cores 5° to 43°
+off. On the reconstruction-level adjustment's clean starts it changes the
+answer by about the adjustment's own reach or less; on clean growth it
+raises the worst rotation error on the seoul bull `_v01` and solve-file
+tracks, as above. Its bound is the mismatch test's, five σ, so the start
+sets aside what the first pass's mismatch test would, read before the solve
+rather than after it.
 
 **What this says about switching.** The rotation initialisation's finishing
 adjustment now holds on the passes wherever the schedule does, and on one

@@ -1225,7 +1225,9 @@ start the round's σ is no lower than the start's, or lower only by the few
 observations over the bound, so it is dropped or changes the answer within
 the noise: on the test data's ground truths and solve files, the
 reconstruction-level adjustment with the start on and off ended within the
-distance the adjustment itself moved the poses
+distance the adjustment itself moved the poses, or, on the dino and seattle
+ground truths, which it moved by hundredths of a degree, within about twice
+that
 ([bundle-adjustment-measurements.md § The consensus start on the
 passes](bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
 Placing the points again moves the start within the adjustment's free gauge,

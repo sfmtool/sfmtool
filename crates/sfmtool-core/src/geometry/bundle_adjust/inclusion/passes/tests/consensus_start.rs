@@ -5,7 +5,8 @@
 //! were placed through mismatched observations, which the passes without it
 //! do not hold, is held; a start at the scene's own solve is left within
 //! noise; held and ranged points keep their coordinate and distance and are
-//! never set aside; and the setting turns it off.
+//! never set aside; a point holding a protected observation is not read;
+//! and the setting turns it off.
 
 use super::*;
 use crate::geometry::bundle_adjust::{DistanceReference, PointConstraints};
@@ -201,6 +202,53 @@ fn held_and_ranged_points_are_kept() {
     assert_eq!(s.points[held], held_row);
     let now = (Vector3::from(s.points[ranged]) - origin(&s)).norm();
     assert!((now - distance).abs() < 1e-9 * distance, "{now} {distance}");
+}
+
+/// A point holding an included protected observation is not read: the start
+/// neither places it again nor sets aside any of its observations, though
+/// the protected one was moved to a random pixel, which it sets aside
+/// unprotected.
+#[test]
+fn a_point_with_a_protected_observation_is_not_read() {
+    let mut start = Scene::new();
+    start.perturb();
+    let moved = contaminate(&mut start);
+    let shielded = moved[10];
+    let point = start.obs_pt[shielded] as usize;
+    let mut protected = vec![false; start.uv.len()];
+    protected[shielded] = true;
+    let one_pass = AdjustmentPassesOptions {
+        max_passes: 1,
+        ..AdjustmentPassesOptions::default()
+    };
+
+    let mut s = start.clone();
+    let out = passes_with(
+        &mut s,
+        start.everything(),
+        Some(&protected),
+        &one_pass,
+        &Progress::none(),
+    )
+    .unwrap();
+    let c = out.consensus_start.as_ref().unwrap();
+    assert!(!c.set_aside.is_empty(), "{c:?}");
+    assert!(!c.placed.contains(&point), "{c:?}");
+    assert!(!c.points_set_aside.contains(&point), "{c:?}");
+    assert!(c.set_aside.iter().all(|&o| s.obs_pt[o] as usize != point));
+
+    // Unprotected, the start sets the moved observation aside.
+    let mut s = start.clone();
+    let out = passes_with(
+        &mut s,
+        start.everything(),
+        None,
+        &one_pass,
+        &Progress::none(),
+    )
+    .unwrap();
+    let c = out.consensus_start.as_ref().unwrap();
+    assert!(c.set_aside.contains(&shielded), "{c:?}");
 }
 
 /// The consensus start reads its bound from the mismatch test's, so with

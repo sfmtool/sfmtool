@@ -252,8 +252,9 @@ counts every observation of an unconstrained image as consistent, judges the
 observations of every image that has one, and the entry's unconstrained list
 is shorter than the passes' would be. The track test's `min_track`
 stays at 2, so a point with one valid observation, which the solve cannot
-place, is still set aside and deleted. The passes then settle after that
-pass. The switch is expressed through the passes rather than a schedule so
+place, is still set aside and deleted. The consensus start does not run,
+since its bound is the mismatch test's, which is infinite. The passes then
+settle after that pass. The switch is expressed through the passes rather than a schedule so
 that both settings run one function and report through one
 `BundleAdjustPasses`, and the viewer runs nothing the schedule's removal
 would take away. The passes' iteration budget and degenerate floor are their

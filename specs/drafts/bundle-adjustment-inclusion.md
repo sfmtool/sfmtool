@@ -712,7 +712,9 @@ capture's own precision.
   (§ "(h) The passes", "The consensus start"). With it the passes hold the
   contaminated starts measured on the dino, Kerry Park, seattle and seoul
   bull `_v01` tracks and the rotation initialisation's two-image cores, and
-  leave clean starts within the adjustment's own reach
+  leave the reconstruction-level adjustment's clean starts within about its
+  own reach, though on clean growth tracks the start raised the worst rotation
+  error on the seoul bull `_v01` and solve file
   ([bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
   The rotation initialisation can move to the passes on that evidence;
   growth waits on the guard's effect on a newly posed image (§ "Early in
