@@ -4062,8 +4062,8 @@ state alone and on Linux and macOS reads egui's buttons. A synthetic `drag`
 with `mouse_button` `middle` or `right` sets egui's button and not the
 Windows state, so on Windows it moves the 3D camera, or pans Image Detail's
 photograph, as a left drag with the same modifiers does, and on Linux and
-macOS it pans or zooms as the real button does. Shift for a pan and Ctrl for
-a zoom are read from egui and work on every platform.
+macOS it pans or zooms as the real button does. The 3D viewport's Shift for a
+pan and Ctrl for a zoom are read from egui and work on every platform.
 
 ### `get_window_layout`
 
