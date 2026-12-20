@@ -2,7 +2,7 @@
 
 Findings made while adding the consensus fit to the point fit
 (`PointFit::Consensus`, `specs/core/reconstruction/triangulation-rules.md`
-§ "The consensus fit"), on branch `robust-point-fit`, outside that change.
+§ "The consensus fit"), on branch `robust-point-fit` (PR #1766), outside that change.
 
 ## Hygiene
 
