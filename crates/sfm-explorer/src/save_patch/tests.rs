@@ -123,7 +123,12 @@ fn a_rewritten_point_is_written_from_the_materialised_version() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path());
     state.delete_point(PointRef::new(id, 0)).unwrap();
-    state.retriangulate_point(PointRef::new(id, 6)).unwrap();
+    state
+        .retriangulate_point(
+            PointRef::new(id, 6),
+            crate::state::edits::RetriangulateFit::AllObservations,
+        )
+        .unwrap();
     let edited = state.node(id).unwrap().edited();
     let rewritten = edited.index_bound() - 1;
     assert!(rewritten as usize >= edited.base_point_count());

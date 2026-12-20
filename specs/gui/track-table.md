@@ -723,7 +723,7 @@ the job still read the cache only for the version at the cursor.
   right-click on the point in the 3D view opens
   ([viewport-navigation.md](viewport-navigation.md#the-point-context-menu)),
   laid out by the same function, `point_menu::show` (G8), on the point's
-  centre. It offers *Edit on Bench*, *Retriangulate Point* and, after a
+  centre. It offers *Edit on Bench*, *Retriangulate Point ▸* and, after a
   separator, *Save Patch...*. It leaves out the 3D view's *New Measurement
   from Here*, *Set Endpoint A Here* and *Set Endpoint B Here*, with or without
   a measurement item focused: they act at the pixel a right-click lands on,

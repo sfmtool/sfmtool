@@ -391,7 +391,8 @@ fixed-height for virtualization.
   loaded node — see "Node Transforms and Alignment"), `Reset Transform`,
   `Bake Transform`, `Scale to Median Measurement...`, `Tint ▸` (Original /
   palette of distinguishable colors),
-  `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`,
+  `Bundle Adjust...`, `Retriangulate All Points ▸` (All Observations /
+  Consensus), `Refit All Points`,
   `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane), `Fill
   Surface Gaps`, `Prune Covered
   Observations`, `Add Images...`, `Sort Images by Name`, `Build SIFT Files`,
@@ -442,17 +443,23 @@ fixed-height for virtualization.
   sentence, the gate is `bundle_adjust_prompt::refusal`, which the operation
   itself also asks, so the entry and the edit cannot disagree about when the
   adjustment can run.
-- **`Retriangulate All Points`** re-solves every point of the node from its own
+- **`Retriangulate All Points ▸`** re-solves every point of the node from its own
   observations, at the poses and the lenses the value already holds, as the
   node's next version and on a worker thread
   ([background-tasks.md](background-tasks.md),
-  [edits/retriangulate-point.md](edits/retriangulate-point.md)). It moves no
+  [edits/retriangulate-point.md](edits/retriangulate-point.md)). A submenu of
+  the two fits: `All Observations` reads every observation of each point, and
+  `Consensus` reads those a majority of its track agree on, keeps every
+  observation and selects one that disagrees
+  ([edits/retriangulate-point.md](edits/retriangulate-point.md) § "The
+  consensus fit"). It moves no
   camera and no lens, deletes no point and creates none, so every index still
   means what it meant unless a point edit is pending, whose deleted slots close
   up first ([document-model.md](document-model.md) § "Two kinds of edit"). It
   is **live only on a node whose observations carry a
   pixel, some of whose images carry a pose, and that nothing is running on**,
-  and greyed with the reason otherwise. Images taken through different cameras
+  and greyed with the reason otherwise, as a plain item rather than a
+  submenu, as `Refine All Normals ▸` is. Images taken through different cameras
   are not a reason, since each observation is solved through its own image's
   camera. The gate is `state::edits::retriangulate_refusal`, which the wire's
   `retriangulate_all_points` and the operation itself also ask, so the greyed
@@ -1975,8 +1982,9 @@ bundle from `retain_nodes` on the next frame.
   twice. After a real right-click on Windows, it checks that a context menu
   owned by the Scene row opened where the cursor was and holds a few of its
   entries (read over MCP). After a synthetic right-click over MCP on all three
-  platforms, it checks every entry in order with its enabled state, `Tint` and
-  `Refine All Normals` as the entries that open a submenu, `Align to` and `Bake Transform`
+  platforms, it checks every entry in order with its enabled state, `Tint`,
+  `Retriangulate All Points` and `Refine All Normals` as the entries that open
+  a submenu, `Align to` and `Bake Transform`
   greyed on the demo, `Scale to Median Measurement...` enabled on it, since it
   stores a distance measurement, and `Bundle Adjust...` and `Retriangulate All Points`
   enabled on it, since its observations carry their inline keypoints. The demo

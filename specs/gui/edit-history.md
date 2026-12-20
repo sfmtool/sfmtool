@@ -269,8 +269,8 @@ this one ([edits/resect-image.md](edits/resect-image.md)).
 The edits of a whole reconstruction are on the **reconstruction row's context
 menu** instead, and act on the row right-clicked rather than on the selection:
 `Bundle Adjust...` ([edits/bundle-adjust.md](edits/bundle-adjust.md)),
-`Retriangulate All Points`, `Refit All Points`
-([edits/refit-all-points.md](edits/refit-all-points.md)), `Refine All
+`Retriangulate All Points ▸` ([edits/retriangulate-point.md](edits/retriangulate-point.md)),
+`Refit All Points` ([edits/refit-all-points.md](edits/refit-all-points.md)), `Refine All
 Normals ▸` ([edits/refine-all-normals.md](edits/refine-all-normals.md)),
 `Fill Surface Gaps`
 ([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)), `Prune Covered

@@ -680,9 +680,11 @@ pub(crate) fn parse(
         "retriangulate_point" => Command::RetriangulatePoint {
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,
+            fit: args.retriangulate_fit()?,
         },
         "retriangulate_all_points" => Command::RetriangulateAllPoints {
             reconstruction_label: args.required_string("reconstruction_label")?,
+            fit: args.retriangulate_fit()?,
         },
         "refit_all_points" => Command::RefitAllPoints {
             reconstruction_label: args.required_string("reconstruction_label")?,
@@ -2385,6 +2387,34 @@ impl Args<'_> {
             settled_half_extents: self.optional_f64("settled_half_extents")?,
             max_fits,
         })
+    }
+
+    /// The fit `fit` names, with `consensus_px` for the consensus fit: the
+    /// fit over every observation where `fit` is absent. A bound is refused
+    /// where it is not a finite, positive number of pixels, in the core's own
+    /// words, and with the fit over every observation, which reads none.
+    fn retriangulate_fit(&self) -> Result<crate::state::edits::RetriangulateFit, ToolError> {
+        use crate::state::edits::RetriangulateFit;
+        let bound_px = self.optional_f64("consensus_px")?;
+        match self.optional_string("fit")?.as_deref() {
+            None | Some("all_observations") => match bound_px {
+                None => Ok(RetriangulateFit::AllObservations),
+                Some(_) => Err(self.error(
+                    "reads consensus_px only with fit \"consensus\"; the fit over every \
+                     observation has no bound.",
+                )),
+            },
+            Some("consensus") => {
+                if let Some(bound_px) = bound_px {
+                    sfmtool_core::reconstruction::triangulation::ConsensusOptions::new(bound_px)
+                        .map_err(|e| self.error(format!("refuses consensus_px: {e}.")))?;
+                }
+                Ok(RetriangulateFit::Consensus { bound_px })
+            }
+            Some(other) => Err(self.error(format!(
+                "does not know the fit {other:?} — the fits are all_observations and consensus."
+            ))),
+        }
     }
 
     /// The step `refine_all_normals`' `method` names: `masked_plane`, the

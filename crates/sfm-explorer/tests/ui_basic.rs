@@ -1833,8 +1833,13 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
         .filter(|item| item["submenu"] == true)
         .filter_map(|item| item["name"].as_str())
         .collect();
-    // `Refine All Normals` opens its choice of step once it applies.
-    assert_eq!(submenus, ["Tint", "Refine All Normals"], "{menu}");
+    // `Retriangulate All Points` opens its choice of fit, and `Refine All
+    // Normals` its choice of step, once each applies.
+    assert_eq!(
+        submenus,
+        ["Tint", "Retriangulate All Points", "Refine All Normals"],
+        "{menu}"
+    );
 }
 
 /// The default layout file, moved aside for the length of a test and put back
@@ -2586,6 +2591,13 @@ fn a_right_click_opens_the_point_menu_on_the_point_under_the_click() {
             ("Save Patch...", true),
         ],
     );
+    // `Retriangulate Point` opens its choice of fit.
+    let submenus: Vec<&str> = entries(&menus[0])
+        .iter()
+        .filter(|item| item["submenu"] == true)
+        .filter_map(|item| item["name"].as_str())
+        .collect();
+    assert_eq!(submenus, ["Retriangulate Point"], "{reply}");
 
     let edit = menu_item(&menus[0], "Edit on Bench")
         .unwrap_or_else(|| panic!("no Edit on Bench in {reply}"));

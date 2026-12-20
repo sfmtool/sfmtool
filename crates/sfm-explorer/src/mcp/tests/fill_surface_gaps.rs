@@ -394,7 +394,7 @@ fn the_report_gives_the_indexes_a_later_bulk_edit_moved() {
         .delete_point(PointRef::new(id, 0))
         .expect("a live point");
     state
-        .start_retriangulate_all_points(id)
+        .start_retriangulate_all_points(id, crate::state::edits::RetriangulateFit::AllObservations)
         .expect("the fixture's points can be retriangulated");
     state.finish_background_tasks();
     assert_eq!(state.scene[0].point_count(), 3, "the fold closed the slot");

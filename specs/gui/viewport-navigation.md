@@ -120,7 +120,7 @@ Two entries, in this order:
 | Entry | What it does |
 |-------|--------------|
 | `Edit on Bench` | Puts the point's track on the bench as a track-stage track and raises Track View on it ([track-view.md](track-view.md)) |
-| `Retriangulate Point` | Re-solves the point from its own observations at these poses and these lenses, as one version ([edits/retriangulate-point.md](edits/retriangulate-point.md)) |
+| `Retriangulate Point ▸` | A submenu of `All Observations` and `Consensus`: re-solves the point from its own observations, every one or those a majority of its track agree on, at these poses and these lenses, as one version; `Consensus` keeps every observation and selects one that disagrees ([edits/retriangulate-point.md](edits/retriangulate-point.md)) |
 
 After a separator comes `New Measurement from Here`, offered whether or not
 an item is focused: a new measurement item on the point's node's bench with
@@ -183,7 +183,9 @@ unless Track View is a tab behind the 3D viewer in its own node, where a raise
 would hide the viewport ([panel-layout.md](panel-layout.md) § "A raise from a
 gesture"). Both entries are drawn and greyed
 while an operation is running on the node, carrying the state's own busy
-sentence.
+sentence, and `Retriangulate Point` is also greyed where the node cannot be
+retriangulated, with the sentence of `state::edits::retriangulate_refusal`; a
+greyed `Retriangulate Point` is a plain item, not a submenu.
 
 The menu **reports** rather than acts: the viewport holds the selected node
 borrowed out of `AppState` while it draws, so what it leaves behind is a request

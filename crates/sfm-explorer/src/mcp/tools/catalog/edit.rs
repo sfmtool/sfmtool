@@ -269,12 +269,21 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           'behind a camera that sees it, so at infinity' - and 'unchanged' where \
                           the answer is the geometry it had. A point the reconstruction holds at a fixed \
                           coordinate is refused, and a point fewer than two of whose \
-                          observations state a usable ray keeps the geometry it had. Undo puts \
-                          it back.",
+                          observations state a usable ray keeps the geometry it had. With fit \
+                          consensus the point is solved on the observations a strict majority \
+                          of its track agree on, within consensus_px or by default 5 times the \
+                          reconstruction's median noise; every observation stays in the track, \
+                          a point no majority agrees on keeps the geometry it had, the reply's \
+                          consensus object counts and lists the disagreeing observations, and \
+                          the call selects the point and the image of its first disagreeing \
+                          observation. Undo puts it back.",
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(
-                &[],
+                &[
+                    ("fit", retriangulate_fit_schema()),
+                    ("consensus_px", consensus_px_schema()),
+                ],
                 &[
                     ("reconstruction_label", edited_label_schema()),
                     ("point", point_schema()),
@@ -284,6 +293,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 example(
                     "Solve the point at index 42 again from its observations",
                     json!({ "reconstruction_label": DINO, "point": 42 }),
+                ),
+                example(
+                    "Solve the point at index 42 again on the observations most of its track \
+                     agree on",
+                    json!({ "reconstruction_label": DINO, "point": 42, "fit": "consensus" }),
                 ),
             ],
         },
@@ -300,17 +314,41 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           direction is re-read, and a point fewer than two of whose observations \
                           state a usable ray keeps the geometry it had. The report counts the \
                           points moved, crossed to or from infinity, refused by each rule, \
-                          kept and held. One version, and it runs on a worker thread, so a \
+                          kept and held. With fit consensus each point is solved on the \
+                          observations a strict majority of its track agree on, within \
+                          consensus_px or by default 5 times the reconstruction's median \
+                          noise, measured again on each answer in up to 4 rounds while it \
+                          falls; every observation stays in its track, a point no majority \
+                          agrees on keeps the geometry it had, the reply's consensus object \
+                          counts and lists those points and the disagreeing observations, and \
+                          the run selects the first disagreeing observation of the point with \
+                          the most, or else the first point with no consensus. One version, \
+                          and it runs on a worker thread, so a \
                           retriangulation still going after 200 ms replies with running: true \
                           and an operation_id instead of the version; cancel_background_tasks \
                           stops it. Needs a pixel per observation and at least one posed image.",
             kind: Write,
             category: ToolCategory::Editing,
-            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            schema: object(
+                &[
+                    ("fit", retriangulate_fit_schema()),
+                    ("consensus_px", consensus_px_schema()),
+                ],
+                &[("reconstruction_label", edited_label_schema())],
+            ),
             examples: vec![
                 example(
                     "Solve every point again from its observations",
                     json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Solve every point again on the observations most of its track agree on, \
+                     within 2 px",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "fit": "consensus",
+                        "consensus_px": 2.0,
+                    }),
                 ),
             ],
         },
@@ -1656,5 +1694,30 @@ fn drop_per_image_adjustments_schema() -> Value {
              end. A kept parameter the target \
              cannot carry is refused by switch_camera_model, and dropped by \
              propose_camera_model, whose per_image_adjustment_drops list marks it required.",
+    })
+}
+
+/// The `fit` argument of `retriangulate_point` and `retriangulate_all_points`.
+fn retriangulate_fit_schema() -> Value {
+    json!({
+        "type": "string",
+        "enum": ["all_observations", "consensus"],
+        "description": "Which of each point's observations the solve reads: every usable one \
+                        (all_observations, the default), or those a strict majority of its \
+                        track agree on within consensus_px (consensus). The consensus fit keeps \
+                        every observation in its track and reports the ones that disagree.",
+    })
+}
+
+/// The `consensus_px` argument of `retriangulate_point` and
+/// `retriangulate_all_points`.
+fn consensus_px_schema() -> Value {
+    json!({
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "The consensus fit's bound in pixels: how far an observation may \
+                        reproject from a place and still agree with it. Read only with fit \
+                        consensus. Defaults to 5 times the reconstruction's median noise, the \
+                        bound the adjustment in passes sets an observation aside at.",
     })
 }

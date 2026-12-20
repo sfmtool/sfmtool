@@ -504,6 +504,22 @@ impl Operation {
         quiet: false,
     };
 
+    /// [`Self::RETRIANGULATE_ALL_POINTS`] by the consensus fit: each point
+    /// solved on the observations a strict majority of its track agree on,
+    /// every observation kept (`specs/gui/edits/retriangulate-point.md` §
+    /// "The consensus fit").
+    ///
+    /// Cancellable for the same reason, and also before the solve, after the
+    /// default bound has been measured.
+    pub(crate) const RETRIANGULATE_ALL_POINTS_CONSENSUS: Operation = Operation {
+        name: "Retriangulate all points with the consensus fit",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
     /// Every point of one node fitted to the render of its reference
     /// observation, as Track View's *Fit* and *Commit* do for one track
     /// (`specs/gui/edits/refit-all-points.md`).
@@ -1019,7 +1035,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 37] = [
+    pub(crate) const ALL: [Operation; 38] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -1031,6 +1047,7 @@ impl Operation {
         Operation::DROP_COLOUR_MODEL,
         Operation::CLEAR_INCONSISTENT_COLOUR,
         Operation::RETRIANGULATE_ALL_POINTS,
+        Operation::RETRIANGULATE_ALL_POINTS_CONSENSUS,
         Operation::REFIT_ALL_POINTS,
         Operation::REFINE_ALL_NORMALS,
         Operation::FILL_SURFACE_GAPS,
@@ -1177,6 +1194,11 @@ pub(crate) enum Finished {
     /// it, and the adjustment's report for each camera of the solve, which the
     /// wire's reply carries where a camera released something per image.
     BundleAdjusted(Box<BundleAdjusted>),
+    /// A retriangulation of every point by the consensus fit: the next value
+    /// as [`Finished::Produced`] carries it, and what the fit found, which the
+    /// GUI thread selects from once the row is written and the wire's reply
+    /// carries.
+    Retriangulated(Box<Retriangulated>),
     /// A run of Fill Surface Gaps: the next value as [`Finished::Produced`]
     /// carries it where the run wrote a fill-in, [`Finished::NoChange`]'s
     /// sentence where it wrote none, and the run's report, which is kept with
@@ -1313,6 +1335,22 @@ pub(crate) struct BundleAdjusted {
     pub(crate) passes: Option<crate::state::edits::AdjustedPasses>,
 }
 
+/// What a retriangulation by the consensus fit produced: the value, installed
+/// as [`Finished::Produced`] installs one, and what the fit found.
+pub(crate) struct Retriangulated {
+    /// What the retriangulation returned.
+    pub(crate) value: SfmrReconstruction,
+    /// The map from the input's rows to that value's.
+    pub(crate) map: PointMap,
+    /// The version's label.
+    pub(crate) version_label: String,
+    /// The Action Log sentence, up to the serials.
+    pub(crate) text: String,
+    /// The bound, the points with no consensus and the disagreeing
+    /// observations, in the indexes of the value.
+    pub(crate) found: crate::state::edits::ConsensusFound,
+}
+
 /// What a run of Fill Surface Gaps produced: the value, installed as
 /// [`Finished::Produced`] installs one, where the run wrote a fill-in, and
 /// the run's report either way.
@@ -1397,6 +1435,11 @@ pub(crate) struct FinishedTask {
     /// operation, and for a run that was refused or cancelled.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) adjusted_passes: Option<Box<crate::state::edits::AdjustedPasses>>,
+    /// What a retriangulation by the consensus fit found and selected, which
+    /// `retriangulate_all_points` answers with once it lands. `None` for
+    /// every other operation, and for a run that was refused or cancelled.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) consensus_found: Option<Box<crate::state::edits::ConsensusFound>>,
     /// What a run of Fill Surface Gaps found and wrote, which
     /// `fill_surface_gaps` answers with once it lands: the report, and the
     /// version the run made, `None` where it wrote no fill-in and pushed
@@ -2122,6 +2165,7 @@ impl AppState {
             switched_camera: None,
             adjusted_cameras: None,
             adjusted_passes: None,
+            consensus_found: None,
             filled_surface_gaps: None,
             changed: false,
             took: Duration::ZERO,
@@ -2294,6 +2338,9 @@ impl AppState {
         // An adjustment's report per camera, kept for the reply.
         let mut adjusted_cameras = None;
         let mut adjusted_passes = None;
+        // What a consensus retriangulation found, selected from once its row
+        // is written and kept for the reply.
+        let mut consensus_found = None;
         // A Fill Surface Gaps run's report and the bar its agreement count is
         // stated at, kept with the version it makes and for the reply.
         let mut filled_report = None;
@@ -2347,6 +2394,22 @@ impl AppState {
                 } = *run;
                 adjusted_cameras = Some(cameras);
                 adjusted_passes = passes.map(Box::new);
+                Finished::Produced {
+                    value,
+                    map,
+                    version_label,
+                    text,
+                }
+            }
+            Finished::Retriangulated(run) => {
+                let Retriangulated {
+                    value,
+                    map,
+                    version_label,
+                    text,
+                    found,
+                } = *run;
+                consensus_found = Some(found);
                 Finished::Produced {
                     value,
                     map,
@@ -2558,6 +2621,7 @@ impl AppState {
             }
             Finished::SwitchedCamera(_)
             | Finished::BundleAdjusted(_)
+            | Finished::Retriangulated(_)
             | Finished::FilledSurfaceGaps(_) => {
                 unreachable!("unwrapped into Produced above")
             }
@@ -2646,6 +2710,17 @@ impl AppState {
             self.select_point(point);
             self.action_log.set_actor(standing);
         }
+        // What a consensus retriangulation found, selected after the row
+        // that pushed its version, in the same way and in the same name. A
+        // run that pushed nothing selects nothing.
+        if let (Some(found), Some(node), true) =
+            (consensus_found.as_mut(), installed, outcome.is_ok())
+        {
+            let standing = self.action_log.actor();
+            self.action_log.set_actor(actor);
+            self.select_consensus_found(node, found);
+            self.action_log.set_actor(standing);
+        }
         self.keep_finished(FinishedTask {
             id,
             operation,
@@ -2657,6 +2732,7 @@ impl AppState {
             switched_camera: switched_camera.filter(|_| outcome.is_ok()),
             adjusted_cameras: adjusted_cameras.filter(|_| outcome.is_ok()),
             adjusted_passes: adjusted_passes.filter(|_| outcome.is_ok()),
+            consensus_found: consensus_found.filter(|_| outcome.is_ok()).map(Box::new),
             filled_surface_gaps,
             changed: installed.is_some(),
             took,

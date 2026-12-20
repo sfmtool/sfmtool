@@ -448,14 +448,16 @@ pub(crate) enum Command {
         points: Vec<u32>,
     },
     /// Re-solve one point from its own observations, at the poses and the
-    /// lenses the reconstruction already holds.
+    /// lenses the reconstruction already holds, by the fit `fit` names.
     RetriangulatePoint {
         reconstruction_label: String,
         point: crate::goto_point::PointQuery,
+        fit: crate::state::edits::RetriangulateFit,
     },
     /// Re-solve every point of one node the same way.
     RetriangulateAllPoints {
         reconstruction_label: String,
+        fit: crate::state::edits::RetriangulateFit,
     },
     /// Fit every point of one node to the render of its reference
     /// observation, as Track View's Fit and Commit do for one track.
@@ -1937,14 +1939,17 @@ pub(crate) fn apply_with_window(
         Command::RetriangulatePoint {
             reconstruction_label,
             point,
+            fit,
         } => done(edit::retriangulate_point(
             state,
             &reconstruction_label,
             &point,
+            fit,
         )),
         Command::RetriangulateAllPoints {
             reconstruction_label,
-        } => edit::retriangulate_all_points(state, &reconstruction_label),
+            fit,
+        } => edit::retriangulate_all_points(state, &reconstruction_label, fit),
         Command::RefitAllPoints {
             reconstruction_label,
         } => edit::refit_all_points(state, &reconstruction_label),

@@ -30,7 +30,9 @@ use eframe::egui;
 use crate::bench::measurement::{EndpointTarget, MeasurementStart};
 use crate::measurements::{EndpointSide, PointSpot};
 use crate::scene::SceneNode;
-use crate::state::edits::PointGesture;
+use crate::state::edits::{
+    PointGesture, RetriangulateFit, ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL,
+};
 
 /// What the point menu needs to know, beyond the point and the scene, to
 /// choose and grey its entries.
@@ -58,7 +60,8 @@ pub(crate) struct PointMenuInputs<'a> {
 /// menu, and return the gesture of the entry chosen on this frame, if any,
 /// having closed the menu.
 ///
-/// The entries are `Edit on Bench` and `Retriangulate Point`, then, opened
+/// The entries are `Edit on Bench` and `Retriangulate Point ▸`, a submenu of
+/// `All Observations` and `Consensus` ([`retriangulate_submenu`]), then, opened
 /// at a pixel ([`PointMenuInputs::at_pixel`]) and after a separator, `New
 /// Measurement from Here`, which starts a measurement at the pixel that shows
 /// the spot ([`crate::measurements::spot_pixel`]), and, with a measurement
@@ -71,8 +74,11 @@ pub(crate) struct PointMenuInputs<'a> {
 /// ([`crate::measurements::reference_pixel`]), or, for the endpoint entries,
 /// the point is on a node other than the item's. `Save Patch...` is greyed
 /// with the reason where the point has no patch to save
-/// ([`crate::save_patch::save_patch_refusal`]). `record` is handed each
-/// entry's label and rectangle as it is laid out.
+/// ([`crate::save_patch::save_patch_refusal`]). `Edit on Bench` is greyed
+/// where the node is busy ([`PointMenuInputs::busy`]), and `Retriangulate
+/// Point` where the point's node cannot be retriangulated, the busy sentence
+/// first.
+/// `record` is handed each entry's label and rectangle as it is laid out.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     spot: PointSpot,
@@ -86,40 +92,24 @@ pub(crate) fn show(
         .iter()
         .find(|node| node.id == point.recon)
         .and_then(|node| crate::save_patch::save_patch_refusal(node.edited(), point.point));
-    let mut entry =
-        |ui: &mut egui::Ui, text: &'static str, refusal: Option<&str>, hint: &str| -> bool {
-            let button = egui::Button::new(text);
-            let (response, clicked) = match refusal {
-                None => {
-                    let response = ui.add(button);
-                    let clicked = response.clicked();
-                    (response.on_hover_text(hint), clicked)
-                }
-                Some(why) => (
-                    ui.add_enabled(false, button).on_disabled_hover_text(why),
-                    false,
-                ),
-            };
-            record(text, response.rect);
-            clicked
-        };
+    // The edit's own gate, the busy sentence first, so the greyed entry and the
+    // edit give one answer.
+    let retriangulate_refusal = scene
+        .iter()
+        .find(|node| node.id == point.recon)
+        .and_then(|node| crate::state::edits::retriangulate_refusal(node, busy));
     let mut chosen = None;
     if entry(
         ui,
         crate::viewer_3d::EDIT_ON_BENCH_LABEL,
         busy,
         "Put this point's track on the bench and open Track View on it.",
+        record,
     ) {
         chosen = Some(PointGesture::EditOnBench(point));
     }
-    if entry(
-        ui,
-        crate::viewer_3d::RETRIANGULATE_POINT_LABEL,
-        busy,
-        "Re-solve this point from its own observations at these poses and these \
-         lenses, as one version.",
-    ) {
-        chosen = Some(PointGesture::Retriangulate(point));
+    if let Some(fit) = retriangulate_submenu(ui, retriangulate_refusal.as_deref(), record) {
+        chosen = Some(PointGesture::Retriangulate(point, fit));
     }
     if inputs.at_pixel {
         let start_refusal = inputs.measurement_start.at_point(scene, spot).err();
@@ -134,6 +124,7 @@ pub(crate) fn show(
             "Start a distance measurement with endpoint A at the spot on this point's \
              patch that was right-clicked, as the image its patch is rendered from shows \
              it, and open Measurement View on it.",
+            record,
         ) {
             chosen = Some(PointGesture::NewMeasurementHere(spot));
         }
@@ -150,6 +141,7 @@ pub(crate) fn show(
                     crate::bench::measurement::set_endpoint_here_label(side),
                     refusal.as_deref(),
                     &hint,
+                    record,
                 ) {
                     chosen = Some(PointGesture::SetEndpointHere(spot, side));
                 }
@@ -162,11 +154,92 @@ pub(crate) fn show(
         crate::save_patch::SAVE_PATCH_LABEL,
         save_refusal.as_deref(),
         crate::save_patch::SAVE_PATCH_HINT,
+        record,
     ) {
         chosen = Some(PointGesture::SavePatch(point));
     }
     if chosen.is_some() {
         ui.close();
     }
+    chosen
+}
+
+/// One entry of the point menu: a button live with `hint` as its hover text,
+/// or greyed with `refusal` as its hover text. Hands `record` its label and
+/// rectangle, and returns whether it was clicked on this frame.
+fn entry(
+    ui: &mut egui::Ui,
+    text: &'static str,
+    refusal: Option<&str>,
+    hint: &str,
+    record: &mut dyn FnMut(&'static str, egui::Rect),
+) -> bool {
+    let button = egui::Button::new(text);
+    let (response, clicked) = match refusal {
+        None => {
+            let response = ui.add(button);
+            let clicked = response.clicked();
+            (response.on_hover_text(hint), clicked)
+        }
+        Some(why) => (
+            ui.add_enabled(false, button).on_disabled_hover_text(why),
+            false,
+        ),
+    };
+    record(text, response.rect);
+    clicked
+}
+
+/// `Retriangulate Point ▸`: the point re-solved from its own observations by
+/// the fit the entry names, `All Observations` or `Consensus`, the entries of
+/// the Scene tree's `Retriangulate All Points ▸` under the same names.
+///
+/// Greyed as a plain button with `refusal` as its hover text where the
+/// point's node cannot be retriangulated (`state::edits::retriangulate_refusal`,
+/// the busy sentence first), since a greyed submenu would not show why.
+/// `record` is handed the submenu's label and rectangle, and each entry's
+/// while the submenu is open. Returns the fit of the entry clicked on this
+/// frame, having closed the menu and its submenu.
+fn retriangulate_submenu(
+    ui: &mut egui::Ui,
+    refusal: Option<&str>,
+    record: &mut dyn FnMut(&'static str, egui::Rect),
+) -> Option<RetriangulateFit> {
+    let label = crate::viewer_3d::RETRIANGULATE_POINT_LABEL;
+    if let Some(why) = refusal {
+        entry(ui, label, Some(why), "", record);
+        return None;
+    }
+    let mut chosen = None;
+    let entries = [
+        (
+            RetriangulateFit::AllObservations,
+            ALL_OBSERVATIONS_LABEL,
+            "Re-solve this point from all of its observations at these poses and these \
+             lenses, as one version."
+                .to_string(),
+        ),
+        (
+            RetriangulateFit::CONSENSUS,
+            CONSENSUS_LABEL,
+            format!(
+                "Re-solve this point from the observations a majority of its track agree \
+                 on, within {} times the median noise of the reprojection errors, at these \
+                 poses and these lenses, as one version. Keeps every observation, and selects \
+                 one that disagrees. A point no majority agrees on is left where it was.",
+                sfmtool_core::geometry::bundle_adjust::MismatchOptions::default().set_aside_sigmas
+            ),
+        ),
+    ];
+    let menu = crate::context_menu::submenu(ui, label, |ui| {
+        for (fit, text, hint) in entries {
+            if entry(ui, text, None, &hint, record) {
+                chosen = Some(fit);
+                // Both levels, as the Scene tree's submenus close them.
+                egui::Popup::close_all(ui.ctx());
+            }
+        }
+    });
+    record(label, menu.response.rect);
     chosen
 }
