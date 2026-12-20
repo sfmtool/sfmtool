@@ -1024,3 +1024,92 @@ fn playback_holds_while_a_camera_view_step_waits_for_its_photograph() {
     let early = playback_frame(&mut browser, &ctx, &recon, id, (4, 1.1), false);
     assert_eq!(early.selection_changed, None, "stepped before the interval");
 }
+
+/// Runs playback at `fps` over frames drawn at `times`, none of them
+/// holding, and returns the times of the frames that stepped.
+fn steps_at(fps: f32, times: &[f64]) -> Vec<f64> {
+    let mut animation = super::AnimationState::new();
+    animation.fps = fps;
+    animation.start(times[0]);
+    let mut stepped = Vec::new();
+    for pair in times.windows(2) {
+        if animation.advance_due(pair[1], pair[1] - pair[0], false) {
+            stepped.push(pair[1]);
+        }
+    }
+    stepped
+}
+
+/// Frame times of a 60 Hz display over `seconds`, each drawn up to a
+/// quarter of a millisecond early or late, as a `Fifo` surface draws them.
+fn display_frames_60hz(seconds: f64) -> Vec<f64> {
+    let jitter = [0.0, -0.25e-3, 0.2e-3, -0.1e-3, 0.25e-3, -0.2e-3, 0.1e-3];
+    (0..=(seconds * 60.0) as usize)
+        .map(|k| k as f64 / 60.0 + jitter[k % jitter.len()])
+        .collect()
+}
+
+/// With frames drawn at a 60 Hz display's rate, playback steps at the rate
+/// it is set to, not at that rate rounded down to a whole divisor of the
+/// display's: 40 fps steps 80 times in two seconds, alternating one and two
+/// frames apart, and 60 fps steps in every frame even when some frames are
+/// drawn a little early.
+#[test]
+fn playback_keeps_the_set_rate_at_the_display_rate() {
+    let frames = display_frames_60hz(2.0);
+    for (fps, expected) in [(40.0, 80), (60.0, 120), (32.0, 64), (10.0, 20)] {
+        let steps = steps_at(fps, &frames);
+        assert_eq!(steps.len(), expected, "steps in two seconds at {fps} fps");
+        // Each step lands in the drawn frame nearest its due time.
+        for (n, &t) in steps.iter().enumerate() {
+            let due = frames[0] + (n + 1) as f64 / fps as f64;
+            assert!(
+                (t - due).abs() <= 0.5 / 60.0 + 0.5e-3,
+                "step {n} at {fps} fps drawn at {t} s, due at {due} s"
+            );
+        }
+    }
+}
+
+/// After a stall of many intervals, the next frame steps one image, not
+/// one per interval missed, and the next step is a whole interval after
+/// it.
+#[test]
+fn a_stall_steps_one_image_and_restarts_the_schedule() {
+    let mut animation = super::AnimationState::new();
+    animation.fps = 10.0;
+    animation.start(0.0);
+    assert!(animation.advance_due(0.1, 0.1, false));
+    // A frame drawn a second later, nine intervals behind.
+    assert!(
+        animation.advance_due(1.1, 1.0, false),
+        "the stall's end steps"
+    );
+    for t in [1.12, 1.14, 1.16] {
+        assert!(!animation.advance_due(t, 0.02, false), "caught up at {t} s");
+    }
+    assert!(animation.advance_due(1.2, 0.02, false), "one interval on");
+}
+
+/// A hold for a photograph that ends less than an interval past the due
+/// time restarts the schedule from the step that ends it, so the image
+/// stepped to is shown for a whole interval rather than caught up early.
+#[test]
+fn a_hold_for_a_photograph_restarts_the_schedule() {
+    let mut animation = super::AnimationState::new();
+    animation.fps = 10.0;
+    animation.start(0.0);
+    assert!(
+        !animation.advance_due(0.1, 0.02, true),
+        "stepped while held"
+    );
+    assert!(
+        animation.advance_due(0.15, 0.05, false),
+        "the hold's end steps"
+    );
+    assert!(
+        !animation.advance_due(0.21, 0.02, false),
+        "caught up after hold"
+    );
+    assert!(animation.advance_due(0.25, 0.02, false), "one interval on");
+}
