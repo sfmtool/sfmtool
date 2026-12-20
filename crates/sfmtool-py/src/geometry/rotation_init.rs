@@ -36,8 +36,8 @@ fn rotation_init_err(e: RotationInitError) -> PyErr {
 /// propagation plus chordal-mean rotation averaging over the largest
 /// connected component); parallax-bearing (near-field) correspondences then
 /// supply the metric side — a linear seed baseline, triangulated structure,
-/// and rotation-locked translation growth — finishing with one staged bundle
-/// adjustment at fixed ``f0`` (the far-field clusters modeled at infinity).
+/// and rotation-locked translation growth — finishing with the adjustment in
+/// passes at fixed ``f0`` (the far-field clusters modeled at infinity).
 /// Poses are world-to-camera in the canonical frame (the camera looks along
 /// −Z); the seed pair's baseline defines unit scale.
 ///
@@ -76,7 +76,11 @@ fn rotation_init_err(e: RotationInitError) -> PyErr {
 ///     (n_posed,). A row of ``points`` that ``point_at_infinity`` marks is a
 ///     unit world-frame direction; other finite rows are positions. The
 ///     far-field clusters enter the finishing adjustment as directions, and
-///     its storage decision stores every point by what its rays support.
+///     its storage decision stores every point by what its rays support. The
+///     finishing adjustment is the adjustment in passes: a point it set
+///     aside is NaN, and ``inlier_fractions`` is each image's share of
+///     observations it kept with a residual within five times the noise
+///     level it measures.
 ///     Otherwise the data gave no core, the outcome names why
 ///     (``"no_rotation_edge"``, ``"component_too_small"``,
 ///     ``"seed_too_few_near_rows"``, ``"seed_no_direction"`` or
@@ -119,6 +123,7 @@ pub fn rotation_init<'py>(
         seed,
         min_images,
         max_images,
+        ..Default::default()
     };
     let outcome = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
         core_rotation_init(

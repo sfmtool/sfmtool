@@ -27,14 +27,16 @@ focals with their bindings (step 3c-i), is built and specified in
 [core/geometry/point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md).
 Its second part (step 3c-ii) moved the scanlines race example and its script
 to the passes; growth and the rotation initialisation were run on the passes
-and measured, and stay on the schedule for the reason
+and measured, and stayed on the schedule for the reason
 § "A contaminated start" gives
 ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
 The consensus start that answers it is built and specified in
 [bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)
 and measured in
-[bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes).
-Their switch and the schedule's removal are not built. The measurements below are taken; the rest of the interface is
+[bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes),
+and the rotation initialisation's finishing adjustment now runs on the
+passes, specified in [core/geometry/rotation-init.md](../core/geometry/rotation-init.md).
+Growth's switch and the schedule's removal are not built. The measurements below are taken; the rest of the interface is
 a proposal shaped by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
@@ -101,9 +103,9 @@ That puts three decisions in one place, made the same way:
   capture it keeps residuals no noise explains.
 
 Pixel bounds are also used outside the solve. The rotation initialisation
-counts each image's observations under the default's last trim
-(`DEFAULT_SCHEDULE.last()`, in
-[rotation_init.rs](../../crates/sfmtool-core/src/geometry/rotation_init.rs)),
+under an explicit schedule counts each image's observations under the
+schedule's last trim, 4 px for `DEFAULT_SCHEDULE`
+([rotation_init.rs](../../crates/sfmtool-core/src/geometry/rotation_init.rs)),
 and the adjustment step under an explicit schedule, as growth runs it, counts
 inliers under `inlier_px`, 3 px by default
 ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)).
@@ -518,7 +520,7 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 | The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument; `EditedReconstruction.bundle_adjust` (step 3a) and the two point-subset bindings (step 3c-i) run the passes by default and take their settings as `passes=` | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
 | The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | built (step 3c-i): the passes over the point subset by default, the points they do not name excluded and those out of the solve at the end unplaced, and the inlier count within the passes' inlier test, 5σ at the adjusted state, at several focals at the smallest σ of the focals; the kernel and `inlier_px` (3 px) under an explicit `PointSubsetAdjustmentOptions::schedule` | — |
 | Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment; each given to the step explicitly, so that the step's default of the passes does not reach growth. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start"); the consensus start now holds it from a contaminated start, but a newly force-accepted image still fails its verification under the guard (§ "Early in growth") | the adjustment step as above, once the guard spares a newly posed image: a short pass limit for the growth adjustments, the default passes for the finish |
-| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | `DEFAULT_SCHEDULE`, and each image's observations counted under its last trim, 4 px. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start"); with the consensus start the passes now hold its far-field cores (§ "A contaminated start") | the passes, and the count within the inlier test |
+| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | built (step 3c-ii): the passes at their defaults, with the consensus start, the far-field clusters started at the direction of their observed rays, the points the passes set aside unplaced, and each image's observations counted within the passes' inlier test, 5σ at the adjusted state; the kernel and the count under its last trim under an explicit `RotationInitOptions::schedule` | — |
 | [examples/scanlines_race.rs](../../crates/sfmtool-core/examples/scanlines_race.rs) and [scripts/scanlines_race_early_stop.py](../../scripts/scanlines_race_early_stop.py) | built (step 3c-ii): `--solve passes`, the default, runs the passes and each race's solves over their final inclusion; `--solve plain` is one pass of the plain solve whose steps decide nothing, at 8000σ with no guard; the script names the solve where it named the schedule | — |
 
 The measurements' scripts are not in the repository, so none of them is a
@@ -716,7 +718,12 @@ capture's own precision.
   own reach, though on clean growth tracks the start raised the worst rotation
   error on the seoul bull `_v01` and solve file
   ([bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
-  The rotation initialisation can move to the passes on that evidence;
+  The rotation initialisation moved to the passes on that evidence, once
+  its far-field clusters started at the direction of their observed rays
+  rather than at the midpoints the passes do not re-triangulate, which on
+  its two-image cores had raised σ at the start as much as the mismatches
+  did
+  ([bundle-adjustment-measurements.md § The rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#the-rotation-initialisation-on-the-passes));
   growth waits on the guard's effect on a newly posed image (§ "Early in
   growth").
 - **Early in growth.** Whether σ from a few images is good enough, or the
@@ -737,7 +744,8 @@ capture's own precision.
   `pose_inlier_fraction`'s 3 px force-accept bound in growth, and the
   adjustment step's `inlier_px`, which growth still reads under its
   schedule: which of them move to units of σ, and when. The adjustment step
-  counts in units of σ under the passes since step 3c-i.
+  counts in units of σ under the passes since step 3c-i, and the rotation
+  initialisation since step 3c-ii.
   `resect_stuck_images` keeps by a test in units of σ, but the RANSAC it runs
   still finds its consensus within 4 px and trims its refinement at 3 px, as
   `resect_pose` does: about 4σ on the tabletop capture and 80σ on the 360×640
@@ -813,16 +821,20 @@ capture's own precision.
          example runs the passes or one plain solve (`--solve`), and its
          script names the solve. Growth's adjustments and finishing
          adjustment and the rotation initialisation's finishing adjustment
-         were run on the passes and measured, and stay on the schedule, since
-         the passes lost images and poses from a contaminated start where the
-         schedule did not
+         were run on the passes and measured, and stayed on the schedule,
+         since the passes lost images and poses from a contaminated start
+         where the schedule did not
          ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
-         The consensus start, which § "A contaminated start" describes,
-         now holds the rotation initialisation's cores on the passes, so it
-         can move; growth moves once the guard's effect on a newly posed
-         image (§ "Early in growth") is settled.
-4. **Drop the schedule**, once growth and the rotation initialisation run the
-   passes. It deletes `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
+         With the consensus start, which § "A contaminated start"
+         describes, the rotation initialisation's finishing adjustment runs
+         on the passes by default, its far-field clusters started at the
+         direction of their observed rays, and the schedule under an
+         explicit `RotationInitOptions::schedule`
+         ([core/geometry/rotation-init.md](../core/geometry/rotation-init.md),
+         [bundle-adjustment-measurements.md § The rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#the-rotation-initialisation-on-the-passes)).
+         Growth moves once the guard's effect on a newly posed image
+         (§ "Early in growth") is settled.
+4. **Drop the schedule**, once growth runs the passes. It deletes `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
    `check_schedule`, the refusals `EmptySchedule`, `ScheduleTrim` and
    `ScheduleLossScale`, and the kernel's `schedule` and `min_track` arguments;
    `BundleAdjustOptions::schedule` with `max_iters`, `min_track` and
@@ -832,18 +844,21 @@ capture's own precision.
    bindings `sfmtool.geometry.bundle_adjust`,
    `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and
    `bundle_adjust_point_subset_at_focals`, and the binding's default-schedule
-   helper; the one-round `BaSchedule` through which `bundle_adjust_solve`
+   helper; `RotationInitOptions::schedule`, with the rotation
+   initialisation's `BA_MAX_ITERS`, `BA_MIN_TRACK` and `BA_MIN_OBS`, which
+   only its schedule reads, and its `Schedule` refusal; the one-round `BaSchedule` through which `bundle_adjust_solve`
    reaches the staged loop, which then takes its guard and loss scale
    directly; and the tests that pass a schedule: the kernel's own, in
    `geometry/bundle_adjust/tests.rs` and its `tests/` modules (`solve.rs`,
    whose parity test is against a one-round schedule, `per_image.rs`,
    `per_image/corrections.rs` and `trend.rs`), the passes' comparison with
-   the default schedule in `inclusion/passes/tests.rs`, those in
+   the default schedule in `inclusion/passes/tests.rs`, the rotation
+   initialisation's comparisons with the schedule in
+   `rotation_init/tests.rs`, those in
    `reconstruction/bundle_adjust/tests.rs` and `tests/corrections.rs`, the
    adjustment step's and its form at several focals', the Python tests of
    those bindings, and the Python tests of `bundle_adjust_solve` and
    `bundle_adjust_in_passes` that compare with the `bundle_adjust` binding's
-   schedule. The callers that run a schedule by default are growth
-   (`GROW_SCHEDULE` and `DEFAULT_SCHEDULE`, given to the adjustment step)
-   and the rotation initialisation (`DEFAULT_SCHEDULE`, given to the kernel);
+   schedule. The one caller that runs a schedule by default is growth
+   (`GROW_SCHEDULE` and `DEFAULT_SCHEDULE`, given to the adjustment step);
    every other caller runs it only when asked.

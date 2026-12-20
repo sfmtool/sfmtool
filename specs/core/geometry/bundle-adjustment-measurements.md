@@ -1884,11 +1884,93 @@ tracks, as above. Its bound is the mismatch test's, five σ, so the start
 sets aside what the first pass's mismatch test would, read before the solve
 rather than after it.
 
-**What this says about switching.** The rotation initialisation's finishing
-adjustment now holds on the passes wherever the schedule does, and on one
-seed where the schedule does not. Growth on the passes with the start holds
+**What this says about switching.** On these runs the rotation
+initialisation's finishing adjustment held on the passes with the start
+wherever the schedule did, and on one seed where the schedule did not; it
+runs on them, with its far field started at the direction of its rays
+(§ "The rotation initialisation on the passes" below). Growth on the passes with the start holds
 the contaminated dino, Kerry Park and seattle tracks better than the
 schedule, but the seoul bull solve file still loses images to the guard
 against a new pose at 10% and 20%, and the seoul bull `_v01`'s worst clean
 rotation error is higher, so growth should move only once the guard's effect
 on a force-accepted image is settled.
+
+### The rotation initialisation on the passes
+
+These runs decided the move of the rotation initialisation's finishing
+adjustment to the passes at their defaults, with the consensus start
+([rotation-init.md § 4](rotation-init.md#4-translation-growth)). They were
+taken on the committed code, its schedule reached through
+`RotationInitOptions::schedule`, on the scenes of the table above:
+`far_field_scene` with 130 near and 160 far clusters and 0.2 px of noise,
+scene seeds 11 to 16, the same seeds of the moved keypoints, `min_images` 2
+and `max_images` 40, in a release build. Times are the best of three calls.
+
+**The far field's start.** Run as the runs above ran it, with each far-field
+cluster entering the passes at the midpoint the growth triangulated, the
+passes with and without the consensus start left every posed image of 4 of
+the 12 clean scenes (10 images, seed 14; 24 images, seeds 11, 14 and 15)
+classed stuck and ended `Degenerate` after one pass, with 123 to 265 points
+set aside, every inlier fraction 0 and the rotations 0.011° to 0.31° off,
+where the schedule ended 0.003° to 0.048° off; with no guard the 10-image
+scene held and the three 24-image ones did not. The kernel reads a marked
+row as a direction, and a midpoint of nearly parallel rays near the cameras
+or behind them, read as a direction from the world origin, misses its
+observations, which the schedule's re-triangulation rounds replaced and the
+passes do not. Each far-field cluster now starts at the mean of its observed
+rays turned into the world by the posed rotations, and a cluster the growth
+left unplaced takes no part. With that start the passes end every clean scene
+at the schedule's rotations, and without the consensus start they hold the
+two-image cores the table above shows them losing.
+
+**Clean scenes.** On the 12 clean scenes the passes with the consensus start
+end within 0.001° of the schedule's median rotation error (0.0025° to
+0.0473° against 0.0024° to 0.0479°) and within 0.00002 of the scene's units
+of its median centre error on the cores of 10 to 12 images, with the same
+inlier fractions, now counted within 5σ: 1 on every 10-image scene, 0.98 to
+1 on the 24-image cores of 11 and 12 images, and 0.62 to 1 on the 24-image
+cores of all 24, where the schedule's are 0.63 to 1. On those three cores the
+passes leave 232 to 245 of about 280 points placed, setting the rest aside,
+where the schedule keeps them all
+([../../../reports/2026-12-20-findings-rotation-init-passes.md](../../../reports/2026-12-20-findings-rotation-init-passes.md)).
+They took 0.06 to 0.08 s on the 10-image scenes against 0.08 to 0.15 s, and
+0.03 to 0.60 s on the 24-image ones against 0.04 to 0.94 s.
+
+**10% of keypoints moved.** Each cell is the images posed, the median and
+worst rotation error, the median centre error in the scene's units on a core
+of 10 (the cameras about 0.4 apart), the inlier fractions and the time.
+
+| Seed | Schedule | Passes without the start | Passes (the default) |
+|---|---|---|---|
+| 11 | 10, 0.021° (0.031°), 0.89, 0.22–0.26, 0.29 s | 10, 1.52° (12.9°), 0.87, 0.17–0.66, 1.27 s | 10, 0.010° (0.023°), 0.80, 0.51–0.60, 0.31 s |
+| 12 | 2, 0.008°, 0.70–0.74, 0.08 s | 2, 0.009°, 0.48–0.51, 0.06 s | 2, 0.009°, 0.47–0.50, 0.10 s |
+| 13 | 2, 0.022°, 0.69–0.77, 0.10 s | 2, 0.030°, 0.44–0.48, 0.14 s | 2, 0.011°, 0.44–0.48, 0.25 s |
+| 14 | 2, 5.72°, 0.05, 0.06 s | 2, 0.007°, 0.48–0.50, 0.08 s | 2, 0.007°, 0.47–0.49, 0.06 s |
+| 15 | 2, 0.009°, 0.67–0.78, 0.12 s | 2, 0.010°, 0.44–0.51, 0.03 s | 2, 0.009°, 0.44–0.50, 0.15 s |
+| 16 | 10, 0.015° (0.029°), 1.09, 0.24–0.28, 0.39 s | 10, 0.005° (0.007°), 0.0004, 0.80–0.87, 0.32 s | 10, 0.013° (0.032°), 1.14, 0.51–0.60, 0.36 s |
+
+The two-image cores end within 0.012° under the default, where the schedule
+left seed 14's 5.7° off. On the ten-image cores the default stays within
+0.04°, and the passes without the start, from the rays' direction, turned
+seed 11's images by up to 12.9°. The centres of both ten-image cores are as
+far off under the default as under the schedule, two to three times the
+cameras' spacing, where the passes without the start placed seed 16's within
+0.0004. The inlier fractions are
+lower than the schedule's on the two-image cores because they count within
+5σ, about 1 px, rather than 4 px. The 24-image scenes with 10% moved pose
+nothing under any of the three.
+
+**The defaults' core size.** At `min_images` 8 and `max_images` 14, the
+defaults, every scene above but three is posed the same; the 24-image scenes
+of seeds 12, 13 and 16 stop at 14 images, where the default ends 0.0093°,
+0.0066° and 0.0049° off in median rotation against the schedule's 0.0146°,
+0.0056° and 0.0054°, with the same inlier fractions.
+
+**Other callers.** The binding `sfmtool.geometry.rotation_init` runs the
+default, the passes; no command, script or other crate function calls the
+rotation initialisation. Run on the pinhole-equivalent tracks of one camera
+of each test-data ground truth (the seoul bull `_v02`, seattle `_v01`, Kerry
+Park `_v02` camera 0 and dino `_v01`), with and without 10% of keypoints
+moved, it poses nothing under the schedule or the passes: no rotation edge
+validates, or the largest component holds 2 to 4 images. None of those
+captures has the far field it needs.
