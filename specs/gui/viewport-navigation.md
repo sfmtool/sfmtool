@@ -226,9 +226,9 @@ direction, and the orbit distance becomes the point's depth. The point moves to
 the centre of the viewport at the size it was drawn, over the same ~200ms eased
 transition and target flash as Alt + Click. Being a pan, it leaves camera view.
 It moves nothing when a camera is in hand (the motion would move the held
-camera, which the double-click does not ask for) or for a point behind the camera.
-With Alt held the double-click is two Alt + Clicks, which set the target and do
-none of this.
+camera, which the double-click does not ask for) or for a point behind the
+camera. With Alt held the double-click is two Alt + Clicks, which set the
+target and do none of this.
 A double-click on a track's Bench row in the Scene tree moves the viewport onto
 the track's own point under G4 ([scene-graph.md](scene-graph.md) § "Tree
 rows").

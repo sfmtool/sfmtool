@@ -1704,8 +1704,8 @@ pub(crate) fn apply_measurement_open(
 }
 
 /// A click in the 3D view at `click_pixel`, resolved with the `depth` and the
-/// `pick` read back at its pixel. Returns the node a Move Camera commit pushed a version on, whose
-/// panel caches the caller drops.
+/// `pick` read back at its pixel. Returns the node a Move Camera commit pushed
+/// a version on, whose panel caches the caller drops.
 ///
 /// An Alt+click sets the orbit target from the depth under the pointer
 /// ([`crate::viewer_3d::Viewer3D::apply_pick_result`]) and does nothing else:
