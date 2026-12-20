@@ -143,8 +143,8 @@ the same resolution
 - **A range** keeps the file's images whose file number it holds.
 - **A named image list** keeps the file's images that are among the list's
   images. The list is read from the workspace the `.matches` file resolves
-  to, with its range, its slice and the `.png` / `.jpg` / `.jpeg` extension
-  test applied to the list's members before the file's images are matched
+  to, with its range, its slice and the photograph extension test
+  (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`) applied to the list's members before the file's images are matched
   against them, so `'NAME[:30]'` is the same 30 images here as in
   `sfm solve`. The list's images the file does not hold are ignored, and
   their count is printed on stderr, so `--json` stays parseable.

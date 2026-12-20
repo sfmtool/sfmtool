@@ -29,10 +29,7 @@ import click
 
 from .._cli_utils import timed_command
 from ._range_options import matches_image_filter, parse_image_selection, range_option
-
-# The extensions a named image list's members must carry to be selected, the
-# same test `sfm solve` applies to a list given with a `.matches` file.
-_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 # `--model` -> the `columns` the kernel evaluates. The named forms run a single
 # column, so the binding reports that column's own consensus and no arbitration
@@ -100,7 +97,7 @@ def _open_matches(matches_path: Path, image_selection) -> tuple:
     image_filter = matches_image_filter(
         image_selection,
         matches_path,
-        extensions=_IMAGE_EXTENSIONS,
+        extensions=PHOTOGRAPH_EXTENSIONS,
         echo=lambda line: click.echo(line, err=True),
     )
     if image_filter is None:

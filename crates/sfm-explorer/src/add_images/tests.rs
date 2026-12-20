@@ -29,15 +29,16 @@ fn photograph(path: &Path, width: u32, height: u32) {
     let picture = image::RgbImage::from_fn(width, height, |x, y| {
         image::Rgb([(x * 7) as u8, (y * 11) as u8, 128])
     });
-    // Written as a JPEG or a PNG by its lower-case extension, then moved to
-    // the name asked for, whose extension may be upper case.
-    let ext = if path
+    // Written in the format its lower-case extension names (a JPEG for
+    // `.jpg` and `.jpeg`), then moved to the name asked for, whose extension
+    // may be upper case.
+    let lower = path
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-    {
-        "png"
-    } else {
-        "jpg"
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let ext = match lower.as_str() {
+        "png" | "tif" | "tiff" | "bmp" => lower.as_str(),
+        _ => "jpg",
     };
     let written = path.with_extension(format!("written.{ext}"));
     picture.save(&written).expect("the photograph is written");
@@ -112,6 +113,8 @@ fn the_list_is_the_own_directory_s_photographs_the_node_lacks_in_the_image_name_
     let dir = tempfile::tempdir().unwrap();
     let recon = workspace(dir.path());
     assert_eq!(image_directories(&recon), ["frames"]);
+    photograph(&dir.path().join("frames/scan.TIF"), W, H);
+    photograph(&dir.path().join("frames/scan_b.bmp"), W, H);
 
     let listed = list_candidates(&recon);
     let mut got = names(&listed);
@@ -122,7 +125,9 @@ fn the_list_is_the_own_directory_s_photographs_the_node_lacks_in_the_image_name_
             "frames/big.png",
             "frames/f_10.jpg",
             "frames/f_13.JPEG",
-            "frames/f_9.jpg"
+            "frames/f_9.jpg",
+            "frames/scan.TIF",
+            "frames/scan_b.bmp",
         ],
         "neither a held image, a text file, a subdirectory nor another directory is listed"
     );
@@ -146,6 +151,10 @@ fn the_list_is_the_own_directory_s_photographs_the_node_lacks_in_the_image_name_
         })
     );
     assert_eq!(f9.refusal(), None);
+    // A TIFF's and a BMP's sizes are read from their headers.
+    for name in ["frames/scan.TIF", "frames/scan_b.bmp"] {
+        assert_eq!(find(&listed, name).size, Ok((W, H)), "{name}");
+    }
     // `.JPEG` is not the suffix of the `.jpg` sequence.
     assert_eq!(
         find(&listed, "frames/f_13.JPEG").choice,
@@ -193,7 +202,10 @@ fn browse_takes_a_photograph_inside_the_workspace_and_refuses_the_rest() {
         "{why}"
     );
     let why = browsed_name(&recon, &dir.path().join("frames/notes.txt")).expect_err("text");
-    assert!(why.contains("is not a .png, .jpg or .jpeg file"), "{why}");
+    assert!(
+        why.contains("is not a .png, .jpg, .jpeg, .tif, .tiff or .bmp file"),
+        "{why}"
+    );
 }
 
 /// A file chosen with `Browse...` is listed checked in the image name order,

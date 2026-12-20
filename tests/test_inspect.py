@@ -459,6 +459,21 @@ def test_inspect_image_default(isolated_seoul_bull_image: Path):
     assert "File size:" in out
 
 
+@pytest.mark.parametrize(
+    ("name", "format_name"), [("scan.TIF", "TIFF image"), ("scan.bmp", "BMP image")]
+)
+def test_inspect_image_names_tiff_and_bmp(tmp_path: Path, name, format_name):
+    """A TIFF and a BMP are inspected as images, named by their format."""
+    from sfmtool.fileio import write_image_rgb
+
+    path = tmp_path / name
+    write_image_rgb(path, np.zeros((6, 8, 3), dtype=np.uint8))
+    result = CliRunner().invoke(main, ["inspect", str(path)])
+    assert result.exit_code == 0, result.output
+    assert format_name in result.output
+    assert _row_value(result.output, "Dimensions") == "8x6"
+
+
 def test_inspect_image_verbose(isolated_seoul_bull_image: Path):
     """Verbose inspect of an image prints the inferred camera."""
     result = CliRunner().invoke(main, ["inspect", "-v", str(isolated_seoul_bull_image)])

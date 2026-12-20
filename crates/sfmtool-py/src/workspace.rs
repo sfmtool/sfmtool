@@ -7,19 +7,22 @@
 //! upward search that finds the workspace a path is in, the number of a
 //! numbered image file and the image name order, the `mipmap_options`
 //! a new workspace records and the reader of a workspace's `mipmap_options`,
-//! and the upgrade that brings a workspace's files to the current versions.
+//! the upgrade that brings a workspace's files to the current versions, and
+//! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`).
 
 use std::path::PathBuf;
 
 use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 use sfmtool_core::camera::mipmap::MipmapOptions;
 use sfmtool_core::workspace::{
     is_named_image_list_name, read_mipmap_options, sfmtool_workspace_marker,
     split_named_image_list_value, write_sfmtool_workspace_marker, NamedImageList,
     NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageLists,
     NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError,
-    NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS, WORKSPACE_VERSION,
+    NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS, PHOTOGRAPH_EXTENSIONS,
+    WORKSPACE_VERSION,
 };
 
 use crate::helpers::{py_to_serde, value_err};
@@ -762,7 +765,7 @@ const RECORD_JSON_MAX_DEPTH: usize = 128;
 /// lists and dicts `value` is inside; past [`RECORD_JSON_MAX_DEPTH`] it is
 /// refused, which also stops a list or dict that holds itself.
 fn record_json(value: &Bound<'_, PyAny>, path: &str, depth: usize) -> PyResult<serde_json::Value> {
-    use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+    use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
     if depth > RECORD_JSON_MAX_DEPTH {
         return Err(PyValueError::new_err(format!(
             "{path} is nested more than {RECORD_JSON_MAX_DEPTH} lists or dicts deep, \
@@ -852,5 +855,9 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(upgrade_workspace_py, m)?)?;
     m.add("NAMED_IMAGE_LISTS_FILE_NAME", NAMED_IMAGE_LISTS_FILE_NAME)?;
     m.add("WORKSPACE_VERSION", WORKSPACE_VERSION)?;
+    m.add(
+        "PHOTOGRAPH_EXTENSIONS",
+        PyTuple::new(m.py(), PHOTOGRAPH_EXTENSIONS)?,
+    )?;
     Ok(())
 }

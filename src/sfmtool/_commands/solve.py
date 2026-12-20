@@ -19,8 +19,7 @@ from ._range_options import (
     range_option,
     resolve_list_images,
 )
-
-_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 # Options that only have an effect with --flow-match; without it the command
 # refuses them rather than ignoring them.
@@ -265,7 +264,7 @@ def solve(
             )
 
         image_filter = matches_image_filter(
-            selection, matches_file, extensions=_IMAGE_EXTENSIONS
+            selection, matches_file, extensions=PHOTOGRAPH_EXTENSIONS
         )
 
         try:
@@ -309,7 +308,7 @@ def solve(
         return
 
     # Standard path: solve from image paths, or from a named image list
-    extensions = _IMAGE_EXTENSIONS
+    extensions = PHOTOGRAPH_EXTENSIONS
     if selection.list_name is not None:
         list_images = resolve_list_images(selection, extensions=extensions)
         absolute_paths = [Path(os.path.normpath(p)) for p in list_images.paths]

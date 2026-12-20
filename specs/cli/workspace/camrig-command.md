@@ -198,7 +198,8 @@ The conversion is `copy_from_rig_config` in
   the rig root, must hold every image of the rig; the patterns are written
   relative to it. Beside the `rig_config.json` is the usual place.
 - **Images.** A sensor's images are the image files (`.png`, `.jpg`,
-  `.jpeg`, the files `sfm solve` takes from a directory) whose path relative
+  `.jpeg`, `.tif`, `.tiff` and `.bmp`, the files `sfm solve` takes from a
+  directory) whose path relative
   to the workspace starts with its `image_prefix`. An image whose path starts
   with the prefixes of several sensors belongs to the first of them in the
   file. A sensor with no images is refused: there is nothing to derive its

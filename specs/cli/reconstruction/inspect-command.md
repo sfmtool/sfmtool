@@ -40,7 +40,7 @@ with a point ID (an error with a file `PATH`).
 | `.sift` | Feature file | Metadata, the image readings and the integrity check |
 | `.matches` | Feature matches | Metadata and the integrity check (default); the full match data (verbose) |
 | `.camrig` | Camera rig | Metadata and the integrity check (default); the full rig (verbose) |
-| `.png` `.jpg` `.jpeg` | Image | Image dimensions; the camera pycolmap infers from EXIF and the image readings of the decoded pixels (verbose) |
+| `.png` `.jpg` `.jpeg` `.tif` `.tiff` `.bmp` | Image | Image dimensions; the camera pycolmap infers from EXIF and the image readings of the decoded pixels (verbose) |
 | `pt3d_<hash>_<index>` | 3D point | The content hashes of the workspace's `.sfmr` files, then the matching reconstruction (see below) |
 
 An unsupported extension is rejected with a message listing the supported

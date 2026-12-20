@@ -17,8 +17,7 @@ from ..analyze.summary import (
     print_sfmr_summary,
     print_sift_summary,
 )
-
-_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 _SUMMARY_DISPATCH = {
     ".sfmr": print_sfmr_summary,
@@ -89,7 +88,7 @@ def inspect(target, rest, strips, output, strips_views, context, verbose):
       .sift     feature file
       .matches  feature matches
       .camrig   camera rig
-      image     .png / .jpg / .jpeg
+      image     .png / .jpg / .jpeg / .tif / .tiff / .bmp
 
     A 3D point ID has the form ``pt3d_<hash>_<index>`` (as shown by the GUI and
     verbose reconstruction reports). It is resolved by finding the .sfmr whose
@@ -166,13 +165,14 @@ def inspect(target, rest, strips, output, strips_views, context, verbose):
 
     suffix = path.suffix.lower()
     summary_fn = _SUMMARY_DISPATCH.get(suffix)
-    if summary_fn is None and suffix in _IMAGE_SUFFIXES:
+    if summary_fn is None and suffix in PHOTOGRAPH_EXTENSIONS:
         summary_fn = print_image_summary
     if summary_fn is None:
         raise click.UsageError(
             f"Cannot inspect '{path.name}': unsupported file type '{suffix}'. "
             "Supported types: .sfmr, .sift, .matches, .camrig, image files "
-            "(.png, .jpg, .jpeg), and pt3d_<hash>_<index> point IDs."
+            f"({', '.join(PHOTOGRAPH_EXTENSIONS)}), and pt3d_<hash>_<index> "
+            "point IDs."
         )
 
     try:

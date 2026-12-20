@@ -11,9 +11,7 @@ from .._cli_utils import timed_command
 from .._filenames import expand_paths
 from .._path_summary import summarize_paths_by_sequence
 from ._range_options import parse_image_selection, range_option, resolve_list_images
-
-
-IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 
 @click.command("motion")
@@ -132,7 +130,9 @@ def motion(
 
     # Image sequence mode
     if selection.list_name is not None:
-        image_paths = resolve_list_images(selection, extensions=IMAGE_EXTENSIONS).paths
+        image_paths = resolve_list_images(
+            selection, extensions=PHOTOGRAPH_EXTENSIONS
+        ).paths
     else:
         numbers = None
         if range_expr:
@@ -140,7 +140,9 @@ def motion(
 
             numbers = RangeExpr(range_expr)
 
-        image_paths = expand_paths(paths, extensions=IMAGE_EXTENSIONS, numbers=numbers)
+        image_paths = expand_paths(
+            paths, extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers
+        )
     if not image_paths:
         raise click.ClickException("No image files found in the provided paths.")
 
