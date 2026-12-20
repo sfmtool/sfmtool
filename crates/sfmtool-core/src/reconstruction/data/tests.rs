@@ -2160,3 +2160,77 @@ fn a_bitmap_row_stores_a_patch_where_a_texel_carries_colour() {
     rgb[[3, 3, 2]] = 1;
     assert!(patch_bitmap_is_stored(rgb.view()));
 }
+
+/// A row list naming a row past the point set is refused with an error naming
+/// the argument, the entry and the row, whether or not the set carries the
+/// column, and a valid list still selects.
+#[test]
+fn selecting_reference_columns_refuses_a_row_past_the_point_set() {
+    let mut recon = SfmrReconstruction::demo(4);
+    let n = recon.point_count();
+    let m = recon.observation_count();
+    let all_points: Vec<usize> = (0..n).collect();
+    let all_rows: Vec<usize> = (0..m).collect();
+    recon.point_set.reference_observations = None;
+    recon.point_set.display_only_references = None;
+    for with_columns in [false, true] {
+        if with_columns {
+            recon.point_set.reference_observations = Some(vec![0; n]);
+            recon.point_set.display_only_references = Some(vec![true; n]);
+        }
+        let set = &recon.point_set;
+
+        let error = set
+            .select_reference_observations(&[0, n], &all_rows)
+            .unwrap_err();
+        assert_eq!(
+            error,
+            PointSetRowError::PointRow {
+                position: 1,
+                row: n,
+                point_count: n,
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("point_rows[1] is {n}, past the point set's {n} points")
+        );
+        let error = set
+            .select_reference_observations(&all_points, &[1, 0, m + 2])
+            .unwrap_err();
+        assert_eq!(
+            error,
+            PointSetRowError::ObservationRow {
+                position: 2,
+                row: m + 2,
+                observation_count: m,
+            }
+        );
+        assert!(
+            error
+                .to_string()
+                .starts_with(&format!("observation_rows[2] is {}", m + 2)),
+            "{error}"
+        );
+        assert_eq!(
+            set.select_display_only_references(&[n + 1]).unwrap_err(),
+            PointSetRowError::PointRow {
+                position: 0,
+                row: n + 1,
+                point_count: n,
+            }
+        );
+
+        let references = set
+            .select_reference_observations(&all_points, &all_rows)
+            .unwrap();
+        let marks = set.select_display_only_references(&[n - 1]).unwrap();
+        if with_columns {
+            assert_eq!(references, Some(vec![0; n]));
+            assert_eq!(marks, Some(vec![true]));
+        } else {
+            assert_eq!(references, None);
+            assert_eq!(marks, None);
+        }
+    }
+}

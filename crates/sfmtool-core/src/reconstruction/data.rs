@@ -77,7 +77,7 @@ pub(crate) use patch_surface::{
     texel_world, MARCH_BOX_PADDING,
 };
 pub(crate) use point_set::observation_confidence_byte;
-pub use point_set::{patch_bitmap_is_stored, ObservationSource, PointSet};
+pub use point_set::{patch_bitmap_is_stored, ObservationSource, PointSet, PointSetRowError};
 pub use readings::{
     observation_reading_options, ObservationReading, ObservationReadingOptions,
     ObservationReadings, ReadingSampler, ReadingWindow,
