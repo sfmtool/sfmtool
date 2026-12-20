@@ -554,12 +554,15 @@ impl ImageBrowser {
             .map(|p| play_btn_rect.contains(p))
             .unwrap_or(false);
 
-        // Minibar: click or drag to select the image at that position.
-        // Exclude the play button area from minibar interaction.
-        if pointer_in_minibar && !pointer_in_play_btn && panel_response.drag_started() {
+        // Minibar: a left click or a left drag selects the image at that
+        // position. egui's `drag_started()` and `dragged()` hold for any
+        // button, so each drag here names the left one: a right or middle
+        // drag on the minibar selects nothing. The play button is left out.
+        let left = egui::PointerButton::Primary;
+        if pointer_in_minibar && !pointer_in_play_btn && panel_response.drag_started_by(left) {
             self.minibar.dragging = true;
         }
-        if !panel_response.dragged() {
+        if !panel_response.dragged_by(left) {
             self.minibar.dragging = false;
         }
 
@@ -736,8 +739,9 @@ impl ImageBrowser {
                 }
             }
 
-            // Left-button drag → horizontal pan (grab the content).
-            if panel_response.dragged() {
+            // Left-button drag → horizontal pan (grab the content). A right
+            // or middle drag leaves the strip where it is.
+            if panel_response.dragged_by(left) {
                 self.offset_x -= panel_response.drag_delta().x;
             }
         }

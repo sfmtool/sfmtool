@@ -389,7 +389,9 @@ to the correct proportions.
 **Layout**: Manual offset-based horizontal panning (not `ScrollArea`, to support
 DirectManipulation gesture-driven scrolling on Windows). Each thumbnail is rendered
 via `egui::Image` sized to the correct aspect ratio derived from camera intrinsics.
-When the panel is resized (changing thumbnail height), the scroll offset is rescaled
+A left drag over the thumbnails pans them, grabbing the content, as do the
+mouse wheel and a trackpad scroll; a right or middle drag leaves the strip where
+it is. When the panel is resized (changing thumbnail height), the scroll offset is rescaled
 so that the image at the center of the viewport stays anchored in place.
 
 **Selection**:
@@ -1406,7 +1408,8 @@ puts a menu up. The zoom and the pan start only past the threshold, so a right
 click that moves a little leaves the view as it was, and their first step takes
 in the motion made under it, so a drag moves the view as far as the pointer
 moved. The menu is opened on egui's own `clicked_by(Secondary)` rather than on
-the raw platform button state the pan/zoom handler reads, which is what makes
+the buttons-down state the pan/zoom handler reads
+(`platform::middle_and_secondary_down`), which is what makes
 that distinction available at all. A **left** press opens nothing however long
 it is held (G3; the module documentation of
 [`context_menu.rs`](../../crates/sfm-explorer/src/context_menu.rs) says why).
@@ -1820,17 +1823,18 @@ bottom to top:
 
 | Action | Input | Behavior |
 |--------|-------|----------|
-| Jump | Click on bar | Set strip `offset_x` so the clicked position is centered in the thumbnail strip |
-| Scrub | Drag on bar | Continuously update `offset_x` as the pointer moves horizontally |
-| Scrub | Click outside indicator, then drag | Jump to click position, then scrub from there |
+| Jump | Click on bar | Select the image at the clicked position (G1; a Ctrl-click on the selected one clears it) |
+| Scrub | Left drag on bar | Select the image under the pointer in every frame of the drag |
 
-- Click position maps to image index via `(click_x / bar_width) * num_images`.
-  The strip `offset_x` is set to center that image index in the visible
-  thumbnail region.
-- Dragging anywhere on the bar (whether starting on the viewport indicator or
-  not) scrubs smoothly. There is no need to precisely grab the indicator —
-  clicking anywhere jumps first, then dragging continues from the new
-  position.
+- The position maps to an image index via `(x / bar_width) * num_images`. The
+  strip scrolls the selected image into view as it does for any change of
+  selection, centring its thumbnail when it was outside the visible region.
+- A drag selects as it goes and is never a Ctrl-click; it can start anywhere on
+  the bar, on the viewport indicator or not. A click or a drag on the bar
+  pauses the animation. The play button at the bar's left end is not part of
+  the bar for either.
+- Only the left button scrubs. A right or middle drag on the bar selects no
+  image and pans nothing, and a right click on it opens no menu.
 - The minibar does not consume pan gestures that start in the thumbnail strip
   area above. Only pointer events within the minibar's own rect trigger
   navigation.

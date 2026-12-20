@@ -275,6 +275,29 @@ pub(crate) fn other_mouse_button_down() -> bool {
     }
 }
 
+/// Whether the middle and the secondary mouse buttons are down, in that order:
+/// what a panel's drag reads to tell its pan and its zoom from a left drag.
+///
+/// On Windows it is the button state the window's `WM_POINTER*` messages
+/// carry (`windows::mouse_button_state`). Elsewhere winit hands egui the real
+/// button of every press and release, so egui's pointer state says which
+/// buttons are down.
+pub(crate) fn middle_and_secondary_down(ctx: &egui::Context) -> (bool, bool) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = ctx;
+        let state = windows::mouse_button_state();
+        (
+            state & windows::BUTTON_MIDDLE != 0,
+            state & windows::BUTTON_RIGHT != 0,
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        ctx.input(|i| (i.pointer.middle_down(), i.pointer.secondary_down()))
+    }
+}
+
 // Test-only override of the platform pointer position, in logical points.
 // On Windows the real source is a pair of statics fed by the window's pointer
 // messages, which no amount of synthesized egui input will move; making the

@@ -423,19 +423,8 @@ impl Viewer3D {
                 && response.hovered()
         });
 
-        // Read button state from the platform layer (Windows subclass proc) since
-        // EnableMouseInPointer(true) makes egui report all buttons as Primary.
         // Middle-drag = pan, right-drag = zoom, left-drag = modifier-dependent.
-        #[cfg(target_os = "windows")]
-        let (middle_down, secondary_down) = {
-            let state = crate::platform::windows::mouse_button_state();
-            (
-                state & crate::platform::windows::BUTTON_MIDDLE != 0,
-                state & crate::platform::windows::BUTTON_RIGHT != 0,
-            )
-        };
-        #[cfg(not(target_os = "windows"))]
-        let (middle_down, secondary_down) = (false, false);
+        let (middle_down, secondary_down) = crate::platform::middle_and_secondary_down(ui.ctx());
 
         if any_button_dragging || response.dragged() {
             // Cancel any in-progress target transition when user starts navigating
