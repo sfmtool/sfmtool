@@ -155,7 +155,7 @@ fn enter_runs_it_with_every_camera_held_and_the_points_crossing_which_is_the_def
             recon: id,
             releases: vec![HELD; 4],
             free_points: FreePointPolicy::CROSS,
-            schedule: DEFAULT_SCHEDULE.to_vec(),
+            decision_steps: true,
             rolling_shutter_scanlines: vec![None; 4],
         })
     );
@@ -286,71 +286,42 @@ fn drawing_a_row_clears_its_distortion_when_its_focal_is_clear() {
     );
 }
 
-fn round(trim_px: f64, loss_scale: f64) -> BaSchedule {
-    BaSchedule {
-        trim_px,
-        loss_scale,
-    }
+#[test]
+fn the_decision_steps_on_are_the_passes_defaults() {
+    let on = passes_options(true);
+    let defaults = sfmtool_core::geometry::AdjustmentPassesOptions::default();
+    assert_eq!(on.loss_scale_sigmas, defaults.loss_scale_sigmas);
+    assert_eq!(on.guard_sigmas, defaults.guard_sigmas);
+    assert_eq!(on.max_passes, defaults.max_passes);
+    assert_eq!(on.mismatch, defaults.mismatch);
+    assert_eq!(on.tracks, defaults.tracks);
+    assert_eq!(on.classes, defaults.classes);
 }
 
+/// Off is one pass of one solve, no guard, a loss scale far wider than the
+/// residuals, and steps that decide nothing but a one-observation track, and
+/// the passes accept every one of those settings.
 #[test]
-fn the_default_schedule_reads_as_the_box_writes_it() {
-    assert_eq!(schedule_text(&DEFAULT_SCHEDULE), "(50, 5) (12, 2) (4, 1)");
+fn the_decision_steps_off_are_one_solve_over_every_observation() {
+    let off = passes_options(false);
+    assert_eq!(off.max_passes, 1);
     assert_eq!(
-        parse_schedule("(50, 5) (12, 2) (4, 1)"),
-        Ok(DEFAULT_SCHEDULE.to_vec())
+        off.loss_scale_sigmas,
+        vec![EVERY_OBSERVATION_LOSS_SCALE_SIGMAS]
     );
-    // Every preset survives the round trip through the box.
-    for (_, preset) in SCHEDULE_PRESETS {
-        assert_eq!(
-            parse_schedule(&schedule_text(preset)).as_deref(),
-            Ok(preset)
-        );
-    }
+    assert_eq!(off.guard_sigmas, f64::INFINITY);
+    assert_eq!(off.mismatch.set_aside_sigmas, f64::INFINITY);
+    assert_eq!(off.classes.inlier_sigmas, f64::INFINITY);
+    assert_eq!(off.classes.stuck_fraction, 0.0);
+    assert_eq!(off.classes.min_observations, 1);
+    assert_eq!(off.tracks.inlier_sigmas, f64::INFINITY);
+    assert_eq!(off.tracks.min_track, 2);
+    assert_eq!((off.settled_fraction, off.settled_sigma_fall), (1.0, 1.0));
+    off.check().expect("the passes accept the settings");
 }
 
 #[test]
-fn a_schedule_takes_commas_spaces_and_an_unbounded_trim() {
-    assert_eq!(
-        parse_schedule("  (inf,1000), (8 , 2.5)(4,1) "),
-        Ok(vec![
-            round(f64::INFINITY, 1000.0),
-            round(8.0, 2.5),
-            round(4.0, 1.0)
-        ])
-    );
-    assert_eq!(
-        schedule_text(&[round(f64::INFINITY, 1000.0)]),
-        "(inf, 1000)"
-    );
-}
-
-#[test]
-fn a_schedule_the_box_does_not_state_says_why() {
-    for (text, expected) in [
-        ("", "no rounds"),
-        ("   ", "no rounds"),
-        ("50, 5", "Round 1 does not start with '('"),
-        ("(50, 5) (12, 2", "Round 2 has no closing ')'"),
-        ("(50)", "Round 1, (50), is not two numbers"),
-        ("(50, 5, 1)", "is not two numbers"),
-        ("(fifty, 5)", "is not two numbers"),
-        ("(0, 5)", "Round 1 of the schedule has trim 0"),
-        ("(4, 1) (-inf, 1)", "Round 2 of the schedule has trim -inf"),
-        ("(NaN, 1)", "has trim NaN"),
-        ("(4, 0)", "has loss scale 0"),
-        ("(4, inf)", "has loss scale inf"),
-        ("(4, nan)", "has loss scale NaN"),
-    ] {
-        let why = parse_schedule(text).expect_err(text);
-        assert!(why.contains(expected), "{text:?}: {why}");
-        assert!(why.starts_with(char::is_uppercase), "{why}");
-        assert!(!why.contains("  "), "{why}");
-    }
-}
-
-#[test]
-fn enter_runs_the_schedule_the_box_states() {
+fn enter_answers_the_decision_steps_the_checkbox_states() {
     let mut prompt = BundleAdjustPrompt::default();
     prompt.ask(
         ReconId::next(),
@@ -358,46 +329,29 @@ fn enter_runs_the_schedule_the_box_states() {
         BundleAdjustGates::default(),
     );
     assert_eq!(
-        prompt.schedule_box(),
-        Some("(50, 5) (12, 2) (4, 1)"),
-        "the box opens on the default"
+        prompt.decision_steps_box(),
+        Some(true),
+        "the checkbox opens ticked"
     );
-    prompt.pending.as_mut().unwrap().schedule_text = "(inf, 1000)".to_string();
+    prompt.pending.as_mut().unwrap().decision_steps = false;
 
     let answer = frame(&mut prompt, press(egui::Key::Enter)).expect("one answer");
-    assert_eq!(answer.schedule, vec![round(f64::INFINITY, 1000.0)]);
+    assert!(!answer.decision_steps);
 }
 
 #[test]
-fn enter_does_not_run_a_schedule_the_box_does_not_state() {
-    let mut prompt = BundleAdjustPrompt::default();
-    prompt.ask(
-        ReconId::next(),
-        "bull".to_string(),
-        BundleAdjustGates::default(),
-    );
-    prompt.pending.as_mut().unwrap().schedule_text = "(4, 0)".to_string();
-
-    assert_eq!(frame(&mut prompt, press(egui::Key::Enter)), None);
-    assert!(
-        prompt.pending.is_some(),
-        "the dialog closed on a bad schedule"
-    );
-}
-
-#[test]
-fn the_dialog_opens_on_a_node_with_the_schedule_last_run_there() {
+fn the_dialog_opens_on_a_node_with_the_decision_steps_last_run_there() {
     let mut prompt = BundleAdjustPrompt::default();
     let adjusted = ReconId::next();
     let other = ReconId::next();
-    prompt.remember_schedule(adjusted, &[round(f64::INFINITY, 1000.0)]);
+    prompt.remember_decision_steps(adjusted, false);
 
     prompt.ask(adjusted, "bull".to_string(), BundleAdjustGates::default());
-    assert_eq!(prompt.schedule_box(), Some("(inf, 1000)"));
+    assert_eq!(prompt.decision_steps_box(), Some(false));
     assert_eq!(frame(&mut prompt, press(egui::Key::Escape)), None);
 
     prompt.ask(other, "other".to_string(), BundleAdjustGates::default());
-    assert_eq!(prompt.schedule_box(), Some("(50, 5) (12, 2) (4, 1)"));
+    assert_eq!(prompt.decision_steps_box(), Some(true));
 }
 
 #[test]
@@ -647,13 +601,13 @@ fn the_corrections_are_answered_with_the_scanlines_of_each_camera_that_releases_
 
     // The job runs with exactly these, and the core function's defaults for
     // the rest.
-    let options = answer.clone().options();
+    let options = answer.options();
     assert_eq!(options.releases, answer.releases);
     assert_eq!(
         options.rolling_shutter_scanlines,
         answer.rolling_shutter_scanlines
     );
-    assert_eq!(options.schedule, Some(answer.schedule));
+    assert_eq!(options.schedule, None, "the passes, not a schedule");
     assert_eq!(options.free_points, answer.free_points);
     assert_eq!(
         options.image_prior,

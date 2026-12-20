@@ -1585,7 +1585,7 @@ fn track_rays_follow_the_version_under_the_selection() {
     assert!(!before.is_empty(), "the fixture draws rays at all");
 
     state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("the fixture is well posed");
     state.finish_background_tasks();
     let after = built(&state);

@@ -68,11 +68,10 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
     // is installed by the poll at the top of a later frame, which is
     // also where the panel caches it invalidates are dropped.
     if let Some(answer) = app_state.bundle_adjust_prompt.show(root_ui.ctx()) {
-        let recon = answer.recon;
-        let options = answer.options();
         // The refusal is already an Action Log row: the start writes it
         // itself, in the words the menu's own gate uses.
-        let _ = app_state.start_bundle_adjust(recon, &options);
+        let _ =
+            app_state.start_bundle_adjust(answer.recon, &answer.options(), answer.decision_steps);
     }
 
     // The Add Images dialog. `Add` starts the edit on a worker, whose version

@@ -16,7 +16,7 @@ cameras, runs the plain solve, and decides between its solves which
 observations and points take part and which images are stuck. A caller that
 names a trim schedule gets the staged robust kernel of the same spec instead,
 as every adjustment ran before the passes; that option stays while the
-viewer's dialog and its wire tool name a schedule
+Python binding takes a schedule
 ([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
 § "Steps"). What this adds is the layer between those arrays and a
 reconstruction: which
@@ -281,9 +281,12 @@ does need to change a setting can.
 
 **The schedule stays, as an option, for the transition.** `schedule: None`
 runs the passes, and `Some` the staged kernel under the schedule given, the
-adjustment every caller ran before the passes. The viewer's dialog and its
-wire tool still name a schedule, their presets among them, and keep running
-the kernel until they move to the passes; the option and `max_iters`,
+adjustment every caller ran before the passes. The Python binding
+`EditedReconstruction.bundle_adjust` still takes a `schedule`, and runs the
+kernel under one it is given; the viewer's dialog and its wire tool run the
+passes, their switch for the decision steps choosing `passes`
+([../../gui/edits/bundle-adjust.md](../../gui/edits/bundle-adjust.md)
+§ "Mechanism"). The option and `max_iters`,
 `min_track` and `min_obs`, which only the kernel reads, go with the
 schedule's types
 ([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
@@ -522,8 +525,8 @@ without solving anything:
   from 1. A NaN fails both: it compares false against everything, so a NaN trim
   would trim every observation. An infinite trim is allowed and leaves out only
   the observations that do not project. `check_schedule` is public so a caller
-  that takes a schedule from a person -- the viewer's dialog and its wire tool
-  -- refuses the same schedules in the same words before starting anything.
+  that takes a schedule as input refuses the same schedules in the same words
+  before starting anything.
   Under the passes, a setting of `options.passes` out of its range, the
   passes' own refusals (`Passes`, carrying the `AdjustmentPassesError`).
 - Observations with no pixel behind them (`NoKeypoints`): a `sift_files` value
@@ -601,10 +604,9 @@ adjustment's, every pass's solve, the passes' re-triangulation and a race
 included, read by comparing each point the value returns with the input,
 rather than summed over the solves: a point that crosses in one pass and back
 in a later one is counted in neither, as the value shows it unchanged, and a
-crossing is never counted twice. Under an explicit schedule they are the
-kernel's last solve's, as it reported them, which the viewer's Action Log
-prints until the viewer moves to the passes; after several races that is the
-last race's solve alone. `unscored` is the last solve's on either path.
+crossing is never counted twice, and these are the counts the viewer's Action
+Log prints. Under an explicit schedule they are the kernel's last solve's, as
+it reported them; after several races that is the last race's solve alone. `unscored` is the last solve's on either path.
 Under `FreePointPolicy::NO_CROSS` the mask is honoured for the **whole** solve, and
 re-deciding the representation is left to
 [`../../cli/reconstruction/xform/find-points-at-infinity.md`](../../cli/reconstruction/xform/find-points-at-infinity.md)

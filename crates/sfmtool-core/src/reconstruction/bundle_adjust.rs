@@ -70,8 +70,8 @@ pub struct BundleAdjustOptions {
     /// `None`, the default: the adjustment in passes, under [`Self::passes`].
     /// `Some`: the staged kernel under this trim schedule, `(trim_px,
     /// loss_scale)` per round, as every adjustment ran before the passes; it
-    /// stays while the viewer's dialog and its wire tool name a schedule, and
-    /// goes with the schedule's types. Each round's `trim_px` is a positive
+    /// stays while the binding `EditedReconstruction.bundle_adjust` takes a
+    /// schedule, and goes with the schedule's types. Each round's `trim_px` is a positive
     /// number of pixels or `f64::INFINITY`, which trims nothing on the
     /// residual, and its `loss_scale` a positive finite number of pixels;
     /// [`check_schedule`] says which round breaks that.
@@ -216,9 +216,9 @@ impl BundleAdjustOptions {
 /// with a trim that is a positive number of pixels or `f64::INFINITY` and a
 /// loss scale that is a positive finite number of pixels.
 ///
-/// The adjustment asks it first, and a caller that takes a schedule from a
-/// person (a text box, a wire argument) asks it before starting one, so both
-/// refuse the same schedules in the same words. A NaN in either field is
+/// The adjustment asks it first, and a caller that takes a schedule as input
+/// asks it before starting one, so both refuse the same schedules in the
+/// same words. A NaN in either field is
 /// refused: it compares false against everything, so a NaN trim would trim
 /// every observation and a NaN loss scale would make every cost NaN.
 pub fn check_schedule(schedule: &[BaSchedule]) -> Result<(), BundleAdjustError> {
@@ -491,10 +491,12 @@ pub struct BundleAdjustReport {
     /// Points the solve left unsupported, which the result does not hold.
     pub points_deleted: usize,
     /// Median unweighted reprojection residual before the solve, in pixels,
-    /// over the observations that went into it.
+    /// over the finite residuals of the observations of the points that
+    /// survived: where points were deleted, fewer observations than went into
+    /// the solve.
     pub median_residual_before: f64,
-    /// The same median after it. Taken over the observations of the points that
-    /// survived, which is the population the value that comes back describes.
+    /// The same median after it, over the same observations, which are the
+    /// population the value that comes back describes.
     pub median_residual_after: f64,
     /// One entry per camera in the solve, in camera index order.
     pub cameras: Vec<CameraAdjustment>,

@@ -534,8 +534,8 @@ pub(crate) enum Command {
     /// `rolling_shutter_scanlines` the scanlines every camera's rates are
     /// solved on, `None` for each camera's stored setting or `Unknown`;
     /// `cameras` overrides them camera by camera. `free_points_cross` is the
-    /// adjustment's `free_points` switch, `schedule` its trim schedule, `None`
-    /// for the core function's default, and `image_prior` the widths of the
+    /// adjustment's `free_points` switch, `decision_steps` whether the
+    /// decision steps run between solves, and `image_prior` the widths of the
     /// prior on the per-image releases.
     BundleAdjust {
         reconstruction_label: String,
@@ -550,7 +550,7 @@ pub(crate) enum Command {
             Option<sfmtool_core::reconstruction::bundle_adjust::RollingShutterScanlinesChoice>,
         cameras: Vec<CameraReleaseOverride>,
         free_points_cross: bool,
-        schedule: Option<Vec<sfmtool_core::geometry::BaSchedule>>,
+        decision_steps: bool,
         image_prior: sfmtool_core::geometry::ImagePriorOptions,
     },
     /// Switch one camera of a node to a model fitted to it, as one version: a
@@ -2036,7 +2036,7 @@ pub(crate) fn apply_with_window(
             rolling_shutter_scanlines,
             cameras,
             free_points_cross,
-            schedule,
+            decision_steps,
             image_prior,
         } => edit::bundle_adjust(
             state,
@@ -2056,12 +2056,10 @@ pub(crate) fn apply_with_window(
                 free_points: sfmtool_core::geometry::FreePointPolicy {
                     cross: free_points_cross,
                 },
-                schedule: Some(
-                    schedule.unwrap_or_else(|| sfmtool_core::geometry::DEFAULT_SCHEDULE.to_vec()),
-                ),
                 image_prior,
                 ..sfmtool_core::BundleAdjustOptions::default()
             },
+            decision_steps,
         ),
         Command::SwitchCameraModel {
             reconstruction_label,

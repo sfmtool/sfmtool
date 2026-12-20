@@ -1204,7 +1204,7 @@ fn bundle_adjusting_pushes_a_version_with_a_new_base_and_keeps_the_images() {
     state.selected_point = Some(PointRef::new(id, 11));
 
     state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("the fixture is well posed");
     state.finish_background_tasks();
 
@@ -1234,7 +1234,7 @@ fn the_log_entry_carries_the_counts_and_the_residuals() {
     let entries = texts(&state).len();
 
     state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("well posed");
     state.finish_background_tasks();
 
@@ -1247,7 +1247,15 @@ fn the_log_entry_carries_the_counts_and_the_residuals() {
     );
     assert!(last.contains("median residual "), "{last}");
     assert!(!last.contains("focal"), "the focal was held: {last}");
-    assert!(!last.contains("schedule"), "the default schedule: {last}");
+    // The passes say how they ended, at what noise level.
+    assert!(last.contains(" at a noise level of "), "{last}");
+    // Nothing was deleted, so the medians are over every observation and
+    // the line names no population.
+    assert!(!last.contains("points kept"), "{last}");
+    assert!(
+        last.contains(", settled after ") || last.contains(" without settling"),
+        "{last}"
+    );
     // The default crosses, so the entry says what the storage decision did.
     assert!(last.contains(", free points decided at "), "{last}");
     assert!(
@@ -1261,40 +1269,164 @@ fn the_log_entry_carries_the_counts_and_the_residuals() {
     );
 }
 
-#[test]
-fn a_schedule_other_than_the_default_is_named_and_the_dialog_opens_with_it() {
+/// The adjustable fixture with `rows` of its observations moved 40 px off
+/// where their points project, which the mismatch test sets aside.
+fn mismatched_state(rows: &[usize]) -> (AppState, ReconId) {
     let (mut state, id) = adjustable_state();
+    let keypoints = state.scene[0]
+        .recon_mut()
+        .point_set
+        .keypoints_xy
+        .as_mut()
+        .expect("inline keypoints");
+    for &row in rows {
+        keypoints[[row, 0]] += 40.0;
+    }
+    (state, id)
+}
+
+/// The rows of the last entry's breakdown that are messages.
+fn last_messages(state: &AppState) -> Vec<String> {
+    let entry = state.action_log.entries().next_back().expect("an entry");
+    entry
+        .detail
+        .iter()
+        .filter_map(|row| match row {
+            crate::progress::Detail::Message { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// With the decision steps on, observations moved off their points are set
+/// aside: the entry counts them, and its breakdown lists each by its image's
+/// name and its point's index in the version pushed, which still holds it.
+#[test]
+fn the_entry_counts_the_set_aside_observations_and_the_breakdown_lists_them() {
+    let rows = [0, 40, 80];
+    let (mut state, id) = mismatched_state(&rows);
+    let observed: Vec<(usize, u32)> = rows
+        .iter()
+        .map(|&r| {
+            let obs = state.scene[0].recon().point_set.tracks[r];
+            (obs.image_index as usize, obs.point_index)
+        })
+        .collect();
+
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
+        .expect("well posed");
+    state.finish_background_tasks();
+
+    let last = texts(&state).last().expect("one entry").clone();
+    assert!(last.contains(": 3 observations set aside"), "{last}");
+    let messages = last_messages(&state);
+    let listed = messages
+        .iter()
+        .find(|m| {
+            m.starts_with("observations set aside, by image and point after the adjustment: ")
+        })
+        .unwrap_or_else(|| panic!("no list row: {messages:?}"));
+    let names: Vec<String> = (state.scene[0].recon().image_set.images.iter())
+        .map(|image| image.name.clone())
+        .collect();
+    for (image, _) in &observed {
+        assert!(listed.contains(&names[*image]), "{listed}");
+    }
+    // No point was deleted, so every index is the one it had.
+    assert!(!last.contains("points deleted"), "{last}");
+    for (_, point) in &observed {
+        assert!(listed.contains(&point.to_string()), "{listed}");
+    }
+}
+
+/// A point every observation of which is moved off it, each a different way,
+/// is set aside and deleted, and the breakdown names it by its index in the
+/// version before the adjustment, which a deleted point below it in that
+/// version's overlay does not shift.
+#[test]
+fn a_set_aside_point_is_named_by_its_index_before_the_adjustment() {
+    let (mut state, id) = adjustable_state();
+    let point = 30u32;
+    {
+        let point_set = &mut state.scene[0].recon_mut().point_set;
+        let rows: Vec<usize> = (0..point_set.tracks.len())
+            .filter(|&r| point_set.tracks[r].point_index == point)
+            .collect();
+        assert!(rows.len() >= 3, "{rows:?}");
+        let keypoints = point_set.keypoints_xy.as_mut().expect("inline keypoints");
+        for (k, &row) in rows.iter().enumerate() {
+            let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+            keypoints[[row, 0]] += sign * 40.0 * (k + 1) as f32;
+            keypoints[[row, 1]] -= sign * 25.0 * (k + 1) as f32;
+        }
+    }
+    state
+        .delete_point(PointRef::new(id, 3))
+        .expect("a live point");
+
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
+        .expect("well posed");
+    state.finish_background_tasks();
+
+    let last = texts(&state).last().expect("one entry").clone();
+    assert!(last.contains("1 point set aside"), "{last}");
+    // The medians leave the deleted point out, before and after, and the
+    // line says so, since the breakdown's `residuals before` row counts it.
+    let points: usize = last
+        .split(" images, ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .expect("the point count");
+    assert!(
+        last.contains(&format!(" px over the {} points kept", points - 1)),
+        "{last}"
+    );
+    let messages = last_messages(&state);
+    assert!(
+        messages.contains(&format!(
+            "points set aside and deleted, by index before the adjustment: {point}"
+        )),
+        "{messages:?}"
+    );
+}
+
+/// With the decision steps off, the same observations stay in the one solve,
+/// the entry says so, and the dialog opens on the node with the steps off.
+#[test]
+fn the_decision_steps_off_run_one_solve_and_the_dialog_opens_with_them_off() {
+    let (mut state, id) = mismatched_state(&[0, 40, 80]);
     state.open_bundle_adjust(id);
     assert_eq!(
-        state.bundle_adjust_prompt.schedule_box(),
-        Some("(50, 5) (12, 2) (4, 1)"),
-        "a node never adjusted opens with the default"
+        state.bundle_adjust_prompt.decision_steps_box(),
+        Some(true),
+        "a node never adjusted opens with the steps on"
     );
-    // Taken down, as Escape would, so the next open asks afresh. Nothing has
-    // run on the node yet, so a fresh dialog forgets nothing it remembered.
+    // Taken down, as Escape would, so the next open asks afresh.
     state.bundle_adjust_prompt = Default::default();
 
-    let options = sfmtool_core::BundleAdjustOptions {
-        schedule: Some(vec![sfmtool_core::geometry::BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 1000.0,
-        }]),
-        ..sfmtool_core::BundleAdjustOptions::default()
-    };
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), false)
+        .expect("well posed");
     state.finish_background_tasks();
 
     let last = texts(&state).last().expect("one entry").clone();
     assert!(
-        last.contains(" px, schedule (inf, 1000)"),
-        "the entry does not name the schedule: {last}"
+        last.contains(" px, one solve over every observation at a noise level of "),
+        "{last}"
+    );
+    assert!(!last.contains("set aside"), "{last}");
+    assert!(
+        !last_messages(&state)
+            .iter()
+            .any(|m| m.starts_with("observations set aside")),
+        "{last}"
     );
 
     state.open_bundle_adjust(id);
-    assert_eq!(
-        state.bundle_adjust_prompt.schedule_box(),
-        Some("(inf, 1000)")
-    );
+    assert_eq!(state.bundle_adjust_prompt.decision_steps_box(), Some(false));
 }
 
 #[test]
@@ -1304,7 +1436,9 @@ fn the_log_entry_says_nothing_of_free_points_with_the_crossing_off() {
         free_points: sfmtool_core::geometry::FreePointPolicy::NO_CROSS,
         ..sfmtool_core::BundleAdjustOptions::default()
     };
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     let logged = texts(&state);
@@ -1333,7 +1467,9 @@ fn a_released_focal_is_named_in_the_label_and_the_entry() {
         sfmtool_core::reconstruction::bundle_adjust::CameraRelease::FOCAL,
     );
 
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     assert_eq!(
@@ -1445,7 +1581,9 @@ fn a_released_principal_point_is_named_in_the_label_and_the_entry() {
         },
     );
 
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     assert_eq!(
@@ -1474,7 +1612,7 @@ fn an_undo_puts_every_pose_back() {
         .collect();
 
     state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("well posed");
     state.finish_background_tasks();
     state.undo(id).expect("one version to undo");
@@ -1495,7 +1633,7 @@ fn a_node_with_no_inline_keypoints_is_refused_before_anything_is_solved() {
     let id = node(&state);
 
     let why = state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect_err("a sift_files demo carries no keypoints");
 
     assert!(why.contains("inline keypoints"), "{why}");
@@ -1538,7 +1676,7 @@ fn a_node_whose_images_are_taken_through_two_cameras_is_adjusted() {
     );
 
     state
-        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("two cameras are adjusted, not refused");
     state.finish_background_tasks();
 
@@ -1569,7 +1707,9 @@ fn each_released_camera_is_named_in_the_entry() {
         sfmtool_core::reconstruction::bundle_adjust::CameraRelease::FOCAL,
     );
 
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     assert_eq!(
@@ -1612,7 +1752,9 @@ fn the_distortion_gate_opens_on_a_camera_with_a_spline() {
         ],
         ..sfmtool_core::BundleAdjustOptions::default()
     };
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
     assert_eq!(
         state.scene[0].history.current_version().label,
@@ -1645,7 +1787,9 @@ fn the_distortion_gate_opens_on_a_simple_radial_fisheye() {
         ],
         ..sfmtool_core::BundleAdjustOptions::default()
     };
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
     assert_eq!(
         state.scene[0].history.current_version().label,
@@ -3498,7 +3642,9 @@ fn a_per_image_principal_point_is_named_in_the_label_and_the_entry() {
         },
     );
 
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     assert_eq!(
@@ -3758,7 +3904,9 @@ fn a_rolling_shutter_with_unknown_scanlines_runs_both_solves_and_names_both_cost
         )
     };
 
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     assert_eq!(
@@ -3809,7 +3957,9 @@ fn a_rolling_shutter_on_a_given_setting_runs_one_solve_and_names_it() {
         )
     };
 
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     let text = &newest(&state).text;
@@ -3849,7 +3999,9 @@ fn a_race_whose_trailing_solve_is_stopped_says_where_in_the_entry_and_the_breakd
             },
         )
     };
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     let entry = newest(&state);
@@ -3915,4 +4067,94 @@ pub(crate) fn surfaced_state() -> AppState {
         .expect("default rows may be measured");
     let (state, _) = crate::bench::tests::state_of(recon);
     state
+}
+
+/// The frozen seoul_bull solve, read in place: a solve's defects, so the
+/// passes set points aside and delete them.
+const SEOUL_BULL_SOLVE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr"
+);
+
+/// The two medians of the last entry's line, before and after.
+fn headline_medians(line: &str) -> (f64, f64) {
+    let rest = line.split("median residual ").nth(1).expect("the medians");
+    let mut numbers = rest
+        .split([' ', '→'])
+        .filter_map(|word| word.parse::<f64>().ok());
+    (
+        numbers.next().expect("before"),
+        numbers.next().expect("after"),
+    )
+}
+
+/// The median the breakdown's `residuals before` row states.
+fn breakdown_before(state: &AppState) -> f64 {
+    last_messages(state)
+        .iter()
+        .find_map(|m| m.strip_prefix("median ")?.split(' ').next()?.parse().ok())
+        .expect("the residuals before row")
+}
+
+/// On the seoul_bull solve the passes delete points, so the line's medians
+/// are over the points kept, which leaves out the deleted points' large
+/// residuals before as after: the line names that population, and its
+/// before is under the breakdown's, which is over every observation. With the
+/// decision steps off nothing is deleted, the line's before is the
+/// breakdown's, and one solve close to least squares leaves the median about
+/// where it was while it moves the poses.
+#[test]
+fn the_medians_on_a_solve_are_over_the_points_kept_and_say_so() {
+    let load = || {
+        let path = std::path::Path::new(SEOUL_BULL_SOLVE);
+        let recon = SfmrReconstruction::load(path, &sfmtool_core::progress::Progress::none())
+            .expect("the solve file loads");
+        let mut state = AppState::new();
+        state.append_node(SceneNode::from_path(path, recon));
+        let id = state.scene[0].id;
+        (state, id)
+    };
+
+    let (mut state, id) = load();
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
+        .expect("well posed");
+    state.finish_background_tasks();
+    let last = texts(&state).last().expect("one entry").clone();
+    let deleted: usize = last
+        .split(" points deleted")
+        .next()
+        .and_then(|head| head.rsplit(' ').next())
+        .and_then(|n| n.parse().ok())
+        .expect("the passes delete points on the solve");
+    assert!(
+        last.contains(&format!(" px over the {} points kept", 623 - deleted)),
+        "{last}"
+    );
+    let (before, after) = headline_medians(&last);
+    let every = breakdown_before(&state);
+    assert!((every - 0.302).abs() < 0.002, "{every}");
+    assert!(before < every - 0.01, "{before} against {every}: {last}");
+    assert!(after < before, "{last}");
+
+    let (mut state, id) = load();
+    let pose = state.scene[0].recon().image_set.images[3].translation_xyz;
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), false)
+        .expect("well posed");
+    state.finish_background_tasks();
+    let last = texts(&state).last().expect("one entry").clone();
+    assert!(!last.contains("points kept"), "{last}");
+    assert!(
+        last.contains(", one solve over every observation"),
+        "{last}"
+    );
+    let (before, after) = headline_medians(&last);
+    assert!((before - breakdown_before(&state)).abs() < 0.0005, "{last}");
+    assert!((after - before).abs() < 0.005, "{last}");
+    let moved = (state.scene[0].recon().image_set.images[3].translation_xyz - pose).norm();
+    assert!(
+        moved > 1e-4,
+        "the one solve did not move the poses: {moved}"
+    );
 }

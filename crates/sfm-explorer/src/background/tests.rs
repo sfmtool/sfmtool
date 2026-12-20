@@ -116,7 +116,9 @@ fn a_backgrounded_adjustment_installs_the_kernel_s_own_answer() {
     let (expected, _) = sfmtool_core::bundle_adjust(&source, &options, &Progress::none())
         .expect("the fixture is well posed");
 
-    state.start_bundle_adjust(id, &options).expect("well posed");
+    state
+        .start_bundle_adjust(id, &options, true)
+        .expect("well posed");
     state.finish_background_tasks();
 
     let installed = state.scene[0].recon();
@@ -164,7 +166,7 @@ fn the_entry_is_the_operation_s_cost_and_the_asker_s() {
     // applies a batch, and which has moved on long before the answer lands.
     state.action_log.set_actor(Actor::Mcp);
     state
-        .start_bundle_adjust(id, &BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &BundleAdjustOptions::default(), true)
         .expect("well posed");
     state.action_log.set_actor(Actor::User);
 
@@ -439,7 +441,7 @@ fn a_start_function_s_id_names_its_task_while_it_waits() {
         )
         .expect("nothing else is running");
     let task = state
-        .start_bundle_adjust(id, &BundleAdjustOptions::default())
+        .start_bundle_adjust(id, &BundleAdjustOptions::default(), true)
         .expect("queued rather than refused")
         .expect("a task");
     match state.task(task) {
@@ -764,7 +766,7 @@ fn a_cancelled_operation_writes_a_failed_entry_and_pushes_nothing() {
         .collect();
 
     let job = state
-        .bundle_adjust_job(id, &BundleAdjustOptions::default())
+        .bundle_adjust_job(id, &BundleAdjustOptions::default(), true)
         .expect("the fixture is well posed");
     cancel_before_it_runs(&mut state, id, Operation::BUNDLE_ADJUST, job);
 
@@ -974,7 +976,7 @@ fn real_task(operation: Operation) -> RealTask {
         "Bundle adjust" => {
             let (state, id) = adjustable();
             let job = state
-                .bundle_adjust_job(id, &BundleAdjustOptions::default())
+                .bundle_adjust_job(id, &BundleAdjustOptions::default(), true)
                 .expect("the fixture is well posed");
             RealTask {
                 state,
@@ -1495,7 +1497,7 @@ fn the_worker_reads_the_arc_the_node_is_still_drawing() {
     let strong = Arc::strong_count(&drawn);
 
     let job = state
-        .bundle_adjust_job(id, &BundleAdjustOptions::default())
+        .bundle_adjust_job(id, &BundleAdjustOptions::default(), true)
         .expect("well posed");
     // The job holds a clone of the value at the cursor, whose base is that same
     // `Arc`: one more owner of one allocation, not a second reconstruction.

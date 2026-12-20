@@ -1197,22 +1197,16 @@ fn adjustable_scene() -> (AppState, ReconId) {
     (state, id)
 }
 
-/// The wiring test: a bundle adjustment names its own three stages, the kernel
-/// names its four underneath them, and the kernel's rounds fold into one row.
+/// The wiring test: a bundle adjustment names its own stages, the passes
+/// name theirs underneath them, and each pass's rounds fold into one row. The
+/// fixture's displaced image is stuck after the first pass, so the second
+/// resects it.
 #[test]
 fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
     let (mut state, id) = adjustable_scene();
 
-    // A schedule, as the dialog and the wire tool always give one: the
-    // kernel's rounds sit directly under the solve.
     state
-        .start_bundle_adjust(
-            id,
-            &sfmtool_core::BundleAdjustOptions {
-                schedule: Some(sfmtool_core::geometry::DEFAULT_SCHEDULE.to_vec()),
-                ..sfmtool_core::BundleAdjustOptions::default()
-            },
-        )
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("the fixture is well posed");
     state.finish_background_tasks();
 
@@ -1233,7 +1227,10 @@ fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
             "gather arrays",
             "residuals before",
             "solve",
+            "pass",
             "round",
+            "decide inclusion",
+            "Resect stuck images",
             "write back",
             "row map",
             "push version",
@@ -1241,12 +1238,18 @@ fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
         "{:?}",
         entry.detail,
     );
-    let (depth, runs) = phase_rows(&entry.detail)
-        .into_iter()
-        .find(|(name, _, _)| *name == "round")
-        .map(|(_, depth, runs)| (depth, runs))
-        .expect("the kernel's rounds");
-    assert_eq!(depth, 1, "the rounds did not nest under the solve");
+    let depth_and_runs = |wanted: &str| {
+        phase_rows(&entry.detail)
+            .into_iter()
+            .find(|(name, _, _)| *name == wanted)
+            .map(|(_, depth, runs)| (depth, runs))
+            .unwrap_or_else(|| panic!("no {wanted} row"))
+    };
+    let (depth, runs) = depth_and_runs("pass");
+    assert_eq!(depth, 1, "the passes did not nest under the solve");
+    assert!(runs >= 1, "the passes folded into nothing");
+    let (depth, runs) = depth_and_runs("round");
+    assert_eq!(depth, 2, "the rounds did not nest under a pass");
     assert!(runs >= 1, "the rounds folded into nothing");
 }
 
@@ -1336,7 +1339,7 @@ fn every_operation_names_at_least_one_stage() {
         ("bundle adjust", |_| {
             let (mut state, id) = adjustable_scene();
             state
-                .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default())
+                .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
                 .expect("the fixture is well posed");
             state.finish_background_tasks();
             state
