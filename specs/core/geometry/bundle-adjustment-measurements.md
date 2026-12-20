@@ -1638,3 +1638,103 @@ both corrections released, whose two solves ended nearly level under the
 schedule and were not stopped, it stops columns at round 1, iteration 8, at a
 gap of 103 units. The early stop keeps its use under the passes: both solves
 run over one set from one state, so every pair is judged.
+
+## Growth and the rotation initialisation on the passes
+
+Step 3c-ii of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+ran growth's adjustments, its finishing adjustment and the rotation
+initialisation's finishing adjustment on the passes, measured them against
+the schedule each runs, and kept each on the schedule. The passes matched or
+came near the schedule on tracks without mismatches, and lost images and
+poses where many keypoints were moved to random pixels, for the reason the
+draft's open question "A contaminated start" gives.
+
+**Growth.** `grow_reconstruction` at its defaults was given the tracks of each
+test-data reconstruction below, one camera's images, its three images seeded
+at their poses in that file (the image with the most observations and the
+two most covisible with it), and the camera without per-image adjustments.
+The poses grown were compared, by image name, with the dataset's ground
+truth (seoul bull `_v02` for its solve file) after a similarity fitted to the
+camera centres; centres are in metres. The passes ran three at most in each
+growth adjustment and at their defaults in the finishing adjustment, the
+release unchanged. Times are the best of three runs.
+
+| Tracks | Run | Registered | Time | Centres (median) | Rotation (median, worst) | Median residual |
+|---|---|---|---|---|---|---|
+| seoul bull `_v01` | schedule | 17/17 | 0.18 s | 5.2 mm | 0.14°, 0.42° | 0.25 px |
+| | passes | 17/17 | 0.14 s | 6.7 mm | 0.31°, 0.66° | 0.23 px |
+| seoul bull `_v02` | schedule | 17/17 | 0.15 s | 20.7 mm | 0.32°, 1.26° | 0.17 px |
+| | passes | 17/17 | 0.14 s | 21.3 mm | 0.32°, 1.29° | 0.16 px |
+| seoul bull solve file | schedule | 17/17 | 0.26 s | 43.5 mm | 1.81°, 3.10° | 0.28 px |
+| | passes | 17/17 | 0.20 s | 30.8 mm | 1.93°, 3.10° | 0.26 px |
+| seattle `_v01` | schedule | 26/26 | 0.34 s | 13.4 mm | 1.00°, 1.32° | 0.11 px |
+| | passes | 26/26 | 0.35 s | 13.0 mm | 1.00°, 1.33° | 0.11 px |
+| seattle solve file | schedule | 26/26 | 0.35 s | 13.4 mm | 1.46°, 1.84° | 0.21 px |
+| | passes | 26/26 | 0.43 s | 13.3 mm | 1.48°, 1.82° | 0.21 px |
+| Kerry Park `_v02`, camera 0 | schedule | 24/24 | 0.27 s | 23.4 mm | 0.03°, 0.16° | 0.13 px |
+| | passes | 24/24 | 0.25 s | 23.9 mm | 0.07°, 0.15° | 0.13 px |
+| Kerry Park `_v02`, camera 1 | schedule | 24/24 | 0.22 s | 7.4 mm | 0.03°, 0.22° | 0.12 px |
+| | passes | 24/24 | 0.23 s | 13.4 mm | 0.07°, 0.28° | 0.11 px |
+| dino `_v01` | schedule | 85/85 | 4.23 s | 5.6 mm | 0.66°, 1.35° | 0.59 px |
+| | passes | 85/85 | 2.07 s | 5.6 mm | 0.67°, 1.37° | 0.64 px |
+| dino solve file | schedule | 85/85 | 4.34 s | 5.3 mm | 1.09°, 2.07° | 0.84 px |
+| | passes | 85/85 | 2.47 s | 5.6 mm | 1.07°, 2.05° | 0.94 px |
+
+The rotations are the shared camera's, without the ground truths' per-image
+adjustments, so a degree of error on seattle is the model's and not growth's.
+Every test of growth on its synthetic orbits also passed on the passes.
+The same runs with a share of the keypoints moved to uniformly random pixels
+(the same draw for both runs) are where the passes fall behind:
+
+| Tracks, keypoints moved | Schedule | Passes |
+|---|---|---|
+| seoul bull solve file, 10% | 17/17, 40 mm, 1.97° | 17/17, 250 mm, 22.6° |
+| Kerry Park camera 0, 10% | 24/24, 19 mm, 0.07° | 23/24, 17 mm, 0.06° |
+| seoul bull solve file, 20% | 17/17, 72 mm, 1.66° | 8/17, 11 mm, 1.80° |
+| seattle `_v01`, 20% | 24/26, 25 mm, 0.82° | 19/26, 12 mm, 0.68° |
+| Kerry Park camera 0, 30% | 24/24, 0.32 m, 2.23° | 24/24, 7.0 m, 39.0° |
+| dino `_v01`, 30% | 85/85, 5.7 mm, 0.68° in 3.5 s | 25/85, 0.22 m, 126° in 122 s |
+
+Each cell is the images registered, the median centre error and the median
+rotation error; the passes' column is with the guard at 10σ in the growth
+adjustments for the 20% rows, the setting that did best there. The seoul bull
+ground truths at 30% fail under both. Two effects, each followed through the
+passes' reports:
+
+- **A contaminated start.** Growth's refill triangulates a cluster through
+  every observation, so with 30% of keypoints moved most points are off, and
+  σ at the start of the first growth adjustment on the dino tracks was 16.7 px
+  (57 px at the start of a finishing adjustment after growth on the schedule).
+  The loss and guard scale with it, the first solve is close to least squares
+  over the moved keypoints, and the reconstruction slides. On the seoul bull
+  solve file at 10%, one growth adjustment's first pass rotated an image by
+  6° and the median rotation error rose from 2.3° to 18°, from a start at
+  σ 0.38 px with the guard at 20σ, 7.6 px, which kept most moved keypoints in;
+  at 10σ it did not. On its own, the finishing adjustment on the passes after
+  growth on the schedule kept every image registered but moved Kerry Park
+  camera 0 at 30% to 6.8 m and the dino tracks at 30% to 13.9°.
+- **The guard against a new pose.** A force-accepted image is posed by P3P
+  within 4 px, while σ is about 0.2 px, so the guard leaves most of its
+  observations out and its verification adjustment cannot bring it in: on
+  the seoul bull solve file at 20%, image 8 ended at 13% within 3 px, under
+  the acceptance bar of 18%, where the schedule brought it to 59%, and growth
+  stopped at 8 images.
+
+Loss scales of 2σ to 40σ, guards of 3σ to 20σ and none, and one to eight
+passes were tried on the moved-keypoint cases; none kept every case at the
+schedule's registrations and errors. One pass registered every image on the
+seoul bull solve file at 10%, but a single pass decides nothing between solves.
+
+**The rotation initialisation.** On the synthetic far-field scenes of its
+tests (6 seeds each of 10 and 24 images, 0.2 px noise), the passes at their
+defaults matched the schedule to 0.0003° in rotation and 10⁻⁴ of the scene's units in the centres, with every inlier
+fraction, now counted within 5σ, at 0.999 or 1, in 0.03 to 0.12 s against
+0.05 to 0.17 s. With 10% of keypoints moved, the 10-image scene of seed 0
+improved from a median centre error of 0.88 to 0.0005 of the scene's units,
+the cameras being 0.4 apart, and inlier fractions of 0.19 to 0.83. Every other seed posed a core of only
+the seed pair, the translation growth finding no third image; there the
+passes start from σ of about 88 px over the pair's observations, and the
+pair's relative rotation moved from 0.003° to 0.07° off to 5.6° to 43°, with
+every inlier fraction 0, where the schedule kept it, and four of the eleven
+counted 0.73 to 0.79 of the observations within 4 px.

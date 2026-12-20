@@ -4,7 +4,7 @@
 
 Reads the JSON the ``scanlines_race`` example of ``sfmtool-core`` writes
 (``crates/sfmtool-core/examples/scanlines_race.rs``): both solves of each race
-run to the end, with the cost each schedule round's damping ladder compares
+run to the end, with the cost each round's damping ladder compares
 before its first iteration and after each. It replays the two trajectories in
 lockstep and prints Markdown tables: each solve's rounds, the gap between the
 solves as the race runs, the first point after which the gap's sign never
@@ -16,7 +16,7 @@ the pair is in, as each round measures it at its start (the first round's is
 the same for both, since they start from one state). The rule stops the trailing solve when, for ``K``
 consecutive pairs with the same solve trailing, ``D > T`` and ``D`` exceeds
 what the trailing solve would remove in the rest of its budget at its recent
-rate: the mean of its last three decreases times the steps the schedule has
+rate: the mean of its last three decreases times the steps the solve has
 left. Two lockstep units are replayed:
 
 - ``iteration``: one LM iteration of each solve per pair, the two held at
@@ -27,7 +27,7 @@ left. Two lockstep units are replayed:
   first iteration in it, is skipped: it neither counts toward ``K`` nor breaks
   a run. A pair at which the trailing solve has finished its last round does
   not hold, since stopping it there would save nothing.
-- ``round``: one schedule round of each solve per pair, compared at the
+- ``round``: one round of each solve per pair, compared at the
   round's end. The rate is the mean decrease over the last three rounds, each
   from its start to its end, and the budget is the rounds left.
 
@@ -141,7 +141,7 @@ def evaluate_iteration(rounds, max_iters, threshold, count, budget=True):
 
 
 def evaluate_round(rounds, threshold, count, budget=True):
-    """The first round end at which the rule fires per schedule round, as
+    """The first round end at which the rule fires per round, as
     ``(round, stopped, d)``, or None."""
     n_rounds = min(len(rounds[0]), len(rounds[1]))
     run, trailing_before = 0, None
@@ -238,7 +238,7 @@ def stable_sign(rounds, winner):
 def report(path):
     data, races = load_race(path)
     max_iters = data["max_iters"]
-    out = [f"## {data['input']} ({data['schedule']} schedule)", ""]
+    out = [f"## {data['input']} ({data['solve']} solve)", ""]
     for race in races:
         rounds = rounds_of(race)
         noise = rounds[0][0]["noise"]

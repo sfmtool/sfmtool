@@ -5,8 +5,10 @@
 //! measuring a rule that would stop the trailing solve early. It runs the
 //! reconstruction-level bundle adjustment with every camera's scanlines
 //! `UNKNOWN`, so each camera that releases its rates is raced rows against
-//! columns with both solves run to the end, and keeps what the kernel reports
-//! through its `Progress` for each schedule round of each solve: the
+//! columns with both solves run to the end. Each solve of a race is the plain
+//! solve over the passes' final inclusion, which runs one round, or two where
+//! the per-image prior is derived. The example keeps what the kernel reports
+//! through its `Progress` for each round of each solve: the
 //! observations the round kept, its noise level, and the cost its damping
 //! ladder compares before its first iteration and after each. The race's own
 //! comparison is kept beside them. The race's early stop is off, so both
@@ -20,16 +22,21 @@
 //!
 //! Usage:
 //!   scanlines_race <in.sfmr> <out.json> [--pinhole] [--release lens|corrections]
-//!     [--schedule default|inf] [--no-cross] [--max-iters N] [--workspace DIR]
+//!     [--solve passes|plain] [--no-cross] [--max-iters N] [--workspace DIR]
 //!     [--early-stop]
 //!
 //! `--pinhole` first switches every camera to `SFMTOOL_PINHOLE`, which the
 //! corrections need. `--release lens` (the default) releases each camera's
 //! focal and distortion, each image's focal and principal point, and each
 //! image's radial correction and rolling-shutter rates; `--release
-//! corrections` releases only the last two. `--schedule inf` is one round of
-//! trim `inf` and loss scale 1000, which a derived prior runs twice; `default`
-//! is the kernel's three rounds. `--no-cross` keeps the free points in their
+//! corrections` releases only the last two. `--solve passes` (the default)
+//! runs the passes at their defaults before the races, and each race's solves
+//! at the loss scale and guard the next pass would run; `--solve plain` is one
+//! pass of the plain solve whose steps decide nothing, as the viewer's Bundle
+//! Adjust runs with its decision steps off: every observation kept, no guard,
+//! and a loss scale of 8000σ, so that the race's solves are nearly least
+//! squares over every observation. `--max-iters` is each solve's iteration
+//! budget, 60 by default. `--no-cross` keeps the free points in their
 //! representation. `--workspace` names the workspace whose `.sift` files hold
 //! the keypoints of a value without the inline keypoint column, which is read,
 //! never written.
@@ -47,7 +54,8 @@ use std::time::Instant;
 use serde_json::{json, Value};
 use sfmtool_core::camera::refit_intrinsics::RefitTarget;
 use sfmtool_core::geometry::bundle_adjust::{
-    BaSchedule, FreePointPolicy, COST_VALUE, DEFAULT_SCHEDULE, KEPT_VALUE, NOISE_VALUE,
+    AdjustmentPassesOptions, FreePointPolicy, ImageClassOptions, MismatchOptions, TrackOptions,
+    COST_VALUE, KEPT_VALUE, NOISE_VALUE,
 };
 use sfmtool_core::progress::{Event, Progress};
 use sfmtool_core::reconstruction::bundle_adjust::{
@@ -58,7 +66,7 @@ use sfmtool_core::reconstruction::switch_camera_model::{
 };
 use sfmtool_core::SfmrReconstruction;
 
-/// One schedule round of one solve, as its progress reported it.
+/// One round of one solve, as its progress reported it.
 #[derive(Default)]
 struct Round {
     kept: Option<f64>,
@@ -127,25 +135,22 @@ fn main() {
         },
         other => panic!("--release is lens or corrections, not {other}"),
     };
-    let schedule_name = opt("--schedule").unwrap_or_else(|| "default".into());
-    let schedule = match schedule_name.as_str() {
-        "default" => DEFAULT_SCHEDULE.to_vec(),
-        "inf" => vec![BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 1000.0,
-        }],
-        other => panic!("--schedule is default or inf, not {other}"),
+    let solve_name = opt("--solve").unwrap_or_else(|| "passes".into());
+    let passes = match solve_name.as_str() {
+        "passes" => AdjustmentPassesOptions::default(),
+        "plain" => plain_solve(),
+        other => panic!("--solve is passes or plain, not {other}"),
     };
     let mut options = BundleAdjustOptions::uniform(cameras.len(), release);
     options.rolling_shutter_scanlines =
         vec![Some(RollingShutterScanlinesChoice::Unknown); cameras.len()];
-    options.schedule = Some(schedule);
+    options.passes = passes;
     options.scanlines_early_stop.enabled = flag("--early-stop");
     if flag("--no-cross") {
         options.free_points = FreePointPolicy::NO_CROSS;
     }
     if let Some(n) = opt("--max-iters") {
-        options.max_iters = n.parse().expect("--max-iters is a count");
+        options.passes.max_iters = n.parse().expect("--max-iters is a count");
     }
 
     let seen = Mutex::new(Seen::default());
@@ -235,8 +240,8 @@ fn main() {
         "input": path.file_name().map(|n| n.to_string_lossy().to_string()),
         "pinhole": flag("--pinhole"),
         "release": opt("--release").unwrap_or_else(|| "lens".into()),
-        "schedule": schedule_name,
-        "max_iters": options.max_iters,
+        "solve": solve_name,
+        "max_iters": options.passes.max_iters,
         "cross": options.free_points.cross,
         "early_stop": options.scanlines_early_stop.enabled,
         "observations": report.observations,
@@ -251,4 +256,33 @@ fn main() {
         races.len(),
         out_path.display()
     );
+}
+
+/// One pass of the plain solve whose steps decide nothing: a loss scale of
+/// 8000σ, no guard, and steps that class every image fitting and set aside no
+/// observation and no point, as the viewer runs its Bundle Adjust with the
+/// decision steps off.
+fn plain_solve() -> AdjustmentPassesOptions {
+    AdjustmentPassesOptions {
+        loss_scale_sigmas: vec![8000.0],
+        guard_sigmas: f64::INFINITY,
+        classes: ImageClassOptions {
+            inlier_sigmas: f64::INFINITY,
+            stuck_fraction: 0.0,
+            min_observations: 1,
+            ..ImageClassOptions::default()
+        },
+        mismatch: MismatchOptions {
+            set_aside_sigmas: f64::INFINITY,
+            ..MismatchOptions::default()
+        },
+        tracks: TrackOptions {
+            inlier_sigmas: f64::INFINITY,
+            ..TrackOptions::default()
+        },
+        max_passes: 1,
+        settled_fraction: 1.0,
+        settled_sigma_fall: 1.0,
+        ..AdjustmentPassesOptions::default()
+    }
 }

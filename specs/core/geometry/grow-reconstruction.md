@@ -165,7 +165,12 @@ correspondences gathered after the adjustment.
 A growth adjustment runs every few accepted images. It is the adjustment step
 ([point-subset-adjustment.md](point-subset-adjustment.md)) with the camera
 held and an explicit two-round schedule, `GROW_SCHEDULE`, rather than the
-step's default adjustment in passes,
+step's default adjustment in passes, which lost images and poses where many
+of the tracks' keypoints were mismatched: growth's refill places points
+through every observation, and the passes read their noise level, and with
+it their loss and guard, from that start
+([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
+It runs
 over the observations the adjustment-set mask keeps (its `candidates`) in the
 cameras below (its `images`), with no cap and a minimum track length of 1, so
 that the point subset is every such observation of a placed cluster. Its
@@ -228,7 +233,7 @@ posed camera.
 
 A final adjustment, the same step with the focal released where the camera's
 model admits it and the kernel's default schedule, `DEFAULT_SCHEDULE`, given
-explicitly, runs on a covisibility-spread subset of
+explicitly for the same reason, runs on a covisibility-spread subset of
 the posed cameras (capped at 120; the focal is a single global parameter,
 so a spread subset conditions it) — at or below that many posed cameras,
 and wherever the covisibility is unavailable, the subset is every posed

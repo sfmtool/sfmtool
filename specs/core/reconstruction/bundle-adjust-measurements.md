@@ -101,7 +101,13 @@ which runs the race with every camera `UNKNOWN` and the early stop off (its
 which replays the rule on them. The synthetic scenes are written by the
 ignored test `write_scanlines_race_scenes` in
 [tests/corrections.rs](../../../crates/sfmtool-core/src/reconstruction/bundle_adjust/tests/corrections.rs),
-from the scene the race's own tests use, at 30 images.
+from the scene the race's own tests use, at 30 images. The results below
+were recorded when the example ran the schedule (`--schedule default`, or
+`inf` for one `(inf, 1000)` round); it runs the passes and races over
+their final inclusion (`--solve passes`, its default) or one pass of the
+plain solve whose steps decide nothing, at a loss scale of 8000σ with no
+guard (`--solve plain`), and the script names the solve where it named the
+schedule.
 
 ### The inputs
 
