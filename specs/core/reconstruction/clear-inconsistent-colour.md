@@ -330,11 +330,14 @@ differences are taken for the fit, in
   each channel is `e_c − Σ_d ℓ_d e_d`, so plane `p` moves by
   `Σ_c (u_pc a_c − ℓ_c W_p) e_c`, with `u_p` the plane's row of the
   level-and-chroma basis, `a_c` the stored levels per stop of channel `c`
-  at the consensus colour and `W_p = Σ_d u_pd a_d`. The record term the fit takes off a view's rows is
-  the variance of that, `Σ_c (u_pc a_c − ℓ_c W_p)² S_c²` for the image's
-  per-channel standard errors `S_c`, the three channels' errors taken as
-  independent as in `S_p`. On a grey it is zero for the level plane and
-  leaves the chroma planes' terms as they are.
+  at the consensus colour and `W_p = Σ_d u_pd a_d`. The record term the
+  fit takes off a view's rows is the variance of that,
+  `Σ_c (u_pc a_c − ℓ_c W_p)² S_c²` for the image's per-channel standard
+  errors `S_c`, the three channels' errors taken as independent as in
+  `S_p`. On a grey it is zero for the level plane and leaves the chroma
+  planes' terms as they are. The trend is a median over points of other
+  colours, so the shares at the view's own consensus colour stand in for
+  those of the part the trend divided out.
 
 The images' trends and spreads are read from at most 50,000 views, an
 evenly thinned share of the points where there are more. Only the fit sees
