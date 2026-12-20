@@ -16,7 +16,10 @@
 //! array of the wrong dtype raises `TypeError` naming its key, as
 //! `write_matches` does.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
 use numpy::{IntoPyArray, PyReadonlyArray2, PyReadonlyArray3, ToPyArray};
@@ -30,8 +33,8 @@ use sfmtool_sift_format::{
 
 use crate::format_errors::{read_err, write_err};
 use crate::helpers::{dtype_name, get_item, py_to_serde, serde_to_py};
-use crate::progress::{run, PyProgress, Watch};
-use sfmtool_core::progress::Progress;
+use crate::progress::{cancelled_err, run, HeldCancel, PyProgress, Watch};
+use sfmtool_core::progress::{Cancelled, Progress};
 
 /// Convert SiftData to a Python dict.
 fn sift_data_to_py(py: Python<'_>, data: SiftData) -> PyResult<Py<PyAny>> {
@@ -479,6 +482,21 @@ const DEFAULT_LOOKAHEAD: usize = 2;
 /// (backpressure). `join_oldest` and `join` wait for saves and surface their
 /// errors in order.
 ///
+/// `progress`, a `sfmtool.progress.Progress` given when the queue is made, is
+/// the queue's for its whole life: each save holds its cancel flag after
+/// `submit` returns, and each wait (`join`, `join_oldest`, or a `submit` that
+/// waits for room) counts in it the files saved so far, as `file`, with no
+/// total. A wait runs Python's signal handlers every 50 ms, so Ctrl+C during
+/// one cancels the queue and raises `KeyboardInterrupt` from it. A cancel
+/// stops each save still pending: one not yet started does not start, and one
+/// writing its file stops between two of the archive's entries, as
+/// `write_sift` does, leaving the file that was at its path, if any, as it
+/// was. Once the queue is cancelled, `submit` raises `InterruptedError`
+/// without spawning, and every wait awaits its saves and then raises
+/// `InterruptedError`, whether or not the cancel stopped one. With no
+/// `progress`, the queue makes a `Progress` of its own, which only Ctrl+C
+/// cancels.
+///
 /// Used as a context manager, a clean exit from the `with` block `join`s,
 /// raising the first save error, and an exit by exception `drain`s instead,
 /// which never raises, so it cannot replace the exception already unwinding.
@@ -488,11 +506,17 @@ const DEFAULT_LOOKAHEAD: usize = 2;
 // hold the Senders. This avoids the default pyclass `Send + Sync` requirement.
 #[pyclass(unsendable, module = "sfmtool.fileio")]
 pub struct SiftWriteQueue {
-    pending: std::collections::VecDeque<std::sync::mpsc::Receiver<Result<(), SiftError>>>,
+    pending: VecDeque<Receiver<Result<(), SiftError>>>,
     lookahead: usize,
+    /// The caller's `Progress`, or one of the queue's own.
+    progress: Py<PyProgress>,
+    /// Its cancel flag, which each spawned save holds a clone of.
+    cancel: HeldCancel,
+    /// How many saves have been waited for and found written.
+    saved: u64,
 }
 
-fn recv_write(rx: std::sync::mpsc::Receiver<Result<(), SiftError>>) -> PyResult<()> {
+fn recv_write(rx: Receiver<Result<(), SiftError>>) -> PyResult<()> {
     match rx.recv() {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(write_err(e)),
@@ -503,11 +527,62 @@ fn recv_write(rx: std::sync::mpsc::Receiver<Result<(), SiftError>>) -> PyResult<
 }
 
 /// Await every save in `receivers`, discarding results (no GIL needed — the
-/// tasks are pure Rust). Shared by `drain` and `Drop`, which only need to
-/// guarantee no spawned save outlives the queue.
-fn await_all(receivers: Vec<std::sync::mpsc::Receiver<Result<(), SiftError>>>) {
+/// tasks are pure Rust). Shared by `drain`, `Drop` and a wait that ends
+/// early, which only need to guarantee no spawned save outlives the queue.
+fn await_all(receivers: impl IntoIterator<Item = Receiver<Result<(), SiftError>>>) {
     for rx in receivers {
         let _ = rx.recv();
+    }
+}
+
+impl SiftWriteQueue {
+    fn is_cancelled(&self) -> bool {
+        self.cancel.flag().load(Ordering::Relaxed)
+    }
+
+    /// Wait for the saves of `receivers`, in order, under the queue's
+    /// `Progress`, counting each one written, and raise the exception of a
+    /// signal handler, else `InterruptedError` when the queue is cancelled,
+    /// else the first save error. Every save in `receivers` has ended when
+    /// this returns, whatever it returns: one the wait did not reach, because
+    /// the queue was cancelled before it began or a signal handler raised
+    /// first, is awaited after it.
+    fn wait(
+        &mut self,
+        py: Python<'_>,
+        mut receivers: VecDeque<Receiver<Result<(), SiftError>>>,
+    ) -> PyResult<()> {
+        let result = if self.is_cancelled() || receivers.is_empty() {
+            Ok(Ok(()))
+        } else {
+            let progress = self.progress.bind(py).get();
+            let saved = &mut self.saved;
+            // Polled: the saves run on the rayon pool, so the calling thread
+            // runs the signal handlers while it waits for them.
+            run(py, Some(progress), Watch::Polled, |p| {
+                let mut first_err = None;
+                // Drain every receiver so all tasks are awaited even after an
+                // error.
+                while let Some(rx) = receivers.pop_front() {
+                    match recv_write(rx) {
+                        Ok(()) => {
+                            *saved += 1;
+                            p.count(*saved, None, "file");
+                        }
+                        Err(e) => {
+                            first_err.get_or_insert(e);
+                        }
+                    }
+                }
+                first_err.map_or(Ok(()), Err)
+            })
+        };
+        py.detach(|| await_all(receivers));
+        let saves = result?;
+        if self.is_cancelled() {
+            return Err(cancelled_err(Cancelled));
+        }
+        saves
     }
 }
 
@@ -516,15 +591,29 @@ impl SiftWriteQueue {
     /// Args:
     ///     lookahead: How many saves may be pending at once, at least 1
     ///         (default 2).
+    ///     progress: A `sfmtool.progress.Progress` the queue's saves are
+    ///         cancelled by and its waits count the files saved in.
     #[new]
-    #[pyo3(signature = (lookahead=DEFAULT_LOOKAHEAD))]
-    fn new(lookahead: usize) -> PyResult<Self> {
+    #[pyo3(signature = (lookahead=DEFAULT_LOOKAHEAD, progress=None))]
+    fn new(
+        py: Python<'_>,
+        lookahead: usize,
+        progress: Option<PyRef<'_, PyProgress>>,
+    ) -> PyResult<Self> {
         if lookahead == 0 {
             return Err(PyValueError::new_err("lookahead must be at least 1"));
         }
+        let progress: Py<PyProgress> = match progress {
+            Some(progress) => progress.into(),
+            None => Py::new(py, PyProgress::top(None, false))?,
+        };
+        let cancel = progress.bind(py).get().held_cancel();
         Ok(Self {
-            pending: std::collections::VecDeque::new(),
+            pending: VecDeque::new(),
             lookahead,
+            progress,
+            cancel,
+            saved: 0,
         })
     }
 
@@ -545,7 +634,8 @@ impl SiftWriteQueue {
     ///
     /// `data` is the dict `write_sift` takes, checked the same way and with
     /// the same errors, raised here before anything is spawned. An earlier
-    /// save's error is raised by the wait for it.
+    /// save's error is raised by the wait for it. Raises `InterruptedError`,
+    /// spawning nothing, once the queue's `progress` is cancelled.
     #[pyo3(signature = (path, data, zstd_level=SIFT_ZSTD_LEVEL))]
     fn submit(
         &mut self,
@@ -555,43 +645,43 @@ impl SiftWriteQueue {
         zstd_level: i32,
     ) -> PyResult<()> {
         let sift_data = sift_data_from_dict(py, data)?;
+        if self.is_cancelled() {
+            return Err(cancelled_err(Cancelled));
+        }
         while self.pending.len() >= self.lookahead {
             self.join_oldest(py)?;
         }
         let (tx, rx) = std::sync::mpsc::channel();
+        let cancel = self.cancel.clone();
         rayon::spawn(move || {
-            let result =
-                sfmtool_sift_format::write_sift(&path, &sift_data, zstd_level, &Progress::none());
+            let progress = Progress::none().cancelled_by(cancel.flag());
+            // A save the cancel reaches before it starts creates no file.
+            let result = progress
+                .check_cancel()
+                .map_err(SiftError::from)
+                .and_then(|()| {
+                    sfmtool_sift_format::write_sift(&path, &sift_data, zstd_level, &progress)
+                });
+            // Release the operation's state before saying the save has ended,
+            // so the queue's own `Progress` is the last to hold it.
+            drop(cancel);
             let _ = tx.send(result);
         });
         self.pending.push_back(rx);
         Ok(())
     }
 
-    /// Wait for the oldest outstanding save (backpressure); no-op if empty.
+    /// Wait for the oldest outstanding save (backpressure); with none, only
+    /// the check of the cancel.
     fn join_oldest(&mut self, py: Python<'_>) -> PyResult<()> {
-        match self.pending.pop_front() {
-            Some(rx) => py.detach(|| recv_write(rx)),
-            None => Ok(()),
-        }
+        let oldest = self.pending.pop_front().into_iter().collect();
+        self.wait(py, oldest)
     }
 
     /// Wait for all outstanding saves, raising the first error encountered.
     fn join(&mut self, py: Python<'_>) -> PyResult<()> {
-        let drained: Vec<_> = self.pending.drain(..).collect();
-        py.detach(|| {
-            let mut first_err = None;
-            // Drain every receiver so all tasks are awaited even after an error.
-            for rx in drained {
-                if let Err(e) = recv_write(rx) {
-                    first_err.get_or_insert(e);
-                }
-            }
-            match first_err {
-                Some(e) => Err(e),
-                None => Ok(()),
-            }
-        })
+        let all = std::mem::take(&mut self.pending);
+        self.wait(py, all)
     }
 
     /// Best-effort wait for all outstanding saves without raising; for a
@@ -599,7 +689,7 @@ impl SiftWriteQueue {
     /// already unwinding. Guarantees no spawned save outlives this call. No-op
     /// after a clean `join`.
     fn drain(&mut self, py: Python<'_>) {
-        let drained: Vec<_> = self.pending.drain(..).collect();
+        let drained = std::mem::take(&mut self.pending);
         py.detach(|| await_all(drained));
     }
 
@@ -631,7 +721,7 @@ impl Drop for SiftWriteQueue {
     /// (the queue may also be kept alive in a traceback past its scope). The
     /// tasks are pure Rust, so awaiting them here needs no GIL.
     fn drop(&mut self) {
-        await_all(self.pending.drain(..).collect());
+        await_all(self.pending.drain(..));
     }
 }
 

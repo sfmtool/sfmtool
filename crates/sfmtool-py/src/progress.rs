@@ -59,6 +59,21 @@ impl Shared {
     }
 }
 
+/// An operation's cancel flag, owned: what a task that outlives the binding
+/// call that spawned it holds, where a Rust `Progress`, which borrows its
+/// flag, cannot go. It keeps the operation's shared state alive, so the task
+/// drops it before it says it has finished, and the binding's own `Progress`
+/// is what releases that state.
+#[derive(Clone)]
+pub(crate) struct HeldCancel(Arc<Shared>);
+
+impl HeldCancel {
+    /// The flag, set when the operation is cancelled.
+    pub(crate) fn flag(&self) -> &AtomicBool {
+        &self.0.cancel
+    }
+}
+
 /// Where a child's events go.
 #[derive(Clone)]
 enum Route {
@@ -273,6 +288,29 @@ impl PyProgress {
         Py::new(py, PyClassInitializer::from(base).add_subclass(PyPhase))
     }
 
+    /// The top of an operation of its own: its own collector and cancel
+    /// flag, and `handler` called with its events, as `Progress(on_event,
+    /// detailed=...)` makes from Python. A binding that holds a cancel flag
+    /// across calls makes one when its caller passes no `Progress`.
+    pub(crate) fn top(handler: Option<Py<PyAny>>, detailed: bool) -> PyProgress {
+        PyProgress {
+            shared: Arc::new(Shared {
+                cancel: AtomicBool::new(false),
+                kept: Mutex::new(Kept::new()),
+                handler,
+            }),
+            route: Route::Top,
+            detail: detailed,
+            at: At::Fixed(Progress::none().position()),
+        }
+    }
+
+    /// The operation's cancel flag, in a form a task that outlives the
+    /// binding call, such as a rayon task a binding spawns, can own.
+    pub(crate) fn held_cancel(&self) -> HeldCancel {
+        HeldCancel(Arc::clone(&self.shared))
+    }
+
     /// `InterruptedError` when the operation has been cancelled.
     fn refuse_if_cancelled(&self) -> PyResult<()> {
         if self.cancel_flag().load(Ordering::Relaxed) {
@@ -296,16 +334,7 @@ impl PyProgress {
                 )));
             }
         }
-        Ok(PyProgress {
-            shared: Arc::new(Shared {
-                cancel: AtomicBool::new(false),
-                kept: Mutex::new(Kept::new()),
-                handler: on_event.map(Bound::unbind),
-            }),
-            route: Route::Top,
-            detail: detailed,
-            at: At::Fixed(Progress::none().position()),
-        })
+        Ok(PyProgress::top(on_event.map(Bound::unbind), detailed))
     }
 
     /// A phase named ``name``, one depth deeper over the same range: a

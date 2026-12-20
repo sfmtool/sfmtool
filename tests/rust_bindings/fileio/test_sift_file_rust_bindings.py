@@ -3,9 +3,9 @@
 
 """Tests for the `SiftFile` handle binding: metadata read on open, whole-file
 and first-`count` column reads, the thumbnail, the error each failure raises,
-and use as a context manager; and for the `progress` of its `read_*` methods
-and of the module functions `read_sift`, `read_sift_partial`, `write_sift`
-and `verify_sift`."""
+and use as a context manager; and for the `progress` of its `read_*` methods,
+of the module functions `read_sift`, `read_sift_partial`, `write_sift`
+and `verify_sift`, and of `SiftWriteQueue`."""
 
 import threading
 
@@ -16,6 +16,7 @@ import pytest
 from sfmtool import THUMBNAIL_SIZE
 from sfmtool.fileio import (
     SiftFile,
+    SiftWriteQueue,
     read_sift,
     read_sift_metadata,
     read_sift_partial,
@@ -23,7 +24,7 @@ from sfmtool.fileio import (
     write_sift,
 )
 from sfmtool.progress import Event, Progress
-from tests.conftest import cancel_as_called
+from tests.conftest import cancel_as_called, ctrl_c_as_called
 
 
 @pytest.fixture
@@ -256,3 +257,72 @@ def test_sift_file_reads_stop_when_cancelled(sift_path):
     events = []
     f.read_descriptors(progress=Progress(on_event=events.append))
     assert any(isinstance(e, Event.Count) for e in events)
+
+
+def test_write_queue_counts_the_files_saved(sift_path, tmp_path):
+    """Each wait of a `SiftWriteQueue` counts in its `progress` the files
+    saved so far, with no total, and every file is written whole."""
+    data = read_sift(sift_path)
+    events = []
+    targets = [tmp_path / f"saved_{i}.sift" for i in range(3)]
+    with SiftWriteQueue(lookahead=1, progress=Progress(on_event=events.append)) as q:
+        for target in targets:
+            q.submit(target, data)
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts == [(1, None, "file"), (2, None, "file"), (3, None, "file")]
+    for target in targets:
+        npt.assert_array_equal(read_sift(target)["descriptors"], data["descriptors"])
+
+
+def test_write_queue_stops_when_cancelled(sift_path, tmp_path):
+    """A cancel of a queue's `progress` leaves no half-written file: each
+    target is the file that was there, or a whole new one, or absent. The
+    wait raises `InterruptedError` after awaiting every save, and so does
+    each later `submit` and wait, writing nothing."""
+    before = sift_path.read_bytes()
+    data = read_sift(sift_path)
+    data["metadata"]["image_name"] = "other.jpg"
+    targets = [sift_path] + [tmp_path / f"new_{i}.sift" for i in range(5)]
+    progress = Progress()
+    queue = SiftWriteQueue(lookahead=len(targets), progress=progress)
+    for target in targets:
+        queue.submit(target, data)
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        queue.join()
+    assert queue.pending_count == 0
+
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names == sorted(t.name for t in targets if t.exists())
+    for target in targets[1:]:
+        if target.exists():
+            assert read_sift(target)["metadata"]["image_name"] == "other.jpg"
+    if sift_path.read_bytes() != before:
+        assert read_sift(sift_path)["metadata"]["image_name"] == "other.jpg"
+
+    late = tmp_path / "late.sift"
+    with pytest.raises(InterruptedError):
+        queue.submit(late, data)
+    assert not late.exists() and queue.pending_count == 0
+    with pytest.raises(InterruptedError):
+        queue.join_oldest()
+
+
+def test_write_queue_wait_heeds_signals(sift_path, tmp_path):
+    """A wait runs Python's signal handlers: a cancel from one lands in the
+    queue's `progress`, and Ctrl+C during the wait of a queue made with no
+    `progress` raises from it and cancels the queue's own flag, so the next
+    `submit` raises `InterruptedError`."""
+    data = read_sift(sift_path)
+    progress = Progress()
+    queue = SiftWriteQueue(progress=progress)
+    queue.submit(tmp_path / "a.sift", data)
+    assert cancel_as_called("join", progress, queue.join) == ["c_exception"]
+    assert progress.is_cancelled
+
+    queue = SiftWriteQueue()
+    queue.submit(tmp_path / "b.sift", data)
+    assert ctrl_c_as_called("join", queue.join) == ["c_exception"]
+    assert queue.pending_count == 0
+    with pytest.raises(InterruptedError):
+        queue.submit(tmp_path / "c.sift", data)

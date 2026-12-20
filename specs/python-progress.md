@@ -469,10 +469,12 @@ The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks
 `spawn_candidate_tracks`, `PerSphericalTileSourceStack.build_rotation_only`,
 `refine_photometric_ransac`,
 `render_consensus_atlas`, `DemoScene.render`, `reconstruction` and
-`write_workspace`, and
+`write_workspace`,
 `SfmrReconstruction`'s `read_texel_agreement`, `render_patch_surfaces`,
 `drop_patch_surfaces`, `calibrate_colour_model`,
-`calibrate_uncalibrated_images` and `save`: their work runs on the rayon pool, or, for
+`calibrate_uncalibrated_images` and `save`, and `SiftWriteQueue`'s waits
+(`join`, `join_oldest` and a `submit` that waits for room): their work runs
+on the rayon pool, or, for
 `prune_mipmaps`, walks directories for long stretches with nothing to report,
 so with `Watch::AtEvents` Ctrl+C would wait for them. The photograph cache's
 reads `read_level`, `read_tile` and `read_region` choose per call. A read the
@@ -512,6 +514,17 @@ a new Python object over the same `Arc` at another position, and
 `collected()` copies what the collector holds into a `Collected` that holds no
 reference to it, except the closed phases: the collector keeps them in an
 `Arc` that it replaces after a phase closes, and a `Collected` shares it.
+
+Work that outlives the binding call that started it, such as the rayon task
+of each save `SiftWriteQueue.submit` spawns, cannot hold a `Progress<'_>`
+either. It holds a `HeldCancel`, which `PyProgress::held_cancel` makes: a
+clone of the same `Arc`, through which the task builds a silenced `Progress`
+cancelled by the operation's flag for the length of its own work. Such a task
+reports nothing, since its events would reach no thread that could deliver
+them; the binding reports for it from a later call on the calling thread, as
+the queue's waits count the files saved. A binding that keeps a cancel flag
+across calls when it is given no `Progress` makes a top `Progress` of its
+own with `PyProgress::top`.
 
 ### Test support
 
