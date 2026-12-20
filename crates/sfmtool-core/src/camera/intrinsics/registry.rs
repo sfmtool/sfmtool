@@ -125,6 +125,17 @@ macro_rules! camera_models {
             }
         }
 
+        /// Every fixed-arity model, as its model-name string and its parameter
+        /// names in declaration order, in the order the registry declares the
+        /// models.
+        ///
+        /// The custom models are not in it: their parameter names depend on a
+        /// camera's coefficient count, so only
+        /// [`CameraModel::parameter_names`] on a camera of one can list them.
+        pub const FIXED_ARITY_CAMERA_MODELS: &[(&str, &[&str])] = &[
+            $( ($fx_name, &[$( stringify!($field) ),+]), )+
+        ];
+
         /// A fixed-arity model looked up by its model-name string: the name as
         /// the registry holds it and its parameter names in declaration order,
         /// or `None` for a name that is not a fixed-arity model (a custom model
@@ -136,10 +147,10 @@ macro_rules! camera_models {
         pub(crate) fn fixed_arity_model_by_name(
             model: &str,
         ) -> Option<(&'static str, &'static [&'static str])> {
-            match model {
-                $( $fx_name => Some(($fx_name, &[$( stringify!($field) ),+])), )+
-                _ => None,
-            }
+            FIXED_ARITY_CAMERA_MODELS
+                .iter()
+                .find(|(name, _)| *name == model)
+                .copied()
         }
 
         /// Deserialize a fixed-arity model, reading each field by its own name.

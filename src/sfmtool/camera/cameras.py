@@ -5,6 +5,9 @@
 
 import numpy as np
 
+from .._sfmtool.fileio import COLMAP_CAMERA_MODEL_NAMES
+from .._sfmtool.geometry import camera_model_parameter_names
+
 # Parameter names that represent focal length or principal point (as opposed
 # to distortion coefficients). Used by callers that need to treat the two
 # groups differently — e.g. resolution scaling, schema validation.
@@ -18,120 +21,23 @@ FOCAL_PRINCIPAL_PARAM_NAMES = frozenset(
     }
 )
 
-_CAMERA_PARAM_NAMES = {
-    "PINHOLE": [
-        "focal_length_x",
-        "focal_length_y",
-        "principal_point_x",
-        "principal_point_y",
-    ],
-    "SIMPLE_PINHOLE": [
-        "focal_length",
-        "principal_point_x",
-        "principal_point_y",
-    ],
-    "SIMPLE_RADIAL": [
-        "focal_length",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-    ],
-    "RADIAL": [
-        "focal_length",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-        "radial_distortion_k2",
-    ],
-    "OPENCV": [
-        "focal_length_x",
-        "focal_length_y",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-        "radial_distortion_k2",
-        "tangential_distortion_p1",
-        "tangential_distortion_p2",
-    ],
-    "OPENCV_FISHEYE": [
-        "focal_length_x",
-        "focal_length_y",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-        "radial_distortion_k2",
-        "radial_distortion_k3",
-        "radial_distortion_k4",
-    ],
-    "FULL_OPENCV": [
-        "focal_length_x",
-        "focal_length_y",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-        "radial_distortion_k2",
-        "tangential_distortion_p1",
-        "tangential_distortion_p2",
-        "radial_distortion_k3",
-        "radial_distortion_k4",
-        "radial_distortion_k5",
-        "radial_distortion_k6",
-    ],
-    "SIMPLE_RADIAL_FISHEYE": [
-        "focal_length",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-    ],
-    "RADIAL_FISHEYE": [
-        "focal_length",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-        "radial_distortion_k2",
-    ],
-    "THIN_PRISM_FISHEYE": [
-        "focal_length_x",
-        "focal_length_y",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k1",
-        "radial_distortion_k2",
-        "tangential_distortion_p1",
-        "tangential_distortion_p2",
-        "radial_distortion_k3",
-        "radial_distortion_k4",
-        "thin_prism_sx1",
-        "thin_prism_sy1",
-    ],
-    "RAD_TAN_THIN_PRISM_FISHEYE": [
-        "focal_length_x",
-        "focal_length_y",
-        "principal_point_x",
-        "principal_point_y",
-        "radial_distortion_k0",
-        "radial_distortion_k1",
-        "radial_distortion_k2",
-        "radial_distortion_k3",
-        "radial_distortion_k4",
-        "radial_distortion_k5",
-        "tangential_distortion_p0",
-        "tangential_distortion_p1",
-        "thin_prism_s0",
-        "thin_prism_s1",
-        "thin_prism_s2",
-        "thin_prism_s3",
-    ],
-}
+# Each camera model's parameter names, in the order the camera model registry
+# in the Rust core declares them, for the models whose parameter list is fixed.
+_PARAMETER_NAMES = camera_model_parameter_names()
 
-# Canonical COLMAP camera-model vocabulary accepted by every `--camera-model`
-# flag (`solve`, `match`, `camrig create`). Sourced from the parameter-name
-# table so the commands cannot drift apart.
+# Canonical COLMAP camera-model vocabulary accepted by the `--camera-model`
+# flag of `solve`, `match`, `to-colmap-db` and `camrig create`: COLMAP's own
+# models, as `sfmtool-colmap` lists them, in the order of their COLMAP model
+# IDs.
 #
 # sfmtool's own non-COLMAP models (`EQUIRECTANGULAR`, `EQUIDISTANT_FISHEYE`)
 # are deliberately absent: the flag feeds `pycolmap.CameraModelId`, which only
 # knows COLMAP's models.
-CAMERA_MODEL_NAMES = tuple(_CAMERA_PARAM_NAMES)
+CAMERA_MODEL_NAMES = COLMAP_CAMERA_MODEL_NAMES
+
+# The parameter names of each COLMAP model, which are also the order of
+# COLMAP's positional parameter array.
+_CAMERA_PARAM_NAMES = {model: _PARAMETER_NAMES[model] for model in CAMERA_MODEL_NAMES}
 
 # sfmtool-native (non-COLMAP) camera models, with their parameter names. These
 # are storable in `.sfmr` and understood by the Rust core, but have to cross
@@ -144,11 +50,7 @@ EQUIDISTANT_FISHEYE = "EQUIDISTANT_FISHEYE"
 EQUIDISTANT_FISHEYE_CARRIER = "SIMPLE_RADIAL_FISHEYE"
 
 _NATIVE_CAMERA_PARAM_NAMES = {
-    EQUIDISTANT_FISHEYE: [
-        "focal_length",
-        "principal_point_x",
-        "principal_point_y",
-    ],
+    EQUIDISTANT_FISHEYE: _PARAMETER_NAMES[EQUIDISTANT_FISHEYE],
 }
 
 # sfmtool's spline models: a distortion-free base (equidistant / pinhole) plus

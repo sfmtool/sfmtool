@@ -414,8 +414,6 @@ def _print_reconstruction_summary(recon: SfmrReconstruction, label: str) -> None
 
 def _compare_cameras(recon1: SfmrReconstruction, recon2: SfmrReconstruction) -> None:
     """Compare camera intrinsics between two reconstructions."""
-    from ..camera.cameras import _CAMERA_PARAM_NAMES
-
     cameras1 = recon1.cameras
     cameras2 = recon2.cameras
 
@@ -453,17 +451,12 @@ def _compare_cameras(recon1: SfmrReconstruction, recon2: SfmrReconstruction) -> 
         params1 = cam1.parameters
         params2 = cam2.parameters
 
-        # Build ordered key list from canonical orders of both models
-        canonical1 = _CAMERA_PARAM_NAMES.get(cam1.model, [])
-        canonical2 = _CAMERA_PARAM_NAMES.get(cam2.model, [])
-        # Start with canonical order of reference, then add target-only params in order
-        all_keys = list(canonical1)
-        for k in canonical2:
+        # The reference's parameters in its model's order, then the
+        # target-only ones in the target model's order.
+        all_keys = list(cam1.parameter_names)
+        for k in cam2.parameter_names:
             if k not in all_keys:
                 all_keys.append(k)
-        # Append any unexpected keys not in either canonical list
-        extra = sorted((set(params1.keys()) | set(params2.keys())) - set(all_keys))
-        all_keys.extend(extra)
 
         name_width = max(len(k) for k in all_keys)
         header = f"    {'Parameter':<{name_width}}  {'Reference':>14}  {'Target':>14}  {'Diff':>14}"

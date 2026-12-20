@@ -452,7 +452,7 @@ A leading `_` on a Python module, function, class, constant or attribute name
 means the name is internal to `sfmtool`: it is not public API. A name with no
 `_`, reached by a path with no `_`-prefixed component, is public API. Code
 inside `src/sfmtool/` may import an internal name from any other subpackage
-(`_commands/match.py` imports `feature_match._run`, and `analyze/summary.py`
+(`_commands/match.py` imports `feature_match._run`, and `camrig/create.py`
 imports `camera.cameras._CAMERA_PARAM_NAMES`). Code outside the package, such
 as `scripts/`, the docs, spec examples and users' code, does not import
 internal names. A test may import an internal name when that name is what it

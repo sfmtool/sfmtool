@@ -421,11 +421,11 @@ the transform calls `SfmrReconstruction.switch_camera_model`
 ([`xform/_switch_camera_model.py`](../../../../src/sfmtool/xform/_switch_camera_model.py)).
 
 The first comma-separated field is the model, case-insensitive: any COLMAP lens
-model in `_CAMERA_PARAM_NAMES` (`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`,
+model in `CAMERA_MODEL_NAMES` (`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`,
 `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, ...), `EQUIDISTANT_FISHEYE`,
 `SFMTOOL_FISHEYE` or `SFMTOOL_PINHOLE`. The two spline models are targets here
 and nowhere else: they are still never a `solve` or `match` camera model, which
-is why `_CAMERA_PARAM_NAMES` leaves them out. `EQUIRECTANGULAR` is not a target.
+is why `CAMERA_MODEL_NAMES` leaves them out. `EQUIRECTANGULAR` is not a target.
 The other fields are `key=value`:
 
 | Key | Default | Meaning |

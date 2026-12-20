@@ -687,5 +687,11 @@ fn extract_colmap_rigs_frames(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_colmap_binary, m)?)?;
     m.add_function(wrap_pyfunction!(write_colmap_binary, m)?)?;
+    // COLMAP's camera models, in the order of their COLMAP model IDs: the
+    // models a camera is written to COLMAP as without a carrier.
+    m.add(
+        "COLMAP_CAMERA_MODEL_NAMES",
+        pyo3::types::PyTuple::new(m.py(), colmap_io::colmap_camera_model_names())?,
+    )?;
     Ok(())
 }

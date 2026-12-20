@@ -65,16 +65,8 @@ def _image_phase(progress: Progress | None, image_name: str) -> Phase | nullcont
 
 def _print_camera_params(label: str, cam) -> None:
     """Print camera model and parameters in a compact table."""
-    from .camera.cameras import _CAMERA_PARAM_NAMES
-
     params = cam.parameters
-    canonical_order = _CAMERA_PARAM_NAMES.get(cam.model)
-    if canonical_order is not None:
-        keys = list(canonical_order)
-        extra = sorted(set(params.keys()) - set(keys))
-        keys.extend(extra)
-    else:
-        keys = list(params.keys())
+    keys = cam.parameter_names
 
     print(f"  {label}: {cam.model} {cam.width}x{cam.height}")
     if keys:
@@ -82,9 +74,7 @@ def _print_camera_params(label: str, cam) -> None:
         print(f"    {'Parameter':<{name_width}}  {'Value':>14}")
         print(f"    {'-' * name_width}  {'-' * 14}")
         for key in keys:
-            val = params.get(key)
-            if val is not None:
-                print(f"    {key:<{name_width}}  {val:>14.6f}")
+            print(f"    {key:<{name_width}}  {params[key]:>14.6f}")
 
 
 def _features_in_frame(

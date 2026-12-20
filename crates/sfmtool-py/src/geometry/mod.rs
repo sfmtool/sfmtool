@@ -43,7 +43,7 @@ pub use rot_quaternion::PyRotQuaternion;
 pub use se3_transform::PySe3Transform;
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyCameraIntrinsics>()?;
+    camera_intrinsics::register(m)?;
     m.add_class::<PyRigidTransform>()?;
     m.add_class::<PyRotQuaternion>()?;
     m.add_class::<PySe3Transform>()?;

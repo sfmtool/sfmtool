@@ -30,7 +30,7 @@ pub mod warp_map;
 pub use distortion::PixelJacobian;
 pub use intrinsics::{
     CameraIntrinsics, CameraIntrinsicsError, CameraModel, ImageIntrinsicsList, IntrinsicAdjustment,
-    RollingShutter, RollingShutterScanlines,
+    RollingShutter, RollingShutterScanlines, FIXED_ARITY_CAMERA_MODELS,
 };
 pub use mipmap::{
     build_mipmaps, check_mipmap, photograph_layout, region_layout, BuiltMipmap, ExpectedMipLevel,

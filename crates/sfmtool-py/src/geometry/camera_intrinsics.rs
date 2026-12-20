@@ -6,13 +6,13 @@
 use std::collections::BTreeMap;
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyType};
+use pyo3::types::{PyDict, PyTuple, PyType};
 
 use crate::helpers::value_err;
 use sfmtool_core::camera::refit_intrinsics::{
     refit_camera_intrinsics, CameraIntrinsicsRefit, MonotoneConstraint, RefitOptions, RefitTarget,
 };
-use sfmtool_core::camera::{RollingShutter, RollingShutterScanlines};
+use sfmtool_core::camera::{RollingShutter, RollingShutterScanlines, FIXED_ARITY_CAMERA_MODELS};
 use sfmtool_core::CameraIntrinsics;
 use sfmtool_sfmr_format::SfmrCamera;
 
@@ -150,6 +150,22 @@ impl PyCameraIntrinsics {
             params_dict.set_item(key, value)?;
         }
         Ok(params_dict)
+    }
+
+    /// The model's parameter names in the order the camera model registry
+    /// declares them, which is the order a parameter table prints them in.
+    ///
+    /// They are the keys of :attr:`parameters`, which that dict holds in
+    /// sorted order instead. For an ``SFMTOOL_FISHEYE`` or ``SFMTOOL_PINHOLE``
+    /// camera the ``bspline_c{i}`` names come last, by coefficient index.
+    #[getter]
+    fn parameter_names(&self) -> Vec<String> {
+        self.inner
+            .model
+            .parameter_names()
+            .into_iter()
+            .map(|name| name.into_owned())
+            .collect()
     }
 
     /// The image's rolling shutter, ``(scanlines, (wx, wy, wz))`` with
@@ -779,4 +795,27 @@ pub(crate) fn monotone_constraint_to_py<'py>(
     d.set_item("active_angles", constraint.active_angles)?;
     d.set_item("range_deg", constraint.range_deg.map(|[a, b]| (a, b)))?;
     Ok(d)
+}
+
+/// The parameter names of every camera model whose parameter list is fixed, as
+/// a dict from the model name to a tuple of its parameter names, both in the
+/// order the camera model registry declares them.
+///
+/// ``SFMTOOL_FISHEYE`` and ``SFMTOOL_PINHOLE`` are not keys: their parameter
+/// names depend on a camera's coefficient count, so read them from
+/// :attr:`CameraIntrinsics.parameter_names` on a camera of one. A new dict on
+/// every call.
+#[pyfunction]
+pub fn camera_model_parameter_names(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+    let dict = PyDict::new(py);
+    for (camera_model, names) in FIXED_ARITY_CAMERA_MODELS {
+        dict.set_item(*camera_model, PyTuple::new(py, *names)?)?;
+    }
+    Ok(dict)
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyCameraIntrinsics>()?;
+    m.add_function(wrap_pyfunction!(camera_model_parameter_names, m)?)?;
+    Ok(())
 }
