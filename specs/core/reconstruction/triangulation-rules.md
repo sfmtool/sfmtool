@@ -426,7 +426,8 @@ made it; then a share of the observations, drawn at random, is moved to a pixel
 drawn uniformly over the frame. Both fits run with cheirality and its prune on,
 the consensus fit at 2 px. The position error is relative: the distance from the
 ground truth's point over that point's mean distance from the cameras that see
-it. *Residual* is the median pixel residual over the placed points' kept
+it, given in thousandths for the median and as a fraction for the worst
+point. *Residual* is the median pixel residual over the placed points' kept
 observations -- every one under the fit over every observation, those neither
 disagreeing nor pruned under the consensus fit -- which is the noise level the
 passes would read at a start made by each. *Named* is the share of the moved
@@ -434,7 +435,7 @@ observations, those more than 2 px from where they were, that the consensus fit
 names, over the tracks it gives a consensus and over every track; *clean named*
 is the share of the unmoved observations it names.
 
-| ground truth | moved | every: placed | rel. error, median (10⁻³) | worst | residual (px) | consensus: placed | no consensus | rel. error, median (10⁻³) | worst | residual (px) | named, tracks with a consensus | named, all | clean named |
+| ground truth | moved | every: placed | rel. error, median (10⁻³) | rel. error, worst | residual (px) | consensus: placed | no consensus | rel. error, median (10⁻³) | rel. error, worst | residual (px) | named, tracks with a consensus | named, all | clean named |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | seoul_bull_sculpture | 0% | 274 | 0.08 | 0.04 | 0.10 | 274 | 0 | 0.08 | 0.04 | 0.10 | n/a | n/a | 0.00% |
 | seoul_bull_sculpture | 10% | 268 | 0.25 | 0.99 | 0.18 | 266 | 8 | 0.14 | 0.08 | 0.10 | 100.0% | 88.8% | 0.00% |
@@ -463,7 +464,7 @@ rest of their track and are named. With observations moved, the fit over every
 observation puts the median point 0.25 to 568 thousandths of its distance off,
 its worst about one whole distance off, and its residual reads 12 to 454 px from
 20% moved on, where the clean reconstructions' is 0.06 to 0.16 px. The consensus
-fit keeps the median error at 1.0 to 4.3 times the clean one, its worst at 0.01
+fit keeps the median error at 1.0 to 4.3 times the clean one, its worst at 0.00
 to 0.13 of the distance on the seoul bull, dino and seattle backyard (0.00 to
 0.04 clean) and 0.51 to 0.92 on Kerry Park, whose far points are poorly placed
 even clean (0.52), and its residual at the clean level. On every track it gives
