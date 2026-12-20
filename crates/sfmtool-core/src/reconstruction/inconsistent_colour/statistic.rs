@@ -270,26 +270,50 @@ fn leave_one_out_consensus(
 /// carried through the encoding at the consensus colour, times the
 /// consensus factor, plus the image's record error. Returns it with the
 /// consensus factor.
+///
+/// With `gain_divided`, for a view with a gain common to its channels
+/// divided out of its light, the terms are those the division leaves: no
+/// common leftover, and of the record error the part not common to the
+/// channels. A gain is read from the light summed over the channels, so a
+/// record error of `e_c` stops in channel `c`, which every view of the
+/// image shares, moves it by `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of
+/// the linear light at the consensus colour; the image's trend divides
+/// that out, and `e_c − Σ_d ℓ_d e_d` is left in each channel.
 fn model_variance(
     consensus: [f32; 3],
     others: usize,
     record_variance: [f32; 3],
     model: &ErrorModel,
+    gain_divided: bool,
 ) -> ([f32; 3], f32) {
-    model_variance_at(
-        consensus.map(levels_per_stop),
-        others,
-        record_variance,
-        model,
-    )
+    let a = consensus.map(levels_per_stop);
+    if !gain_divided {
+        return model_variance_at(a, others, record_variance, [0.0; 3], model);
+    }
+    let light = consensus.map(|e| sfmtool_sfmr_format::colour_srgb_decode(e.max(0.0)));
+    let total: f32 = light.iter().sum();
+    let shares = if total > 0.0 {
+        light.map(|l| l / total)
+    } else {
+        [0.0; 3]
+    };
+    let divided = ErrorModel {
+        common_stops: 0.0,
+        ..*model
+    };
+    model_variance_at(a, others, record_variance, shares, &divided)
 }
 
 /// [`model_variance`] given the stored levels per stop of gain `a` at the
-/// consensus colour ([`levels_per_stop`] of each channel).
+/// consensus colour ([`levels_per_stop`] of each channel) and each
+/// channel's share `shares` of the gain divided out of the view, all zero
+/// where none is. The record errors of the three channels are taken as
+/// independent.
 fn model_variance_at(
     a: [f32; 3],
     others: usize,
     record_variance: [f32; 3],
+    shares: [f32; 3],
     model: &ErrorModel,
 ) -> ([f32; 3], f32) {
     let factor = consensus_factor(others);
@@ -301,8 +325,11 @@ fn model_variance_at(
         let u = BASIS[p];
         let common = (u[0] * a[0] + u[1] * a[1] + u[2] * a[2]).powi(2);
         let chromatic: f32 = (0..3).map(|c| u[c] * u[c] * a[c] * a[c]).sum();
+        // The plane moves by `Σ_c u_c a_c (e_c − Σ_d ℓ_d e_d)`, which is
+        // `Σ_c (u_c a_c − ℓ_c w) e_c` with `w = Σ_d u_d a_d`.
+        let w = u[0] * a[0] + u[1] * a[1] + u[2] * a[2];
         let record: f32 = (0..3)
-            .map(|c| u[c] * u[c] * a[c] * a[c] * record_variance[c])
+            .map(|c| (u[c] * a[c] - shares[c] * w).powi(2) * record_variance[c])
             .sum();
         (kc2 * common + kx2 * chromatic) * factor + record
     });
@@ -345,7 +372,7 @@ pub(super) fn expected_variance_at(
     record_variance: [f32; 3],
     model: &ErrorModel,
 ) -> [f32; 3] {
-    let (variance, _) = model_variance_at(a, others, record_variance, model);
+    let (variance, _) = model_variance_at(a, others, record_variance, [0.0; 3], model);
     let noise = noise_variance(others, slope2, keep, model);
     [0, 1, 2].map(|p| noise[p] + variance[p])
 }
@@ -586,7 +613,9 @@ fn with_gain_divided(view: &View, gain: f32) -> (Cow<'_, [[f32; 3]]>, Cow<'_, [f
 /// full, and of the tile's own deviation from it all but the share `1 − w`
 /// its reading's noise holds back. What that share leaves, `(1 − w)² σ_i²`,
 /// is at most a quarter of the noise of the gain's reading, `k s²/n`, itself
-/// the texels' own noise over their count, so it is left to the floors.
+/// the texels' own noise over their count, so it is left to the floors. Nor
+/// is the part of the image's record error common to the channels, which
+/// the image's trend divides out ([`model_variance`]).
 ///
 /// The regressors are, each times the consensus factor: the squared slope of
 /// the encoding; the same times `min(1, 1/s²)` for a view at `s` photograph
@@ -644,16 +673,7 @@ pub(super) fn fit_rows(
             1.0
         };
         let inverse = 1.0 / scale.max(1e-3).powi(2);
-        let divided;
-        let model = if j < gains.len() {
-            divided = ErrorModel {
-                common_stops: 0.0,
-                ..*model
-            };
-            &divided
-        } else {
-            model
-        };
+        let gain_divided = j < gains.len();
         for t in (0..texels).filter(|&t| views[j].read[t] && others[j][t] >= 1) {
             let mut state = (u64::from(point) << 40) ^ ((views[j].row as u64) << 12) ^ t as u64;
             if splitmix64(&mut state) > threshold {
@@ -666,6 +686,7 @@ pub(super) fn fit_rows(
                 usize::from(others[j][t]),
                 views[j].record_variance,
                 model,
+                gain_divided,
             );
             let slope2 = slopes[j][t];
             let mut row = ([0.0; 3], [[0.0; FIT_COLUMNS]; 3], variance);
