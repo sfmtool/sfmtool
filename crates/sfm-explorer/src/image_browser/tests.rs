@@ -696,11 +696,29 @@ fn respond(
     selected: Option<usize>,
     events: Vec<egui::Event>,
 ) -> super::ImageBrowserResponse {
+    respond_in(
+        browser,
+        ctx,
+        recon,
+        id,
+        selected,
+        events,
+        egui::vec2(3000.0, 260.0),
+    )
+}
+
+/// [`respond`] in a window of `size`.
+fn respond_in(
+    browser: &mut ImageBrowser,
+    ctx: &egui::Context,
+    recon: &SfmrReconstruction,
+    id: ReconId,
+    selected: Option<usize>,
+    events: Vec<egui::Event>,
+    size: egui::Vec2,
+) -> super::ImageBrowserResponse {
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(3000.0, 260.0),
-        )),
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
         events,
         ..Default::default()
     };
@@ -841,6 +859,88 @@ fn a_ctrl_click_on_a_thumbnail_or_the_minibar_reports_the_ctrl_click() {
         id,
         Some(0),
         vec![egui::Event::ModifiersChanged(none)],
+    );
+}
+
+/// Drag `button` from `from` to `to` across the strip in a 600-point window,
+/// one frame for the press, one for each of two moves and one for the
+/// release; returns the image each frame asked to select, in frame order.
+fn drag(
+    browser: &mut ImageBrowser,
+    ctx: &egui::Context,
+    recon: &SfmrReconstruction,
+    id: ReconId,
+    button: egui::PointerButton,
+    (from, to): (egui::Pos2, egui::Pos2),
+) -> Vec<Option<usize>> {
+    let size = egui::vec2(600.0, 260.0);
+    let none = egui::Modifiers::NONE;
+    let press = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: none,
+    };
+    let mid = from + (to - from) / 2.0;
+    [
+        vec![egui::Event::PointerMoved(from), press(from, true)],
+        vec![egui::Event::PointerMoved(mid)],
+        vec![egui::Event::PointerMoved(to)],
+        vec![press(to, false)],
+    ]
+    .into_iter()
+    .map(|events| {
+        respond_in(browser, ctx, recon, id, Some(0), events, size)
+            .selection_changed
+            .flatten()
+    })
+    .collect()
+}
+
+/// Only a left drag drives the strip: on the minibar it selects the image
+/// under the pointer as it goes, and over the thumbnails it pans them. A
+/// right or middle drag does neither.
+#[test]
+fn only_a_left_drag_scrubs_the_minibar_or_pans_the_strip() {
+    let recon = SfmrReconstruction::demo(4);
+    let id = ReconId::next();
+    let ctx = egui::Context::default();
+    let mut browser = ImageBrowser::new();
+    let size = egui::vec2(600.0, 260.0);
+    respond_in(&mut browser, &ctx, &recon, id, Some(0), Vec::new(), size);
+    assert_eq!(browser.offset_x, 0.0);
+
+    // The minibar runs along the bottom 20 points, with the play button at
+    // its left end; the drag runs from about the first eighth to the last.
+    let on_bar = (egui::pos2(60.0, 242.0), egui::pos2(560.0, 242.0));
+    // Over the thumbnails, right to left, which pans the strip forward.
+    let on_strip = (egui::pos2(500.0, 100.0), egui::pos2(100.0, 100.0));
+    for button in [egui::PointerButton::Secondary, egui::PointerButton::Middle] {
+        let selected = drag(&mut browser, &ctx, &recon, id, button, on_bar);
+        assert_eq!(
+            selected,
+            vec![None; 4],
+            "a {button:?} drag on the minibar selected"
+        );
+        drag(&mut browser, &ctx, &recon, id, button, on_strip);
+        assert_eq!(
+            browser.offset_x, 0.0,
+            "a {button:?} drag on the thumbnails panned"
+        );
+    }
+
+    let left = egui::PointerButton::Primary;
+    let selected = drag(&mut browser, &ctx, &recon, id, left, on_bar);
+    let last = recon.image_set.images.len() - 1;
+    assert_eq!(
+        selected[2],
+        Some(last),
+        "a left drag to the minibar's right end did not reach the last image: {selected:?}"
+    );
+    drag(&mut browser, &ctx, &recon, id, left, on_strip);
+    assert!(
+        browser.offset_x > 0.0,
+        "a left drag on the thumbnails did not pan"
     );
 }
 

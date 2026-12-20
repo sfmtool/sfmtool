@@ -65,19 +65,8 @@ impl ImageDetail {
             }
         }
 
-        // Drag to pan
-        // On Windows, EnableMouseInPointer makes all buttons report as Primary.
-        // Use platform-specific button state to distinguish middle/right.
-        #[cfg(target_os = "windows")]
-        let (_middle_down, secondary_down) = {
-            let state = crate::platform::windows::mouse_button_state();
-            (
-                state & crate::platform::windows::BUTTON_MIDDLE != 0,
-                state & crate::platform::windows::BUTTON_RIGHT != 0,
-            )
-        };
-        #[cfg(not(target_os = "windows"))]
-        let (_middle_down, secondary_down) = (false, false);
+        // Drag to pan, or with the right button to zoom.
+        let (_, secondary_down) = platform::middle_and_secondary_down(ui.ctx());
 
         // Motion counts as a drag only once egui has ruled a click out, as
         // `dragged()` does, so a right-click that moves a little opens the

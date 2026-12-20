@@ -4056,14 +4056,14 @@ turned into for egui (`platform::gesture_scroll_events`), and the panels that
 read the gestures themselves read it as the trackpad scroll of a platform
 without them.
 
-The 3D viewport tells a middle drag from a right drag by that button state
-alone: a middle drag pans and a right drag zooms only when
-`platform::windows::mouse_button_state` says that button is down, and on Linux
-and macOS it does not read the button at all. A synthetic `drag` with
-`mouse_button` `middle` or `right` sets egui's button and not that state, so
-over the 3D viewport, on every platform, it moves the camera as a left drag
-with the same modifiers does. Shift for a pan and Ctrl for a zoom are read from
-egui and work.
+The 3D viewport and Image Detail tell a middle or right drag from a left one
+by `platform::middle_and_secondary_down`, which on Windows reads that button
+state alone and on Linux and macOS reads egui's buttons. A synthetic `drag`
+with `mouse_button` `middle` or `right` sets egui's button and not the
+Windows state, so on Windows it moves the 3D camera, or pans Image Detail's
+photograph, as a left drag with the same modifiers does, and on Linux and
+macOS it pans or zooms as the real button does. Shift for a pan and Ctrl for
+a zoom are read from egui and work on every platform.
 
 ### `get_window_layout`
 
