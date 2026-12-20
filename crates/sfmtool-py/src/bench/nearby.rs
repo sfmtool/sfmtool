@@ -55,6 +55,16 @@ use crate::spatial::kdf::PyLazyKdForest;
 ///         to the reconstruction's by name.
 ///     sift: One ``.sift`` path per image of the reconstruction, in its order,
 ///         whose descriptors are read, row for row with the keypoints.
+///     progress: A :class:`sfmtool.progress.Progress` that receives the count
+///         of ``.sift`` files read, as ``image``, and stops the reads when it
+///         is cancelled.
+///
+/// Raises:
+///     ValueError: an input that does not fit the reconstruction, such as one
+///         whose count is not its image count.
+///     OSError: a ``.sift`` file cannot be read, as
+///         ``sfmtool.fileio.read_sift`` raises it.
+///     InterruptedError: ``progress`` was cancelled.
 #[pyclass(name = "NearbyTrackSources", module = "sfmtool.bench", frozen)]
 pub struct PyNearbyTrackSources {
     image_count: usize,
@@ -68,7 +78,8 @@ pub struct PyNearbyTrackSources {
 #[pymethods]
 impl PyNearbyTrackSources {
     #[new]
-    #[pyo3(signature = (edited, *, forest = None, keypoints = None, matches = None, sift = None))]
+    #[pyo3(signature = (edited, *, forest = None, keypoints = None, matches = None, sift = None,
+                        progress = None))]
     fn new(
         py: Python<'_>,
         edited: &PyEditedReconstruction,
@@ -76,6 +87,7 @@ impl PyNearbyTrackSources {
         keypoints: Option<&Bound<'_, PyList>>,
         matches: Option<&PyMatchesFile>,
         sift: Option<Vec<PathBuf>>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
         let names: Vec<&str> = edited
             .inner
@@ -115,23 +127,33 @@ impl PyNearbyTrackSources {
         let mut descriptors = None;
         if let Some(paths) = sift {
             count_of("sift", paths.len())?;
-            let read = py
-                .detach(|| {
-                    paths
-                        .par_iter()
-                        .map(|path| {
-                            read_sift_features(path, &sfmtool_core::progress::Progress::none())
-                                .map_err(|e| (path, e))
-                        })
-                        .collect::<Result<Vec<_>, _>>()
-                })
-                .map_err(|(path, e)| {
-                    fault_to_py(
-                        e.fault(),
-                        format!("{}: {e}", path.display()),
-                        Direction::Read,
-                    )
-                })?;
+            // The reads run on the rayon pool, so the signal handlers are
+            // polled from this thread. Each read gets the cancellation but
+            // not the reports, which would overwrite one another; the count
+            // of files read is taken and reported under one lock.
+            let read = run(py, progress.as_deref(), Watch::Polled, |p| {
+                let total = paths.len() as u64;
+                p.count(0, Some(total), "image");
+                let reading = p.silenced();
+                let done = std::sync::Mutex::new(0u64);
+                paths
+                    .par_iter()
+                    .map(|path| {
+                        let features = read_sift_features(path, &reading).map_err(|e| (path, e))?;
+                        let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
+                        *done += 1;
+                        p.count(*done, Some(total), "image");
+                        Ok(features)
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })?
+            .map_err(|(path, e)| {
+                fault_to_py(
+                    e.fault(),
+                    format!("{}: {e}", path.display()),
+                    Direction::Read,
+                )
+            })?;
             if keypoints.is_none() {
                 keypoints = Some(
                     read.iter()

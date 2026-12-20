@@ -973,6 +973,7 @@ fn a_pixel_and_a_radius_find_the_patch_through_the_sift_file() {
         center,
         radius,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(indexed.feature_rows, expected);
@@ -996,6 +997,7 @@ fn a_pixel_and_a_radius_find_the_patch_through_the_sift_file() {
         center,
         radius,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(unindexed.feature_rows, expected);
@@ -1021,9 +1023,31 @@ fn a_pixel_and_a_radius_find_the_patch_through_the_sift_file() {
         center,
         radius,
         &params(),
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(reused.matches, indexed.matches);
+
+    // A cancelled `Progress` stops the one read whose cost grows with the
+    // file, the unindexed image's descriptors, with a cancel and no answer.
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let cancelled = constellation_at_pixel(
+        &forest,
+        &sources,
+        &QueryImage {
+            sift_path: &sift_path,
+            keypoints: Some(&keypoints),
+            image_index: None,
+        },
+        center,
+        radius,
+        &params(),
+        &Progress::none().cancelled_by(&flag),
+    );
+    assert!(
+        matches!(cancelled, Err(KdfError::Cancelled(_))),
+        "{cancelled:?}"
+    );
 }
 
 /// Rows of image 0 inside the radius, which for this corpus are exactly the

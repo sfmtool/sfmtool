@@ -13,6 +13,8 @@ import pytest
 from sfmtool.analysis import FrameFeatures, match_frame_pair
 from sfmtool.fileio import SiftFile
 from sfmtool.geometry import CameraIntrinsics
+from sfmtool.progress import Event, Progress
+from tests.conftest import cancel_as_called
 
 WIDTH, HEIGHT = 960, 540
 
@@ -239,3 +241,21 @@ def test_from_sift_refuses_what_it_cannot_read(tmp_path: Path):
         FrameFeatures.from_sift(3)
     with pytest.raises(OSError):
         FrameFeatures.from_sift(tmp_path / "missing.sift")
+
+
+def test_from_sift_reads_under_its_progress(seoul_bull_workspace_once: Path):
+    """The read counts its `entry`s in `progress`, and a cancel that lands at
+    its first entry stops it with `InterruptedError`."""
+    path = _seoul_bull_sift_files(seoul_bull_workspace_once)[0]
+    events = []
+    frame = FrameFeatures.from_sift(path, progress=Progress(on_event=events.append))
+    assert len(frame) == len(FrameFeatures.from_sift(path))
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts and counts[-1] == (4, 4, "entry")
+
+    progress = Progress()
+    ended = cancel_as_called(
+        "from_sift", progress, lambda: FrameFeatures.from_sift(path, progress=progress)
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled

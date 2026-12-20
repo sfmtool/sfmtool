@@ -27,7 +27,7 @@ from sfmtool.fileio import (
     verify_sift_sources,
     write_kdf,
 )
-from sfmtool.progress import Progress
+from sfmtool.progress import Event, Progress
 from tests.conftest import cancel_as_called
 
 # Small enough to stay fast, wide enough that a few-hundred-byte chunk target
@@ -599,6 +599,25 @@ def test_source_verifier_uses_the_extracted_seoul_bull_sift(
 
     report = verify_sift_sources(str(valid))
     assert report["features"] == feature_count
+
+    # `progress` counts the one image checked, and a cancel that lands at
+    # its first event stops the check.
+    events = []
+    assert (
+        verify_sift_sources(str(valid), progress=Progress(on_event=events.append))
+        == report
+    )
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts == [(0, 1, "image"), (1, 1, "image")]
+    progress = Progress()
+    ended = cancel_as_called(
+        "verify_sift_sources",
+        progress,
+        lambda: verify_sift_sources(str(valid), progress=progress),
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
+
     geometry = LazyKdForest(str(valid)).resolve_feature_geometry([3, 0, 3])
     np.testing.assert_array_equal(geometry[:, 0], sources["positions"][[3, 0, 3]])
     np.testing.assert_array_equal(geometry[:, 1:], sources["affine_shapes"][[3, 0, 3]])

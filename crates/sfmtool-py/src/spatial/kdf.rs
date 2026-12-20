@@ -495,6 +495,9 @@ impl PyLazyKdForest {
     ///         towards, so `refit="center_weighted"` needs nothing further.
     ///     radius: Patch radius in that image's pixels.
     ///     image_index: Its index in the file's image table, when indexed.
+    ///     progress: A `sfmtool.progress.Progress` that the read of the
+    ///         `.sift` file's descriptors, for an image not indexed, reports
+    ///         its `entry` count to and stops at when it is cancelled.
     ///     Remaining arguments are as `constellation_query`.
     ///
     /// Returns:
@@ -502,6 +505,9 @@ impl PyLazyKdForest {
     ///     built from), `feature_ids` (their corpus IDs, empty when the image
     ///     is not indexed) and `matches`, the list `constellation_query`
     ///     returns.
+    ///
+    /// Raises:
+    ///     InterruptedError: `progress` was cancelled.
     #[pyo3(signature = (sift_path, center, radius, *, image_index=None,
                         k=DEFAULTS.k, max_leaf_checks=DEFAULTS.max_leaf_checks,
                         threshold_px=DEFAULTS.threshold_px, iterations=DEFAULTS.iterations,
@@ -510,7 +516,7 @@ impl PyLazyKdForest {
                         same_image_ratio=DEFAULTS.same_image_ratio,
                         min_inliers=DEFAULTS.min_inliers, max_scale=DEFAULTS.max_scale,
                         refit=DEFAULT_REFIT, refit_sigma=DEFAULT_REFIT_SIGMA,
-                        seed=DEFAULTS.seed))]
+                        seed=DEFAULTS.seed, progress=None))]
     #[allow(clippy::too_many_arguments)]
     fn constellation_at_pixel<'py>(
         &self,
@@ -531,6 +537,7 @@ impl PyLazyKdForest {
         refit: &str,
         refit_sigma: f64,
         seed: u64,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Py<PyDict>> {
         super::constellation_query::at_pixel(
             py,
@@ -554,6 +561,7 @@ impl PyLazyKdForest {
                 refit_sigma,
                 seed,
             },
+            progress.as_deref(),
         )
     }
 

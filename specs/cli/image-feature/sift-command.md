@@ -274,7 +274,14 @@ low-risk overlaps:
   mask an exception already unwinding), and `SiftWriteQueue::Drop` awaits any
   stragglers as a structural backstop — a spawned save never outlives the
   queue, so an error mid-stream can't leave a half-written `.sift` racing the
-  next step.
+  next step. Each wait runs Python's signal handlers every 50 ms, so a
+  Ctrl+C while `image_files_to_sift_files` waits for a save raises from the
+  wait and cancels the queue: a save not yet started does not start, and
+  one writing stops between two entries and leaves the file that was at its
+  path, if any, as it was. A queue can take a `progress=` when it is made,
+  which its saves are cancelled by and its waits count the files saved in;
+  `image_files_to_sift_files` takes no `Progress`, so it makes its queue
+  without one.
 
 Why both the decode and the save are worth hiding: they are **fixed per-image
 costs that do not shrink with core count**, while the rayon extract does.

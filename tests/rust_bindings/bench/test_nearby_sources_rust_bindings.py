@@ -273,3 +273,27 @@ def test_each_source_runs_under_the_callers_progress(pyramids, query, sources):
     ):
         with pytest.raises(InterruptedError):
             source(edited, pyramids, sources, image, pixel, progress=stopped)
+
+
+def test_the_sift_reads_count_the_images_and_stop_when_cancelled(embedded):  # noqa: F811
+    """`progress` counts the `.sift` files read, one per image, in increasing
+    order up to every image, and a cancelled `progress` stops the reads with
+    `InterruptedError`."""
+    paths = sift_paths(embedded)
+    events = []
+    built = bench.NearbyTrackSources(
+        EditedReconstruction(embedded),
+        sift=paths,
+        progress=Progress(on_event=events.append),
+    )
+    assert built.has_guided
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts[-1] == (len(paths), len(paths), "image")
+    assert [c[0] for c in counts] == list(range(len(paths) + 1))
+
+    progress = Progress()
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        bench.NearbyTrackSources(
+            EditedReconstruction(embedded), sift=paths, progress=progress
+        )

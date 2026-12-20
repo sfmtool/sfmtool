@@ -94,7 +94,7 @@ pub struct PatchConstellation { pub feature_rows: Vec<u32>,
                                 pub matches: Vec<ConstellationMatch> }
 
 pub fn constellation_at_pixel<I, F>(index: &I, sources: &F, image: &QueryImage<'_>,
-    center: [f32; 2], radius: f32, params: &ConstellationParams)
+    center: [f32; 2], radius: f32, params: &ConstellationParams, progress: &Progress)
     -> Result<PatchConstellation, KdfError>
 where I: NeighborIndex<u8> + ?Sized, F: FeatureSources + ?Sized;
 
@@ -159,6 +159,12 @@ bench](../bench/editable-track.md) searches through.
 answer differently, and keeps for itself the one thing it adds: the fallback for
 an image the corpus does **not** index, whose descriptors have to come out of
 the `.sift` file because the corpus has none of them.
+
+**Why `constellation_at_pixel` takes a `Progress`.** That fallback reads the
+`.sift` file's descriptor entry with `read_sift_partial`, a read whose cost
+grows with the file and which takes a `Progress`, so the query passes its own
+down: the read counts its `entry`s and a cancel stops it with
+`KdfError::Cancelled`.
 
 **Why the centre is part of the constellation and not of the params.** It is a
 fact about the patch, as the positions are, and the two `*_at_pixel` /
@@ -230,6 +236,7 @@ the consensus is reported, not how it is gathered.
 use sfmtool_core::features::kdforest::{
     constellation_at_pixel, ConstellationParams, LazyKdForestU8, QueryImage,
 };
+use sfmtool_core::progress::Progress;
 let forest = LazyKdForestU8::open("capture.kdf".as_ref(), Default::default())?;
 let found = constellation_at_pixel(
     &forest,
@@ -239,6 +246,7 @@ let found = constellation_at_pixel(
     [812.0, 430.0],
     64.0,
     &ConstellationParams::default(),
+    &Progress::none(),
 )?;
 for candidate in &found.matches {
     println!("image {} with {} inliers", candidate.image_index, candidate.inliers);
@@ -581,8 +589,12 @@ build than the query does to answer.
 `constellation_at_pixel(sift_path, center, radius, *, image_index=None, ...)`
 returns one dict with `feature_rows` (the `.sift` rows the constellation was
 built from), `feature_ids` (their corpus IDs, empty when the image is not
-indexed) and `matches`. The `KdForest` forms take `sources` as an extra
-positional argument, after `positions` and after `radius` respectively.
+indexed) and `matches`. Its keyword `progress=None`, a
+`sfmtool.progress.Progress`, is passed to the read of the `.sift` file's
+descriptors for an image the corpus does not index, which counts its `entry`s
+in it and stops at a cancel, raising `InterruptedError`. The `KdForest` forms
+take `sources` as an extra positional argument, after `positions` and after
+`radius` respectively.
 
 `radius_for_feature_count(image_width, image_height, keypoint_count, target)` is
 a free function on the same module, next to the forest classes, and returns the

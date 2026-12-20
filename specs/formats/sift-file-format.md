@@ -572,7 +572,17 @@ The code that reads, writes and verifies `.sift` files is:
   `read_sift`, `read_sift_partial`, `write_sift` and `verify_sift` take
   `progress=None`, a `sfmtool.progress.Progress` that receives the count of
   `entry`s and stops the call when it is cancelled, which then raises
-  `InterruptedError`. `write_sift(path, data, zstd_level=5, progress=None)`
+  `InterruptedError`. `SiftFile`'s `read_*` methods take a keyword
+  `progress=None` too, which a call that reads the file passes to the read;
+  a call answered from the data an earlier whole-file read kept reads
+  nothing and leaves it alone. `SiftWriteQueue(lookahead=2, progress=None)`
+  takes its `Progress` when it is made and keeps it for its life: each save
+  holds its cancel flag, and a cancel stops each save still pending, one not
+  yet started before it creates anything and one writing between two
+  entries, leaving the file that was at its path, if any, as it was; the
+  call that waits for the saves counts the files saved as `file` and, once
+  the queue is cancelled, raises `InterruptedError`.
+  `write_sift(path, data, zstd_level=5, progress=None)`
   and `SiftWriteQueue.submit` parse and check `data` with the Rust functions
   above and raise `ValueError` for what they refuse, `TypeError` for an array
   of the wrong dtype and `KeyError` for a missing key, all before anything is

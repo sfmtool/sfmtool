@@ -24,6 +24,7 @@ use sfmtool_sift_format::SiftError;
 use super::distance::ForestScalar;
 use super::neighbor_index::NeighborIndex;
 use super::{FeatureGeometry, FeatureOrigin, KdfError, LazyKdForest};
+use crate::progress::Progress;
 
 #[cfg(test)]
 mod tests;
@@ -949,6 +950,10 @@ pub fn radius_for_feature_count(
 /// `center` selects the constellation and is then carried inside it, so the
 /// reported warp is fitted towards the pixel that was asked about, as
 /// [`ConstellationParams::refit`] says.
+///
+/// `progress` is passed to the read of the `.sift` file's descriptors, the
+/// one read here whose cost grows with the file, which stops with
+/// [`KdfError::Cancelled`] when it is cancelled.
 pub fn constellation_at_pixel<I, F>(
     index: &I,
     sources: &F,
@@ -956,6 +961,7 @@ pub fn constellation_at_pixel<I, F>(
     center: [f32; 2],
     radius: f32,
     params: &ConstellationParams,
+    progress: &Progress,
 ) -> Result<PatchConstellation, KdfError>
 where
     I: NeighborIndex<u8> + ?Sized,
@@ -976,7 +982,7 @@ where
     }
 
     let rows = keypoints.within(center, radius);
-    let descriptors = read_sift_rows(image.sift_path, &rows)?;
+    let descriptors = read_sift_rows(image.sift_path, &rows, progress)?;
     let positions: Vec<[f32; 2]> = rows
         .iter()
         .map(|&row| keypoints.positions[row as usize])
@@ -1053,16 +1059,12 @@ where
 /// costs the file's descriptors up to the highest selected row. It is the
 /// fallback for an image the corpus does not index; an indexed image reads its
 /// descriptors from the corpus instead and never lands here.
-fn read_sift_rows(path: &Path, rows: &[u32]) -> Result<Vec<u8>, KdfError> {
+fn read_sift_rows(path: &Path, rows: &[u32], progress: &Progress) -> Result<Vec<u8>, KdfError> {
     let Some(&highest) = rows.iter().max() else {
         return Ok(Vec::new());
     };
-    let data = sfmtool_sift_format::read_sift_partial(
-        path,
-        highest as usize + 1,
-        &crate::progress::Progress::none(),
-    )
-    .map_err(|e| sift_error(path, e))?;
+    let data = sfmtool_sift_format::read_sift_partial(path, highest as usize + 1, progress)
+        .map_err(|e| sift_error(path, e))?;
     let descriptors = data.descriptors;
     let dim = descriptors.ncols();
     let mut out = Vec::with_capacity(rows.len() * dim);
@@ -1084,11 +1086,12 @@ fn read_sift_rows(path: &Path, rows: &[u32]) -> Result<Vec<u8>, KdfError> {
 /// One `Result` for a caller is worth more than the extra variant an error of
 /// its own would add: an unreadable `.sift` file and an unreadable `.kdf` are
 /// the same problem to the caller, and the I/O kind is preserved so a missing
-/// file still surfaces as a missing file.
+/// file still surfaces as a missing file, and a cancelled read as a cancel.
 fn sift_error(path: &Path, err: SiftError) -> KdfError {
     match err {
         SiftError::Io(e) => KdfError::Io(e),
         SiftError::IoPath { source, .. } => KdfError::Io(source),
+        SiftError::Cancelled(cancelled) => KdfError::Cancelled(cancelled),
         other => KdfError::InvalidFormat(format!("{}: {other}", path.display())),
     }
 }

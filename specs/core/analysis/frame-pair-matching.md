@@ -364,8 +364,11 @@ stats = match_frame_pair(a, b, camera=camera)  # sfmtool.geometry.CameraIntrinsi
 `preset` with `num_trees`, `leaf_size`, `max_leaf_checks` and `seed`
 overrides, all keyword-only. `FrameFeatures.from_sift` takes a `.sift` path or
 a `SiftFile`, whose metadata it reuses, and reads the positions and
-descriptors in Rust, so no feature array crosses into Python. A `float64`
-`positions_xy` is accepted and narrowed to the `float32` the file stores.
+descriptors in Rust, so no feature array crosses into Python. Its keyword
+`progress`, a `sfmtool.progress.Progress` (default `None`), receives the
+read's count of `entry`s and stops it when cancelled, which raises
+`InterruptedError`. A `float64` `positions_xy` is accepted and narrowed to
+the `float32` the file stores.
 `match_frame_pair` takes the fields of `FramePairOptions` as keyword-only
 arguments, with the essential split's `camera` (a
 `sfmtool.geometry.CameraIntrinsics`), `tolerance_px`, `min_inliers`, `samples`
