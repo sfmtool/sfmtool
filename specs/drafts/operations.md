@@ -254,7 +254,9 @@ op's outputs are of three kinds:
     median, `ScaleFactorStatistics` (`median_absolute_deviation`,
     `max_abs_deviation_percent`, `disagrees`) in
     [`measurement_scale.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_scale.rs);
-  - Refine All Normals' median turn, `RefineNormalsReport::median_turn_deg`.
+  - Refine All Normals' median turn, `RefineNormalsReport::median_turn_deg()`,
+    which the report computes from its per-point records rather than
+    storing, so as a value it becomes a field the run fills.
 - **The narrative**: the sentence a person reads in the Action Log, built
   from the values. It replaces the three summary sentences Refine All Normals
   has today, core's `progress_info!`, the viewer's `refine_summary` and
@@ -327,11 +329,13 @@ object, so that it is stored in a file, is a file format change, made as
 
 `Progress::value(name, x)` already reports named numbers during a run
 ([gui/operation-progress.md](../gui/operation-progress.md) § "A value is not
-a message"). Bundle adjustment reports `"cost"` (`COST_VALUE`) at the start
-and end of each round's iterations, and `"noise"` and `"kept observations"`
-before a round's first cost
+a message"). Bundle adjustment reports `"cost"` (`COST_VALUE`) before each
+round's first iteration and after each iteration, and `"kept observations"`,
+with `"noise"` where a per-image release weighs a prior at it, before a
+round's first cost
 ([`geometry/bundle_adjust.rs`](../../crates/sfmtool-core/src/geometry/bundle_adjust.rs)),
-but its report holds no final cost. A value output can declare that it is
+but its report holds no final cost of the solve it returns, only the costs a
+scanlines race compares (`ScanlinesRace`). A value output can declare that it is
 also reported live under the same name, so a panel can plot a cost as it
 falls and then show the final one from the same schema.
 
