@@ -259,7 +259,10 @@ fn the_noise_floors_are_fitted_to_the_views_own_differences() {
     // Five views of one grey, each texel and channel with noise of 3 stored
     // levels. In the orthonormal basis each plane's noise is 3 levels too,
     // and both floors' regressors are the same at one pixel per texel, so
-    // their sum is what the fit determines.
+    // their sum is what the fit determines. Each view is compared with a
+    // median of four others, whose variance is 0.298 of one view's, and
+    // nothing in the scene but the noise moves the differences, so the fit
+    // reads the 3 levels back.
     let mut state = 11;
     let views: Vec<View> = (0..5)
         .map(|row| {
@@ -279,7 +282,7 @@ fn the_noise_floors_are_fitted_to_the_views_own_differences() {
     let floors = fit_noise_floors(&rows).unwrap();
     for (p, floor) in floors.iter().enumerate() {
         let levels = (floor[0] + floor[1]).sqrt();
-        assert!((2.4..3.6).contains(&levels), "plane {p}: {levels}");
+        assert!((2.85..3.15).contains(&levels), "plane {p}: {levels}");
     }
     // A share of the texels is a share of the rows, the same ones each time.
     let some = fit_rows(7, &refs, &[], R, &model, 0.25);
@@ -455,7 +458,7 @@ fn the_noise_floors_are_fitted_with_each_view_s_tile_gain_divided_out() {
     // With the gains divided out, the level floor is the noise; with
     // nothing divided out it holds the tiles' gains as well.
     let divided = level_floor(&points, Some(&gains), 0.0);
-    assert!((2.4..3.6).contains(&divided), "{divided}");
+    assert!((2.85..3.15).contains(&divided), "{divided}");
     let as_they_are = level_floor(&points, None, 0.0);
     assert!(as_they_are > 6.0, "{as_they_are}");
 }
@@ -470,7 +473,7 @@ fn the_calibration_s_common_leftover_is_not_taken_off_the_gain_divided_differenc
     // leftover is some 9 levels a view.
     let (points, gains) = tile_gain_points(0.0);
     let floor = level_floor(&points, Some(&gains), TILE_SPREAD_STOPS);
-    assert!((2.4..3.6).contains(&floor), "{floor}");
+    assert!((2.85..3.15).contains(&floor), "{floor}");
 }
 
 #[test]
@@ -484,7 +487,7 @@ fn the_record_error_s_part_common_to_the_channels_is_not_taken_off_the_gain_divi
     // levels of the noise's 3.
     let (points, gains) = tile_gain_points(0.1);
     let floor = level_floor(&points, Some(&gains), TILE_SPREAD_STOPS);
-    assert!((2.4..3.6).contains(&floor), "{floor}");
+    assert!((2.85..3.15).contains(&floor), "{floor}");
 }
 
 #[test]
@@ -535,14 +538,19 @@ fn the_chromatic_leftover_sums_to_zero_over_the_channels() {
     // So the level floor the fit reads is the noise's 3 levels. Taking the
     // chromatic leftover as three independent channels would take some 16
     // levels² off the level plane's differences, more than the noise's 9.
+    // The chroma planes read the noise's 3 levels too, under a chromatic
+    // term of some 32 levels² a row against the noise's 12, each with the
+    // consensus factor of four others.
     let mut rows = super::statistic::FitRows::default();
     for (p, views) in points.iter().enumerate() {
         let refs: Vec<&View> = views.iter().collect();
         rows.append(fit_rows(p as u32, &refs, &[], R, &model, 0.25));
     }
     let floors = fit_noise_floors(&rows).unwrap();
-    let level = (floors[0][0] + floors[0][1]).sqrt();
-    assert!((2.4..3.6).contains(&level), "{level}");
+    for (p, floor) in floors.iter().enumerate() {
+        let levels = (floor[0] + floor[1]).sqrt();
+        assert!((2.8..3.2).contains(&levels), "plane {p}: {levels}");
+    }
 }
 
 #[test]

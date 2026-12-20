@@ -676,7 +676,11 @@ fn with_gain_divided(view: &View, gain: f32) -> (Cow<'_, [[f32; 3]]>, Cow<'_, [f
 /// pixels per grid pixel; the squared gradient of the consensus; the same
 /// over `s²`; and its squared Laplacian. The last three take up what
 /// registration error and blur add, which the position-tolerant statistic
-/// then leaves out, so that the first two are noise floors.
+/// then leaves out, so that the first two are noise floors. The Laplacian
+/// is read from the texel's eight neighbours, without the texel's own
+/// consensus value: that value's deviation is part of the row's difference,
+/// so a Laplacian that held it would grow with the difference on noise
+/// alone and take up part of the noise.
 pub(super) fn fit_rows(
     point: u32,
     views: &[&View],
@@ -758,10 +762,19 @@ pub(super) fn fit_rows(
                 } else {
                     0.0
                 };
+                // The Laplacian from the eight neighbours: the diagonal
+                // sum less the side sum, which is the five-point Laplacian
+                // of any quadratic, without the texel's own consensus value.
                 let laplacian = if x >= 1 && x + 1 < r && y >= 1 && y + 1 < r {
                     finite(
-                        at(y, x + 1)[p] + at(y, x - 1)[p] + at(y + 1, x)[p] + at(y - 1, x)[p]
-                            - 4.0 * at(y, x)[p],
+                        at(y - 1, x - 1)[p]
+                            + at(y - 1, x + 1)[p]
+                            + at(y + 1, x - 1)[p]
+                            + at(y + 1, x + 1)[p]
+                            - at(y, x - 1)[p]
+                            - at(y, x + 1)[p]
+                            - at(y - 1, x)[p]
+                            - at(y + 1, x)[p],
                     )
                 } else {
                     0.0

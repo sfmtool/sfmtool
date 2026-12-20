@@ -275,7 +275,13 @@ squared plain difference (no blur matching, no tolerance), less the terms
 that are not fitted, on five regressors: the two floors' and three that take
 up what registration error and blur add (the consensus's squared gradient,
 the same over `s²`, and its squared Laplacian). The tolerant statistic then
-leaves those three out. Each of eight rounds drops the texels whose squared
+leaves those three out. The Laplacian is read from the texel's eight
+neighbours, as the sum of the four diagonal ones less the sum of the four
+side ones, which is the five-point Laplacian on any quadratic but leaves out
+the texel's own consensus value. That value's deviation is part of the
+difference the row holds, so a Laplacian that held it would grow with that
+difference on noise alone and take up part of the noise, fitting the floors
+low. Each of eight rounds drops the texels whose squared
 difference is over 6.635 times the round's prediction, the 0.99 quantile of
 a χ² of one degree of freedom, and divides each kept squared difference by
 0.9247, the mean of the squared values a unit normal takes under that bound,
