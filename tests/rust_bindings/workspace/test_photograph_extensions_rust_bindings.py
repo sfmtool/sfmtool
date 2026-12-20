@@ -65,9 +65,12 @@ def test_no_source_file_holds_a_copy_of_the_rules():
         relative = path.relative_to(ROOT)
         if relative == RULE_FILE:
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
-            if EXTENSION_LIST.search(line):
-                copies.append(f"{relative.as_posix()}:{number + 1}: {line.strip()}")
+        # The whole text at once, so a literal laid out one item per line is
+        # found too.
+        text = path.read_text(encoding="utf-8")
+        for match in EXTENSION_LIST.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            copies.append(f"{relative.as_posix()}:{line}: {match.group(0)!r}")
     assert copies == []
     # The scan reads the file that states the rules, and finds them there.
     rule_text = (ROOT / RULE_FILE).read_text(encoding="utf-8")
