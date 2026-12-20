@@ -627,7 +627,8 @@ fn with_gain_divided(view: &View, gain: f32) -> (Cow<'_, [[f32; 3]]>, Cow<'_, [f
 /// the texels' own noise over their count, so it is left to the floors. Nor
 /// is the part of the chromatic leftover or of the image's record error
 /// that moves the gain, which the gain and the image's trend divide out
-/// ([`model_variance`]).
+/// ([`model_variance`]); of the chromatic leftover's part the gain leaves
+/// the share `1 − w`, within the same bound.
 ///
 /// The regressors are, each times the consensus factor: the squared slope of
 /// the encoding; the same times `min(1, 1/s²)` for a view at `s` photograph

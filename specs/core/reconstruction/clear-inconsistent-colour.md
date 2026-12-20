@@ -341,8 +341,9 @@ differences are taken for the fit, in
   channel is `e_c − Σ_d ℓ_d e_d`, so plane `p` moves by `Σ_c v_pc e_c`
   with `v_pc = u_pc a_c − ℓ_c W_p` and `W_p = Σ_d u_pd a_d`. The chromatic
   leftover sums to zero over the channels in stops, not weighted by the
-  light, so off a grey it moves a gain a little, as the tile's own
-  deviation that the gain divides out; on a grey it moves none. Its term
+  light, so off a grey it moves a gain a little, as part of the tile's own
+  deviation, which the gain divides out but for the share `1 − w`, left to
+  the floors as that of the common leftover is; on a grey it moves none. Its term
   the fit takes off a view's rows is `(3/2) κ_x² (Σ_c v_pc² − (Σ_c
   v_pc)²/3)`, `B_p` with `v_pc` in place of `u_pc a_c`. Every view of an
   image shares its record error, which the image's trend divides out, the
