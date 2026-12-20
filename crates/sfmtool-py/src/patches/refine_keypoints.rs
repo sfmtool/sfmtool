@@ -14,9 +14,10 @@ use sfmtool_core::patch::keypoint_subpixel::{
 };
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::stored_bitmap::BitmapSurface;
-use sfmtool_core::patch::track_views_from_reconstruction;
 
-use super::args::{parse_patch_window, parse_sampler, reference_positions};
+use super::args::{
+    parse_patch_window, parse_sampler, patch_view_lists, reference_positions, PatchViewLists,
+};
 use super::cloud::PyPatchCloud;
 use super::views::{resolve_patch_scene, resolve_pyramids};
 use crate::progress::{run, PyProgress, Watch};
@@ -236,35 +237,20 @@ impl PyPatchCloud {
             })
             .collect();
 
-        let patch_view_map = patch_views;
-        let mut patch_views = match recon_opt {
-            Some(recon) => track_views_from_reconstruction(recon, &self.inner),
-            None => vec![Vec::new(); self.inner.len()],
-        };
-        if let Some(map) = &patch_view_map {
-            for vs in map.values() {
-                if let Some(&bad) = vs.iter().find(|&&i| i >= n_images) {
-                    return Err(PyValueError::new_err(format!(
-                        "patch_views contains image index {bad} out of range for this \
-                         scene's {n_images} views"
-                    )));
-                }
-            }
-            for (views_of_patch, &pid) in patch_views.iter_mut().zip(&self.inner.point_indexes) {
-                if let Some(vs) = map.get(&pid) {
-                    *views_of_patch = vs.clone();
-                }
-            }
-        }
-        let selected_mask: Option<std::collections::HashSet<u32>> =
-            point_indexes.map(|ids| ids.into_iter().collect());
-        if let Some(keep) = &selected_mask {
-            for (views_of_patch, &pid) in patch_views.iter_mut().zip(&self.inner.point_indexes) {
-                if !keep.contains(&pid) {
-                    views_of_patch.clear();
-                }
-            }
-        }
+        // Per-patch views: the supplied map where present, else the track.
+        let PatchViewLists {
+            views: patch_views,
+            selected: selected_mask,
+            ..
+        } = patch_view_lists(
+            recon_opt,
+            &self.inner,
+            patch_views.as_ref(),
+            "patch_views",
+            point_indexes,
+            n_images,
+            false,
+        )?;
 
         let references = reference_positions(
             reference_images.as_ref(),

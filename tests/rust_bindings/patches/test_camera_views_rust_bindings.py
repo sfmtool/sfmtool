@@ -292,6 +292,25 @@ class TestViewsModeRequiredArguments:
         ):
             cloud.read_observations(views, images)
 
+    @pytest.mark.parametrize(
+        "method, keyword, extra",
+        [
+            ("localize_keypoints", "patch_views", {}),
+            ("refine_keypoints", "patch_views", {"patch_keypoints": {}}),
+            ("validate_member_coherence", "patch_views", {}),
+            ("select_views", "track_views", {}),
+        ],
+    )
+    def test_view_map_image_out_of_range(self, scene, method, keyword, extra):
+        views, cloud, images = scene
+        view_map = {0: [0, 1], 1: [0, 2]}
+        with pytest.raises(
+            ValueError,
+            match=rf"^{keyword} contains image index 2 out of range for this "
+            r"scene's 2 views$",
+        ):
+            getattr(cloud, method)(views, images, **{keyword: view_map}, **extra)
+
     def test_localize_runs_with_patch_views(self, scene):
         views, cloud, images = scene
         patch_views = {0: [0, 1], 1: [0, 1], 2: [0, 1]}

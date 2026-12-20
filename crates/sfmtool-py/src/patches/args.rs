@@ -1,12 +1,14 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared argument readers for the patch-kernel bindings: parameter strings
-//! and interleaved tiles.
+//! Shared argument readers for the patch-kernel bindings: parameter strings,
+//! the per-patch view lists and reference views, and interleaved tiles.
 //!
 //! Numeric helpers do not belong here: the bindings take them from
 //! `sfmtool_core::numeric`, so a binding and the kernel it wraps compute
 //! the same number.
+
+use std::collections::{HashMap, HashSet};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -15,6 +17,10 @@ use sfmtool_core::patch::cloud::{PatchExtent, PatchNormal, ViewReduce};
 use sfmtool_core::patch::normal_refine::{PatchWindow, Sampler, SamplerChoice};
 use sfmtool_core::patch::pair_sharpness::PairMatching;
 use sfmtool_core::patch::self_similarity::{InterleavedTile, InterleavedTileError};
+use sfmtool_core::patch::{
+    track_keypoints_from_reconstruction, track_views_from_reconstruction, PatchCloud,
+};
+use sfmtool_core::SfmrReconstruction;
 
 /// The [`PairMatching`] a `matching` string names, `ratio` the factor of
 /// `"blur_matched_above_ratio"`.
@@ -112,6 +118,95 @@ pub(super) fn parse_extent(
              (expected fixed|relative_spacing|pixel_radius|feature_size)"
         ))),
     }
+}
+
+/// The per-patch view lists a patch-kernel binding hands its kernel, with the
+/// stored keypoints parallel to them and the `point_indexes` selection.
+pub(super) struct PatchViewLists {
+    /// The image indexes of each patch's views, parallel to the cloud's patches.
+    /// A patch that `point_indexes` excludes has an empty list, which makes its
+    /// kernel result trivially empty.
+    pub(super) views: Vec<Vec<u32>>,
+    /// Each view's stored keypoint, parallel to `views`; `None` where the
+    /// observation has none or the image is not one the point's track observes.
+    /// Present only when asked for and the scene is a reconstruction.
+    pub(super) keypoints: Option<Vec<Vec<Option<[f64; 2]>>>>,
+    /// The `point_indexes` the caller selected, or `None` for every patch.
+    pub(super) selected: Option<HashSet<u32>>,
+}
+
+/// Build each patch's view list: the point's track observations in a
+/// reconstruction, or an empty list in a `CameraViews` scene; then the
+/// caller's `map` (`point_index -> image indexes`, the keyword `map_name`)
+/// replaces the lists of the points it names; then the patches `point_indexes`
+/// excludes are cleared. With `with_keypoints`, a reconstruction's stored
+/// keypoints come along, and a replaced list is re-keyed against the point's
+/// own track: an image the track observes keeps that observation's keypoint,
+/// any other image gets `None` and is anchored at its projection.
+///
+/// An image index in `map` past the scene's `n_images` is a `ValueError`,
+/// refused here so the kernel never indexes its views out of bounds.
+/// Duplicates are left for the kernel, which removes them.
+pub(super) fn patch_view_lists(
+    recon: Option<&SfmrReconstruction>,
+    cloud: &PatchCloud,
+    map: Option<&HashMap<u32, Vec<u32>>>,
+    map_name: &str,
+    point_indexes: Option<Vec<u32>>,
+    n_images: u32,
+    with_keypoints: bool,
+) -> PyResult<PatchViewLists> {
+    let mut views = match recon {
+        Some(recon) => track_views_from_reconstruction(recon, cloud),
+        None => vec![Vec::new(); cloud.len()],
+    };
+    let mut keypoints = match (with_keypoints, recon) {
+        (true, Some(recon)) => Some(track_keypoints_from_reconstruction(recon, cloud)),
+        _ => None,
+    };
+    if let Some(map) = map {
+        for vs in map.values() {
+            if let Some(&bad) = vs.iter().find(|&&i| i >= n_images) {
+                return Err(PyValueError::new_err(format!(
+                    "{map_name} contains image index {bad} out of range for this \
+                     scene's {n_images} views"
+                )));
+            }
+        }
+        for (i, &pid) in cloud.point_indexes.iter().enumerate() {
+            let Some(vs) = map.get(&pid) else { continue };
+            if let Some(kps) = keypoints.as_mut() {
+                let track = &views[i];
+                let own = &kps[i];
+                kps[i] = vs
+                    .iter()
+                    .map(|img| {
+                        track
+                            .iter()
+                            .position(|t| t == img)
+                            .and_then(|at| own.get(at).copied().flatten())
+                    })
+                    .collect();
+            }
+            views[i] = vs.clone();
+        }
+    }
+    let selected: Option<HashSet<u32>> = point_indexes.map(|ids| ids.into_iter().collect());
+    if let Some(keep) = &selected {
+        for (i, &pid) in cloud.point_indexes.iter().enumerate() {
+            if !keep.contains(&pid) {
+                views[i].clear();
+                if let Some(kps) = keypoints.as_mut() {
+                    kps[i].clear();
+                }
+            }
+        }
+    }
+    Ok(PatchViewLists {
+        views,
+        keypoints,
+        selected,
+    })
 }
 
 /// Each patch's reference observation as a position in its patch views, from the
