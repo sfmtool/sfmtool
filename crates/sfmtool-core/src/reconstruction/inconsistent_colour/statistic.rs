@@ -8,12 +8,14 @@
 //! `specs/core/reconstruction/clear-inconsistent-colour.md` § "The
 //! statistic" is the design. [`compare`] reads `q` for the views of one
 //! point, [`fit_rows`] and [`fit_noise_floors`] fit the two noise floors of
-//! the expected error to the reconstruction's own differences.
+//! the expected error to the reconstruction's own differences, with each
+//! view's tile gain (`tile_gain`) divided out first.
 
 use std::borrow::Cow;
 
 use super::POSITION_TOLERANCE_TEXELS;
 use crate::numeric::{leave_one_out_medians, median, splitmix64};
+use crate::reconstruction::colour_model::srgb_encode;
 
 /// The level-and-chroma basis differences are taken in: `Y = (R+G+B)/√3`,
 /// `C1 = (R−B)/√2`, `C2 = (R−2G+B)/√6`, as rows over R, G and B.
@@ -527,10 +529,54 @@ impl FitRows {
     }
 }
 
+/// The encoded value `encoded` of a colour channel with its light times
+/// `factor`. The linear segment of the encoding scales with the light, so a
+/// value at or under zero is scaled as it is, unclamped.
+fn scale_light(encoded: f32, factor: f32) -> f32 {
+    let linear = sfmtool_sfmr_format::colour_srgb_decode(encoded);
+    if linear <= 0.0 {
+        encoded * factor
+    } else {
+        srgb_encode(linear * factor)
+    }
+}
+
+/// `view`'s encoded colours and squared slopes with the light of every
+/// texel divided by `2^gain`, `gain` in stops. Each slope is carried
+/// through the change of the encoded value, by a difference of half a level
+/// each way.
+fn with_gain_divided(view: &View, gain: f32) -> (Cow<'_, [[f32; 3]]>, Cow<'_, [f32]>) {
+    if gain == 0.0 || !gain.is_finite() {
+        return (
+            Cow::Borrowed(view.encoded.as_slice()),
+            Cow::Borrowed(view.slope2.as_slice()),
+        );
+    }
+    let factor = (-gain).exp2();
+    let encoded: Vec<[f32; 3]> = (view.encoded.iter())
+        .map(|rgb| rgb.map(|e| scale_light(e, factor)))
+        .collect();
+    let slope2: Vec<f32> = (view.encoded.iter().zip(&view.slope2))
+        .map(|(rgb, &slope2)| {
+            let ratio2: f32 = (rgb.iter())
+                .map(|&e| (scale_light(e + 0.5, factor) - scale_light(e - 0.5, factor)).powi(2))
+                .sum::<f32>()
+                / 3.0;
+            slope2 * ratio2
+        })
+        .collect();
+    (Cow::Owned(encoded), Cow::Owned(slope2))
+}
+
 /// The texel rows of one point for the noise-floor fit: each view's plain
 /// difference from the leave-one-out median of the others, with no blur
 /// matching and no position tolerance, at the share `share` of its compared
 /// texels, chosen by a hash of the point, the view and the texel.
+///
+/// `gains` holds, per view, the gain in stops divided out of the view's
+/// light before the differences are taken (`TileGains::shrunk`), and a view
+/// past its end has none divided out: a gain every texel of a tile shares is
+/// not noise from sample to sample.
 ///
 /// The regressors are, each times the consensus factor: the squared slope of
 /// the encoding; the same times `min(1, 1/s²)` for a view at `s` photograph
@@ -541,6 +587,7 @@ impl FitRows {
 pub(super) fn fit_rows(
     point: u32,
     views: &[&View],
+    gains: &[f32],
     r: usize,
     model: &ErrorModel,
     share: f64,
@@ -551,10 +598,13 @@ pub(super) fn fit_rows(
     if n < 2 {
         return rows;
     }
-    let tiles: Vec<Cow<'_, [[f32; 3]]>> = views
-        .iter()
-        .map(|view| Cow::Borrowed(view.encoded.as_slice()))
-        .collect();
+    let mut tiles: Vec<Cow<'_, [[f32; 3]]>> = Vec::with_capacity(n);
+    let mut slopes: Vec<Cow<'_, [f32]>> = Vec::with_capacity(n);
+    for (j, view) in views.iter().enumerate() {
+        let (encoded, slope2) = with_gain_divided(view, gains.get(j).copied().unwrap_or(0.0));
+        tiles.push(encoded);
+        slopes.push(slope2);
+    }
     let members: Vec<&[bool]> = views.iter().map(|view| view.read.as_slice()).collect();
     let mut consensus = vec![vec![[f32::NAN; 3]; texels]; n];
     let mut others = vec![vec![0_u16; texels]; n];
@@ -590,14 +640,14 @@ pub(super) fn fit_rows(
                 continue;
             }
             let (y, x) = (t / r, t % r);
-            let value = to_planes(views[j].encoded[t]);
+            let value = to_planes(tiles[j][t]);
             let (variance, factor) = model_variance(
                 consensus[j][t],
                 usize::from(others[j][t]),
                 views[j].record_variance,
                 model,
             );
-            let slope2 = views[j].slope2[t];
+            let slope2 = slopes[j][t];
             let mut row = ([0.0; 3], [[0.0; FIT_COLUMNS]; 3], variance);
             for p in 0..3 {
                 // Central differences of the consensus, zero at the border

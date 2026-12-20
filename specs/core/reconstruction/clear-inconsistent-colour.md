@@ -262,6 +262,62 @@ most 500,000 texel rows, sampled evenly by a hash of the point, the view
 and the texel. With fewer than 200 rows the floors are one stored level and
 zero, and the report says they were not fitted.
 
+**The tile gains divided out before the fit.** A view's tile is brighter or
+darker as a whole than its point's other views by a gain the colour model
+does not explain, partly its photograph's and partly the tile's own. Every
+texel of the tile shares that gain, so it is not noise from sample to
+sample; left in the differences, the fit takes it as noise and the floors
+grow with it. So each view's light is divided by a gain before its
+differences are taken for the fit, in
+[inconsistent_colour/tile_gain.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/tile_gain.rs):
+
+- **A view's gain** `x`, in stops, common to the three channels, is the
+  median over its texels of `log2` of its linear light summed over the
+  channels over the median of that light over every view of its point read
+  at the texel, itself among them, at the texels at least two views read.
+  The median is common to the point's views, so the gains of two views
+  differ by what their light differs by, and dividing each view by its own
+  gain brings them together; against each view's leave-one-out consensus,
+  as the statistic reads it, every view would move toward a different
+  median. The noise of a gain is `k s² / n` for the robust spread `s` of
+  its `n` texels' ratios. `k`, which takes up that neighbouring texels are
+  not independent, is read from the two interleaved halves of every tile
+  (4 × 4 texel blocks alternating as on a chessboard): the median of
+  `(x_A − x_B)² / (s² (1/n_A + 1/n_B))` over the tiles, over 0.455, the
+  median of a χ² of one degree of freedom.
+- **An image's trend** `t_i` is the median of its views' gains: one gain
+  per photograph.
+- **An image's spread** `σ_i²` is the variance of its views' own deviations
+  from its trend. A view's `x − t_i` holds its own deviation and the noise
+  of its gain, less the deviation of the median of the `n` views it was read
+  against, which changes its variance by `b(n) σ̄²`: the median's variance (1,
+  ½, then `(π/2)/n` times one view's) less twice its covariance with the
+  view (`1/n` of one view's variance for normal values), with `σ̄²` the
+  pooled spread. Each spread is read by moments: the variance of the
+  image's `x − t_i`, taken as the square of 1.4826 times their median
+  absolute value so that glare or an occluder over a few tiles does not
+  widen it, less the median over its views of the other two terms. The
+  pooled `σ̄²` is read the same way over every view. An image's spread is
+  then drawn toward the pooled one by the share of its estimate's sampling
+  variance (`5.44 (σ̄² + c)² / n_i` for `n_i` views and `c` the median of
+  the other two terms, the variance of a squared median-absolute-deviation
+  spread of normal values were the image's spread the pooled one) in that
+  plus the spread of the images' spreads beyond their sampling variance, so
+  an image with few views takes about the pooled spread.
+- **The gain divided out** of a view is `t_i + w (x − t_i)` with `w = σ_i²
+  / (σ_i² + k s²/n)`: the trend, and of the view's deviation the share its
+  image's spread says is the tile's own rather than the noise of its
+  reading. The median's own deviation is common to the point's views and
+  leaves the differences the fit reads as they are, so it takes no part in
+  `w`. A view with no texel read by another view has the trend alone
+  divided out. The squared slope `J²` of each texel is carried through the
+  change of its encoded value.
+
+The images' trends and spreads are read from at most 50,000 views, an
+evenly thinned share of the points where there are more. Only the fit sees
+the gains: the statistic, the null, the bar and the minimum region compare
+the views as they are, with no gain applied to any tile.
+
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has
 to rank texels correctly within a reconstruction.
@@ -424,15 +480,17 @@ exists
 
 ## Implementation notes
 
-- **Three passes over the points, each rendering again.** The noise floors
-  are fitted before the null is read, and the bars are read before any view
-  is judged, so each needs every point's tiles. The tiles are not held
-  between passes: a judged view's tile, its slopes and its masks are about
-  9 KB, and holding them would cost that for every view of the
-  reconstruction at once. Each pass renders a point, uses it and drops it,
-  and the photograph reads go through the region pool. A reconstruction
-  with fewer near-identical pairs than `min_null_pairs` is rendered a
-  fourth time, for the null over all views.
+- **Four passes over the points, each rendering again.** The images'
+  trends and spreads of the tile gains are read before the noise floors are
+  fitted, the noise floors before the null is read, and the bars before any
+  view is judged, so each needs every point's tiles (the first, at most
+  50,000 views' of them). The tiles are not held between passes: a judged
+  view's tile, its slopes and its masks are about 9 KB, and holding them
+  would cost that for every view of the reconstruction at once. Each pass
+  renders a point, uses it and drops it, and the photograph reads go
+  through the region pool. A reconstruction with fewer near-identical pairs
+  than `min_null_pairs` is rendered a fifth time, for the null over all
+  views.
 - **The test has one implementation.** `ColourTest::read` fits the noise
   floors and reads the null, the bar and the minimum region; the step calls
   it, or takes the stored test (`ColourTest::stored_in`), and then judges

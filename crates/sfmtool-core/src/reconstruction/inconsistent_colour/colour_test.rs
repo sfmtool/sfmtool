@@ -36,10 +36,11 @@ use super::statistic::{
     fit_noise_floors, fit_rows, ErrorModel, FitRows, View, FALLBACK_NOISE_FLOOR_LEVELS,
     MAX_FIT_ROWS,
 };
+use super::tile_gain::{read_gains, TileGains};
 use super::{
     read_view, record_variances, stored_patches, stored_resolution, stored_test_options,
     ClearInconsistentColourError, ClearInconsistentColourOptions, Context, NullSource, ViewRead,
-    MAX_NULL_VIEWS,
+    MAX_GAIN_VIEWS, MAX_NULL_VIEWS,
 };
 
 /// What the views of one reconstruction are judged against by colour: the
@@ -128,9 +129,28 @@ impl ColourTest {
         // ---- The noise floors ----
         let rows = {
             let mut phase = p_floors.phase("read noise floors");
+            let [p_gains, p_rows] = phase.split([0.5, 0.5]);
+            let image = |view: &View| context.recon.point_set.tracks[view.row].image_index;
+            // The images' trends and spreads of the tile gains, from an
+            // evenly thinned share of the points where there are many.
+            let stride = candidate_views.div_ceil(MAX_GAIN_VIEWS).max(1);
+            let per_point = context.over_thinned_points(stride, &p_gains, |point| {
+                let views = point.view_refs();
+                let readings = read_gains(&views, r);
+                (views.iter().zip(readings))
+                    .filter_map(|(view, reading)| Some((image(view), reading?)))
+                    .collect::<Vec<_>>()
+            })?;
+            let readings: Vec<_> = per_point.into_iter().flatten().collect();
+            let gains = TileGains::fit(&readings, context.recon.image_count());
+            drop(readings);
             let share = (MAX_FIT_ROWS as f64 / (candidate_views.max(1) * r * r) as f64).min(1.0);
-            let per_point = context.over_points(&phase, |point| {
-                fit_rows(point.point, &point.view_refs(), r, &model, share)
+            let per_point = context.over_points(&p_rows, |point| {
+                let views = point.view_refs();
+                let shrunk: Vec<f32> = (views.iter().zip(read_gains(&views, r)))
+                    .map(|(view, reading)| gains.shrunk(image(view), reading.as_ref()))
+                    .collect();
+                fit_rows(point.point, &views, &shrunk, r, &model, share)
             })?;
             let mut rows = FitRows::default();
             for point in per_point {

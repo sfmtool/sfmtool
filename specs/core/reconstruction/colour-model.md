@@ -1113,8 +1113,8 @@ println!("{} images were calibrated", dropped.calibrated_images);
   calibrations' phases and counts are those of the functions they run, in
   the first seven eighths of it, then, where the test is read, the phases
   `read noise floors` and `read null views` of reading it, in the last
-  eighth: on `dino_dog_toy`'s ground truth the joint calibration takes 8.2 s
-  and reading the test 1.2 s.
+  eighth: on `dino_dog_toy`'s ground truth the joint calibration takes 9.4 s
+  and reading the test 2.2 s.
 - **What is stored round-trips.** The stored model goes through
   `to_columns` on a save, so a save and a load give back every value of the
   section bit for bit.
@@ -1152,7 +1152,7 @@ expected error, the bar on `q` and the minimum region
 **colour test**. The masked-plane normal decides a calibrated image's
 visibility bits with the same test
 ([../bench/masked-plane-normal.md § The colour rule](../bench/masked-plane-normal.md#the-colour-rule)).
-Reading it renders every view of every point two or three times, and needs
+Reading it renders every view of every point three or four times, and needs
 the photograph of every image a point observes, which a caller that decodes
 only one track's images does not have. So a calibration reads it once, from
 the photographs it already holds, and the colour model stores it in its

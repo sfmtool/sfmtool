@@ -4204,8 +4204,18 @@ channel; `S_p` is the image's record standard error carried the same way;
 and `f(m)` is `2`, `1.5`, then `1 + (π/2)/m` for `m = 1`, `2`, then more
 other views read at the texel. The floors are fitted to the
 reconstruction's own differences between each view and the median of its
-point's other views; `noise_floors_fitted` is `false` where there were too
-few of those to fit, and each plane's floors are then `1` and `0`.
+point's other views, with each view's light first divided by a gain common
+to its three channels. A view's own gain is the median over its texels of
+the base-2 logarithm of its light over the median light of its point's
+views there; the gain divided out is its photograph's median own gain, plus
+the view's deviation from that times the share of the deviation's variance
+that the spread of its photograph's deviations accounts for, the rest being
+the noise of the view's own reading. A brightness shared by a whole tile is
+then not counted in the floors, which hold what differs from texel to
+texel; the bar and the minimum region are read from the views with no gain
+divided out.
+`noise_floors_fitted` is `false` where there were too few of those
+differences to fit, and each plane's floors are then `1` and `0`.
 
 **The bar and the minimum region.** The **null** is a set of views whose
 differences hold no occluder or highlight: from each pair of views of one
