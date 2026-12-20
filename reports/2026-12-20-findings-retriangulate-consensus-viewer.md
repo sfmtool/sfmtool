@@ -3,6 +3,29 @@
 Findings made while exposing the consensus point fit in SfM Explorer and over
 MCP, on the branch `retriangulate-consensus-viewer`, outside that change.
 
+## Hygiene
+
+**The reprojection noise reads every observation, and `.sift` files, with no `Progress`**
+
+- **Location:** [`crates/sfmtool-core/src/analysis/reprojection_noise.rs`](../crates/sfmtool-core/src/analysis/reprojection_noise.rs)
+  (`SfmrReconstruction::reprojection_noise`, `reprojection_noise_px`), and
+  `EditedReconstruction::base_reprojection_noise_px` in
+  [`crates/sfmtool-core/src/reconstruction/edited.rs`](../crates/sfmtool-core/src/reconstruction/edited.rs).
+- **Problem:** Each loops over every observation of the reconstruction and,
+  where it carries no inline keypoints, reads the `.sift` file of every image
+  that observes a finite point (`observation_pixels`), but takes no
+  `&Progress`. A loop over every track of a reconstruction and the read of
+  whole `.sift` files are both above the threshold
+  [STANDARDS.md § "Long-running functions take a Progress"](../specs/STANDARDS.md#long-running-functions-take-a-progress)
+  names. Found while auditing this branch, on `main` before it.
+- **Proposed fix:** Take a `&Progress` in `reprojection_noise` and
+  `reprojection_noise_px`, report the `.sift` reads and check for
+  cancellation, and decide how the per-base cache keeps a cancelled
+  measurement out of its `OnceLock`.
+- **Effort:** Small to medium (the callers in the bench and the viewer pass
+  one).
+- **Risk:** Low.
+
 ## GUI
 
 **A consensus run can select one of the observations it finds, not all of them**
