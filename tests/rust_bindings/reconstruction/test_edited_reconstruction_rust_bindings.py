@@ -910,6 +910,20 @@ class TestSwitchCameraModel:
     def test_the_passes_settings_and_the_schedule_s_are_kept_apart(self, embedded):
         with pytest.raises(ValueError, match="passes has no key 'max_iters'"):
             embedded.bundle_adjust(passes={"max_iters": 5})
+        with pytest.raises(
+            ValueError, match="'settled_sigma_fall' and 'consensus_start'"
+        ):
+            embedded.bundle_adjust(passes={"max_iters": 5})
+        # The consensus start's setting is a key of the passes' dict, and its
+        # report is the passes' first entry, its observations as track rows.
+        _, off = embedded.bundle_adjust(passes={"consensus_start": False})
+        assert off["passes"]["consensus_start"] is None
+        _, on = embedded.bundle_adjust()
+        start = on["passes"]["consensus_start"]
+        assert start["start_sigma_px"] > 0.0
+        assert start["set_aside"].dtype == np.int64
+        n_obs = len(embedded.materialize()[0].track_point_indexes)
+        assert np.all((start["set_aside"] >= 0) & (start["set_aside"] < n_obs))
         with pytest.raises(ValueError, match="give one or the other"):
             embedded.bundle_adjust(schedule=[(4.0, 1.0)], passes={})
         with pytest.raises(ValueError, match="min_track is the schedule's"):

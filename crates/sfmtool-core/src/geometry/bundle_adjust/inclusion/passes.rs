@@ -16,9 +16,9 @@ use std::sync::Mutex;
 use nalgebra::{UnitQuaternion, Vector3};
 
 use super::super::{
-    check_inputs, residual_norms_depths, retriangulate_round, BaCameras, BaInputError,
-    BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions, PointConstraint,
-    PointConstraints, RoundEnd, COST_VALUE, INVALID_RESIDUAL,
+    camera_centre, check_inputs, residual_norms_depths, retriangulate_round, BaCameras,
+    BaInputError, BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions,
+    PointConstraint, PointConstraints, RoundEnd, COST_VALUE, INVALID_RESIDUAL,
 };
 use super::resection::resect_stuck_images_except;
 use super::{
@@ -31,6 +31,10 @@ use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::camera::intrinsics::{ImageIntrinsicsList, IntrinsicAdjustment};
 use crate::progress::{Event, Progress};
 use crate::progress_info;
+use crate::reconstruction::triangulation::points::{
+    triangulate_points_through_cameras, ConsensusOptions, FewObservations, ObservationSet,
+    PointDistance, PointFit, PointRules, PointVerdict,
+};
 use crate::CameraIntrinsics;
 
 #[cfg(test)]
@@ -43,6 +47,14 @@ mod tests;
 /// 0.05° (`specs/core/geometry/bundle-adjustment-measurements.md` § "The passes'
 /// defaults").
 pub const DEFAULT_PASS_LOSS_SCALE_SIGMAS: [f64; 3] = [40.0, 16.0, 8.0];
+
+/// The most rounds the consensus start runs, each at a bound read in the σ
+/// second or third round read σ within a few times the noise, and the fourth was
+/// second round read σ within a few times the noise, and the fourth was
+/// sometimes still falling, which the passes' own solves then finished
+/// (`specs/core/reconstruction/bundle-adjust-measurements.md` § "The consensus
+/// start on the passes").
+pub const CONSENSUS_START_MAX_ROUNDS: usize = 4;
 
 /// The settings of [`bundle_adjust_in_passes`]: each pass's solve, the
 /// decision steps' own settings, and when the passes stop.
@@ -91,8 +103,16 @@ pub struct AdjustmentPassesOptions {
     /// solve was read in does not settle the passes: a solve that ends with
     /// σ still falling has not yet reached the noise, however few decisions
     /// it changed. 0.1 by default, measured. In `[0, 1]`; 1 lets σ fall by
-    /// any amount.
+    /// any amount. The consensus start reads it too: a round over which σ
+    /// fell by more than this share is followed by another.
     pub settled_sigma_fall: f64,
+    /// Whether the passes begin with the consensus start
+    /// ([`ConsensusStart`]): every free point in the solve is placed again by
+    /// the consensus fit at a bound of `mismatch.set_aside_sigmas` times σ,
+    /// and the observations it names as disagreeing and the points it finds
+    /// no consensus for are set aside before the first solve, where that
+    /// lowers σ. On by default, measured.
+    pub consensus_start: bool,
 }
 
 impl Default for AdjustmentPassesOptions {
@@ -110,6 +130,7 @@ impl Default for AdjustmentPassesOptions {
             max_passes: 8,
             settled_fraction: 0.003,
             settled_sigma_fall: 0.1,
+            consensus_start: true,
         }
     }
 }
@@ -266,10 +287,45 @@ pub struct PassReport {
     pub changed_fraction: f64,
 }
 
+/// What the consensus start did before the first pass
+/// ([`AdjustmentPassesOptions::consensus_start`]).
+///
+/// Each round places every free point in the solve again by the consensus fit
+/// at a bound of `mismatch.set_aside_sigmas` times the σ the round before it
+/// left, the first at the start's σ, and sets aside what the fit names. A
+/// round is kept where it lowers σ, and is followed by another while σ falls
+/// by more than `settled_sigma_fall`; a round that does not lower σ is
+/// dropped and ends the start, so a start none lowers is left as it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConsensusStart {
+    /// The capture's σ at the caller's start, px, over the caller's
+    /// inclusion: the σ the first round's bound was read in.
+    pub start_sigma_px: f64,
+    /// Each round's bound, px, in the order they ran; the last may be a round
+    /// that was dropped.
+    pub bounds_px: Vec<f64>,
+    /// The capture's σ at the state the last kept round left, px; `None`
+    /// where no round was kept and nothing changed.
+    pub sigma_px: Option<f64>,
+    /// The points the kept round placed again, whose row or representation
+    /// changed.
+    pub placed: Vec<usize>,
+    /// The observations the kept round set aside as disagreeing with their
+    /// point's consensus, as [`ObservationInclusion::Mismatch`].
+    pub set_aside: Vec<usize>,
+    /// The points the kept round found no consensus for, set aside as
+    /// [`PointInclusion::Inconsistent`].
+    pub points_set_aside: Vec<usize>,
+}
+
 /// What [`bundle_adjust_in_passes`] returns besides the state it moves in
 /// place.
 #[derive(Clone, Debug)]
 pub struct AdjustmentPasses {
+    /// What the consensus start did; `None` where it was off, the start had
+    /// no σ, `mismatch.set_aside_sigmas` was infinite, or the call was
+    /// cancelled before it.
+    pub consensus_start: Option<ConsensusStart>,
     /// The last pass's solve, whose residual norms, cameras, image
     /// adjustments and point representations are those of the state
     /// returned, its residual norms all `+∞` after a degenerate exit, as the
@@ -339,6 +395,15 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 
 /// A bundle adjustment in passes: the plain solve, and between solves the
 /// decision steps, until the decisions settle.
+///
+/// With `options.consensus_start` on, the default, the passes begin with the
+/// consensus start ([`ConsensusStart`]): every point in the solve but a held
+/// one is placed again by the consensus fit at the mismatch bound, read in
+/// rounds from the start's σ down, and the observations it names as
+/// disagreeing and the free points it finds no consensus for are set aside,
+/// where that lowers σ. A ranged point keeps its distance, an image most of
+/// whose observations disagree keeps them, and a point holding an included
+/// protected observation is not read.
 ///
 /// Each pass, counted from 0 as `k`:
 ///
@@ -497,6 +562,57 @@ pub fn bundle_adjust_in_passes(
         obs_pt,
     );
 
+    // The consensus start, before the first pass, over a share of the range
+    // only where it runs.
+    let [p_consensus, p_passes] = progress.split(if options.consensus_start {
+        [0.05, 0.95]
+    } else {
+        [0.0, 1.0]
+    });
+    let consensus_start = if options.consensus_start && !progress.is_cancelled() {
+        let intrinsics = ImageIntrinsicsList::new(
+            &cams_now,
+            image_camera,
+            adj_now.as_deref().unwrap_or_default(),
+            scanlines,
+        );
+        let start = run_consensus_start(
+            &intrinsics,
+            quats,
+            trans,
+            points,
+            &mut is_dir,
+            uv,
+            obs_img,
+            obs_pt,
+            &cons,
+            protected,
+            free_points.cross,
+            &mut inclusion,
+            &mut residuals,
+            resolution,
+            options,
+            &p_consensus,
+        )?;
+        if let Some(c) = &start {
+            progress_info!(
+                progress,
+                "consensus start: noise {:.3} px at the start, {} after {} rounds; {} points \
+                 placed again, {} observations and {} points set aside",
+                c.start_sigma_px,
+                c.sigma_px
+                    .map_or_else(|| "unchanged".to_string(), |s| format!("{s:.3} px")),
+                c.bounds_px.len(),
+                c.placed.len(),
+                c.set_aside.len(),
+                c.points_set_aside.len(),
+            );
+        }
+        start
+    } else {
+        None
+    };
+
     // Per image, whether a pose the resection kept for it was followed by a
     // solve that left it stuck: it is not resected again while it stays so.
     let mut not_freed = vec![false; n_img];
@@ -504,7 +620,7 @@ pub fn bundle_adjust_in_passes(
     let mut moved_radial = vec![[0.0f64; 2]; cameras.cameras.len()];
     let mut reports: Vec<PassReport> = Vec::new();
     let mut end = PassesEnd::PassLimit;
-    for (k, piece) in progress.split_evenly(options.max_passes).enumerate() {
+    for (k, piece) in p_passes.split_evenly(options.max_passes).enumerate() {
         if progress.is_cancelled() {
             end = PassesEnd::Stopped;
             break;
@@ -772,7 +888,7 @@ pub fn bundle_adjust_in_passes(
             && report.changed_fraction <= options.settled_fraction;
         reports.push(report);
         drop(pass);
-        progress.count(k as u64 + 1, Some(options.max_passes as u64), "pass");
+        p_passes.count(k as u64 + 1, Some(options.max_passes as u64), "pass");
         if settled {
             end = PassesEnd::Settled;
             break;
@@ -790,6 +906,7 @@ pub fn bundle_adjust_in_passes(
         reports.len()
     );
     Ok(AdjustmentPasses {
+        consensus_start,
         solve: last,
         inclusion,
         passes: reports,
@@ -848,6 +965,30 @@ fn residuals_at(
         adjustments.unwrap_or_default(),
         scanlines,
     );
+    residuals_through(
+        &intrinsics,
+        quats,
+        trans,
+        points,
+        is_dir,
+        uv,
+        obs_img,
+        obs_pt,
+    )
+}
+
+/// [`residuals_at`] through each image's intrinsics as a list holds them.
+#[allow(clippy::too_many_arguments)]
+fn residuals_through(
+    intrinsics: &ImageIntrinsicsList<'_>,
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &[[f64; 3]],
+    is_dir: &[bool],
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+) -> Vec<f64> {
     let (norms, _) = residual_norms_depths(
         &intrinsics.intrinsics,
         &intrinsics.image_entry,
@@ -952,4 +1093,285 @@ fn retriangulate_set_aside(
         }
     }
     moved
+}
+
+/// One round of the consensus start, not yet applied: the rows and
+/// representations of the points it placed, the observations and points it
+/// sets aside, and the σ the state would read.
+struct ConsensusRound {
+    rows: Vec<(usize, [f64; 3], bool)>,
+    set_aside: Vec<usize>,
+    points_set_aside: Vec<usize>,
+    residuals: Vec<f64>,
+    sigma_px: Option<f64>,
+}
+
+/// The consensus start ([`ConsensusStart`]): rounds of the consensus fit over
+/// the free and ranged points in the solve, each at a bound of
+/// `options.mismatch.set_aside_sigmas` times the σ the last kept round, or the
+/// caller's start, reads, applied to `points`, `is_dir`, `inclusion` and
+/// `residuals` where they lower σ. `None` where the start has no σ or the
+/// bound is not finite, and nothing is written.
+///
+/// A point is read where it is not held, is included, and holds no included
+/// protected observation: a held point's coordinate is the caller's, and a
+/// protected observation is never set aside, so its point's track is not the
+/// fit's to judge, as the track test never sets such a point aside. A ranged
+/// point is placed at its distance, only its direction read, and one with no
+/// consensus keeps its row and stays in the solve, since the track test never
+/// sets it aside either. Its
+/// observations read are those included in images classed fitting, as the
+/// re-triangulation of set-aside points reads: a stuck or unconstrained
+/// image's pose is not one to place a point by. The fit runs under the rules
+/// the staged loop's rounds re-triangulate with, so under the crossing a
+/// point the fit puts behind a camera becomes a direction, and without it
+/// every point keeps its representation. A point with fewer than two such
+/// observations is not placed and keeps its state.
+#[allow(clippy::too_many_arguments)]
+fn run_consensus_start(
+    intrinsics: &ImageIntrinsicsList<'_>,
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &mut [[f64; 3]],
+    is_dir: &mut [bool],
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    cons: &Constraints,
+    protected: Option<&[bool]>,
+    cross: bool,
+    inclusion: &mut Inclusion,
+    residuals: &mut Vec<f64>,
+    resolution: f64,
+    options: &AdjustmentPassesOptions,
+    progress: &Progress<'_>,
+) -> Result<Option<ConsensusStart>, AdjustmentPassesError> {
+    let start = median_noise(
+        residuals,
+        obs_img,
+        obs_pt,
+        inclusion,
+        resolution,
+        &options.noise,
+    )?;
+    let Some(start_sigma) = start.sigma_px else {
+        return Ok(None);
+    };
+    if !(options.mismatch.set_aside_sigmas * start_sigma).is_finite() {
+        return Ok(None);
+    }
+    let _phase = progress.phase("consensus start");
+    let n_pt = points.len();
+    // The points read: free or ranged, included, and holding no included
+    // protected observation.
+    let mut read_point: Vec<bool> = (0..n_pt)
+        .map(|p| {
+            cons.constraint[p] != PointConstraint::Held
+                && inclusion.points[p] == PointInclusion::Included
+        })
+        .collect();
+    if let Some(mask) = protected {
+        for (o, &p) in obs_pt.iter().enumerate() {
+            if mask[o] && inclusion.observations[o] == ObservationInclusion::Included {
+                read_point[p as usize] = false;
+            }
+        }
+    }
+    let read: Vec<usize> = (0..obs_img.len())
+        .filter(|&o| {
+            read_point[obs_pt[o] as usize]
+                && inclusion.observations[o] == ObservationInclusion::Included
+                && inclusion.images[obs_img[o] as usize] == ImageClass::Fitting
+        })
+        .collect();
+    let sub_uv: Vec<f64> = read.iter().flat_map(|&o| uv[o]).collect();
+    let sub_img: Vec<u32> = read.iter().map(|&o| obs_img[o]).collect();
+    let sub_pt: Vec<u32> = read.iter().map(|&o| obs_pt[o]).collect();
+    let mut quats_wxyz = Vec::with_capacity(quats.len() * 4);
+    for q in quats {
+        quats_wxyz.extend_from_slice(&[q.w, q.i, q.j, q.k]);
+    }
+    let translations: Vec<f64> = trans.iter().flat_map(|t| [t.x, t.y, t.z]).collect();
+    // A ranged point is placed at its distance from its reference origin, the
+    // mean of its reference cameras' centres at the start's poses, as the
+    // staged loop's rounds place it.
+    let distances: Option<Vec<PointDistance>> = cons.any_ranged.then(|| {
+        (0..n_pt)
+            .map(|p| {
+                if cons.constraint[p] != PointConstraint::Ranged {
+                    return PointDistance::NONE;
+                }
+                let mut o = Vector3::zeros();
+                for &k in &cons.refs[p] {
+                    o += camera_centre(&quats[k], &trans[k]);
+                }
+                let n = cons.refs[p].len().max(1) as f64;
+                PointDistance {
+                    distance: cons.distance[p],
+                    origin: [o.x / n, o.y / n, o.z / n],
+                }
+            })
+            .collect()
+    });
+
+    let round = |bound_px: f64| -> Result<ConsensusRound, AdjustmentPassesError> {
+        let fit = ConsensusOptions::new(bound_px)
+            .expect("the bound is checked finite and positive before each round");
+        let out = triangulate_points_through_cameras(
+            &intrinsics.intrinsics,
+            &intrinsics.image_entry,
+            ObservationSet {
+                uv: &sub_uv,
+                obs_image: &sub_img,
+                obs_point: &sub_pt,
+                quats_wxyz: &quats_wxyz,
+                translations: &translations,
+                n_tracks: n_pt,
+            },
+            Some(is_dir),
+            PointRules {
+                distance: distances.as_deref(),
+                cheirality: cross,
+                few: FewObservations::Absent,
+                fit: PointFit::Consensus(fit),
+                ..Default::default()
+            },
+        );
+        let mut rows = Vec::new();
+        let mut points_set_aside = Vec::new();
+        let mut trial_points = points.to_vec();
+        let mut trial_dirs = is_dir.to_vec();
+        let mut trial = inclusion.clone();
+        for p in 0..n_pt {
+            if !read_point[p] {
+                continue;
+            }
+            if out.verdicts[p] == PointVerdict::NoConsensus {
+                // A ranged point is the caller's and is never set aside: it
+                // keeps its row.
+                if cons.constraint[p] == PointConstraint::Ranged {
+                    continue;
+                }
+                trial.points[p] = PointInclusion::Inconsistent;
+                points_set_aside.push(p);
+                continue;
+            }
+            let e = out.xyzw[p];
+            if !e.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let (row, dir) = ([e[0], e[1], e[2]], e[3] == 0.0);
+            let same = row
+                .iter()
+                .zip(&points[p])
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+                && dir == is_dir[p];
+            if !same {
+                trial_points[p] = row;
+                trial_dirs[p] = dir;
+                rows.push((p, row, dir));
+            }
+        }
+        // Per image, the observations read of points given a consensus and
+        // how many of them disagree. An image most of whose observations
+        // disagree has a wrong pose rather than wrong observations, and keeps
+        // them, as the mismatch test sets aside only a fitting image's: they
+        // are what a solve, or the resection of a stuck image, places it by.
+        let mut of_consensus = vec![0usize; quats.len()];
+        let mut disagreeing = vec![0usize; quats.len()];
+        for (k, &o) in read.iter().enumerate() {
+            if out.verdicts[obs_pt[o] as usize] != PointVerdict::NoConsensus {
+                let img = obs_img[o] as usize;
+                of_consensus[img] += 1;
+                disagreeing[img] += usize::from(out.disagreeing[k]);
+            }
+        }
+        let misplaced: Vec<bool> = of_consensus
+            .iter()
+            .zip(&disagreeing)
+            .map(|(&n, &d)| n > 0 && ((n - d) as f64) < options.classes.stuck_fraction * n as f64)
+            .collect();
+        let mut set_aside = Vec::new();
+        for (k, &o) in read.iter().enumerate() {
+            if out.disagreeing[k] && !misplaced[obs_img[o] as usize] {
+                trial.observations[o] = ObservationInclusion::Mismatch;
+                set_aside.push(o);
+            }
+        }
+        let trial_residuals = residuals_through(
+            intrinsics,
+            quats,
+            trans,
+            &trial_points,
+            &trial_dirs,
+            uv,
+            obs_img,
+            obs_pt,
+        );
+        let noise = median_noise(
+            &trial_residuals,
+            obs_img,
+            obs_pt,
+            &trial,
+            resolution,
+            &options.noise,
+        )?;
+        Ok(ConsensusRound {
+            rows,
+            set_aside,
+            points_set_aside,
+            residuals: trial_residuals,
+            sigma_px: noise.sigma_px,
+        })
+    };
+
+    let mut report = ConsensusStart {
+        start_sigma_px: start_sigma,
+        bounds_px: Vec::new(),
+        sigma_px: None,
+        placed: Vec::new(),
+        set_aside: Vec::new(),
+        points_set_aside: Vec::new(),
+    };
+    let mut sigma = start_sigma;
+    let mut kept: Option<ConsensusRound> = None;
+    for _ in 0..CONSENSUS_START_MAX_ROUNDS {
+        let bound_px = options.mismatch.set_aside_sigmas * sigma;
+        if progress.is_cancelled() || !(bound_px.is_finite() && bound_px > 0.0) {
+            break;
+        }
+        let trial = round(bound_px)?;
+        report.bounds_px.push(bound_px);
+        // A round that leaves nothing to read σ over, or does not lower it,
+        // is dropped and ends the start.
+        let Some(after) = trial.sigma_px.filter(|&s| s < sigma) else {
+            break;
+        };
+        let falling = after < (1.0 - options.settled_sigma_fall) * sigma;
+        sigma = after;
+        kept = Some(trial);
+        if !falling {
+            break;
+        }
+    }
+    if let Some(kept) = kept {
+        // Each round starts from the caller's inclusion and rows, so the kept
+        // round's decisions are written over them whole.
+        for &(p, row, dir) in &kept.rows {
+            points[p] = row;
+            is_dir[p] = dir;
+        }
+        for &o in &kept.set_aside {
+            inclusion.observations[o] = ObservationInclusion::Mismatch;
+        }
+        for &p in &kept.points_set_aside {
+            inclusion.points[p] = PointInclusion::Inconsistent;
+        }
+        *residuals = kept.residuals;
+        report.sigma_px = kept.sigma_px;
+        report.placed = kept.rows.iter().map(|&(p, _, _)| p).collect();
+        report.set_aside = kept.set_aside;
+        report.points_set_aside = kept.points_set_aside;
+    }
+    Ok(Some(report))
 }

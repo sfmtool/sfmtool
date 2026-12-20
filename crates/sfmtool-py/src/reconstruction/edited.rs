@@ -983,8 +983,8 @@ impl PyEditedReconstruction {
     ///         ``geometry.bundle_adjust_in_passes``' keyword arguments
     ///         ``loss_scale_sigmas``, ``guard_sigmas``, ``noise``,
     ///         ``classes``, ``resection``, ``mismatch``, ``tracks``,
-    ///         ``max_passes``, ``settled_fraction`` and
-    ///         ``settled_sigma_fall``, a missing key at its default. Raises
+    ///         ``max_passes``, ``settled_fraction``, ``settled_sigma_fall`` and
+    ///         ``consensus_start``, a missing key at its default. Raises
     ///         ``ValueError`` beside a ``schedule``.
     ///     max_iters: LM iteration budget of each solve, or of each round of
     ///         a schedule (default 60).
@@ -1067,7 +1067,9 @@ impl PyEditedReconstruction {
     ///     it (``"converged"``, ``"settled_at_guard"`` or ``"stopped"``),
     ///     and ``passes``: ``None`` under a ``schedule``, and otherwise a dict
     ///     of ``sigma_px`` (the noise level at the value returned, or
-    ///     ``None``), ``end`` (``"settled"`` or ``"pass_limit"``), ``passes``
+    ///     ``None``), ``end`` (``"settled"`` or ``"pass_limit"``),
+    ///     ``consensus_start`` (as ``geometry.bundle_adjust_in_passes`` reports
+    ///     it, its ``set_aside`` as track rows, or ``None``), ``passes``
     ///     (one dict per pass, as ``geometry.bundle_adjust_in_passes``
     ///     reports it, its images and observations in this value's indexes),
     ///     ``inclusion`` (the ``geometry.Inclusion`` the passes ended with,
@@ -1335,7 +1337,9 @@ fn passes_report_to_py<'py>(
     py: Python<'py>,
     passes: Option<&sfmtool_core::BundleAdjustPasses>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    use crate::geometry::bundle_adjust_in_passes::{pass_to_py, passes_end_name};
+    use crate::geometry::bundle_adjust_in_passes::{
+        consensus_start_to_py, pass_to_py, passes_end_name,
+    };
     use crate::geometry::bundle_adjust_inclusion::{indexes_to_py, PyInclusion};
     let Some(passes) = passes else {
         return Ok(py.None().into_bound(py));
@@ -1343,6 +1347,14 @@ fn passes_report_to_py<'py>(
     let d = PyDict::new(py);
     d.set_item("sigma_px", passes.sigma_px)?;
     d.set_item("end", passes_end_name(passes.end))?;
+    d.set_item(
+        "consensus_start",
+        passes
+            .consensus_start
+            .as_ref()
+            .map(|c| consensus_start_to_py(py, c))
+            .transpose()?,
+    )?;
     let list = PyList::empty(py);
     for pass in &passes.passes {
         list.append(pass_to_py(py, pass)?)?;
