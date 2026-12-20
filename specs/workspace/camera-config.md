@@ -50,7 +50,7 @@ shape (a `model` string plus a `parameters` object).
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `model` | string | COLMAP camera model name (e.g. `PINHOLE`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`) |
+| `model` | string | Camera model name: one of the COLMAP models `SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE` or `RAD_TAN_THIN_PRISM_FISHEYE`. The file is refused for any other name, COLMAP's `FOV` and sfmtool's own models such as `EQUIDISTANT_FISHEYE` included, whether or not it carries `parameters` |
 | `width` | integer | Image width in pixels |
 | `height` | integer | Image height in pixels |
 | `parameters` | object | Model-specific named parameters |

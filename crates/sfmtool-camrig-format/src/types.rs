@@ -74,12 +74,16 @@ pub const CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS: &str = "0.4.1";
 
 /// A camera in the shared camera pool (`cameras/metadata.json.zst`).
 ///
-/// Structurally identical to `sfmtool_sfmr_format::SfmrCamera`: a COLMAP camera
-/// model name, image dimensions, and a name→value parameter map whose keys
-/// depend on `model`.
+/// Structurally identical to `sfmtool_sfmr_format::SfmrCamera`: a camera model
+/// name, image dimensions, and a name→value parameter map whose keys depend on
+/// `model`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CamRigCamera {
-    /// COLMAP camera model name, e.g. `"PINHOLE"`, `"OPENCV_FISHEYE"`.
+    /// Camera model name: a COLMAP model such as `"PINHOLE"` or
+    /// `"OPENCV_FISHEYE"`, or one of sfmtool's own models such as
+    /// `"EQUIDISTANT_FISHEYE"` or `"EQUIRECTANGULAR"`. This crate checks
+    /// neither the name nor the `parameters` keys against a model registry;
+    /// the camera-model layer that consumes the rig does.
     pub model: String,
     /// Image width in pixels.
     pub width: u32,

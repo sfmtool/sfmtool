@@ -137,7 +137,9 @@ def build_intrinsics_from_camera_config(
       raises `CameraConfigError`. The model may be a COLMAP model or
       `EQUIDISTANT_FISHEYE`, which a `.camrig` can hold; the camera keeps it,
       and `colmap_camera_from_intrinsics` writes it to COLMAP as its carrier.
-      Any other model raises `CameraConfigError`.
+      Any other model raises `CameraConfigError`. A `camera_config.json`
+      never reaches this with `EQUIDISTANT_FISHEYE`, since
+      `load_camera_config` refuses every model outside the COLMAP ones.
     """
     if camera_config is None:
         cam = _infer_camera(image_path, camera_model_override)
