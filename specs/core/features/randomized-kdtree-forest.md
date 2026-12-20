@@ -558,8 +558,8 @@ The paper's companion priority search k-means tree and its automatic algorithm
 and parameter selection are not implemented.
 
 `KdForestF32` is a generality rather than a tuned path. It shares the build and
-search machinery with the descriptor index but has no hand-written SIMD kernel,
-is exercised far less than the `u8` one, and has no benchmarks on the
+search machinery with the `u8` forest a SIFT index is built on, but has no
+hand-written SIMD kernel, is exercised far less, and has no benchmarks on the
 higher-dimensional, less-correlated data it would be used for.
 
 ## Dependencies

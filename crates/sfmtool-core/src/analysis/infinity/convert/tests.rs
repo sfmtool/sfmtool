@@ -573,7 +573,7 @@ fn facing_patch(
 #[test]
 fn classify_rescales_patch_frame_to_angular_extents() {
     // Demoting a far finite point to infinity turns its anchor into a unit
-    // direction; the world-unit patch half-vectors must become angular
+    // direction; the patch half-vectors in scene units must become angular
     // extents (divided by the demotion-time distance from the camera-cloud
     // centroid, preserving apparent size), tangent to the direction sphere,
     // with u x v along -d — the format's infinity-patch convention.
@@ -641,7 +641,7 @@ fn classify_leaves_finite_point_patches_untouched() {
 #[test]
 fn materialize_rescales_patch_frame_to_world_extents() {
     // The inverse boundary crossing: angular extents on the direction sphere
-    // become world-unit extents at the placement depth.
+    // become extents in scene units at the placement depth.
     let mut recon = SfmrReconstruction::demo(1);
     recon.point_set.points[0].position = Point3::from(Vector3::new(0.0, 0.0, 1.0));
     recon.point_set.points[0].w = 0.0;

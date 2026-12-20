@@ -370,7 +370,7 @@ impl PyCameraIntrinsics {
     ///
     /// ``radius_px / σ_min``, where ``σ_min`` is the smaller singular value of
     /// the pixel Jacobian ``∂(u, v)/∂p_cam`` at that point — the local
-    /// pixels-per-world-unit in the least-magnified tangent direction, so the
+    /// pixels per scene unit in the least-magnified tangent direction, so the
     /// result meets the pixel budget however the surface is oriented. One rule
     /// for every camera model; it reduces to ``radius_px·|z|/f`` for a pinhole
     /// and ``radius_px·‖p_cam‖/f`` for ``EQUIDISTANT_FISHEYE`` (finite past

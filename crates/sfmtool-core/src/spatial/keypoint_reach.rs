@@ -10,7 +10,7 @@
 //!
 //! This is the pixel-domain counterpart of the world-space queries on
 //! [`PointCloud`](super::PointCloud): that index answers proximity between 3D
-//! points in world units at a shared radius; this one answers proximity between
+//! points in scene units at a shared radius; this one answers proximity between
 //! 2D keypoints in pixels, per image, each keypoint carrying its own radius.
 //!
 //! The relation is DIRECTED: the disk is row `i`'s, so `(i, j)` says nothing

@@ -397,7 +397,7 @@ takes the reference's scale carried by the affine seed the cluster kernel
 derives, and needs no prompt. The observation is a `candidate` scored on the next
 evaluation. This is the gesture for the patch every detector missed.
 
-### From the descriptor index
+### From the SIFT index
 
 **Search descriptors** is a **constellation query**, not a lookup of one
 descriptor. A SIFT keypoint is an extremum of the difference-of-Gaussians scale

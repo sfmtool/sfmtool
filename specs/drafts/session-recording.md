@@ -452,7 +452,7 @@ its definitions are these:
   `u ⊥ v` and `|u| = |v|`, it is `|u|`"
   ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#patch-surface-optional-version-18)).
 - Core's `OrientedPatch` holds the same frame as a centre, unit `u_axis` and
-  `v_axis`, `w`, and `half_extent`, documented as "world units (or angular at
+  `v_axis`, `w`, and `half_extent`, documented as "scene units (or angular at
   infinity), along (u, v)"; `OrientedPatch::from_infinity_direction` builds
   "the tangent-sphere frame for a **point at infinity** (`w = 0`)"
   ([core/patch/patch-cloud.md](../core/patch/patch-cloud.md),

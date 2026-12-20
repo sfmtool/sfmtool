@@ -134,7 +134,7 @@ struct Solver<'a> {
     /// block leaves every other segment's rays, centers, triangulation and
     /// residuals bit-for-bit as the base evaluation left them.
     block_segs: Vec<Vec<usize>>,
-    /// World units per unit of translation parameter.
+    /// Scene units per unit of translation parameter.
     scene: f64,
     /// `7 × (n_groups − 1)`.
     n_params: usize,

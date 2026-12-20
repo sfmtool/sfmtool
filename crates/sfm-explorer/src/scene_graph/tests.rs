@@ -3308,7 +3308,7 @@ pub(crate) fn resectable_node(path: &str) -> SceneNode {
 /// [`resectable_node`] with a square patch frame per point, which is what an
 /// observation's footprint is read off.
 ///
-/// The extent is a twentieth of a world unit against a demo scene a few units
+/// The extent is a twentieth of a scene unit against a demo scene a few units
 /// across, so a point's frame projects to a handful of pixels: small enough
 /// that the rule has something to compare and large enough that it is not a
 /// collapsed measurement.

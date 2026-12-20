@@ -117,7 +117,7 @@ impl PyWarpMap {
     ///     dst: Destination (output) camera intrinsics.
     ///     src_from_world: World-to-src-camera pose.
     ///     dst_from_world: World-to-dst-camera pose.
-    ///     depth: Scene radius in world units (may be ``float('inf')``).
+    ///     depth: Scene radius in scene units (may be ``float('inf')``).
     #[staticmethod]
     #[pyo3(signature = (src, dst, src_from_world, dst_from_world, depth))]
     fn from_cameras_with_pose(

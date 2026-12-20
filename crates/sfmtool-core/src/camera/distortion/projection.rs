@@ -396,11 +396,11 @@ impl CameraIntrinsics {
 
     /// The local **pixel scale** at the camera-frame point `p_cam`: the smaller
     /// singular value `σ_min` of the pixel Jacobian `J = ∂(u, v)/∂p_cam`, in
-    /// pixels per world unit.
+    /// pixels per scene unit.
     ///
     /// Every model here projects by *direction* only, so `J·p_cam = 0` — `J`'s
     /// null space is the viewing ray itself, and its two singular values are the
-    /// pixels-per-world-unit along the two tangent directions at `p_cam` (both
+    /// pixels per scene unit along the two tangent directions at `p_cam` (both
     /// `∝ 1/‖p_cam‖`). `σ_min` is the conservative one: a tangent-plane offset
     /// `δ` moves the projection by **at least** `σ_min·‖δ‖` pixels, in every
     /// direction, so `pixels / σ_min` is the world size that fits a pixel

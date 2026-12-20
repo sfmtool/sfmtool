@@ -113,8 +113,8 @@ where
 /// through. Every file holds all three.
 ///
 /// The file stores the sharpness and five of the observation-reading columns
-/// as `float16`, and the two bitmap scores as their `float16` ZNCC deficits
-/// `1 − z`; they read as float32 arrays, the five and the sharpness widened
+/// as `float16`, and the two scores, plain and blur-matched, as their `float16`
+/// ZNCC deficits `1 − z`; they read as float32 arrays, the five and the sharpness widened
 /// exactly and each score as `1 − w`, and a write rounds them to the nearest
 /// `float16`.
 ///
@@ -850,8 +850,8 @@ pub(crate) fn parse_sfmr_data_from_dict(
 /// file written without it, is refused with `ValueError`, where
 /// `SfmrReconstruction.save` reads it from the `.sift` files. The sharpness and five of the
 /// observation-reading columns are written rounded to the nearest `float16`,
-/// and the two bitmap scores as their deficits rounded so; the dict's arrays
-/// are not changed.
+/// and the two scores, plain and blur-matched, as their deficits rounded so;
+/// the dict's arrays are not changed.
 ///
 /// `skip_recompute_depth_stats` decides only where the depth statistics come
 /// from: by default they are recomputed from the geometry, and with `True`

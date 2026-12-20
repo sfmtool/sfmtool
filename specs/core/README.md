@@ -38,7 +38,7 @@ function returns and how.
 | [numeric.md](numeric.md) | `numeric.rs` | The one median and quantile, with their NaN, empty-input and interpolation rules, and the `splitmix64` step the deterministic samplers share. |
 | [patch/](patch/) | `patch/` | Everything about oriented patches: normals, keypoint localization, and cluster patches. |
 | [reconstruction/](reconstruction/) | `reconstruction/` | Operations on reconstruction data itself: triangulation, point correspondence. |
-| [spatial/](spatial/) | `spatial/` | The shared KD-tree index behind every proximity query: nearest, k-nearest and radius, in world units. |
+| [spatial/](spatial/) | `spatial/` | The shared KD-tree index behind every proximity query: nearest, k-nearest and radius, in scene units. |
 | [spherical/](spherical/) | `spherical/` | Spherical tiling and panorama compositing. |
 
 ## Phase timing with `SFMTOOL_PROFILE`

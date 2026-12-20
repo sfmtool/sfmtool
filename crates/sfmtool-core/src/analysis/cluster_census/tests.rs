@@ -73,7 +73,7 @@ impl TwoGroupScene {
     }
 
     /// Candidate pose arrays for every camera, with the whole of group B shifted
-    /// `misplace` world units along +Y. The move is rigid, so group B still
+    /// `misplace` scene units along +Y. The move is rigid, so group B still
     /// explains its own clusters perfectly and only the bridges disagree — and
     /// it is vertical, which both groups see *laterally*, so the disagreement
     /// cannot be absorbed into either group's depth direction the way an
@@ -1048,7 +1048,7 @@ struct BandScene {
 }
 
 impl BandScene {
-    /// Census of a candidate with the last band shifted `misplace` world units
+    /// Census of a candidate with the last band shifted `misplace` scene units
     /// along +Y.
     fn census(&self, misplace: f64, params: &CensusParams) -> CensusReport {
         let n_img = self.n_per * self.n_groups;
