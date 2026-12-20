@@ -143,7 +143,7 @@ version, and its entry says so.
 
 | | |
 |---|---|
-| Version label | `Cleared inconsistent colour in dino: 419 of 23432 judged views retired` |
+| Version label | `Cleared inconsistent colour in dino: 450 of 23432 judged views retired` |
 | Entry | that label, then the bar and the minimum region and what they were read from, the views judged and decided, the directions of the flagged views, the views not judged with their reasons, the points whose reference view was flagged, the points dropped, then the serials |
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
@@ -160,7 +160,7 @@ entry** gives what `sfm xform --clear-inconsistent-colour`'s summary gives
 in its words, as one sentence, each clause after a semicolon and starting
 with a lower-case letter, each clause with nothing to count left out:
 
-- `bar 6.84, minimum region 19 texels, read from 5006 null views of 5006
+- `bar 6.56, minimum region 16 texels, read from 5006 null views of 5006
   near-identical pairs; noise floors fitted`. Where the reconstruction has
   fewer near-identical pairs than the step needs, the bars are read from every
   view, as on the demo scene, whose five cameras form no such pair: `read
@@ -169,9 +169,9 @@ with a lower-case letter, each clause with nothing to count left out:
   be read the bar is infinite and nothing was flagged: `no bar, since no null
   view could be read, so no texel was flagged`. Where the floors could not be
   fitted: `noise floors not fitted, too few compared texels`;
-- `judged 23432 of 23432 views: 21829 clean, 1184 kept whole, 419
+- `judged 23432 of 23432 views: 21304 clean, 1678 kept whole, 450
   retired`, the views of the input's observations;
-- `flagged 1603 views: 579 brighter, 228 darker, 796 mostly chroma`, where
+- `flagged 2128 views: 1051 brighter, 377 darker, 700 mostly chroma`, where
   any view is flagged;
 - `not judged: 341 views (too few calibrated views 300, no texel read 41)`,
   where any view is not judged, with each reason that has a count, in the
@@ -197,12 +197,13 @@ writes the counts `sfm xform --clear-inconsistent-colour` prints for the same
 file:
 
 ```text
-Cleared inconsistent colour in dino: 419 of 23432 judged views retired; bar
-6.84, minimum region 19 texels, read from 5006 null views of 5006
-near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21829
-clean, 1184 kept whole, 419 retired; flagged 1603 views: 579 brighter, 228
-darker, 796 mostly chroma; reference view flagged: 61 points (replaced by a
-view with no flagged texel 61) (v1 → v2)
+Cleared inconsistent colour in dino: 450 of 23432 judged views retired; bar
+6.56, minimum region 16 texels, read from 5006 null views of 5006
+near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21304
+clean, 1678 kept whole, 450 retired; flagged 2128 views: 1051 brighter, 377
+darker, 700 mostly chroma; reference view flagged: 85 points (replaced by a
+view with no flagged texel 84, replaced by the least flagged view 1) (v1 →
+v2)
 ```
 
 A run that changes nothing writes the same sentence with *"nothing changed"*
