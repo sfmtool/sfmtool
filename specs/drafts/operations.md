@@ -472,7 +472,9 @@ that name is left.
   where that is wrong. Every constant that pushes a version of its node locks
   it today, and Open and Load Demo Data, which make a new node, lock none, so
   the default holds for all but Build SIFT Files and Build Index Files
-  ([Open questions](#open-questions)).
+  ([Open questions](#open-questions)). A run whose `Replaces` output is kept
+  as a preview rather than installed locks none, as Camera Model Proposal
+  does today ([Every constant as an op](#every-constant-as-an-op)).
 - **`quiet`** is not a property of the op but of the run: who started it, the
   viewer keeping a panel current or a person or an agent asking. It becomes
   an argument of starting a run, so one op can run quietly or be asked for.
@@ -490,8 +492,9 @@ carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
 report beside the value (`BundleAdjusted`, `FilledSurfaceGaps`,
 `SwitchedCamera`), and the like. Under the runner these are the run's
 outputs, each handled by its port role, the index map, and the report's
-summary sentence, so the thirteen `*_job` methods of the whole-reconstruction
-edits, and the job builders of the other tasks, are removed.
+summary sentence, so the fifteen `*_job` methods of the whole-reconstruction
+edits (the two calibrations share one), and the job builders of the other
+tasks, are removed.
 
 ### Every constant as an op
 
