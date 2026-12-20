@@ -8,8 +8,7 @@
 //! numbered image file and the image name order, the `mipmap_options`
 //! a new workspace records and the reader of a workspace's `mipmap_options`,
 //! the upgrade that brings a workspace's files to the current versions, and
-//! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`,
-//! `IMAGE_FILE_EXTENSIONS`).
+//! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`).
 
 use std::path::PathBuf;
 
@@ -21,7 +20,7 @@ use sfmtool_core::workspace::{
     is_named_image_list_name, read_mipmap_options, sfmtool_workspace_marker,
     split_named_image_list_value, write_sfmtool_workspace_marker, NamedImageList,
     NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageLists,
-    NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError, IMAGE_FILE_EXTENSIONS,
+    NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError,
     NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS, PHOTOGRAPH_EXTENSIONS,
     WORKSPACE_VERSION,
 };
@@ -859,10 +858,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add(
         "PHOTOGRAPH_EXTENSIONS",
         PyTuple::new(m.py(), PHOTOGRAPH_EXTENSIONS)?,
-    )?;
-    m.add(
-        "IMAGE_FILE_EXTENSIONS",
-        PyTuple::new(m.py(), IMAGE_FILE_EXTENSIONS)?,
     )?;
     Ok(())
 }

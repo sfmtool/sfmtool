@@ -37,8 +37,9 @@ sfm pick-images [PATHS...] [OPTIONS...]
 ```
 
 `PATHS` are image folders or files, as for [`sfm sift`](sift-command.md):
-folders are expanded recursively and keep the files ending in `.png`, `.jpg`
-or `.jpeg` (in any letter case). When omitted, the current directory is used.
+folders are expanded recursively and keep the files ending in `.png`, `.jpg`,
+`.jpeg`, `.tif`, `.tiff` or `.bmp` (in any letter case). When omitted, the
+current directory is used.
 The command needs a workspace, found by the upward search from the images'
 common parent ([workspace.md § Workspace Discovery](../../workspace/workspace.md#workspace-discovery)),
 and without one it stops with an error asking for `sfm ws init`. There is no

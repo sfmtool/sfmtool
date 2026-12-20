@@ -41,7 +41,8 @@ prune deletes files, so it searches only where it is told to.
 
 For a build and a check, each path that is a directory is expanded as
 `sfm sift` expands one (`expand_paths` with `PHOTOGRAPH_EXTENSIONS`, `.png`,
-`.jpg` and `.jpeg` without regard to case, recursively, skipping every
+`.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp` without regard to case,
+recursively, skipping every
 directory named `.sfm-mipmaps`), and a path that is a file is taken as it is,
 so the two commands read the same images under the same paths. A path with
 no image under it is a usage error. Each photograph belongs to the workspace

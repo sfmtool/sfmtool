@@ -30,8 +30,10 @@ sfm sift [PATHS...] --extract | --draw <DIR> [OPTIONS...]
 
 `PATHS` are image files or directories. When omitted, the current directory is
 used. Directories are expanded recursively, keeping only files ending in
-`.png`, `.jpg` or `.jpeg` (in any letter case); a file named directly is used
-whatever its extension. The command errors if no image remains after expansion
+`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff` or `.bmp` (in any letter case), the
+photographs of
+[workspace.md § Which files are photographs](../../workspace/workspace.md#which-files-are-photographs);
+a file named directly is used whatever its extension. The command errors if no image remains after expansion
 and `--range` filtering.
 
 `-r/--range` also accepts the name of one of the workspace's named image lists:

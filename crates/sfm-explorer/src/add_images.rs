@@ -37,7 +37,7 @@ pub(crate) mod tests;
 pub(crate) const ADD_IMAGES: &str = "Add Images...";
 
 /// The extensions of [`PHOTOGRAPH_EXTENSIONS`], the files the dialog lists as
-/// photographs, as a sentence names them: `.png, .jpg or .jpeg`.
+/// photographs, as a sentence names them: `.png, .jpg, .jpeg, .tif, .tiff or .bmp`.
 fn photograph_extensions_text() -> String {
     match PHOTOGRAPH_EXTENSIONS.split_last() {
         Some((last, [])) => last.to_string(),

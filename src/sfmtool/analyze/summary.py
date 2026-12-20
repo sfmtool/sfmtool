@@ -495,6 +495,9 @@ _IMAGE_FORMAT_NAMES = {
     ".png": "PNG image",
     ".jpg": "JPEG image",
     ".jpeg": "JPEG image",
+    ".tif": "TIFF image",
+    ".tiff": "TIFF image",
+    ".bmp": "BMP image",
 }
 
 

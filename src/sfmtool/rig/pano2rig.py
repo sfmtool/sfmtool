@@ -132,18 +132,18 @@ def find_panorama_images(input_dir: Path) -> list[Path]:
     """Find panorama images in a directory.
 
     Takes the files whose extension is one of
-    `sfmtool.workspace.IMAGE_FILE_EXTENSIONS`, in any case, and returns them
+    `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`, in any case, and returns them
     in the image name order of their file names
     (`sfmtool.workspace.image_name_order`), so panoramas numbered past their
     zero padding keep their sequence and the frame numbers
     `convert_panoramas` gives them follow it.
     """
-    from ..workspace import IMAGE_FILE_EXTENSIONS, image_name_order
+    from ..workspace import PHOTOGRAPH_EXTENSIONS, image_name_order
 
     images = [
         p
         for p in input_dir.iterdir()
-        if p.is_file() and p.suffix.lower() in IMAGE_FILE_EXTENSIONS
+        if p.is_file() and p.suffix.lower() in PHOTOGRAPH_EXTENSIONS
     ]
     return [images[i] for i in image_name_order([p.name for p in images])]
 

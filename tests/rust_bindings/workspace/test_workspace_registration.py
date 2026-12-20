@@ -30,7 +30,6 @@ _EXPECTED_CLASSES = (
 )
 
 _EXPECTED_CONSTANTS = (
-    "IMAGE_FILE_EXTENSIONS",
     "NAMED_IMAGE_LISTS_FILE_NAME",
     "PHOTOGRAPH_EXTENSIONS",
     "WORKSPACE_VERSION",
@@ -49,8 +48,7 @@ def test_all_workspace_bindings_registered():
         assert isinstance(getattr(workspace, name), type), f"{name} is not a class"
     assert workspace.NAMED_IMAGE_LISTS_FILE_NAME == ".sfm-named-image-lists.json"
     assert workspace.WORKSPACE_VERSION == 2
-    assert workspace.PHOTOGRAPH_EXTENSIONS == (".png", ".jpg", ".jpeg")
-    assert workspace.IMAGE_FILE_EXTENSIONS == (
+    assert workspace.PHOTOGRAPH_EXTENSIONS == (
         ".png",
         ".jpg",
         ".jpeg",

@@ -530,27 +530,33 @@ my_project/
 ### Which files are photographs
 
 A file is taken for a photograph by the extension of its name, compared
-without regard to case, so `DSC_0001.JPG` is one. There are two rules, both in
+without regard to case, so `DSC_0001.JPG` is one. The extensions are `.png`,
+`.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp`, one rule stated in
 [`workspace/photograph_files.rs`](../../crates/sfmtool-core/src/workspace/photograph_files.rs)
-and bound to Python as `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS` and
-`sfmtool.workspace.IMAGE_FILE_EXTENSIONS`, tuples of lower-case extensions
-with their leading `.`:
+as `PHOTOGRAPH_EXTENSIONS`, with `is_photograph_file_name` to test a name, and
+bound to Python as `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`, a tuple of
+lower-case extensions with their leading `.`.
 
-- **`PHOTOGRAPH_EXTENSIONS`**, `.png`, `.jpg` and `.jpeg`: a workspace's
-  photographs. These are the files `sfm sift`, `sfm match`, `sfm solve`,
-  `sfm pick-images`, `sfm estimate-intrinsics` and `sfm ws mipmaps` take for
-  images when they expand a directory or a named image list, the files
-  `sfm camrig cp` assigns to a `rig_config.json` sensor, the image files
-  `sfm inspect` summarizes, and the files the viewer's
-  [*Add Images...*](../gui/edits/add-images.md) dialog lists
-  (`is_photograph_file_name`).
-- **`IMAGE_FILE_EXTENSIONS`**, those and `.tif`, `.tiff` and `.bmp`: the image
-  files the commands that take images from outside that pipeline accept. These
-  are the image sequence `sfm motion` reads, the files a sensor's pattern may
-  match in `sfm camrig create` and in the `.camrig` `sfm estimate-intrinsics`
-  writes, the panoramas `sfm pano2rig` reads, and the files
-  `sfm extract-frames` and `sfm pick-images` refuse as a video because
-  ffmpeg would open them as a one-frame video.
+Every command and the viewer choose photographs by it. These are the files
+`sfm sift`, `sfm match`, `sfm solve`, `sfm pick-images`,
+`sfm estimate-intrinsics` and `sfm ws mipmaps` take for images when they
+expand a directory or a named image list, the files `sfm camrig cp` assigns
+to a `rig_config.json` sensor, the image files `sfm inspect` summarizes, the
+files the viewer's [*Add Images...*](../gui/edits/add-images.md) dialog
+lists, the image sequence `sfm motion` reads, the files a sensor's pattern may
+match in `sfm camrig create` and in the `.camrig` `sfm estimate-intrinsics`
+writes, the panoramas `sfm pano2rig` reads, and the files
+`sfm extract-frames` and `sfm pick-images` refuse as a video because ffmpeg
+would open them as a one-frame video.
+
+Each of the six formats is read by every image reader that takes
+photographs: the Rust readers (`ImageU8::read_rgb` and `image_dimensions`,
+bound as `sfmtool.fileio.read_image_rgb` and `image_dimensions`; the `image`
+crate with its default formats, see
+[reading-and-writing-images.md](../core/camera/reading-and-writing-images.md)),
+which the `sfmtool` and `opencv` SIFT backends, the `.sift` thumbnails, the
+mipmaps and the viewer decode through, and COLMAP's own reader, which the
+`colmap` SIFT backend extracts through.
 
 The commands that expand a directory use a file named directly on the command
 line, rather than found in a directory or a list, whatever its extension.

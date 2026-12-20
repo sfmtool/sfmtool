@@ -63,3 +63,17 @@ Findings found while making the change on the branch `add-images-viewer`
 > running). Keeping two rules keeps today's behaviour, now documented in
 > `specs/workspace/workspace.md` § "Which files are photographs". Branch
 > `fix-1219-15-photograph-extensions`._
+>
+> _Status (2026-12-20): **Done** — the two lists are merged into one rule,
+> `PHOTOGRAPH_EXTENSIONS` (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`)
+> in `sfmtool_core::workspace::photograph_files`, bound as
+> `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`; `IMAGE_FILE_EXTENSIONS` is gone.
+> `sfm sift`, `match`, `solve`, `pick-images`, `estimate-intrinsics`,
+> `ws mipmaps`, `camrig cp` and `inspect`, and the viewer's *Add Images...*,
+> now take `.tif`, `.tiff` and `.bmp` files from a directory or a named image
+> list; `motion`, `camrig create`, `pano2rig` and the video refusal of
+> `extract-frames` and `pick-images` take the same six as before. Checked by
+> running `sfm sift --extract` with the `sfmtool`, `opencv` and `colmap`
+> backends, `sfm solve`, `sfm match`, `sfm motion`, `sfm pick-images`,
+> `sfm ws mipmaps` and `sfm inspect` on TIFF and BMP copies of
+> seoul_bull_sculpture. Branch `fix-1219-15-photograph-extensions`._

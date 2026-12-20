@@ -88,7 +88,7 @@ def inspect(target, rest, strips, output, strips_views, context, verbose):
       .sift     feature file
       .matches  feature matches
       .camrig   camera rig
-      image     .png / .jpg / .jpeg
+      image     .png / .jpg / .jpeg / .tif / .tiff / .bmp
 
     A 3D point ID has the form ``pt3d_<hash>_<index>`` (as shown by the GUI and
     verbose reconstruction reports). It is resolved by finding the .sfmr whose

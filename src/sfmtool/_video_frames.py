@@ -36,7 +36,7 @@ from pathlib import Path
 
 import click
 
-from .workspace import IMAGE_FILE_EXTENSIONS
+from .workspace import PHOTOGRAPH_EXTENSIONS
 
 # The file name pattern of the frames in each video's directory.
 FRAME_PATTERN = "frame_%06d.jpg"
@@ -529,7 +529,7 @@ def plan_extraction(
                 "pattern cannot hold"
             )
         # ffmpeg would open an image file as a one-frame video.
-        if suffix in IMAGE_FILE_EXTENSIONS:
+        if suffix in PHOTOGRAPH_EXTENSIONS:
             problems.append(f"{video}: an image, not a video")
             continue
         if video.is_dir():

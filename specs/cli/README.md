@@ -149,9 +149,8 @@ instead, described below. The workspace is the one the upward search from
 the current directory finds, and the images are the list's members, in the
 list's order, as absolute paths. Only the members that are image files are
 used, by the same extension test the command's own directory expansion applies
-(`.png`, `.jpg` and `.jpeg` for `sift`, `match`, `pick-images` and `solve`;
-those and `.tif`, `.tiff` and `.bmp` for `motion`; compared without regard to
-case; the two rules of
+(`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp`, compared without regard
+to case, the rule of
 [workspace.md § Which files are photographs](../workspace/workspace.md#which-files-are-photographs)),
 so a pattern such as `images/**` does not hand a command a `.sift` or `.json`
 file. The others are skipped without a message, as a directory listing

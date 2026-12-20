@@ -21,11 +21,9 @@
 //! versions: [`upgrade_workspace`].
 //! [`marker`] writes a new `sfmtool` workspace's `.sfm-workspace.json`
 //! ([`write_sfmtool_workspace_marker`]).
-//! [`photograph_files`] holds the rules for which files are photographs by
-//! the extension of their name: [`PHOTOGRAPH_EXTENSIONS`], a workspace's
-//! photographs, and [`IMAGE_FILE_EXTENSIONS`], the wider set of image files
-//! the commands that read images from outside the workspace's pipeline
-//! accept.
+//! [`photograph_files`] holds the rule for which files are photographs by
+//! the extension of their name, [`PHOTOGRAPH_EXTENSIONS`], with
+//! [`is_photograph_file_name`].
 
 pub mod feature_options;
 pub mod marker;
@@ -58,7 +56,7 @@ pub use named_image_lists::{
     NamedImageLists, NamedImageListsError, NAMED_IMAGE_LISTS_FILE_NAME, NAMED_IMAGE_LISTS_VERSION,
     WORKSPACE_FILE_NAME,
 };
-pub use photograph_files::{is_photograph_file_name, IMAGE_FILE_EXTENSIONS, PHOTOGRAPH_EXTENSIONS};
+pub use photograph_files::{is_photograph_file_name, PHOTOGRAPH_EXTENSIONS};
 pub use upgrade::{
     upgrade_workspace, UpgradeFileKind, UpgradeOutcome, UpgradeWorkspaceError,
     UpgradeWorkspaceOptions, UpgradeWorkspaceReport, UpgradedFile,

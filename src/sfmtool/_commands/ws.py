@@ -191,9 +191,10 @@ def mipmaps(paths, check, prune):
     is out of core, and its reduced levels are read from mip level files
     under .sfm-mipmaps/ at the workspace root, encoded at the JPEG qualities
     of the workspace's mipmap_options. The command makes the mipmap of each
-    out-of-core photograph among the images under PATHS (the .png, .jpg and
-    .jpeg files sfm sift takes) whose mip level files are missing or stale. A
-    photograph in core is read no further than its header.
+    out-of-core photograph among the images under PATHS (the .png, .jpg,
+    .jpeg, .tif, .tiff and .bmp files sfm sift takes) whose mip level files
+    are missing or stale. A photograph in core is read no further than its
+    header.
 
     --check reports instead, writing nothing: the out-of-core photographs
     whose mipmaps are missing or stale, and the files --prune would delete.

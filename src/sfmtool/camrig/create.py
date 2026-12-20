@@ -19,7 +19,7 @@ from pathlib import Path
 
 from ..camera.cameras import _CAMERA_PARAM_NAMES
 from .pattern import match_pattern
-from ..workspace import IMAGE_FILE_EXTENSIONS
+from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 # EXIF-inferred focal lengths may differ by at most this fraction across the
 # matched images before the rig is rejected as inconsistent.
@@ -81,7 +81,7 @@ def find_images(rig_root: Path, pattern: str) -> list[str]:
     matches = match_pattern(rig_root, pattern)
     if not matches:
         raise CamrigCreateError(f"no files match pattern {pattern!r} under {rig_root}")
-    non_images = [p for p in matches if p.suffix.lower() not in IMAGE_FILE_EXTENSIONS]
+    non_images = [p for p in matches if p.suffix.lower() not in PHOTOGRAPH_EXTENSIONS]
     if non_images:
         listing = "\n".join(f"  {p}" for p in non_images[:10])
         more = (
