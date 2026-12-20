@@ -25,7 +25,12 @@ its second, the viewer's dialog and its wire tool (step 3b), in
 The first part of its third, the adjustment step and its form at several
 focals with their bindings (step 3c-i), is built and specified in
 [core/geometry/point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md).
-The other callers and the schedule's removal are not built. The measurements below are taken; the rest of the interface is
+Its second part (step 3c-ii) moved the scanlines race example and its script
+to the passes; growth and the rotation initialisation were run on the passes
+and measured, and stay on the schedule for the reason
+§ "A contaminated start" gives
+([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
+Their switch and the schedule's removal are not built. The measurements below are taken; the rest of the interface is
 a proposal shaped by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
@@ -494,9 +499,9 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 | `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | built (step 3a): `EditedReconstruction.bundle_adjust` at the default passes, printing σ and the counts. The pycolmap path is unchanged | — |
 | The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument; `EditedReconstruction.bundle_adjust` (step 3a) and the two point-subset bindings (step 3c-i) run the passes by default and take their settings as `passes=` | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
 | The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | built (step 3c-i): the passes over the point subset by default, the points they do not name excluded and those out of the solve at the end unplaced, and the inlier count within the passes' inlier test, 5σ at the adjusted state, at several focals at the smallest σ of the focals; the kernel and `inlier_px` (3 px) under an explicit `PointSubsetAdjustmentOptions::schedule` | — |
-| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment; each given to the step explicitly, so that the step's default of the passes does not reach growth | the adjustment step as above: a short pass limit for the growth adjustments, the default passes for the finish |
-| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | `DEFAULT_SCHEDULE`, and each image's observations counted under its last trim, 4 px | the passes, and the count within the inlier test |
-| [examples/scanlines_race.rs](../../crates/sfmtool-core/examples/scanlines_race.rs) and [scripts/scanlines_race_early_stop.py](../../scripts/scanlines_race_early_stop.py) | the default schedule or one `(inf, 1000)` round | the passes, or one plain solve |
+| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment; each given to the step explicitly, so that the step's default of the passes does not reach growth. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start") | the adjustment step as above, once the passes hold from a contaminated start: a short pass limit for the growth adjustments, the default passes for the finish |
+| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | `DEFAULT_SCHEDULE`, and each image's observations counted under its last trim, 4 px. Run on the passes and measured in step 3c-ii, and kept on the schedule (§ "A contaminated start") | the passes, once they hold from a contaminated start, and the count within the inlier test |
+| [examples/scanlines_race.rs](../../crates/sfmtool-core/examples/scanlines_race.rs) and [scripts/scanlines_race_early_stop.py](../../scripts/scanlines_race_early_stop.py) | built (step 3c-ii): `--solve passes`, the default, runs the passes and each race's solves over their final inclusion; `--solve plain` is one pass of the plain solve whose steps decide nothing, at 8000σ with no guard; the script names the solve where it named the schedule | — |
 
 The measurements' scripts are not in the repository, so none of them is a
 caller to migrate.
@@ -653,7 +658,9 @@ capture's own precision.
 - `min_observations` 6: no capture measured had an image near it.
 - The rule for resecting stuck images on an early solve: it never triggered
   on the early-stage capture, so it is untested where it would matter most.
-- The passes inside growth, where σ is measured over few images.
+- The passes inside growth on captures with a mismatch rate a matcher
+  gives, rather than keypoints moved to random pixels: step 3c-ii measured
+  the second, and no real matcher's tracks.
 
 ## Open questions
 
@@ -669,8 +676,37 @@ capture's own precision.
   pose beat an image's current one there. Whether that was the rule's
   comparison at the capture's σ, the weakly observed images raising the
   capture's σ, or the capture itself is unmeasured.
+- **A contaminated start.** The passes read σ at the start over the
+  observations they are given, and scale the first solve's loss and guard
+  by it. When more than about half of those residuals are not noise, as in
+  growth's refilled points, which `triangulate_unplaced_points` places
+  through every observation of the cluster, mismatches included, σ is
+  inflated many times (16.7 px and 57 px on the dino ground truth's tracks
+  with 30% of keypoints moved to random pixels, against a median residual of 0.6 px without),
+  the first solve is close to least squares over the mismatches, and the
+  reconstruction slides to where no later pass brings it back. The schedule
+  is held by its first trim in pixels and by re-triangulating every point
+  between rounds from the observations it kept; the passes re-triangulate
+  only a set-aside point, and through its set-aside observations too. Step
+  3c-ii measured this in growth, in the finishing adjustment on its own and
+  in the rotation initialisation
+  ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)),
+  and kept all three on the schedule. Remedies to choose among: re-triangulate
+  every included point before the first solve from its observations within a
+  bound, a ceiling on the start's σ from the keypoint scale, or a first pass
+  whose σ is read over the observations within a bound of the noise the
+  keypoints carry. Which of them, if any, is a decision for the passes
+  rather than for a caller.
 - **Early in growth.** Whether σ from a few images is good enough, or the
-  growth adjustments need a floor or the keypoint-scale prior there.
+  growth adjustments need a floor or the keypoint-scale prior there. On
+  growth's synthetic scenes and the test data's tracks without mismatches
+  the passes register every image, so σ from the seed's three images was
+  good enough there. A second effect of a small σ: the guard, 20σ of about
+  0.2 px, leaves out most observations of an image a force-accept has just
+  posed by P3P at 4 px, so its verification adjustment cannot pull it in,
+  and growth rejects it (an image of the seoul bull solve, its tracks with
+  20% of keypoints moved, at 13% within 3 px after the passes and 59% after
+  the schedule).
 - **Pixel bounds outside the solve.** The resection's 3 px inlier fraction,
   `pose_inlier_fraction`'s 3 px force-accept bound in growth, and the
   adjustment step's `inlier_px`, which growth still reads under its
@@ -747,8 +783,30 @@ capture's own precision.
          passes' decisions in the result, and their bindings' `passes=`;
          growth passes its schedules explicitly and its results are unchanged
          ([core/geometry/point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)).
-      2. *Growth and the rest* (3c-ii): growth's adjustments on the passes, the rotation
-         initialisation, and the examples and scripts.
-4. **Drop the schedule**: `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
-   `check_schedule`, the schedule refusals and the kernel's `schedule` and
-   `min_track` arguments.
+      2. *Growth and the rest* (3c-ii). Built in part: the scanlines race
+         example runs the passes or one plain solve (`--solve`), and its
+         script names the solve. Growth's adjustments and finishing
+         adjustment and the rotation initialisation's finishing adjustment
+         were run on the passes and measured, and stay on the schedule, since
+         the passes lost images and poses from a contaminated start where the
+         schedule did not
+         ([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
+         They move once § "A contaminated start" is decided.
+4. **Drop the schedule**, once growth and the rotation initialisation run the
+   passes. It deletes `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
+   `check_schedule`, the refusals `EmptySchedule`, `ScheduleTrim` and
+   `ScheduleLossScale`, and the kernel's `schedule` and `min_track` arguments;
+   `BundleAdjustOptions::schedule` with `max_iters`, `min_track` and
+   `min_obs`, which only the kernel reads; `PointSubsetAdjustmentOptions::schedule`
+   with `max_iters`, `min_track`, `min_obs` and `inlier_px`, and the step's
+   `Schedule` and `InlierBound` refusals; the `schedule` argument of the
+   bindings `sfmtool.geometry.bundle_adjust`,
+   `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and
+   `bundle_adjust_point_subset_at_focals`, and the binding's default-schedule
+   helper; and the tests that run an explicit schedule, in
+   `reconstruction/bundle_adjust/tests.rs` and `tests/corrections.rs`, the
+   adjustment step's and its form at several focals', and the Python tests
+   of those bindings. The callers that run a schedule by default are growth
+   (`GROW_SCHEDULE` and `DEFAULT_SCHEDULE`, given to the adjustment step)
+   and the rotation initialisation (`DEFAULT_SCHEDULE`, given to the kernel);
+   every other caller runs it only when asked.

@@ -97,7 +97,12 @@ translation resects under an 8 px trim gate needing at least 10
 survivors. After each growth round, retriangulate all clusters over the
 posed set and repeat until no image is added or the core reaches its size
 budget (`max_images`, default 14). Finish with one staged bundle
-adjustment (full default schedule) over the posed set at fixed `f0`.
+adjustment (full default schedule) over the posed set at fixed `f0`. The
+adjustment in passes was measured in its place and matched it on the
+synthetic far-field scenes, but where mismatches left a core of only the
+seed pair it turned the pair's relative rotation by degrees, reading its
+noise level from a start whose residuals were mostly mismatches
+([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
 
 That adjustment starts the far field at infinity, over a mask the kernel
 builds itself as the deduplicated union of the H-inlier clusters of the
