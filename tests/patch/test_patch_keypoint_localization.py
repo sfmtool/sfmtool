@@ -356,6 +356,48 @@ def test_bad_reference_images_entries_are_a_value_error(seoul_bull_workspace: Pa
         assert len(out) == len(pids)
 
 
+def test_images_of_mixed_channel_counts_are_refused_or_left_unpicked(
+    seoul_bull_workspace: Path,
+):
+    """A point's views whose images differ in channel count (a colour image
+    beside grey ones) panic neither kernel. The sub-pixel refiner renders
+    every view at one channel count, so it raises a ValueError naming the two
+    images. The localizer searches each view on the channels it shares with
+    the reference, but the reference-view rule compares the views' renders
+    with each other, so with no reference given it picks none."""
+    import pytest
+
+    recon = SfmrReconstruction.load(seoul_bull_workspace).to_embedded_patches(
+        normal="mean_viewing", extent_value=5.0
+    )
+    images = load_images(recon)
+    grey = [images[0]] + [im.mean(axis=2).astype(np.uint8) for im in images[1:]]
+    cloud = recon.patches
+    by_point: dict[int, set[int]] = {}
+    for pid, img in zip(
+        np.asarray(recon.track_point_indexes).tolist(),
+        np.asarray(recon.track_image_indexes).tolist(),
+    ):
+        by_point.setdefault(pid, set()).add(img)
+    pid = next(
+        int(p)
+        for p in np.asarray(cloud.point_indexes)
+        if {0, 1} <= by_point.get(int(p), set())
+    )
+    common = dict(patch_views={pid: [0, 1]}, point_indexes=[pid], resolution=12)
+    with pytest.raises(
+        ValueError,
+        match=r"names image 1, whose photograph has 1 channels, where "
+        r".* names image 0, whose photograph has 3",
+    ):
+        cloud.refine_keypoints(recon, grey, **common)
+    for images_given, picked in [(images, True), (grey, False)]:
+        (out,) = cloud.localize_keypoints(
+            recon, images_given, reference_images={pid: -1}, **common
+        )
+        assert (out["reference_image"] is not None) == picked
+
+
 def _selection(cloud, recon, images, sample):
     """The full ``select_views`` output keyed by point id, for the sampled points."""
     sel = cloud.select_views(recon, images, point_indexes=sample, resolution=12)

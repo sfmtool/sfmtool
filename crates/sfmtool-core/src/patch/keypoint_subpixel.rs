@@ -204,8 +204,10 @@ struct ViewState<'s> {
 ///
 /// [`PatchKernelError::Photograph`] with the error of a read of a view's
 /// photograph that failed. Before reading anything,
-/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`
-/// or `patch_keypoints` is given and not parallel to `patch_views`.
+/// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`,
+/// `patch_keypoints` is given and not parallel to `patch_views`, or the
+/// photographs of the images of `patch_views` differ in channel count, since
+/// every view is rendered and solved at one channel count.
 #[allow(clippy::too_many_arguments)]
 pub fn refine_patch_keypoints<'s>(
     patch: &OrientedPatch,
@@ -226,6 +228,7 @@ pub fn refine_patch_keypoints<'s>(
         "patch_keypoints",
         None,
     )?;
+    PatchInputError::check_channels(views, patch_views, || "patch_views".into())?;
     Ok(prof::TOTAL.time(|| {
         refine_patch_keypoints_impl(
             patch,
@@ -316,7 +319,8 @@ fn refine_patch_keypoints_impl<'s>(
         .collect();
 
     // Channel count is the first view's image channels; the warp renders at that
-    // count, and all reconstruction images share it.
+    // count, and `refine_patch_keypoints` refused views whose photographs differ
+    // in it.
     let channels = views[states[0].idx as usize].source.channels() as usize;
     // Sized for the largest support a view is scored over: the whole square
     // through a surface.
@@ -1344,7 +1348,8 @@ pub fn refine_view_against_reference(
 /// reading anything, [`PatchKernelError::Input`] when `patch_views`, or
 /// `patch_keypoints` or `references` where given, is not parallel to the
 /// cloud, a patch's `patch_keypoints` entry is not parallel to its
-/// `patch_views` entry, or an image of `patch_views` is past `views`.
+/// `patch_views` entry, an image of `patch_views` is past `views`, or the
+/// photographs of a patch's `patch_views` entry differ in channel count.
 #[allow(clippy::too_many_arguments)]
 pub fn refine_patch_cloud_keypoints(
     cloud: &PatchCloud,
@@ -1384,6 +1389,7 @@ pub fn refine_patch_cloud_keypoints(
             "patch_keypoints",
             Some(i),
         )?;
+        PatchInputError::check_channels(views, pv, || format!("patch_views[{i}]"))?;
     }
     prof::reset();
     let wall_start = std::time::Instant::now();

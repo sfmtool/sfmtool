@@ -46,6 +46,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::camera::PhotographReadError;
+use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 
 /// How a parallel batch reports the items it has finished: a count of `unit`
@@ -96,8 +97,8 @@ impl<'a, 'p> PatchCounter<'a, 'p> {
 
 /// Caller input a patch kernel refuses before it reads anything: an image
 /// index past the views it was given, arguments that must be parallel and
-/// are not, a bitmap or tile of the wrong size, or tiles that are not one
-/// shape. Each variant names the argument, as the caller spelled it, so a
+/// are not, a bitmap or tile of the wrong size, tiles that are not one
+/// shape, or views whose photographs differ in channel count. Each variant names the argument, as the caller spelled it, so a
 /// binding can raise the message as it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchInputError {
@@ -164,6 +165,18 @@ pub enum PatchInputError {
         channels: usize,
         expected_resolution: usize,
         expected_channels: usize,
+    },
+    /// `argument[position]` names image `image`, whose photograph has
+    /// `channels` channels, where `argument[0]` names image `first_image`,
+    /// whose photograph has `first_channels`, and the kernel compares the
+    /// renders of those photographs, which needs one channel count.
+    ChannelCounts {
+        argument: String,
+        position: usize,
+        image: u32,
+        channels: u32,
+        first_image: u32,
+        first_channels: u32,
     },
 }
 
@@ -249,6 +262,19 @@ impl std::fmt::Display for PatchInputError {
                  channels where {argument}[0] is {expected_resolution} x \
                  {expected_resolution} with {expected_channels}; the tiles must match"
             ),
+            Self::ChannelCounts {
+                argument,
+                position,
+                image,
+                channels,
+                first_image,
+                first_channels,
+            } => write!(
+                f,
+                "{argument}[{position}] names image {image}, whose photograph has {channels} \
+                 channels, where {argument}[0] names image {first_image}, whose photograph \
+                 has {first_channels}; the views' photographs must have one channel count"
+            ),
         }
     }
 }
@@ -290,6 +316,36 @@ impl PatchInputError {
                 parallel_to: parallel_to(),
                 expected,
             })
+        }
+    }
+
+    /// [`ChannelCounts`](Self::ChannelCounts) for the first of `images`,
+    /// named `argument()`, whose photograph in `views` has a channel count
+    /// other than the first's. Each of `images` indexes `views`, as
+    /// [`check_views`](Self::check_views) checks first.
+    pub(crate) fn check_channels(
+        views: &[ProjectedImage<'_>],
+        images: &[u32],
+        argument: impl FnOnce() -> String,
+    ) -> Result<(), Self> {
+        let channels = |image: u32| views[image as usize].source.channels();
+        let Some(&first_image) = images.first() else {
+            return Ok(());
+        };
+        let first_channels = channels(first_image);
+        match images
+            .iter()
+            .position(|&image| channels(image) != first_channels)
+        {
+            Some(position) => Err(Self::ChannelCounts {
+                argument: argument(),
+                position,
+                image: images[position],
+                channels: channels(images[position]),
+                first_image,
+                first_channels,
+            }),
+            None => Ok(()),
         }
     }
 

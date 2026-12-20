@@ -771,8 +771,12 @@ fn subpixel_peak(peak: f64, py: i64, px: i64, nb: impl Fn(i64, i64) -> Option<f6
 /// reference observation, whose render at its starting keypoint is the template
 /// and whose keypoint is not moved; `None`, or a reference the grazing
 /// pre-filter turns away, has the reference-view rule pick one from the renders
-/// at the starting keypoints. Returns the kept views, their keypoints and their
-/// scores against the template; see [`KeypointLocalization`] and
+/// at the starting keypoints. The rule compares those renders with each other,
+/// so where the photographs of the views it reads differ in channel count it
+/// picks none, and every view keeps its start. A view whose channel count
+/// differs from the reference's is searched on the channels both carry.
+/// Returns the kept views, their keypoints and their scores against the
+/// template; see [`KeypointLocalization`] and
 /// `specs/core/patch/patch-keypoint-localization.md`.
 ///
 /// The views' photographs are read through `pool`, the region pool the caller

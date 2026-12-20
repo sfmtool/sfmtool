@@ -196,7 +196,9 @@ placed against the same pixels every score on the bench reads them against.
    grazing pre-filter, the reference-view rule picks one from the views' renders
    at their starting keypoints, as every render of the stored bitmap does.
 3. Where the rule finds no eligible view
-   ([reference-view.md](reference-view.md#hard-limits)), there is no
+   ([reference-view.md](reference-view.md#hard-limits)), or the photographs of
+   the views it would compare differ in channel count
+   ([Implementation details](#implementation-details)), there is no
    reference and no template: every view keeps its starting keypoint, unscored
    (step 3 of the algorithm below), and the point has no stored bitmap.
 
@@ -1025,7 +1027,13 @@ calls.
 
 **Mixed channel counts.** A view can be narrower than the template (a grayscale
 frame beside a colour reference). Its search reads the template's leading kept
-channels, which is all a narrower tile can line up with.
+channels, which is all a narrower tile can line up with. The reference-view
+rule compares the views' renders with each other, so where it would pick the
+reference and the photographs of the views that pass the grazing pre-filter
+differ in channel count, it picks none, and every view keeps its start,
+unscored, as where the rule finds no eligible view. The sub-pixel refiner, which
+renders every view at one channel count, refuses such views
+([keypoint-subpixel-refinement.md](keypoint-subpixel-refinement.md)).
 
 **Widening is quadratic, so the big buffers are asked for fallibly.** The context
 tile is `R + 2 · margin` on a side and the shift grids are `(2 · margin + 1)²`

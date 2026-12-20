@@ -142,10 +142,13 @@ pub fn refine_view_against_reference(
   ([A core partly off the photograph](#a-core-partly-off-the-photograph)).
 - **Input that does not fit together is refused before anything is read.**
   An image of `patch_views` past `views`, keypoints not parallel to the
-  views they seed, a `target` or a template's `image` past `views`, and, in
-  the batch, a `patch_views`, `patch_keypoints` or `references` not parallel
-  to the cloud are `PatchKernelError::Input` with a `PatchInputError` naming
-  the argument (`patch_views[3]` for a patch of the batch). Every
+  views they seed, a `target` or a template's `image` past `views`, images of
+  `patch_views` whose photographs differ in channel count, as a grey and a
+  colour photograph do (`ChannelCounts`, since every view is rendered and
+  solved at one channel count), and, in the batch, a `patch_views`,
+  `patch_keypoints` or `references` not parallel to the cloud are
+  `PatchKernelError::Input` with a `PatchInputError` naming the argument
+  (`patch_views[3]` for a patch of the batch). Every
   `patch_keypoints` entry of the batch is parallel to its patch views, an
   empty patch's empty. A reference position past the patch views names no
   view, so the reference-view rule picks one.

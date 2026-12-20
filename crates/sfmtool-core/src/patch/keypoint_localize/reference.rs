@@ -94,7 +94,8 @@ pub enum NoTemplate {
     TooFewReferences,
     /// The point has no reference observation and the reference-view rule
     /// finds no eligible view among the references (none passes the grazing
-    /// pre-filter, or none is eligible).
+    /// pre-filter, none is eligible, or the photographs of those that pass it
+    /// differ in channel count, so the rule cannot compare their renders).
     NoReferenceView,
 }
 
@@ -327,7 +328,8 @@ impl TrackReferences {
     /// in frame, no channel is textured in all of them, or the reference
     /// observation's render is flat; [`NoTemplate::NoReferenceView`] when there
     /// is no stored bitmap or reference observation to use and the rule finds
-    /// no eligible view.
+    /// no eligible view, as where the photographs of the references that pass
+    /// its grazing pre-filter differ in channel count.
     #[allow(clippy::too_many_arguments)]
     pub fn build<'r, 's>(
         patch: &OrientedPatch,

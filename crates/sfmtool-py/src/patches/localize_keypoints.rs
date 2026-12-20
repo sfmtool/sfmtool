@@ -134,7 +134,8 @@ impl PyPatchCloud {
     ///     for every view when both gates are off.
     ///     ``reference_image`` is the image index of the reference observation
     ///     the views were aligned to, or ``None`` where the rule found no
-    ///     eligible view or nothing rendered; every view is then kept at its
+    ///     eligible view, the images of the views it would compare differ in
+    ///     channel count, or nothing rendered; every view is then kept at its
     ///     starting keypoint, unscored. A given reference that grazes the patch plane (fails
     ///     ``min_grazing_cos``) is dropped with the other grazing views, and
     ///     the rule's pick from the views left is the reference reported
