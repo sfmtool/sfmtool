@@ -1325,7 +1325,10 @@ bits decided by cell shift, as the colour test was not read and needs the
 photograph of every image a point observes`; *Refine All Normals ▸ Masked
 Plane* decodes those photographs, reads the test and decides by colour, so
 on such a node a point committed from the bench can hold other bits than
-that run stores for it.
+that run stores for it. The press and that run both run the step with its
+colour reading off, its default, so both read every point by ZNCC
+([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
+§ "The colour reading").
 
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its

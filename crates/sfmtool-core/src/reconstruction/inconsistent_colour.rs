@@ -52,12 +52,14 @@ use crate::reconstruction::{ObservationReading, SfmrReconstruction};
 use crate::{progress_info, progress_note};
 
 mod colour_test;
+mod crop;
 mod rule;
 mod statistic;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub(crate) use colour_test::{ColourTest, SurfaceView};
+pub(crate) use colour_test::{ColourTest, SurfaceFlags, SurfaceView};
+pub(crate) use crop::{ColourCrop, ColourPair};
 use rule::flag_views;
 use statistic::{ErrorModel, View};
 
@@ -1483,24 +1485,8 @@ fn read_view(
         let (y, x) = (k / r, k % r);
         read[k] = true;
         encoded[k] = [0, 1, 2].map(|c| srgb_encode(common.linear_rgb[[y, x, c]]));
-        // The slope of the encoded common colour against the stored
-        // value, by a difference of two stored levels each way.
         let stored = [0, 1, 2].map(|c| tile.samples[[y, x, if colour { c } else { 0 }]]);
-        let (hi, lo) = (
-            stored.map(|s| s.saturating_add(2)),
-            stored.map(|s| s.saturating_sub(2)),
-        );
-        let (e_hi, e_lo) = (
-            record.to_common_linear(hi, position).map(srgb_encode),
-            record.to_common_linear(lo, position).map(srgb_encode),
-        );
-        slope2[k] = (0..3)
-            .map(|c| {
-                let span = f32::from(hi[c] - lo[c]).max(1.0);
-                ((e_hi[c] - e_lo[c]) / span).powi(2)
-            })
-            .sum::<f32>()
-            / 3.0;
+        slope2[k] = encoded_slope2(record, stored, position);
     }
     let direction = if patch.w == 0.0 {
         patch.normal()
@@ -1525,6 +1511,27 @@ fn read_view(
         direction: [direction.x, direction.y, direction.z],
         record_variance,
     })
+}
+
+/// The squared slope of the encoded common colour against the stored value
+/// `stored` of a photograph at `position`, the mean of the three channels,
+/// by a difference of two stored levels each way.
+fn encoded_slope2(record: &PhotographColourRecord, stored: [u8; 3], position: [f32; 2]) -> f32 {
+    let (hi, lo) = (
+        stored.map(|s| s.saturating_add(2)),
+        stored.map(|s| s.saturating_sub(2)),
+    );
+    let (e_hi, e_lo) = (
+        record.to_common_linear(hi, position).map(srgb_encode),
+        record.to_common_linear(lo, position).map(srgb_encode),
+    );
+    (0..3)
+        .map(|c| {
+            let span = f32::from(hi[c] - lo[c]).max(1.0);
+            ((e_hi[c] - e_lo[c]) / span).powi(2)
+        })
+        .sum::<f32>()
+        / 3.0
 }
 
 /// One judged view of a point.

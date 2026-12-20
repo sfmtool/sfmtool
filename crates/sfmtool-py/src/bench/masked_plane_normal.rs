@@ -169,6 +169,9 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
         },
     )?;
     d.set_item("colour_test", fit.colour_test.map(|c| c.name()))?;
+    d.set_item("read_by_colour", fit.read_by_colour)?;
+    d.set_item("left_out", fit.left_out.clone())?;
+    d.set_item("over_colour_limit", fit.over_colour_limit.clone())?;
     Ok(d)
 }
 
@@ -238,7 +241,22 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// ``"used"`` or ``"ignored"``) with ``warm_start_reason``, and ``state``
 /// (``half_extent``, ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or
-/// ``None``, ``surface``, ``included_texels`` and ``colour_test``.
+/// ``None``, ``surface``, ``included_texels``, ``colour_test``,
+/// ``read_by_colour``, ``left_out`` and ``over_colour_limit``.
+///
+/// ``colour_reading=True`` reads a point through the reconstruction's colour
+/// model where the colour test judges every view the step reads of it: the
+/// views are compared as they are, and a view the test flags over the limit
+/// of clearing inconsistent colour is left out of the fit. It is off by
+/// default, when every point is read by ZNCC and the colour test decides
+/// only the visibility bits of the views of calibrated images.
+/// ``read_by_colour`` is ``True`` where the masked fit read the views by
+/// colour, and ``False`` where it read them by ZNCC, as it always does with
+/// ``colour_reading=False``. ``over_colour_limit`` lists the observations
+/// whose views the colour test flags over the limit on the measured surface
+/// and that were not left out, and ``left_out`` those left out of the fit
+/// for that reason: their visibility bits are the geometry's. Both are
+/// empty with ``colour_reading=False``.
 ///
 /// In a reconstruction that holds patch surfaces the step also measures the
 /// patch's surface, as :func:`refine_normals` does for each point it turns
@@ -281,6 +299,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
     *,
     start = "grown_plane",
     warm_start = None,
+    colour_reading = false,
     max_views = None,
     max_view_angle_deg = None,
     read_half_extents = None,
@@ -320,6 +339,7 @@ fn masked_plane_normal(
     images: &Bound<'_, PyAny>,
     start: &str,
     warm_start: Option<&Bound<'_, PyDict>>,
+    colour_reading: bool,
     max_views: Option<usize>,
     max_view_angle_deg: Option<f64>,
     read_half_extents: Option<f64>,
@@ -355,6 +375,7 @@ fn masked_plane_normal(
     let options = MaskedPlaneNormalOptions {
         start: parse_start(start)?,
         warm_start: warm_start.map(parse_state).transpose()?,
+        colour_reading,
         max_views: max_views.unwrap_or(d.max_views),
         max_view_angle_deg: max_view_angle_deg.unwrap_or(d.max_view_angle_deg),
         read_half_extents: read_half_extents.unwrap_or(d.read_half_extents),

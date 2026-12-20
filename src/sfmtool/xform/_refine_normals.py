@@ -25,7 +25,8 @@ class RefineNormalsTransform:
     ``method="grown_plane"``, the grown-plane normal, and with
     ``method="pairwise_flow"``, the pairwise-flow normal) and *Commit* with
     every observation kept (``sfmtool.bench.refine_normals`` with that
-    ``method`` and the step's default settings), so a turned point gets a new
+    ``method`` and the step's default settings, the masked-plane normal's
+    ``colour_reading`` set as given), so a turned point gets a new
     normal, patch frame, colour and readings, and a new bitmap where the
     reconstruction stores bitmaps; in a reconstruction that holds patch
     surfaces, the masked-plane normal also gives it the patch surface it
@@ -38,12 +39,18 @@ class RefineNormalsTransform:
     # `apply_transforms` passes these steps the run's photograph cache.
     reads_photographs = True
 
-    def __init__(self, method: str = "masked_plane"):
+    def __init__(self, method: str = "masked_plane", colour_reading: bool = False):
         if method not in REFINE_NORMALS_METHODS:
             raise ValueError(
                 f"method must be one of {REFINE_NORMALS_METHODS}, got {method!r}"
             )
+        if colour_reading and method != "masked_plane":
+            raise ValueError(
+                f"colour_reading is a setting of the masked-plane normal, "
+                f"and method is {method!r}"
+            )
         self.method = method
+        self.colour_reading = colour_reading
 
     def apply(self, recon: SfmrReconstruction, cache=None) -> SfmrReconstruction:
         from .._sfmtool.bench import refine_normals
@@ -66,8 +73,11 @@ class RefineNormalsTransform:
         # and raises their KeyboardInterrupt.
         try:
             with _poll_count(print, recon.point_count, unit="points") as progress:
+                # The masked-plane normal's own setting is passed only where
+                # it is on, since the other steps refuse it.
+                own = {"colour_reading": True} if self.colour_reading else {}
                 out, report = refine_normals(
-                    recon, images, method=self.method, progress=progress
+                    recon, images, method=self.method, progress=progress, **own
                 )
         except ValueError as e:
             raise ValueError(f"--refine-normals: {e}") from e
@@ -76,7 +86,8 @@ class RefineNormalsTransform:
 
     def description(self) -> str:
         # Also the operation name in the precondition error.
-        return f"Refine normals ({self.method.replace('_', ' ')})"
+        reading = ", colour reading" if self.colour_reading else ""
+        return f"Refine normals ({self.method.replace('_', ' ')}{reading})"
 
 
 def _summary(report: dict, method: str) -> str:
@@ -96,9 +107,13 @@ def _summary(report: dict, method: str) -> str:
                 if any("surface" in p for p in report["points"])
                 else ""
             )
+            # A point reports how it was read; only the colour reading reads
+            # one by colour.
+            by_colour = sum(p.get("read_by_colour", False) for p in report["points"])
+            read = f"; {by_colour} read by colour" if by_colour else ""
             line += (
                 f" (median turn {report['median_turn_deg']:.1f}°; "
-                f"{report['grown_plane_only']} with no masked fit{measured})"
+                f"{report['grown_plane_only']} with no masked fit{measured}{read})"
             )
         line += f"; left unchanged: {report['no_masked_fit']} with no plane found"
     elif method == "pairwise_flow":

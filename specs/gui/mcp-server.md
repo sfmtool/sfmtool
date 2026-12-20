@@ -5820,7 +5820,7 @@ the reconstruction's own. The operation, its rule and its report are
 //                     "keypoint_sigma_px": 0.05, "max_separation": 2.5 }
 ```
 
-**The settings are the operation's own**, the eleven the `sfm xform
+**The settings are the operation's own**, the eleven of them the `sfm xform
 --fill-surface-gaps` step takes
 ([../cli/reconstruction/xform/fill-surface-gaps-command.md](../cli/reconstruction/xform/fill-surface-gaps-command.md)),
 each the option of the same name and the core default where the call states
@@ -5829,7 +5829,9 @@ none: `keypoint_sigma_px`, `noise_bar_sigmas`, `max_size_ratio`,
 `max_slope_difference`, `min_views`, `min_included_share`,
 `settled_half_extents` and `max_fits`
 ([../core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)
-§ "Parameters"). The steps that measure a fill-in run at their own defaults.
+§ "Parameters"). The steps that measure a fill-in run at their own defaults,
+so the masked-plane normal's `colour_reading`, which the `sfm xform` step
+also takes, is not taken here and is off.
 The menu entry runs at the defaults. The parse refuses a value of the wrong
 type, a negative `min_views` or `max_fits` and a `max_fits` over 32 bits; a
 value the operation does not take is refused when the call starts the run, in

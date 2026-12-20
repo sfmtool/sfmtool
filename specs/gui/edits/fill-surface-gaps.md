@@ -71,8 +71,9 @@ answers with `AppState::start_fill_surface_gaps` at
 > cancelled; Undo (Ctrl+Z) removes the added points.
 
 **The entry runs at the operation's default settings.** The wire's
-`fill_surface_gaps` takes the eleven settings the `sfm xform` step takes, the
-keypoint noise among them
+`fill_surface_gaps` takes the eleven settings of the operation's own that the
+`sfm xform` step takes, the keypoint noise among them, and not the
+masked-plane normal's `colour_reading`, which that step also takes
 ([../../core/bench/fill-surface-gaps.md](../../core/bench/fill-surface-gaps.md)
 § "Parameters"); the viewer has no control for them
 ([../../drafts/fill-surface-gaps-amendment.md](../../drafts/fill-surface-gaps-amendment.md)).

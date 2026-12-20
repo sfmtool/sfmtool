@@ -93,7 +93,11 @@ from ..xform._arg_parser import (
         "alone, tens of milliseconds per point. 'method=pairwise_flow' turns "
         "it to its pairwise-flow normal, fitted to the optical flow between "
         "pairs of its views, seconds of one thread per point. Each step runs "
-        "at its default settings. A "
+        "at its default settings. 'colour_reading=on' has the masked-plane "
+        "normal read a point by colour, through the colour model, where every "
+        "view is of a calibrated image, leaving out of its fit a view whose "
+        "colour is inconsistent over too much of the surface; off by default, "
+        "since it measured fewer surfaces and took 1.8 to 3 times as long. A "
         "turned point's bitmap is rendered again where the reconstruction "
         "stores bitmaps (--add-patch-bitmaps adds them), and its observations "
         "are read again. Moves no point and no keypoint. Requires an "
@@ -117,7 +121,9 @@ from ..xform._arg_parser import (
         "max_size_ratio=1.5, min_separation=1.5, max_separation=3, "
         "min_shared_share=0.5, max_slope_difference=0.39, min_views=3, "
         "min_included_share=0.5, settled_half_extents=0.05 and max_fits=3 by "
-        "default, and report=PATH, which writes the run's report as JSON. "
+        "default; colour_reading=off by default, the masked-plane normal's "
+        "setting as --refine-normals takes it; and report=PATH, which writes "
+        "the run's report as JSON. "
         "Moves and removes nothing. Requires a reconstruction that holds "
         "measured patch surfaces (--to-patch-surfaces, then --refine-normals); "
         "reads the workspace source images, which must still be present where "
@@ -530,7 +536,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     \b
     Optimization:
       --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=, trend=)
-      --refine-normals [method=NAME]      Turn each patch to its masked-plane, grown-plane or pairwise-flow normal (reads source images)
+      --refine-normals [PARAMS]           Turn each patch to its masked-plane, grown-plane or pairwise-flow normal (method=, colour_reading=; reads source images)
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
       --fill-surface-gaps [PARAMS]        Add a measured patch between neighbouring patch surfaces (reads source images)

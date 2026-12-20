@@ -45,6 +45,7 @@ class FillSurfaceGapsTransform:
         min_included_share: float | None = None,
         settled_half_extents: float | None = None,
         max_fits: int | None = None,
+        colour_reading: bool | None = None,
         report: str | Path | None = None,
     ):
         self.options = {
@@ -61,6 +62,7 @@ class FillSurfaceGapsTransform:
                 ("min_included_share", min_included_share),
                 ("settled_half_extents", settled_half_extents),
                 ("max_fits", max_fits),
+                ("colour_reading", colour_reading),
             )
             if value is not None
         }

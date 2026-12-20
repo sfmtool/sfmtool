@@ -1357,6 +1357,7 @@ fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
                 member_cells: fit.member_cells,
                 sigma_deg: fit.sigma_weak_deg,
                 surface: NO_CELLS,
+                read_by_colour: fit.read_by_colour,
             })
         );
         // Stopped before a step, with nothing from Grown Plane: no turn.

@@ -391,6 +391,7 @@ fn the_entry_names_the_masked_plane_outcomes() {
             member_cells: 120,
             sigma_deg: 0.5,
             surface,
+            read_by_colour: false,
         },
     };
     let measured = MaskedPlaneSurface::Measured {

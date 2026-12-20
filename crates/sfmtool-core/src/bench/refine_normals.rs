@@ -179,6 +179,11 @@ pub enum NormalTurned {
         /// surfaces; `None` in one that holds none, where no surface is
         /// measured.
         surface: Option<MaskedPlaneSurface>,
+        /// The masked fit read the point by colour
+        /// ([`MaskedPlaneFit::read_by_colour`](super::MaskedPlaneFit::read_by_colour)),
+        /// which it does only under
+        /// [`MaskedPlaneNormalOptions::colour_reading`](super::MaskedPlaneNormalOptions::colour_reading).
+        read_by_colour: bool,
     },
 }
 
@@ -831,11 +836,19 @@ pub(super) fn refine_normals_in(
     // The copy the write needs, wrapped once for every point's steps.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
     // The masked-plane normal judges a calibrated image's views by colour
-    // where it measures surfaces. The colour test is the value's, read here
-    // once before the points, which then all find it read.
-    let measures_surfaces = matches!(options.step, RefineNormalsStep::MaskedPlane(_))
-        && recon.point_set.patch_surface().is_some();
-    let (colour_test, p_refine, p_write) = if measures_surfaces {
+    // where it measures surfaces, and under its colour reading reads a point
+    // by colour where the colour test judges its views. The colour test is
+    // the value's, read here once before the points, which then all find it
+    // read. The report says how the bits were decided, so it holds the
+    // answer only where surfaces are measured.
+    let (measures_surfaces, colour_reading) = match &options.step {
+        RefineNormalsStep::MaskedPlane(masked) => (
+            recon.point_set.patch_surface().is_some(),
+            masked.colour_reading,
+        ),
+        _ => (false, false),
+    };
+    let (colour_test, p_refine, p_write) = if measures_surfaces || colour_reading {
         // The stage is opened only where the call reads the photographs.
         let (p_colour, p_refine, p_write) = if edited.base_colour_test_is_unread() {
             let [p_colour, p_refine, p_write] = progress.split([0.03, 0.92, 0.05]);
@@ -855,7 +868,7 @@ pub(super) fn refine_normals_in(
                 return Err(RefineNormalsError::ViewsMissing { got, expected })
             }
         };
-        (Some(colour_test), p_refine, p_write)
+        (measures_surfaces.then_some(colour_test), p_refine, p_write)
     } else {
         let [p_refine, p_write] = progress.split([0.95, 0.05]);
         (None, p_refine, p_write)
@@ -1083,6 +1096,7 @@ pub(super) fn masked_plane_turned(
         member_cells: fit.member_cells,
         sigma_deg: fit.sigma_weak_deg,
         surface,
+        read_by_colour: fit.read_by_colour,
     })
 }
 

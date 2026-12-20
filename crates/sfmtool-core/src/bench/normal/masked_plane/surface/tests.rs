@@ -61,7 +61,7 @@ fn reading(classes: Vec<Class>, heights: Vec<f64>, measuring: Vec<usize>) -> Sur
             classes,
             mask,
             in_patch: vec![false; n],
-            zncc_at_plane: vec![f64::NAN; n],
+            match_at_plane: vec![f64::NAN; n],
         },
         max_chi2: 4.0,
         overlap: 4.0,

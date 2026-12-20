@@ -13,7 +13,9 @@
 //! ([`structure_tensors`]) kept where it is significant against the noise
 //! ([`significant`]) and floored ([`floored`]). What is new here is the
 //! per-cell height along the views' parallax directions, the classes and the
-//! mask.
+//! mask. [`read_views`] reads a point's views by ZNCC, as this module does,
+//! or by colour, as [`colour`] does; the heights, the classes
+//! and the mask are the same for either.
 //!
 //! Grid coordinates are `[x, y]` samples from the read square's centre, `x`
 //! along the grid's columns (the plane's `x_axis`) and `y` along its rows
@@ -34,19 +36,21 @@ use crate::patch::cell_registration::{
     score_shifts, search_window, window_zncc_at, CellGateOptions, CellTemplate, WorkingPatch,
 };
 use crate::progress::Progress;
+use crate::reconstruction::inconsistent_colour::{ColourCrop, ColourPair, ColourTest};
 
 use super::super::pairwise_flow::crops::Crop;
 use super::super::pairwise_flow::model::CommonPlane;
 use super::super::pairwise_flow::texture::{
     eigen, floored, immerkaer_sigma, significant, structure_tensors, Sym2,
 };
+use super::colour::{self, FlaggedViewPolicy};
 use super::report::MaskedPlaneCellClass;
 use super::MaskedPlaneNormalOptions;
 
 /// The gradient energy one sample of white noise of unit variance puts into
 /// the structure tensor's diagonal: the central difference
 /// `(I[k+1] − I[k−1]) / 2` has variance `2 · (1/2)² = 1/2` per axis.
-const GRADIENT_NOISE_GAIN: f64 = 0.5;
+pub(super) const GRADIENT_NOISE_GAIN: f64 = 0.5;
 
 /// The noise taken where a render has too few samples to estimate it, grey
 /// levels of 255.
@@ -54,7 +58,7 @@ const FALLBACK_NOISE_LEVELS: f64 = 2.0;
 
 /// An eigenvalue of a cell's information at or under this counts as no
 /// information along its direction.
-const RANK_EPS: f64 = 1e-9;
+pub(super) const RANK_EPS: f64 = 1e-9;
 
 /// The fixed layout of one call's read square and its cells.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -119,6 +123,11 @@ impl CellGrid {
     /// The first sample of cell `i` along one axis.
     fn start(&self, i: usize) -> usize {
         i * self.stride
+    }
+
+    /// The first sample of cell `k` in the read square, `(x, y)`.
+    pub(super) fn origin(&self, k: usize) -> (usize, usize) {
+        (self.start(k % self.per_side), self.start(k / self.per_side))
     }
 
     /// Cell `k`'s centre in grid coordinates, samples from the square's
@@ -265,9 +274,11 @@ pub(super) struct ViewCells {
     /// Each cell's shift beyond the view's offset, `[x, y]` samples; zero
     /// where not `ok`.
     pub(super) shift: Vec<[f64; 2]>,
-    /// Each cell's ZNCC at the plane: at zero shift beyond the offset; `NaN`
-    /// where a sample is missing.
-    pub(super) zncc_at_plane: Vec<f64>,
+    /// How well each cell matches the reference at the plane, at zero shift
+    /// beyond the offset, at most 1: its ZNCC there, or by colour one less
+    /// its misfit there over twice the reference's variance over the cell.
+    /// `NaN` where it is not read.
+    pub(super) match_at_plane: Vec<f64>,
     /// Each cell's information about its shift, per sample squared.
     pub(super) information: Vec<Sym2>,
     /// How each cell's content moves in this view's render per scene unit
@@ -283,6 +294,25 @@ fn slope(centre: Vector3<f64>, p: Vector3<f64>, normal: Vector3<f64>) -> Vector3
     let r = (centre - p).normalize();
     let along = r.dot(&normal);
     (r - normal * along) / along
+}
+
+/// How cell `k`'s content moves in the render of the view whose camera
+/// centre is `centre`, relative to the reference's (camera centre
+/// `reference_centre`), per scene unit of height above `plane`, `[x, y]`
+/// samples.
+pub(super) fn parallax_of(
+    centre: Vector3<f64>,
+    reference_centre: Vector3<f64>,
+    plane: &CommonPlane,
+    grid: &CellGrid,
+    k: usize,
+) -> [f64; 2] {
+    let p = plane.world(grid.centre(k));
+    let t = slope(centre, p, plane.normal) - slope(reference_centre, p, plane.normal);
+    [
+        -t.dot(&plane.x_axis) / plane.spacing,
+        -t.dot(&plane.y_axis) / plane.spacing,
+    ]
 }
 
 /// The grey of a view's padded render at fractional sample index `[x, y]`,
@@ -434,7 +464,7 @@ fn read_view_at(
     let mut view = ViewCells {
         ok: vec![false; cells],
         shift: vec![[0.0; 2]; cells],
-        zncc_at_plane: vec![f64::NAN; cells],
+        match_at_plane: vec![f64::NAN; cells],
         information: vec![[0.0; 3]; cells],
         parallax: vec![[0.0; 2]; cells],
     };
@@ -447,18 +477,13 @@ fn read_view_at(
         // of the reference with a sample missing or no texture, or a shift
         // whose window holds a missing sample, has no search.
         let scores = score_shifts(template, &[0], &patch, origin, size, reach).ok();
-        view.zncc_at_plane[k] = match &scores {
+        view.match_at_plane[k] = match &scores {
             Some(scores) => scores.at([0, 0]),
             None => window_zncc_at(template, &[0], &patch, origin, size)
                 .filter(|_| !template.missing && template.channels[0].is_some())
                 .unwrap_or(f64::NAN),
         };
-        let p = plane.world(grid.centre(k));
-        let t = slope(crop.centre, p, plane.normal) - slope(reference_centre, p, plane.normal);
-        view.parallax[k] = [
-            -t.dot(&plane.x_axis) / plane.spacing,
-            -t.dot(&plane.y_axis) / plane.spacing,
-        ];
+        view.parallax[k] = parallax_of(crop.centre, reference_centre, plane, grid, k);
         // The search's best whole shift, refined along each axis on its own;
         // the information takes no account of the direction along an edge.
         // A shift on the search bound is not read: its neighbour past the
@@ -492,7 +517,7 @@ fn read_view_at(
 /// The offset of a parabola's peak through `before`, `at` and `after` at
 /// −1, 0 and 1, within half a sample; zero where it opens upward or a value
 /// is missing.
-fn parabola(before: f64, at: f64, after: f64) -> f64 {
+pub(super) fn parabola(before: f64, at: f64, after: f64) -> f64 {
     let curve = before - 2.0 * at + after;
     let offset = 0.5 * (before - after) / curve;
     if curve < 0.0 && offset.is_finite() {
@@ -502,14 +527,29 @@ fn parabola(before: f64, at: f64, after: f64) -> f64 {
     }
 }
 
+/// The crops of one reading in the common colour space, for a reading by
+/// colour ([`read_views`]).
+pub(super) struct ColourCrops<'a> {
+    /// The colour test of the reconstruction.
+    pub(super) test: &'a ColourTest,
+    /// What the reading does with a view the test flags.
+    pub(super) policy: FlaggedViewPolicy,
+    /// The reference's crop.
+    pub(super) reference: &'a ColourCrop,
+    /// Each other view's crop, in the order of the crops read.
+    pub(super) views: &'a [ColourCrop],
+}
+
 /// Read every view against the reference, in parallel; each view's reading
-/// depends on its own crop alone.
+/// depends on its own crop alone. With `colour`, every view is read by
+/// colour ([`colour`]), and by ZNCC otherwise.
 ///
 /// Where `progress` is detailed, every view's offset is searched for first
 /// and then every view's cells, each pass in parallel and in its own
 /// [`Progress::detail_phase`] (`view offsets`, `cell shifts`), so that the two
 /// searches are timed apart; otherwise each view's offset and cells are read
 /// in one task. Each view's reading is the same either way.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn read_views(
     reference: &ReferenceCells,
     reference_centre: Vector3<f64>,
@@ -517,8 +557,42 @@ pub(super) fn read_views(
     plane: &CommonPlane,
     grid: &CellGrid,
     options: &MaskedPlaneNormalOptions,
+    colour: Option<&ColourCrops<'_>>,
     progress: &Progress<'_>,
 ) -> Vec<ViewCells> {
+    if let Some(colour) = colour {
+        let read = |crop: &Crop, pair: &ColourPair, offset: [f64; 2]| {
+            colour::read_view_at(
+                colour.test,
+                colour.policy,
+                reference_centre,
+                crop,
+                pair,
+                offset,
+                plane,
+                grid,
+                options,
+            )
+        };
+        let offset =
+            |view: &ColourCrop| colour::offset_of(colour.test, colour.reference, view, grid);
+        if !progress.is_detailed() {
+            return (crops.par_iter().zip(colour.views))
+                .map(|(crop, view)| {
+                    let (pair, offset) = offset(view);
+                    read(crop, &pair, offset)
+                })
+                .collect();
+        }
+        let offsets: Vec<(ColourPair, [f64; 2])> = {
+            let _phase = progress.detail_phase("view offsets");
+            colour.views.par_iter().map(offset).collect()
+        };
+        let _phase = progress.detail_phase("cell shifts");
+        return (crops.par_iter().zip(&offsets))
+            .map(|(crop, (pair, offset))| read(crop, pair, *offset))
+            .collect();
+    }
     if !progress.is_detailed() {
         return crops
             .par_iter()
@@ -589,9 +663,9 @@ pub(super) struct Analysis {
     pub(super) mask: Vec<bool>,
     /// Whether each cell's centre lies in the patch's own square.
     pub(super) in_patch: Vec<bool>,
-    /// Each cell's median ZNCC at the plane over the views that read it;
-    /// `NaN` where none did.
-    pub(super) zncc_at_plane: Vec<f64>,
+    /// Each cell's median match at the plane ([`ViewCells::match_at_plane`])
+    /// over the views that read it; `NaN` where none did.
+    pub(super) match_at_plane: Vec<f64>,
 }
 
 /// The thresholds a cell's class is tested against, moved by its class at
@@ -670,7 +744,7 @@ pub(super) fn summarise(
     let mut sigma = vec![f64::INFINITY; cells];
     let mut chi2 = vec![f64::NAN; cells];
     let mut counted = vec![0usize; cells];
-    let mut zncc_at_plane = vec![f64::NAN; cells];
+    let mut match_at_plane = vec![f64::NAN; cells];
     for k in 0..cells {
         let (mut bwb, mut bwe, mut ewe, mut dofs) = (0.0, 0.0, 0.0, 0usize);
         for (v, e) in views.iter().zip(&residual) {
@@ -697,11 +771,11 @@ pub(super) fn summarise(
         }
         let mut z: Vec<f64> = views
             .iter()
-            .map(|v| v.zncc_at_plane[k])
+            .map(|v| v.match_at_plane[k])
             .filter(|z| z.is_finite())
             .collect();
         if !z.is_empty() {
-            zncc_at_plane[k] = median_in_place(&mut z);
+            match_at_plane[k] = median_in_place(&mut z);
         }
     }
 
@@ -762,7 +836,7 @@ pub(super) fn summarise(
         classes,
         mask,
         in_patch,
-        zncc_at_plane,
+        match_at_plane,
     }
 }
 

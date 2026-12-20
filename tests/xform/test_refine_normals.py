@@ -13,6 +13,7 @@ specs/cli/reconstruction/xform/refine-normals-command.md.
 
 import faulthandler
 import io
+import re
 import signal
 import threading
 from contextlib import contextmanager, redirect_stdout
@@ -25,6 +26,7 @@ from _pytest.faulthandler import fault_handler_stderr_fd_key
 from click.testing import CliRunner
 
 from sfmtool.cli import main
+from sfmtool.patches import ImagePyramidSet
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.xform import AddPatchBitmapsTransform, RefineNormalsTransform
 from sfmtool.xform._arg_parser import parse_refine_normals_params
@@ -54,6 +56,46 @@ def test_parse_method(method):
 def test_pairwise_flow_description():
     transform = parse_refine_normals_params("method=pairwise_flow,")
     assert transform.description() == "Refine normals (pairwise flow)"
+
+
+@pytest.mark.parametrize(
+    "param, on",
+    [
+        ("", False),
+        ("colour_reading=on", True),
+        ("colour_reading=off", False),
+        ("method=masked_plane,colour_reading=yes", True),
+        ("colour_reading=1,method=masked_plane", True),
+    ],
+)
+def test_parse_colour_reading(param, on):
+    transform = parse_refine_normals_params(param)
+    assert transform.method == "masked_plane"
+    assert transform.colour_reading is on
+    reading = ", colour reading" if on else ""
+    assert transform.description() == f"Refine normals (masked plane{reading})"
+
+
+@pytest.mark.parametrize(
+    "param, error",
+    [
+        (
+            "method=grown_plane,colour_reading=on",
+            "colour_reading is a setting of the masked-plane normal, and method "
+            "is grown_plane",
+        ),
+        (
+            "colour_reading=off,method=pairwise_flow",
+            "colour_reading is a setting of the masked-plane normal, and method "
+            "is pairwise_flow",
+        ),
+        ("colour_reading=maybe", "is not a valid boolean"),
+        ("colour_reading=on,colour_reading=off", "Duplicate --refine-normals key"),
+    ],
+)
+def test_a_colour_reading_it_cannot_take_is_a_usage_error(param, error):
+    with pytest.raises(click.UsageError, match=error):
+        parse_refine_normals_params(param)
 
 
 @pytest.mark.parametrize("value", ["pairwise-flow", "flow", "Grown_Plane", ""])
@@ -92,7 +134,7 @@ def test_any_other_key_is_a_usage_error_naming_the_change(param):
     with pytest.raises(click.UsageError) as raised:
         parse_refine_normals_params(param)
     message = str(raised.value)
-    assert "takes only the key method" in message
+    assert "takes only the keys method and colour_reading" in message
     # The message quotes the other keys, and not the method.
     other = param.removeprefix("method=pairwise_flow,")
     assert f"was given '{other}'." in message
@@ -116,7 +158,7 @@ def test_cli_key_is_rejected_before_loading(seoul_bull_workspace):
         ],
     )
     assert result.exit_code == 2
-    assert "takes only the key method" in result.output
+    assert "takes only the keys method and colour_reading" in result.output
     assert not output_sfmr.exists()
 
 
@@ -298,6 +340,27 @@ def test_masked_plane_summary_reports_its_own_outcomes():
         "14 with a measured patch surface); "
         "left unchanged: 1 with no plane found, 2 refused or with no bitmap"
     )
+    # Points read by colour, which only the colour reading reads, are
+    # counted where there are any.
+    read = {"outcome": "turned", "surface": "measured", "read_by_colour": True}
+    line = _summary(
+        _report(
+            read=20,
+            turned=17,
+            grown_plane_only=2,
+            measured_surfaces=14,
+            no_masked_fit=1,
+            kept=2,
+            median_turn_deg=3.26,
+            points=[{"index": 0, **read}, {"index": 1, **read}],
+        ),
+        "masked_plane",
+    )
+    assert line == (
+        "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit; "
+        "14 with a measured patch surface; 2 read by colour); "
+        "left unchanged: 1 with no plane found, 2 refused or with no bitmap"
+    )
 
 
 # ── Runs over real reconstructions ──────────────────────────────────────────
@@ -355,6 +418,25 @@ def test_refine_normals_leaves_points_at_infinity_untouched(ground_truth_refined
     np.testing.assert_array_equal(
         np.asarray(out.colors)[at_infinity], np.asarray(recon.colors)[at_infinity]
     )
+
+
+def test_the_colour_reading_reaches_the_masked_plane_normal(capsys):
+    """``colour_reading=True`` reaches the binding: over every eighth point of
+    the seoul_bull ground truth with its colour model calibrated, the
+    masked-plane normal reads the points by ZNCC without it and by colour
+    with it, and the summary counts them."""
+    recon = every_nth_point(
+        SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH)), SEOUL_BULL_POINT_STEP
+    )
+    images = ImagePyramidSet.read(recon)
+    calibrated, _ = recon.calibrate_colour_model(images)
+    off = RefineNormalsTransform().apply(calibrated)
+    printed = capsys.readouterr().out
+    assert "read by colour" not in printed
+    on = RefineNormalsTransform(colour_reading=True).apply(calibrated)
+    printed = capsys.readouterr().out
+    assert re.search(r"; \d+ read by colour\)", printed), printed
+    assert not np.array_equal(np.asarray(off.normals), np.asarray(on.normals))
 
 
 def test_refine_normals_prints_its_summary(ground_truth_refined):

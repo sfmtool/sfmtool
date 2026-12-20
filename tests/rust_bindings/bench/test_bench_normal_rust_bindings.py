@@ -1252,6 +1252,37 @@ class TestMaskedPlaneNormal:
         assert e["colour_test"] is None
         assert turned.patch_surface is None
 
+    def test_a_point_is_read_by_colour_where_its_views_are_calibrated(
+        self, ground_truth, masked
+    ):
+        """The ground truth's colour model calibrates no image, so the step
+        reads the point by ZNCC and leaves no view out. Calibrated, the same
+        point is read by ZNCC by default, and by colour with
+        ``colour_reading=True``, when the report lists the views left out and
+        those over the colour limit as observation indexes."""
+        _, images = ground_truth
+        e = masked[1]["estimate"]
+        assert e["read_by_colour"] is False
+        assert e["left_out"] == [] and e["over_colour_limit"] == []
+        path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+        calibrated, _ = SfmrReconstruction.load(str(path)).calibrate_colour_model(
+            images
+        )
+        edited = EditedReconstruction(calibrated)
+        _, track = create_track(Bench(), edited, PAIRWISE_POINT)
+        _, report = masked_plane_normal(track, edited, images)
+        e = report["estimate"]
+        assert e["read_by_colour"] is False
+        assert e["left_out"] == [] and e["over_colour_limit"] == []
+        turned, report = masked_plane_normal(track, edited, images, colour_reading=True)
+        e = report["estimate"]
+        assert e["read_by_colour"] is True
+        observations = range(turned.observation_count)
+        for key in ("left_out", "over_colour_limit"):
+            assert all(isinstance(k, int) and k in observations for k in e[key])
+        assert not set(e["left_out"]) & set(e["over_colour_limit"])
+        assert e["reference"] not in e["left_out"]
+
     def test_the_bench_commits_the_surface_refine_normals_stores(self, ground_truth):
         """Over the ground truth converted to patch surfaces, the track
         carries the point's unmeasured surface, the step measures one, and

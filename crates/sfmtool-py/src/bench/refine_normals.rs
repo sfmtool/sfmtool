@@ -90,9 +90,14 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// takes is refused. ``"masked_plane"`` takes :func:`grown_plane_normal`'s
 /// keywords for its Grown Plane stage (:func:`fit`'s four set both stages'
 /// readings) and runs its masked fit at its defaults, each point with no
-/// per-cell state. The pairwise-flow normal costs seconds of one thread per
-/// point, the masked-plane normal a few tenths of a second, against tens of
-/// milliseconds for the grown plane. ``progress``, a
+/// per-cell state, but for ``colour_reading``, its one keyword of its own:
+/// ``True`` reads a point by colour where the reconstruction's colour test
+/// judges every view the masked-plane normal reads of it, and leaves out of
+/// its fit a view the test flags over the limit (:func:`masked_plane_normal`);
+/// ``None`` (the default) leaves it ``False``, when every point is read by
+/// ZNCC. The other steps refuse it. The pairwise-flow normal costs seconds
+/// of one thread per point, the masked-plane normal a few tenths of a
+/// second, against tens of milliseconds for the grown plane. ``progress``, a
 /// :class:`sfmtool.progress.Progress`, receives the phases ``refine normals``
 /// and ``write back``, a count of ``points`` in the first that climbs, never
 /// backwards, toward the number of points asked for (those listed, each
@@ -153,7 +158,9 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// ``masked_rounds`` (the masked fit's rounds that stepped; with none the
 /// answer is the Grown Plane stage's, while a fit that stepped and then
 /// stopped with too few cells or no reference keeps where it stepped to),
-/// ``member_cells``, ``sigma_deg`` (along the weakest direction) and
+/// ``member_cells``, ``sigma_deg`` (along the weakest direction),
+/// ``read_by_colour`` (whether the masked fit read the point by colour, which
+/// it does only with ``colour_reading=True``) and
 /// ``surface``, in a reconstruction that holds patch surfaces, what it
 /// measured of the patch surface: ``"measured"``, with ``included_texels``
 /// beside it, or why it measured none, ``"no_cell_reading"`` (the masked fit
@@ -177,6 +184,7 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
     *,
     point_indexes = None,
     method = None,
+    colour_reading = None,
     resolution = None,
     working_resolution = None,
     spot_window = None,
@@ -249,6 +257,7 @@ fn refine_normals(
     images: &Bound<'_, PyAny>,
     point_indexes: Option<Vec<u32>>,
     method: Option<&str>,
+    colour_reading: Option<bool>,
     resolution: Option<u32>,
     working_resolution: Option<u32>,
     spot_window: Option<u32>,
@@ -392,16 +401,24 @@ fn refine_normals(
             "{name} is a keyword of the {step} normal, and method is {method:?}"
         ))
     };
+    // The masked-plane normal's own keyword.
+    let masked_own = colour_reading.map(|_| "colour_reading");
     let step = match method.unwrap_or(MASKED_PLANE) {
         GROWN_PLANE => {
             if let Some(name) = pairwise_flow.first_own_given() {
                 return Err(other(name, "pairwise flow", GROWN_PLANE));
+            }
+            if let Some(name) = masked_own {
+                return Err(other(name, "masked plane", GROWN_PLANE));
             }
             RefineNormalsStep::GrownPlane(grown_plane.options())
         }
         PAIRWISE_FLOW => {
             if let Some(name) = grown_plane.first_own_given() {
                 return Err(other(name, "grown plane", PAIRWISE_FLOW));
+            }
+            if let Some(name) = masked_own {
+                return Err(other(name, "masked plane", PAIRWISE_FLOW));
             }
             RefineNormalsStep::PairwiseFlow(pairwise_flow.options())
         }
@@ -410,10 +427,12 @@ fn refine_normals(
                 return Err(other(name, "pairwise flow", MASKED_PLANE));
             }
             let grown_plane = grown_plane.options();
+            let d = MaskedPlaneNormalOptions::default();
             RefineNormalsStep::MaskedPlane(Box::new(MaskedPlaneNormalOptions {
                 fit: grown_plane.fit.clone(),
                 grown_plane,
-                ..MaskedPlaneNormalOptions::default()
+                colour_reading: colour_reading.unwrap_or(d.colour_reading),
+                ..d
             }))
         }
         other => {
@@ -506,12 +525,14 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
                         member_cells,
                         sigma_deg,
                         surface,
+                        read_by_colour,
                     } => {
                         p.set_item("grown_plane_turned", grown_plane_turned)?;
                         p.set_item("masked_outcome", outcome.name())?;
                         p.set_item("masked_rounds", masked_rounds)?;
                         p.set_item("member_cells", member_cells)?;
                         p.set_item("sigma_deg", sigma_deg)?;
+                        p.set_item("read_by_colour", read_by_colour)?;
                         if let Some(surface) = surface {
                             p.set_item("surface", surface.name())?;
                         }
