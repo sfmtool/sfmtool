@@ -36,8 +36,8 @@ fn rotation_init_err(e: RotationInitError) -> PyErr {
 /// propagation plus chordal-mean rotation averaging over the largest
 /// connected component); parallax-bearing (near-field) correspondences then
 /// supply the metric side — a linear seed baseline, triangulated structure,
-/// and rotation-locked translation growth — finishing with one staged bundle
-/// adjustment at fixed ``f0`` (the far-field clusters modeled at infinity).
+/// and rotation-locked translation growth — finishing with the adjustment in
+/// passes at fixed ``f0`` (the far-field clusters modeled at infinity).
 /// Poses are world-to-camera in the canonical frame (the camera looks along
 /// −Z); the seed pair's baseline defines unit scale.
 ///

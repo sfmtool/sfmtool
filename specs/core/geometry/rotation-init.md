@@ -247,7 +247,8 @@ It builds on the rotation-only start's `covisible_image_pairs`,
 `average_rotations` ([rotation-only-start.md](rotation-only-start.md)),
 rotation-locked resection
 ([rotation-locked-resection.md](rotation-locked-resection.md)), and the
-staged bundle adjustment ([bundle-adjustment.md](bundle-adjustment.md)).
+adjustment in passes, or the staged kernel under an explicit schedule
+([bundle-adjustment.md](bundle-adjustment.md)).
 
 ```rust
 // sfmtool_core::geometry::rotation_init
@@ -345,7 +346,9 @@ the kernel under `progress` through `progress::run`, with the GIL released.
 - The default finishing adjustment opens the passes' phases and an explicit
   schedule the kernel's rounds; a core of only the seed pair with 10% of the
   keypoints moved to random pixels ends within 0.05° of the pair's relative
-  rotation, with more than 0.3 of each image's observations inliers; and a
+  rotation, with more than 0.3 of each image's observations inliers and
+  every point it places within 3 px of its observations, the points the
+  passes set aside left unplaced; and a
   core of 12 of 24 images whose far-field midpoints miss their observations
   ends within 0.01° and with every image's inlier fraction above 0.95.
 

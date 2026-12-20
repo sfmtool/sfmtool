@@ -353,6 +353,35 @@ fn a_contaminated_two_image_core_holds_its_rotation() {
         "{:?}",
         out.inlier_fractions
     );
+    // The points the passes set aside, those of moved keypoints among them,
+    // come back unplaced: every point placed fits its observations in both
+    // posed images.
+    let cam = test_cam();
+    let mut placed = 0;
+    for (k, &cid) in scene.cluster.iter().enumerate() {
+        let x = Vector3::from(out.points[cid as usize]);
+        let Some(slot) = out.image_indexes.iter().position(|&i| i == scene.image[k]) else {
+            continue;
+        };
+        if !x.x.is_finite() {
+            continue;
+        }
+        let q = out.quaternions_wxyz[slot];
+        let r = UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(q[0], q[1], q[2], q[3]));
+        let pc = if out.point_at_infinity[cid as usize] {
+            r * x
+        } else {
+            r * x + Vector3::from(out.translations[slot])
+        };
+        let (u, v) = cam
+            .ray_to_pixel([pc.x, pc.y, pc.z])
+            .expect("a placed point is in front of the camera");
+        let [pu, pv] = scene.pos[k];
+        let error = (u - pu).hypot(v - pv);
+        assert!(error < 3.0, "cluster {cid} is {error} px off");
+        placed += 1;
+    }
+    assert!(placed > 100, "{placed} observations of placed points");
 }
 
 /// A core of 12 of 24 images whose far-field midpoints read, as directions
