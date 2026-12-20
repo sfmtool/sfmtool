@@ -4212,8 +4212,10 @@ the view's deviation from that times the share of the deviation's variance
 that the spread of its photograph's deviations accounts for, the rest being
 the noise of the view's own reading. A brightness shared by a whole tile is
 then not counted in the floors, which hold what differs from texel to
-texel; the bar and the minimum region are read from the views with no gain
-divided out.
+texel. The fit takes the `κ_x² · B_p` and `S_p` terms off each difference
+but not `κ_c² · A_p`, the brightness spread that the gain has already
+divided out. The bar and the minimum region are read from the views with
+no gain divided out.
 `noise_floors_fitted` is `false` where there were too few of those
 differences to fit, and each plane's floors are then `1` and `0`.
 

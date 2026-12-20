@@ -300,10 +300,16 @@ fn the_noise_floors_are_fitted_to_the_views_own_differences() {
 
 /// The Y-plane noise floor, in stored levels, fitted to `points`, each a
 /// point's views with their images, with each view's gain from `gains`
-/// divided out where it is given and nothing divided out otherwise.
-fn level_floor(points: &[(Vec<u32>, Vec<View>)], gains: Option<&TileGains>) -> f32 {
+/// divided out where it is given and nothing divided out otherwise, under a
+/// calibration whose common leftover is `common_stops`.
+fn level_floor(
+    points: &[(Vec<u32>, Vec<View>)],
+    gains: Option<&TileGains>,
+    common_stops: f32,
+) -> f32 {
     let model = ErrorModel {
         floors: [[0.0; 2]; 3],
+        common_stops,
         ..UNIT_MODEL
     };
     let mut rows = super::statistic::FitRows::default();
@@ -321,14 +327,14 @@ fn level_floor(points: &[(Vec<u32>, Vec<View>)], gains: Option<&TileGains>) -> f
     (floors[0][0] + floors[0][1]).sqrt()
 }
 
-#[test]
-fn the_noise_floors_are_fitted_with_each_view_s_tile_gain_divided_out() {
-    // Thirty points, each seen by five of eight images. A view is a grey of
-    // 100 stored levels with its light times its image's gain (a spread of
-    // 0.3 stops between images) and its tile's own (0.15 stops), and noise
-    // of 3 levels at each texel and channel. A gain common to the channels
-    // moves the level plane by about 57 levels a stop there, so the tiles'
-    // own gains are some 9 levels and the images' 17 against the noise's 3.
+/// Thirty points, each seen by five of eight images. A view is a grey of
+/// 100 stored levels with its light times its image's gain (a spread of 0.3
+/// stops between images) and its tile's own (`TILE_SPREAD_STOPS`), and noise
+/// of 3 levels at each texel and channel. A gain common to the channels
+/// moves the level plane by about 57 levels a stop there, so the tiles' own
+/// gains are some 9 levels and the images' 17 against the noise's 3. With
+/// the images' trends and spreads of the tile gains read from the views.
+fn tile_gain_points() -> (Vec<(Vec<u32>, Vec<View>)>, TileGains) {
     let images = 8_u32;
     let mut state = 23;
     let trend: Vec<f32> = (0..images).map(|_| 0.3 * normal(&mut state)).collect();
@@ -338,7 +344,7 @@ fn the_noise_floors_are_fitted_with_each_view_s_tile_gain_divided_out() {
             let seen: Vec<u32> = (0..5).map(|k| (p + 3 * k) % images).collect();
             let views = (seen.iter().enumerate())
                 .map(|(row, &image)| {
-                    let gain = trend[image as usize] + 0.15 * normal(&mut state);
+                    let gain = trend[image as usize] + TILE_SPREAD_STOPS * normal(&mut state);
                     let grey = srgb_encode(linear * gain.exp2());
                     let noise: Vec<[f32; 3]> = (0..R * R)
                         .map(|_| [0; 3].map(|_| grey + 3.0 * normal(&mut state)))
@@ -359,15 +365,37 @@ fn the_noise_floors_are_fitted_with_each_view_s_tile_gain_divided_out() {
         .collect();
     assert_eq!(readings.len(), 150);
     let gains = TileGains::fit(&readings, images as usize);
+    (points, gains)
+}
+
+/// The spread of the tiles' own gains in [`tile_gain_points`], in stops.
+const TILE_SPREAD_STOPS: f32 = 0.15;
+
+#[test]
+fn the_noise_floors_are_fitted_with_each_view_s_tile_gain_divided_out() {
+    let (points, gains) = tile_gain_points();
     // The tiles' own spread is read back.
     let pooled = gains.pooled2.sqrt();
     assert!((0.1..0.22).contains(&pooled), "{pooled}");
     // With the gains divided out, the level floor is the noise; with
     // nothing divided out it holds the tiles' gains as well.
-    let divided = level_floor(&points, Some(&gains));
+    let divided = level_floor(&points, Some(&gains), 0.0);
     assert!((2.4..3.6).contains(&divided), "{divided}");
-    let as_they_are = level_floor(&points, None);
+    let as_they_are = level_floor(&points, None, 0.0);
     assert!(as_they_are > 6.0, "{as_they_are}");
+}
+
+#[test]
+fn the_calibration_s_common_leftover_is_not_taken_off_the_gain_divided_differences() {
+    // A calibration of these views takes each image's gain into its model
+    // and leaves the tiles' own, so its common leftover is their spread.
+    // Dividing out each view's gain removes that spread from the
+    // differences the floors are fitted to; taking the leftover off them
+    // again would leave about nothing of the noise's 3 levels, since the
+    // leftover is some 9 levels a view.
+    let (points, gains) = tile_gain_points();
+    let floor = level_floor(&points, Some(&gains), TILE_SPREAD_STOPS);
+    assert!((2.4..3.6).contains(&floor), "{floor}");
 }
 
 #[test]
