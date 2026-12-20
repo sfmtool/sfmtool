@@ -1,7 +1,7 @@
 # Findings: retriangulate-consensus-viewer
 
 Findings made while exposing the consensus point fit in SfM Explorer and over
-MCP, on the branch `retriangulate-consensus-viewer`, outside that change.
+MCP, on the branch `retriangulate-consensus-viewer` (PR #1784), outside that change.
 
 ## Hygiene
 
