@@ -79,10 +79,7 @@ pub(in crate::patch) fn faces_view(
 /// rendered ([`PatchWindow::for_render`]). Where the
 /// rule finds no eligible view there is no reference, and so where the facing views'
 /// photographs differ in channel count, since the rule compares their tiles with each other.
-/// [`localize_patch_keypoints`](super::localize_patch_keypoints) and
-/// [`refine_patch_keypoints`](crate::patch::keypoint_subpixel::refine_patch_keypoints)
-/// refuse such views before they get here. A read of a photograph that fails is
-/// returned as its error.
+/// A read of a photograph that fails is returned as its error.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_reference<'r, 's>(
     patch: &OrientedPatch,
@@ -889,11 +886,10 @@ fn surface_template(
 /// the ZNCC at the integer peak, or `None` when no shift could be scored in
 /// frame or no channel the template scores on is in the tile.
 ///
-/// **Mixed channel counts.** [`localize_patch_keypoints`](super::localize_patch_keypoints)
-/// refuses views whose photographs differ in channel count, so a tile here is
-/// as wide as the template. The mask is truncated to the tile's own width all
-/// the same, which could only remove trailing kept channels, as
-/// `TrackReferences::search` does for a view narrower than its template.
+/// **Mixed channel counts.** A view can be narrower than the template (a
+/// grayscale frame beside a colour reference). The mask is truncated to the
+/// tile's own width, which can only remove trailing kept channels, so the
+/// template's leading rows still line up.
 #[allow(clippy::too_many_arguments)]
 fn search_tile(
     tile: &ContextTile,

@@ -102,10 +102,7 @@ pub fn view_cache_bytes(params: &KeypointLocalizeParams, channels: usize) -> usi
   `Progress` is cancelled.
 - **Input that does not fit together is refused before anything is read.**
   An image of `patch_views` past `views`, keypoints not parallel to the
-  views they seed, images of `patch_views` whose photographs differ in
-  channel count, as a grey and a colour photograph do (`ChannelCounts`,
-  since every view is searched with the reference's render as its template),
-  and, in the batch, a `patch_views`, `patch_keypoints` or
+  views they seed, and, in the batch, a `patch_views`, `patch_keypoints` or
   `references` not parallel to the cloud are `LocalizeError::Input` with a
   `PatchInputError` naming the argument (`patch_views[3]` for a patch of the
   batch). The batch reads an empty `patch_keypoints` entry as an unseeded
@@ -1026,14 +1023,15 @@ duplicated, and the reference-view rule's render is
 `stored_bitmap::render_reference`, the one every writer of the stored bitmap
 calls.
 
-**Mixed channel counts.** `localize_patch_keypoints` refuses views whose
-photographs differ in channel count, so its views and its template share one.
-A view searched against a track's references (`TrackReferences::search`) can
-be narrower than the template (a grey photograph beside a colour stored
-bitmap). Its search reads the template's leading kept channels, which is all
-a narrower tile can line up with. The reference-view rule compares tiles with
-each other, so where the references' photographs differ in channel count it
-picks none.
+**Mixed channel counts.** A view can be narrower than the template (a grayscale
+frame beside a colour reference). Its search reads the template's leading kept
+channels, which is all a narrower tile can line up with. The reference-view
+rule compares the views' renders with each other, so where it would pick the
+reference and the photographs of the views that pass the grazing pre-filter
+differ in channel count, it picks none, and every view keeps its start,
+unscored, as where the rule finds no eligible view. The sub-pixel refiner, which
+renders every view at one channel count, refuses such views
+([keypoint-subpixel-refinement.md](keypoint-subpixel-refinement.md)).
 
 **Widening is quadratic, so the big buffers are asked for fallibly.** The context
 tile is `R + 2 · margin` on a side and the shift grids are `(2 · margin + 1)²`

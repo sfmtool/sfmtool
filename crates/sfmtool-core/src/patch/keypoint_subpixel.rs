@@ -207,7 +207,7 @@ struct ViewState<'s> {
 /// [`PatchKernelError::Input`] when an image of `patch_views` is past `views`,
 /// `patch_keypoints` is given and not parallel to `patch_views`, or the
 /// photographs of the images of `patch_views` differ in channel count, since
-/// every view is compared with one reference render.
+/// every view is rendered and solved at one channel count.
 #[allow(clippy::too_many_arguments)]
 pub fn refine_patch_keypoints<'s>(
     patch: &OrientedPatch,

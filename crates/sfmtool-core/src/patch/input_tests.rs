@@ -5,8 +5,8 @@
 //! reading anything: an image index past the views, keypoints or per-patch
 //! lists that are not parallel to what they belong to, a matrix, bitmap or
 //! tile of the wrong size, tiles that are not one shape, views whose
-//! photographs differ in channel count where the kernel compares their
-//! renders, and a search no machine can allocate buffers for.
+//! photographs differ in channel count where a kernel needs one count for
+//! them all, and a search no machine can allocate buffers for.
 
 use std::sync::atomic::AtomicBool;
 
@@ -819,7 +819,7 @@ fn the_bitmap_scores_refuse_a_bitmap_or_tile_of_the_wrong_size() {
 }
 
 #[test]
-fn the_keypoint_kernels_refuse_views_whose_photographs_differ_in_channel_count() {
+fn photographs_of_mixed_channel_counts_are_refused_or_left_unpicked_not_panicked() {
     let scene = Scene::new();
     let grey = grey_photograph();
     // Image 1 is grey, images 0 and 2 colour.
@@ -885,39 +885,42 @@ fn the_keypoint_kernels_refuse_views_whose_photographs_differ_in_channel_count()
         Some(PatchKernelError::Input(differs("patch_views[1]", 1, 1, 2)))
     );
 
-    let localize = |patch_views: &[u32], progress: &Progress<'_>| {
+    // The localizer searches a view of another channel count than its
+    // reference on the channels both carry, but the reference-view rule
+    // compares the views' renders with each other, so with no reference given
+    // it picks none among views whose photographs differ in channel count.
+    let localize = |patch_views: &[u32], reference: Option<usize>| {
         localize_patch_keypoints(
             &patch(),
             &views,
             test_pool(),
             patch_views,
             None,
-            None,
+            reference,
             |_| None,
             &localize_params(),
-            progress,
+            &none,
         )
+        .expect("localized")
+        .reference
     };
-    assert_eq!(
-        localize(&[0, 1, 2], &cancelled).err(),
-        Some(LocalizeError::Input(differs("patch_views", 1, 1, 0)))
-    );
-    assert!(localize(&[0, 2], &none).is_ok());
-    assert_eq!(
-        localize_patch_cloud_keypoints(
-            &cloud,
-            &views,
-            test_pool(),
-            &[vec![1, 0], vec![0, 2]],
-            None,
-            None,
-            None,
-            &localize_params(),
-            &cancelled,
-        )
-        .err(),
-        Some(LocalizeError::Input(differs("patch_views[0]", 1, 0, 1)))
-    );
+    assert_eq!(localize(&[0, 1, 2], None), None);
+    assert_eq!(localize(&[0, 1, 2], Some(1)), Some(1));
+    assert!(localize(&[0, 2], None).is_some());
+    let localized = localize_patch_cloud_keypoints(
+        &cloud,
+        &views,
+        test_pool(),
+        &[vec![1, 0], vec![0, 2]],
+        None,
+        None,
+        None,
+        &localize_params(),
+        &none,
+    )
+    .expect("localized");
+    assert_eq!(localized[0].reference, None);
+    assert!(localized[1].reference.is_some());
 
     let reference = |patch_views: &[u32], progress: &Progress<'_>| {
         let mut read: Vec<(u32, ViewRegions<'_>)> = patch_views
