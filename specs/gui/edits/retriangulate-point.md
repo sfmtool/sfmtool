@@ -171,7 +171,10 @@ entered, so a cancel lands between stages rather than inside one. The
 consensus run at its default bound adds a `consensus bound` stage, which
 measures the base's median noise where it has not been measured, and nests
 each round's three stages, with the `median noise` it measures on the round's
-answer, under a `round` of its own; the flag is also read before each round.
+answer, under a `round` of its own; the flag is also read before each round,
+and inside each measurement of the median noise. The `consensus bound` stage
+has a share of the bar of its own, one round's, ahead of the rounds', so the
+count it reports does not fill the bar before the first round starts.
 
 The single-point action is synchronous, because one track's rays are a
 microsecond of arithmetic whatever the reconstruction's size. Under the
@@ -444,6 +447,9 @@ half the observations of an even track moved, each its own way:
 - **A cancel while the default bound is measured** ends the whole-value run
   and the bound's resolution as cancelled, and a later call measures the
   noise, since nothing was kept.
+- **The default bound is measured in a range ahead of the rounds**: its
+  stages nest inside `consensus bound`, and the bar is past its start and
+  short of its middle when the first round starts.
 - **A bound given is read as given**, with no median noise and in one round,
   and a negative one is refused in the core's words and pushes nothing.
 - **The selection rule**: the point with the most disagreeing observations,

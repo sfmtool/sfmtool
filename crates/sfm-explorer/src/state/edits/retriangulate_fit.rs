@@ -246,12 +246,17 @@ pub(crate) fn retriangulate_every_point(
 
     let sigmas = MismatchOptions::default().set_aside_sigmas;
     let settled = AdjustmentPassesOptions::default().settled_sigma_fall;
+    // The bound's measurement has a range of its own, ahead of the rounds',
+    // so that the count it reports does not fill the whole run's bar. It is
+    // one pass over the observations, and each round makes that same pass
+    // after solving every track, so it is given one round's share.
+    let [measure, rounds] = progress.split([1.0, CONSENSUS_ROUNDS as f32]);
     let mut sigma = {
-        let _phase = progress.phase("consensus bound");
-        base_noise(edited, progress)?
+        let phase = measure.phase("consensus bound");
+        base_noise(edited, &phase)?
     };
     let mut kept: Option<EveryPoint> = None;
-    for (k, piece) in progress.split_evenly(CONSENSUS_ROUNDS).enumerate() {
+    for (k, piece) in rounds.split_evenly(CONSENSUS_ROUNDS).enumerate() {
         piece.check_cancel().map_err(|_| RunEnd::Cancelled)?;
         let round = piece.phase("round");
         let bound_px = sigmas * sigma;
@@ -262,8 +267,8 @@ pub(crate) fn retriangulate_every_point(
         // an answer whose noise cannot be measured ends the rounds, and a
         // cancel during the measurement ends the run.
         let after = {
-            let _phase = round.phase("median noise");
-            match next.base.median_noise_px(&round) {
+            let phase = round.phase("median noise");
+            match next.base.median_noise_px(&phase) {
                 Ok(after) => after,
                 Err(ReconstructionError::Cancelled) => return Err(RunEnd::Cancelled),
                 Err(_) => None,

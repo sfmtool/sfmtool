@@ -504,3 +504,48 @@ fn a_cancel_while_the_default_bound_is_measured_ends_the_run() {
         .expect("measured on a later call");
     assert!(bound.and_then(|b| b.median_noise_px).is_some());
 }
+
+/// The default bound's measurement reports inside its `consensus bound` stage
+/// and within a range of its own, so the bar it moves is not full before the
+/// first round starts.
+#[test]
+fn the_default_bound_is_measured_in_a_range_ahead_of_the_rounds() {
+    use sfmtool_core::progress::Event;
+    use std::sync::Mutex;
+    let s = spoiled();
+    let edited = s.state.scene[0].edited().clone();
+    /// What the run reported up to its first round.
+    #[derive(Default)]
+    struct Seen {
+        reached_round: bool,
+        /// Each stage entered, by name and depth.
+        stages: Vec<(String, u8)>,
+        /// The greatest fraction of the whole.
+        fraction: f32,
+    }
+    let seen = Mutex::new(Seen::default());
+    let sink = |event: Event<'_>| {
+        let mut seen = seen.lock().unwrap();
+        if seen.reached_round {
+            return;
+        }
+        match event {
+            Event::Enter { phase: "round", .. } => seen.reached_round = true,
+            Event::Enter { phase, depth } => seen.stages.push((phase.to_string(), depth)),
+            Event::Fraction { of_whole } => seen.fraction = seen.fraction.max(of_whole),
+            _ => {}
+        }
+    };
+    retriangulate_every_point(&edited, RetriangulateFit::CONSENSUS, &Progress::to(&sink))
+        .expect("the fixture retriangulates");
+    let Seen {
+        reached_round,
+        stages,
+        fraction,
+    } = seen.into_inner().unwrap();
+    assert!(reached_round);
+    let depth = |name: &str| stages.iter().find(|(n, _)| n == name).map(|(_, d)| *d);
+    let bound = depth("consensus bound").expect("a consensus bound stage");
+    assert_eq!(depth("residuals"), Some(bound + 1), "{stages:?}");
+    assert!(fraction > 0.0 && fraction < 0.5, "{fraction}");
+}
