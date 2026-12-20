@@ -8,6 +8,7 @@ use nalgebra::{Matrix3, Rotation3};
 
 use super::*;
 use crate::camera::CameraModel;
+use crate::geometry::bundle_adjust::DEFAULT_SCHEDULE;
 use crate::progress::Event;
 
 /// Two errors are the same: the error holds the selection's, which has no
@@ -161,12 +162,20 @@ fn caps() -> PointSubsetOptions {
 }
 
 /// Options with the crossing off, so a point keeps the representation the
-/// scene gives it.
+/// scene gives it: the adjustment in passes, the default.
 fn options() -> PointSubsetAdjustmentOptions<'static> {
     PointSubsetAdjustmentOptions {
         free_points: FreePointPolicy::NO_CROSS,
-        inlier_px: 2.0,
         ..PointSubsetAdjustmentOptions::default()
+    }
+}
+
+/// [`options`] under the kernel's default schedule and a 2 px inlier bound.
+fn scheduled() -> PointSubsetAdjustmentOptions<'static> {
+    PointSubsetAdjustmentOptions {
+        schedule: Some(&DEFAULT_SCHEDULE),
+        inlier_px: 2.0,
+        ..options()
     }
 }
 
@@ -239,28 +248,65 @@ fn reference_selection(
     keep
 }
 
-/// The function gives what its parts give when called one after the other:
-/// the point subset of the placed candidates, the kernel on those
-/// observations, the inliers among the kernel's residuals, and the reference
-/// selection's size.
-#[test]
-fn the_adjustment_is_the_selection_then_the_kernel() {
+/// The scene with every fifth point unplaced, and the candidates: every
+/// observation but every seventh.
+fn scene_with_unplaced_points() -> (Scene, Vec<bool>) {
     let mut s = scene();
-    // Every fifth point is unplaced, and every seventh observation is not a
-    // candidate.
     for p in (0..N_PT).step_by(5) {
         s.points[p] = [f64::NAN; 3];
     }
-    let n_obs = s.uv.len();
-    let candidates: Vec<bool> = (0..n_obs).map(|k| k % 7 != 0).collect();
-    let cam = pinhole(F0);
-    let (order, subset, opts) = (rank(), caps(), options());
+    let candidates: Vec<bool> = (0..s.uv.len()).map(|k| k % 7 != 0).collect();
+    (s, candidates)
+}
 
-    let mut expected = s.clone();
-    let placed: Vec<bool> = (0..n_obs)
+/// The rows the adjustment is given: the point subset of the placed
+/// candidates.
+fn given_rows(
+    s: &Scene,
+    candidates: &[bool],
+    order: &PointOrder,
+    subset: &PointSubsetOptions,
+) -> Vec<bool> {
+    let placed: Vec<bool> = (0..s.uv.len())
         .map(|k| candidates[k] && s.points[s.point_indexes[k] as usize][0].is_finite())
         .collect();
-    let keep = reference_selection(&s, &placed, &order, &subset);
+    reference_selection(s, &placed, order, subset)
+}
+
+/// The denominator: the reference selection's count over the candidates.
+fn denominator(
+    s: &Scene,
+    candidates: &[bool],
+    order: &PointOrder,
+    subset: &PointSubsetOptions,
+) -> usize {
+    reference_selection(
+        s,
+        candidates,
+        order,
+        &PointSubsetOptions {
+            min_track_length: 1,
+            ..subset.clone()
+        },
+    )
+    .iter()
+    .filter(|&&k| k)
+    .count()
+}
+
+/// Under an explicit schedule the function gives what its parts give when
+/// called one after the other: the point subset of the placed candidates,
+/// the kernel on those observations, the inliers among the kernel's
+/// residuals, and the reference selection's size.
+#[test]
+fn under_a_schedule_the_adjustment_is_the_selection_then_the_kernel() {
+    let (mut s, candidates) = scene_with_unplaced_points();
+    let n_obs = s.uv.len();
+    let cam = pinhole(F0);
+    let (order, subset, opts) = (rank(), caps(), scheduled());
+
+    let mut expected = s.clone();
+    let keep = given_rows(&s, &candidates, &order, &subset);
     let rows: Vec<usize> = (0..n_obs).filter(|&k| keep[k]).collect();
     let ba = bundle_adjust(
         &BaCameras::shared(&cam, N_IMG),
@@ -284,25 +330,14 @@ fn the_adjustment_is_the_selection_then_the_kernel() {
         false,
         false,
         None,
-        opts.schedule,
+        &DEFAULT_SCHEDULE,
         opts.max_iters,
         opts.min_track,
         opts.min_obs,
         &Progress::none(),
     )
     .unwrap();
-    let denominator = reference_selection(
-        &s,
-        &candidates,
-        &order,
-        &PointSubsetOptions {
-            min_track_length: 1,
-            ..subset.clone()
-        },
-    )
-    .iter()
-    .filter(|&&k| k)
-    .count();
+    let denominator = denominator(&s, &candidates, &order, &subset);
 
     let start = s.clone();
     let before = state_bits(&s);
@@ -342,6 +377,8 @@ fn the_adjustment_is_the_selection_then_the_kernel() {
         (inliers as f64 / denominator as f64).to_bits()
     );
     assert!(out.free_point_decision.is_none());
+    assert_eq!(out.inlier_bound_px, Some(2.0));
+    assert!(out.passes.is_none());
 
     // The bound is strict and is the caller's: at the median residual norm,
     // the observation that has it is not an inlier and half the others are.
@@ -365,6 +402,148 @@ fn the_adjustment_is_the_selection_then_the_kernel() {
     )
     .unwrap();
     assert_eq!(out.inlier_count, below);
+}
+
+/// By default the function gives what its parts give when called one after
+/// the other: the point subset of the placed candidates, the adjustment in
+/// passes on those observations with every point they do not name excluded,
+/// every point out of the solve at the end unplaced, and the inliers within
+/// the passes' inlier test at the noise level the adjusted state measures.
+#[test]
+fn the_adjustment_is_the_selection_then_the_passes() {
+    let (mut s, mut candidates) = scene_with_unplaced_points();
+    let n_obs = s.uv.len();
+    // Point 1's observations are not candidates, so the adjustment does not
+    // name it although it is placed.
+    for (candidate, &p) in candidates.iter_mut().zip(&s.point_indexes) {
+        if p == 1 {
+            *candidate = false;
+        }
+    }
+    // A gross mismatch in an image that otherwise fits, for the passes to
+    // set aside.
+    let mismatch = (0..n_obs)
+        .find(|&k| candidates[k] && s.point_indexes[k] == 3 && s.image_indexes[k] == 2)
+        .unwrap();
+    s.uv[mismatch][0] += 40.0;
+    let cam = pinhole(F0);
+    let (order, subset, opts) = (rank(), caps(), options());
+
+    let keep = given_rows(&s, &candidates, &order, &subset);
+    assert!(keep[mismatch]);
+    let rows: Vec<usize> = (0..n_obs).filter(|&k| keep[k]).collect();
+    let obs_img: Vec<u32> = rows.iter().map(|&k| s.image_indexes[k]).collect();
+    let obs_pt: Vec<u32> = rows.iter().map(|&k| s.point_indexes[k]).collect();
+    let mut inclusion = Inclusion::everything(rows.len(), N_PT, N_IMG);
+    for p in 0..N_PT {
+        if !obs_pt.contains(&(p as u32)) {
+            inclusion.points[p] = PointInclusion::Excluded;
+        }
+    }
+    let mut expected = s.clone();
+    let run = bundle_adjust_in_passes(
+        &BaCameras::shared(&cam, N_IMG),
+        &mut expected.quaternions,
+        &mut expected.translations,
+        &mut expected.points,
+        &rows.iter().map(|&k| s.uv[k]).collect::<Vec<_>>(),
+        &obs_img,
+        &obs_pt,
+        Some(&s.at_infinity),
+        None,
+        opts.free_points,
+        None,
+        DEFAULT_PROTECTED_LOSS_SCALE,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        None,
+        inclusion,
+        &opts.passes,
+        &Progress::none(),
+    )
+    .unwrap();
+    let solve = run.solve.as_ref().unwrap();
+    let mut norms = solve.residual_norms.clone();
+    for p in 0..N_PT {
+        if run.inclusion.points[p] != PointInclusion::Included {
+            expected.points[p] = [f64::NAN; 3];
+        }
+    }
+    for (norm, &p) in norms.iter_mut().zip(&obs_pt) {
+        if run.inclusion.points[p as usize] != PointInclusion::Included {
+            *norm = f64::INFINITY;
+        }
+    }
+    let sigma = median_noise(
+        &norms,
+        &obs_img,
+        &obs_pt,
+        &run.inclusion,
+        camera_keypoint_resolution_px(&cam),
+        &opts.passes.noise,
+    )
+    .unwrap()
+    .sigma_px
+    .unwrap();
+    let bound = 5.0 * sigma;
+    let in_solve = run.inclusion.included_observations(&obs_pt).unwrap();
+    let inliers = (0..rows.len())
+        .filter(|&o| in_solve[o] && norms[o] < bound)
+        .count();
+    let denominator = denominator(&s, &candidates, &order, &subset);
+
+    let before = state_bits(&s);
+    let out = adjust(&mut s, &cam, Some(&candidates), &order, &subset, &opts).unwrap();
+
+    assert_eq!(out.observation_in_adjustment, keep);
+    assert_ne!(state_bits(&s), before);
+    assert_eq!(state_bits(&s), state_bits(&expected));
+    let mut want = vec![f64::INFINITY; n_obs];
+    for (&k, &norm) in rows.iter().zip(&norms) {
+        want[k] = norm;
+    }
+    assert_eq!(
+        out.residual_norms
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>(),
+        want.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
+    assert_eq!(out.inlier_bound_px, Some(bound));
+    assert_eq!(out.inlier_count, inliers);
+    assert_eq!(out.inlier_denominator, denominator);
+    // With 0.2 px of noise nearly every adjusted observation is an inlier.
+    assert!(inliers > rows.len() * 9 / 10, "{inliers} of {}", rows.len());
+    let passes = out.passes.as_ref().unwrap();
+    assert_eq!(passes.sigma_px, Some(sigma));
+    assert_eq!(passes.end, run.end);
+    assert_eq!(passes.passes.len(), run.passes.len());
+    // The mismatch is set aside, in the caller's rows, with its residual
+    // norm, and is not an inlier.
+    assert_eq!(passes.set_aside, [mismatch]);
+    assert!(out.residual_norms[mismatch] > 20.0);
+    assert!(passes
+        .passes
+        .iter()
+        .any(|pass| pass.set_aside.contains(&mismatch)));
+    // A point the observations do not name comes back unplaced: the unplaced
+    // ones, the one whose observations are not candidates, and none other
+    // that is placed.
+    for p in 0..N_PT {
+        let named = obs_pt.contains(&(p as u32));
+        assert_eq!(s.points[p][0].is_finite(), named, "{p}");
+        assert!(!out.point_at_infinity[p] || named, "{p}");
+    }
+    assert!(!s.points[1][0].is_finite());
+    // Image 5 is given no observation, and is unconstrained.
+    assert_eq!(passes.unconstrained, [5]);
+    assert!(passes.stuck.is_empty());
 }
 
 /// The denominator reads no point and no pose: with other points unplaced the
@@ -567,8 +746,8 @@ fn refused_input_is_an_error_and_moves_nothing() {
 
     assert!(matches!(
         with_options(PointSubsetAdjustmentOptions {
-            schedule: &[],
-            ..opts
+            schedule: Some(&[]),
+            ..opts.clone()
         }),
         E::Schedule(_)
     ));
@@ -578,8 +757,8 @@ fn refused_input_is_an_error_and_moves_nothing() {
     }];
     assert!(matches!(
         with_options(PointSubsetAdjustmentOptions {
-            schedule: &nan_trim,
-            ..opts
+            schedule: Some(&nan_trim),
+            ..opts.clone()
         }),
         E::Schedule(_)
     ));
@@ -589,17 +768,59 @@ fn refused_input_is_an_error_and_moves_nothing() {
     }];
     assert!(matches!(
         with_options(PointSubsetAdjustmentOptions {
-            schedule: &infinite_loss,
-            ..opts
+            schedule: Some(&infinite_loss),
+            ..opts.clone()
         }),
         E::Schedule(_)
     ));
     for inlier_px in [f64::NAN, 0.0, -1.0] {
         assert!(matches!(
-            with_options(PointSubsetAdjustmentOptions { inlier_px, ..opts }),
+            with_options(PointSubsetAdjustmentOptions {
+                inlier_px,
+                ..scheduled()
+            }),
             E::InlierBound { .. }
         ));
     }
+    // The passes' own settings, each refused before anything moves; the
+    // schedule's inlier bound is not read under them.
+    assert_err!(
+        with_options(PointSubsetAdjustmentOptions {
+            passes: AdjustmentPassesOptions {
+                max_passes: 0,
+                ..AdjustmentPassesOptions::default()
+            },
+            ..opts.clone()
+        }),
+        E::Passes(AdjustmentPassesError::Setting {
+            setting: "max_passes",
+            value: 0.0,
+            requirement: "at least 1",
+        })
+    );
+    assert!(matches!(
+        with_options(PointSubsetAdjustmentOptions {
+            passes: AdjustmentPassesOptions {
+                loss_scale_sigmas: vec![f64::NAN],
+                ..AdjustmentPassesOptions::default()
+            },
+            ..opts.clone()
+        }),
+        E::Passes(AdjustmentPassesError::Solve(_))
+    ));
+    let mut s = base.clone();
+    assert!(adjust(
+        &mut s,
+        &cam,
+        None,
+        &order,
+        &subset,
+        &PointSubsetAdjustmentOptions {
+            inlier_px: f64::NAN,
+            ..opts.clone()
+        }
+    )
+    .is_ok());
 
     // Releases: a per-image one, a focal the model's column is not exact
     // for, and a distortion the model does not have.
@@ -609,14 +830,14 @@ fn refused_input_is_an_error_and_moves_nothing() {
                 image_focal: true,
                 ..CameraRelease::HELD
             },
-            ..opts
+            ..opts.clone()
         }),
         E::PerImageRelease
     );
     assert_err!(
         with_options(PointSubsetAdjustmentOptions {
             release: CameraRelease::FOCAL_AND_DISTORTION,
-            ..opts
+            ..opts.clone()
         }),
         E::DistortionNotReleasable {
             camera_model: "SIMPLE_PINHOLE"
@@ -640,7 +861,7 @@ fn refused_input_is_an_error_and_moves_nothing() {
             &subset,
             &PointSubsetAdjustmentOptions {
                 release: CameraRelease::FOCAL,
-                ..opts
+                ..opts.clone()
             }
         ),
         E::FocalNotReleasable {
@@ -778,7 +999,7 @@ fn refused_input_is_an_error_and_moves_nothing() {
 }
 
 /// The call reports its three phases in order with the selection's and the
-/// kernel's phases under them, and a cancelled `Progress` stops it: before
+/// passes' phases under them, and a cancelled `Progress` stops it: before
 /// anything moves when it is cancelled already, and at the adjustment when it
 /// is cancelled there.
 #[test]
@@ -832,10 +1053,19 @@ fn it_reports_its_phases_and_stops_when_cancelled() {
             "Adjust poses and points"
         ]
     );
-    // Each selection's three phases, and one per round of the schedule.
+    // Each selection's three phases, and one per pass.
+    let passes = out.passes.as_ref().unwrap().passes.len();
+    assert!(passes > 0);
     assert_eq!(
         entered.iter().filter(|(_, depth)| *depth == 1).count(),
-        3 + 3 + opts.schedule.len()
+        3 + 3 + passes
+    );
+    assert_eq!(
+        entered
+            .iter()
+            .filter(|(name, depth)| *depth == 1 && name == "pass")
+            .count(),
+        passes
     );
 
     let flag = AtomicBool::new(true);

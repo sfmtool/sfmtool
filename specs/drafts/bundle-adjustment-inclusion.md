@@ -22,6 +22,9 @@ and [cli/reconstruction/xform/xform-command.md](../cli/reconstruction/xform/xfor
 its second, the viewer's dialog and its wire tool (step 3b), in
 [gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md) and
 [gui/mcp-server.md](../gui/mcp-server.md#resect_camera_image--bundle_adjust).
+The first part of its third, the adjustment step and its form at several
+focals with their bindings (step 3c-i), is built and specified in
+[core/geometry/point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md).
 The other callers and the schedule's removal are not built. The measurements below are taken; the rest of the interface is
 a proposal shaped by them.
 
@@ -92,7 +95,8 @@ Pixel bounds are also used outside the solve. The rotation initialisation
 counts each image's observations under the default's last trim
 (`DEFAULT_SCHEDULE.last()`, in
 [rotation_init.rs](../../crates/sfmtool-core/src/geometry/rotation_init.rs)),
-and the adjustment step counts inliers under `inlier_px`, 3 px by default
+and the adjustment step under an explicit schedule, as growth runs it, counts
+inliers under `inlier_px`, 3 px by default
 ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)).
 A 4 px cut over all observations, used to score candidate solves, scored
 wrong solves below the right one: under the cost over all observations, one
@@ -488,9 +492,9 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 | The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | built (step 3b): the passes, with the checkbox *Set aside observations and points that do not fit* for the decision steps, off being one pass of the plain solve whose steps decide nothing (`passes_options`); the Action Log entry counts the set-aside observations and points and the stuck and unconstrained images, and its breakdown lists them ([state/edits/bundle_adjust_passes.rs](../../crates/sfm-explorer/src/state/edits/bundle_adjust_passes.rs)) | — |
 | The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | built (step 3b): `decision_steps` in place of `schedule`, which is refused by name as an unknown argument, and the lists in the reply's `passes` | — |
 | `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | built (step 3a): `EditedReconstruction.bundle_adjust` at the default passes, printing σ and the counts. The pycolmap path is unchanged | — |
-| The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
-| The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | `PointSubsetAdjustmentOptions::schedule` and `inlier_px` (3 px) | the passes over the point subset, and an inlier count in units of σ |
-| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment | the adjustment step as above: a short pass limit for the growth adjustments, the default passes for the finish |
+| The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument; `EditedReconstruction.bundle_adjust` (step 3a) and the two point-subset bindings (step 3c-i) run the passes by default and take their settings as `passes=` | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
+| The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | built (step 3c-i): the passes over the point subset by default, the points they do not name excluded and those out of the solve at the end unplaced, and the inlier count within the passes' inlier test, 5σ at the adjusted state, at several focals at the smallest σ of the focals; the kernel and `inlier_px` (3 px) under an explicit `PointSubsetAdjustmentOptions::schedule` | — |
+| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | `GROW_SCHEDULE` through the adjustment step every few images; `DEFAULT_SCHEDULE` for the finishing adjustment; each given to the step explicitly, so that the step's default of the passes does not reach growth | the adjustment step as above: a short pass limit for the growth adjustments, the default passes for the finish |
 | The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | `DEFAULT_SCHEDULE`, and each image's observations counted under its last trim, 4 px | the passes, and the count within the inlier test |
 | [examples/scanlines_race.rs](../../crates/sfmtool-core/examples/scanlines_race.rs) and [scripts/scanlines_race_early_stop.py](../../scripts/scanlines_race_early_stop.py) | the default schedule or one `(inf, 1000)` round | the passes, or one plain solve |
 
@@ -669,7 +673,9 @@ capture's own precision.
   growth adjustments need a floor or the keypoint-scale prior there.
 - **Pixel bounds outside the solve.** The resection's 3 px inlier fraction,
   `pose_inlier_fraction`'s 3 px force-accept bound in growth, and the
-  adjustment step's `inlier_px`: which of them move to units of σ, and when.
+  adjustment step's `inlier_px`, which growth still reads under its
+  schedule: which of them move to units of σ, and when. The adjustment step
+  counts in units of σ under the passes since step 3c-i.
   `resect_stuck_images` keeps by a test in units of σ, but the RANSAC it runs
   still finds its consensus within 4 px and trims its refinement at 3 px, as
   `resect_pose` does: about 4σ on the tabletop capture and 80σ on the 360×640
@@ -732,8 +738,17 @@ capture's own precision.
       the Action Log entry's breakdown and the tool's reply
       ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md),
       [gui/mcp-server.md](../gui/mcp-server.md#resect_camera_image--bundle_adjust)).
-   3. *The other callers* (3c): the adjustment step with growth, the rotation
-      initialisation, and the examples and scripts.
+   3. *The other callers* (3c), in two parts:
+      1. *The adjustment step* (3c-i). Built: `bundle_adjust_point_subset`
+         and `bundle_adjust_point_subset_at_focals` run the passes over the
+         point subset by default, the schedule an explicit option, the inlier
+         count within the passes' inlier test at σ (at several focals at the
+         smallest σ of the focals), the points out of the solve unplaced, the
+         passes' decisions in the result, and their bindings' `passes=`;
+         growth passes its schedules explicitly and its results are unchanged
+         ([core/geometry/point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)).
+      2. *Growth and the rest* (3c-ii): growth's adjustments on the passes, the rotation
+         initialisation, and the examples and scripts.
 4. **Drop the schedule**: `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
    `check_schedule`, the schedule refusals and the kernel's `schedule` and
    `min_track` arguments.

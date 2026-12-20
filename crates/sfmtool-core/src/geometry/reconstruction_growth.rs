@@ -82,7 +82,7 @@ pub use most_correspondences_first::{
 
 pub use point_subset_adjustment::{
     bundle_adjust_point_subset, PointSubsetAdjustment, PointSubsetAdjustmentError,
-    PointSubsetAdjustmentOptions,
+    PointSubsetAdjustmentOptions, PointSubsetPasses,
 };
 
 pub use point_subset_adjustment_at_focals::{
@@ -1290,14 +1290,17 @@ fn adjust_images(
             min_track_length: 1,
             images: Some(images),
         },
+        // The staged kernel under growth's own schedule, until growth moves
+        // to the adjustment in passes.
         &PointSubsetAdjustmentOptions {
             release,
             free_points,
-            schedule,
+            schedule: Some(schedule),
             max_iters: BA_MAX_ITERS,
             min_track: BA_MIN_TRACK,
             min_obs: BA_MIN_OBS,
             inlier_px: INLIER_PX,
+            ..PointSubsetAdjustmentOptions::default()
         },
         progress,
     );

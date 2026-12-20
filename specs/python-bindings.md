@@ -747,6 +747,8 @@ says, with or without a `Progress`:
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
+  `bundle_adjust_point_subset`, whose passes resect stuck images on the
+  pool,
   `sfmtool.geometry.resect_stuck_images`, whose images are resected on the
   pool, and `bundle_adjust_in_passes`, which resects them in each pass
   ([bundle-adjustment.md](core/geometry/bundle-adjustment.md#bindings)),
@@ -790,9 +792,7 @@ says, with or without a `Progress`:
   `sfmtool.geometry.grow_reconstruction`
   ([grow-reconstruction.md](core/geometry/grow-reconstruction.md)),
   `resect_images_most_correspondences_first`
-  ([most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md)) and
-  `bundle_adjust_point_subset`
-  ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
+  ([most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md)),
   `bundle_adjust_solve`
   ([bundle-adjustment.md](core/geometry/bundle-adjustment.md#bindings)),
   `covisible_image_pairs`, `homography_rotation_edges`, `ray_rotation_edges`,

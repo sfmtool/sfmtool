@@ -5,14 +5,17 @@
 (``sfmtool.geometry.bundle_adjust_point_subset``; see
 ``specs/core/geometry/point-subset-adjustment.md``).
 
-The binding is compared, bit for bit, with the three calls it replaces in a
-solver written in Python: the point subset of the placed observations
-(``select_point_subset_of_tracks``), the bundle adjustment of those rows
-(``bundle_adjust`` with one camera), and the count of residuals under the
-inlier bound over a denominator selected once per posed set. The reference
-functions below are those lines, with a pose held as a quaternion where the
-solver they come from holds a rotation vector, and with the rank given per
-point where that solver scatters a per-observation rank into one.
+Under an explicit schedule the binding is compared, bit for bit, with the
+three calls it replaces in a solver written in Python: the point subset of the
+placed observations (``select_point_subset_of_tracks``), the bundle adjustment
+of those rows (``bundle_adjust`` with one camera), and the count of residuals
+under the inlier bound over a denominator selected once per posed set. The
+reference functions below are those lines, with a pose held as a quaternion
+where the solver they come from holds a rotation vector, and with the rank
+given per point where that solver scatters a per-observation rank into one.
+By default it is compared with the same selection followed by
+``bundle_adjust_in_passes``, the points out of the solve unplaced and the
+inliers counted within five noise levels (``median_noise``).
 
 The reference reads a row as unplaced with ``np.isnan``, and the binding reads
 it as unplaced when its first coordinate is not finite. The two agree here
@@ -25,7 +28,13 @@ they are compared for equal bits rather than within a tolerance.
 import numpy as np
 import pytest
 
-from sfmtool.geometry import bundle_adjust, bundle_adjust_point_subset
+from sfmtool.geometry import (
+    Inclusion,
+    bundle_adjust,
+    bundle_adjust_in_passes,
+    bundle_adjust_point_subset,
+    median_noise,
+)
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction, select_point_subset_of_tracks
 from tests.conftest import KERRY_PARK_DIR, SEOUL_BULL_DIR
@@ -161,7 +170,8 @@ CAPS = [(3000, 250), (120, 40)]
 def _call(sc, caps, pts=None, **kwargs):
     """The binding with the reference's selection settings."""
     kwargs.setdefault("free_points_cross", False)
-    kwargs.setdefault("inlier_px", 2.0)
+    if "schedule" in kwargs:
+        kwargs.setdefault("inlier_px", 2.0)
     return bundle_adjust_point_subset(
         sc.cam,
         sc.obs_c,
@@ -348,7 +358,7 @@ def test_matches_on_restricted_rows(scene):
         candidates,
         min_track_length=1,
     )
-    out = _call(sc, caps, candidates=candidates)
+    out = _call(sc, caps, candidates=candidates, schedule=list(DEFAULT_SCHEDULE))
     _assert_same(sc, out, ref, live, denom)
     assert not np.any(np.asarray(out["observation_in_adjustment"])[~candidates])
     unrestricted = _call(sc, caps)
@@ -385,7 +395,13 @@ def test_matches_with_points_at_infinity(scene):
     denom = _ref_ba_selection(
         sc.posed, sc.obs_c, sc.obs_i, sc.rank, sc.n_cl, caps, min_track_length=1
     )
-    out = _call(sc, caps, pts=pts, point_at_infinity=sc.at_infinity)
+    out = _call(
+        sc,
+        caps,
+        pts=pts,
+        point_at_infinity=sc.at_infinity,
+        schedule=list(DEFAULT_SCHEDULE),
+    )
     _assert_same(sc, out, ref, live, denom)
     flags = np.asarray(out["point_at_infinity"])
     points = np.asarray(out["points"])
@@ -393,6 +409,142 @@ def test_matches_with_points_at_infinity(scene):
     if sc.at_infinity_placed.any():
         assert flags.any()
         np.testing.assert_allclose(np.linalg.norm(points[flags], axis=1), 1.0)
+
+
+def _ref_passes(sc, live, pts, opt_f=False, point_at_infinity=None):
+    """The adjustment in passes over the rows ``live``, with every point they
+    do not name excluded; every point out of the solve at the end unplaced;
+    and the inliers within five noise levels, the passes' inlier test, at the
+    noise level the adjusted state measures."""
+    obs_c = sc.obs_c[live].astype(np.uint32)
+    obs_i = sc.obs_i[live].astype(np.uint32)
+    named = np.zeros(sc.n_cl, dtype=bool)
+    named[obs_c] = True
+    inclusion = Inclusion(
+        np.zeros(len(obs_c), dtype=np.uint8),
+        np.where(named, 0, 2).astype(np.uint8),
+        np.zeros(sc.n_img, dtype=np.uint8),
+    )
+    run = bundle_adjust_in_passes(
+        [sc.cam],
+        np.zeros(sc.n_img, dtype=np.uint32),
+        np.ascontiguousarray(sc.quats),
+        np.ascontiguousarray(sc.tvec, dtype=np.float64),
+        np.ascontiguousarray(pts, dtype=np.float64),
+        np.ascontiguousarray(sc.u[live], dtype=np.float64),
+        obs_i,
+        obs_c,
+        inclusion=inclusion,
+        point_at_infinity=point_at_infinity,
+        free_points_cross=False,
+        opt_f=opt_f,
+    )
+    solve = run["solve"]
+    in_solve_points = np.asarray(run["inclusion"].points) == 0
+    points = np.asarray(solve["points"]).copy()
+    points[~in_solve_points] = np.nan
+    res = np.asarray(solve["residual_norms"]).copy()
+    res[np.isnan(res)] = np.inf
+    res[~in_solve_points[obs_c]] = np.inf
+    resolution = max(sc.cam.width, sc.cam.height) * float(np.finfo(np.float32).eps)
+    sigma = median_noise(res, obs_i, obs_c, run["inclusion"], resolution).sigma_px
+    in_solve = (np.asarray(run["inclusion"].observations) == 0) & in_solve_points[obs_c]
+    return {
+        "run": run,
+        "points": points,
+        "res": res,
+        "sigma": sigma,
+        "inliers": int(((res < 5.0 * sigma) & in_solve).sum()),
+        "in_solve": in_solve,
+    }
+
+
+@pytest.mark.parametrize("caps", CAPS, ids=["solver-caps", "binding-caps"])
+@pytest.mark.parametrize("opt_f", [False, True], ids=["fixed", "free-focal"])
+def test_by_default_matches_selection_passes_and_score(scene, caps, opt_f):
+    # The default: the adjustment in passes over the selected rows, the
+    # points out of the solve unplaced, and the inliers in units of the noise
+    # level the adjusted state measures.
+    sc = scene
+    live = _ref_ba_selection(
+        sc.posed,
+        sc.obs_c,
+        sc.obs_i,
+        sc.rank,
+        sc.n_cl,
+        caps,
+        ~np.isnan(sc.pts[sc.obs_c, 0]),
+    )
+    ref = _ref_passes(sc, live, sc.pts, opt_f=opt_f)
+    denom = _ref_ba_selection(
+        sc.posed, sc.obs_c, sc.obs_i, sc.rank, sc.n_cl, caps, min_track_length=1
+    )
+    out = _call(sc, caps, opt_f=opt_f)
+    solve = ref["run"]["solve"]
+    for key in ("quaternions_wxyz", "translations"):
+        assert np.asarray(out[key]).tobytes() == np.asarray(solve[key]).tobytes(), key
+    assert np.asarray(out["points"]).tobytes() == ref["points"].tobytes()
+    np.testing.assert_array_equal(out["observation_in_adjustment"], live)
+    got = np.asarray(out["residual_norms"])
+    assert got[live].tobytes() == ref["res"].tobytes()
+    assert np.all(np.isposinf(got[~live]))
+    assert out["camera"].to_dict() == solve["cameras"][0].to_dict()
+    passes = out["passes"]
+    assert passes["sigma_px"] == ref["sigma"]
+    assert passes["end"] == ref["run"]["end"] == "settled"
+    assert len(passes["passes"]) == len(ref["run"]["passes"])
+    assert out["inlier_bound_px"] == 5.0 * ref["sigma"]
+    assert out["inlier_count"] == ref["inliers"]
+    assert out["inlier_denominator"] == int(denom.sum())
+    assert out["inlier_fraction"] == ref["inliers"] / int(denom.sum())
+    # The lists are in this call's rows and points.
+    rows = np.flatnonzero(live)
+    set_aside = rows[np.asarray(ref["run"]["inclusion"].observations) == 1]
+    np.testing.assert_array_equal(passes["set_aside"], set_aside)
+    np.testing.assert_array_equal(
+        passes["points_set_aside"],
+        np.flatnonzero(np.asarray(ref["run"]["inclusion"].points) == 1),
+    )
+    # The adjustment did something, and the bound is the noise level's, a
+    # fraction of a pixel on these captures.
+    assert not np.array_equal(
+        np.asarray(out["translations"])[sc.posed], sc.tvec[sc.posed]
+    )
+    assert 0.05 < ref["sigma"] < 0.3
+    assert 0.5 < out["inlier_fraction"] <= 1.0
+    focal = out["camera"].to_dict()["parameters"]["focal_length"]
+    start = sc.cam.to_dict()["parameters"]["focal_length"]
+    assert (focal != start) == opt_f
+
+
+def test_by_default_the_points_out_of_the_solve_come_back_unplaced(scene):
+    # A point the selection does not name, and a point the passes set aside,
+    # comes back unplaced, and its observations are no inliers; an
+    # observation set aside keeps its residual norm and is no inlier.
+    sc, caps = scene, CAPS[1]
+    out = _call(sc, caps)
+    passes = out["passes"]
+    given = np.asarray(out["observation_in_adjustment"])
+    named = np.zeros(sc.n_cl, dtype=bool)
+    named[sc.obs_c[given]] = True
+    points = np.asarray(out["points"])
+    in_solve = named.copy()
+    in_solve[passes["points_set_aside"]] = False
+    np.testing.assert_array_equal(~np.isnan(points[:, 0]), in_solve)
+    # The caps leave placed points out, so the comparison is not empty.
+    assert (~named & ~np.isnan(sc.pts[:, 0])).any()
+    res = np.asarray(out["residual_norms"])
+    counted = given.copy()
+    counted[passes["set_aside"]] = False
+    set_aside = passes["set_aside"]
+    # One whose point is still in the solve keeps its residual norm.
+    of_points_in_solve = set_aside[in_solve[sc.obs_c[set_aside]]]
+    assert len(of_points_in_solve) > 0
+    assert np.isfinite(res[of_points_in_solve]).all()
+    assert np.isposinf(res[set_aside[~in_solve[sc.obs_c[set_aside]]]]).all()
+    assert out["inlier_count"] == int((counted & (res < out["inlier_bound_px"])).sum())
+    # An image the adjustment is given no observation of is unconstrained.
+    assert set(np.flatnonzero(~sc.posed)) <= set(passes["unconstrained"].tolist())
 
 
 # ── The binding's own contract ─────────────────────────────────────────────
@@ -441,7 +593,19 @@ def test_refused_input_raises_value_error(scene):
     with pytest.raises(ValueError, match="schedule"):
         _call(sc, caps, schedule=[])
     with pytest.raises(ValueError, match="inlier bound"):
-        _call(sc, caps, inlier_px=0.0)
+        _call(sc, caps, schedule=list(DEFAULT_SCHEDULE), inlier_px=0.0)
+    # The schedule's settings without one, the passes' with one, and a
+    # setting of the passes out of its range or not theirs.
+    with pytest.raises(ValueError, match="inlier_px is the schedule's"):
+        _call(sc, caps, inlier_px=2.0)
+    with pytest.raises(ValueError, match="min_track is the schedule's"):
+        _call(sc, caps, min_track=2)
+    with pytest.raises(ValueError, match="give one or the other"):
+        _call(sc, caps, schedule=list(DEFAULT_SCHEDULE), passes={"max_passes": 3})
+    with pytest.raises(ValueError, match="max_passes"):
+        _call(sc, caps, passes={"max_passes": 0})
+    with pytest.raises(ValueError, match="max_pass"):
+        _call(sc, caps, passes={"max_pass": 3})
     with pytest.raises(ValueError, match="candidates has 3 entries"):
         _call(sc, caps, candidates=np.ones(3, bool))
     with pytest.raises(ValueError, match="point_at_infinity has 2 entries"):
@@ -472,7 +636,7 @@ def test_refused_input_raises_value_error(scene):
 
 def test_the_inlier_bound_is_the_callers_and_strict(scene):
     sc, caps = scene, CAPS[1]
-    out = _call(sc, caps)
+    out = _call(sc, caps, schedule=list(DEFAULT_SCHEDULE))
     res = np.asarray(out["residual_norms"])
     given = np.asarray(out["observation_in_adjustment"])
     bound = float(np.sort(res[given])[given.sum() // 2])
@@ -480,6 +644,6 @@ def test_the_inlier_bound_is_the_callers_and_strict(scene):
     # The observation whose residual norm is the bound is not an inlier.
     assert 0 < below < int((res <= bound).sum())
     assert below < out["inlier_count"]
-    at_median = _call(sc, caps, inlier_px=bound)
+    at_median = _call(sc, caps, schedule=list(DEFAULT_SCHEDULE), inlier_px=bound)
     assert at_median["inlier_count"] == below
     assert at_median["inlier_fraction"] == below / at_median["inlier_denominator"]
