@@ -15,7 +15,7 @@ import warnings
 
 import numpy as np
 
-from sfmtool._image_pair_graph import compute_camera_directions
+from sfmtool.analysis import compute_camera_directions
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.xform import (
     BundleAdjustTransform,
@@ -37,7 +37,7 @@ def _canonical_infinity_bearing(recon: SfmrReconstruction) -> np.ndarray:
     down in the Z-up world) points away from them; the mean camera forward
     direction is the geometrically valid choice.
     """
-    dirs = compute_camera_directions(recon.quaternions_wxyz)
+    dirs = compute_camera_directions(recon)
     mean = dirs.mean(axis=0)
     return mean / np.linalg.norm(mean)
 

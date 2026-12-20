@@ -3,15 +3,40 @@
 
 //! Python bindings for image pair graph operations.
 
+use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 
 use sfmtool_core::analysis::image_pair_graph::{
-    reconstruction_covisibility_pairs, reconstruction_frustum_intersection_pairs,
-    FrustumIntersectionOptions,
+    reconstruction_camera_directions, reconstruction_covisibility_pairs,
+    reconstruction_frustum_intersection_pairs, FrustumIntersectionOptions,
 };
 
 use crate::helpers::value_err;
 use crate::PySfmrReconstruction;
+
+/// The world-space viewing direction of each of a reconstruction's images.
+///
+/// A camera looks down its own −Z axis, so an image's direction is
+/// ``R_world_from_cam @ (0, 0, -1)``: an image with the identity rotation
+/// looks along world −Z.
+///
+/// Args:
+///     recon: the ``SfmrReconstruction``.
+///
+/// Returns:
+///     An ``(N, 3)`` float64 array of unit vectors, one row per image.
+#[pyfunction]
+#[pyo3(name = "compute_camera_directions")]
+pub fn compute_camera_directions_py<'py>(
+    py: Python<'py>,
+    recon: PyRef<'py, PySfmrReconstruction>,
+) -> Bound<'py, PyArray2<f64>> {
+    let n = recon.inner().image_count();
+    let flat = reconstruction_camera_directions(recon.inner());
+    ndarray::Array2::from_shape_vec((n, 3), flat)
+        .expect("three values per image")
+        .into_pyarray(py)
+}
 
 /// The pairs of a reconstruction's images that share points.
 ///
@@ -94,6 +119,7 @@ pub fn build_frustum_intersection_pairs_py(
 // ── Registration ──────────────────────────────────────────────────────────
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(compute_camera_directions_py, m)?)?;
     m.add_function(wrap_pyfunction!(build_covisibility_pairs_py, m)?)?;
     m.add_function(wrap_pyfunction!(build_frustum_intersection_pairs_py, m)?)?;
     Ok(())

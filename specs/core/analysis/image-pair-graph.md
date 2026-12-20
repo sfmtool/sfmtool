@@ -21,7 +21,12 @@ look directions differ by more than `angle_threshold_deg` (90° typical;
 `db_export` passes 180° to disable the filter) are dropped, since
 near-opposite views rarely produce usable matches. Look directions come
 from `compute_camera_directions`: for the canonical −Z-forward camera,
-`direction = R_world_from_cam · (0, 0, −1)`.
+`direction = R_world_from_cam · (0, 0, −1)`, so an image with the identity
+rotation looks along world −Z. Its reconstruction form,
+`reconstruction_camera_directions(&recon)`, is bound as
+`sfmtool.analysis.compute_camera_directions(recon)`, which returns an
+`(N, 3)` float64 array of unit vectors; `sfm analyze --images` reads the
+angle between images from it.
 
 ## Covisibility pairs (`build_covisibility_pairs`)
 
@@ -119,6 +124,7 @@ uses both builders to choose sweep pairs.
 ## Testing
 
 Sibling `tests.rs` under `analysis/image_pair_graph/` covers direction-sign
-conventions (identity pose looks down world −Z), covisibility counting and
+conventions (identity pose looks down world −Z), the reconstruction form of
+the directions, covisibility counting and
 ordering, histogram percentile estimation, frustum volume against the
 closed form, and intersection estimates on known-overlap configurations.
