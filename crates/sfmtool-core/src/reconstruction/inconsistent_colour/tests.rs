@@ -333,10 +333,17 @@ fn level_floor(points: &[ImagesAndViews], gains: Option<&TileGains>, common_stop
 /// moves the level plane by about 57 levels a stop there, so the tiles' own
 /// gains are some 9 levels and the images' 17 against the noise's 3. With
 /// the images' trends and spreads of the tile gains read from the views.
-fn tile_gain_points() -> (Vec<ImagesAndViews>, TileGains) {
+///
+/// Each image's colour record is off by `record_sd` stops in each channel,
+/// independently, and its views carry that as their record error.
+fn tile_gain_points(record_sd: f32) -> (Vec<ImagesAndViews>, TileGains) {
     let images = 8_u32;
     let mut state = 23;
     let trend: Vec<f32> = (0..images).map(|_| 0.3 * normal(&mut state)).collect();
+    let mut record_state = 59;
+    let record: Vec<[f32; 3]> = (0..images)
+        .map(|_| [0; 3].map(|_| record_sd * normal(&mut record_state)))
+        .collect();
     let linear = sfmtool_sfmr_format::colour_srgb_decode(100.0);
     let points: Vec<ImagesAndViews> = (0..30_u32)
         .map(|p| {
@@ -344,11 +351,15 @@ fn tile_gain_points() -> (Vec<ImagesAndViews>, TileGains) {
             let views = (seen.iter().enumerate())
                 .map(|(row, &image)| {
                     let gain = trend[image as usize] + TILE_SPREAD_STOPS * normal(&mut state);
-                    let grey = srgb_encode(linear * gain.exp2());
+                    let colour =
+                        (record[image as usize]).map(|e| srgb_encode(linear * (gain + e).exp2()));
                     let noise: Vec<[f32; 3]> = (0..R * R)
-                        .map(|_| [0; 3].map(|_| grey + 3.0 * normal(&mut state)))
+                        .map(|_| colour.map(|c| c + 3.0 * normal(&mut state)))
                         .collect();
-                    tile(row, |y, x| noise[y * R + x])
+                    View {
+                        record_variance: [record_sd * record_sd; 3],
+                        ..tile(row, |y, x| noise[y * R + x])
+                    }
                 })
                 .collect();
             (seen, views)
@@ -372,7 +383,7 @@ const TILE_SPREAD_STOPS: f32 = 0.15;
 
 #[test]
 fn the_noise_floors_are_fitted_with_each_view_s_tile_gain_divided_out() {
-    let (points, gains) = tile_gain_points();
+    let (points, gains) = tile_gain_points(0.0);
     // The tiles' own spread is read back.
     let pooled = gains.pooled2.sqrt();
     assert!((0.1..0.22).contains(&pooled), "{pooled}");
@@ -392,7 +403,21 @@ fn the_calibration_s_common_leftover_is_not_taken_off_the_gain_divided_differenc
     // differences the floors are fitted to; taking the leftover off them
     // again would leave about nothing of the noise's 3 levels, since the
     // leftover is some 9 levels a view.
-    let (points, gains) = tile_gain_points();
+    let (points, gains) = tile_gain_points(0.0);
+    let floor = level_floor(&points, Some(&gains), TILE_SPREAD_STOPS);
+    assert!((2.4..3.6).contains(&floor), "{floor}");
+}
+
+#[test]
+fn the_record_error_s_part_common_to_the_channels_is_not_taken_off_the_gain_divided_differences() {
+    // Each image's record is off by 0.1 stops in each channel,
+    // independently, and its views carry that record error. A view's gain
+    // is read from its light summed over the channels, so its image's trend
+    // takes the mean of the image's three errors with it, which on a grey is
+    // all the level plane holds of them, some 11 levels² a view. Taking
+    // that off the level plane's differences again would leave some 2
+    // levels of the noise's 3.
+    let (points, gains) = tile_gain_points(0.1);
     let floor = level_floor(&points, Some(&gains), TILE_SPREAD_STOPS);
     assert!((2.4..3.6).contains(&floor), "{floor}");
 }

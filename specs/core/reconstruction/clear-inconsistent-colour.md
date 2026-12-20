@@ -318,16 +318,32 @@ differences are taken for the fit, in
   out. Of it the division leaves the share `1 − w` of the tile's own
   deviation, a variance of `(1 − w)² σ_i²`, which is at most a quarter of
   the noise of the gain's reading `k s²/n`, itself the texels' own noise
-  over their count. So the terms the fit takes off a view's rows are its
-  chromatic leftover `κ_x² · B_p` and its record error `S_p`, and not
-  `κ_c² · A_p`, which would take the same brightness spread off twice and
-  leave the floors under the noise.
+  over their count. So the fit takes the chromatic leftover `κ_x² · B_p`
+  off a view's rows, and not `κ_c² · A_p`, which would take the same
+  brightness spread off twice and leave the floors under the noise.
+- **Nor is the record error's common part.** Every view of an image shares
+  its record error, `e_c` stops in channel `c`. The gain is read from the
+  light summed over the channels, so that error moves every gain of the
+  image by `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of the linear light at
+  the consensus colour, and the image's trend divides it out; the trend
+  alone does so for a view that has no gain of its own. What is left in
+  each channel is `e_c − Σ_d ℓ_d e_d`, so plane `p` moves by
+  `Σ_c (u_pc a_c − ℓ_c W_p) e_c`, with `u_p` the plane's row of the
+  level-and-chroma basis, `a_c` the stored levels per stop of channel `c`
+  at the consensus colour and `W_p = Σ_d u_pd a_d`. The record term the
+  fit takes off a view's rows is the variance of that,
+  `Σ_c (u_pc a_c − ℓ_c W_p)² S_c²` for the image's per-channel standard
+  errors `S_c`, the three channels' errors taken as independent as in
+  `S_p`. On a grey it is zero for the level plane and leaves the chroma
+  planes' terms as they are. The trend is a median over points of other
+  colours, so the shares at the view's own consensus colour stand in for
+  those of the part the trend divided out.
 
 The images' trends and spreads are read from at most 50,000 views, an
 evenly thinned share of the points where there are more. Only the fit sees
 the gains: the statistic, the null, the bar and the minimum region compare
 the views as they are, with no gain applied to any tile, and their expected
-error keeps the `κ_c² · A_p` term.
+error keeps the `κ_c² · A_p` term and the whole of `S_p`.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has
