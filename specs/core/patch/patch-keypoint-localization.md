@@ -196,7 +196,9 @@ placed against the same pixels every score on the bench reads them against.
    grazing pre-filter, the reference-view rule picks one from the views' renders
    at their starting keypoints, as every render of the stored bitmap does.
 3. Where the rule finds no eligible view
-   ([reference-view.md](reference-view.md#hard-limits)), there is no
+   ([reference-view.md](reference-view.md#hard-limits)), or the photographs of
+   the views it would compare differ in channel count
+   ([Implementation details](#implementation-details)), there is no
    reference and no template: every view keeps its starting keypoint, unscored
    (step 3 of the algorithm below), and the point has no stored bitmap.
 
