@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use super::*;
+use crate::geometry::bundle_adjust::DEFAULT_SCHEDULE;
 use crate::geometry::rotation_only::test_scenes::{
     aligned_rotation_errors, far_field_scene, rx, ry, similarity_residuals, test_cam, Lcg, Pose,
     Scene, F0, H, W,
@@ -16,6 +17,7 @@ fn options(seed: u64, min_images: usize, max_images: usize) -> RotationInitOptio
         seed,
         min_images,
         max_images,
+        ..Default::default()
     }
 }
 
@@ -253,6 +255,125 @@ fn seed_and_growth_recover_translations_and_structure_up_to_similarity() {
     );
 }
 
+// ── The finishing adjustment ─────────────────────────────────────────────────
+
+/// The median and worst rotation error, in degrees, of `out`'s poses against
+/// `scene`'s after aligning them.
+fn rotation_errors_deg(scene: &Scene, out: &RotationInit) -> (f64, f64) {
+    let gt: Vec<Matrix3<f64>> = out
+        .image_indexes
+        .iter()
+        .map(|&i| scene.poses[i as usize].r)
+        .collect();
+    let est: Vec<Matrix3<f64>> = out
+        .quaternions_wxyz
+        .iter()
+        .map(|q| {
+            UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(q[0], q[1], q[2], q[3]))
+                .to_rotation_matrix()
+                .into_inner()
+        })
+        .collect();
+    let mut errs = aligned_rotation_errors(&gt, &est);
+    errs.sort_by(f64::total_cmp);
+    (errs[errs.len() / 2], errs[errs.len() - 1])
+}
+
+/// The phases the finishing adjustment opens below its own, by name.
+fn adjustment_phases(scene: &Scene, options: &RotationInitOptions) -> Vec<String> {
+    let entered = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase, depth } = event {
+            entered.lock().unwrap().push((phase.to_string(), depth));
+        }
+    };
+    outcome(scene, options, &Progress::to(&sink))
+        .unwrap()
+        .posed()
+        .expect("the far-field scene poses a core");
+    let entered = entered.into_inner().unwrap();
+    let start = entered
+        .iter()
+        .position(|(phase, depth)| *depth == 0 && phase == "Finishing adjustment")
+        .unwrap();
+    entered[start + 1..]
+        .iter()
+        .map(|(phase, _)| phase.clone())
+        .collect()
+}
+
+/// By default the finishing adjustment is the adjustment in passes, which
+/// opens the consensus start, then a phase per pass with its solve's rounds
+/// and its decisions; an explicit schedule runs the staged kernel, which
+/// opens only its rounds.
+#[test]
+fn the_default_finishing_adjustment_runs_the_passes() {
+    let mut rng = Lcg(11);
+    let scene = far_field_scene(10, 130, 160, 0.2, &mut rng);
+    let passes = adjustment_phases(&scene, &options(0, 8, 14));
+    assert_eq!(passes.first().map(String::as_str), Some("consensus start"));
+    assert!(passes.iter().any(|p| p == "pass"), "{passes:?}");
+    assert!(passes.iter().any(|p| p == "decide inclusion"), "{passes:?}");
+    let schedule = adjustment_phases(
+        &scene,
+        &RotationInitOptions {
+            schedule: Some(DEFAULT_SCHEDULE.to_vec()),
+            ..options(0, 8, 14)
+        },
+    );
+    assert!(!schedule.is_empty(), "{schedule:?}");
+    assert!(schedule.iter().all(|p| p == "round"), "{schedule:?}");
+}
+
+/// A core of only the seed pair, with 10% of the keypoints moved to random
+/// pixels: the pair's relative rotation ends within hundredths of a degree,
+/// where the schedule turned it by 5.7° and the passes from the far field's
+/// midpoints by more
+/// (`specs/core/geometry/bundle-adjustment-measurements.md` § "The rotation
+/// initialisation on the passes").
+#[test]
+fn a_contaminated_two_image_core_holds_its_rotation() {
+    let mut rng = Lcg(14);
+    let mut scene = far_field_scene(10, 130, 160, 0.2, &mut rng);
+    let mut moved = Lcg(1003);
+    for p in scene.pos.iter_mut() {
+        if moved.uniform(0.0, 1.0) < 0.1 {
+            *p = [moved.uniform(0.0, W as f64), moved.uniform(0.0, H as f64)];
+        }
+    }
+    let out = run(&scene, 0, 2, 40).expect("the pair is posed");
+    assert_eq!(out.image_indexes.len(), 2);
+    let (rotation, _) = rotation_errors_deg(&scene, &out);
+    assert!(rotation < 0.05, "relative rotation off by {rotation}°");
+    // About half of each image's observations are inliers: those of the far
+    // field and of the near points the pair triangulates, but not the moved
+    // ones.
+    assert!(
+        out.inlier_fractions.iter().all(|&f| f > 0.3),
+        "{:?}",
+        out.inlier_fractions
+    );
+}
+
+/// A core of 12 of 24 images whose far-field midpoints read, as directions
+/// from the world origin, miss their observations: the passes start each
+/// far-field cluster at the direction of its observed rays, so every image
+/// fits and the rotations are those of the clean scene.
+#[test]
+fn far_field_clusters_start_at_their_rays_direction() {
+    let mut rng = Lcg(11);
+    let scene = far_field_scene(24, 130, 160, 0.2, &mut rng);
+    let out = run(&scene, 0, 2, 40).expect("the far-field scene poses a core");
+    assert_eq!(out.image_indexes.len(), 12);
+    let (median, worst) = rotation_errors_deg(&scene, &out);
+    assert!(median < 0.005 && worst < 0.01, "{median}°, {worst}°");
+    assert!(
+        out.inlier_fractions.iter().all(|&f| f > 0.95),
+        "{:?}",
+        out.inlier_fractions
+    );
+}
+
 // ── Captures that pose nothing ───────────────────────────────────────────────
 
 #[test]
@@ -478,6 +599,41 @@ fn input_errors_name_the_input() {
             call(&[0, 0], &[0, 1], &[[0.0; 2]; 2], F0, &options(0, 8, 1)),
             RotationInitError::MaxImages { value: 1 },
             "max_images is 1, and must be at least 2",
+        ),
+        (
+            call(
+                &[0, 0],
+                &[0, 1],
+                &[[0.0; 2]; 2],
+                F0,
+                &RotationInitOptions {
+                    schedule: Some(Vec::new()),
+                    ..Default::default()
+                },
+            ),
+            RotationInitError::Schedule("the schedule has no rounds to run".to_string()),
+            "the schedule has no rounds to run",
+        ),
+        (
+            call(
+                &[0, 0],
+                &[0, 1],
+                &[[0.0; 2]; 2],
+                F0,
+                &RotationInitOptions {
+                    passes: AdjustmentPassesOptions {
+                        max_passes: 0,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            ),
+            RotationInitError::Passes(AdjustmentPassesError::Setting {
+                setting: "max_passes",
+                value: 0.0,
+                requirement: "at least 1",
+            }),
+            "the passes' settings: max_passes is 0; it must be at least 1",
         ),
         (
             call(&[0, 1 << 27], &[0, 1], &[[0.0; 2]; 2], F0, &ok),
