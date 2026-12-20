@@ -67,6 +67,34 @@ class TestKdForestBuild:
             forest = KdForest(pts, preset=preset)
             assert forest.len == 50
 
+    def test_the_build_reports_its_fraction(self):
+        pts = _random_descriptors(300, 16, 46)
+        progress = Progress()
+        forest = KdForest(pts, num_trees=2, seed=3, progress=progress)
+        assert progress.collected().fraction() == 1.0
+        queries = _random_descriptors(10, 16, 47)
+        want = KdForest(pts, num_trees=2, seed=3).query(queries)
+        for got, expected in zip(forest.query(queries), want):
+            np.testing.assert_array_equal(got, expected)
+
+    def test_a_cancelled_progress_stops_the_build(self):
+        progress = Progress()
+        progress.cancel()
+        with pytest.raises(InterruptedError):
+            KdForest(_random_descriptors(50, 16, 48), progress=progress)
+
+    def test_progress_is_keyword_only(self):
+        with pytest.raises(TypeError):
+            KdForest(
+                _random_descriptors(50, 16, 49),
+                None,
+                None,
+                None,
+                None,
+                None,
+                Progress(),
+            )
+
 
 class TestKdForestQuery:
     def test_query_shapes_and_dtypes(self):

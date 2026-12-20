@@ -24,7 +24,7 @@ use super::build::{Node, Tree};
 use super::distance::ForestScalar;
 use super::search::Checked;
 use super::KdForestParams;
-use super::{KdForest, Neighbor};
+use super::{KdForest, Neighbor, BATCH_REPORT_EVERY};
 use crate::features::kdforest::{
     KdfError, KdfImageTable, KdfIoStats, KdfOpenOptions, KdfSiftSources, KdfWriteOptions,
 };
@@ -323,13 +323,44 @@ fn validate_loaded_tree<S: ForestScalar>(
     Ok(())
 }
 
-/// How many self-join queries pass between two counts
-/// [`LazyKdForest::self_join_with_distances`] reports.
+/// The count of queries a file-backed batch has answered, reported through
+/// its `Progress` as `descriptor`.
 ///
-/// Large enough that the reporting costs nothing against the searches, and
-/// small enough that the bar moves many times over a corpus of a few thousand
-/// descriptors.
-const SELF_JOIN_REPORT_EVERY: usize = 1024;
+/// The workers finish rows in whatever order they take them, so what moves
+/// the bar is how many are done rather than which row a worker is on: a
+/// worker adds a step of `BATCH_REPORT_EVERY` queries when it finishes the
+/// last query of one, and the step is counted and reported under one lock, so
+/// the counts arrive in increasing order.
+struct AnsweredQueries<'a, 'p> {
+    progress: &'a Progress<'p>,
+    total: u64,
+    done: Mutex<u64>,
+}
+
+impl<'a, 'p> AnsweredQueries<'a, 'p> {
+    fn new(progress: &'a Progress<'p>, total: usize) -> Self {
+        Self {
+            progress,
+            total: total as u64,
+            done: Mutex::new(0),
+        }
+    }
+
+    /// Record the query at position `at` of the processing order as answered.
+    fn answered(&self, at: usize) {
+        if (at + 1).is_multiple_of(BATCH_REPORT_EVERY) {
+            let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
+            *done += BATCH_REPORT_EVERY as u64;
+            self.progress.count(*done, Some(self.total), "descriptor");
+        }
+    }
+
+    /// Report the whole batch answered.
+    fn finish(&self) {
+        self.progress
+            .count(self.total, Some(self.total), "descriptor");
+    }
+}
 
 /// A file-backed randomized kd-forest with a shared bounded decoded cache.
 pub struct LazyKdForest<S: ForestScalar + KdfScalar> {
@@ -514,6 +545,24 @@ where
         Ok(search.stats)
     }
 
+    /// Batched k-NN with distances: flat `n_queries * dim` queries in, flat
+    /// `n_queries * k` feature IDs and squared distances out, `u32::MAX` and
+    /// positive infinity where fewer than `k` neighbours were found. The
+    /// answers are those of the in-memory forest's
+    /// [`KdForest::search_batch_with_distances`] over the same forest.
+    ///
+    /// A batch over a corpus is seconds of searches and file reads, so this
+    /// takes a `progress`, as the in-memory batch does: it reports the count
+    /// of `descriptor` queries answered, once per `BATCH_REPORT_EVERY` queries
+    /// and at the end, and reads the cancel flag in front of every query. The
+    /// answers are the same with or without a sink.
+    ///
+    /// # Errors
+    ///
+    /// [`KdfError::InvalidQuery`] for queries of the wrong shape or with a
+    /// non-finite coordinate, or a negative or NaN `max_dist`; an I/O or
+    /// format error from the file; and [`KdfError::Cancelled`] when the flag
+    /// on `progress` is set, with no partly filled table handed back.
     pub fn search_batch_with_distances(
         &self,
         queries: &[S],
@@ -521,8 +570,9 @@ where
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
-        self.search_batch_with_stats(queries, n_queries, k, max_leaf_checks, max_dist)
+        self.search_batch_with_stats(queries, n_queries, k, max_leaf_checks, max_dist, progress)
             .map(|(i, d, _)| (i, d))
     }
 
@@ -534,7 +584,12 @@ where
     /// for the in-memory forest: consecutive queries in descriptor-space
     /// locality order tend to reach the same tree chunks and descriptor blocks,
     /// so the cache serves them instead of the file. `order` must be a
-    /// permutation of `0..n_queries`.
+    /// permutation of `0..n_queries`, or the call returns
+    /// [`KdfError::InvalidQuery`].
+    ///
+    /// It reports through `progress` and is cancelled by it as
+    /// [`search_batch_with_distances`](Self::search_batch_with_distances) is.
+    #[allow(clippy::too_many_arguments)]
     pub fn search_batch_with_distances_ordered(
         &self,
         queries: &[S],
@@ -543,6 +598,7 @@ where
         max_leaf_checks: usize,
         max_dist: Option<f32>,
         order: &[u32],
+        progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
         if order.len() != n_queries {
             return Err(KdfError::InvalidQuery(format!(
@@ -581,6 +637,7 @@ where
             return Ok((indices, distances));
         }
         let dim = self.dim();
+        let answered = AnsweredQueries::new(progress, n_queries);
         self.workers.install(|| {
             indices
                 .par_chunks_mut(k)
@@ -589,6 +646,7 @@ where
                 .try_for_each_init(
                     || self.new_scratch(),
                     |scratch, (at, (out_idx, out_dist))| {
+                        progress.check_cancel()?;
                         let row = order[at] as usize;
                         self.search_into(
                             &queries[row * dim..(row + 1) * dim],
@@ -598,10 +656,12 @@ where
                             scratch,
                         )?;
                         scratch.result.write_results(out_idx, out_dist);
+                        answered.answered(at);
                         Ok::<_, KdfError>(())
                     },
                 )
         })?;
+        answered.finish();
         scatter_result_rows(&mut indices, &mut distances, k, &mut order.to_vec());
         Ok((indices, distances))
     }
@@ -626,7 +686,7 @@ where
     /// and stops when it is cancelled. The flag is read in front of every
     /// query, which is one relaxed load against a forest search, and a
     /// cancelled join returns [`KdfError::Cancelled`] rather than a partly
-    /// filled table. The count is reported once per `SELF_JOIN_REPORT_EVERY`
+    /// filled table. The count is reported once per `BATCH_REPORT_EVERY`
     /// queries, so a join over forty million descriptors sends tens of
     /// thousands of reports rather than forty million. The answers are the
     /// same either way.
@@ -655,12 +715,7 @@ where
         if k == 0 {
             return Ok((indices, distances));
         }
-        // Queries answered, in steps of `SELF_JOIN_REPORT_EVERY`: the workers
-        // finish rows in whatever order they take them, so what moves the bar
-        // is how many are done rather than which row a worker is on. Counted
-        // and reported under one lock, so the counts arrive in increasing
-        // order.
-        let answered = Mutex::new(0u64);
+        let answered = AnsweredQueries::new(progress, n);
         self.workers.install(|| {
             indices
                 .par_chunks_mut(k)
@@ -673,16 +728,12 @@ where
                         self.file.vector_into(order[at], query)?;
                         self.search_into(query, k, max_leaf_checks, max_dist, scratch)?;
                         scratch.result.write_results(out_idx, out_dist);
-                        if (at + 1) % SELF_JOIN_REPORT_EVERY == 0 {
-                            let mut done = answered.lock().unwrap_or_else(PoisonError::into_inner);
-                            *done += SELF_JOIN_REPORT_EVERY as u64;
-                            progress.count(*done, Some(n as u64), "descriptor");
-                        }
+                        answered.answered(at);
                         Ok::<_, KdfError>(())
                     },
                 )
         })?;
-        progress.count(n as u64, Some(n as u64), "descriptor");
+        answered.finish();
         scatter_result_rows(&mut indices, &mut distances, k, &mut order);
         Ok((indices, distances))
     }
@@ -696,6 +747,9 @@ where
     /// returned per query because the ratio is computed over a whole batch, and
     /// a per-query vector would allocate alongside every result row to say
     /// something no caller has asked for.
+    ///
+    /// It reports through `progress` and is cancelled by it as
+    /// [`search_batch_with_distances`](Self::search_batch_with_distances) is.
     pub fn search_batch_with_stats(
         &self,
         queries: &[S],
@@ -703,6 +757,7 @@ where
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>, LazyQueryStats), KdfError> {
         let expected = n_queries
             .checked_mul(self.dim())
@@ -731,17 +786,21 @@ where
             }
             return Ok((indices, distances, LazyQueryStats::default()));
         }
+        let answered = AnsweredQueries::new(progress, n_queries);
         let total = self.workers.install(|| {
             indices
                 .par_chunks_mut(k)
                 .zip(distances.par_chunks_mut(k))
                 .zip(queries.par_chunks(self.dim()))
+                .enumerate()
                 .map_init(
                     || self.new_scratch(),
-                    |scratch, ((out_idx, out_dist), query)| {
+                    |scratch, (at, ((out_idx, out_dist), query))| {
+                        progress.check_cancel()?;
                         let stats =
                             self.search_into(query, k, max_leaf_checks, max_dist, scratch)?;
                         scratch.result.write_results(out_idx, out_dist);
+                        answered.answered(at);
                         Ok::<_, KdfError>(stats)
                     },
                 )
@@ -752,6 +811,7 @@ where
                     Ok(sum)
                 })
         })?;
+        answered.finish();
         Ok((indices, distances, total))
     }
 }

@@ -27,6 +27,8 @@ from sfmtool.fileio import (
     verify_sift_sources,
     write_kdf,
 )
+from sfmtool.progress import Progress
+from tests.conftest import cancel_as_called
 
 # Small enough to stay fast, wide enough that a few-hundred-byte chunk target
 # still splits each tree into many chunks — a traversal that never crosses a
@@ -196,6 +198,37 @@ def test_query_with_stats_reports_the_checks_read_amplification_needs(tmp_path):
     # evaluated; both halves have to be available from one object for the
     # ratio to be computable at all.
     assert lazy.io_stats()["decoded_bytes"] > 0
+
+
+def test_both_queries_count_their_descriptors_and_stop_when_cancelled(tmp_path):
+    """`query` and `query_with_stats` report the count of `descriptor`
+    queries answered, answer as they do without a progress, and raise
+    `InterruptedError` when cancelled, including after the call has begun."""
+    descriptors = _descriptors()
+    lazy = LazyKdForest(str(_export(tmp_path, _forest(descriptors), "corpus", {})))
+    queries = descriptors[:24]
+    want_idx, want_dist = lazy.query(queries, k=2, max_leaf_checks=64)
+
+    for name in ("query", "query_with_stats"):
+        call = getattr(lazy, name)
+        progress = Progress()
+        idx, dist, *_ = call(queries, k=2, max_leaf_checks=64, progress=progress)
+        count = progress.collected().count()
+        assert (count.done, count.total, count.unit) == (24, 24, "descriptor"), name
+        assert np.array_equal(idx, want_idx), name
+        assert np.array_equal(dist, want_dist), name
+
+        cancelled = Progress()
+        cancelled.cancel()
+        with pytest.raises(InterruptedError):
+            call(queries, progress=cancelled)
+
+        progress = Progress()
+        ended = cancel_as_called(
+            name, progress, lambda: call(queries, progress=progress)
+        )
+        assert ended == ["c_exception"], name
+        assert progress.is_cancelled, name
 
 
 def test_a_budget_of_zero_still_answers_and_checks_nothing_beyond_one_leaf(tmp_path):
