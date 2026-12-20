@@ -2476,14 +2476,16 @@ fn centre_on_point(viewer: &McpViewer, point: u64) -> (Value, f64, [f64; 2]) {
 }
 
 /// Alt+click on a point drawn as its patch surfel moves the orbit target onto
-/// the surfel. The depth Alt+click unprojects comes from the GPU's linear depth
-/// target, which only a real window draws: a surfel that wrote no depth there
-/// selected its point and left the target where it was.
+/// the surfel and selects nothing. The depth Alt+click unprojects comes from
+/// the GPU's linear depth target, which only a real window draws: a surfel that
+/// wrote no depth there left the target where it was.
 ///
 /// The view is put through point 275 of the seoul bull ground truth, which
 /// opens in the Patches style, with the point in the middle of the viewport at
 /// depth `d` and the orbit target twice as far. An Alt+click in the middle
-/// selects the point and brings the target distance down to `d`.
+/// brings the target distance down to `d` and leaves no point selected, and a
+/// click without Alt there then selects the point, which shows that its surfel
+/// was what the Alt+click landed on.
 #[test]
 fn an_alt_click_on_a_surfel_moves_the_orbit_target_onto_it() {
     let viewer = seoul_bull_in_the_3d_viewer();
@@ -2496,11 +2498,6 @@ fn an_alt_click_on_a_surfel_moves_the_orbit_target_onto_it() {
         "modifiers": ["alt"],
     }));
 
-    let scene = viewer.ok("get_scene", json!({}));
-    assert_eq!(
-        scene["selection"]["point"]["index"], POINT,
-        "the Alt+click did not land on the point's surfel: {scene}"
-    );
     // The target eases there over about 200 ms. The surfel is the point's
     // patch, centred on the point and crossing the middle of the view there,
     // so the depth found is the point's to well within its half extent.
@@ -2518,6 +2515,18 @@ fn an_alt_click_on_a_surfel_moves_the_orbit_target_onto_it() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    let scene = viewer.ok("get_scene", json!({}));
+    assert!(
+        scene["selection"]["point"].is_null(),
+        "the Alt+click selected a point: {scene}"
+    );
+
+    viewer.click(json!({ "panel_name": "viewer_3d", "at_px": middle }));
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(
+        scene["selection"]["point"]["index"], POINT,
+        "the Alt+click did not land on the point's surfel: {scene}"
+    );
 }
 
 /// A right-click in the 3D view opens the point menu on the point under the
