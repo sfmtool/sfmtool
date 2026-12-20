@@ -367,8 +367,8 @@ a `SiftFile`, whose metadata it reuses, and reads the positions and
 descriptors in Rust, so no feature array crosses into Python. Its keyword
 `progress`, a `sfmtool.progress.Progress` (default `None`), receives the
 read's count of `entry`s and stops it when cancelled, which raises
-`InterruptedError`. A `float64`
-`positions_xy` is accepted and narrowed to the `float32` the file stores.
+`InterruptedError`. A `float64` `positions_xy` is accepted and narrowed to
+the `float32` the file stores.
 `match_frame_pair` takes the fields of `FramePairOptions` as keyword-only
 arguments, with the essential split's `camera` (a
 `sfmtool.geometry.CameraIntrinsics`), `tolerance_px`, `min_inliers`, `samples`
