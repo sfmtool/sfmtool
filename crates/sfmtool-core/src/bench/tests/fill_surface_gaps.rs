@@ -19,12 +19,15 @@ use sfmtool_sfmr_format::{default_visibility_row, PatchSurfaceStatus, PATCH_HEIG
 use super::pairwise_flow_normal::{camera, centres, plane, DISTANCE};
 use super::scene::{fixture_of, with_unmeasured_surfaces, Scene, WORLD};
 use super::*;
+use crate::bench::fill_surface_gaps::fill_surface_gaps_in;
 use crate::bench::{
     fill_surface_gaps, FillInDrop, FillOutcome, FillSurfaceGapsError, FillSurfaceGapsOptions,
     FillSurfaceGapsReport,
 };
 use crate::camera::{PhotographReadError, TileKey, TiledPhotograph};
 use crate::progress::Event;
+use crate::reconstruction::bulk_point_order::tests::assert_the_point_order_changes_nothing;
+use crate::reconstruction::bulk_point_order::BulkPointOrder;
 use crate::reconstruction::data::TrackObservation;
 
 /// The patches' half-extent: 12.5 px in a view facing the plane.
@@ -348,6 +351,42 @@ fn one_thread_and_the_default_pool_give_the_same_value() {
         many.content_xxh128().expect("hashes").content_xxh128
     );
     assert_eq!(format!("{one_report:?}"), format!("{many_report:?}"));
+}
+
+/// The run measuring its fill-ins in the bulk kernels' point order of each
+/// site's lower-index neighbour gives the value and report of a run over the
+/// sites in their own order, and reads through the one pool its caller made.
+/// The neighbours' references are in images that put the second site first.
+#[test]
+fn the_run_in_the_point_order_is_the_run_in_site_order() {
+    let mut recon = row_of_three();
+    recon.point_set.reference_observations = Some(vec![2, 0, 0]);
+    // The site search reads no reference, so the sites are the row's.
+    let (_, row_report) = filled_row();
+    let lower: Vec<u32> = row_report
+        .sites
+        .iter()
+        .map(|site| site.neighbours[0])
+        .collect();
+    assert_eq!(lower, [0, 1], "{row_report:?}");
+    let order = BulkPointOrder::of_points(&recon.point_set, &lower);
+    assert_eq!(order.positions(), [1, 0]);
+    assert_the_point_order_changes_nothing(&order, |order, pool| {
+        let (value, report) = fill_surface_gaps_in(
+            &recon,
+            &scene().views(),
+            pool,
+            &FillSurfaceGapsOptions::default(),
+            Some(order),
+            &Progress::none(),
+        )
+        .expect("the run fills");
+        assert_eq!(report.accepted(), 2, "{report:?}");
+        format!(
+            "{:?} {report:?}",
+            value.content_xxh128().expect("hashes").content_xxh128
+        )
+    });
 }
 
 /// The run that finds no site returns the value's points as they were.

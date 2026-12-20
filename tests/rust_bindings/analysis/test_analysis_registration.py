@@ -18,6 +18,7 @@ _EXPECTED_FUNCTIONS = (
     "fit_point_and_bearing_batch",
     "observed_rays",
     "epipolar_curves",
+    "compute_camera_directions",
     "build_covisibility_pairs",
     "build_frustum_intersection_pairs",
     "build_observation_adjacency",

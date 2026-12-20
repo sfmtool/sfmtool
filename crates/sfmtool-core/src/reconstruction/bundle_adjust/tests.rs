@@ -23,6 +23,7 @@ use crate::reconstruction::data::{
 };
 
 use super::*;
+use crate::geometry::rotation_only::test_scenes::similarity_residuals;
 use crate::geometry::DEFAULT_SCHEDULE;
 
 mod corrections;
@@ -1081,15 +1082,11 @@ fn the_passes_set_aside_a_mismatched_sighting_and_list_it() {
         passes.inclusion.observations[row],
         ObservationInclusion::Mismatch
     );
-    // Each pass's lists are in the reconstruction's indexes too.
-    assert_eq!(
-        passes
-            .passes
-            .iter()
-            .flat_map(|pass| pass.set_aside.iter().copied())
-            .collect::<Vec<_>>(),
-        [row]
-    );
+    // The consensus start's and each pass's lists are in the reconstruction's
+    // indexes too: the start sets the sighting aside before the first solve.
+    let start = passes.consensus_start.as_ref().expect("on by default");
+    assert_eq!(start.set_aside, [row]);
+    assert!(passes.passes.iter().all(|pass| pass.set_aside.is_empty()));
     // The set-aside sighting stays in the point's track.
     assert_eq!(out.point_set.tracks.len(), source.point_set.tracks.len());
     let trimmed = BundleAdjustOptions {
@@ -1097,8 +1094,19 @@ fn the_passes_set_aside_a_mismatched_sighting_and_list_it() {
         ..BundleAdjustOptions::default()
     };
     let (by_schedule, _) = bundle_adjust(&source, &trimmed, &Progress::none()).expect("well posed");
+    // Point 7's distance from the truth after a similarity fitted to every
+    // point: the fixture's pixels carry no noise, so any two answers that
+    // fit them differ only in the gauge, which a start the consensus start
+    // places again moves.
     let error = |set: &SfmrReconstruction| {
-        (set.point_set.points[7].position - truth.point_set.points[7].position).norm()
+        let coords = |s: &SfmrReconstruction| -> Vec<Vector3<f64>> {
+            s.point_set
+                .points
+                .iter()
+                .map(|p| p.position.coords)
+                .collect()
+        };
+        similarity_residuals(&coords(set), &coords(&truth)).0[7]
     };
     assert!(
         error(&out) < 2.0 * error(&by_schedule) + 1e-6,

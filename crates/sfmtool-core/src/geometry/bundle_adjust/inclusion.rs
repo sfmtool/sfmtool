@@ -25,7 +25,8 @@ mod passes;
 mod resection;
 pub use passes::{
     bundle_adjust_in_passes, AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions,
-    PassReport, PassesEnd, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
+    ConsensusStart, PassReport, PassesEnd, CONSENSUS_START_MAX_ROUNDS,
+    DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 pub use resection::{
     resect_stuck_images, StuckResection, StuckResectionEnd, StuckResectionOptions,

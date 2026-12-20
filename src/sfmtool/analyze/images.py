@@ -10,9 +10,9 @@ from pathlib import Path
 import click
 import numpy as np
 
+from .._sfmtool.analysis import compute_camera_directions
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._sfmtool.geometry import RotQuaternion
-from .._image_pair_graph import compute_camera_directions
 from .._pose_math import camera_centers as compute_camera_centers
 from .._pose_math import rotation_angle_deg
 
@@ -327,7 +327,7 @@ def print_images_table(recon: SfmrReconstruction, recon_name: str | None = None)
 
     # Compute camera view directions
     step_start = time.perf_counter()
-    camera_directions = compute_camera_directions(quaternions)
+    camera_directions = compute_camera_directions(recon)
     click.echo(
         f"Step 5 (Compute view directions): {time.perf_counter() - step_start:.2f}s"
     )

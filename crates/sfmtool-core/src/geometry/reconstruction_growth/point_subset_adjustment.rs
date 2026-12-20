@@ -18,8 +18,8 @@ use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::geometry::bundle_adjust::{
     bundle_adjust, bundle_adjust_in_passes, focal_is_releasable, median_noise,
     AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaInputError, BaSchedule,
-    CameraRelease, FreePointDecision, FreePointPolicy, ImageClass, Inclusion, ObservationInclusion,
-    PassReport, PassesEnd, PointInclusion, DEFAULT_PROTECTED_LOSS_SCALE,
+    CameraRelease, ConsensusStart, FreePointDecision, FreePointPolicy, ImageClass, Inclusion,
+    ObservationInclusion, PassReport, PassesEnd, PointInclusion, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::bundle_adjust::{check_schedule, distortion_is_releasable};
@@ -156,6 +156,9 @@ pub struct PointSubsetPasses {
     /// [`PassesEnd::PassLimit`] or [`PassesEnd::Degenerate`]; a cancelled
     /// call returns [`PointSubsetAdjustmentError::Cancelled`] instead.
     pub end: PassesEnd,
+    /// What the consensus start did before the first pass, its observations
+    /// in the caller's rows; `None` where it did not run.
+    pub consensus_start: Option<ConsensusStart>,
     /// One report per pass, its observations in the caller's rows.
     pub passes: Vec<PassReport>,
     /// The observations still set aside as mismatches when the passes
@@ -854,6 +857,10 @@ fn adjust_in_passes(
     let passes = PointSubsetPasses {
         sigma_px,
         end: run.end,
+        consensus_start: run.consensus_start.as_ref().map(|c| ConsensusStart {
+            set_aside: to_rows(&c.set_aside),
+            ..c.clone()
+        }),
         passes: run
             .passes
             .iter()

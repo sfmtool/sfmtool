@@ -179,13 +179,13 @@ fn bench_persistent(c: &mut Criterion) {
                 .expect("nothing asked it to stop")
         });
         assert_eq!(
-            lazy.search_batch_with_distances(&queries, 256, 2, 128, None)
+            lazy.search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
                 .unwrap(),
             expected
         );
         lazy.reset_io_stats();
         let (_, _, traversal) = lazy
-            .search_batch_with_stats(&queries, 256, 2, 128, None)
+            .search_batch_with_stats(&queries, 256, 2, 128, None, &Progress::none())
             .unwrap();
         eprintln!(
             "{name} workers={workers} traversal={traversal:?} io={:?}",
@@ -194,8 +194,15 @@ fn bench_persistent(c: &mut Criterion) {
         group.bench_function(*name, |b| {
             b.iter(|| {
                 black_box(
-                    lazy.search_batch_with_distances(&queries, 256, 2, 128, None)
-                        .unwrap(),
+                    lazy.search_batch_with_distances(
+                        &queries,
+                        256,
+                        2,
+                        128,
+                        None,
+                        &Progress::none(),
+                    )
+                    .unwrap(),
                 )
             })
         });

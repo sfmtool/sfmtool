@@ -428,6 +428,7 @@ where
         params.k,
         params.max_leaf_checks,
         None,
+        &crate::progress::Progress::none(),
     )?;
 
     // Every hit, in encounter order, so the origin and geometry lookups below

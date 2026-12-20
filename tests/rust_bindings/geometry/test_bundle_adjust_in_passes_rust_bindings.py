@@ -117,7 +117,9 @@ def test_one_pass_with_the_steps_off_is_one_plain_solve():
     inclusion at the start's σ, bit for bit."""
     s = scene()
     perturb(s)
-    out = bundle_adjust_in_passes(*args(s), max_passes=1, guard_sigmas=np.inf)
+    out = bundle_adjust_in_passes(
+        *args(s), max_passes=1, guard_sigmas=np.inf, consensus_start=False
+    )
     first = out["passes"][0]
     assert first["loss_scale_sigmas"] == 40.0
     solve = bundle_adjust_solve(
@@ -381,3 +383,37 @@ def test_passes_bring_back_displaced_images_of_a_ground_truth():
     schedule = bundle_adjust(*start, **keywords)
     left = _relative_rotation_errors_deg(schedule["quaternions_wxyz"], reference)
     assert left[displaced].max() > 10.0, left[displaced]
+
+
+def test_the_consensus_start_sets_aside_moved_keypoints_before_the_first_solve():
+    """With a quarter of the keypoints moved to random pixels, the consensus
+    start sets most of them aside before the first solve and lowers the σ
+    the first solve reads; ``consensus_start=False`` turns it off, and the
+    first solve then reads σ over every observation."""
+    s = scene()
+    perturb(s)
+    rng = np.random.default_rng(11)
+    moved = np.flatnonzero(rng.random(len(s["uv"])) < 0.25)
+    s["uv"][moved] = rng.random((len(moved), 2)) * [640.0, 480.0]
+    on = bundle_adjust_in_passes(*args(s))
+    start = on["consensus_start"]
+    assert set(start) == {
+        "start_sigma_px",
+        "bounds_px",
+        "sigma_px",
+        "placed",
+        "set_aside",
+        "points_set_aside",
+    }
+    assert start["sigma_px"] < start["start_sigma_px"]
+    assert start["bounds_px"][0] == pytest.approx(5.0 * start["start_sigma_px"])
+    for key in ("placed", "set_aside", "points_set_aside"):
+        assert start[key].dtype == np.int64
+    named = np.isin(moved, start["set_aside"]).mean()
+    assert named > 0.8, named
+    assert on["passes"][0]["solve_sigma_px"] == start["sigma_px"]
+
+    off = bundle_adjust_in_passes(*args(s), consensus_start=False)
+    assert off["consensus_start"] is None
+    assert off["passes"][0]["solve_sigma_px"] == start["start_sigma_px"]
+    assert off["passes"][0]["observations"] == len(s["uv"])

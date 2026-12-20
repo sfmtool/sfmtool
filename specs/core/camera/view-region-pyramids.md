@@ -271,10 +271,14 @@ about one reference image per worker; a worker that waits on a point's
 nested parallel work, such as the pairwise-flow normal's, may take up another
 point meanwhile. Each result is written at its point's
 index, so the order changes no answer, and the whole-cloud render's error is
-still the read of the first patch, in the cloud's order, that failed. It is
-`BulkPointOrder` in
+still the read of the first patch, in the cloud's order, that failed.
+`fill_surface_gaps`, whose parallel loop is over sites between two points
+rather than over points, takes each site in this order of its lower-index
+neighbour, whose reference keypoint is near where the site is in that image
+([bench/fill-surface-gaps.md](../bench/fill-surface-gaps.md#determinism-and-precision)).
+It is `BulkPointOrder` in
 [reconstruction/bulk_point_order.rs](../../../crates/sfmtool-core/src/reconstruction/bulk_point_order.rs),
-crate-private, the one place all three kernels take it from.
+crate-private, the one place all four kernels take it from.
 
 ```rust
 use sfmtool_core::camera::sampler::{render_source_tile, RegionPool, Sampler, ViewRegions};

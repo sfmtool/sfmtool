@@ -12,9 +12,9 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::geometry::{
     bundle_adjust_in_passes as core_bundle_adjust_in_passes,
-    resect_stuck_images as core_resect_stuck_images, AdjustmentPassesOptions, FreePointPolicy,
-    ImageClassOptions, Inclusion, MedianNoiseOptions, MismatchOptions, PassReport, PassesEnd,
-    ResectPoseOptions, SplineTrendOptions, StuckResection, StuckResectionEnd,
+    resect_stuck_images as core_resect_stuck_images, AdjustmentPassesOptions, ConsensusStart,
+    FreePointPolicy, ImageClassOptions, Inclusion, MedianNoiseOptions, MismatchOptions, PassReport,
+    PassesEnd, ResectPoseOptions, SplineTrendOptions, StuckResection, StuckResectionEnd,
     StuckResectionOptions, TrackOptions, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 use sfmtool_core::progress::Cancelled;
@@ -106,6 +106,21 @@ pub(crate) fn pass_to_py<'py>(py: Python<'py>, p: &PassReport) -> PyResult<Bound
     d.set_item("points_set_aside", indexes_to_py(py, &p.points_set_aside))?;
     d.set_item("points_readmitted", indexes_to_py(py, &p.points_readmitted))?;
     d.set_item("changed_fraction", p.changed_fraction)?;
+    Ok(d)
+}
+
+/// The consensus start's report as a dict of `ConsensusStart`'s fields.
+pub(crate) fn consensus_start_to_py<'py>(
+    py: Python<'py>,
+    c: &ConsensusStart,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("start_sigma_px", c.start_sigma_px)?;
+    d.set_item("bounds_px", c.bounds_px.clone())?;
+    d.set_item("sigma_px", c.sigma_px)?;
+    d.set_item("placed", indexes_to_py(py, &c.placed))?;
+    d.set_item("set_aside", indexes_to_py(py, &c.set_aside))?;
+    d.set_item("points_set_aside", indexes_to_py(py, &c.points_set_aside))?;
     Ok(d)
 }
 
@@ -244,7 +259,8 @@ pub(crate) fn passes_options_from_py(
         "passes",
         dict,
         "'loss_scale_sigmas', 'guard_sigmas', 'noise', 'classes', 'resection', \
-         'mismatch', 'tracks', 'max_passes', 'settled_fraction' and 'settled_sigma_fall'",
+         'mismatch', 'tracks', 'max_passes', 'settled_fraction', 'settled_sigma_fall' and \
+         'consensus_start'",
         |k, v| {
             let step = || -> PyResult<Option<Bound<'_, PyDict>>> {
                 if v.is_none() {
@@ -264,6 +280,7 @@ pub(crate) fn passes_options_from_py(
                 "max_passes" => o.max_passes = v.extract()?,
                 "settled_fraction" => o.settled_fraction = v.extract()?,
                 "settled_sigma_fall" => o.settled_sigma_fall = v.extract()?,
+                "consensus_start" => o.consensus_start = v.extract()?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -513,17 +530,27 @@ pub fn resect_stuck_images<'py>(
 ///     settled_sigma_fall: A pass over whose solve σ fell by more than this
 ///         share of the σ the solve was read in does not settle the passes
 ///         (default 0.1; in [0, 1]).
+///     consensus_start: Whether the passes begin by placing every free point
+///         in the solve again by the consensus fit at a bound of the
+///         mismatch test's ``set_aside_sigmas`` times σ, setting aside the
+///         observations it names as disagreeing and the points it finds no
+///         consensus for, where that lowers σ (default True).
 ///     progress: A ``sfmtool.progress.Progress`` that receives a ``pass``
 ///         phase per pass, with the resection, re-triangulation, solve and
 ///         decision phases inside it. Cancelling it stops the call. The GIL
 ///         is released while it runs.
 ///
 /// Returns:
-///     A dict ``{"solve", "inclusion", "passes", "end"}``. ``solve`` is the
-///     last pass's solve as ``bundle_adjust_solve`` returns it, whose poses,
-///     points, cameras and image adjustments are the state the passes
-///     ended at, or ``None`` where no solve ran, as when the start has no
-///     residual to measure σ over, and the state is the input's.
+///     A dict ``{"solve", "consensus_start", "inclusion", "passes", "end"}``.
+///     ``solve`` is the last pass's solve as ``bundle_adjust_solve``
+///     returns it, whose poses, points, cameras and image adjustments are the
+///     state the passes ended at, or ``None`` where no solve ran, as when the
+///     start has no residual to measure σ over, and the state is the input's.
+///     ``consensus_start`` is ``None`` where the consensus start did not
+///     run, and otherwise a dict: ``start_sigma_px``, ``bounds_px`` (each
+///     round's bound, px), ``sigma_px`` (``None`` where no round lowered σ
+///     and nothing changed), and ``placed``, ``set_aside`` and
+///     ``points_set_aside`` (int64 indexes).
 ///     ``inclusion`` is the ``Inclusion`` as the last pass left it.
 ///     ``passes`` holds one dict per pass: ``resected`` (as
 ///     ``resect_stuck_images`` reports it), ``not_resected_again`` (the
@@ -598,6 +625,7 @@ pub fn resect_stuck_images<'py>(
     max_passes = AdjustmentPassesOptions::default().max_passes,
     settled_fraction = AdjustmentPassesOptions::default().settled_fraction,
     settled_sigma_fall = AdjustmentPassesOptions::default().settled_sigma_fall,
+    consensus_start = AdjustmentPassesOptions::default().consensus_start,
     progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -646,6 +674,7 @@ pub fn bundle_adjust_in_passes<'py>(
     max_passes: usize,
     settled_fraction: f64,
     settled_sigma_fall: f64,
+    consensus_start: bool,
     progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let SceneArgs {
@@ -712,6 +741,7 @@ pub fn bundle_adjust_in_passes<'py>(
         max_passes,
         settled_fraction,
         settled_sigma_fall,
+        consensus_start,
     };
     let trend = spline_trend(bspline_trend, bspline_trend_cubic);
 
@@ -756,6 +786,13 @@ pub fn bundle_adjust_in_passes<'py>(
         .map(|solve| solve_to_py(py, solve, &quats, &trans, &pts))
         .transpose()?;
     d.set_item("solve", solve)?;
+    d.set_item(
+        "consensus_start",
+        out.consensus_start
+            .as_ref()
+            .map(|c| consensus_start_to_py(py, c))
+            .transpose()?,
+    )?;
     d.set_item(
         "inclusion",
         PyInclusion {

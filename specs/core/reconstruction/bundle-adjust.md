@@ -153,6 +153,7 @@ pub struct BundleAdjustReport {
 pub struct BundleAdjustPasses {
     pub sigma_px: Option<f64>,     // median_noise at the state written back
     pub end: PassesEnd,            // Settled or PassLimit
+    pub consensus_start: Option<ConsensusStart>, // its observations as track rows; None where it did not run
     pub passes: Vec<PassReport>,   // each pass's, its lists re-indexed
     pub inclusion: Inclusion,      // over the solve's arrays
     pub images: Vec<usize>,        // inclusion.images[k] is image images[k]

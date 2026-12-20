@@ -55,11 +55,11 @@ mod inclusion;
 pub use inclusion::{
     bundle_adjust_in_passes, bundle_adjust_solve, classify_images, decide_mismatches,
     decide_tracks, median_noise, resect_stuck_images, AdjustmentPasses, AdjustmentPassesError,
-    AdjustmentPassesOptions, BundleSolveOptions, ImageClass, ImageClassOptions,
+    AdjustmentPassesOptions, BundleSolveOptions, ConsensusStart, ImageClass, ImageClassOptions,
     ImageClassification, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
     MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointInclusion,
     StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
-    DEFAULT_PASS_LOSS_SCALE_SIGMAS,
+    CONSENSUS_START_MAX_ROUNDS, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 mod reduced_system;
 use reduced_system::{
