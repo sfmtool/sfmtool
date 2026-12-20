@@ -701,6 +701,31 @@ residuals lie within about 1.18 of its own σ, and a misplaced image, whose
 residuals are all large, raises its own σ with them and would never test as
 stuck.
 
+**A reconstruction's median noise** is the capture's σ of `median_noise` read
+off a reconstruction as it stands, with every observation, point and image
+included, since nothing has been decided about any of them:
+
+```rust
+impl SfmrReconstruction {
+    pub fn median_noise_px(&self) -> Result<Option<f64>, ReconstructionError>;
+}
+impl EditedReconstruction {
+    pub fn base_median_noise_px(&self) -> Result<f64, String>; // the base's, measured once
+}
+```
+
+Each observation's residual is the distance from its pixel, the inline keypoint
+or the `.sift` position, to its point's projection through its image's
+intrinsics, a point at infinity projecting its bearing; one whose pixel is not
+finite, or whose point the camera model cannot image, is `+∞` and is not
+counted. `None` where no observation has a valid residual. It is in
+[reprojection_noise.rs](../../../crates/sfmtool-core/src/analysis/reprojection_noise.rs)
+beside the gated RMS, and the edited value keeps its base's as it keeps the
+base's reprojection noise. The viewer's consensus retriangulation states its
+default pixel bound in it
+([../../gui/edits/retriangulate-point.md](../../gui/edits/retriangulate-point.md)
+§ "The consensus fit").
+
 ### The image classes
 
 ```rust
@@ -3173,6 +3198,14 @@ returned. The four steps are linear in the observations and take none.
     observations in the data, and its own median where that is larger, also
     when most of its observations are set aside; the keypoint resolution
     floors it.
+  - *A reconstruction's median noise*
+    ([reprojection_noise/tests.rs](../../../crates/sfmtool-core/src/analysis/reprojection_noise/tests.rs)).
+    On 2,000 observations with Gaussian keypoint noise of per-axis σ 0.5 it
+    reads 0.5 within 0.03; with a twentieth of them moved by about 3 px, a
+    tail the gated RMS keeps, it reads 0.5 within 0.035 where the RMS reads
+    over 0.62; it is `None` where no
+    pixel is finite; and it reads points at infinity through their bearings,
+    where the gated RMS, which leaves them out, has nothing to read.
   - *The image classes.* A misplaced image, nearly all of whose residuals are
     within five of its own σ, is stuck at the capture's σ, and the next pass's
     σ no longer counts it; an image with five observations far off is

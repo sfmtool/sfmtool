@@ -720,6 +720,8 @@ fn is_camera_sized(view: &ProjectedImage<'_>) -> bool {
 struct BaseMeasures {
     /// `reprojection_noise_px`, or why there is none, as a sentence.
     noise_px: OnceLock<Result<f64, String>>,
+    /// `median_noise_px`, or why there is none, as a sentence.
+    median_noise_px: OnceLock<Result<f64, String>>,
     /// `min_point_depth`.
     min_point_depth: OnceLock<f64>,
     /// The colour test read from the base, or `None` where none can be read
@@ -909,6 +911,35 @@ impl EditedReconstruction {
         self.base_measures
             .noise_px
             .get_or_init(|| reprojection_noise_level(&self.base))
+            .clone()
+    }
+
+    /// The base's median noise, in px: its
+    /// [`median_noise_px`](SfmrReconstruction::median_noise_px), the capture's
+    /// σ the adjustment in passes reads, measured on the first call and kept
+    /// as [`Self::base_reprojection_noise_px`] is, and the base's rather than
+    /// this version's for the same reason.
+    ///
+    /// The noise level the viewer's consensus retriangulation states its
+    /// default pixel bound in.
+    ///
+    /// # Errors
+    ///
+    /// A sentence saying why there is no level: no observation with a valid
+    /// residual to measure it from, or pixels that could not be read. The
+    /// error is kept too.
+    pub fn base_median_noise_px(&self) -> Result<f64, String> {
+        self.base_measures
+            .median_noise_px
+            .get_or_init(|| match self.base.median_noise_px() {
+                Ok(Some(s)) => Ok(s),
+                Ok(None) => Err(
+                    "the reconstruction has no observation with a valid residual \
+                     to measure its median noise from"
+                        .to_string(),
+                ),
+                Err(e) => Err(format!("the median noise could not be measured: {e}")),
+            })
             .clone()
     }
 

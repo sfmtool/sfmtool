@@ -16,6 +16,7 @@
 
 use ndarray::Array2;
 
+use crate::geometry::bundle_adjust::{median_noise, Inclusion, MedianNoiseOptions};
 use crate::numeric::median_in_place;
 use crate::reconstruction::data::observation_reprojection_residual;
 use crate::reconstruction::triangulation::observed_ray;
@@ -213,6 +214,92 @@ impl SfmrReconstruction {
     /// outliers left out, or `None` when there are none.
     pub fn reprojection_noise_px(&self) -> Result<Option<f64>, ReconstructionError> {
         Ok(self.reprojection_noise()?.sigma_px)
+    }
+
+    /// The **median noise** of the reconstruction as it stands: the capture's
+    /// per-axis σ in pixels that the adjustment in passes reads off its
+    /// residuals ([`median_noise`]'s `sigma_px`), measured over every
+    /// observation of every point, or `None` where no observation has a
+    /// valid residual.
+    ///
+    /// Each observation's residual is the distance from its pixel to its
+    /// point's projection through its image's intrinsics, a point at infinity
+    /// projecting its bearing, which is how the retriangulation's consensus
+    /// fit measures agreement. Every observation, point and image is
+    /// included, since nothing has been decided about any of them. An
+    /// observation whose pixel is not finite, or whose point the camera
+    /// model cannot image, has no valid residual and is not counted. So the
+    /// value is the median residual norm divided by `√(2 ln 2)`, never under
+    /// [`keypoint_resolution_px`].
+    ///
+    /// Each observation's pixel is the inline keypoint when the reconstruction
+    /// carries the column, and otherwise its `.sift` feature's position, read
+    /// from the workspace. The call is linear in the observations.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::SiftRead`] where a `.sift` file the pixels come
+    /// from cannot be read.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use sfmtool_core::SfmrReconstruction;
+    /// # fn run(recon: &SfmrReconstruction) -> Result<(), Box<dyn std::error::Error>> {
+    /// if let Some(sigma) = recon.median_noise_px()? {
+    ///     println!("median noise {sigma:.3} px");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn median_noise_px(&self) -> Result<Option<f64>, ReconstructionError> {
+        let n_img = self.image_set.images.len();
+        let pixels = self.observation_pixels(&vec![true; n_img])?;
+        let images = &self.image_set.images;
+        let points = &self.point_set.points;
+        let tracks = &self.point_set.tracks;
+        let intrinsics = self.image_set.all_image_intrinsics();
+        let mut norms = Vec::with_capacity(tracks.len());
+        let mut obs_img = Vec::with_capacity(tracks.len());
+        let mut obs_pt = Vec::with_capacity(tracks.len());
+        for (row, obs) in tracks.iter().enumerate() {
+            let pixel = [pixels[[row, 0]] as f64, pixels[[row, 1]] as f64];
+            let image = &images[obs.image_index as usize];
+            let point = &points[obs.point_index as usize];
+            // `median_noise` reads `+∞` as "no valid residual".
+            let norm = if pixel[0].is_finite() && pixel[1].is_finite() {
+                observation_reprojection_residual(
+                    &image.quaternion_wxyz,
+                    &image.translation_xyz,
+                    &intrinsics[obs.image_index as usize],
+                    &point.position,
+                    point.is_at_infinity(),
+                    pixel,
+                )
+                .map(|[du, dv]| du.hypot(dv))
+                .filter(|norm| norm.is_finite())
+                .unwrap_or(f64::INFINITY)
+            } else {
+                f64::INFINITY
+            };
+            norms.push(norm);
+            obs_img.push(obs.image_index);
+            obs_pt.push(obs.point_index);
+        }
+        let inclusion = Inclusion::everything(tracks.len(), points.len(), n_img);
+        // The arrays are built here from a value whose indexes are in range,
+        // so the estimator has nothing to refuse; its error is carried rather
+        // than unwrapped all the same.
+        let noise = median_noise(
+            &norms,
+            &obs_img,
+            &obs_pt,
+            &inclusion,
+            keypoint_resolution_px(self),
+            &MedianNoiseOptions::default(),
+        )
+        .map_err(|e| ReconstructionError::Unsupported(e.to_string()))?;
+        Ok(noise.sigma_px)
     }
 }
 

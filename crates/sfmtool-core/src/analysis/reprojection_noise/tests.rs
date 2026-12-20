@@ -383,3 +383,93 @@ fn residuals_are_read_through_each_images_intrinsics() {
     let sigma = shared.reprojection_noise().unwrap().sigma_px.unwrap();
     assert!(sigma > 1.0, "sigma {sigma}");
 }
+
+// ── The median noise ────────────────────────────────────────────────────
+
+/// The median noise recovers a known per-axis noise level, and a twentieth of
+/// the observations moved by about 3 px, a tail the gated RMS keeps, moves it
+/// by a few percent where it moves the RMS by a third.
+#[test]
+fn the_median_noise_recovers_a_known_level_and_is_not_moved_by_a_tail() {
+    let clean = noisy_demo(1000, [0.5, 0.5], 9);
+    let sigma = clean.median_noise_px().unwrap().unwrap();
+    // 2,000 residual norms: the median is within a few percent of 0.5.
+    assert!((sigma - 0.5).abs() < 0.03, "sigma {sigma}");
+
+    let mut moved = clean.clone();
+    let k = clean.keypoints_xy().unwrap().clone();
+    for row in (0..k.nrows()).step_by(20) {
+        set_keypoint(&mut moved, row, [k[[row, 0]] + 2.0, k[[row, 1]] - 2.0]);
+    }
+    let median = moved.median_noise_px().unwrap().unwrap();
+    let rms = moved.reprojection_noise().unwrap();
+    assert_eq!(rms.outlier_count, 0, "the gate kept the tail");
+    let rms = rms.sigma_px.unwrap();
+    // A twentieth of the norms at about 2.8 px moves the median to the
+    // 53rd percentile of the rest, about 4% up; the RMS rises to about 0.67.
+    assert!((median - 0.5).abs() < 0.035, "median {median}");
+    assert!(rms > 0.62, "rms {rms}");
+}
+
+/// An observation with no valid residual is not counted, and a reconstruction
+/// none of whose observations has one has no median noise.
+#[test]
+fn the_median_noise_of_no_valid_residual_is_none() {
+    let mut recon = noisy_demo(20, [0.5, 0.5], 10);
+    assert!(recon.median_noise_px().unwrap().is_some());
+    if let Some(k) = recon.point_set.keypoints_xy.as_mut() {
+        k.fill(f32::NAN);
+    }
+    assert_eq!(recon.median_noise_px().unwrap(), None);
+}
+
+/// Points at infinity count, as they do in the adjustment's estimate: their
+/// residuals are pixels, read through the bearing.
+#[test]
+fn the_median_noise_reads_points_at_infinity() {
+    let mut recon = noisy_demo(400, [0.5, 0.5], 11);
+    // Each point becomes the bearing from the first camera's centre to it,
+    // where every camera that observes it images that bearing.
+    let image = &recon.image_set.images[0];
+    let centre = -(image.quaternion_wxyz.inverse() * image.translation_xyz);
+    let mut bearings = 0;
+    for p in 0..recon.point_set.points.len() {
+        let d = (recon.point_set.points[p].position.coords - centre).normalize();
+        let imaged = recon
+            .point_set
+            .tracks
+            .iter()
+            .filter(|o| o.point_index as usize == p)
+            .all(|o| {
+                let image = &recon.image_set.images[o.image_index as usize];
+                let camera = &recon.image_set.cameras[image.camera_index as usize];
+                let local = image.quaternion_wxyz * d;
+                camera.ray_to_pixel([local.x, local.y, local.z]).is_some()
+            });
+        if imaged {
+            recon.point_set.points[p].position = Point3::from(d);
+            recon.point_set.points[p].w = 0.0;
+            bearings += 1;
+        }
+    }
+    assert!(bearings > 100, "{bearings}");
+    recon.rebuild_derived_fields();
+    // Pixels observed at the bearings, so the noise is the same 0.5 px.
+    observe(&mut recon, [0.5, 0.5], 11);
+    // The finite points' observations state no pixel, so what is measured is
+    // the bearings' alone.
+    let finite: Vec<usize> = recon
+        .point_set
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| !recon.point_set.points[o.point_index as usize].is_at_infinity())
+        .map(|(row, _)| row)
+        .collect();
+    for row in finite {
+        set_keypoint(&mut recon, row, [f32::NAN, f32::NAN]);
+    }
+    assert_eq!(recon.reprojection_noise_px().unwrap(), None);
+    let sigma = recon.median_noise_px().unwrap().unwrap();
+    assert!((sigma - 0.5).abs() < 0.05, "sigma {sigma}");
+}
