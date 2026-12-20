@@ -890,7 +890,10 @@ over the observations given, beside `pruned`, and the census carries
   parallel rays the floor calls thin are searched over bearings and land on
   their direction; a ranged track keeps its distance and lands on the truth, and
   one ranged at infinity on its direction, where the fit over every observation
-  misses each. Four of ten moved puts every track over a one-pixel bar under
+  misses each. Ranged half as far again as its truth, a track whose
+  observations agree on the truth has no consensus at the caller's distance and
+  names nothing; ranged 0.2% off, it keeps that distance and names its
+  mismatches. Four of ten moved puts every track over a one-pixel bar under
   the fit over every observation and none under the consensus. Tracks of up to
   32 observations, sampled, are recovered with their mismatches named; one and
   four threads give the same bytes, and a long track solved alone gives the bits

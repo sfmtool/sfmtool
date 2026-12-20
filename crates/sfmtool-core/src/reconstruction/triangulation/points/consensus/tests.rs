@@ -728,3 +728,50 @@ fn a_long_tracks_samples_are_seeded_by_its_own_observations() {
     assert_ne!(seed(&track(0, &rows), 0), seed(&track(0, &rows), 1));
     assert_ne!(seed(&track(0, &rows), 0), seed(&track(0, &rows[1..]), 0));
 }
+
+#[test]
+fn a_ranged_track_is_searched_at_the_callers_distance() {
+    // The places a ranged track's consensus is searched over lie at the
+    // caller's distance, so an observation agrees only with a place at that
+    // distance. Ranged half as far again as its truth from camera 0, no place
+    // at that distance explains a majority of its observations, though the
+    // observations themselves agree on the truth; ranged a fifth of a percent
+    // off, the clean observations still agree within the bound, and the
+    // mismatched ones are named.
+    let views = arc(10);
+    let truth = point(5);
+    let origin = views[0].1;
+    let r = (truth.xyz - origin).norm();
+    let specs = vec![Spec {
+        truth,
+        images: (0..10).collect(),
+        mismatched: vec![2, 3, 8],
+        noise_px: 0.0,
+    }];
+    let scene = Scene::new(&views, &specs);
+    let solve_at = |distance: f64| {
+        let distances = [PointDistance {
+            distance,
+            origin: [origin.x, origin.y, origin.z],
+        }];
+        scene.solve(
+            None,
+            PointRules {
+                distance: Some(&distances),
+                ..consensus_rules()
+            },
+        )
+    };
+
+    let wrong = solve_at(1.5 * r);
+    assert_eq!(wrong.verdicts, vec![PointVerdict::NoConsensus]);
+    assert!(wrong.xyzw[0].iter().all(|c| c.is_nan()));
+    assert!(wrong.disagreeing.iter().all(|&d| !d));
+    assert_eq!(wrong.census.disagreeing_obs, 0);
+
+    let near = solve_at(1.002 * r);
+    assert_eq!(near.verdicts, vec![PointVerdict::Ranged]);
+    let x = Vector3::new(near.xyzw[0][0], near.xyzw[0][1], near.xyzw[0][2]);
+    assert!(((x - origin).norm() - 1.002 * r).abs() < 1e-9 * r);
+    assert_eq!(near.disagreeing, scene.mismatched);
+}
