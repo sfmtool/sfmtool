@@ -184,3 +184,15 @@ fn verify_kdf_is_an_error_for_a_file_that_is_not_an_archive() {
 
     assert!(matches!(super::verify_kdf(&path), Err(KdfError::Zip(_))));
 }
+
+/// A cancelled `.sift` read inside source verification is a cancel of the
+/// verification, not a damaged source, so a caller can tell the two apart.
+#[test]
+fn a_cancelled_sift_read_is_a_cancelled_verification() {
+    let cancelled = KdfError::from(sfmtool_sift_format::SiftError::Cancelled(
+        sfmtool_progress::Cancelled,
+    ));
+    assert!(matches!(cancelled, KdfError::Cancelled(_)), "{cancelled:?}");
+    let damaged = KdfError::from(sfmtool_sift_format::SiftError::InvalidFormat("bad".into()));
+    assert!(matches!(damaged, KdfError::InvalidFormat(_)), "{damaged:?}");
+}

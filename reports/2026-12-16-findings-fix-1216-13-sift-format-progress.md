@@ -13,6 +13,8 @@ change.
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-19): **Done** — `verify_sift_sources` takes a `&Progress`, counts the images checked as `image`, checks for a cancel before each image and passes the progress silenced to each `read_sift` (`read_sift_metadata` takes none); a `SiftError::Cancelled` becomes `KdfError::Cancelled`, and the binding takes `progress=None` and raises `InterruptedError`, branch `fix-1219-08-sift-read-progress`._
+
 **Bindings that read whole `.sift` files with `Progress::none()` and take no `progress`**
 - Location: `crates/sfmtool-py/src/fileio/sift.rs`, `SiftFile.read_positions`, `read_affine_shapes`, `read_descriptors`, `read_positions_and_shapes` and `read_thumbnail` (through `PySiftFile::with_data`) and `SiftWriteQueue.submit`; `crates/sfmtool-py/src/bench/nearby.rs`, `NearbyTrackSources(...)`, which reads every image's `.sift` file in parallel; `crates/sfmtool-py/src/analysis/pick_images.rs`, `FrameFeatures.from_sift`.
 - Problem: each calls `read_sift`, `read_sift_partial`, `read_sift_features`, `read_sift_positions_descriptors` or `write_sift`, which take a `Progress` since this branch, with `Progress::none()`, and takes no `progress` argument, so Ctrl+C does not stop it and a caller cannot cancel it. `NearbyTrackSources` loops over every image of a reconstruction. The module functions `read_sift`, `read_sift_partial`, `write_sift` and `verify_sift` take `progress=None` since this branch. `SiftWriteQueue.submit` runs its write as a rayon task that outlives the call, so it would carry the queue's cancellation rather than a per-call one. [Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress).
@@ -20,9 +22,15 @@ change.
 - Effort: low to medium.
 - Risk: low.
 
+> _Status (2026-12-19): **Partially done** — the `SiftFile` `read_*` methods take a keyword `progress=None` that a call reading the file runs its read under; `NearbyTrackSources(...)` takes `progress=None`, counts the `.sift` files read as `image` and passes the progress silenced to each parallel read (its loop is in the binding, with no core constructor to change); and `FrameFeatures.from_sift` takes `progress=None` for its read, each through `progress::run`. Still open: `SiftWriteQueue.submit`, branch `fix-1219-08-sift-read-progress`._
+>
+> _Status (2026-12-19): **Needs decision** — whether `SiftWriteQueue` takes a `Progress` when it is made, held by its rayon save tasks after `submit` returns, whose cancellation stops the saves still pending and makes the call that waits for them raise `InterruptedError`; or whether the save of one file, a task of tens of milliseconds, stays outside any `Progress` and the caller stops between submits, branch `fix-1219-08-sift-read-progress`._
+
 **`constellation_at_pixel` reads a `.sift` file's descriptors with no `Progress`**
 - Location: `crates/sfmtool-core/src/features/kdforest/constellation.rs`, `read_sift_rows`, called by `constellation_at_pixel`, which calls `read_sift_partial(path, highest + 1, &Progress::none())`; the binding in `crates/sfmtool-py/src/spatial/constellation_query.rs`.
 - Problem: the standard counts a function that calls one taking a `Progress` as above the threshold, and `read_sift_partial` takes one since this branch. `constellation_at_pixel` answers one query on one image and reads one file, so it is short in practice, and giving it a `Progress` changes its binding too. Not timed. [Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress).
 - Proposed fix: either give `constellation_at_pixel` a `&Progress` and pass it down, or decide that a call that reads one `.sift` file is short, and say so in the standard's "Out of scope" paragraph.
 - Effort: low.
 - Risk: low.
+
+> _Status (2026-12-19): **Done** — `constellation_at_pixel` takes a `&Progress` and passes it to `read_sift_partial`, which a cancel stops with `KdfError::Cancelled`; both forests' `constellation_at_pixel` bindings take `progress=None` and raise `InterruptedError`. The standard is unchanged, branch `fix-1219-08-sift-read-progress`._

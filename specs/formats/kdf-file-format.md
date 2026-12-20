@@ -583,7 +583,9 @@ JSON entries and the ZIP directory alone) and `verify_kdf`, with
 `verify_sift_sources` beside them. Source verification finds the workspace
 through `sfmtool_archive_io::resolve_workspace_dir`, the function the `.sfmr`
 and `.matches` readers call, and fails with `MissingSource` naming the
-`.kdf`'s directory when it finds none. The file-backed query object,
+`.kdf`'s directory when it finds none. It reads the whole `.sift` file of each
+image it checks, so it takes a `Progress`, which counts the images checked
+and stops it with `Cancelled`. The file-backed query object,
 `LazyKdForest`, is bound on `sfmtool.spatial`, in
 [`spatial/kdf.rs`](../../crates/sfmtool-py/src/spatial/kdf.rs). Writing,
 reading and querying are bound for `uint8` only, since the eager `KdForest`

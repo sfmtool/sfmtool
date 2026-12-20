@@ -434,8 +434,10 @@ cluster-patches `MatchesFile`, indexed onto the reconstruction's images by name;
 `keypoints`, one `(positions, affine_shapes)` pair of float32 arrays per image
 as `TrackAtPixelSources` takes them; and `sift`, one `.sift` path per image,
 whose descriptors are read in parallel, and whose keypoints are read too when
-`keypoints` is left out. A source whose input it does not hold returns an empty
-list. `images` is a list of decoded images or an `ImagePyramidSet`, as every bench
+`keypoints` is left out. Its keyword `progress`, a `sfmtool.progress.Progress`
+(default `None`), receives the count of `.sift` files read, as `image`, and
+stops the reads when cancelled, which raises `InterruptedError`. A source
+whose input it does not hold returns an empty list. `images` is a list of decoded images or an `ImagePyramidSet`, as every bench
 step takes them. `options` overrides fields by their Rust names; an unknown key
 is a `ValueError`, as is an image or pixel that names no place. Each source
 takes `progress`, a `sfmtool.progress.Progress` (default `None`), that it runs

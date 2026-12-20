@@ -24,6 +24,7 @@ use sfmtool_core::features::kdforest::{
 
 use super::kdforest::extract_u8_2d;
 use crate::fileio::kdf::to_py_err;
+use crate::progress::{run, PyProgress, Watch};
 
 /// The Rust defaults, for the four `#[pyo3(signature = ...)]` blocks to name a
 /// field of rather than to repeat a number that would then drift.
@@ -272,24 +273,25 @@ pub(crate) fn at_pixel<'py>(
     radius: f32,
     image_index: Option<u32>,
     options: &QueryOptions<'_>,
+    progress: Option<&PyProgress>,
 ) -> PyResult<Py<PyDict>> {
     let params = ConstellationParams::try_from(options)?;
-    let found = py
-        .detach(|| {
-            constellation_at_pixel(
-                index,
-                sources,
-                &QueryImage {
-                    sift_path: Path::new(&sift_path),
-                    keypoints: None,
-                    image_index,
-                },
-                [center.0, center.1],
-                radius,
-                &params,
-            )
-        })
-        .map_err(to_py_err)?;
+    let found = run(py, progress, Watch::AtEvents, |p| {
+        constellation_at_pixel(
+            index,
+            sources,
+            &QueryImage {
+                sift_path: Path::new(&sift_path),
+                keypoints: None,
+                image_index,
+            },
+            [center.0, center.1],
+            radius,
+            &params,
+            p,
+        )
+    })?
+    .map_err(to_py_err)?;
     let out = PyDict::new(py);
     out.set_item(
         "feature_rows",

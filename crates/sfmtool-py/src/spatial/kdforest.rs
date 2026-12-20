@@ -362,8 +362,9 @@ impl PyKdForest {
 
     /// `constellation_query` for a pixel and a radius in one image.
     ///
-    /// The resident twin of `LazyKdForest.constellation_at_pixel`, taking the
-    /// same `sources` mapping as `constellation_query` above.
+    /// The resident twin of `LazyKdForest.constellation_at_pixel`, with the
+    /// same `progress`, taking the same `sources` mapping as
+    /// `constellation_query` above.
     #[pyo3(signature = (sift_path, center, radius, sources, *, image_index=None,
                         k=DEFAULTS.k, max_leaf_checks=DEFAULTS.max_leaf_checks,
                         threshold_px=DEFAULTS.threshold_px, iterations=DEFAULTS.iterations,
@@ -372,7 +373,7 @@ impl PyKdForest {
                         same_image_ratio=DEFAULTS.same_image_ratio,
                         min_inliers=DEFAULTS.min_inliers, max_scale=DEFAULTS.max_scale,
                         refit=DEFAULT_REFIT, refit_sigma=DEFAULT_REFIT_SIGMA,
-                        seed=DEFAULTS.seed))]
+                        seed=DEFAULTS.seed, progress=None))]
     #[allow(clippy::too_many_arguments)]
     fn constellation_at_pixel<'py>(
         &self,
@@ -394,6 +395,7 @@ impl PyKdForest {
         refit: &str,
         refit_sigma: f64,
         seed: u64,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Py<pyo3::types::PyDict>> {
         let sources = super::constellation_query::parse_resident_sources(sources)?;
         super::constellation_query::at_pixel(
@@ -418,6 +420,7 @@ impl PyKdForest {
                 refit_sigma,
                 seed,
             },
+            progress.as_deref(),
         )
     }
 }

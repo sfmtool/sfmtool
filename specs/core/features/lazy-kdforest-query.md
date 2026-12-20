@@ -179,7 +179,7 @@ storage-specific rather than forming a general plugin surface.
 pub fn verify_kdf(path: &Path) -> Result<(bool, Vec<String>), KdfError>;
 pub fn verify_kdf_counts<S: KdfScalar>(path: &Path, options: KdfOpenOptions)
     -> Result<Verification, KdfError>;
-pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions)
+pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions, progress: &Progress)
     -> Result<Verification, KdfError>;
 pub fn kdf_summary(path: &Path, max_metadata_bytes: usize)
     -> Result<KdfSummary, KdfError>;
@@ -195,6 +195,11 @@ reports the result as every format crate's verifier does;
 `verify_kdf_counts` runs the same checks for a known scalar type and
 options and returns what it read. `verify_sift_sources` is the
 explicit, separate audit against the live workspace recorded in its provenance.
+It reads the whole `.sift` file of every image the index draws features from,
+so it takes a `Progress`: it counts the images checked, as `image`, passes the
+progress silenced to each `.sift` read, and stops with `KdfError::Cancelled`
+when it is cancelled, the read in progress included; its binding takes
+`progress=None`.
 Writing uses a sibling temporary file and publishes only a completed archive; it
 fails if the destination exists, unless `KdfWriteOptions::replace_existing` says
 it may be replaced, in which case the same rename puts the new archive over the

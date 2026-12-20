@@ -26,6 +26,7 @@ use sfmtool_kdf_format::{
 
 use crate::format_errors::{fault_to_py, Direction, FormatFault};
 use crate::helpers::py_to_u128_bytes;
+use crate::progress::{run, PyProgress, Watch};
 use crate::spatial::kdforest::PyKdForest;
 
 /// Map a `.kdf` error raised while reading, verifying or querying a file onto
@@ -39,10 +40,8 @@ use crate::spatial::kdforest::PyKdForest;
 /// (retry smaller) from "this file is corrupt" (stop). The variants every
 /// format shares go through the table in [`crate::format_errors`].
 ///
-/// A cancelled write is the one variant nothing here can produce: these
-/// bindings attach no cancel flag to the writes they call. It is mapped all the
-/// same, rather than folded into a group it does not belong to, so that
-/// attaching one later says the right thing in Python.
+/// A cancelled operation, which the `progress` of `verify_sift_sources` and of
+/// `constellation_at_pixel` can stop, is an `InterruptedError`.
 pub(crate) fn to_py_err(err: KdfError) -> PyErr {
     kdf_err_to_py(err, Direction::Read)
 }
@@ -395,6 +394,9 @@ pub fn verify_kdf(py: Python<'_>, path: PathBuf) -> PyResult<(bool, Vec<String>)
 ///
 /// Args:
 ///     path: A `.kdf` carrying SIFT source provenance.
+///     progress: A `sfmtool.progress.Progress` that receives the count of
+///         images checked, as `image`, and stops the check when it is
+///         cancelled, in the middle of an image's `.sift` read included.
 ///
 /// Returns:
 ///     A dict of what was checked: `features`, `trees`, `chunks` (zero
@@ -403,11 +405,18 @@ pub fn verify_kdf(py: Python<'_>, path: PathBuf) -> PyResult<(bool, Vec<String>)
 /// Raises:
 ///     FileNotFoundError: A referenced workspace or `.sift` file is absent.
 ///     OSError: A source identity, feature bound, or descriptor does not match.
+///     InterruptedError: `progress` was cancelled.
 #[pyfunction]
-pub fn verify_sift_sources<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Py<PyDict>> {
-    let verified = py
-        .detach(|| sfmtool_kdf_format::verify_sift_sources(&path, KdfOpenOptions::default()))
-        .map_err(to_py_err)?;
+#[pyo3(signature = (path, progress=None))]
+pub fn verify_sift_sources<'py>(
+    py: Python<'py>,
+    path: PathBuf,
+    progress: Option<PyRef<'_, PyProgress>>,
+) -> PyResult<Py<PyDict>> {
+    let verified = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        sfmtool_kdf_format::verify_sift_sources(&path, KdfOpenOptions::default(), p)
+    })?
+    .map_err(to_py_err)?;
     verification_dict(py, verified)
 }
 

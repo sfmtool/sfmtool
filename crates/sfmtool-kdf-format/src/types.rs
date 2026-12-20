@@ -61,10 +61,13 @@ pub enum KdfError {
     /// A SIFT file required by explicit source verification does not exist.
     #[error("source file is missing: {0}")]
     MissingSource(PathBuf),
-    /// The caller asked a write to stop, and it did, so nothing was written.
+    /// The caller asked the operation to stop, and it did: a write wrote
+    /// nothing, and a source verification or a `.sift` read stopped before
+    /// its answer.
     ///
     /// Carried as a variant with a `From` so that `progress.check_cancel()?`
-    /// propagates out of a write by the same mechanism as every other failure.
+    /// propagates out of an operation by the same mechanism as every other
+    /// failure.
     #[error("{0}")]
     Cancelled(#[from] sfmtool_progress::Cancelled),
 }

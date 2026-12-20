@@ -23,6 +23,8 @@ from sfmtool.spatial import (
 from sfmtool.cli import main
 from sfmtool.sift.file import get_sift_path_for_image
 from sfmtool.fileio import SiftFile, write_kdf
+from sfmtool.progress import Event, Progress
+from tests.conftest import cancel_as_called
 
 # The warp planted between image 0 and image 1, as a 2x3 row-major affine.
 _WARP = np.array([[0.95, -0.2, 60.0], [0.2, 0.95, -25.0]], dtype=np.float64)
@@ -391,3 +393,41 @@ def test_the_radius_rule_sizes_a_constellation(duplicated_capture):
     ]
     assert 20 <= float(np.median(counts)) <= 200
     assert radius_for_feature_count(width, height, 0, 50) == 0.0
+
+
+def test_progress_reaches_the_sift_read_of_an_unindexed_image(duplicated_capture):
+    """For an image the corpus does not index, the descriptors are read from
+    its `.sift` file under `progress`: the read counts its `entry`s and gives
+    the answer a call with no `progress` gives, and a cancel that lands at its
+    first entry stops the query on either forest with `InterruptedError`."""
+    centre, radius, _ = _patch(duplicated_capture)
+    at = (float(centre[0]), float(centre[1]))
+    sift_path = str(duplicated_capture["sift_path"])
+    lazy = duplicated_capture["lazy"]
+    forest = duplicated_capture["forest"]
+    sources = duplicated_capture["sources"]
+
+    events = []
+    reported = lazy.constellation_at_pixel(
+        sift_path, at, radius, progress=Progress(on_event=events.append), **_KNOBS
+    )
+    plain = lazy.constellation_at_pixel(sift_path, at, radius, **_KNOBS)
+    assert _same(reported["matches"], plain["matches"])
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts and counts[-1] == (7, 7, "entry")
+
+    calls = [
+        lambda p: lazy.constellation_at_pixel(
+            sift_path, at, radius, progress=p, **_KNOBS
+        ),
+        lambda p: forest.constellation_at_pixel(
+            sift_path, at, radius, sources, progress=p, **_KNOBS
+        ),
+    ]
+    for call in calls:
+        progress = Progress()
+        ended = cancel_as_called(
+            "constellation_at_pixel", progress, lambda: call(progress)
+        )
+        assert ended == ["c_exception"]
+        assert progress.is_cancelled

@@ -3,8 +3,9 @@
 
 """Tests for the `SiftFile` handle binding: metadata read on open, whole-file
 and first-`count` column reads, the thumbnail, the error each failure raises,
-and use as a context manager; and for the `progress` of the module functions
-`read_sift`, `read_sift_partial`, `write_sift` and `verify_sift`."""
+and use as a context manager; and for the `progress` of its `read_*` methods
+and of the module functions `read_sift`, `read_sift_partial`, `write_sift`
+and `verify_sift`."""
 
 import threading
 
@@ -199,3 +200,59 @@ def test_module_functions_stop_when_cancelled(sift_path):
         assert progress.is_cancelled
     assert sift_path.read_bytes() == before
     assert sorted(p.name for p in sift_path.parent.iterdir()) == [sift_path.name]
+
+
+def _sift_file_reads(sift_path):
+    """Each `SiftFile` read, on a handle of its own so that none is answered
+    from data an earlier one kept."""
+    return {
+        "read_positions": lambda p: SiftFile(sift_path).read_positions(progress=p),
+        "read_affine_shapes": lambda p: SiftFile(sift_path).read_affine_shapes(
+            2, progress=p
+        ),
+        "read_descriptors": lambda p: SiftFile(sift_path).read_descriptors(progress=p),
+        "read_positions_and_shapes": lambda p: SiftFile(
+            sift_path
+        ).read_positions_and_shapes(count=2, progress=p),
+        "read_thumbnail": lambda p: SiftFile(sift_path).read_thumbnail(progress=p),
+    }
+
+
+def test_sift_file_reads_count_the_entries(sift_path):
+    """A `SiftFile` read that reads the file counts the archive's seven
+    entries in its `progress`; one answered from the data a whole-file read
+    kept reports nothing."""
+    for name, call in _sift_file_reads(sift_path).items():
+        events = []
+        call(Progress(on_event=events.append))
+        counts = [
+            (e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)
+        ]
+        assert counts and counts[-1] == (7, 7, "entry"), name
+
+    f = SiftFile(sift_path)
+    f.read_descriptors()
+    events = []
+    f.read_positions(progress=Progress(on_event=events.append))
+    assert events == []
+
+
+def test_sift_file_reads_stop_when_cancelled(sift_path):
+    """A cancel that lands after the first entry stops each `SiftFile` read
+    with `InterruptedError`, and a whole-file read that stopped keeps
+    nothing, so the next read reads the file again."""
+    for name, call in _sift_file_reads(sift_path).items():
+        progress = Progress()
+        assert cancel_as_called(name, progress, lambda: call(progress)) == [
+            "c_exception"
+        ], name
+        assert progress.is_cancelled
+
+    f = SiftFile(sift_path)
+    progress = Progress()
+    cancel_as_called(
+        "read_descriptors", progress, lambda: f.read_descriptors(progress=progress)
+    )
+    events = []
+    f.read_descriptors(progress=Progress(on_event=events.append))
+    assert any(isinstance(e, Event.Count) for e in events)

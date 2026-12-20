@@ -36,7 +36,7 @@ use crate::fileio::sift::PySiftFile;
 use crate::format_errors::{fault_to_py, read_err, Direction, FormatError};
 use crate::geometry::PyCameraIntrinsics;
 use crate::helpers::{serde_to_py, value_err};
-use crate::progress::{PyProgress, Watch};
+use crate::progress::{run, PyProgress, Watch};
 use crate::sift::extract::{feature_options_error, feature_options_from_dict};
 use crate::spatial::kdforest::{extract_u8_2d, resolve_forest_params};
 
@@ -142,6 +142,9 @@ impl PyFrameFeatures {
     ///     sift: A ``.sift`` path (str or Path) or a ``SiftFile``.
     ///     preset, num_trees, leaf_size, max_leaf_checks, seed: The forest,
     ///         as for the constructor.
+    ///     progress: A ``sfmtool.progress.Progress`` that the read of the
+    ///         features reports its ``entry`` count to and stops at when it
+    ///         is cancelled, as ``sfmtool.fileio.read_sift`` does.
     ///
     /// Raises:
     ///     TypeError: ``sift`` is neither a path nor a ``SiftFile``.
@@ -149,10 +152,12 @@ impl PyFrameFeatures {
     ///         raises it.
     ///     ValueError: a forest parameter of 0, or a file whose features and
     ///         metadata disagree.
+    ///     InterruptedError: ``progress`` was cancelled.
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[staticmethod]
     #[pyo3(signature = (sift, *, preset=None, num_trees=None, leaf_size=None,
-                        max_leaf_checks=None, seed=None))]
+                        max_leaf_checks=None, seed=None, progress=None))]
+    #[allow(clippy::too_many_arguments)]
     fn from_sift(
         py: Python<'_>,
         sift: &Bound<'_, PyAny>,
@@ -161,6 +166,7 @@ impl PyFrameFeatures {
         leaf_size: Option<usize>,
         max_leaf_checks: Option<usize>,
         seed: Option<u64>,
+        progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
         let forest = forest_params(preset, num_trees, leaf_size, max_leaf_checks, seed)?;
         let (path, metadata): (PathBuf, Option<SiftMetadata>) =
@@ -177,16 +183,14 @@ impl PyFrameFeatures {
                     "sift must be a .sift path (str or Path) or a SiftFile",
                 ));
             };
-        let features = py
-            .detach(|| {
-                let metadata = match metadata {
-                    Some(metadata) => metadata,
-                    None => read_sift_metadata(&path)?.1,
-                };
-                read_sift_positions_descriptors(&path, &sfmtool_core::progress::Progress::none())
-                    .map(|features| (features, metadata))
-            })
-            .map_err(read_err)?;
+        let features = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            let metadata = match metadata {
+                Some(metadata) => metadata,
+                None => read_sift_metadata(&path)?.1,
+            };
+            read_sift_positions_descriptors(&path, p).map(|features| (features, metadata))
+        })?
+        .map_err(read_err)?;
         let inner = py
             .detach(move || FrameFeatures::from_sift(features.0, &features.1, forest))
             .map_err(value_err)?;

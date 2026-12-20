@@ -236,6 +236,13 @@ pub fn write_sift(
 /// features (all of them when `count` exceeds `feature_count`) without
 /// keeping them. Each array returned is the caller's own copy. Every file
 /// read releases the GIL. A `with` block closes the file at its end.
+///
+/// Each `read_*` method takes a keyword `progress`, a
+/// `sfmtool.progress.Progress`, which a call that reads the file passes to
+/// the read, as `read_sift` and `read_sift_partial` do: it receives the count
+/// of `entry`s read and stops the read when it is cancelled, which then
+/// raises `InterruptedError`. A call answered from the data a whole-file read
+/// kept reads nothing and leaves `progress` alone.
 #[pyclass(name = "SiftFile", module = "sfmtool.fileio", frozen)]
 pub struct PySiftFile {
     path: PathBuf,
@@ -250,28 +257,33 @@ pub struct PySiftFile {
 
 impl PySiftFile {
     /// Run `f` on the file's data: the first `count` features when a count
-    /// is given, otherwise the whole file, read once and kept.
+    /// is given, otherwise the whole file, read once and kept. A read of the
+    /// file runs under `progress`; data already kept reads nothing and does
+    /// not consult it.
     fn with_data<R>(
         &self,
         py: Python<'_>,
         count: Option<usize>,
+        progress: Option<&PyProgress>,
         f: impl FnOnce(&SiftData) -> R,
     ) -> PyResult<R> {
+        let path = &self.path;
         if let Some(count) = count {
-            let path = &self.path;
-            let data = py
-                .detach(|| sfmtool_sift_format::read_sift_partial(path, count, &Progress::none()))
-                .map_err(read_err)?;
+            let data = run(py, progress, Watch::AtEvents, |p| {
+                sfmtool_sift_format::read_sift_partial(path, count, p)
+            })?
+            .map_err(read_err)?;
             return Ok(f(&data));
         }
         let cached = self.lock_data().clone();
         let data = match cached {
             Some(data) => data,
             None => {
-                let path = &self.path;
                 let data = Arc::new(
-                    py.detach(|| sfmtool_sift_format::read_sift(path, &Progress::none()))
-                        .map_err(read_err)?,
+                    run(py, progress, Watch::AtEvents, |p| {
+                        sfmtool_sift_format::read_sift(path, p)
+                    })?
+                    .map_err(read_err)?,
                 );
                 // Another thread may have read it meanwhile; keep the first.
                 self.lock_data().get_or_insert(data).clone()
@@ -355,38 +367,54 @@ impl PySiftFile {
     }
 
     /// `(N, 2)` float32 keypoint centres, the first `count` when given.
-    #[pyo3(signature = (count=None))]
-    fn read_positions(&self, py: Python<'_>, count: Option<usize>) -> PyResult<Py<PyAny>> {
-        self.with_data(py, count, |d| {
+    #[pyo3(signature = (count=None, *, progress=None))]
+    fn read_positions(
+        &self,
+        py: Python<'_>,
+        count: Option<usize>,
+        progress: Option<PyRef<'_, PyProgress>>,
+    ) -> PyResult<Py<PyAny>> {
+        self.with_data(py, count, progress.as_deref(), |d| {
             d.positions_xy.to_pyarray(py).into_any().unbind()
         })
     }
 
     /// `(N, 2, 2)` float32 affine shapes, the first `count` when given.
-    #[pyo3(signature = (count=None))]
-    fn read_affine_shapes(&self, py: Python<'_>, count: Option<usize>) -> PyResult<Py<PyAny>> {
-        self.with_data(py, count, |d| {
+    #[pyo3(signature = (count=None, *, progress=None))]
+    fn read_affine_shapes(
+        &self,
+        py: Python<'_>,
+        count: Option<usize>,
+        progress: Option<PyRef<'_, PyProgress>>,
+    ) -> PyResult<Py<PyAny>> {
+        self.with_data(py, count, progress.as_deref(), |d| {
             d.affine_shapes.to_pyarray(py).into_any().unbind()
         })
     }
 
     /// `(N, 128)` uint8 descriptors, the first `count` when given.
-    #[pyo3(signature = (count=None))]
-    fn read_descriptors(&self, py: Python<'_>, count: Option<usize>) -> PyResult<Py<PyAny>> {
-        self.with_data(py, count, |d| {
+    #[pyo3(signature = (count=None, *, progress=None))]
+    fn read_descriptors(
+        &self,
+        py: Python<'_>,
+        count: Option<usize>,
+        progress: Option<PyRef<'_, PyProgress>>,
+    ) -> PyResult<Py<PyAny>> {
+        self.with_data(py, count, progress.as_deref(), |d| {
             d.descriptors.to_pyarray(py).into_any().unbind()
         })
     }
 
     /// `(positions, affine_shapes)`, as `read_positions` and
     /// `read_affine_shapes` return them, from one read.
-    #[pyo3(signature = (count=None))]
+    #[pyo3(signature = (count=None, *, progress=None))]
     fn read_positions_and_shapes<'py>(
         &self,
         py: Python<'py>,
         count: Option<usize>,
+        progress: Option<PyRef<'py, PyProgress>>,
     ) -> PyResult<Bound<'py, PyTuple>> {
-        let (positions, shapes) = self.with_data(py, count, |d| {
+        let (positions, shapes) = self.with_data(py, count, progress.as_deref(), |d| {
             (
                 d.positions_xy.to_pyarray(py).into_any(),
                 d.affine_shapes.to_pyarray(py).into_any(),
@@ -396,8 +424,13 @@ impl PySiftFile {
     }
 
     /// The `(THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3)` uint8 RGB thumbnail.
-    fn read_thumbnail(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        self.with_data(py, None, |d| {
+    #[pyo3(signature = (*, progress=None))]
+    fn read_thumbnail(
+        &self,
+        py: Python<'_>,
+        progress: Option<PyRef<'_, PyProgress>>,
+    ) -> PyResult<Py<PyAny>> {
+        self.with_data(py, None, progress.as_deref(), |d| {
             d.thumbnail_y_x_rgb.to_pyarray(py).into_any().unbind()
         })
     }

@@ -208,7 +208,17 @@ struct Constraint<S> {
 }
 
 /// Verify all referenced SIFT identities, bounds, and descriptor bytes.
-pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions) -> Result<Verification, KdfError> {
+///
+/// Reads the whole `.sift` file of every image the index draws features from,
+/// so it runs as long as the capture is large. `progress` receives the count
+/// of images checked, as `image`, and each `.sift` read runs under it
+/// silenced, so a cancel stops the read in progress as well as the loop, with
+/// [`KdfError::Cancelled`].
+pub fn verify_sift_sources(
+    path: &Path,
+    options: KdfOpenOptions,
+    progress: &Progress,
+) -> Result<Verification, KdfError> {
     let file = KdfFile::<u8>::open(path, options)?;
     let Some(table) = file.image_table()? else {
         return Err(KdfError::InvalidFormat("forest has no SIFT sources".into()));
@@ -231,7 +241,11 @@ pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions) -> Result<Verif
         .expect("validated")
         .contents
         .feature_prefix_dir;
-    for (image_index, members) in by_image {
+    let total = by_image.len() as u64;
+    progress.count(0, Some(total), "image");
+    let reading = progress.silenced();
+    for (done, (image_index, members)) in by_image.into_iter().enumerate() {
+        progress.check_cancel()?;
         let image_name = Path::new(&table.names[image_index as usize]);
         let parent = image_name.parent().unwrap_or_else(|| Path::new(""));
         let base = image_name
@@ -258,7 +272,7 @@ pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions) -> Result<Verif
                 sift_path.display()
             )));
         }
-        let sift = sfmtool_sift_format::read_sift(&sift_path, &Progress::none())?;
+        let sift = sfmtool_sift_format::read_sift(&sift_path, &reading)?;
         for (id, image_feature) in members {
             if image_feature >= metadata.feature_count {
                 return Err(KdfError::InvalidFormat(
@@ -302,6 +316,7 @@ pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions) -> Result<Verif
                 )));
             }
         }
+        progress.count(done as u64 + 1, Some(total), "image");
     }
     Ok(Verification {
         trees: file.tree_count(),
@@ -340,7 +355,10 @@ fn resolve_workspace(
 
 impl From<sfmtool_sift_format::SiftError> for KdfError {
     fn from(value: sfmtool_sift_format::SiftError) -> Self {
-        KdfError::InvalidFormat(format!("SIFT source: {value}"))
+        match value {
+            sfmtool_sift_format::SiftError::Cancelled(cancelled) => KdfError::Cancelled(cancelled),
+            other => KdfError::InvalidFormat(format!("SIFT source: {other}")),
+        }
     }
 }
 
