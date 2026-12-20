@@ -208,13 +208,16 @@ let passes_ratio = dist_sq[0] < 0.8 * 0.8 * dist_sq[1];
 [`crates/sfmtool-py/src/spatial/kdforest.rs`](../../../crates/sfmtool-py/src/spatial/kdforest.rs),
 registered by the `spatial` binding module and imported as
 `from sfmtool.spatial import KdForest`, following `flow/optical.rs` conventions
-(`PyReadonlyArray2` in, `IntoPyArray` out, `py.detach(...)` around build and
-`progress::run` around query). The binding indexes `u8` descriptors only:
+(`PyReadonlyArray2` in, `IntoPyArray` out, `progress::run` around build and
+query). The binding indexes `u8` descriptors only:
 
-- `KdForest(descriptors (N,D) u8, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None)`
+- `KdForest(descriptors (N,D) u8, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None, *, progress=None)`
   — `#[pyclass]` constructor; `D` is inferred from the array width. `preset` is
   one of `balanced` (default) / `fast` / `accurate`, with the other kwargs as
-  optional overrides.
+  optional overrides. The build runs under the keyword-only `progress`, a
+  `sfmtool.progress.Progress`, through the binding's `progress::run`,
+  reporting the fraction of points placed, and a cancelled `progress` raises
+  `InterruptedError`.
 - `forest.query(descriptors (M,D) u8, k=2, max_leaf_checks=None, max_dist=None, progress=None) -> (indices (M,k) u32, distances (M,k) f32)`
   — `max_leaf_checks=None` uses the build-time default. Reported distances are
   Euclidean (the `sqrt` of the internal squared value), matching the existing

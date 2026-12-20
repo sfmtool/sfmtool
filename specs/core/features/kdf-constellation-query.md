@@ -35,7 +35,7 @@ both re-exported from `sfmtool_core::features::kdforest` and bound for Python in
 pub trait NeighborIndex<S: ForestScalar> {
     fn dim(&self) -> usize;
     fn search_batch_with_distances(&self, queries: &[S], n_queries: usize, k: usize,
-        max_leaf_checks: usize, max_dist: Option<f32>)
+        max_leaf_checks: usize, max_dist: Option<f32>, progress: &Progress<'_>)
         -> Result<(Vec<u32>, Vec<f32>), KdfError>;
     fn resolve_descriptors(&self, feature_ids: &[u32]) -> Result<Vec<S>, KdfError>;
 }
@@ -116,7 +116,9 @@ traversal visits the same leaves in the same order. `NeighborIndex` is the two
 operations, and nothing else, so the query has one body and the two paths can be
 compared through it end to end. A parity test that only compared neighbour lists
 would leave everything downstream of them untested; this way the assertion is
-that the two forests return the same warps and the same inlier sets.
+that the two forests return the same warps and the same inlier sets. The batch
+takes a `Progress`, as both forests' own batches do, and reports the count of
+`descriptor` queries answered through it.
 
 **Why the sources are a separate argument.** A corpus feature ID is a row number.
 Turning it into "feature 412 of image 7, at these pixels, with this affine shape"

@@ -67,18 +67,34 @@ fn shared_reads_preserve_ties_and_reject_invalid_schedules() {
         .search_batch_with_distances(&queries, 3, 5, 128, None, &Progress::none())
         .expect("nothing asked it to stop");
     assert_eq!(
-        lazy.search_batch_with_distances(&queries, 3, 5, 128, None)
+        lazy.search_batch_with_distances(&queries, 3, 5, 128, None, &Progress::none())
             .unwrap(),
         expected
     );
     assert_eq!(
-        lazy.search_batch_with_distances_ordered(&queries, 3, 5, 128, None, &[2, 0, 1])
-            .unwrap(),
+        lazy.search_batch_with_distances_ordered(
+            &queries,
+            3,
+            5,
+            128,
+            None,
+            &[2, 0, 1],
+            &Progress::none()
+        )
+        .unwrap(),
         expected
     );
     for order in [&[0, 0, 2][..], &[0, 1, 3][..]] {
         assert!(lazy
-            .search_batch_with_distances_ordered(&queries, 3, 5, 128, None, order)
+            .search_batch_with_distances_ordered(
+                &queries,
+                3,
+                5,
+                128,
+                None,
+                order,
+                &Progress::none()
+            )
             .is_err());
     }
 }
@@ -147,17 +163,25 @@ fn u8_file_queries_match_eager_results_and_checks() {
             .search_batch_with_distances(&queries, 11, 3, 30, None, &Progress::none())
             .expect("nothing asked it to stop");
         let got = lazy
-            .search_batch_with_distances(&queries, 11, 3, 30, None)
+            .search_batch_with_distances(&queries, 11, 3, 30, None, &Progress::none())
             .unwrap();
         assert_eq!(got, expected);
         let order = [3, 0, 9, 2, 10, 1, 4, 8, 5, 7, 6];
         assert_eq!(
-            lazy.search_batch_with_distances_ordered(&queries, 11, 3, 30, None, &order)
-                .unwrap(),
+            lazy.search_batch_with_distances_ordered(
+                &queries,
+                11,
+                3,
+                30,
+                None,
+                &order,
+                &Progress::none()
+            )
+            .unwrap(),
             expected
         );
         assert_eq!(
-            lazy.search_batch_with_distances(&queries, 11, 0, 30, None)
+            lazy.search_batch_with_distances(&queries, 11, 0, 30, None, &Progress::none())
                 .unwrap(),
             (Vec::new(), Vec::new())
         );
@@ -369,4 +393,75 @@ fn concurrent_small_cache_eviction_completes_with_parity() {
     assert!(stats.evictions > 0);
     assert!(stats.peak_resident_bytes <= 700);
     assert_eq!(stats.in_flight_bytes, 0);
+}
+
+/// The file-backed forest's three batches and its self-join each count their
+/// answered queries up to the whole batch, in increasing order, answer what
+/// they answer without a sink, and stop with `KdfError::Cancelled` and no
+/// table when asked to.
+#[test]
+fn the_file_backed_batches_count_their_queries_and_stop_when_asked() {
+    use crate::progress::Event;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    let dim = 8;
+    let n = 2_500;
+    let points: Vec<u8> = (0..n * dim)
+        .map(|i| ((i * 59 + i / 7) % 253) as u8)
+        .collect();
+    let forest = KdForest::build(
+        &points,
+        n,
+        dim,
+        KdForestParams::balanced(),
+        &Progress::none(),
+    )
+    .expect("nothing asked it to stop");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("progress.kdf");
+    forest
+        .write_kdf(&path, None, &KdfWriteOptions::default(), &Progress::none())
+        .unwrap();
+    let lazy = LazyKdForestU8::open(&path, KdfOpenOptions::default()).unwrap();
+    let order: Vec<u32> = (0..n as u32).rev().collect();
+
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            assert_eq!(unit, "descriptor");
+            assert_eq!(total, Some(n as u64));
+            counts.lock().unwrap().push(done);
+        }
+    };
+    let reported = Progress::to(&sink);
+    let silent = Progress::none();
+    let flag = AtomicBool::new(true);
+    let stopped = Progress::none().cancelled_by(&flag);
+
+    let batch = |call: usize, progress: &Progress<'_>| match call {
+        0 => lazy.search_batch_with_distances(&points, n, 2, 64, None, progress),
+        1 => lazy.search_batch_with_distances_ordered(&points, n, 2, 64, None, &order, progress),
+        2 => lazy
+            .search_batch_with_stats(&points, n, 2, 64, None, progress)
+            .map(|(indices, distances, _)| (indices, distances)),
+        _ => lazy.self_join_with_distances(2, 64, None, progress),
+    };
+
+    let expected = batch(0, &silent).unwrap();
+    for call in 0..4 {
+        counts.lock().unwrap().clear();
+        assert_eq!(batch(call, &reported).unwrap(), expected, "call {call}");
+        // Two steps of 1,024 queries, then the whole batch.
+        assert_eq!(
+            *counts.lock().unwrap(),
+            [1024, 2048, n as u64],
+            "call {call}"
+        );
+        assert_eq!(batch(call, &silent).unwrap(), expected, "call {call}");
+        assert!(
+            matches!(batch(call, &stopped), Err(KdfError::Cancelled(_))),
+            "call {call}"
+        );
+    }
 }

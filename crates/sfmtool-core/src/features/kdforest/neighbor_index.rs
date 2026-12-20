@@ -26,6 +26,9 @@ pub trait NeighborIndex<S: ForestScalar> {
     /// Flat `n_queries * dim` queries in, flat `n_queries * k` feature IDs and
     /// squared distances out, `u32::MAX` and positive infinity where fewer than
     /// `k` neighbours were found.
+    ///
+    /// Both forests report the count of `descriptor` queries answered through
+    /// `progress` and return [`KdfError::Cancelled`] when it is cancelled.
     fn search_batch_with_distances(
         &self,
         queries: &[S],
@@ -33,6 +36,7 @@ pub trait NeighborIndex<S: ForestScalar> {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>), KdfError>;
 
     /// Copy the indexed descriptors for `feature_ids`, in request order, as a flat
@@ -40,11 +44,9 @@ pub trait NeighborIndex<S: ForestScalar> {
     fn resolve_descriptors(&self, feature_ids: &[u32]) -> Result<Vec<S>, KdfError>;
 }
 
-/// The resident forest cannot fail at either operation, so its implementation
-/// is a wrapper that says so: every error a caller has to handle comes from the
-/// file-backed path. Its batch search runs under [`Progress::none`], which
-/// never asks it to stop, because the trait's batch, like the file-backed
-/// forest's, takes no `Progress`.
+/// The resident forest fails at either operation only for what the caller
+/// asked: a feature ID out of range, or a cancel of the batch's `progress`.
+/// Every other error a caller has to handle comes from the file-backed path.
 impl<S: ForestScalar> NeighborIndex<S> for KdForest<S> {
     fn dim(&self) -> usize {
         Self::dim(self)
@@ -57,6 +59,7 @@ impl<S: ForestScalar> NeighborIndex<S> for KdForest<S> {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
         Ok(Self::search_batch_with_distances(
             self,
@@ -65,7 +68,7 @@ impl<S: ForestScalar> NeighborIndex<S> for KdForest<S> {
             k,
             max_leaf_checks,
             max_dist,
-            &Progress::none(),
+            progress,
         )?)
     }
 
@@ -86,8 +89,17 @@ impl<S: ForestScalar + KdfScalar> NeighborIndex<S> for LazyKdForest<S> {
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
+        progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
-        Self::search_batch_with_distances(self, queries, n_queries, k, max_leaf_checks, max_dist)
+        Self::search_batch_with_distances(
+            self,
+            queries,
+            n_queries,
+            k,
+            max_leaf_checks,
+            max_dist,
+            progress,
+        )
     }
 
     fn resolve_descriptors(&self, feature_ids: &[u32]) -> Result<Vec<S>, KdfError> {
