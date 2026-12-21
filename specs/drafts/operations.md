@@ -95,10 +95,10 @@ Each surface exposes a different part of the settings:
 
 No viewer surface edits the settings of Refine All Normals or of the three
 steps it can run. The only normal-step settings the viewer edits at all are
-Track View's two boxes, *pieces per axis* and *piece overlap (%)*, which
-*Finite Diff Normal* and *Grid Plane Normal* read
+Track View's *Layout* choice and its two boxes, *pieces per axis* and *piece
+overlap (%)*, which *Finite Diff Normal* reads
 ([`track_view/body/mod.rs`](../../crates/sfm-explorer/src/track_view/body/mod.rs)),
-and those were written by hand for those two buttons.
+and those were written by hand for that button.
 
 The same pattern repeats for every whole-reconstruction viewer edit. Thirteen
 `AppState::*_job` methods in
@@ -1175,7 +1175,7 @@ share one), and the job builders of the other tasks, are removed.
 |-----------|--------|
 | Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Refit All Points, Refine All Normals, Fill Surface Gaps, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (16) | ops whose output `Replaces` the reconstruction; slow cost class |
 | Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
-| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal, Grid Plane Normal (5) | the same, and exactly the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
+| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal (4) | the same, and with `grid_plane_normal`, which no constant runs, the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
 | Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |

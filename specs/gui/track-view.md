@@ -110,7 +110,7 @@ pub struct TrackBodyResponse {
     pub discard: Option<String>,
     pub rename: Option<(String, String)>,
     pub fit: bool,
-    pub(crate) normal: Option<NormalStep>,    // one of the five normal buttons, with its settings
+    pub(crate) normal: Option<NormalStep>,    // one of the four normal buttons, with its settings
     pub set_stage: Option<StageKind>,
     pub apply_thresholds: Option<Thresholds>, // Edited: a threshold box released
     pub accept_walk: Option<usize>,           // a kept-at-seed row's Accept walk
@@ -1088,8 +1088,8 @@ reference; with the identity response, about 1.3 ms and 11 ms (measured on
 #### The toolbar
 
 In Edited mode, two rows. The first opens with where the focused item's evaluation stands, and
-then acts on the track: *Fit*, *Finite Diff Normal*, *Grid Plane Normal* with
-their *per axis* and *overlap* boxes, *Grown Plane Normal*, *Pairwise Flow
+then acts on the track: *Fit*, *Finite Diff Normal* with its *Layout* choice
+and its *per axis* and *overlap* boxes, *Grown Plane Normal*, *Pairwise Flow
 Normal*, the *Stage* toggle (which
 names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
 *Discard*, *Save Patch...* and *Load Patch...*. The
@@ -1099,7 +1099,7 @@ track step is enabled, or greyed with a hover text naming what is missing, and
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
 entries are greyed by their own checks, described below.
-*Commit* asks the core commit; *Fit*, the five normal entries and the *Stage*
+*Commit* asks the core commit; *Fit*, the four normal entries and the *Stage*
 toggle ask `fit_preconditions`, `normal_preconditions` and
 `set_stage_preconditions`, the halves of those steps' validation that read no
 photograph. A track with no patch therefore greys both
@@ -1193,27 +1193,31 @@ what the person placed. *Fit* greys with `fit_preconditions`' sentence for a
 track stage with fewer than two `in` observations, while the evaluation still
 runs for it, because one sighting is something to report.
 
-**The five normal entries turn the patch and leave its centre.** *Fit* moves
+**The four normal entries turn the patch and leave its centre.** *Fit* moves
 the patch along the sightings' rays and keeps the way it faces; *Finite Diff
-Normal*, *Grid Plane Normal*, *Grown Plane Normal*, *Pairwise Flow Normal* and
-*Masked Plane Normal* do the opposite, each
+Normal*, *Grown Plane Normal*, *Pairwise Flow Normal* and *Masked Plane
+Normal* do the opposite, each
 estimating a normal and turning
 the patch to it by the same least rotation the 3D viewer's arrowhead drag makes,
 then reading the track back, rendering its stored bitmap and scoring every row
 against it, as a fit does
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
-"Estimating the normal"). *Finite Diff Normal* fits a row of smaller square
-pieces through the centre along each of the patch's two axes and takes the
-plane through the two lines their centres land on. *Grid Plane Normal* fits a
-grid of pieces tiling the whole patch and takes the plane through all their
-centres. The two boxes after them say how both cut: *per axis*, from 2 to 8
-pieces along each axis (2 by default), which is a row of that many on each axis
-for *Finite Diff Normal* and that many by that many for *Grid Plane Normal*; and
-*overlap*, from 0% to 90% of a piece's side (0% by default); they read
-`2 per axis` and `0% overlap`. The version each of the two pushes, and its
-Action Log row, names the cut it was made with: `Finite-difference normal of
-<label> (3 pieces along each axis, 25% overlap)` for the rows, `Grid-plane
-normal of <label> (3x3 pieces, 25% overlap)` for the grid.
+"Estimating the normal"). *Finite Diff Normal* fits smaller square pieces of
+the patch and turns it to the plane through where they land, in the layout
+its *Layout* choice names: *Cross* (the default), a row of pieces through the
+centre along each of the patch's two axes and the plane through the two lines
+their centres land on, or *Grid*, a grid of pieces tiling the whole patch and
+the plane through all their centres. The choice shows `Cross layout` or `Grid
+layout`. The two boxes after it say how it cuts: *per axis*, from 2 to 8
+pieces along each axis (2 by default), which is a row of that many on each
+axis for *Cross* and that many by that many for *Grid*; and *overlap*, from 0%
+to 90% of a piece's side (0% by default); they read `2 per axis` and `0%
+overlap`. The box shows and edits a percent, and the setting it edits, like
+the step's `overlap_fraction`, is a fraction of a piece's side. The version
+the step pushes, and its Action Log row, names the cut it was made with:
+`Finite-difference normal of <label> (3 pieces along each axis, 25% overlap)`
+for *Cross*, `Finite-difference normal of <label> (3x3 pieces, 25% overlap)`
+for *Grid*. No entry runs the nine-cell `grid_plane_normal`.
 
 *Grown Plane Normal* runs `grown_plane_normal`
 ([`../core/bench/grown-plane-normal.md`](../core/bench/grown-plane-normal.md)) at
@@ -1222,7 +1226,7 @@ the photographs: for each of a few `in` views it picks, a window grows from
 the view's keypoint to the whole patch, the views' planes are combined, and
 the patch is turned to the combined plane whenever a view joined, unless the
 turn is large on weak evidence. It trusts the keypoints it is given, so on a
-track whose keypoints may be off, *Fit* comes first. Like the other two it
+track whose keypoints may be off, *Fit* comes first. Like *Finite Diff Normal* it
 turns the patch about its centre and moves no sighting: the image shift it
 fits for each view is its own unknown and is not written, so every keypoint
 stays where it was, and a *Fit* after it relocalizes them on the turned
@@ -1286,8 +1290,8 @@ as that surface. The Action Log row's report ends with what it measured:
 `; with a measured patch surface of 512 texels`, or `; with no measured patch
 surface, as the masked fit found too few member cells` (or *no cells were
 read*, *no centre texel is included*, *no texel is included*). The other
-normal entries (*Finite Diff Normal*, *Grid Plane Normal*, *Grown Plane
-Normal*, *Pairwise Flow Normal*) measure no surface: wherever one answers on a
+normal entries (*Finite Diff Normal*, *Grown Plane Normal*, *Pairwise Flow
+Normal*) measure no surface: wherever one answers on a
 track that carries a measured surface, turned or with the normal left as it
 was, it leaves the track the flat square of its frame, unmeasured, so the
 height-field slot reads `unmeasured`, every tile is the flat square's, and the
@@ -1539,8 +1543,8 @@ rendered the patch from, which the rule chose as the best view of the patch, so
 it is the row a person would right-click.
 
 **The normal step is *Masked Plane Normal*, at its default options, and it
-runs twice.** It takes no settings, so the *per axis* and *overlap* boxes,
-which cut the patch for *Finite Diff Normal* and *Grid Plane Normal*, do not
+runs twice.** It takes no settings, so the *Layout* choice and the *per axis*
+and *overlap* boxes, which say how *Finite Diff Normal* cuts the patch, do not
 reach the sequence. Its Grown Plane stage grows each view's window from the
 view's keypoint, so it comes after the first *Fit*, which has triangulated
 the point where the sightings agree and placed each sighting on the moved
@@ -1669,7 +1673,8 @@ words and the unit. They are `minimum ZNCC whole (%)`, `minimum ZNCC mid (%)`,
 err (px)`, the same at either stage. The geometry search box is named by the
 label before it, `geometry search min relative ZNCC (%)`. Outside the
 thresholds, the *per axis* and *overlap* boxes are named `pieces per axis` and
-`piece overlap (%)`, since their text is a suffix inside the value; the field
+`piece overlap (%)`, since their text is a suffix inside the value, and the
+*Layout* choice `piece layout`; the field
 *Rename* opens is `item name`; and the header's icon buttons are named
 `Copy Point ID` and `Go to Point`, after their hover text and the dialog the
 second opens, with the Viewed header's copy button for the coordinates named

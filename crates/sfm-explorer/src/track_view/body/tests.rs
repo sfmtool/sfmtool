@@ -1479,9 +1479,10 @@ fn the_toolbar_saves_the_focused_track_and_loads_into_this_bench() {
     assert_eq!(response.load_patch, Some(id));
 }
 
-/// The toolbar's normal entries are *Finite Diff Normal*, *Grid Plane Normal*,
-/// *Grown Plane Normal*, *Pairwise Flow Normal* and *Masked Plane Normal*; the
-/// photometric *Fit Normal* is not offered. A click on *Grown Plane Normal*,
+/// The toolbar's normal entries are *Finite Diff Normal*, *Grown Plane
+/// Normal*, *Pairwise Flow Normal* and *Masked Plane Normal*; the photometric
+/// *Fit Normal* and a separate *Grid Plane Normal*, now Finite Diff Normal's
+/// Grid layout, are not offered. A click on *Grown Plane Normal*,
 /// *Pairwise Flow Normal* or *Masked Plane Normal* asks the dock for that step,
 /// which takes no *per axis* or *overlap* setting, and pushes no version
 /// itself.
@@ -1492,7 +1493,6 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
     let texts = painted(&mut panel, &ctx, &state, Vec::new());
     for label in [
         super::FINITE_DIFF_NORMAL_LABEL,
-        super::GRID_PLANE_NORMAL_LABEL,
         super::GROWN_PLANE_NORMAL_LABEL,
         super::PAIRWISE_FLOW_NORMAL_LABEL,
         super::MASKED_PLANE_NORMAL_LABEL,
@@ -1502,10 +1502,12 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
             "{label} is not drawn: {texts:?}"
         );
     }
-    assert!(
-        !texts.iter().any(|t| t == "Fit Normal"),
-        "Fit Normal is still drawn: {texts:?}"
-    );
+    for gone in ["Fit Normal", "Grid Plane Normal"] {
+        assert!(
+            !texts.iter().any(|t| t == gone),
+            "{gone} is still drawn: {texts:?}"
+        );
+    }
 
     let versions = state.node(id).expect("loaded").history.versions().len();
     for (label, step) in [
@@ -1522,6 +1524,42 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
             "the click on {label} itself pushed a version"
         );
     }
+}
+
+/// *Finite Diff Normal* runs in the layout the *Layout* choice beside it
+/// names: picking *Grid* there makes the next click ask for the grid of
+/// pieces. The *overlap* box shows the settings' fraction as a percent, and
+/// the click carries the fraction.
+#[test]
+fn finite_diff_normal_runs_in_the_layout_the_choice_names() {
+    use crate::bench::{NormalStep, SplitSettings};
+    use sfmtool_core::bench::PieceLayout;
+    let (state, _, _, mut panel, ctx) = on_the_bench();
+    panel.split_settings.overlap_fraction = 0.25;
+    let texts = painted(&mut panel, &ctx, &state, Vec::new());
+    for shown in ["Cross layout", "25% overlap"] {
+        assert!(
+            texts.iter().any(|t| t == shown),
+            "{shown} is not drawn: {texts:?}"
+        );
+    }
+
+    let at = menu_entry_pos(&mut panel, &ctx, &state, "Cross layout");
+    at_pointer(&mut panel, &ctx, &state, at, true);
+    let at = menu_entry_pos(&mut panel, &ctx, &state, "Grid");
+    at_pointer(&mut panel, &ctx, &state, at, true);
+    assert_eq!(panel.split_settings.layout, PieceLayout::Grid);
+
+    let at = menu_entry_pos(&mut panel, &ctx, &state, super::FINITE_DIFF_NORMAL_LABEL);
+    let response = at_pointer(&mut panel, &ctx, &state, at, true);
+    assert_eq!(
+        response.normal,
+        Some(NormalStep::FiniteDifference(SplitSettings {
+            layout: PieceLayout::Grid,
+            pieces: 2,
+            overlap_fraction: 0.25,
+        }))
+    );
 }
 
 /// While an evaluation of the track's current inputs is on its way the rows do

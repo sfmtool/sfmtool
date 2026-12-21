@@ -695,20 +695,22 @@ fn estimate_dict<'py>(py: Python<'py>, estimate: &NormalEstimate) -> PyResult<Bo
         } => {
             let d = PyDict::new(py);
             d.set_item("kind", "finite_difference")?;
+            d.set_item("layout", "cross")?;
             d.set_item("pieces", pieces)?;
             d.set_item("u", u)?;
             d.set_item("v", v)?;
             d.set_item("both_axes", both_axes)?;
             d
         }
-        &NormalEstimate::GridPlane {
+        &NormalEstimate::FiniteDifferenceGrid {
             pieces,
             fitted,
             both_axes,
             off_plane,
         } => {
             let d = PyDict::new(py);
-            d.set_item("kind", "grid_plane")?;
+            d.set_item("kind", "finite_difference")?;
+            d.set_item("layout", "grid")?;
             d.set_item("pieces", pieces)?;
             d.set_item("fitted", fitted)?;
             d.set_item("both_axes", both_axes)?;
@@ -753,15 +755,14 @@ fn parse_layout(word: &str) -> PyResult<PieceLayout> {
 }
 
 /// Turn a track-stage `track`'s patch to the plane through where smaller
-/// pieces of it fit: the bench's *Finite Diff Normal* (``layout="cross"``)
-/// and today's *Grid Plane Normal* (``layout="grid"``).
+/// pieces of it fit: the bench's *Finite Diff Normal*, with its Layout choice
+/// ``layout="cross"`` or ``layout="grid"``.
 ///
 /// ``pieces`` (2 to 8, default 2) is how many pieces the patch is cut into
 /// along each axis: a row of them through the centre along each axis for
 /// ``"cross"``, ``pieces x pieces`` tiling the patch for ``"grid"``.
-/// ``overlap`` (0 to 0.9, default 0) is how much two neighbouring pieces
-/// overlap, as a fraction of a piece's side. Track View's Grid Plane Normal
-/// runs ``layout="grid", pieces=2, overlap=0.0``. Each piece is given a full
+/// ``overlap_fraction`` (0 to 0.9, default 0) is how much two neighbouring
+/// pieces overlap, as a fraction of a piece's side. Each piece is given a full
 /// :func:`fit`; a piece whose fit fails or which the fit puts at infinity is
 /// left out. The centre does not move. ``images`` and the four keywords are
 /// :func:`fit`'s, and set both the pieces' fits and the reading the step ends
@@ -769,10 +770,11 @@ fn parse_layout(word: &str) -> PyResult<PieceLayout> {
 ///
 /// Returns ``(EditableTrack, report)``; the report is described under
 /// :func:`grid_plane_normal`, with an ``estimate`` of ``kind``
-/// ``"finite_difference"`` (``pieces``, ``u`` and ``v``, the pieces fitted
-/// along each axis, and ``both_axes``) or ``"grid_plane"`` (``pieces``,
-/// ``fitted``, ``both_axes`` and ``off_plane``, the rms distance of the fitted
-/// centres from their plane in half-lengths, ``NaN`` with no plane). Raises
+/// ``"finite_difference"`` and the ``layout`` it ran with. A ``"cross"``
+/// estimate carries ``pieces``, ``u`` and ``v``, the pieces fitted along each
+/// axis, and ``both_axes``; a ``"grid"`` one carries ``pieces``, ``fitted``,
+/// ``both_axes`` and ``off_plane``, the rms distance of the fitted centres
+/// from their plane in half-lengths, ``None`` with no plane. Raises
 /// ``ValueError`` with the reason when the step is refused, including too few
 /// pieces fitting to fix a line.
 #[pyfunction]
@@ -783,7 +785,7 @@ fn parse_layout(word: &str) -> PyResult<PieceLayout> {
     *,
     layout = "cross",
     pieces = 2,
-    overlap = 0.0,
+    overlap_fraction = 0.0,
     max_seed_offset_px = None,
     max_cache_bytes = None,
     sigma_px = None,
@@ -797,7 +799,7 @@ fn finite_difference_normal(
     images: &Bound<'_, PyAny>,
     layout: &str,
     pieces: usize,
-    overlap: f64,
+    overlap_fraction: f64,
     max_seed_offset_px: Option<f64>,
     max_cache_bytes: Option<usize>,
     sigma_px: Option<f64>,
@@ -806,7 +808,7 @@ fn finite_difference_normal(
     let options = FiniteDifferenceOptions {
         layout: parse_layout(layout)?,
         pieces,
-        overlap,
+        overlap_fraction,
         fit: fit_options(
             max_seed_offset_px,
             max_cache_bytes,

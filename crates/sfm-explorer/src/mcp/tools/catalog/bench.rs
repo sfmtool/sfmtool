@@ -1468,21 +1468,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "fit_bench_track_normal",
             description: "Estimate which way a track-stage bench track's patch faces and turn \
-                          it there, keeping its centre; Track View's Finite Diff Normal, Grid \
-                          Plane Normal, Grown Plane Normal, Pairwise Flow Normal and Masked \
-                          Plane Normal. method \
-                          \"finite_difference\" \
-                          fits a row of pieces square pieces through the centre along each of \
-                          the patch's two axes and turns the patch to the plane through the \
-                          two lines their fitted centres lie on; method \"grid_plane\" fits a \
-                          pieces-by-pieces grid tiling the whole patch and turns it to the \
-                          least-squares plane through every fitted centre. For both, \
-                          neighbouring pieces overlap by overlap_percent of a piece's side, \
-                          and where the fitted centres give only one line the tilt about that \
-                          line is left as it was. method \"grown_plane\" fits one plane to the \
+                          it there, keeping its centre; Track View's Finite Diff Normal, Grown \
+                          Plane Normal, Pairwise Flow Normal and Masked Plane Normal. method \
+                          \"finite_difference\" cuts the patch into square pieces and fits \
+                          each: with layout \"cross\" (the default) a row of pieces pieces \
+                          through the centre along each of the patch's two axes, turning the \
+                          patch to the plane through the two lines their fitted centres lie \
+                          on; with layout \"grid\" a pieces-by-pieces grid tiling the whole \
+                          patch, turning it to the least-squares plane through every fitted \
+                          centre. Neighbouring pieces overlap by overlap_fraction of a \
+                          piece's side, and where the fitted centres give only one line the \
+                          tilt about that line is left as it was. method \"grown_plane\" fits one plane to the \
                           photographs, growing a window from each picked view's keypoint to \
-                          the whole patch and combining the views' planes, and takes no pieces \
-                          or overlap_percent; it trusts the keypoints it is given, so fit the \
+                          the whole patch and combining the views' planes, and takes no \
+                          layout, pieces or overlap_fraction; it trusts the keypoints it is given, so fit the \
                           track first where they may be off. It turns the patch about its \
                           centre whenever a view joined, unless the turn is large on weak \
                           evidence, and moves no keypoint (fit the track afterwards to \
@@ -1493,7 +1492,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           optical flow between pairs of them over discs of several radii, and \
                           turns the patch to the plane of the largest disc on which the pairs \
                           agree, over a few rounds each rendering on the plane the last found. \
-                          It takes no pieces or overlap_percent, moves no keypoint, and costs \
+                          It takes no layout, pieces or overlap_fraction, moves no keypoint, and costs \
                           a dense optical flow per pair per round. Its report gives the rounds \
                           run and, where it turned the patch, the radius chosen and the \
                           normal's sigma, and says \"normal \
@@ -1502,8 +1501,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           do not agree. method \"masked_plane\" runs grown_plane, then fits a \
                           plane to only the cells of a square three half-extents wide around \
                           the point that lie on that plane, round by round up to a round \
-                          limit, and turns the patch to it. It takes no pieces or \
-                          overlap_percent and moves no keypoint; a later call on the same \
+                          limit, and turns the patch to it. It takes no layout, pieces or \
+                          overlap_fraction and moves no keypoint; a later call on the same \
                           track in this session starts from the cells the last one left and \
                           skips grown_plane. Its \
                           report gives the Grown Plane stage's turn, the masked fit's outcome \
@@ -1528,24 +1527,34 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[
                     ("track", bench_track_schema()),
                     (
+                        "layout",
+                        json!({
+                            "type": "string",
+                            "enum": ["cross", "grid"],
+                            "description": "finite_difference only: where the pieces go, \
+                                            a row along each axis (cross) or a grid over \
+                                            the whole patch (grid). Default cross.",
+                        }),
+                    ),
+                    (
                         "pieces",
                         json!({
                             "type": "integer",
                             "minimum": sfmtool_core::bench::normal::MIN_PIECES,
                             "maximum": sfmtool_core::bench::normal::MAX_PIECES,
-                            "description": "finite_difference and grid_plane only: how many \
-                                            pieces along each axis. Default 2.",
+                            "description": "finite_difference only: how many pieces along \
+                                            each axis. Default 2.",
                         }),
                     ),
                     (
-                        "overlap_percent",
+                        "overlap_fraction",
                         json!({
                             "type": "number",
                             "minimum": 0,
-                            "maximum": sfmtool_core::bench::normal::MAX_OVERLAP * 100.0,
-                            "description": "finite_difference and grid_plane only: how much \
-                                            neighbouring pieces overlap, in percent of a \
-                                            piece's side. Default 0.",
+                            "maximum": sfmtool_core::bench::normal::MAX_OVERLAP,
+                            "description": "finite_difference only: how much neighbouring \
+                                            pieces overlap, as a fraction of a piece's side. \
+                                            Default 0.",
                         }),
                     ),
                 ],
@@ -1555,8 +1564,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                         "method",
                         json!({
                             "type": "string",
-                            "enum": ["finite_difference", "grid_plane", "grown_plane",
-                                     "pairwise_flow", "masked_plane"],
+                            "enum": ["finite_difference", "grown_plane", "pairwise_flow",
+                                     "masked_plane"],
                             "description": "How the normal is estimated.",
                         }),
                     ),
@@ -1572,9 +1581,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     json!({
                         "reconstruction_label": DINO,
                         "track": "nose",
-                        "method": "grid_plane",
+                        "method": "finite_difference",
+                        "layout": "grid",
                         "pieces": 3,
-                        "overlap_percent": 25.0,
+                        "overlap_fraction": 0.25,
                     }),
                 ),
             ],

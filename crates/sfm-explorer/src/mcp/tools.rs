@@ -2435,52 +2435,60 @@ impl Args<'_> {
         }
     }
 
-    /// The normal step `method` names, with `pieces` and `overlap_percent` for
-    /// the two piece methods. Their ranges are the step's to judge, so that a
-    /// refusal reads the same from the wire as from the toolbar.
+    /// The normal step `method` names, with `layout`, `pieces` and
+    /// `overlap_fraction` for `finite_difference`. Their ranges are the
+    /// step's to judge, so that a refusal reads the same from the wire as from
+    /// the toolbar.
     fn normal_step(&self) -> Result<crate::bench::NormalStep, ToolError> {
         use crate::bench::{NormalStep, SplitSettings};
+        use sfmtool_core::bench::PieceLayout;
         let step = match self.optional_string("method")?.as_deref() {
             Some("grown_plane") => NormalStep::GrownPlane,
             Some("pairwise_flow") => NormalStep::PairwiseFlow,
             Some("masked_plane") => NormalStep::MaskedPlane,
-            Some(method @ ("finite_difference" | "grid_plane")) => {
+            Some("finite_difference") => {
                 let defaults = SplitSettings::default();
-                let split = SplitSettings {
-                    pieces: self.optional_usize("pieces")?.unwrap_or(defaults.pieces),
-                    overlap_percent: self
-                        .optional_f64("overlap_percent")?
-                        .unwrap_or(defaults.overlap_percent),
+                let layout = match self.optional_string("layout")?.as_deref() {
+                    None => defaults.layout,
+                    Some("cross") => PieceLayout::Cross,
+                    Some("grid") => PieceLayout::Grid,
+                    Some(other) => {
+                        return Err(self.error(format!(
+                            "does not know the layout {other:?} — the layouts are cross and \
+                             grid."
+                        )))
+                    }
                 };
-                if method == "grid_plane" {
-                    NormalStep::GridPlane(split)
-                } else {
-                    NormalStep::FiniteDifference(split)
-                }
+                NormalStep::FiniteDifference(SplitSettings {
+                    layout,
+                    pieces: self.optional_usize("pieces")?.unwrap_or(defaults.pieces),
+                    overlap_fraction: self
+                        .optional_f64("overlap_fraction")?
+                        .unwrap_or(defaults.overlap_fraction),
+                })
             }
             Some(other) => {
                 return Err(self.error(format!(
                     "does not know the method {other:?} — the methods are finite_difference, \
-                     grid_plane, grown_plane, pairwise_flow and masked_plane."
+                     grown_plane, pairwise_flow and masked_plane."
                 )))
             }
             None => {
                 return Err(self.error(
-                    "needs method — finite_difference, grid_plane, grown_plane, \
-                     pairwise_flow or masked_plane."
+                    "needs method — finite_difference, grown_plane, pairwise_flow or \
+                     masked_plane."
                         .to_string(),
                 ))
             }
         };
-        if matches!(
-            step,
-            NormalStep::GrownPlane | NormalStep::PairwiseFlow | NormalStep::MaskedPlane
-        ) && (self.optional_usize("pieces")?.is_some()
-            || self.optional_f64("overlap_percent")?.is_some())
+        if !matches!(step, NormalStep::FiniteDifference(_))
+            && (self.optional_string("layout")?.is_some()
+                || self.optional_usize("pieces")?.is_some()
+                || self.optional_f64("overlap_fraction")?.is_some())
         {
             return Err(self.error(
-                "takes pieces and overlap_percent only with method finite_difference or \
-                 grid_plane."
+                "takes layout, pieces and overlap_fraction only with method \
+                 finite_difference."
                     .to_string(),
             ));
         }

@@ -755,7 +755,7 @@ pub fn finite_difference_normal(
     edited: &EditedReconstruction,
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
-    options: &FiniteDifferenceOptions, // layout, pieces (2..=8), overlap (0..=0.9), the fit
+    options: &FiniteDifferenceOptions, // layout, pieces (2..=8), overlap_fraction (0..=0.9), the fit
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError>;
 
@@ -3228,10 +3228,10 @@ which the masked plane then replaces (§ "The patch surface").
 
 **`finite_difference_normal` reads the normal from where smaller pieces fit.**
 Along each of the patch's two in-plane axes it places `pieces` square pieces
-that together span the patch's side, neighbours overlapping by `overlap` of a
-piece's side: with side `s = 2h / (n - (n - 1) overlap)` for half-length `h` and
-`n` pieces, the pieces start `s (1 - overlap)` apart, so two pieces with no
-overlap are the halves of the patch at `±h/2`. Each piece is the track resized
+that together span the patch's side, neighbours overlapping by
+`overlap_fraction` `f` of a piece's side: with side `s = 2h / (n - (n - 1) f)`
+for half-length `h` and `n` pieces, the pieces start `s (1 - f)` apart, so two
+pieces with no overlap are the halves of the patch at `±h/2`. Each piece is the track resized
 about its centre and slid along the plane, and is given a `fit`, which moves it
 along its sightings' rays to where the photographs place it. A piece whose fit
 fails or lands at infinity is left out. The fitted centres along one axis lie
@@ -3247,9 +3247,13 @@ That is `PieceLayout::Cross`, a row of pieces through the centre on each axis,
 `2 pieces` fits in all. `PieceLayout::Grid` places the same offsets on both
 axes at once, `pieces × pieces` pieces tiling the whole patch, fits every one,
 and takes the normal of the least-squares plane through their fitted centres:
-the direction the centres spread in least. `NormalEstimate::GridPlane` reports
-how many fitted and the rms distance of the centres from that plane, in the
-patch's half-lengths, which says how flat the surface under the patch is.
+the direction the centres spread in least. `NormalEstimate::FiniteDifferenceGrid`
+reports how many fitted and the rms distance of the centres from that plane, in
+the patch's half-lengths, which says how flat the surface under the patch is,
+`None` where the centres fixed no plane. The two layouts are one step, the
+finite-difference normal, and Track View's *Finite Diff Normal* runs either,
+by its *Layout* choice; the name *grid plane* belongs to `grid_plane_normal`
+alone.
 Where the centres' middle spread is under about ten degrees' worth of their
 largest, they lie along a line, and the one-line rule above applies. With
 fewer than two fitted centres the step is refused as `TooFewGridPieces`. The
@@ -3260,8 +3264,8 @@ grid uses the whole patch and reads every centre together; the cross costs
 nine cells.** It is the estimator
 [piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md) designs
 to replace `PieceLayout::Grid`, and it stands beside that layout until the two
-have been compared; Track View's *Grid Plane Normal* and the wire still run
-`PieceLayout::Grid`. The cells are the three-by-three split of the ZNCC grid
+have been compared. No viewer surface runs it: Track View has no button for it
+and the wire's `fit_bench_track_normal` no `method` for it. The cells are the three-by-three split of the ZNCC grid
 (§ "The ZNCC grid") on a working grid of `working_resolution` samples a side.
 The reference is the fit's: the reference the track holds where its row is
 `in` with a keypoint, and otherwise the reference-view rule's pick among the
@@ -4317,9 +4321,10 @@ track, the reconstruction and `images` the way `fit` does, with `fit`'s four
 keywords for the reading they end with (and, for `finite_difference_normal`,
 the pieces' fits).
 `finite_difference_normal` takes `layout` (`"cross"`, the default, or
-`"grid"`), `pieces` (default 2) and `overlap` as a fraction (default 0), and
-refuses bad settings before it reads a photograph; Track View's Grid Plane
-Normal is `layout="grid", pieces=2, overlap=0.0`. `grid_plane_normal` takes
+`"grid"`), `pieces` (default 2) and `overlap_fraction` (default 0), and
+refuses bad settings before it reads a photograph; Track View's Finite Diff
+Normal at its defaults with the Grid layout is `layout="grid", pieces=2,
+overlap_fraction=0.0`. `grid_plane_normal` takes
 `working_resolution`, `cell_shift_bound_px`, `min_cell_zncc`,
 `min_cell_curvature`, `update_tolerance_px` and `max_iterations`, each
 defaulting to `GridPlaneNormalOptions::default()`'s when `None` and refused,
@@ -4331,8 +4336,10 @@ as the word `"windowed_zncc"` (the default) or `"none"`, and
 report)`, the report carrying `normal` (the one the patch now shows), `tilt`
 (as `tilt_patch` reports it), `evaluate` (the reading's report), `text` (the
 `NormalReport` sentence) and `estimate`, a dict whose `kind` names the
-`NormalEstimate`: `"finite_difference"` with `pieces`, `u`, `v` and `both_axes`; `"grid_plane"`
-(`PieceLayout::Grid`) with `pieces`, `fitted`, `both_axes` and `off_plane`;
+`NormalEstimate`: `"finite_difference"` with the `layout` it ran with, and
+under `"cross"` `pieces`, `u`, `v` and `both_axes`, under `"grid"` `pieces`,
+`fitted`, `both_axes` and `off_plane` (`None` where the centres fixed no
+plane);
 and `"grid_plane_cells"` (`grid_plane_normal`) with `outcome` (`"turned"`,
 `"undetermined"` or `"unstable"`), `stop` (`"not_run"`, `"converged"`,
 `"cap"`, `"rejected"`, `"oscillation"` or `"measured"`), `determinacy`

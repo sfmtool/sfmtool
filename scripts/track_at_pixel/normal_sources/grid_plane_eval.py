@@ -10,9 +10,10 @@ and fitted once with the bench ``fit``. From that one fitted track two steps,
 or three, are run:
 
 - ``old``: ``finite_difference_normal`` with ``layout="grid"``, 2x2 pieces and
-  no overlap, Track View's default Grid Plane Normal (``--old-pieces`` sets the
-  pieces per axis); ``--also-old-pieces N``, repeated, runs it again at ``N``
-  pieces per axis into ``old{N}_*`` fields beside the ``old_*`` ones;
+  no overlap, Track View's Finite Diff Normal with the Grid layout
+  (``--old-pieces`` sets the pieces per axis); ``--also-old-pieces N``,
+  repeated, runs it again at ``N`` pieces per axis into ``old{N}_*`` fields
+  beside the ``old_*`` ones;
 - ``new``: ``grid_plane_normal`` at its defaults, or with the keywords
   ``--new-opt`` gives;
 - ``grown``, with ``--grown``: ``grown_plane_normal`` at its defaults, or with
@@ -154,13 +155,18 @@ def write_cameras(ds, prepared, out):
 
 
 def run_old(row, prefix, track, edited, ds, pieces, to_cam, gt):
-    """Today's Grid Plane Normal at ``pieces`` per axis into ``{prefix}_*``."""
+    """Finite Diff Normal, Grid layout, at ``pieces`` per axis into ``{prefix}_*``."""
     from sfmtool import bench as B
 
     t0 = time.perf_counter()
     try:
         old, report = B.finite_difference_normal(
-            track, edited, ds.pyramids, layout="grid", pieces=pieces, overlap=0.0
+            track,
+            edited,
+            ds.pyramids,
+            layout="grid",
+            pieces=pieces,
+            overlap_fraction=0.0,
         )
         row[f"{prefix}_ms"] = 1000 * (time.perf_counter() - t0)
         est = report["estimate"]

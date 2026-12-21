@@ -13,7 +13,7 @@ starts:
 - ``ground_truth``: the stored ground-truth normal (``--start ground_truth``
   in the evaluation).
 
-Today's Grid Plane Normal (``finite_difference_normal`` with
+Finite Diff Normal with the Grid layout (``finite_difference_normal`` with
 ``layout="grid"``) is run from the same track at 2x2 and 3x3 pieces into the
 ``old_*`` and ``old3_*`` fields, as the evaluation names them. With
 ``--grown``, ``grown_plane_normal`` is run from the same track too, into the

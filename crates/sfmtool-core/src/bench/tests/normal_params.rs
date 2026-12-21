@@ -353,7 +353,7 @@ const FIT_KEYWORDS: [&str; 4] = [
     "sigma_px",
     "depth_likelihood_ratio_threshold",
 ];
-const FINITE_DIFFERENCE_KEYWORDS: [&str; 3] = ["layout", "pieces", "overlap"];
+const FINITE_DIFFERENCE_KEYWORDS: [&str; 3] = ["layout", "pieces", "overlap_fraction"];
 const GRID_PLANE_KEYWORDS: [&str; 9] = [
     "working_resolution",
     "cell_shift_bound_px",

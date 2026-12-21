@@ -783,25 +783,39 @@ def _assert_same(a, b):
 
 
 class TestFiniteDifferenceNormal:
-    def test_the_grid_layout_is_todays_grid_plane_normal(self, fitted, edited, images):
+    def test_the_grid_layout_reports_its_layout(self, fitted, edited, images):
         turned, report = finite_difference_normal(
-            fitted, edited, images, layout="grid", pieces=2, overlap=0.0
+            fitted, edited, images, layout="grid", pieces=2, overlap_fraction=0.0
         )
         _check_common(report, fitted, turned)
         estimate = report["estimate"]
-        assert estimate["kind"] == "grid_plane"
+        assert estimate["kind"] == "finite_difference"
+        assert estimate["layout"] == "grid"
+        assert set(estimate) == {
+            "kind",
+            "layout",
+            "pieces",
+            "fitted",
+            "both_axes",
+            "off_plane",
+        }
         assert estimate["pieces"] == 2
         assert 2 <= estimate["fitted"] <= 4
         assert isinstance(estimate["both_axes"], bool)
-        assert isinstance(estimate["off_plane"], float)
+        # Measured where the centres fixed a plane, None where they did not.
+        if estimate["both_axes"]:
+            assert isinstance(estimate["off_plane"], float)
+        else:
+            assert estimate["off_plane"] is None
 
     def test_the_default_layout_is_the_cross(self, fitted, edited, images):
         turned, report = finite_difference_normal(fitted, edited, images)
         _check_common(report, fitted, turned)
         estimate = report["estimate"]
         assert estimate["kind"] == "finite_difference"
+        assert estimate["layout"] == "cross"
         assert estimate["pieces"] == 2
-        assert set(estimate) == {"kind", "pieces", "u", "v", "both_axes"}
+        assert set(estimate) == {"kind", "layout", "pieces", "u", "v", "both_axes"}
 
     def test_bad_settings_are_refused(self, fitted, edited, images):
         with pytest.raises(ValueError, match="layout"):
@@ -809,7 +823,10 @@ class TestFiniteDifferenceNormal:
         with pytest.raises(ValueError, match="pieces"):
             finite_difference_normal(fitted, edited, images, pieces=1)
         with pytest.raises(ValueError, match="overlap"):
-            finite_difference_normal(fitted, edited, images, overlap=0.95)
+            finite_difference_normal(fitted, edited, images, overlap_fraction=0.95)
+        # The fraction is the only spelling: the old keyword is gone.
+        with pytest.raises(TypeError, match="overlap"):
+            finite_difference_normal(fitted, edited, images, overlap=0.25)
 
 
 # Every keyword of ``pairwise_flow_normal`` but the fit's, at the Rust default.
