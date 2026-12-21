@@ -18,7 +18,9 @@ outside that change.
   Sim(3). `RigidTransform` in `geometry/rigid_transform.rs` is the SE(3) type,
   and its own doc says `Se3Transform` "extends rigid transforms with a uniform
   scale factor (a similarity transformation)". The name says the opposite of
-  what the type holds, next to a type that is what the name says.
+  what the type holds, next to a type that is what the name says. No rule in
+  [`specs/STANDARDS.md`](../specs/STANDARDS.md) covers it; it is the
+  misleading name the `audit-hygiene` skill looks for.
 - Proposed fix: decide a name (for example `SimilarityTransform`) in
   `specs/GLOSSARY.md` and rename the Rust type, the binding and the Python
   class as a clean break, or record in the glossary why the name stays.
@@ -31,7 +33,8 @@ outside that change.
 - Problem: its doc says "A camera pose has no scale, so
   `Se3Transform::scale` is not read". A caller can pass a scale that is then
   ignored without an error; `RigidTransform`, which has no scale, is the type
-  for a pose.
+  for a pose. No rule in [`specs/STANDARDS.md`](../specs/STANDARDS.md) covers
+  it: the scale is ignored, not a panic.
 - Proposed fix: take a `RigidTransform`, converting at the viewer's call
   site, or refuse a scale other than 1.
 - Effort: small.

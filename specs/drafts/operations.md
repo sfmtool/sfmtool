@@ -211,7 +211,7 @@ states for `.camrig` and `.sfmr`.
 | `Direction3` | a unit `[x, y, z]`, normalised on input; a zero vector is refused | `nalgebra::Vector3<f64>` | the axis of `sfm xform --rotate`: `RotateTransform` normalises it, and `Se3Transform::from_axis_angle` refuses a zero axis |
 | `Rotation` | a unit quaternion `[w, x, y, z]` | `RotQuaternion` | `sfm xform --rotate AXISX,AXISY,AXISZ,ANGLE`, the angle with a `deg` or `rad` suffix (`_parse_rotate` and `parse_angle` in [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py)) |
 | `Pose` | a rotation and a translation, `{ "rotation_wxyz": [w, x, y, z], "translation": [x, y, z] }` | `RigidTransform` | Move Camera: `move_camera(recon, image, world_from_camera)` in [`move_camera.rs`](../../crates/sfmtool-core/src/reconstruction/move_camera.rs) takes an `Se3Transform` and does not read its scale, and the wire's `move_camera_image` sends `world_from_camera` as `rotation_wxyz` and `translation`. As a `Pose` it carries no scale |
-| `Similarity` | a rotation, a translation and a scale, `{ "rotation_wxyz", "translation", "scale" }`, applied as `p' = scale · (R · p) + t` | `Se3Transform`, which despite its name holds a scale ([`se3_transform.rs`](../../crates/sfmtool-core/src/geometry/se3_transform.rs)) | as a value: the fitted transform of alignment, `RobustSimilarity::transform` from `fit_robust_similarity` ([`robust_similarity.rs`](../../crates/sfmtool-core/src/analysis/alignment/robust_similarity.rs)); `--rotate`, `--translate` and `--scale` each build an `Se3Transform` today |
+| `Similarity` | a rotation, a translation and a scale, `{ "rotation_wxyz", "translation", "scale" }`, applied as `p' = scale · (R · p) + t` | `Se3Transform`, which despite its name holds a scale ([`se3_transform.rs`](../../crates/sfmtool-core/src/geometry/se3_transform.rs)) | the wire's `set_reconstruction_transform`, whose `transform` is this stored form exactly; as a value, the fitted transform of alignment, `RobustSimilarity::transform` from `fit_robust_similarity` ([`robust_similarity.rs`](../../crates/sfmtool-core/src/analysis/alignment/robust_similarity.rs)); `--rotate`, `--translate` and `--scale` each build an `Se3Transform` today |
 | `Matrix { rows, cols }` | `rows × cols` floats, row-major | `nalgebra::Matrix3<f64>` and the like | mostly values: `FundamentalEstimate::f_matrix`, `RayEssential::e_matrix` and `HomographyEstimate::h_matrix` in core's `geometry` module; none is an op's value today |
 | `Point2` | `[x, y]` in pixels, origin at the image's top-left, `x` right, `y` down, the centre of the pixel in column `x` and row `y` at `(x + 0.5, y + 0.5)` ([formats/sfmr-file-format.md § Pixel space](../formats/sfmr-file-format.md#pixel-space)) | `[f64; 2]` | the `pixel` of Create Track at Pixel (`build_track_at_pixel`) and Find Nearby Tracks (`find_nearby_tracks`), in the image their `image` names |
 
@@ -223,8 +223,9 @@ as a 3×3 matrix, and the viewer shows Euler angles for entry and display only,
 never storing them. Input is checked: a quaternion is normalised where its
 norm is within a tolerance of 1 and refused otherwise, and a matrix entered as
 a rotation is checked to be one. Today the wire's `move_camera_image`
-normalises its `rotation_wxyz` on arrival, and core's `move_camera` refuses a
-rotation whose norm is more than `1e-6` from 1 (`MoveCameraError::InvalidPose`).
+normalises its `rotation_wxyz` on arrival whatever its length, so the
+tolerance is a change there, and core's `move_camera` refuses a rotation whose norm
+is more than `1e-6` from 1 (`MoveCameraError::InvalidPose`).
 
 **Frame.** A geometric field type carries the coordinate frame it is in
 (world, camera or image), as a field carries its unit. A `Pose` or a
@@ -1399,7 +1400,9 @@ does not change.
   scale that is zero or negative. Today `Se3Transform::new` takes any scale
   and `Se3Transform::inverse` refuses only a zero one, while `sfm xform
   --scale` refuses a factor that is not positive (`ScaleTransform` in
-  [`xform/_scale.py`](../../src/sfmtool/xform/_scale.py)).
+  [`xform/_scale.py`](../../src/sfmtool/xform/_scale.py)) and the wire's
+  `set_reconstruction_transform` refuses a scale that is not positive and
+  finite.
 - **Relative paths outside a workspace.** What a pipeline file run outside
   any workspace takes a relative `Input` or `Output` path against
   ([Paths](#paths)).
