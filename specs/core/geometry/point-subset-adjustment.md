@@ -49,6 +49,7 @@ pub struct PointSubsetAdjustmentOptions<'a> {
     pub free_points: FreePointPolicy,       // default CROSS
     pub schedule: Option<&'a [BaSchedule]>, // default None: the passes
     pub passes: AdjustmentPassesOptions,    // default AdjustmentPassesOptions::default()
+    pub guard_spared: Option<&'a [bool]>,   // default None; one per observation; the passes'
     pub max_iters: usize,                   // default 60; the schedule's
     pub min_track: usize,                   // default 2; the schedule's
     pub min_obs: usize,                     // default 12; the schedule's
@@ -191,7 +192,13 @@ observations fit (stuck images), all in units of the noise level σ the
 residuals measure ([bundle-adjustment.md § Deciding inclusion between
 solves](bundle-adjustment.md#deciding-inclusion-between-solves)). The step
 takes no point constraints and no protected observations, so any point and
-any observation it adjusts may be set aside. When the passes end:
+any observation it adjusts may be set aside. `guard_spared`, one flag per
+observation of the caller's, marks the observations every solve's guard
+spares (`bundle_adjust_in_passes`' `guard_spared`, renumbered to the chosen
+observations): a chosen observation it marks is solved over however far its
+start is, and is tested by the steps as any other. `grow_reconstruction`
+spares a force-accepted image's observations in its verification adjustment
+this way. When the passes end:
 
 - an observation still set aside as a mismatch stays among those the
   adjustment was given, keeps its residual norm at the adjusted state, and is
@@ -219,9 +226,10 @@ norm `+∞` and no inlier, as a schedule's degenerate exit does.
 kernel leaves it: unplaced once a second round has run, since each round after
 the first estimates every point again from the observations it was given, and
 as it went in after a one-round schedule or a first round that exits
-degenerate. `passes` is not read and the result's `passes` is `None`.
-`grow_reconstruction` runs its adjustments this way, under its own schedules
-(below), and the option goes with the schedule's types.
+degenerate. `passes` and `guard_spared` are not read and the result's
+`passes` is `None`. `grow_reconstruction` runs its adjustments this way under
+an explicit `GrowOptions::schedule`, and the option goes with the schedule's
+types.
 
 **The camera.** `release` is the kernel's `CameraRelease`: held, the focal,
 the focal and the distortion (`k1` or the radial spline, whichever the model
@@ -271,8 +279,8 @@ budget and floor from `passes.max_iters` and `passes.min_obs`, and their
 minimum track from `passes.tracks.min_track`.
 
 **Errors, cancellation and cost.** Every refusal is returned before anything
-moves. The step checks the lengths that are its own (`image_indexes`, `uv`
-and `candidates` against `point_indexes`; `translations` against
+moves. The step checks the lengths that are its own (`image_indexes`, `uv`,
+`candidates` and `guard_spared` against `point_indexes`; `translations` against
 `quaternions`; `point_at_infinity` against `points`), the passes' settings
 (`AdjustmentPassesOptions::check`, as `Passes`) or, under a schedule, the
 schedule (`reconstruction::bundle_adjust::check_schedule`, with its words) and
@@ -293,7 +301,9 @@ tests below, the passes took 0.02 to 0.5 s against 0.04 to 0.8 s for the
 default schedule (§ "Measurements").
 
 `grow_reconstruction`'s growth adjustments and its finishing adjustment are
-this step under explicit schedules, `GROW_SCHEDULE` and `DEFAULT_SCHEDULE`
+this step in passes, at most three in a growth adjustment and the passes'
+defaults in the finishing one, with a force-accepted image's observations
+spared by the guard in its verification adjustment
 ([grow-reconstruction.md](grow-reconstruction.md) § "Bounded adjustments",
 § "Finishing").
 
@@ -542,8 +552,8 @@ point_at_infinity=None, candidates=None, max_points=None,
 max_observations_per_image=None, min_observations_per_image=None,
 min_track_length=2, order="random", seed=0, rank=None, images=None,
 opt_f=False, opt_distortion=False, opt_pp=False, free_points_cross=True,
-schedule=None, passes=None, max_iters=60, min_track=None, min_obs=12,
-inlier_px=None, progress=None)` (a dict of `camera`, `quaternions_wxyz`,
+schedule=None, passes=None, guard_spared=None, max_iters=60, min_track=None,
+min_obs=12, inlier_px=None, progress=None)` (a dict of `camera`, `quaternions_wxyz`,
 `translations`, `points`, `point_at_infinity`, `observation_in_adjustment`,
 `residual_norms`, `inlier_bound_px`, `inlier_count`, `inlier_denominator`,
 `inlier_fraction`, `free_point_decision` and `passes`, `None` under a
@@ -558,8 +568,9 @@ point_indexes, image_indexes, uv, quaternions_wxyz, translations,
 point_count, *, max_points=None, max_observations_per_image=None,
 min_observations_per_image=None, min_track_length=2, order="random", seed=0,
 rank=None, images=None, opt_f=False, opt_distortion=False, opt_pp=False,
-free_points_cross=True, schedule=None, passes=None, max_iters=60,
-min_track=None, min_obs=12, inlier_px=None, progress=None)` (a list with one
+free_points_cross=True, schedule=None, passes=None, guard_spared=None,
+max_iters=60, min_track=None, min_obs=12, inlier_px=None, progress=None)` (a
+list with one
 dict per camera, each the dict `bundle_adjust_point_subset` returns and
 `translation_scale`; it changes no argument, and its keywords are
 `bundle_adjust_point_subset`'s), NumPy in/out, following the geometry
@@ -572,8 +583,8 @@ of `bundle_adjust_in_passes`' keyword arguments other than `max_iters` and
 `resection`, `mismatch`, `tracks`, `max_passes`, `settled_fraction` and
 `settled_sigma_fall`), each at its default where it is missing; `max_iters`
 and `min_obs` go to the passes or the schedule, whichever runs; and a
-`schedule` runs the kernel under it. `passes` with a `schedule`, and
-`min_track` or `inlier_px` without one, are refused with `ValueError` naming
+`schedule` runs the kernel under it. `passes` or `guard_spared` with a
+`schedule`, and `min_track` or `inlier_px` without one, are refused with `ValueError` naming
 what to give instead, since only the schedule reads them; under a schedule
 they default to 2 and 3 px.
 

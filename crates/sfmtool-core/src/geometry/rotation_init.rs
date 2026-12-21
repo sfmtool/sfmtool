@@ -101,7 +101,7 @@ pub struct RotationInitOptions {
     /// the staged kernel ([`bundle_adjust`]) under this trim schedule, as the
     /// finishing adjustment ran before the passes, with each image's
     /// observations counted as inliers under its last trim; it stays while
-    /// growth runs its own schedule, and goes with the schedule's types. At
+    /// the schedule's types do, and goes with them. At
     /// least one round, each with a trim that is a positive number of pixels
     /// or infinity and a positive finite loss scale.
     pub schedule: Option<Vec<BaSchedule>>,
@@ -938,6 +938,7 @@ pub fn rotation_init(
                 FreePointPolicy::default(),
                 None,
                 DEFAULT_PROTECTED_LOSS_SCALE,
+                None,
                 false,
                 false,
                 false,

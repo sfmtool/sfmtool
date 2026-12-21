@@ -503,6 +503,10 @@ pub fn resect_stuck_images<'py>(
 ///         image_radial_bspline_adjustments, image_rolling_shutter_rates,
 ///         rolling_shutter_scanlines, image_prior, bspline_trend,
 ///         bspline_trend_cubic: As ``bundle_adjust``, passed to every solve.
+///     guard_spared: Optional (n_obs,) bool, the observations every solve's
+///         guard spares, as ``bundle_adjust_solve`` takes it. No decision
+///         step reads it: a spared observation is tested, set aside and
+///         re-admitted as any other.
 ///     loss_scale_sigmas: Each pass's loss scale in units of σ; the last
 ///         entry repeats (default [40, 16, 8]).
 ///     guard_sigmas: Each solve's guard in units of σ (default 20; +inf is
@@ -599,6 +603,7 @@ pub fn resect_stuck_images<'py>(
     free_points_cross = FreePointPolicy::default().cross,
     protected = None,
     protected_loss_scale = DEFAULT_PROTECTED_LOSS_SCALE,
+    guard_spared = None,
     opt_f = false,
     opt_k1 = false,
     opt_bspline = false,
@@ -648,6 +653,7 @@ pub fn bundle_adjust_in_passes<'py>(
     free_points_cross: bool,
     protected: Option<PyReadonlyArray1<'py, bool>>,
     protected_loss_scale: f64,
+    guard_spared: Option<PyReadonlyArray1<'py, bool>>,
     opt_f: bool,
     opt_k1: bool,
     opt_bspline: bool,
@@ -725,6 +731,7 @@ pub fn bundle_adjust_in_passes<'py>(
         protected.as_ref(),
         protected_loss_scale,
     )?;
+    let guard_spared = read_mask(guard_spared.as_ref(), "guard_spared", "n_obs", oi.len())?;
     let start = match &inclusion {
         Some(inclusion) => inclusion.inner.clone(),
         None => Inclusion::everything(oi.len(), pts.len(), quats.len()),
@@ -762,6 +769,7 @@ pub fn bundle_adjust_in_passes<'py>(
             },
             point_args.protected.as_deref(),
             protected_loss_scale,
+            guard_spared.as_deref(),
             releases.f,
             releases.k1,
             releases.bspline,

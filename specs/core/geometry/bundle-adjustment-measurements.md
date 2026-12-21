@@ -1716,12 +1716,13 @@ passes' reports:
   at 10σ it did not. On its own, the finishing adjustment on the passes after
   growth on the schedule kept every image registered but moved Kerry Park
   camera 0 at 30% to 6.8 m and the dino tracks at 30% to 13.9°.
-- **The guard against a new pose.** A force-accepted image is posed by P3P
-  within 4 px, while σ is about 0.2 px, so the guard leaves most of its
-  observations out and its verification adjustment cannot bring it in: on
-  the seoul bull solve file at 20%, image 8 ended at 13% within 3 px, under
-  the acceptance bar of 18%, where the schedule brought it to 59%, and growth
-  stopped at 8 images.
+- **The guard against a new pose.** A force-accepted image that growth
+  rejected had no P3P consensus and was posed by the neighbour-initialised
+  fallback, tens of pixels off (§ "Growth on the passes" below), while σ is
+  about 0.2 px, so the guard leaves most of its observations out and its
+  verification adjustment cannot bring it in: on the seoul bull solve file at
+  20%, image 8 ended at 13% within 3 px, under the acceptance bar of 18%,
+  where the schedule brought it to 59%, and growth stopped at 8 images.
 
 Loss scales of 2σ to 40σ, guards of 3σ to 20σ and none, and one to eight
 passes were tried on the moved-keypoint cases; none kept every case at the
@@ -1822,9 +1823,9 @@ and 9:
 
 Each cell is the images registered with each draw. The stops are the second
 effect step 3c-ii found, the guard against a new pose: a force-accepted
-image is posed by P3P within 4 px while σ is about 0.2 px, so the guard leaves
-most of its observations out of its verification adjustment and growth
-rejects it. The consensus start does not change that, and on these tracks
+image with no P3P consensus is posed by the neighbour-initialised fallback,
+tens of pixels off, while σ is about 0.2 px, so the guard leaves most of its
+observations out of its verification adjustment and growth rejects it. The consensus start does not change that, and on these tracks
 the schedule still registers more images at 20%.
 
 **The rotation initialisation.** `rotation_init` was run on the far-field
@@ -1990,9 +1991,8 @@ the lower of σ at the residuals' median and σ at their lower quartile
 were taken on a build that also switched growth to the passes, each growth
 adjustment at most three passes and its finishing adjustment the default
 passes, as in the runs above, with the guard sparing a newly force-accepted
-image's observations in its verification adjustment, a rule not in the
-repository
-([../../../reports/2026-12-20-findings-growth-passes.md](../../../reports/2026-12-20-findings-growth-passes.md)).
+image's observations in its verification adjustment, the rule growth runs
+now (§ "Growth on the passes" below).
 The rule kept the median's σ as the stopping test: a round is kept where it
 lowers that σ and followed by another while it falls by more than
 `settled_sigma_fall`.
@@ -2076,8 +2076,7 @@ differ, the quartile gaining 62 (Kerry Park at 30% with seeds 10 and 15, 0 to
 22 and 0 to 17; the seoul bull `_v01` at 30% with seed 12, 0 to 15; the
 solve file at 20% with seed 12, 0 to 11). Over both sets the quartile holds
 as many images within 5° as the schedule and 40 more than the median's
-bound. Without the guard sparing the force-accepted image, as growth would
-run on the passes today, the 50 runs register 1594 images, 1593 within 5°,
+bound. Without the guard sparing the force-accepted image, the 50 runs register 1594 images, 1593 within 5°,
 against 1600 and 1592 with the median's bound. The 50 runs took 75 s and
 90 s in two runs with the quartile against 71 s and 92 s with the median,
 and 54 s against 57 s without the guard's rule: no change beyond the runs'
@@ -2139,3 +2138,122 @@ five seeds as they were. The calls took 0.03 to 0.72 s with the quartile
 and 0.03 to 1.40 s with the median, best of three; each scene's two times are
 within the runs' spread of each other but the 10-image scene of seed 11 with
 10% moved, 0.30 s against 1.40 s.
+
+## Growth on the passes
+
+These runs decided the move of growth's adjustments to the passes, step 3c-ii
+of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+([grow-reconstruction.md § Bounded adjustments](grow-reconstruction.md#bounded-adjustments)):
+each growth adjustment runs at most three passes (`GROW_MAX_PASSES`), the
+finishing adjustment the default passes, both with the consensus start at
+the lower quartile's bound, and a force-accept's verification adjustment
+spares the new image's observations from the guard
+(`PointSubsetAdjustmentOptions::guard_spared`). They were taken on the
+committed code, the schedule reached through `GrowOptions::schedule`, in a
+release build, with the harnesses of § "The consensus start's bound from the
+lower quartile" above. Times are one run of each unless a table says
+otherwise.
+
+**Why the guard spares a force-accepted image.** Every force-accept that
+growth on the passes rejected, followed through on the seoul bull tracks (the
+solve file at 10% and 20% of keypoints moved, `_v01` at 30%), had no P3P
+consensus: the resection fell back to refining from the poses of covisible
+neighbours, and the pose it kept had a median residual of 18 to 50 px over the
+image's correspondences, none to 12% of them within 3 px. At σ of 0.14 to
+0.15 px the guard, 20σ, left nearly all of them out of the verification
+adjustment, the image was classed stuck, the resection of stuck images found
+no consensus either, and the image ended with 0 to 5% of its observations
+within 3 px, under the acceptance bar; the schedule's 30 px trim brought the
+same image to 33% and kept it. Sparing its observations from the guard alone
+gives the solve the image to move, while the loss scale, the in-front floor
+and the decision steps treat them as any other, so an image whose pose is wrong
+is not held in by its own observations. Protecting them instead, the
+kernel's `protected` mask, let the image fit by moving its own points, which
+no step could then set aside, and accepted wrong poses: 1484 images within 5°
+on the 50 runs below against 1560 under the schedule
+([../../../reports/2026-12-20-findings-growth-passes.md](../../../reports/2026-12-20-findings-growth-passes.md)).
+
+**The test data's tracks.** The 50 runs (five sets of tracks, 0% to 30% of
+keypoints moved, seeds 7 to 9) and 48 further draws (seeds 10 to 15 at 20% and
+30% on the seoul bull solve file and `_v01`, seattle `_v01` and Kerry Park
+camera 0) of § "The consensus start's bound from the lower quartile". Each
+cell is the images registered, those within 5° of the ground truth after a
+similarity fitted to the nearer half of the camera centres, the runs
+registering every image, and the time of all the runs.
+
+| Runs | Schedule | Passes |
+|---|---|---|
+| The 50 runs | 1639, 1560, 37, 51.9 s | 1642, 1584, 41, 41.3 s |
+| The 48 further draws | 834, 757, 20, 26.2 s | 880, 743, 28, 38.4 s |
+| Both | 2473, 2317, 57, 78.1 s | 2522, 2327, 69, 79.7 s |
+
+By tracks, the images within 5° over both sets under the schedule and the
+passes: the dino tracks 848 and 850, every image under the passes, where the
+schedule lost two at 30%; Kerry Park camera 0 466 and 468; seattle 529 and
+557; the seoul bull `_v01` 264 and 271; and the seoul bull solve file 210 and
+181, the one set of tracks where the passes hold fewer. The runs that differ
+are all at 20% and 30%, where each ends in a different place draw by draw: on
+the seoul bull solve file at 20% with seed 13 the schedule registers all 17
+within 5° and the passes 12, none within 5°, and on the seoul bull `_v01` at
+30% with seed 12 the schedule 5, none within 5°, and the passes all 17, 15
+within 5°. The
+draws of the committed code match those of the scratch build of the section
+above but on four runs at 30%, which differ by one to three images.
+
+**The arc captures.** Growth's synthetic arc capture of the section above,
+seeds 1 to 6, with 30% of keypoints moved. Each cell is the draws registering
+all 14 images and those that also end within 1° in median rotation.
+
+| Arc | Which images see a point | Points | Schedule | Passes |
+|---|---|---|---|---|
+| 72° | every image | 120 | 6, 6 | 6, 6 |
+| 72° | every image | 320 | 6, 6 | 6, 6 |
+| 72° | those within the cone of cos 0.4 | 120 | 6, 6 | 6, 6 |
+| 72° | those within the cone of cos 0.4 | 320 | 6, 6 | 6, 6 |
+| 180° | every image | 120 | 6, 5 | 5, 5 |
+| 180° | every image | 320 | 6, 6 | 6, 6 |
+| 180° | those within the cone of cos 0.4 | 120 | 6, 3 | 3, 3 |
+| 180° | those within the cone of cos 0.4 | 320 | 6, 6 | 6, 6 |
+| 360° | every image | 120 | 4, 3 | 6, 5 |
+| 360° | every image | 320 | 6, 6 | 6, 6 |
+| 360° | those within the cone of cos 0.4 | 120 | 6, 0 | 5, 0 |
+| 360° | those within the cone of cos 0.4 | 320 | 6, 6 | 6, 6 |
+
+The passes register every image on 67 of the 72 draws, the schedule on 70,
+and end every image within 1° on 61, the schedule on 59. The whole grid took
+13.1 s on the passes and 11.8 s on the schedule.
+
+**Clean starts.** The same growth on each test-data file's tracks with no
+keypoint moved. Each cell is the images registered, the median centre error,
+the median and worst rotation error, the median residual over every
+observation of the result and the time, the best of three runs.
+
+| Tracks | Schedule | Passes |
+|---|---|---|
+| seoul bull `_v01` | 17/17, 5.2 mm, 0.14° (0.42°), 0.25 px, 0.12 s | 17/17, 9.1 mm, 0.49° (1.36°), 0.21 px, 0.10 s |
+| seoul bull `_v02` | 17/17, 20.7 mm, 0.32° (1.26°), 0.17 px, 0.12 s | 17/17, 22.2 mm, 0.31° (1.30°), 0.16 px, 0.12 s |
+| seoul bull solve file | 17/17, 43.5 mm, 1.81° (3.10°), 0.28 px, 0.19 s | 17/17, 43.7 mm, 1.48° (3.54°), 0.24 px, 0.16 s |
+| seattle `_v01` | 26/26, 13.3 mm, 0.98° (1.32°), 0.11 px, 0.19 s | 26/26, 13.2 mm, 0.76° (1.10°), 0.10 px, 0.26 s |
+| seattle solve file | 26/26, 13.3 mm, 1.42° (1.83°), 0.21 px, 0.31 s | 26/26, 12.9 mm, 1.48° (1.81°), 0.19 px, 0.31 s |
+| Kerry Park `_v02`, camera 0 | 24/24, 23.3 mm, 0.03° (0.16°), 0.13 px, 0.21 s | 24/24, 23.2 mm, 0.05° (0.14°), 0.13 px, 0.22 s |
+| Kerry Park `_v02`, camera 1 | 24/24, 7.4 mm, 0.02° (0.22°), 0.12 px, 0.18 s | 24/24, 18.2 mm, 0.11° (0.28°), 0.10 px, 0.19 s |
+| dino `_v01` | 85/85, 5.6 mm, 0.66° (1.35°), 0.59 px, 3.21 s | 85/85, 5.8 mm, 0.70° (1.44°), 0.50 px, 2.00 s |
+| dino solve file | 85/85, 5.3 mm, 1.09° (2.07°), 0.84 px, 3.17 s | 85/85, 5.7 mm, 1.04° (2.08°), 0.86 px, 2.02 s |
+
+The rotations are the shared camera's, without the ground truths' per-image
+adjustments. Every set of tracks registers every image under both, the
+median rotation errors within 0.35° of each other, the median residuals
+equal or lower on the passes but on the dino solve file, 0.86 px against
+0.84 px. The seoul bull `_v01`'s worst rotation error is 1.36° against
+0.42°, as § "The consensus start on the passes" found, and Kerry Park camera
+1's median centre error 18.2 mm against 7.4 mm. The dino tracks take 2.0 s
+against 3.2 s; the others are within a few hundredths of a second.
+
+**The decision.** Over the 98 runs the passes hold as many images within 5°
+as the schedule, register 49 more and every image on 12 more runs, in about
+the same time; on the arcs they register every image on three draws fewer and
+end within 1° on two more, and on clean tracks they end within the spread of
+the schedule's errors but on the seoul bull `_v01`'s worst rotation. Growth
+runs on the passes, with the schedule reachable through
+`GrowOptions::schedule` until step 4 drops it.

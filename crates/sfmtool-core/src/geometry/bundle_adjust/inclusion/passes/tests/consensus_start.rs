@@ -381,6 +381,7 @@ fn held_and_ranged_points_are_kept() {
         FreePointPolicy::default(),
         None,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        None,
         false,
         false,
         false,

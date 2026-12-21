@@ -89,7 +89,8 @@ use crate::reconstruction::point_subset::order_and_options;
 ///         min_track_length, order, seed, rank, images: the selection, as in
 ///         ``bundle_adjust_point_subset``. ``images`` marks the posed images.
 ///     opt_f, opt_distortion, opt_pp, free_points_cross, schedule, passes,
-///         max_iters, min_track, min_obs, inlier_px: the adjustment, as in
+///         guard_spared, max_iters, min_track, min_obs, inlier_px: the
+///         adjustment, as in
 ///         ``bundle_adjust_point_subset``, with the same defaults.
 ///     progress: A ``sfmtool.progress.Progress`` that receives the phases
 ///         ``Select reference observations`` and ``Adjust at each focal``,
@@ -145,6 +146,7 @@ use crate::reconstruction::point_subset::order_and_options;
     free_points_cross = true,
     schedule = None,
     passes = None,
+    guard_spared = None,
     max_iters = 60,
     min_track = None,
     min_obs = 12,
@@ -175,6 +177,7 @@ pub fn bundle_adjust_point_subset_at_focals<'py>(
     free_points_cross: bool,
     schedule: Option<Vec<(f64, f64)>>,
     passes: Option<Bound<'py, PyDict>>,
+    guard_spared: Option<PyReadonlyArray1<'py, bool>>,
     max_iters: usize,
     min_track: Option<usize>,
     min_obs: usize,
@@ -188,6 +191,9 @@ pub fn bundle_adjust_point_subset_at_focals<'py>(
         free_points_cross,
         schedule,
         passes.as_ref(),
+        guard_spared
+            .as_ref()
+            .map(|mask| to_contiguous!(mask).into_owned()),
         max_iters,
         min_track,
         min_obs,

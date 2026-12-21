@@ -4,7 +4,7 @@
 use super::*;
 use crate::camera::CameraModel;
 use crate::geometry::batch_resection::{resect_images_batch, ResectOptions};
-use crate::geometry::bundle_adjust::FreePointPolicy;
+use crate::geometry::bundle_adjust::{FreePointPolicy, StuckResectionOptions};
 use nalgebra::{Matrix3, Rotation3};
 
 const W: u32 = 800;
@@ -685,6 +685,35 @@ fn ba_window_at_or_above_posed_reproduces_unbounded() {
     assert_growth_bits_eq(&unbounded, &windowed);
 }
 
+/// `GrowOptions::schedule` runs every adjustment under the staged kernel's
+/// schedules, as growth ran before the passes: it still grows the orbit at the
+/// passes' accuracy, and its answer is not the passes', so the option reaches
+/// the adjustments.
+#[test]
+fn the_schedule_option_grows_the_orbit_on_the_staged_kernel() {
+    let mut rng = Lcg(7);
+    let scene = orbit_scene(16, 240, 0.2, 0.4, &mut rng);
+    let scheduled = grow(
+        &scene,
+        &test_cam(F0),
+        3,
+        &GrowOptions {
+            schedule: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        scheduled.posed.iter().all(|&p| p),
+        "posed {:?}",
+        scheduled.posed
+    );
+    let (max_c, max_r) = camera_errors(&scene, &scheduled);
+    assert!(max_c < 0.02, "center error {max_c} of spread");
+    assert!(max_r < 0.5, "rotation error {max_r} deg");
+    let passes = grow(&scene, &test_cam(F0), 3, &GrowOptions::default());
+    assert_ne!(scheduled.focal.to_bits(), passes.focal.to_bits());
+}
+
 #[test]
 fn bounded_window_still_registers_full_orbit() {
     let mut rng = Lcg(7);
@@ -843,6 +872,93 @@ fn junk_dominated_image_is_deferred_then_force_accepted() {
     assert!(max_c < 0.05, "center error {max_c} of spread");
     assert!(max_r < 2.0, "rotation error {max_r} deg");
     assert!(est_center.iter().all(|v| v.is_finite()));
+}
+
+/// The verification adjustment's rule, through the adjustment growth runs: an
+/// image posed about 18 px off, as the neighbour-initialised fallback poses a
+/// force-accepted image, is brought in by a growth adjustment whose guard
+/// spares its observations, and left where it is by one whose guard does not.
+/// The passes' resection is kept from running, as it found no consensus on the
+/// test data's force-accepted images, so only the solve can move the image.
+#[test]
+fn the_guard_sparing_a_new_image_lets_the_adjustment_bring_it_in() {
+    let mut rng = Lcg(3);
+    let scene = orbit_scene(12, 240, 0.2, 0.4, &mut rng);
+    let cam = test_cam(F0);
+    let n_img = scene.quats.len();
+    let victim = 6;
+    let spared: Vec<bool> = scene.image.iter().map(|&i| i as usize == victim).collect();
+    let passes = AdjustmentPassesOptions {
+        max_passes: GROW_MAX_PASSES,
+        resection: StuckResectionOptions {
+            resect: ResectPoseOptions {
+                min_consensus: usize::MAX,
+                ..ResectPoseOptions::default()
+            },
+            ..StuckResectionOptions::default()
+        },
+        ..AdjustmentPassesOptions::default()
+    };
+    let run = |guard_spared: Option<&[bool]>| {
+        let mut quats = scene.quats.clone();
+        let mut trans: Vec<Vector3<f64>> = (0..n_img)
+            .map(|i| -(scene.quats[i] * scene.centers[i]))
+            .collect();
+        // 1.5° about the camera's own vertical, its centre kept: about 18 px
+        // at the 700 px focal, against a guard of 20σ, under 5 px.
+        quats[victim] = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 1.5f64.to_radians())
+            * quats[victim];
+        trans[victim] = -(quats[victim] * scene.centers[victim]);
+        let mut points: Vec<[f64; 3]> = scene.world.iter().map(|x| [x.x, x.y, x.z]).collect();
+        let adjusted = adjust_images(
+            &cam,
+            &scene.cluster,
+            &scene.image,
+            &scene.pos,
+            &mut quats,
+            &mut trans,
+            &mut points,
+            &vec![false; scene.world.len()],
+            &vec![true; scene.cluster.len()],
+            vec![true; n_img],
+            &PointOrder::Rank(vec![0.0; scene.world.len()]),
+            CameraRelease::HELD,
+            None,
+            passes.clone(),
+            FreePointPolicy::default(),
+            guard_spared,
+            &Progress::none(),
+        )
+        .unwrap();
+        let within = (0..scene.cluster.len())
+            .filter(|&k| scene.image[k] as usize == victim && adjusted.residual_norms[k] < 1.0)
+            .count();
+        // Relative to image 0, so that the gauge the adjustment leaves free
+        // does not count.
+        let error = ((quats[victim] * quats[0].inverse())
+            * (scene.quats[victim] * scene.quats[0].inverse()).inverse())
+        .angle()
+        .to_degrees();
+        (error, within)
+    };
+    let (spared_error, spared_within) = run(Some(&spared));
+    let (guarded_error, guarded_within) = run(None);
+    let n_victim = spared.iter().filter(|&&s| s).count();
+    assert!(
+        spared_error < 0.05,
+        "the spared image ends {spared_error}° off"
+    );
+    assert!(
+        spared_within * 10 >= n_victim * 9,
+        "{spared_within} of {n_victim} within 1 px"
+    );
+    // The guarded image is left where it started, 1.5° off against the
+    // others.
+    assert!(
+        guarded_error > 1.4,
+        "the guarded image moved to {guarded_error}°"
+    );
+    assert_eq!(guarded_within, 0);
 }
 
 #[test]

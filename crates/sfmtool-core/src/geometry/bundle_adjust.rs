@@ -1801,6 +1801,7 @@ pub fn bundle_adjust(
         &image_prior.copied().unwrap_or_default(),
         schedule,
         None,
+        None,
         max_iters,
         min_track,
         min_obs,
@@ -5348,6 +5349,9 @@ fn decide_free_points(
 /// observations that pass the guard and the validity tests, no round
 /// re-triangulates, and the second round a derived prior adds runs over the
 /// first's set less what is no longer valid, without the guard.
+/// `guard_spared` marks the observations the trim does not test: they still
+/// pass only the validity tests, as [`bundle_adjust_solve`]'s spared
+/// observations do. The schedule passes `None`.
 #[allow(clippy::too_many_arguments)]
 fn bundle_adjust_staged(
     cameras: &[CameraIntrinsics],
@@ -5378,6 +5382,7 @@ fn bundle_adjust_staged(
     image_prior: &ImagePriorOptions,
     schedule: &[BaSchedule],
     given: Option<&[bool]>,
+    guard_spared: Option<&[bool]>,
     max_iters: usize,
     min_track: usize,
     min_obs: usize,
@@ -5388,6 +5393,7 @@ fn bundle_adjust_staged(
     // first round, and the round before's kept set after it.
     let mut given_set: Option<Vec<bool>> = given.map(<[bool]>::to_vec);
     let is_prot = |k: usize| protected.is_some_and(|m| m[k]);
+    let is_spared = |k: usize| guard_spared.is_some_and(|m| m[k]);
 
     // Direction rows are world-frame directions: normalized on input (and
     // kept normalized throughout, so they return normalized too). The rows
@@ -5581,10 +5587,20 @@ fn bundle_adjust_staged(
         // from, fixed for the round. Under the plain solve only the
         // observations it chooses from count, less those its guard sets aside:
         // a valid residual at or over the round's trim. An observation with no
-        // valid residual counts, as it does under the schedule.
+        // valid residual counts, as it does under the schedule. A spared
+        // observation is held to the invalid residual alone, not the trim.
+        let trim_of = |k: usize| {
+            if is_spared(k) {
+                INVALID_RESIDUAL
+            } else {
+                trim_px
+            }
+        };
         let counted: Option<Vec<bool>> = given_set.as_ref().map(|g| {
             (0..n_obs)
-                .map(|k| g[k] && (is_prot(k) || norms[k] < trim_px || norms[k] >= INVALID_RESIDUAL))
+                .map(|k| {
+                    g[k] && (is_prot(k) || norms[k] < trim_of(k) || norms[k] >= INVALID_RESIDUAL)
+                })
                 .collect()
         });
         let anchors: Option<Vec<Vector3<f64>>> = free_points.cross.then(|| {
@@ -5612,7 +5628,7 @@ fn bundle_adjust_staged(
                     finite_floor
                 };
                 given_set.as_ref().is_none_or(|g| g[k])
-                    && (is_prot(k) || (norms[k] < trim_px && depths[k] > floor))
+                    && (is_prot(k) || (norms[k] < trim_of(k) && depths[k] > floor))
             })
             .collect();
         // Track survival: drop observations of points with < min_track kept

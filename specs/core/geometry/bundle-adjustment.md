@@ -466,6 +466,7 @@ pub fn bundle_adjust_solve(
     free_points: FreePointPolicy,
     protected: Option<&[bool]>,
     protected_loss_scale: f64,
+    guard_spared: Option<&[bool]>,          // n_obs: the observations the guard does not test
     opt_f: bool,
     opt_k1: bool,
     opt_bspline: bool,
@@ -490,8 +491,12 @@ with no valid residual at the start, whose point is not finite, does not
 project or is under [the in-front floor](#the-in-front-floor), cannot take
 part in any solve and is left out as the trim leaves it out. A protected
 observation passes the guard and those tests as it passes the trim, where it
-is included; one that is not included is not solved over. Points at infinity
-take part as they do in the staged loop, and the cameras, constraints,
+is included; one that is not included is not solved over. An included
+observation `guard_spared` marks passes the guard alone: it is still left out
+where its residual is not valid or it is under the in-front floor, and it is
+solved at the loss scale of every other observation, where a protected one is
+solved at a wider one. `None`, or a mask with no `true`, spares none. Points
+at infinity take part as they do in the staged loop, and the cameras, constraints,
 free-point policy, releases and image prior mean what they mean for
 `bundle_adjust`.
 
@@ -540,7 +545,7 @@ let out = bundle_adjust_solve(
     &BaCameras::shared(&cam, quats.len()),
     &mut quats, &mut trans, &mut points, &uv, &obs_img, &obs_pt, None,
     &included, 0.4,
-    None, FreePointPolicy::default(), None, DEFAULT_PROTECTED_LOSS_SCALE,
+    None, FreePointPolicy::default(), None, DEFAULT_PROTECTED_LOSS_SCALE, None,
     true, false, false, false, false, false, false, false, None,
     &BundleSolveOptions::new(3.0),
     &Progress::none(),
@@ -557,6 +562,16 @@ noise level the caller measures keeps one setting meaning the same thing on a
 capture whose noise is 0.05 px and on one whose noise is 1 px. The guard is
 the one decision kept inside, for a caller that has not yet measured the
 residuals it would decide on; it is off by default.
+
+**Why a guard that spares.** A caller that has just posed an image from
+evidence the solve has not seen, as growth's force-accept does, knows its
+observations start far off at a σ the rest of the capture measured, and wants
+the solve to move the image rather than leave it out. A protected observation
+would do that, but it is solved at a wider loss scale and no decision step
+sets it aside, so an image whose pose is wrong fits by moving its own points
+and stays. `guard_spared` keeps it in this one decision and in no other: the
+loss scale is the others', and the steps between solves test it as any
+other.
 
 **Why the kernel's other arguments, unchanged.** The plain solve runs the
 staged loop's own round, with the given set as the round's input, its guard as
@@ -585,8 +600,8 @@ plain solve over the observations that round kept is the round, bit for bit.
 Under a derived prior the kernel's second run re-triangulates every point and
 the plain solve's does not, so the two differ there.
 
-**Refusals.** Besides the kernel's, before anything moves: `included` not as
-long as `obs_img` (`BaInputError::Length`), `sigma_px`, `loss_scale_sigmas` or
+**Refusals.** Besides the kernel's, before anything moves: `included` or
+`guard_spared` not as long as `obs_img` (`BaInputError::Length`), `sigma_px`, `loss_scale_sigmas` or
 the loss scale their product makes not positive and finite
 (`BaInputError::SolveSetting`, naming which), and `guard_sigmas` zero,
 negative or `NaN` (`BaInputError::GuardSigmas`).
@@ -1194,8 +1209,8 @@ pub fn bundle_adjust_in_passes(
     obs_img: &[u32],
     obs_pt: &[u32],
     point_at_infinity: Option<&[bool]>,
-    constraints: Option<&PointConstraints>, // … through image_prior, as `bundle_adjust_solve`
-    // …
+    constraints: Option<&PointConstraints>, // … through image_prior, as `bundle_adjust_solve`,
+    // …                                       guard_spared among them
     image_prior: Option<&ImagePriorOptions>,
     inclusion: Inclusion,                   // the start: Inclusion::everything, or the caller's
     options: &AdjustmentPassesOptions,
@@ -1213,7 +1228,7 @@ pub fn bundle_adjust_in_passes(
 3. re-triangulates each point set aside as `Inconsistent` (below);
 4. solves over the observations `inclusion` gives, at a loss scale of
    `loss_scale_sigmas[k] · σ`, the last entry past the end, and a guard of
-   `guard_sigmas · σ`;
+   `guard_sigmas · σ`, which the observations `guard_spared` marks pass;
 5. measures σ again at the solve's residuals, classifies the images, and tests
    the mismatches and the tracks.
 
@@ -1333,6 +1348,13 @@ stuck image whose resection fails from dragging the rest: the decision steps
 leave a stuck image's observations included, so that a solve can pull a
 misplaced image back, and the guard leaves out of each solve those of them
 that its start puts far off, the whole image where its pose is wrong.
+`guard_spared` is passed to every solve and read by its guard alone: the
+consensus start, the classes and the mismatch and track tests do not read
+it, so a spared observation is set aside and re-admitted as any other. It
+is for a caller that has just posed an image the rest of the capture has not
+seen, and wants the solve to move that image in: growth's force-accept
+spares the image's observations in its verification adjustment
+([grow-reconstruction.md](grow-reconstruction.md#next-best-view-growth)).
 
 **Re-triangulating set-aside points.** A point set aside takes no part in the
 solve, so nothing else moves it, and its residuals on the next pass would be
@@ -1430,7 +1452,7 @@ images, can keep their splines by taking it off their corrections; the last
 solve's alone would miss the earlier passes' moves.
 
 **Refusals.** Before anything moves: the plain solve's own refusals
-(`Solve`), a loss scale that is not positive and finite and a guard that is
+(`Solve`), among them a `guard_spared` not as long as `obs_img`, a loss scale that is not positive and finite and a guard that is
 not positive (`Solve`, as `SolveSetting` and `GuardSigmas`), an `inclusion`
 whose `observations`, `points` or `images` are not as long as `obs_img`,
 `points` or `quats` and a step's setting out of range (`Inclusion`), and an
@@ -2804,6 +2826,7 @@ bundle_adjust_solve(
     cameras, image_camera, quaternions_wxyz, translations, points, uv,
     obs_image, obs_point, included, sigma_px, loss_scale_sigmas, *,
     point_at_infinity=None, ...,     # bundle_adjust's per-point, protection,
+    guard_spared=None,               # (n_obs,) bool: what the guard spares
     image_prior=None, ...,           # release, image and trend arguments
     guard_sigmas=inf, max_iters=60, min_obs=12, progress=None,
 ) -> dict                            # bundle_adjust's keys, and kept: int64
@@ -2837,7 +2860,7 @@ resect_stuck_images(
 bundle_adjust_in_passes(
     cameras, image_camera, quaternions_wxyz, translations, points, uv,
     obs_image, obs_point, *, inclusion=None,  # None: Inclusion.everything
-    point_at_infinity=None, ...,              # bundle_adjust_solve's
+    point_at_infinity=None, ...,              # bundle_adjust_solve's, guard_spared
     loss_scale_sigmas=[40.0, 16.0, 8.0], guard_sigmas=20.0, max_iters=60,
     min_obs=12, noise=None, classes=None, resection=None, mismatch=None,
     tracks=None, max_passes=8, settled_fraction=0.003,
