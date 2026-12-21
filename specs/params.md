@@ -487,7 +487,8 @@ field's range allows: an integer to its range's bounds (`range = 1..` gives
 1, `range = ..0` gives -1, the largest integer below an exclusive end), and a
 float to an inclusive limit it passes (`range = 0.5..=1.0` gives 0.5), or,
 past an exclusive end, to the start, or to one below the end where there is
-no start (`range = ..-2.5` gives -3.5). An `f32` field's value is then the
+no start (`range = ..-2.5` gives -3.5), or to the float just below the end
+where one below rounds to the end (`range = ..-1e20`). An `f32` field's value is then the
 nearest `f32` inside the range, since a limit such as `0.7` lies between two
 `f32`s (`range = 0.7..=1.0` gives `0.70000005`). The new value is then
 checked as `Set` checks one, and refused with `CannotEdit` if it does not
