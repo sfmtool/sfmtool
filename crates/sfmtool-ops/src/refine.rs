@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use sfmtool_core::bench::{refine_normals_by, RefineNormalsReport};
 use sfmtool_core::EditedReconstruction;
-use sfmtool_params::{OpChoice, Params};
+use sfmtool_params::{OpChoice, ParamPath, Params};
 use sfmtool_progress::Progress;
 
 use crate::error::OpError;
@@ -25,7 +25,11 @@ use crate::TrackNormal;
 pub struct RefineAllNormalsOptions {
     /// The normal step each point gets, with its settings.
     pub normal: OpChoice<TrackNormalFamily>,
-    /// The points to refine, by index; `None` refines every finite point.
+    /// The points to refine, by their index in the input as it is given,
+    /// pending point edits included; `None` refines every finite point. An
+    /// index that names no point of the input, one deleted or replaced or
+    /// past the last, is refused. The report numbers the points of the
+    /// output, which differ where the input has pending edits.
     #[param(advanced)]
     pub point_indexes: Option<Vec<u32>>,
 }
@@ -90,7 +94,11 @@ impl Ports for RefinedReconstruction {
 /// [`TrackNormal`] family its params choose.
 ///
 /// A reconstruction with point edits not yet merged is materialised first,
-/// and the output is a reconstruction with none.
+/// and the output is a reconstruction with none. So there are two numberings
+/// of the points: [`RefineAllNormalsOptions::point_indexes`] are indexes into
+/// the input as it is given, and the report's
+/// [`index`](sfmtool_core::bench::RefinedNormal::index) is the point's index
+/// in the output. They are the same for an input with no pending edits.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RefineAllNormals;
 
@@ -104,13 +112,19 @@ impl Op for RefineAllNormals {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Refine All Normals",
-            doc: "Run a normal step on each finite point and commit the turned patch.",
+            doc: "Run a normal step on each finite point and commit the turned patch. \
+                  `point_indexes` number the input's points; the report's `index` \
+                  numbers the output's, which differ where the input has pending \
+                  point edits.",
         }
     }
 
-    fn check(_: &ReconstructionPorts, params: &RefineAllNormalsOptions) -> Result<(), OpError> {
+    fn check(
+        inputs: &ReconstructionPorts,
+        params: &RefineAllNormalsOptions,
+    ) -> Result<(), OpError> {
         TrackNormalFamily::build(&params.normal)?.check()?;
-        Ok(())
+        check_point_indexes(&inputs.reconstruction, params)
     }
 
     fn run(
@@ -121,9 +135,20 @@ impl Op for RefineAllNormals {
     ) -> Result<(RefinedReconstruction, RefineNormalsReport), OpError> {
         let step = TrackNormalFamily::build(&params.normal)?;
         let edited = &inputs.reconstruction;
+        check_point_indexes(edited, params)?;
         let materialized;
+        let mut point_indexes = params.point_indexes.clone();
         let recon = if edited.has_edits() {
-            materialized = edited.materialize().0;
+            let (merged, rows) = edited.materialize();
+            // Every index names a live point, and each of those has a row.
+            if let Some(indexes) = &mut point_indexes {
+                for (k, index) in indexes.iter_mut().enumerate() {
+                    *index = rows
+                        .forward(*index)
+                        .ok_or_else(|| no_such_point(k, *index))?;
+                }
+            }
+            materialized = merged;
             &materialized
         } else {
             &*edited.base
@@ -133,7 +158,7 @@ impl Op for RefineAllNormals {
             ctx.images,
             ctx.pool,
             &*step,
-            params.point_indexes.as_deref(),
+            point_indexes.as_deref(),
             progress,
         )?;
         Ok((
@@ -142,5 +167,26 @@ impl Op for RefineAllNormals {
             },
             report,
         ))
+    }
+}
+
+/// Refuses a `point_indexes` entry that names no live point of `edited`.
+fn check_point_indexes(
+    edited: &EditedReconstruction,
+    params: &RefineAllNormalsOptions,
+) -> Result<(), OpError> {
+    let indexes = params.point_indexes.as_deref().unwrap_or_default();
+    match indexes.iter().position(|&i| edited.point(i).is_none()) {
+        Some(k) => Err(no_such_point(k, indexes[k])),
+        None => Ok(()),
+    }
+}
+
+/// The refusal of `point_indexes[k]`, which holds `point`.
+fn no_such_point(k: usize, point: u32) -> OpError {
+    OpError::NoSuchPoint {
+        path: ParamPath::root().key("point_indexes").index(k),
+        port: ReconstructionPorts::PORTS[0].name,
+        point,
     }
 }

@@ -95,6 +95,7 @@ pub enum OpError {
     Params(ParamsError),
     PortCount { expected: usize, got: usize },
     WrongObjectType { port: &'static str, expected: ObjectType, got: ObjectType },
+    NoSuchPoint { path: ParamPath, port: &'static str, point: u32 },
     Normal(NormalError),
     RefineNormals(RefineNormalsError),
 }
@@ -150,7 +151,8 @@ pub struct RefineAllNormalsOptions {
   `Values::to_value`. A wrong count of objects, an object of another type, or
   a param of the wrong type, out of range or unknown is an `OpError`, never a
   panic; a params error carries the param's path (`normal.params.spot_window`)
-  and an object error the port's name.
+  and an object error the port's name. An index in a param that names no
+  point of the input is `OpError::NoSuchPoint`, with both.
 - **Ports are declared statically.** `Ports::PORTS` is a constant slice, so a
   surface lists an op's ports without running it, and `PortRole` says what an
   output is: `Replaces(input)` for the next version of that input, which the
@@ -217,12 +219,21 @@ of it. Its params are `normal`, an op choice of the `track_normal` family
 whose default is the masked-plane normal at its defaults, as
 `RefineNormalsOptions::default()` is, and `point_indexes`, the points to
 refine, `None` for every finite point. Its check builds the chosen member and
-runs the member's check; its run materialises a reconstruction with pending
-point edits, runs `refine_normals_by` with the member, and writes a
+runs the member's check, and refuses a `point_indexes` entry that names no
+live point of the input: one deleted or replaced, or past the last. Its run
+makes the same check of `point_indexes`, materialises a reconstruction with
+pending point edits, runs `refine_normals_by` with the member, and writes a
 reconstruction with no edits. Its values are core's `RefineNormalsReport`.
-Which version of the input the output replaces, and the map from the edited
-input's point indexes to the output's, are not carried yet: an input with no
-edits keeps its indexes.
+
+The input's points and the output's are numbered separately. `point_indexes`
+are indexes into the input as it is given, pending edits included, and the
+run maps them to the materialised rows with the `RowMap` that
+`EditedReconstruction::materialize` returns. The report's per-point `index`
+is the index in the output. The two agree for an input with no pending edits;
+otherwise a deletion moves the later points down, a replacement takes the row
+of the point it replaced, and an added point follows the base's. The op
+returns the output reconstruction and the report, and not the map between the
+two numberings; the draft proposes that the output carry it.
 
 ## Testing
 
@@ -239,6 +250,11 @@ that Refine All Normals' op choice lists the five members with their schemas
 and defaults to the masked plane; that Refine All Normals through the typed
 op and through `DynOp` gives, for three points, the report and normals of
 `refine_normals` for the three steps `RefineNormalsStep` names and of
-`refine_normals_by` for the other two; and that the reports' schemas state
+`refine_normals_by` for the other two, the grid plane at settings that turn a
+point; that on an input with deleted, replaced and added points it refines
+the points at the asked indexes of the input, found again in the output by
+position, and reports them by the output's indexes; that its check and its
+run refuse a deleted, a replaced and an out-of-range index; and that the
+reports' schemas state
 no default and no range and write `null` for a measurement the run did not
 make.

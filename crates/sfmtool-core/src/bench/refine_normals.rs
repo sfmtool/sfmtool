@@ -289,8 +289,8 @@ pub enum RefineNormalsOutcome {
 /// share, and what the refinement did to it.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct RefinedNormal {
-    /// The point's index, in the value the run was handed and in the value it
-    /// returned alike.
+    /// The point's index in the reconstruction the run returned, which is also
+    /// its index in the one [`refine_normals`] was handed.
     pub index: u32,
     /// What happened to it.
     pub outcome: RefineNormalsOutcome,

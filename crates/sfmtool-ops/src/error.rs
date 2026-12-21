@@ -6,7 +6,7 @@
 use std::fmt;
 
 use sfmtool_core::bench::{NormalError, RefineNormalsError};
-use sfmtool_params::ParamsError;
+use sfmtool_params::{ParamPath, ParamsError};
 
 use crate::object::ObjectType;
 
@@ -33,6 +33,16 @@ pub enum OpError {
         /// The object type given.
         got: ObjectType,
     },
+    /// A param names a point by an index that names no live point of the
+    /// input: a deleted or replaced one, or one past the last.
+    NoSuchPoint {
+        /// The path of the index in the params, `point_indexes[1]`.
+        path: ParamPath,
+        /// The input port whose object the index numbers.
+        port: &'static str,
+        /// The index given.
+        point: u32,
+    },
     /// A normal step refused the track or its settings, or failed.
     Normal(NormalError),
     /// Refine All Normals refused the reconstruction or its settings, or
@@ -53,6 +63,10 @@ impl fmt::Display for OpError {
                 expected,
                 got,
             } => write!(f, "port `{port}` takes a {expected}, not a {got}"),
+            OpError::NoSuchPoint { path, port, point } => write!(
+                f,
+                "`{path}`: the reconstruction on port `{port}` has no point {point}"
+            ),
             OpError::Normal(e) => e.fmt(f),
             OpError::RefineNormals(e) => e.fmt(f),
         }

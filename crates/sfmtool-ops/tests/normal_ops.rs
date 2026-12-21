@@ -28,7 +28,7 @@ use sfmtool_ops::{
     DynOp, ObjectType, ObjectValue, OpContext, OpError, PortRole, RefineAllNormalsOptions,
 };
 use sfmtool_params::serde_json::{json, Value};
-use sfmtool_params::{FieldType, Params, ParamsErrorKind, Values};
+use sfmtool_params::{FieldType, ParamPath, Params, ParamsErrorKind, Values};
 use sfmtool_progress::Progress;
 
 /// The seoul_bull ground truth, its photographs and poses, and the first
@@ -487,11 +487,12 @@ fn assert_refine_matches_step(id: &str, params: Value, step: RefineNormalsStep) 
 }
 
 /// For a member `RefineNormalsStep` does not name, `refine_normals_by` with
-/// its options.
-fn assert_refine_matches_by(id: &str, step: &dyn TrackNormal) -> Value {
+/// its options, the member's params `params`. Returns the values, and the
+/// value of a point the step turned.
+fn assert_refine_matches_by(id: &str, params: Value, step: &dyn TrackNormal) -> (Value, Value) {
     let truth = GroundTruth::get();
     let points = truth.some_points(3);
-    let (by_op, report, values) = refine_through_op(json!({ "op": id }), &points);
+    let (by_op, report, values) = refine_through_op(json!({ "op": id, "params": params }), &points);
     let direct = refine_normals_by(
         &truth.recon,
         &truth.views(),
@@ -502,7 +503,28 @@ fn assert_refine_matches_by(id: &str, step: &dyn TrackNormal) -> Value {
     )
     .unwrap();
     assert_refined_alike(&by_op, &report, direct);
-    values
+    let turned = values["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["outcome"]["kind"] == "turned")
+        .unwrap_or_else(|| panic!("{id} turned no point"))
+        .clone();
+    (values, turned)
+}
+
+/// Grid-plane settings that turn points of the ground truth, which the
+/// defaults leave unchanged: more renders, and a looser stop.
+fn turning_grid_plane() -> (Value, GridPlaneNormalOptions) {
+    let options = GridPlaneNormalOptions {
+        max_iterations: 20,
+        update_tolerance_px: 2.0,
+        ..Default::default()
+    };
+    (
+        json!({ "max_iterations": 20, "update_tolerance_px": 2.0 }),
+        options,
+    )
 }
 
 #[test]
@@ -535,25 +557,24 @@ fn refine_all_normals_by_masked_plane_is_refine_normals() {
 
 #[test]
 fn refine_all_normals_by_grid_plane_is_refine_normals_by() {
-    let values = assert_refine_matches_by("grid_plane_normal", &GridPlaneNormalOptions::default());
+    let (params, options) = turning_grid_plane();
+    let (values, turned) = assert_refine_matches_by("grid_plane_normal", params, &options);
+    assert_eq!(turned["outcome"]["by"]["kind"], "grid_plane");
     // No step but the masked plane reads a colour test: null, not absent.
     assert_eq!(values["colour_test"], Value::Null);
 }
 
 #[test]
 fn refine_all_normals_by_finite_difference_is_refine_normals_by() {
-    let values = assert_refine_matches_by(
+    let (values, turned) = assert_refine_matches_by(
         "finite_difference_normal",
+        json!({}),
         &FiniteDifferenceOptions::default(),
     );
     let points = values["points"].as_array().unwrap();
     assert_eq!(points.len(), GroundTruth::get().recon.point_count());
     // A turned point says which step turned it; a cross layout measures no
     // off-plane distance, which is null.
-    let turned = points
-        .iter()
-        .find(|p| p["outcome"]["kind"] == "turned")
-        .expect("a point the finite-difference normal turned");
     assert_eq!(turned["outcome"]["by"]["kind"], "finite_difference");
     assert_eq!(turned["outcome"]["by"]["off_plane"], Value::Null);
 }
@@ -574,4 +595,122 @@ fn the_report_schemas_hold_no_default_and_no_range() {
     let empty = RefineNormalsReport::default().to_value();
     assert_eq!(empty, json!({ "points": [], "colour_test": null }));
     RefineNormalsReport::schema().check_values(&empty).unwrap();
+}
+
+/// The ground truth with four pending point edits: points 0 and 4 deleted,
+/// point 3 replaced by its own record, and the record of point 4 added.
+/// Returns the index each of the last two took.
+fn edited_with_pending_points() -> (EditedReconstruction, u32, u32) {
+    let mut edited = GroundTruth::get().edited.clone();
+    let record = |edited: &EditedReconstruction, i| edited.point(i).unwrap().to_record();
+    let (third, fourth) = (record(&edited, 3), record(&edited, 4));
+    edited.delete_points(&[0, 4]).unwrap();
+    let replacement = edited.replace_point(3, third).unwrap();
+    let added = edited.add_point(fourth).unwrap();
+    (edited, replacement, added)
+}
+
+#[test]
+fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
+    let truth = GroundTruth::get();
+    let (edited, replacement, added) = edited_with_pending_points();
+    let asked = [5, replacement, added];
+    let views = truth.views();
+    let pool = RegionPool::for_kernel_call();
+    let run = registry::op("refine_all_normals")
+        .unwrap()
+        .run(
+            &[ObjectValue::new(edited.clone())],
+            &json!({
+                "normal": { "op": "grid_plane_normal", "params": turning_grid_plane().0 },
+                "point_indexes": asked,
+            }),
+            &OpContext {
+                images: &views,
+                pool: &pool,
+            },
+            &Progress::none(),
+        )
+        .unwrap();
+    let output = run.outputs[0].get::<EditedReconstruction>().unwrap();
+    assert!(!output.has_edits());
+
+    // The report has one status per point of the output, at its index there.
+    let points = run.values["points"].as_array().unwrap();
+    assert_eq!(points.len(), output.point_count());
+    for (i, point) in points.iter().enumerate() {
+        assert_eq!(point["index"], json!(i));
+    }
+    // The points refined are the ones the input held at the asked indexes:
+    // the base's points after its first are moved down, the replacement is in
+    // its place and the addition is last.
+    let position = |recon: &EditedReconstruction, i: u32| recon.point(i).unwrap().point().position;
+    let refined: Vec<u32> = points
+        .iter()
+        .filter(|p| p["outcome"]["kind"] != "not_asked")
+        .map(|p| p["index"].as_u64().unwrap() as u32)
+        .collect();
+    let refined_at: Vec<_> = refined.iter().map(|&i| position(output, i)).collect();
+    let asked_at = [replacement, 5, added].map(|i| position(&edited, i));
+    assert_eq!(refined_at, asked_at);
+    // A turned point's status is at the row whose normal changed.
+    let before = normals(&edited.materialize().0);
+    let after = normals(&output.base);
+    let changed: Vec<usize> = (0..after.len())
+        .filter(|&i| before[i] != after[i])
+        .collect();
+    let turned: Vec<usize> = (0..points.len())
+        .filter(|&i| points[i]["outcome"]["kind"] == "turned")
+        .collect();
+    assert!(!turned.is_empty());
+    assert_eq!(changed, turned);
+}
+
+#[test]
+fn refine_all_normals_refuses_an_index_that_names_no_point_of_the_input() {
+    let truth = GroundTruth::get();
+    let (edited, _, added) = edited_with_pending_points();
+    let views = truth.views();
+    let pool = RegionPool::for_kernel_call();
+    let ctx = OpContext {
+        images: &views,
+        pool: &pool,
+    };
+    let op = registry::op("refine_all_normals").unwrap();
+    // A deleted point, the index a replacement retired, and one past the
+    // last index, which materialising would have made another point's or
+    // refused; then one past the last of an input with no edits.
+    let unedited = truth.edited.clone();
+    let past_end = unedited.index_bound();
+    for (input, bad) in [
+        (&edited, 0),
+        (&edited, 3),
+        (&edited, added + 1),
+        (&unedited, past_end),
+    ] {
+        let inputs = [ObjectValue::new(input.clone())];
+        let params = json!({ "point_indexes": [5, bad] });
+        let refusal = OpError::NoSuchPoint {
+            path: ParamPath::root().key("point_indexes").index(1),
+            port: "reconstruction",
+            point: bad,
+        };
+        assert_eq!(op.check(&inputs, &params), Err(refusal.clone()));
+        // The typed op, which a caller can run without a check first.
+        let run = <sfmtool_ops::RefineAllNormals as sfmtool_ops::Op>::run(
+            sfmtool_ops::ReconstructionPorts {
+                reconstruction: Arc::new(input.clone()),
+            },
+            &RefineAllNormalsOptions::from_value(&params).unwrap(),
+            &ctx,
+            &Progress::none(),
+        );
+        assert_eq!(run.map(|_| ()), Err(refusal.clone()));
+        assert_eq!(
+            refusal.to_string(),
+            format!("`point_indexes[1]`: the reconstruction on port `reconstruction` has no point {bad}")
+        );
+    }
+    let live = json!({ "point_indexes": [5, added] });
+    assert_eq!(op.check(&[ObjectValue::new(edited)], &live), Ok(()));
 }
