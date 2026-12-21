@@ -2253,7 +2253,11 @@ against 3.2 s; the others are within a few hundredths of a second.
 **The decision.** Over the 98 runs the passes hold as many images within 5°
 as the schedule, register 49 more and every image on 12 more runs, in about
 the same time; on the arcs they register every image on three draws fewer and
-end within 1° on two more, and on clean tracks they end within the spread of
-the schedule's errors but on the seoul bull `_v01`'s worst rotation. Growth
+end within 1° on two more, and on clean tracks they register every image as
+the schedule does, with errors close to the schedule's but on the seoul bull
+`_v01`'s worst rotation, 1.36° against 0.42°, and Kerry Park camera 1's
+median centre error, 18.2 mm against 7.4 mm. By tracks the passes hold fewer
+images within 5° on the seoul bull solve file alone, 181 against 210, and
+more on seattle, 557 against 529. Growth
 runs on the passes, with the schedule reachable through
 `GrowOptions::schedule` until step 4 drops it.
