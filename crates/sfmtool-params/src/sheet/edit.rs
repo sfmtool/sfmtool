@@ -177,10 +177,22 @@ fn new_value(
                     };
                 }
             }
-            if *width == FloatWidth::F32 {
-                x = f64::from(nearest_f32_in(x, range));
+            // Written by the field type's own writer, which writes a
+            // non-finite number as "inf" or "-inf" where `Value::from` would
+            // write null.
+            match width {
+                FloatWidth::F32 => {
+                    let y = nearest_f32_in(x, range);
+                    if y.is_finite() || constraints.allow_non_finite {
+                        y.to_field_value()
+                    } else {
+                        // A limit beyond `f32`'s range: the finite `x`, which
+                        // the `f32` reader refuses as outside that range.
+                        x.to_field_value()
+                    }
+                }
+                FloatWidth::F64 => x.to_field_value(),
             }
-            Value::from(x)
         }
         _ => item.default_value(),
     };

@@ -490,7 +490,11 @@ past an exclusive end, to the start, or to one below the end where there is
 no start (`range = ..-2.5` gives -3.5), or to the float just below the end
 where one below rounds to the end (`range = ..-1e20`). An `f32` field's value is then the
 nearest `f32` inside the range, since a limit such as `0.7` lies between two
-`f32`s (`range = 0.7..=1.0` gives `0.70000005`). The new value is then
+`f32`s (`range = 0.7..=1.0` gives `0.70000005`, `range = -1.0..=-0.7` gives
+`-0.70000005`). The value is written as the field type writes one, so where
+an `f32` field's limit is beyond `f32`'s range the nearest `f32` is
+infinite: an `allow_non_finite` field gets `"inf"` or `"-inf"`, and any other
+is refused as outside `f32`'s range (`range = ..=-1e39`). The new value is then
 checked as `Set` checks one, and refused with `CannotEdit` if it does not
 fit: a number whose range admits no value of its type (`range = 300..` on a
 `u8`), or a struct whose own `Default` breaks its fields' ranges, which

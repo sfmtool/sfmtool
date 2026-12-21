@@ -864,3 +864,44 @@ fn a_list_element_and_the_rows_inside_it_have_no_default() {
 fn edit_in(schema: &sfmtool_params::Schema, value: &mut Value, at: &str, edit: Edit) {
     apply_edit(schema, value, &path(at), edit).unwrap_or_else(|e| panic!("edit at {at}: {e}"));
 }
+
+/// Float lists and optionals whose ranges test where a new value can land.
+#[derive(Debug, Clone, Default, PartialEq, Params)]
+struct FloatLimits {
+    /// No `f32` is at or below -1e39, and the field takes only finite ones.
+    #[param(range = ..=-1e39)]
+    below_f32: Vec<f32>,
+    /// Only infinity, which the field takes, is an `f32` at or above 1e39.
+    #[param(range = 1e39.., allow_non_finite)]
+    above_f32: Option<f32>,
+    /// One below -1e20 rounds to -1e20, so the float just below it.
+    #[param(range = ..-1e20)]
+    far_below: Vec<f64>,
+    /// -0.7 as an `f32` is above -0.7, so the `f32` just below it.
+    #[param(range = -1.0..=-0.7)]
+    nudged_down: Vec<f32>,
+}
+
+#[test]
+fn a_new_float_is_written_as_its_field_type_writes_it() {
+    let schema = FloatLimits::schema();
+    assert_eq!(schema.check_defaults(), Ok(()));
+    let mut value = FloatLimits::default().to_value();
+    let original = value.clone();
+    let error = apply_edit(&schema, &mut value, &path("below_f32"), Edit::AddElement).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "`below_f32`: the new value would not fit its field: `below_f32`: -1e39 is outside \
+         the range -3.4028234663852886e38..=3.4028234663852886e38"
+    );
+    assert_eq!(value, original);
+    edit_in(&schema, &mut value, "above_f32", Edit::SetPresent(true));
+    edit_in(&schema, &mut value, "far_below", Edit::AddElement);
+    edit_in(&schema, &mut value, "nudged_down", Edit::AddElement);
+    assert_eq!(value["above_f32"], json!("inf"));
+    assert_eq!(value["far_below"], json!([-1.0000000000000002e20]));
+    assert_eq!(value["nudged_down"], json!([-0.70000005]));
+    let options = FloatLimits::from_value(&value).unwrap();
+    assert_eq!(options.above_f32, Some(f32::INFINITY));
+    assert_eq!(options.nudged_down, [-0.70000005]);
+}
