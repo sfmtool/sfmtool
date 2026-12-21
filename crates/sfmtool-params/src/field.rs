@@ -120,7 +120,7 @@ pub trait NumericField: ParamField {
 )]
 pub trait FloatField: NumericField {}
 
-fn wrong_type(path: &ParamPath, expected: &str, value: &Value) -> ParamsError {
+pub(crate) fn wrong_type(path: &ParamPath, expected: &str, value: &Value) -> ParamsError {
     ParamsError::new(
         path.clone(),
         ParamsErrorKind::WrongType {
@@ -177,7 +177,12 @@ impl ParamField for String {
 
 /// The whole number a JSON number holds, if it is from `min` to `max`. A
 /// float with no fraction counts, as JSON Schema's `integer` counts it.
-fn integer_of(value: &Value, path: &ParamPath, min: i128, max: i128) -> Result<i128, ParamsError> {
+pub(crate) fn integer_of(
+    value: &Value,
+    path: &ParamPath,
+    min: i128,
+    max: i128,
+) -> Result<i128, ParamsError> {
     let Value::Number(n) = value else {
         return Err(wrong_type(path, "an integer", value));
     };
@@ -250,7 +255,7 @@ integer_field!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
 
 /// The float a JSON value holds: a number, or one of the strings `"inf"`,
 /// `"-inf"` and `"nan"`.
-fn float_of(value: &Value, path: &ParamPath) -> Result<f64, ParamsError> {
+pub(crate) fn float_of(value: &Value, path: &ParamPath) -> Result<f64, ParamsError> {
     match value {
         Value::Number(n) => n
             .as_f64()
@@ -266,7 +271,7 @@ fn float_of(value: &Value, path: &ParamPath) -> Result<f64, ParamsError> {
 }
 
 /// A float as JSON: a number, or a string for a non-finite one.
-fn float_value(x: f64) -> Value {
+pub(crate) fn float_value(x: f64) -> Value {
     if x.is_nan() {
         Value::String("nan".to_owned())
     } else if x == f64::INFINITY {
@@ -278,7 +283,11 @@ fn float_value(x: f64) -> Value {
     }
 }
 
-fn check_float(x: f64, constraints: &Constraints, path: &ParamPath) -> Result<(), ParamsError> {
+pub(crate) fn check_float(
+    x: f64,
+    constraints: &Constraints,
+    path: &ParamPath,
+) -> Result<(), ParamsError> {
     if !x.is_finite() {
         return if constraints.allow_non_finite {
             Ok(())

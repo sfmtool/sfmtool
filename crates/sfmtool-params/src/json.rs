@@ -23,8 +23,8 @@ impl Schema {
     /// `properties`, `additionalProperties: false`, `description` from the
     /// doc comments, `default`, `enum`, `const`, `minimum`, `maximum`,
     /// `exclusiveMaximum`, `items` and `oneOf`. No property is required,
-    /// since each has a default; a tagged variant's fields are, since they
-    /// have none.
+    /// since each has a default; a tagged variant's object requires only
+    /// `kind`.
     pub fn to_json_schema(&self) -> Value {
         Value::Object(object_schema(self))
     }
@@ -35,11 +35,10 @@ impl Field {
     pub fn to_json(&self) -> Value {
         let mut out = Map::new();
         out.insert("name".into(), json!(self.name));
+        out.insert("label".into(), json!(self.label));
         out.insert("doc".into(), json!(self.doc));
         out.insert("type".into(), self.field_type.to_json());
-        if let Some(default) = &self.default {
-            out.insert("default".into(), default.clone());
-        }
+        out.insert("default".into(), self.default.clone());
         if let Some(unit) = self.unit {
             out.insert("unit".into(), json!(unit));
         }
@@ -59,6 +58,12 @@ impl Field {
         out.insert("allow_non_finite".into(), json!(self.allow_non_finite));
         out.insert("log_scale".into(), json!(self.log_scale));
         out.insert("advanced".into(), json!(self.advanced));
+        if let Some(show_if) = self.show_if {
+            out.insert(
+                "show_if".into(),
+                json!({ "field": show_if.field.join("."), "equals": show_if.equals }),
+            );
+        }
         Value::Object(out)
     }
 }
@@ -80,7 +85,7 @@ impl FieldType {
                 "type": "enum",
                 "variants": variants
                     .iter()
-                    .map(|v| json!({ "name": v.name, "doc": v.doc }))
+                    .map(|v| json!({ "name": v.name, "label": v.label, "doc": v.doc }))
                     .collect::<Vec<_>>(),
             }),
             FieldType::Struct(schema) => json!({ "type": "struct", "fields": schema.to_json() }),
@@ -90,7 +95,14 @@ impl FieldType {
                 "type": "tagged_variant",
                 "variants": variants
                     .iter()
-                    .map(|v| json!({ "name": v.name, "doc": v.doc, "fields": v.fields.to_json() }))
+                    .map(|v| {
+                        json!({
+                            "name": v.name,
+                            "label": v.label,
+                            "doc": v.doc,
+                            "fields": v.fields.to_json(),
+                        })
+                    })
                     .collect::<Vec<_>>(),
             }),
         }
@@ -98,7 +110,7 @@ impl FieldType {
 }
 
 /// An integer as a JSON number, exact where `i64` or `u64` holds it.
-fn integer_value(i: i128) -> Value {
+pub(crate) fn integer_value(i: i128) -> Value {
     if let Ok(i) = i64::try_from(i) {
         Value::from(i)
     } else if let Ok(u) = u64::try_from(i) {
@@ -133,9 +145,7 @@ fn field_schema(field: &Field) -> Map<String, Value> {
     if !field.doc.is_empty() {
         out.insert("description".into(), json!(field.doc));
     }
-    if let Some(default) = &field.default {
-        out.insert("default".into(), default.clone());
-    }
+    out.insert("default".into(), field.default.clone());
     out
 }
 
@@ -216,13 +226,8 @@ fn variant_schema(variant: &Variant) -> Value {
         with_kind.append(properties);
         *properties = with_kind;
     }
-    let mut required = vec![json!("kind")];
-    for field in &variant.fields.fields {
-        if field.default.is_none() {
-            required.push(json!(field.name));
-        }
-    }
-    out.insert("required".into(), Value::Array(required));
+    // Every field of a variant has a default, so only `kind` is required.
+    out.insert("required".into(), json!(["kind"]));
     if !variant.doc.is_empty() {
         out.insert("description".into(), json!(variant.doc));
     }

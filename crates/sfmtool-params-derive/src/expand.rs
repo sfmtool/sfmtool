@@ -5,14 +5,14 @@
 
 use std::collections::HashSet;
 
-use proc_macro2::{Literal, TokenStream};
+use proc_macro2::{Group, Literal, Span, TokenStream, TokenTree};
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Fields, Ident, Type};
 
 use crate::attrs::{
-    docs, field_attrs, no_container_attrs, snake_case, variant_rename, FieldAttrs, LimitLit,
-    RangeAttr,
+    docs, field_attrs, no_container_attrs, sentence_case, snake_case, variant_attrs, FieldAttrs,
+    LimitLit, RangeAttr,
 };
 
 /// One named field, read.
@@ -20,8 +20,12 @@ struct FieldInfo {
     ident: Ident,
     ty: Type,
     name: String,
+    label: String,
     doc: String,
     attrs: FieldAttrs,
+    /// The Rust type of the sibling a bool-form `show_if` names, which must
+    /// be `bool`; `None` when the condition has `==` or a dotted path.
+    show_if_bool: Option<Type>,
 }
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
@@ -56,8 +60,9 @@ fn unraw(ident: &Ident) -> String {
     s.strip_prefix("r#").map(str::to_owned).unwrap_or(s)
 }
 
-/// Reads the fields, refusing two with one wire name and, in a tagged
-/// variant, one named `kind`.
+/// Reads the fields, refusing two with one wire name, in a tagged variant
+/// one named `kind`, and a `show_if` whose first name is not another field
+/// of the same struct or variant.
 fn read_fields<'a>(
     fields: impl Iterator<Item = &'a syn::Field>,
     reserved: Option<&str>,
@@ -82,13 +87,39 @@ fn read_fields<'a>(
                 ));
             }
         }
+        let label = attrs.label.clone().unwrap_or_else(|| sentence_case(&name));
         out.push(FieldInfo {
             ident,
             ty: field.ty.clone(),
             name,
+            label,
             doc: docs(&field.attrs),
             attrs,
+            show_if_bool: None,
         });
+    }
+    for i in 0..out.len() {
+        let Some(show_if) = &out[i].attrs.show_if else {
+            continue;
+        };
+        let first = &show_if.path[0];
+        if *first == out[i].name {
+            return Err(syn::Error::new(
+                show_if.span,
+                "`show_if` names the field it is on; it must name another field",
+            ));
+        }
+        let Some(sibling) = out.iter().find(|f| !f.attrs.skip && f.name == *first) else {
+            return Err(syn::Error::new(
+                show_if.span,
+                format!(
+                    "`show_if` names `{first}`, which is not a field of this struct or variant"
+                ),
+            ));
+        };
+        let bool_ty =
+            (show_if.path.len() == 1 && show_if.equals.is_none()).then(|| sibling.ty.clone());
+        out[i].show_if_bool = bool_ty;
     }
     Ok(out)
 }
@@ -154,14 +185,54 @@ fn type_checks(field: &FieldInfo) -> TokenStream {
     if let Some(span) = field.attrs.allow_non_finite {
         out.extend(quote_spanned!(span=> ::sfmtool_params::__private::require_float::<#ty>();));
     }
+    if let (Some(show_if), Some(sibling)) = (&field.attrs.show_if, &field.show_if_bool) {
+        // The sibling's type at the condition's span, so a sibling that is
+        // not a bool is reported at the `show_if` rather than at its type.
+        let span = show_if.span;
+        let sibling = respan(quote!(#sibling), span);
+        out.extend(quote_spanned!(span=> ::sfmtool_params::__private::require_bool::<#sibling>();));
+    }
     out
+}
+
+/// `tokens` with every token at `span`.
+fn respan(tokens: TokenStream, span: Span) -> TokenStream {
+    tokens
+        .into_iter()
+        .map(|token| match token {
+            TokenTree::Group(group) => {
+                let mut out = Group::new(group.delimiter(), respan(group.stream(), span));
+                out.set_span(span);
+                TokenTree::Group(out)
+            }
+            mut other => {
+                other.set_span(span);
+                other
+            }
+        })
+        .collect()
+}
+
+fn show_if_tokens(field: &FieldInfo) -> TokenStream {
+    option_tokens(field.attrs.show_if.as_ref().map(|show_if| {
+        let path = &show_if.path;
+        let equals = option_tokens(show_if.equals.as_ref().map(|v| quote!(#v)));
+        quote! {
+            ::sfmtool_params::ShowIf {
+                field: &[#(#path),*],
+                equals: #equals,
+            }
+        }
+    }))
 }
 
 /// The `Field` of the schema, with `field_type` and `default` the tokens of
 /// its field type and its default.
 fn field_tokens(field: &FieldInfo, field_type: TokenStream, default: TokenStream) -> TokenStream {
     let name = &field.name;
+    let label = &field.label;
     let doc = &field.doc;
+    let show_if = show_if_tokens(field);
     let unit = option_tokens(field.attrs.unit.as_ref().map(|u| quote!(#u)));
     let quantity = option_tokens(field.attrs.quantity.as_ref().map(|q| quote!(#q)));
     let range = range_tokens(field);
@@ -174,6 +245,7 @@ fn field_tokens(field: &FieldInfo, field_type: TokenStream, default: TokenStream
             #checks
             ::sfmtool_params::Field {
                 name: #name,
+                label: #label,
                 doc: #doc,
                 field_type: #field_type,
                 default: #default,
@@ -183,6 +255,7 @@ fn field_tokens(field: &FieldInfo, field_type: TokenStream, default: TokenStream
                 allow_non_finite: #allow_non_finite,
                 log_scale: #log_scale,
                 advanced: #advanced,
+                show_if: #show_if,
             }
         }
     }
@@ -197,11 +270,7 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         field_tokens(
             f,
             quote!(::sfmtool_params::ParamField::field_type_from(&defaults.#member)),
-            quote! {
-                ::core::option::Option::Some(
-                    ::sfmtool_params::ParamField::to_field_value(&defaults.#member)
-                )
-            },
+            quote!(::sfmtool_params::ParamField::to_field_value(&defaults.#member)),
         )
     });
     let to_value = settings.iter().map(|f| {
@@ -304,6 +373,7 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
 struct VariantInfo {
     ident: Ident,
     name: String,
+    label: String,
     doc: String,
     /// `None` for a unit variant.
     fields: Option<Vec<FieldInfo>>,
@@ -319,8 +389,11 @@ fn expand_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<TokenSt
     let mut seen = HashSet::new();
     let mut variants = Vec::new();
     for variant in &data.variants {
-        let name =
-            variant_rename(&variant.attrs)?.unwrap_or_else(|| snake_case(&unraw(&variant.ident)));
+        let attrs = variant_attrs(&variant.attrs)?;
+        let name = attrs
+            .rename
+            .unwrap_or_else(|| snake_case(&unraw(&variant.ident)));
+        let label = attrs.label.unwrap_or_else(|| sentence_case(&name));
         if !seen.insert(name.clone()) {
             return Err(syn::Error::new(
                 variant.span(),
@@ -338,6 +411,7 @@ fn expand_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<TokenSt
         variants.push(VariantInfo {
             ident: variant.ident.clone(),
             name,
+            label,
             doc: docs(&variant.attrs),
             fields,
         });
@@ -353,6 +427,7 @@ fn expand_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<TokenSt
 fn expand_unit_enum(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     let names: Vec<&String> = variants.iter().map(|v| &v.name).collect();
     let idents: Vec<&Ident> = variants.iter().map(|v| &v.ident).collect();
+    let labels: Vec<&String> = variants.iter().map(|v| &v.label).collect();
     let docs: Vec<&String> = variants.iter().map(|v| &v.doc).collect();
     quote! {
         #[automatically_derived]
@@ -362,6 +437,7 @@ fn expand_unit_enum(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                     variants: ::std::vec![#(
                         ::sfmtool_params::Variant {
                             name: #names,
+                            label: #labels,
                             doc: #docs,
                             fields: ::sfmtool_params::Schema::default(),
                         }
@@ -407,11 +483,13 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     let mut from_arms = Vec::new();
     let mut check_arms = Vec::new();
     for variant in variants {
-        let (v_ident, v_name, v_doc) = (&variant.ident, &variant.name, &variant.doc);
+        let (v_ident, v_name, v_label, v_doc) =
+            (&variant.ident, &variant.name, &variant.label, &variant.doc);
         let Some(fields) = &variant.fields else {
             schema_variants.push(quote! {
                 ::sfmtool_params::Variant {
                     name: #v_name,
+                    label: #v_label,
                     doc: #v_doc,
                     fields: ::sfmtool_params::Schema::default(),
                 }
@@ -431,17 +509,26 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
         };
         let settings: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
         let keys: Vec<&String> = settings.iter().map(|f| &f.name).collect();
+        // A variant's field defaults to its Rust type's `Default`, since Rust
+        // gives a variant no default of its own; `variant_field_default`
+        // states that bound with a message that says why.
         let schema_fields = settings.iter().map(|f| {
             let ty = &f.ty;
+            let span = ty.span();
             field_tokens(
                 f,
                 quote!(<#ty as ::sfmtool_params::ParamField>::field_type()),
-                quote!(::core::option::Option::None),
+                quote_spanned! {span=>
+                    ::sfmtool_params::ParamField::to_field_value(
+                        &::sfmtool_params::__private::variant_field_default::<#ty>(),
+                    )
+                },
             )
         });
         schema_variants.push(quote! {
             ::sfmtool_params::Variant {
                 name: #v_name,
+                label: #v_label,
                 doc: #v_doc,
                 fields: ::sfmtool_params::Schema {
                     fields: ::std::vec![#(#schema_fields),*],
@@ -483,10 +570,17 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                 quote!(#member: ::core::default::Default::default(),)
             } else {
                 quote! {
-                    #member: <#ty as ::sfmtool_params::ParamField>::from_field_value(
-                        ::sfmtool_params::__private::required(map, #name, path)?,
-                        &path.key(#name),
-                    )?,
+                    #member: match map.get(#name) {
+                        ::core::option::Option::Some(item) => {
+                            <#ty as ::sfmtool_params::ParamField>::from_field_value(
+                                item,
+                                &path.key(#name),
+                            )?
+                        }
+                        ::core::option::Option::None => {
+                            ::sfmtool_params::__private::variant_field_default::<#ty>()
+                        }
+                    },
                 }
             }
         });

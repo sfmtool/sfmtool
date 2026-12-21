@@ -8,7 +8,7 @@
 
 use syn::{parse_quote, DeriveInput};
 
-use crate::attrs::snake_case;
+use crate::attrs::{sentence_case, snake_case};
 use crate::expand::expand;
 
 fn error_of(input: DeriveInput) -> String {
@@ -31,9 +31,32 @@ fn a_well_formed_struct_expands() {
             c: i32,
             #[param(skip)]
             d: u8,
+            #[param(label = "Enabled?")]
+            e: bool,
+            #[param(show_if = "e")]
+            f: u8,
+            inner: Inner,
+            #[param(show_if = " inner . h == x_1 ")]
+            g: u8,
         }
     };
-    assert!(expand(&input).is_ok());
+    if let Err(e) = expand(&input) {
+        panic!("{e}");
+    }
+    let input: DeriveInput = parse_quote! {
+        enum E {
+            #[param(label = "First", rename = "one")]
+            A,
+            B {
+                on: bool,
+                #[param(show_if = "on")]
+                x: f64,
+            },
+        }
+    };
+    if let Err(e) = expand(&input) {
+        panic!("{e}");
+    }
 }
 
 #[test]
@@ -203,7 +226,7 @@ fn bad_attributes_are_compile_errors() {
                     B,
                 }
             ),
-            "a variant takes only the `param` attribute `rename`",
+            "a variant takes only the `param` attributes `rename` and `label`",
         ),
         (
             parse_quote!(
@@ -224,13 +247,151 @@ fn bad_attributes_are_compile_errors() {
             "cannot be named `kind`",
         ),
     ];
-    for (input, expected) in cases {
+    let show_if_cases: Vec<(DeriveInput, &str)> = vec![
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "a ==")]
+                    b: f64,
+                }
+            ),
+            "`show_if` takes \"field\" (a bool field) or \"field == value\"",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "== x")]
+                    b: f64,
+                }
+            ),
+            "`show_if` takes",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "a != x")]
+                    b: f64,
+                }
+            ),
+            "`show_if` takes",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "a == x == y")]
+                    b: f64,
+                }
+            ),
+            "`show_if` takes",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "a..b")]
+                    b: f64,
+                }
+            ),
+            "`show_if` takes",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "a b")]
+                    b: f64,
+                }
+            ),
+            "`show_if` takes",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "")]
+                    b: f64,
+                }
+            ),
+            "`show_if` takes",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = a)]
+                    b: f64,
+                }
+            ),
+            "expected string literal",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    #[param(show_if = "c")]
+                    b: f64,
+                    #[param(skip)]
+                    c: bool,
+                }
+            ),
+            "`show_if` names `c`, which is not a field of this struct or variant",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    #[param(show_if = "b == x")]
+                    b: f64,
+                }
+            ),
+            "`show_if` names the field it is on",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    a: bool,
+                    #[param(show_if = "a", show_if = "a")]
+                    b: f64,
+                }
+            ),
+            "`show_if` is given twice",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    #[param(label = "")]
+                    b: f64,
+                }
+            ),
+            "`label` is empty",
+        ),
+        (
+            parse_quote!(
+                enum E {
+                    #[param(label = "A", label = "B")]
+                    A,
+                }
+            ),
+            "`label` is given twice",
+        ),
+    ];
+    for (input, expected) in cases.into_iter().chain(show_if_cases) {
         let message = error_of(input);
         assert!(
             message.contains(expected),
             "expected an error containing {expected:?}, got {message:?}"
         );
     }
+}
+
+#[test]
+fn a_label_is_the_wire_name_in_sentence_case() {
+    assert_eq!(sentence_case("spot_window"), "Spot window");
+    assert_eq!(sentence_case("lanczos3"), "Lanczos3");
+    assert_eq!(sentence_case("max_zncc_bar"), "Max zncc bar");
+    assert_eq!(sentence_case(""), "");
 }
 
 #[test]

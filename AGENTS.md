@@ -183,7 +183,8 @@ empty-handed". Name the thing and say what it does.
   - `sfmtool-params` — the schema of a settings struct (each field's wire
     name, doc comment, field type, default, unit and range), its conversion
     to and from a JSON value and its range checks, read by the `Params`
-    derive. Depends only on `std` and `serde_json`, so any crate can
+    derive, and the property sheet model a form of the settings is drawn
+    from. Depends only on `std` and `serde_json`, so any crate can
     describe its settings with it (`specs/params.md`)
   - `sfmtool-params-derive` — the proc-macro crate of `#[derive(Params)]`,
     which `sfmtool-params` re-exports

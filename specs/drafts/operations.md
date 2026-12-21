@@ -8,8 +8,9 @@
 the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
-field types from bool to tagged variant, described in the standing spec
-[params.md](../params.md); nothing else in it is built. Decided by the
+field types from bool to tagged variant and the property sheet model,
+described in the standing spec [params.md](../params.md); nothing else in it
+is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
 callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
@@ -117,9 +118,9 @@ same for settings, and an op layer above core that uses it.
 
 The crate and its derive are built, and [params.md](../params.md) describes
 them: the `ParamField` and `Params` traits, the schema, the field types from
-bool to tagged variant, the attributes, the errors and the JSON Schema
-output. The property sheet model below, the derive on core's `*Options`
-structs and the other field types are not built yet.
+bool to tagged variant, the attributes, the errors, the JSON Schema output
+and the property sheet model below. The derive on core's `*Options` structs
+and the other field types are not built yet.
 
 `sfmtool-params` is a crate placed as low as `sfmtool-progress`: it depends on
 `std` and `serde_json` and on no sfmtool crate, so the format crates, core and
@@ -177,7 +178,10 @@ section, show-if conditions (a row shown only when another field has a given
 value) and validation messages, built from a schema and a value, with edits
 applied back to the value. The model knows nothing of egui. The first renderer
 is an egui one in `sfm-explorer`; another (a web page, a terminal) could read
-the same model later.
+the same model later. The model is built
+([params.md § The property sheet model](../params.md#the-property-sheet-model)),
+with a plain-text renderer that its tests read; the egui renderer comes with
+migration step 2.
 
 ### Field types
 
@@ -294,7 +298,8 @@ without naming a widget: a point from the 3D view, an image from the Image
 Browser, a rotation or a pose by a 3D gizmo, a file from a file dialog. The
 egui renderer maps each to a widget. An element reference is shown as a
 picker rather than a number box. Number boxes and pickers come first; gizmos
-come later.
+come later. The built model has no picker yet, since none of its field types
+is picked; each picker is added with the field type that needs it.
 
 #### Not field types
 
@@ -1435,8 +1440,8 @@ One op at a time, each step leaving every surface working:
    ([Field types](#field-types)). The rows record *kind* as the word not to
    use for either, since the Action Log `Kind`, a tagged variant's `"kind"`
    tag and the glossary's measurement **kind** already use it. The step goes
-   in three parts: the crate and its derive with the glossary rows, which is
-   built ([params.md](../params.md)); the property sheet model; and the
+   in three parts: the crate and its derive with the glossary rows, and the
+   property sheet model, which are built ([params.md](../params.md)); and the
    derive on the normal steps' `*Options` structs. The **object type** row,
    what an object on a port is (`ObjectType`), with *kind* as the word not
    to use for it either, waits for step 2, since nothing has that type

@@ -204,6 +204,31 @@ fn a_missing_key_keeps_the_default() {
 }
 
 #[test]
+fn a_missing_variant_field_takes_its_type_s_default() {
+    let options =
+        NormalOptions::from_value(&json!({ "start": { "kind": "at_pixel", "x": 1.0 } })).unwrap();
+    assert_eq!(
+        options.start,
+        Some(Start::AtPixel {
+            x: 1.0,
+            y: 0.0,
+            visits: 0
+        })
+    );
+    // The schema states that default.
+    let FieldType::TaggedVariant { variants } = Start::field_type_of() else {
+        panic!("expected a tagged variant");
+    };
+    let defaults: Vec<(&str, Value)> = variants[2]
+        .fields
+        .fields
+        .iter()
+        .map(|f| (f.name, f.default.clone()))
+        .collect();
+    assert_eq!(defaults, [("count", json!(0)), ("radii", json!([]))]);
+}
+
+#[test]
 fn skipped_fields_are_not_settings() {
     let value = NormalOptions::default().to_value();
     assert!(value.get("cache").is_none());
@@ -282,10 +307,6 @@ fn errors_name_the_field_by_its_path() {
         "`start.kind`: expected a string, one of \"here\", \"at_pixel\" or \"ring\", got the number 3"
     );
     assert_eq!(
-        error_of(json!({ "start": { "kind": "at_pixel", "x": 1.0 } })),
-        "`start.y`: missing, and this variant's fields have no default"
-    );
-    assert_eq!(
         error_of(json!({ "start": { "kind": "at_pixel", "x": -1.0, "y": 0.0 } })),
         "`start.x`: -1.0 is outside the range 0.0.."
     );
@@ -334,7 +355,7 @@ fn the_schema_carries_docs_attributes_and_defaults() {
     assert_eq!(max_turn.quantity, Some("turn"));
     assert!(max_turn.advanced);
     assert!(!max_turn.log_scale);
-    assert_eq!(max_turn.default, Some(json!(30.0)));
+    assert_eq!(max_turn.default, json!(30.0));
     assert_eq!(
         max_turn.range,
         Some(Range {
@@ -349,7 +370,7 @@ fn the_schema_carries_docs_attributes_and_defaults() {
     let localize = schema.field("localize").unwrap();
     assert_eq!(
         localize.default,
-        Some(json!({ "sampler": "nearest", "window": 9 }))
+        json!({ "sampler": "nearest", "window": 9 })
     );
     let FieldType::Struct(inner) = &localize.field_type else {
         panic!("expected a struct, got {:?}", localize.field_type);
@@ -472,22 +493,27 @@ fn the_json_schema_of_a_small_struct() {
                         "type": "object",
                         "properties": {
                             "kind": { "const": "at_pixel" },
-                            "x": { "type": "number", "minimum": 0.0, "description": "Column, px." },
-                            "y": { "type": "number" },
+                            "x": {
+                                "type": "number",
+                                "minimum": 0.0,
+                                "description": "Column, px.",
+                                "default": 0.0,
+                            },
+                            "y": { "type": "number", "default": 0.0 },
                         },
                         "additionalProperties": false,
-                        "required": ["kind", "x", "y"],
+                        "required": ["kind"],
                         "description": "At a fixed pixel.",
                     },
                     {
                         "type": "object",
                         "properties": {
                             "kind": { "const": "ring" },
-                            "count": { "type": "integer", "minimum": 1, "maximum": 16 },
-                            "radii": { "type": "array", "items": { "type": "number" } },
+                            "count": { "type": "integer", "minimum": 1, "maximum": 16, "default": 0 },
+                            "radii": { "type": "array", "items": { "type": "number" }, "default": [] },
                         },
                         "additionalProperties": false,
-                        "required": ["kind", "count", "radii"],
+                        "required": ["kind"],
                         "description": "On a ring around the point.",
                     },
                 ],
@@ -510,6 +536,7 @@ fn the_full_json_lists_every_attribute() {
         json[1],
         json!({
             "name": "max_turn",
+            "label": "Max turn",
             "doc": "",
             "type": { "type": "float" },
             "default": 30.0,
@@ -524,7 +551,7 @@ fn the_full_json_lists_every_attribute() {
     assert_eq!(json[0]["type"]["type"], json!("struct"));
     assert_eq!(
         json[0]["type"]["fields"][0]["type"]["variants"][2],
-        json!({ "name": "lanczos3", "doc": "A Lanczos kernel." })
+        json!({ "name": "lanczos3", "label": "Lanczos3", "doc": "A Lanczos kernel." })
     );
 }
 
@@ -593,10 +620,7 @@ fn a_nested_struct_s_defaults_are_the_enclosing_struct_s() {
     let middle = Middle::from_value(&json!({ "inner": {} })).unwrap();
     assert_eq!(middle.inner.a, 5);
     let schema = Middle::schema();
-    assert_eq!(
-        nested_field(&schema, &["inner", "a"]).default,
-        Some(json!(5))
-    );
+    assert_eq!(nested_field(&schema, &["inner", "a"]).default, json!(5));
     let json_schema = schema.to_json_schema();
     assert_eq!(
         json_schema["properties"]["inner"]["properties"]["a"]["default"],
@@ -607,13 +631,10 @@ fn a_nested_struct_s_defaults_are_the_enclosing_struct_s() {
     let outer = Outer::from_value(&json!({ "middle": { "inner": {} } })).unwrap();
     assert_eq!((outer.middle.inner.a, outer.middle.inner.b), (7, 8));
     let schema = Outer::schema();
-    assert_eq!(
-        nested_field(&schema, &["middle", "c"]).default,
-        Some(json!(9))
-    );
+    assert_eq!(nested_field(&schema, &["middle", "c"]).default, json!(9));
     assert_eq!(
         nested_field(&schema, &["middle", "inner", "a"]).default,
-        Some(json!(7))
+        json!(7)
     );
     assert_eq!(
         schema.to_json_schema()["properties"]["middle"]["properties"]["inner"]["properties"]["b"]
