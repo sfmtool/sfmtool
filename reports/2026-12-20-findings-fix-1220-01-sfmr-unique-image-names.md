@@ -28,6 +28,28 @@ branch `fix-1220-01-sfmr-unique-image-names`, outside that change.
 - **Effort:** Small.
 - **Risk:** Low; check the checked-in files and every writer first.
 
+**`format-versions.md` does not say when a reader may start refusing a file of a version it reads**
+
+- **Location:** [`specs/formats/format-versions.md`](../specs/formats/format-versions.md)
+  § "When a format's version changes" and § "The read window".
+- **Problem:** The `.sfmr` reader now refuses a file whose image names
+  repeat, and since #1310 one whose names break the image name rule, with no
+  version change, though sfmtool 0.4.1's writer, reached through `from_data`
+  or `clone_with_changes`, could write a repeated name at a version this
+  reader reads. The version-change rule speaks only of what a reader of the
+  previous version does with a new file, and the read window says a reader
+  accepts every version the previous release wrote, so a reader of that spec
+  cannot tell whether a rule that refuses some files of a version still read
+  needs a new version. Such a file also has no upgrade path: `sfm ws upgrade`
+  reads it with the reader that refuses it. No checked-in file breaks either
+  rule.
+- **Proposed fix:** State the case in "When a format's version changes": a
+  rule, stated in the format spec, that refuses files no sfmtool command
+  writes takes no version change, with these two rules as its examples, and
+  say what a user holding such a file does.
+- **Effort:** Small.
+- **Risk:** Low.
+
 ## Hygiene
 
 **Image pairing and the colour model's carry still handle a name that repeats within one reconstruction**
