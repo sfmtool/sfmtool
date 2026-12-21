@@ -778,6 +778,8 @@ struct RangedNew {
     far_below: Vec<f64>,
     #[param(range = -1.0..0.0)]
     negative: Option<f64>,
+    #[param(range = 0.7..=1.0)]
+    narrow: Vec<f32>,
     points: Vec<Point>,
     broken: Vec<BrokenDefault>,
 }
@@ -790,6 +792,7 @@ impl Default for RangedNew {
             below: Vec::new(),
             far_below: Vec::new(),
             negative: None,
+            narrow: Vec::new(),
             points: Vec::new(),
             broken: Vec::new(),
         }
@@ -809,11 +812,14 @@ fn a_new_element_or_optional_value_starts_inside_the_field_s_range() {
     apply("far_below", Edit::AddElement).unwrap();
     // An exclusive float end with a start: the start.
     apply("negative", Edit::SetPresent(true)).unwrap();
+    // An `f32` start between two `f32`s: the `f32` just above it.
+    apply("narrow", Edit::AddElement).unwrap();
     assert_eq!(value["counts"], json!([3, 1]));
     assert_eq!(value["scale"], json!(0.5));
     assert_eq!(value["below"], json!([-1]));
     assert_eq!(value["far_below"], json!([-3.5]));
     assert_eq!(value["negative"], json!(-1.0));
+    assert_eq!(value["narrow"], json!([0.70000005]));
     let options = RangedNew::from_value(&value).unwrap();
     assert_eq!(options.counts, [3, 1]);
     assert_eq!(options.check(), Ok(()));

@@ -487,10 +487,13 @@ field's range allows: an integer to its range's bounds (`range = 1..` gives
 1, `range = ..0` gives -1, the largest integer below an exclusive end), and a
 float to an inclusive limit it passes (`range = 0.5..=1.0` gives 0.5), or,
 past an exclusive end, to the start, or to one below the end where there is
-no start (`range = ..-2.5` gives -3.5). The new value is then checked as
-`Set` checks one, and refused with `CannotEdit` if it does not fit, which
-the move rules out for a number but not for a struct whose own `Default`
-breaks its fields' ranges; `check_defaults` reports such a struct too. A path
+no start (`range = ..-2.5` gives -3.5). An `f32` field's value is then the
+nearest `f32` inside the range, since a limit such as `0.7` lies between two
+`f32`s (`range = 0.7..=1.0` gives `0.70000005`). The new value is then
+checked as `Set` checks one, and refused with `CannotEdit` if it does not
+fit: a number whose range admits no value of its type (`range = 300..` on a
+`u8`), or a struct whose own `Default` breaks its fields' ranges, which
+`check_defaults` reports too. A path
 reaches through a set optional, so on an `Option<Vec<f64>>` field
 `AddElement` adds to the list. An edit that does not fit, a range broken, a
 list edit on a bool, an index past the end, a path through an unset optional,
@@ -600,8 +603,9 @@ and without `label`, `is_default` after an edit and a reset and its absence
 in a list element and the rows inside it, each edit, a new element or
 optional value moved into a range that leaves out zero (an open start, an
 inclusive float range, an exclusive integer end, an exclusive float end
-with and without a start) and one that is refused, each
-kind of refused edit with the value unchanged, a variant switch, the
+with and without a start, an `f32` start between two `f32`s) and one that
+is refused, each kind of refused edit with the value unchanged, a variant
+switch, the
 problems of a value that does not fit, an `f32` field's value rounded as its
 Rust type holds it, `check_conditions` on conditions it refuses, and
 `check_defaults` on every test struct and on defaults outside their range,

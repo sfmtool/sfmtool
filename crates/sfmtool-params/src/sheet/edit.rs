@@ -145,8 +145,11 @@ fn cannot_edit(path: &ParamPath, reason: &str) -> ParamsError {
 /// value. A number's zero goes to the nearest value the range allows: an
 /// integer to its range's bounds, a float to an inclusive limit it passes,
 /// or past an exclusive end to the start, or to `end - 1.0` where there is no
-/// start. A value that still does not fit, such as a struct whose own
-/// defaults break its fields' ranges, is refused.
+/// start (the float just below `end` where `end - 1.0` rounds to `end`). An
+/// `f32` field's value is then the nearest `f32` inside the range, since
+/// a limit such as `0.7` lies between two `f32`s. A value that still does
+/// not fit, such as a struct whose own defaults break its fields' ranges or
+/// a number whose range admits no value of its type, is refused.
 fn new_value(
     item: &FieldType,
     constraints: &Constraints,
@@ -157,7 +160,7 @@ fn new_value(
             let (lo, hi) = integer_bounds(*min, *max, Some(range));
             integer_value(0i128.max(lo).min(hi))
         }
-        (FieldType::Float { .. }, Some(range)) => {
+        (FieldType::Float { width }, Some(range)) => {
             let mut x = 0.0;
             if let Some(start) = range.start {
                 x = f64::max(x, start.as_f64());
@@ -169,9 +172,13 @@ fn new_value(
                 } else if !range.end_inclusive && x >= end {
                     x = match range.start {
                         Some(start) => start.as_f64(),
-                        None => end - 1.0,
+                        None if end - 1.0 < end => end - 1.0,
+                        None => end.next_down(),
                     };
                 }
+            }
+            if *width == FloatWidth::F32 {
+                x = f64::from(nearest_f32_in(x, range));
             }
             Value::from(x)
         }
@@ -183,6 +190,25 @@ fn new_value(
             &format!("the new value would not fit its field: {error}"),
         )
     })
+}
+
+/// The `f32` nearest `x`, moved one step inward where rounding took it past
+/// one of `range`'s limits.
+fn nearest_f32_in(x: f64, range: Range) -> f32 {
+    let mut y = x as f32;
+    if range
+        .start
+        .is_some_and(|start| f64::from(y) < start.as_f64())
+    {
+        y = y.next_up();
+    }
+    if let Some(end) = range.end {
+        let end = end.as_f64();
+        if f64::from(y) > end || (!range.end_inclusive && f64::from(y) == end) {
+            y = y.next_down();
+        }
+    }
+    y
 }
 
 /// The error for an index past a list's end.
