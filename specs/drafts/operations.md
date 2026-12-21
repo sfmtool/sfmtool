@@ -23,15 +23,14 @@ glossary's `*Options` suffix for settings structs; and the viewer's
 queues run is an op, which also settles the word *operation*, since no
 second type of that name is left; and an op outputs **values**, named and
 typed measurements of its run described in the same schema language as its
-params, from which the sentence a person reads is built. Also decided: object
-state derived from a measurement, such as the stored colour test, records
-what it was measured from, and each op's spec says, for each dependency it
-changes, whether that state is kept, measured again or cleared; an op says
-where each figure it used came from, read in its run or taken from its
-input's stored state; a pipeline step records every param's value and source;
-and a bound value that is null in a run, or that the earlier step did not
-produce, is an error before the step runs. How the command line spells a
-binding stays open. Several names and details,
+params, from which the sentence a person reads is built. Also decided: an
+op says where each figure it used came from, read in its run or taken from
+its input's stored state; a pipeline step records every param's value and
+source; and a bound value that is null in a run, or that the earlier step did
+not produce, is an error before the step runs. How an op knows that object
+state derived from a measurement, such as the stored colour test, no longer
+describes its input is open, and so is how the command line spells a
+binding. Several names and details,
 listed under [Open questions](#open-questions), are not decided.
 
 ## Purpose
@@ -274,7 +273,12 @@ op's outputs are of three kinds:
 Values are described in the same schema language as params: kinds, units and
 doc comments. So `sfmtool-params` describes both the settings that go into
 an op and the values that come out, and the same derive, placed on the op's
-report struct, gives that struct's schema. The `Op` trait's `type Values` is
+report struct, gives that struct's schema. The schema of a param and of a
+value carries its unit and, where two different quantities share a unit,
+the quantity it is, and it says which values are optional: a value that a
+run can leave null, such as a calibration's colour test where none was read
+([The colour steps' values](#the-colour-steps-values)). A pipeline's check
+reads both ([Pipelines](#pipelines)). The `Op` trait's `type Values` is
 bound to such a struct ([The `Op` trait](#the-op-trait)), and `DynOp::run`
 returns the values as the dynamic JSON-like value beside the output objects.
 
@@ -349,60 +353,180 @@ is a literal, a binding to an earlier step's value, or its default
 
 ### Staleness of measured object state
 
-Object state derived from a measurement records what it was measured from:
-the settings it was read at, and enough about the data it depends on to tell
-that the data changed. The spec of the op that stores it lists those
-dependencies. The spec of each op that changes one of them says, for each
-dependency it changes, whether its output keeps the state, measures it
-again or clears it. An op that changes a dependency its spec does not list
-measures the state again where its run holds what that needs, and otherwise
-clears it.
+Object state can be derived from a measurement of the rest of the object,
+and a later op can change what it was measured from. Two things then need an
+answer: how an op that reads the state knows that it still describes its
+input, and what an op that changes the input does with it. Neither is
+decided. This section states the problem on the colour test, the one case in
+the tree today, and the approaches worth weighing.
 
-For the colour test:
+**The colour test today.**
 
-- **What it records today**: the settings it was read at
+- **What it records**: the settings it was read at
   (`StoredColourTestOptions`: the two quantiles, `min_null_pairs`, the two
   pair limits, the sampler and the sampler rule's threshold) and the patch
-  resolution (`resolution`).
-  `ColourTest::from_stored`
+  resolution (`resolution`), beside what it found: the floors, whether they
+  were fitted, the bar, the minimum region, the null source and the counts
+  `null_pair_count` and `null_view_count`
+  (`StoredColourTest` in
+  [`colour_model.rs`](../../crates/sfmtool-sfmr-format/src/colour_model.rs)).
+- **How a reader checks it**: `ColourTest::from_stored`
   ([`inconsistent_colour/colour_test.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/colour_test.rs))
-  returns the stored test only where both equal those of the call, and
-  compares nothing else.
-- **What the rule adds**: the test also records the images it was read over
-  (the calibrated images whose views formed the null) and the counts of the
-  points and views it read. The table of operations in
-  [colour-model.md § The operations](../core/reconstruction/colour-model.md#the-operations)
-  gains, per operation, what happens to the test, where today it says what
-  happens to the model. The choices the colour model spec makes today stay,
-  stated against the recorded data: a calibration that changes the records
-  reads the test again, and an edit of points or observations keeps it,
-  because the bar is a far quantile over the views of every point, which a
-  few changed points do not move.
-- **The open case**: a removal of images (`subset_by_image_indices`) keeps
-  the test today, although the views the null was read from are then no
-  longer all in the reconstruction. Under the rule it reads the test again
-  or clears it ([Open questions](#open-questions)).
-- **The format change**: recording the images and counts adds keys to the
-  `colour_test` object of `colour_model/metadata.json.zst`'s `calibration`,
-  which is a new `.sfmr` version, as
-  [formats/format-versions.md](../formats/format-versions.md) says. A file
-  at the current version, which records the settings and the resolution only,
-  reads with its test checked by those two, as now.
+  returns the stored test only where its settings and its resolution equal
+  those of the call, and compares nothing else. The masked-plane normal
+  takes it through `EditedReconstruction::base_colour_test`, which makes the
+  same comparison at the default settings. The counts are a record of what
+  was read, not a check: nothing compares them with the reconstruction, and
+  none of the approaches below makes them one.
+- **What the operations do with it**: only a calibration writes it.
+  `calibrate_colour_model` always reads it again, and
+  `calibrate_uncalibrated_images` reads it again where it calibrated an
+  image. Every other operation carries it with the model
+  ([colour-model.md § The operations](../core/reconstruction/colour-model.md#the-operations)),
+  and for an edit of points or observations that is a choice the colour
+  model spec makes and gives the reason for: the bar is a far quantile over
+  the views of every point, which a few changed points do not move, and a
+  second run of Clear Inconsistent Colour judges by the bar the first did
+  ([colour-model.md § The colour test of a calibration](../core/reconstruction/colour-model.md#the-colour-test-of-a-calibration)).
+- **The open case**: a removal of images (`subset_by_image_indices`, which
+  also serves an image filter and `sort_images_by_name`) keeps the test,
+  although after a removal the views the null was read from are no longer
+  all in the reconstruction. Nothing in the test records which images they
+  were, so no reader can tell.
+- **Reading it again costs**: it renders every view of every point three
+  or four times and needs the photograph of every image a point observes, so
+  an op that measures it again on its own may read every photograph of the
+  reconstruction.
+
+**The approaches.**
+
+- **(a) Declared effects.** The stored state declares the dependencies it
+  was read from: for the colour test, the calibrated images' photographs and
+  records, and the poses, points and observations the views were rendered
+  from. Each op declares in its `OpMeta`, beside its requires and produces
+  facts ([The `Op` trait](#the-op-trait)), which of those dependencies it
+  changes and, for each, whether its output keeps the state, measures it
+  again or clears it; the declaration is metadata, not prose in the op's
+  spec. A registration test checks that every op covers every dependency it
+  changes. This puts the colour model spec's choices in one checked place,
+  and the pipeline check can say before a run which step will read
+  photographs to measure the state again. The test checks that a declaration
+  exists, not that it is true of what the run does. It also needs a default
+  for an op that declares nothing. "Measure again where the run holds what
+  that needs" can read every photograph without anyone having asked for it;
+  clearing is the safer default, since the next op that needs the state then
+  reads its own and says so
+  ([Where a figure came from](#where-a-figure-came-from)).
+- **(b) Checked where it is used.** The stored state records a fingerprint
+  of what it depends on, and the op that reads it compares the fingerprint
+  with its input, as `ColourTest::from_stored` already compares the settings
+  and the resolution, and reads its own where they differ. No op that edits
+  needs to know about the state. The cost is choosing a fingerprint that
+  holds the right things and leaves out, on purpose, what should not make
+  the state stale: for the colour test it would hold which images the null
+  was read from and leave out points and observations, so that point edits
+  keep the test as they do now. Stale state also stays in the object and is
+  saved with it until an op that reads it reads its own, so a surface that
+  only shows the stored state has to make the same comparison or say that
+  it did not.
+- **(c) Content hashes as the fingerprint.** A `.sfmr` file already holds
+  hashes at two granularities. `content_hash.json.zst` holds one XXH128 per
+  section (`metadata`, `cameras`, `rigs`, `frames`, `images`, `points3d`,
+  `tracks`, `measurements`, `colour_model`, `derived`) and `content_xxh128`
+  over them (`ContentHash` in
+  [`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs), computed by
+  the writer through `sfmtool-archive-io`). A section hash is too coarse for
+  the colour test: `points3d` covers every point's position, patch frame and
+  bitmap, and `images` every image's pose and per-image columns, so any
+  point edit or any pose change would make the test stale, the opposite of
+  the choice above; and the `colour_model` section, which holds the test,
+  cannot be recorded inside itself. Per image, an `embedded_patches` file
+  holds `images/image_file_hashes`, the XXH128 of each source image file;
+  a `sift_files` file holds `images/sift_content_hashes`, the hash of each
+  `.sift` file, instead, and the image file's hash is in the `.sift` as
+  `image_file_xxh128`. Recording the image file hashes of the images whose
+  views formed the null would settle the open case: a removed image's hash
+  is missing from the input, and a hash names an image whatever its index,
+  so a reordering keeps the test. In memory, the per-image hashes are
+  columns every edit carries, as `subset_by_image_indices` carries them
+  ([`edit.rs`](../../crates/sfmtool-core/src/reconstruction/edit.rs)), but
+  the section hashes are not: an edit gives its output an empty
+  `ContentHash`, and `EditedReconstruction::base_content_hash` computes one
+  on demand by serialising the whole value and hashing it, the patch
+  bitmaps dominating the cost. Either kind of hash says that something
+  changed, not whether the change matters.
+- **(d) Generation counters in the edited object.** Each part of an edited
+  object (its images, cameras, points, observations, colour records) carries
+  a counter that an edit of that part increments, and a measurement records
+  the counters it read. The edited-object pattern
+  ([Every kind is an edited object](#every-kind-is-an-edited-object)) makes
+  this natural, and `EditedReconstruction` already holds the coarse form of
+  it: its `BaseMeasures` keep the reprojection noise, the minimum point depth
+  and the colour test measured once per base, shared by every version on
+  that base, and a new base starts with none
+  ([`edited.rs`](../../crates/sfmtool-core/src/reconstruction/edited.rs)).
+  Counters cost nothing to compare and work in memory, but not across a
+  save unless they are stored, which is a format change, and a file read
+  back has to start them from something. Every op that builds its output has
+  to increment the counters of the parts it changed, which is (a)'s
+  declaration in another form, and a counter, like a hash, says that a part
+  changed, not by how much.
+- **(e) Always clear on any change to a dependency.** The simplest rule and
+  the safest. It needs the dependencies, from (a), (c) or (d), but no choice
+  per op. It costs the reading the colour model spec avoids for point edits:
+  after a point edit the next op that needs the test reads it again, from
+  every photograph, and a second run of Clear Inconsistent Colour reads it
+  from a population without the views the first retired.
+
+The approaches combine: (b) with per-image hashes from (c) as the
+fingerprint, with counters from (d) for what changes in memory, or (a) with
+(e) as the default for an op that declares nothing. For the colour test's
+open case one is clearly better: recording the image file hashes of the
+null's images and comparing them where the test is used, (b) with (c),
+decides a removal and a reordering of images without a rule per op, and
+keeps point edits out as the colour model spec wants. In a `sift_files`
+reconstruction the hash would come from each image's `.sift`, which the
+reconstruction does not hold. Which approach holds
+in general, for measured state other than the colour test, is open
+([Open questions](#open-questions)).
+
+**The format change.** Recording anything more in the test, such as the
+image file hashes, adds keys to the `colour_test` object of
+`colour_model/metadata.json.zst`'s `calibration`, which is a new `.sfmr`
+version, as [formats/format-versions.md](../formats/format-versions.md)
+says. A file at the current version, which records the settings and the
+resolution only, reads with its test checked by those two, as now.
 
 ### Where a figure came from
 
 An op says where each figure it used came from: read in this run, or taken
-from its input object's stored state. It says so in its values and in its
-narrative. For the colour test the value is `colour_test_source` of Clear
-Inconsistent Colour, proposed: `Stored` where the op judged by the colour
-model's test, `Read` where it read its own, and for `Read` why the stored
-test was not used: none stored, other settings, or another patch
-resolution. Today the `sfm xform` summary names what the bar was read from,
+from its input object's stored state. This is a feature of the values
+schema, not a field each op invents. A value, or a group of values read
+together, can be marked as having a source, and the run then fills, beside
+it, either `stored`, where the op took it from its input's stored state, or
+`read`, where the op read it in this run, with the reason a stored one was
+not used. The reasons are the op's own, listed in its values schema, so
+every surface shows them and the narrative names them the same way.
+
+Clear Inconsistent Colour's colour test is the example. The group is the
+figures it judges by (the floors, the bar, the minimum region, the null
+source and counts, whether the floors were fitted, and the settings and
+patch resolution of the test), and its source is `stored` where the op
+judged by the colour model's test, or `read` with one of the reasons
+`ColourTest::from_stored` can decline the stored test for: none stored,
+other settings, or another patch resolution. Whatever the open question of
+[Staleness of measured object state](#staleness-of-measured-object-state)
+settles adds its own reason, such as a stored test read over images the
+input no longer holds. The masked-plane normal, which takes the same test
+through `EditedReconstruction::base_colour_test`, marks it the same way.
+Today the `sfm xform` summary names what the bar was read from,
 `read from N null views of P near-identical pairs`
 ([`xform/_inconsistent_colour.py`](../../src/sfmtool/xform/_inconsistent_colour.py)),
 and the line is word for word the same whether the test was stored or read
-in the run. A figure a step takes from an earlier step through a binding is a
-param, and its source is in the step's record of its params
+in the run.
+
+A figure a step takes from an earlier step through a binding is a param, not
+a value, and its source is in the step's record of its params
 ([What a step records about its params](#what-a-step-records-about-its-params)).
 
 ### Live and final values share names
@@ -425,14 +549,42 @@ Clear Inconsistent Colour and Calibrate Colour Model are a second worked
 example beside Refine All Normals, because they already measure figures,
 store one of them in the reconstruction and reuse it.
 
-**Clear Inconsistent Colour.** Its values are the fields of
+**Clear Inconsistent Colour.** Its report is
 `ClearInconsistentColourReport`
 ([`inconsistent_colour.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs)).
-These exist: `bar`, `min_region_texels`, `null` (what the bar and the
-minimum region were read from), `null_pair_count`, `null_view_count`,
-`noise_floors_levels` (per plane, the two noise floors in stored levels),
-`noise_floors_fitted`, the counts `counts`, `flat`, `surface` and `images`
-(one per image), and `points` (one per point). These are proposed:
+These fields are values: `bar`, `min_region_texels`, `null` (what the bar
+and the minimum region were read from), `null_pair_count`,
+`null_view_count`, `noise_floors_levels` (per plane, the two noise floors
+in stored levels), `noise_floors_fitted`, the counts `counts`, `flat`,
+`surface` and `images` (one per image), `points` (one per point of the
+input), `observations` (one decision per observation of the input, in its
+track order: a value keyed by the input's track rows, with the read and
+flagged texels and the direction of the flag), and `reference_changes` (one
+record for each point whose reference view had a flagged texel: the image
+before and after, that view's flagged share, and the outcome, keyed by the
+input's point index).
+
+Three fields describe the edit rather than measure it:
+
+- `dropped_points`, the points dropped in the input's numbering, is the
+  index map of the `Replaces` output: the viewer builds the map from it
+  with `RowMap::by_removal`
+  ([`state/edits/inconsistent_colour.rs`](../../crates/sfm-explorer/src/state/edits/inconsistent_colour.rs)).
+  Under the runner the map goes with the output object, and the narrative
+  counts the dropped points from it, as the `sfm xform` summary does now.
+- `changed`, whether the output differs from the input, decides whether
+  the output is a new version at all: the viewer pushes none where it is
+  false (`Finished::NoChange`). Under the runner it is how the op reports
+  an output that `Replaces` its input with an equal value.
+- `remade`, how the bitmaps and readings of the points whose reference
+  changed were left (`NothingToRemake`, `RenderedAgain` or `Cleared`),
+  describes what the output holds: with `Cleared` an image had no
+  photograph, the stored bitmap column was dropped, and the readings of
+  those points were cleared. The run decides it, from the photographs it
+  had, so it cannot be a produces fact declared in advance; it stays a
+  value, and the narrative says what it means, as the summary does now.
+
+These are proposed:
 
 - `held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops`:
   the calibration leftovers the expected error was built with, read from the
@@ -443,11 +595,11 @@ minimum region were read from), `null_pair_count`, `null_view_count`,
   calibration record holds them today as
   `image_record_standard_errors_stops_rgb`, and the value takes whatever form
   the record holds;
-- `colour_test_source`
-  ([Where a figure came from](#where-a-figure-came-from));
 - `colour_test_options` and `resolution`: the settings and the patch
   resolution of the test it judged by, so that the values of a run that used
-  a stored test say what that test was read at.
+  a stored test say what that test was read at;
+- the source of the test's figures, stored or read and why
+  ([Where a figure came from](#where-a-figure-came-from)).
 
 Its `sfm xform` summary prints the bar, the minimum region and what they
 were read from, and then only `noise floors fitted` or `noise floors not
@@ -457,19 +609,21 @@ source.
 
 **Calibrate Colour Model.** Its output `Replaces` the reconstruction, and
 the fitted model with its calibration record, the stored colour test
-included, is object state. Its values are the fields of `ColourCalibration`
-([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs)):
-the held-out leftover per channel in stops, `held_out_leftover_stops_rgb`,
-its parts `held_out_leftover_common_stops` and
-`held_out_leftover_chromatic_stops`, the same leftover in stored levels,
-`held_out_leftover_levels_rgb`, and per image
-`image_record_standard_errors_stops_rgb`. One value is proposed:
+included, is object state. Its values are fields of `ColourCalibration`
+([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs)),
+among them the held-out leftover per channel in stops,
+`held_out_leftover_stops_rgb`, its parts `held_out_leftover_common_stops`
+and `held_out_leftover_chromatic_stops`, the same leftover in stored levels,
+`held_out_leftover_levels_rgb`, per image
+`image_record_standard_errors_stops_rgb`, and `options`, the settings the
+calibration ran with. One value is proposed:
 `colour_test`, the test the run read and stored, in the form Clear
 Inconsistent Colour's values give it (the floors in stored levels, the bar,
 the minimum region, the null source and counts, whether the floors were
-fitted), or null with the reason none was read: a calibrated image whose
-photograph was not read, or a reconstruction the test cannot be read on
-(`can_clear_inconsistent_colour` refuses it). Today the test is in the
+fitted, and the settings it was read at), or null with the reason none was
+read: a calibrated image whose photograph was not read, or a reconstruction
+the test cannot be read on (`can_clear_inconsistent_colour` refuses it).
+Its schema marks it optional. Today the test is in the
 output's model only, so no value describes the reading the run made.
 Calibrate Images Not Calibrated (`UncalibratedImageCalibration` in
 [`colour_model/calibrate_images.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate_images.rs))
@@ -481,38 +635,60 @@ Colour and the masked-plane normal already read the calibration's stored
 floors and bar from their input, where the stored settings and resolution
 match theirs. Under this draft they decide the same; what changes is that
 their values and narrative say so
-([Where a figure came from](#where-a-figure-came-from)), and that the stored
-test records what it was read from
+([Where a figure came from](#where-a-figure-came-from)). How they would know
+that the stored test no longer describes their input is open
 ([Staleness of measured object state](#staleness-of-measured-object-state)).
 
-**Binding a later step to a calibration's value.** The masked-plane normal
-applies one fixed policy to what the colour test flags (`FlaggedViewPolicy`
-in
-[`masked_plane/colour.rs`](../../crates/sfmtool-core/src/bench/normal/masked_plane/colour.rs)),
-with no setting to change it. A setting that tightens the policy as the
-measured noise falls, here called `flagged_view_bar` and proposed, could be
-bound to the bar the calibration just read, with `.` between the fields of a
-nested value:
+**Binding a later step to a calibration's value.** A binding joins a value
+to a param that is the same quantity. Calibrate Colour Model renders each
+view's tile with `ColourCalibrationOptions::sampler`, and Clear Inconsistent
+Colour renders the views it judges with
+`ClearInconsistentColourOptions::sampler`; both are a `SamplerChoice`
+([`camera/sampler.rs`](../../crates/sfmtool-core/src/camera/sampler.rs)),
+the sampler each view is rendered with. A later step can judge with the
+sampler the model was calibrated with by binding its `sampler` to the
+calibration's `options.sampler`, with `.` between the fields of a nested
+value:
 
 ```json
 {
   "steps": [
     { "id": "calibrate", "op": "calibrate_colour_model", "params": {},
       "enabled": true },
-    { "op": "refine_all_normals",
-      "params": {
-        "normal": { "op": "masked_plane_normal",
-                    "params": { "colour_reading": true,
-                                "flagged_view_bar": { "from": "calibrate.colour_test.bar" } } }
-      },
+    { "op": "clear_inconsistent_colour",
+      "params": { "sampler": { "from": "calibrate.options.sampler" } },
       "enabled": true }
   ]
 }
 ```
 
+The calibration stores the test it reads at Clear Inconsistent Colour's
+default settings (`read_colour_test_to_store` in
+[`inconsistent_colour.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs)).
+So where the calibration ran with another sampler than the default, the
+second step's settings differ from those of the stored test, and it reads
+its own, which its values say, with the reason "other settings"
+([Where a figure came from](#where-a-figure-came-from)).
+
+Because the schemas carry the quantity ([Values](#values)), the check before
+the run refuses a binding between two different quantities. The colour
+test's `bar` is a bar on the statistic `q` (`StoredColourTest::bar` in
+[`colour_model.rs`](../../crates/sfmtool-sfmr-format/src/colour_model.rs)),
+while the limits of the masked-plane normal's `FlaggedViewPolicy`
+([`masked_plane/colour.rs`](../../crates/sfmtool-core/src/bench/normal/masked_plane/colour.rs))
+and Clear Inconsistent Colour's `max_flagged_share_surface` and
+`max_flagged_share_flat` are shares of flagged texels, so binding either to
+`calibrate.colour_test.bar` is refused before the run. A unit alone does not
+always tell two quantities apart: Fill Surface Gaps'
+`FillSurfaceGapsOptions::keypoint_sigma_px` and a reconstruction's
+reprojection noise are both in pixels, but its doc comment says the
+reconstruction's own residual is not that number
+([`fill_surface_gaps.rs`](../../crates/sfmtool-core/src/bench/fill_surface_gaps.rs)),
+which is why the schema names the quantity where a unit is shared.
+
 A chain that calibrates, masks through the model and calibrates again
-through the masks reads each round's leftover and bar from the values of the
-round before, and the run's record
+through the masks reads each round's figures from the values of the round
+before, and the run's record
 ([The run's record as JSON](#the-runs-record-as-json)) shows each round's
 values side by side.
 
@@ -823,9 +999,12 @@ same name in the next step.
 
 A step's param can be a reference to an earlier step's value instead of a
 literal, written `{ "from": "<step>.<value>" }`, where a step is named by an
-`id` of its own. The static check confirms that the value exists and that its
-type fits the field. A per-element value can bind as a selection: the points
-whose per-point value is above a bound, for example. In this example the
+`id` of its own. The static check confirms that the value exists, that its
+type, unit and quantity fit the field, and that a value that can be null is
+bound only where the field accepts null or the binding gives a fallback
+([A bound value that is missing](#a-bound-value-that-is-missing)). A
+per-element value can bind as a selection: the points whose per-point value
+is above a bound, for example. In this example the
 second step refines the normals of the points the first step's bundle
 adjustment left with a residual over 2 pixels:
 
@@ -854,7 +1033,8 @@ called the same way whether or not its params came from a pipeline.
 
 Pipelines would be used by `sfm xform`, by a possible MCP `run_pipeline` tool,
 and by a viewer *Copy as pipeline* on the Action Log, which writes the edits
-of a run of versions as a pipeline. That last overlaps with
+of a run of versions as a pipeline, in the shape of a run's record
+([The run's record as JSON](#the-runs-record-as-json)). That last overlaps with
 [session-recording.md](session-recording.md), whose records store the
 operation each edit resolved to and its parameters; an op id and its params
 value are that record's natural form.
@@ -869,22 +1049,40 @@ Each step's resolved params record, for every key, its value and its source:
 - **default**: left out, so the op's default.
 
 A step's narrative names the source of a bound value, as
-`(from calibrate, colour_test.bar)`. Object state an op reads from its input
+`(from calibrate, options.sampler)`. A binding with a fallback records which
+of the two the step took. Object state an op reads from its input
 is not a param and has no entry here: the op's values and narrative say where
 it came from ([Where a figure came from](#where-a-figure-came-from)).
 
 ### A bound value that is missing
 
-The static check confirms that a bound value is one the earlier op declares
-and that its type fits the field, but not that the run produces it. A bound
-value that is null in this run (the calibration read no colour test, so its
-`colour_test` is null), or that the earlier step did not produce because it
-took another path, is an error when the step is about to run, and nothing is
-written:
+The static check confirms that a bound value is one the earlier op declares,
+that its kind, unit and quantity fit the field ([Values](#values)), and that
+it can be null only where the field accepts null. A value the values schema
+marks optional, such as the calibration's `colour_test`, which is null where
+the calibration read no test, and any value reached through it, binds to a
+field that is itself optional, or to a required field only where the binding
+gives a fallback:
+
+```json
+{ "from": "calibrate.colour_test.options.texel_quantile", "default": 0.9973 }
+```
+
+Without the fallback, a binding of that value to Clear Inconsistent Colour's
+`texel_quantile`, a required field, is refused before the run, and no
+photograph is read:
 
 ```
-Error: step 2 (refine_all_normals): 'normal.params.flagged_view_bar' is bound to calibrate.colour_test.bar, which that step did not produce: the calibration read no colour test
+Error: step 2 (clear_inconsistent_colour): 'texel_quantile' is bound to calibrate.colour_test.options.texel_quantile, which is null where the calibration reads no colour test; give the binding a "default", or bind it to an optional field
 ```
+
+The run checks the values each step produced against its values schema
+before a later step reads them. That keeps an error at run time for what the
+static check cannot see: an earlier step that took another path than its
+schema states, and left out a value the schema says it always produces. A
+binding to such a value is an error when the step that binds it is about to
+run, and nothing is written. It is a fault in the earlier op, reported as an
+error rather than a panic.
 
 A value that is present is checked against the field's schema as a literal
 is, so a value of the wrong kind or out of the field's range is refused as a
@@ -892,17 +1090,32 @@ literal would be.
 
 ### The run's record as JSON
 
-`sfm xform --json PATH`, given once outside the chain of steps, writes a
-machine-readable record of the run as one JSON object: `input`, the input
-path as given; `output`, the output path written; and `steps`, one entry per
-step in order. Each entry holds the op's id, the step's `id` where it has
-one, its position from 1, its `params` with each key's value and source
-([What a step records about its params](#what-a-step-records-about-its-params)),
-and its `values` as the dynamic value, with per-element values as lists.
-The steps are a list rather than an object keyed by op because a chain can
-run one op twice. The file is written after the output `.sfmr` is saved, so
-it describes a file that exists; a run that fails or is interrupted writes
-none. The console output does not change.
+A run's record and a pipeline have one shape. The record is the pipeline that
+ran, with each step's op id, its `id` where it has one, its `params` as the
+pipeline gave them (literals and bindings, with a key left out still left
+out) and `enabled`, and beside them, for each step that ran:
+
+- `resolved_params`: each key's value in this run and its source
+  ([What a step records about its params](#what-a-step-records-about-its-params));
+- `values`: the step's values as the dynamic value, with per-element values
+  as lists.
+
+A runner reads only the pipeline's own fields, so a run's record can be run
+again as a pipeline. Each param is then taken as its source says: a literal
+as written, a binding resolved again from the new run's earlier step, a key
+left out at the op's default. The recorded values are what the first run
+found, to compare with the new run's. The viewer's *Copy as pipeline* writes
+the same shape for a run of versions, with each version's values from its
+Action Log entry.
+
+`sfm xform --json PATH`, given once outside the chain of steps, is the
+command line's way to write it: one JSON object holding the record, with
+`input`, the input path as given, and `output`, the output path written,
+beside `steps`, one entry per step in order. The steps are a list rather
+than an object keyed by op because a chain can run one op twice. The file is
+written after the output `.sfmr` is saved, so it describes a file that
+exists; a run that fails or is interrupted writes none. The console output
+does not change.
 
 ## Scope
 
@@ -961,10 +1174,17 @@ none. The console output does not change.
   earlier step's `id`. A key whose value is a path (`report` of
   `--fill-surface-gaps`, `wspath` of `--minimal`) would take no `@` value,
   so that no path that works today stops working.
-- **A removal of images and the stored colour test.** Whether
-  `subset_by_image_indices` reads the colour test again, which needs the
-  photographs, or clears it, so that the next op that needs it reads its own
+- **Staleness of measured object state.** How an op knows that object state
+  derived from a measurement, such as the stored colour test, still
+  describes its input, and what an op that changes the input does with it:
+  declared effects, a fingerprint checked where the state is used (with
+  content hashes or generation counters as the fingerprint), always
+  clearing, or a combination
   ([Staleness of measured object state](#staleness-of-measured-object-state)).
+  For the colour test the draft leans to recording the image file hashes of
+  the images the null was read from and comparing them where the test is
+  used, which settles a removal of images (`subset_by_image_indices`); the
+  general rule is not decided.
 - **Versions in the viewer.** Whether a pipeline pushes one version per step
   (leaning yes, with one Action Log entry grouping them) or one version for
   the whole run.
