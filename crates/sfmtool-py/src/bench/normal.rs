@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Python bindings for the bench's normal steps: Track View's *Finite Diff
-//! Normal* and today's *Grid Plane Normal* (`finite_difference_normal` with
-//! its two layouts), the cell-registered grid-plane normal
+//! Normal* (`finite_difference_normal`, in its Cross or Grid layout), the
+//! cell-registered grid-plane normal
 //! (`grid_plane_normal`) and Track View's *Grown Plane Normal*
 //! (`grown_plane_normal`).
 //!

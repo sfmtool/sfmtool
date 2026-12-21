@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Compare the cell-registered and grown-plane normals with today's Grid Plane Normal.
+"""Compare the cell-registered, grown-plane and grid-layout finite-difference normals.
 
 At each finite ground-truth point seen in two or more images, the point is put
 on the bench at its ground-truth position, sightings and half-extent, its patch
@@ -644,7 +644,7 @@ def main():
         "--old-pieces",
         type=int,
         default=2,
-        help="pieces per axis of today's Grid Plane Normal in the old_* fields",
+        help="pieces per axis of the grid-layout Finite Diff Normal in the old_* fields",
     )
     ap.add_argument(
         "--also-old-pieces",

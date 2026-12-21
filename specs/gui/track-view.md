@@ -1090,7 +1090,7 @@ reference; with the identity response, about 1.3 ms and 11 ms (measured on
 In Edited mode, two rows. The first opens with where the focused item's evaluation stands, and
 then acts on the track: *Fit*, *Finite Diff Normal* with its *Layout* choice
 and its *per axis* and *overlap* boxes, *Grown Plane Normal*, *Pairwise Flow
-Normal*, the *Stage* toggle (which
+Normal*, *Masked Plane Normal*, the *Stage* toggle (which
 names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
 *Discard*, *Save Patch...* and *Load Patch...*. The
 second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
