@@ -1756,7 +1756,10 @@ initialisation on the passes
 § "A contaminated start") with the start on and off, against the schedule
 each caller runs today, and check the start on clean data. Growth and the
 rotation initialisation were switched to the passes for these runs only, by a
-build that is not in the repository, as step 3c-ii switched them.
+build that is not in the repository, as step 3c-ii switched them. These runs
+read every round's bound in the median's σ alone; § "The consensus start's
+bound from the lower quartile" below repeats them with the bound read in the
+lower of it and the lower quartile's σ, as the start reads it now.
 
 **Growth.** `grow_reconstruction` at its defaults was given the tracks of one
 camera's images of a test-data file, the camera without per-image
@@ -1904,7 +1907,10 @@ taken on the committed code, its schedule reached through
 `RotationInitOptions::schedule`, on the scenes of the table above:
 `far_field_scene` with 130 near and 160 far clusters and 0.2 px of noise,
 scene seeds 11 to 16, the same seeds of the moved keypoints, `min_images` 2
-and `max_images` 40, in a release build. Times are the best of three calls.
+and `max_images` 40, in a release build. Times are the best of three calls. These runs read the
+consensus start's bound in the median's σ alone; § "The consensus start's
+bound from the lower quartile" below gives what reading it in the lower
+quartile's as well changes.
 
 **The far field's start.** Run as the runs above ran it, with each far-field
 cluster entering the passes at the midpoint the growth triangulated, the
@@ -1974,3 +1980,161 @@ Park `_v02` camera 0 and dino `_v01`), with and without 10% of keypoints
 moved, it poses nothing under the schedule or the passes: no rotation edge
 validates, or the largest component holds 2 to 4 images. None of those
 captures has the far field it needs.
+
+### The consensus start's bound from the lower quartile
+
+These runs decided that each round of the consensus start reads its bound in
+the lower of σ at the residuals' median and σ at their lower quartile
+(`CONSENSUS_START_QUANTILE`), rather than in the median's alone
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)). They
+were taken on a build that also switched growth to the passes, each growth
+adjustment at most three passes and its finishing adjustment the default
+passes, as in the runs above, with the guard sparing a newly force-accepted
+image's observations in its verification adjustment, a rule not in the
+repository
+([../../../reports/2026-12-20-findings-growth-passes.md](../../../reports/2026-12-20-findings-growth-passes.md)).
+The rule kept the median's σ as the stopping test: a round is kept where it
+lowers that σ and followed by another while it falls by more than
+`settled_sigma_fall`.
+
+**Why the median stopped the start.** On growth's synthetic arc capture (14
+images on an arc of 72° about a cylinder of 120 points, every point in every
+image, 0.2 px of noise, 30% of keypoints moved to random pixels, three images
+seeded at their poses, seed 5), the first growth adjustment, over six
+images, started at σ 178.7 px. Its residual norms were 0.10, 0.15, 0.58,
+211.7 and 790 px at their 5%, 10%, 25%, 50% and 75% points: about a quarter
+were the noise's, and the median read the points placed through moved
+keypoints. A round at five times the median's σ, 893 px, named 12
+observations, lowered σ to 164.6 px, a fall of 8%, and ended the start; the
+first pass turned an image by 33° and the passes ended `Degenerate`. Rounds
+from the same start at fixed bounds read σ of 33.4 px at 300 px, 0.20 px at
+100 px and 0.16 to 0.17 px from 20 px down. The lower quartile reads σ at
+0.76 px, so the first round is at 3.8 px: it sets aside 131 observations and
+31 points with no consensus, σ falls to 0.16 px, and growth registers all 14
+images within 0.1°.
+
+Three candidates were tried against the median's bound: keeping on while σ
+fell at all, up to four or eight rounds, which from 893 px lowered the bound
+by a few percent a round and registered every image on 4 and 2 of the six
+draws of that row; the lower of the median's σ and the σ read at the 10th or
+the 25th percentile of the same residuals; and the 25th percentile's σ only
+where the median's was more than `set_aside_sigmas` times it, which leaves
+every start with a lower share of mismatches as it was, and which held 66 of
+the 72 arc draws below and 2289 images within 5° on the test-data draws
+below. Reading the bound at a lower percentile at every round held the most
+arc draws and test-data draws; the 10th percentile was the weaker of the two on the test data
+(1520 images within 5° on the 50 runs below, against 1585 at the quartile)
+and, on the rotation initialisation's clean 24-image scene of seed 15, left
+no point placed.
+
+**The arc captures.** Draws registering all 14 images, of seeds 1 to 6, the
+findings file's table, with 30% of keypoints moved:
+
+| Arc | Which images see a point | Points | Schedule | Passes, the median's bound | Passes, the quartile's |
+|---|---|---|---|---|---|
+| 72° | every image | 120 | 6 | 3 | 6 |
+| 72° | every image | 320 | 6 | 4 | 6 |
+| 72° | those within the cone of cos 0.4 | 120 | 6 | 3 | 6 |
+| 72° | those within the cone of cos 0.4 | 320 | 6 | 3 | 6 |
+| 180° | every image | 120 | 6 | 5 | 5 |
+| 180° | every image | 320 | 6 | 6 | 6 |
+| 180° | those within the cone of cos 0.4 | 120 | 6 | 3 | 3 |
+| 180° | those within the cone of cos 0.4 | 320 | 6 | 6 | 6 |
+| 360° | every image | 120 | 4 | 6 | 6 |
+| 360° | every image | 320 | 6 | 6 | 6 |
+| 360° | those within the cone of cos 0.4 | 120 | 6 | 4 | 5 |
+| 360° | those within the cone of cos 0.4 | 320 | 6 | 6 | 6 |
+
+The passes register every image on 67 of the 72 draws, against 55 with the
+median's bound and the schedule's 70; the 72° arc, where the starts are
+furthest from the noise, holds on all 24. The 180° arc with 120 points and
+the cone loses images on three draws under either bound. The grid took 58 s
+with the quartile and 193 s with the median, the draws that fail taking the
+longest.
+
+**Growth on the test data's tracks.** The runs of the findings file's
+second finding, 50 runs (five sets of tracks, 0% to 30% of keypoints moved,
+seeds 7 to 9), and 48 more draws, seeds 10 to 15 at 20% and 30% on the seoul
+bull solve file and `_v01`, seattle `_v01` and Kerry Park camera 0. Each
+cell is the images registered, those within 5° of the ground truth after a
+similarity fitted to the nearer half of the camera centres, and the runs
+registering every image.
+
+| Runs | Schedule | Passes, the median's bound | Passes, the quartile's |
+|---|---|---|---|
+| The 50 runs | 1639, 1560, 37 | 1634, 1607, 41 | 1644, 1585, 41 |
+| The 48 further draws | 834, 757, 20 | 870, 671, 30 | 880, 733, 28 |
+| Both | 2473, 2317, 57 | 2504, 2278, 71 | 2524, 2318, 69 |
+
+The dino tracks and the runs without moved keypoints are unchanged. Every
+run that differs is on 20% or 30% of keypoints moved, where the three runs
+end in different places draw by draw: of the 50 runs, seven differ, the
+quartile losing 22 images within 5° over five of them (the seoul bull `_v01`
+at 30% with seed 7, 10 to 0; the solve file at 20% with seed 9, 17 to 11;
+seattle at 30% with seed 8, 26 to 22), and of the 48 further draws 19
+differ, the quartile gaining 62 (Kerry Park at 30% with seeds 10 and 15, 0 to
+22 and 0 to 17; the seoul bull `_v01` at 30% with seed 12, 0 to 15; the
+solve file at 20% with seed 12, 0 to 11). Over both sets the quartile holds
+as many images within 5° as the schedule and 40 more than the median's
+bound. Without the guard sparing the force-accepted image, as growth would
+run on the passes today, the 50 runs register 1594 images, 1593 within 5°,
+against 1600 and 1592 with the median's bound. The 50 runs took 75 s and
+90 s in two runs with the quartile against 71 s and 92 s with the median,
+and 54 s against 57 s without the guard's rule: no change beyond the runs'
+spread.
+
+**The consensus start's earlier runs.** Of the growth table of § "The
+consensus start on the passes" above, with seed 7, the passes with the start
+register the same images on the dino, seattle and Kerry Park tracks at every
+share, at median rotation errors within 0.16° of those, and the seoul bull
+`_v01`'s at 0% to 20% within 0.19°; on the seoul bull
+solve file at 0% at 44 mm and 1.48° (3.5°) against 49.3 mm and 1.89°
+(4.41°), at 20% at 96 mm and 4.12° against 420 mm and 7.80°, and at 30% 6
+images against 7; on the seoul bull `_v01` at 30% 9 images, the worst at
+1.0°, against 12 at a median of 5.2°. Every draw of that section's second table, on the solve file, registers the
+same count.
+
+**Clean starts.** The reconstruction-level adjustment at its defaults on
+each test-data file as it stands, as in § "The consensus start on the
+passes": the median residual after it, the start's first bound, the
+largest difference between the two answers, and the largest move the
+adjustment makes to the file's poses with the median's bound. Times are the
+best of five.
+
+| File | Median residual, median's / quartile's | First bound | Between the answers | The adjustment's own move | Time |
+|---|---|---|---|---|---|
+| seoul bull `_v01` | 0.219 / 0.211 px | 1.088 / 0.975 px | 0.117°, 4.7 mm | 0.233°, 18.0 mm | 0.24 / 0.26 s |
+| seoul bull `_v02` | 0.091 / 0.090 px | 0.428 / 0.374 px | 0.048°, 2.3 mm | 0.075°, 3.4 mm | 0.18 / 0.17 s |
+| seoul bull solve file | 0.239 / 0.232 px | 1.281 / 1.136 px | 0.458°, 25.8 mm | 1.014°, 65.1 mm | 0.20 / 0.22 s |
+| dino `_v01` | 0.109 / 0.109 px | 0.474 / 0.446 px | 0.006°, 0.04 mm | 0.038°, 0.2 mm | 0.52 / 0.42 s |
+| dino solve file | 0.921 / 0.911 px | 4.131 / 3.811 px | 0.060°, 0.6 mm | 0.224°, 3.1 mm | 0.36 / 0.40 s |
+| seattle `_v01` | 0.055 / 0.054 px | 0.242 / 0.230 px | 0.004°, 0.7 mm | 0.025°, 1.6 mm | 0.06 / 0.06 s |
+| seattle solve file | 0.194 / 0.193 px | 0.954 / 0.876 px | 0.046°, 2.5 mm | 0.147°, 6.1 mm | 0.10 / 0.10 s |
+| Kerry Park `_v02` | 0.143 / 0.140 px | 0.636 / 0.577 px | 0.070°, 51 mm | 0.282°, 119 mm | 0.12 / 0.13 s |
+
+The quartile's σ is 5% to 13% under the median's on every file, as residuals
+with tails heavier than noise's give, so the bound is that much tighter, the
+start sets aside more observations (on Kerry Park 102, where with the
+median's bound no round lowered σ), and the answers differ by at most about
+half the adjustment's own move.
+
+**The point-subset adjustment.** On the scenes of
+[point-subset-adjustment.md § Measurements](point-subset-adjustment.md#measurements),
+the seoul bull and dino runs end the same, inlier fractions and σ, under
+either bound; Kerry Park's fraction is 0.627 against 0.629 at caps of
+3000 / 250 and 0.956 against 0.972 at 120 / 40. At several focals the seoul
+bull's fractions are the same, and Kerry Park's are 0.08, 0.17, 0.93, 0.22
+and 0.11 against 0.05, 0.14, 0.93, 0.27 and 0.13. Times are within a few
+hundredths of a second of each other, and 0.51 s against 0.64 s for Kerry
+Park's five focals.
+
+**The rotation initialisation.** On the scenes of § "The rotation
+initialisation on the passes" above, the quartile's bound changes no clean
+10-image scene's median rotation error by more than 0.0001°. On the 24-image
+scenes it moves seed 12's from 0.0087° to 0.0098° and seed 15's two-image
+core from 0.047° to 0.038°, and leaves the rest. With 10% of keypoints moved
+it moves seed 13's two-image core from 0.011° to 0.007° and leaves the other
+five seeds as they were. The calls took 0.03 to 0.72 s with the quartile
+and 0.03 to 1.40 s with the median, best of three; each scene's two times are
+within the runs' spread of each other but the 10-image scene of seed 11 with
+10% moved, 0.30 s against 1.40 s.

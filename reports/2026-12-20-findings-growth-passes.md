@@ -36,6 +36,8 @@ that switched growth, and each candidate, by environment variable.
 - Effort: medium (a change to the passes' start, its tests and the measurements on every caller).
 - Risk: medium — every caller of the passes runs the consensus start by default.
 
+> _Status (2026-12-20): **Done** — each round of the consensus start reads its bound in the lower of σ at the residuals' median and σ at their lower quartile (`CONSENSUS_START_QUANTILE`, 0.25); the stopping test is unchanged. On the arc table above, growth on the passes with the rule of the next finding registers all 14 images on 67 of the 72 draws (the schedule 70, the median's bound 55), all 24 of the 72° arc; the 180° arc with 120 points in the cone stays at 3 of 6. Over the next finding's 50 runs and 48 further draws it holds 2318 images within 5° against the schedule's 2317 and 2278 with the median's bound; measurements in `specs/core/geometry/bundle-adjustment-measurements.md` § "The consensus start's bound from the lower quartile", branch consensus-start-stopping._
+
 **The guard spares a force-accepted image: a rule that answers "Early in growth", measured but not built**
 - Location: `crates/sfmtool-core/src/geometry/reconstruction_growth.rs` (`force_accept`, `adjust_images`); `crates/sfmtool-core/src/geometry/bundle_adjust.rs` (the staged loop's trim, through which `bundle_adjust_solve` applies its guard); `specs/drafts/bundle-adjustment-inclusion.md` § "Open questions", "Early in growth".
 - Problem: the draft leaves open whether the guard should spare a newly posed image. These runs answer it on the test data's tracks. Method: as `specs/core/geometry/bundle-adjustment-measurements.md` § "The consensus start on the passes": `grow_reconstruction` at its defaults on one camera's tracks of the seoul bull solve file (against `_v02`), the seoul bull `_v01`, the seattle `_v01`, Kerry Park `_v02` camera 0 and the dino `_v01`, three images seeded at their poses, 0% and 10%, 20% and 30% of keypoints moved with the draws of seeds 7, 8 and 9: 50 runs, 1690 images. The growth adjustments ran at most three passes, the finishing adjustment the default passes, both with the consensus start. An image is counted within 5° when its rotation is within 5° of the ground truth's after a similarity fitted to the nearer half of the camera centres.
@@ -56,6 +58,13 @@ that switched growth, and each candidate, by environment variable.
 - Proposed fix: once the previous finding is fixed, build the rule as above, with growth's options keeping the schedule reachable explicitly, and repeat both sets of runs; answer the draft's "Early in growth" with them.
 - Effort: medium.
 - Risk: low on its own — it changes only the verification adjustment of a force-accept.
+
+**The point-subset adjustment's measurement table predates the consensus start**
+- Location: `specs/core/geometry/point-subset-adjustment.md` § "Measurements", the first table.
+- Problem: the table's "after" column gives the passes' inlier fractions on the test scenes as 0.633, 0.950, 0.632, 0.973, 0.833 and 0.924. The same scenes run on `main` (the harness of step 3c-i, at the default passes with the consensus start) give 0.630, 0.950, 0.629, 0.972, 0.832 and 0.924, and the passes' σ and set-aside counts differ too (Kerry Park uncapped: 20 observations and 1 point set aside, against the table's 11 and 2). The table was taken in step 3c-i, before the consensus start existed, and the start sets aside most of those observations (19 of Kerry Park's 20); the step at several focals has the same gap, Kerry Park's fractions now 0.05, 0.14, 0.93, 0.27 and 0.13 against the table's 0.06, 0.14, 0.94, 0.21 and 0.07 under "one bound".
+- Proposed fix: run the tables' scenes again at the current defaults and replace their passes columns, saying which defaults they were taken at.
+- Effort: small.
+- Risk: none (spec only).
 
 **A force-accepted image is not posed by P3P within 4 px, as two specs say**
 - Location: `specs/core/geometry/bundle-adjustment-measurements.md` § "Growth and the rotation initialisation on the passes" ("A force-accepted image is posed by P3P within 4 px") and § "The consensus start on the passes" ("a force-accepted image is posed by P3P within 4 px"); `specs/drafts/bundle-adjustment-inclusion.md` § "Open questions", "Early in growth" ("an image a force-accept has just posed by P3P at 4 px").

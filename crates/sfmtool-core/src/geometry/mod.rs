@@ -48,8 +48,8 @@ pub use bundle_adjust::{
     MedianNoiseOptions, MismatchOptions, MismatchReport, ObservationInclusion, PassReport,
     PassesEnd, PointConstraint, PointConstraints, PointConstraintsError, PointInclusion, RoundEnd,
     RoundReport, SplineTrendOptions, StuckResection, StuckResectionEnd, StuckResectionOptions,
-    TrackOptions, TrackReport, CONSENSUS_START_MAX_ROUNDS, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
-    DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
+    TrackOptions, TrackReport, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
+    DEFAULT_PASS_LOSS_SCALE_SIGMAS, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
 pub use estimate_intrinsics::{
     escalation_reasons, estimate_intrinsics, ColumnPolicy, EscalationReason, IntrinsicsEstimate,

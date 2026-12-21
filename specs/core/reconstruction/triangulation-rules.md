@@ -365,8 +365,9 @@ one the array forms can read, and it is the unit the `bar` reads and the bundle
 adjustment's guard is applied in. A caller whose bound is a multiple of a noise
 level states the product: the passes state their mismatch bound, five times σ,
 read first at the start and then, round by round, at the σ the fit's own
-answer leaves, so the bound falls from the contaminated start's σ to a few
-times the noise. The keypoint's
+answer leaves, each time at the residuals' median or their lower quartile,
+whichever reads the lower σ, so the bound falls from the contaminated start's
+σ to a few times the noise. The keypoint's
 own scale is not read: the observation arrays carry none, and a reconstruction
 carries one only where its observations came with an affine shape. A bound
 that grew with each keypoint's scale would be one bound per observation, which

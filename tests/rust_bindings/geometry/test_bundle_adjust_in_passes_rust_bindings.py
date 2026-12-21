@@ -406,7 +406,9 @@ def test_the_consensus_start_sets_aside_moved_keypoints_before_the_first_solve()
         "points_set_aside",
     }
     assert start["sigma_px"] < start["start_sigma_px"]
-    assert start["bounds_px"][0] == pytest.approx(5.0 * start["start_sigma_px"])
+    # The first bound is five times the lower of the start's σ and the σ its
+    # residuals' lower quartile reads, so no more than five times the σ.
+    assert 0.0 < start["bounds_px"][0] <= 5.0 * start["start_sigma_px"]
     for key in ("placed", "set_aside", "points_set_aside"):
         assert start[key].dtype == np.int64
     named = np.isin(moved, start["set_aside"]).mean()

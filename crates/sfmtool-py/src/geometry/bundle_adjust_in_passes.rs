@@ -532,9 +532,10 @@ pub fn resect_stuck_images<'py>(
 ///         (default 0.1; in [0, 1]).
 ///     consensus_start: Whether the passes begin by placing every free point
 ///         in the solve again by the consensus fit at a bound of the
-///         mismatch test's ``set_aside_sigmas`` times σ, setting aside the
-///         observations it names as disagreeing and the points it finds no
-///         consensus for, where that lowers σ (default True).
+///         mismatch test's ``set_aside_sigmas`` times σ, or times the σ
+///         the residuals' lower quartile reads where that is lower, setting
+///         aside the observations it names as disagreeing and the points it
+///         finds no consensus for, where that lowers σ (default True).
 ///     progress: A ``sfmtool.progress.Progress`` that receives a ``pass``
 ///         phase per pass, with the resection, re-triangulation, solve and
 ///         decision phases inside it. Cancelling it stops the call. The GIL

@@ -718,7 +718,18 @@ capture's own precision.
   own reach, though on clean growth tracks the start raised the worst rotation
   error on the seoul bull `_v01` and solve file
   ([bundle-adjustment-measurements.md § The consensus start on the passes](../core/geometry/bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
-  The rotation initialisation moved to the passes on that evidence, once
+  Each round's bound is read in the lower of σ at the residuals' median and
+  σ at their lower quartile: on growth's synthetic arcs with 30% of keypoints
+  moved, a start where most residuals came from points placed through moved
+  keypoints read σ of 178.7 px at the median, a bound of five times it passed
+  nearly every pixel, σ fell by 8% and the start ended there, and growth on
+  the passes lost images; at the quartile's σ, 0.76 px, it reached the noise
+  in one round. Growth on the passes, with the guard sparing a newly
+  force-accepted image (§ "Early in growth"), then registered every image on
+  67 of 72 draws against the schedule's 70, and on the test data's tracks
+  with keypoints moved held as many images within 5° as the schedule
+  ([bundle-adjustment-measurements.md § The consensus start's bound from the lower quartile](../core/geometry/bundle-adjustment-measurements.md#the-consensus-starts-bound-from-the-lower-quartile)).
+  The rotation initialisation moved to the passes on the earlier runs, once
   its far-field clusters started at the direction of their observed rays
   rather than at the midpoints the passes do not re-triangulate, which on
   its two-image cores had raised σ at the start as much as the mismatches

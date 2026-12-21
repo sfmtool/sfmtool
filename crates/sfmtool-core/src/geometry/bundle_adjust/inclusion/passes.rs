@@ -28,6 +28,7 @@ use super::{
 };
 use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::camera::intrinsics::{ImageIntrinsicsList, IntrinsicAdjustment};
+use crate::numeric::quantile_in_place;
 use crate::progress::Progress;
 use crate::progress_info;
 use crate::reconstruction::triangulation::points::{
@@ -54,6 +55,16 @@ pub const DEFAULT_PASS_LOSS_SCALE_SIGMAS: [f64; 3] = [40.0, 16.0, 8.0];
 /// (`specs/core/geometry/bundle-adjustment-measurements.md` § "The consensus
 /// start on the passes").
 pub const CONSENSUS_START_MAX_ROUNDS: usize = 4;
+
+/// The share of the residual norms below the one the consensus start reads
+/// its second noise level at: the lower quartile. Each round's bound is read
+/// in the lower of the median's σ and this quartile's, so a start where more
+/// than half the residuals come from mismatches, and the median reads them,
+/// still has a bound set by the residuals that are noise. Measured against
+/// the median alone and the lowest tenth
+/// (`specs/core/geometry/bundle-adjustment-measurements.md` § "The consensus
+/// start's bound from the lower quartile").
+pub const CONSENSUS_START_QUANTILE: f64 = 0.25;
 
 /// The settings of [`bundle_adjust_in_passes`]: each pass's solve, the
 /// decision steps' own settings, and when the passes stop.
@@ -107,10 +118,11 @@ pub struct AdjustmentPassesOptions {
     pub settled_sigma_fall: f64,
     /// Whether the passes begin with the consensus start
     /// ([`ConsensusStart`]): every free point in the solve is placed again by
-    /// the consensus fit at a bound of `mismatch.set_aside_sigmas` times σ,
-    /// and the observations it names as disagreeing and the points it finds
-    /// no consensus for are set aside before the first solve, where that
-    /// lowers σ. On by default, measured.
+    /// the consensus fit at a bound of `mismatch.set_aside_sigmas` times the
+    /// lower of σ and the σ the residuals' lower quartile reads, and the
+    /// observations it names as disagreeing and the points it finds no
+    /// consensus for are set aside before the first solve, where that lowers
+    /// σ. On by default, measured.
     pub consensus_start: bool,
 }
 
@@ -295,14 +307,17 @@ pub struct PassReport {
 ///
 /// Each round places every free point in the solve again by the consensus fit
 /// at a bound of `mismatch.set_aside_sigmas` times the σ the round before it
-/// left, the first at the start's σ, and sets aside what the fit names. A
-/// round is kept where it lowers σ, and is followed by another while σ falls
-/// by more than `settled_sigma_fall`; a round that does not lower σ is
-/// dropped and ends the start, so a start none lowers is left as it was.
+/// left, the first at the start's σ, or times the σ read at the lower
+/// quartile of the same residuals ([`CONSENSUS_START_QUANTILE`]) where that is
+/// lower, and sets aside what the fit names. A round is kept where it lowers
+/// σ, and is followed by another while σ falls by more than
+/// `settled_sigma_fall`; a round that does not lower σ is dropped and ends
+/// the start, so a start none lowers is left as it was.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConsensusStart {
     /// The capture's σ at the caller's start, px, over the caller's
-    /// inclusion: the σ the first round's bound was read in.
+    /// inclusion: the σ the first round's bound was read in, or the lower
+    /// quartile's σ where that was lower.
     pub start_sigma_px: f64,
     /// Each round's bound, px, in the order they ran; the last may be a round
     /// that was dropped.
@@ -402,9 +417,9 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 /// With `options.consensus_start` on, the default, the passes begin with the
 /// consensus start ([`ConsensusStart`]): every point in the solve but a held
 /// one is placed again by the consensus fit at the mismatch bound, read in
-/// rounds from the start's σ down, and the observations it names as
-/// disagreeing and the free points it finds no consensus for are set aside,
-/// where that lowers σ. A ranged point keeps its distance, an image most of
+/// rounds from the start's σ down, or from its lower quartile's where that is
+/// lower, and the observations it names as disagreeing and the free points it
+/// finds no consensus for are set aside, where that lowers σ. A ranged point keeps its distance, an image most of
 /// whose observations disagree keeps them, and a point holding an included
 /// protected observation is not read.
 ///
@@ -1090,19 +1105,61 @@ fn retriangulate_set_aside(
 
 /// One round of the consensus start, not yet applied: the rows and
 /// representations of the points it placed, the observations and points it
-/// sets aside, and the σ the state would read.
+/// sets aside, and the σ the state would read, at the median and at the
+/// lower quartile.
 struct ConsensusRound {
     rows: Vec<(usize, [f64; 3], bool)>,
     set_aside: Vec<usize>,
     points_set_aside: Vec<usize>,
     residuals: Vec<f64>,
     sigma_px: Option<f64>,
+    quartile_sigma_px: Option<f64>,
+}
+
+/// The capture's σ read at the [`CONSENSUS_START_QUANTILE`] quantile of the
+/// residual norms [`median_noise`] reads for its own σ, rather than at their
+/// median: that quantile divided by a Rayleigh's at the same share,
+/// `√(−2 ln(1 − q))`, and never under the keypoint resolution. Over residuals
+/// that are noise alone it estimates the σ the median does; where more than
+/// half of them come from mismatches, which the median then reads, it reads
+/// near the noise while more than a quarter of them are noise. `None` where
+/// there is no such residual.
+fn quartile_noise(
+    residuals: &[f64],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,
+    resolution: f64,
+) -> Option<f64> {
+    let mut norms: Vec<f64> = (0..obs_img.len())
+        .filter(|&o| {
+            residuals[o].is_finite()
+                && inclusion.solves(o, obs_pt[o] as usize)
+                && inclusion.images[obs_img[o] as usize] == ImageClass::Fitting
+        })
+        .map(|o| residuals[o])
+        .collect();
+    if norms.is_empty() {
+        return None;
+    }
+    let q = CONSENSUS_START_QUANTILE;
+    let per_sigma = (-2.0 * (1.0 - q).ln()).sqrt();
+    Some((quantile_in_place(&mut norms, q) / per_sigma).max(resolution))
+}
+
+/// The noise level a round of the consensus start reads its bound in: the
+/// lower of the median's σ and the lower quartile's. The two agree over
+/// residuals that are noise, and the quartile's is the lower where the median
+/// reads mismatches.
+fn consensus_bound_sigma(sigma: f64, quartile_sigma: Option<f64>) -> f64 {
+    quartile_sigma.map_or(sigma, |q| sigma.min(q))
 }
 
 /// The consensus start ([`ConsensusStart`]): rounds of the consensus fit over
 /// the free and ranged points in the solve, each at a bound of
 /// `options.mismatch.set_aside_sigmas` times the σ the last kept round, or the
-/// caller's start, reads, applied to `points`, `is_dir`, `inclusion` and
+/// caller's start, reads, or the lower quartile's σ there where that is lower
+/// ([`consensus_bound_sigma`]), applied to `points`, `is_dir`, `inclusion` and
 /// `residuals` where they lower σ. `None` where the start has no σ or the
 /// bound is not finite, and nothing is written.
 ///
@@ -1309,12 +1366,15 @@ fn run_consensus_start(
             resolution,
             &options.noise,
         )?;
+        let quartile_sigma_px =
+            quartile_noise(&trial_residuals, obs_img, obs_pt, &trial, resolution);
         Ok(ConsensusRound {
             rows,
             set_aside,
             points_set_aside,
             residuals: trial_residuals,
             sigma_px: noise.sigma_px,
+            quartile_sigma_px,
         })
     };
 
@@ -1327,9 +1387,11 @@ fn run_consensus_start(
         points_set_aside: Vec::new(),
     };
     let mut sigma = start_sigma;
+    let mut quartile_sigma = quartile_noise(residuals, obs_img, obs_pt, inclusion, resolution);
     let mut kept: Option<ConsensusRound> = None;
     for _ in 0..CONSENSUS_START_MAX_ROUNDS {
-        let bound_px = options.mismatch.set_aside_sigmas * sigma;
+        let bound_px =
+            options.mismatch.set_aside_sigmas * consensus_bound_sigma(sigma, quartile_sigma);
         if progress.is_cancelled() || !(bound_px.is_finite() && bound_px > 0.0) {
             break;
         }
@@ -1342,6 +1404,7 @@ fn run_consensus_start(
         };
         let falling = after < (1.0 - options.settled_sigma_fall) * sigma;
         sigma = after;
+        quartile_sigma = trial.quartile_sigma_px;
         kept = Some(trial);
         if !falling {
             break;
