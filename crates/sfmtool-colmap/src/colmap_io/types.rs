@@ -144,6 +144,11 @@ pub struct ColmapWriteData<'a> {
 }
 
 /// Camera model definitions: (model_id, model_name, num_params, param_names).
+///
+/// `param_names` is in the order of COLMAP's positional parameter array. The
+/// names are a copy of those in `sfmtool-core`'s camera model registry, which
+/// this crate does not depend on. The Python suite, which loads both crates,
+/// compares the two in `test_camera_model_parameter_names_rust_bindings.py`.
 const CAMERA_MODELS: &[(i32, &str, usize, &[&str])] = &[
     (
         0,

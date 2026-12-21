@@ -4,10 +4,20 @@
 """The camera model registry's parameter names as the bindings give them:
 `camera_model_parameter_names()`, `CameraIntrinsics.parameter_names` and
 `COLMAP_CAMERA_MODEL_NAMES` (specs/core/camera/camera-model-registry.md
-§ "Python")."""
+§ "Python"), and the copy of the names that `sfmtool-colmap` keeps, compared
+with the registry's (§ "Out of scope")."""
+
+import struct
+
+import numpy as np
+import pytest
 
 from sfmtool.camera.cameras import CAMERA_MODEL_NAMES
-from sfmtool.fileio import COLMAP_CAMERA_MODEL_NAMES
+from sfmtool.fileio import (
+    COLMAP_CAMERA_MODEL_NAMES,
+    read_colmap_binary,
+    write_colmap_binary,
+)
 from sfmtool.geometry import CameraIntrinsics, camera_model_parameter_names
 
 # The registry's `camera_models!` table in `registry.rs`, models and names in
@@ -166,8 +176,9 @@ def test_a_spline_camera_names_its_coefficients_by_index():
 
 
 def test_colmap_models_in_colmap_id_order():
-    """COLMAP's models, by COLMAP model ID, each a model of the registry; the
-    `--camera-model` vocabulary is exactly these."""
+    """COLMAP's models, by COLMAP model ID, are the registry's fixed-arity models
+    but the two COLMAP does not have; the `--camera-model` vocabulary is exactly
+    these."""
     assert COLMAP_CAMERA_MODEL_NAMES == (
         "SIMPLE_PINHOLE",
         "PINHOLE",
@@ -181,5 +192,51 @@ def test_colmap_models_in_colmap_id_order():
         "THIN_PRISM_FISHEYE",
         "RAD_TAN_THIN_PRISM_FISHEYE",
     )
-    assert set(COLMAP_CAMERA_MODEL_NAMES) <= set(camera_model_parameter_names())
+    not_in_colmap = {"EQUIRECTANGULAR", "EQUIDISTANT_FISHEYE"}
+    assert (
+        set(COLMAP_CAMERA_MODEL_NAMES)
+        == set(camera_model_parameter_names()) - not_in_colmap
+    )
     assert CAMERA_MODEL_NAMES == COLMAP_CAMERA_MODEL_NAMES
+
+
+@pytest.mark.parametrize("model", COLMAP_CAMERA_MODEL_NAMES)
+def test_colmap_parameter_array_is_in_the_registry_s_order(tmp_path, model):
+    """`sfmtool-colmap`'s `CAMERA_MODELS` gives a model the registry's parameter
+    names in the registry's order.
+
+    Each parameter's value is its position in the registry's list, so the
+    array in `cameras.bin` counts up from 1. The order is checked on the bytes,
+    since `read_colmap_binary` uses the same table as the writer and so gives an
+    equal camera whatever order the table has; reading the file back checks the
+    table's parameter count, which only the reader uses. A failure is fixed
+    without reordering `CAMERA_MODELS`, whose order is COLMAP's.
+    """
+    names = camera_model_parameter_names()[model]
+    values = [float(i) for i in range(1, len(names) + 1)]
+    camera = CameraIntrinsics(model, 640, 480, dict(zip(names, values)))
+    write_colmap_binary(
+        tmp_path,
+        {
+            "cameras": [camera],
+            "image_names": [],
+            "camera_indexes": np.zeros(0, np.uint32),
+            "quaternions_wxyz": np.zeros((0, 4)),
+            "translations_xyz": np.zeros((0, 3)),
+            "positions_xyz": np.zeros((0, 3)),
+            "colors_rgb": np.zeros((0, 3), np.uint8),
+            "reprojection_errors": np.zeros(0, np.float32),
+            "track_image_indexes": np.zeros(0, np.uint32),
+            "track_feature_indexes": np.zeros(0, np.uint32),
+            "track_point3d_indexes": np.zeros(0, np.uint32),
+            "keypoints_per_image": [],
+        },
+    )
+    # The camera count, then the camera's ID, model ID, width and height.
+    header = struct.Struct("<QIiQQ")
+    data = (tmp_path / "cameras.bin").read_bytes()
+    count, _, _, width, height = header.unpack_from(data)
+    assert (count, width, height) == (1, 640, 480)
+    assert np.frombuffer(data, "<f8", offset=header.size).tolist() == values
+    (read_back,) = read_colmap_binary(tmp_path)["cameras"]
+    assert (read_back.model, read_back.parameters) == (model, camera.parameters)
