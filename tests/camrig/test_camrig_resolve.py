@@ -383,6 +383,8 @@ def _camera_the_registry_refuses(case: str) -> dict:
     camera = _camera(270, 480)
     if case == "missing_parameter":
         del camera["parameters"]["focal_length_y"]
+    elif case == "unknown_parameter":
+        camera["parameters"]["radial_distortion_k1"] = 0.0
     elif case == "unknown_model":
         camera["model"] = "BOGUS"
     else:  # "no_parameters"
@@ -395,6 +397,10 @@ _REGISTRY_REFUSALS = [
     (
         "missing_parameter",
         "missing parameter 'focal_length_y' for camera model 'PINHOLE'",
+    ),
+    (
+        "unknown_parameter",
+        "unknown parameter 'radial_distortion_k1' for camera model 'PINHOLE'",
     ),
     ("unknown_model", "unknown camera model: BOGUS"),
     (

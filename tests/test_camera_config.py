@@ -546,18 +546,30 @@ class TestBuildIntrinsicsFromCameraConfig:
             )
 
     @pytest.mark.parametrize(
-        ("model", "drop", "message"),
+        ("model", "drop", "add", "message"),
         [
             (
                 "PINHOLE",
                 "focal_length_y",
+                None,
                 "^missing parameter 'focal_length_y' for camera model 'PINHOLE'$",
             ),
-            ("BOGUS", None, "^unknown camera model: BOGUS$"),
+            (
+                "PINHOLE",
+                None,
+                "radial_distortion_k1",
+                "^unknown parameter 'radial_distortion_k1' for camera model 'PINHOLE'$",
+            ),
+            ("BOGUS", None, None, "^unknown camera model: BOGUS$"),
         ],
     )
     def test_full_block_is_checked_by_the_camera_model_registry(
-        self, tmp_path: Path, model: str, drop: str | None, message: str
+        self,
+        tmp_path: Path,
+        model: str,
+        drop: str | None,
+        add: str | None,
+        message: str,
     ):
         """A full block whose model or parameters the camera-model registry
         refuses raises the binding's message, not a `KeyError` or a claim
@@ -577,6 +589,8 @@ class TestBuildIntrinsicsFromCameraConfig:
         }
         if drop is not None:
             del block["parameters"][drop]
+        if add is not None:
+            block["parameters"][add] = 0.0
         with pytest.raises(CameraConfigError, match=message):
             build_intrinsics_from_camera_config(
                 block, tmp_path / "absent.jpg", camera_model_override=None

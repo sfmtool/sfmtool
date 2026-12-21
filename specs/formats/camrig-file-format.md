@@ -256,12 +256,16 @@ A reader must reject a file that violates any of these constraints, rather
 than passing it through to a consumer — a file can be byte-intact (its
 content hashes verify) yet structurally invalid.
 
-Each camera's `parameters` key set is expected to match the key set its
-`model` defines. The format layer does not enforce this — `.camrig` carries
-no camera-model registry — so it is checked by the camera-model layer that
-consumes the rig, not by the `.camrig` reader. `sfm solve`, `sfm match` and
-`sfm to-colmap-db` check each camera they use against the registry before
-using it ([solve-command.md](../cli/reconstruction/solve-command.md)).
+Each camera's `parameters` key set must match the key set its `model`
+defines, with no key missing and none added. The format layer does not
+enforce this — `.camrig` carries no camera-model registry — so it is checked
+by the camera-model layer that consumes the rig, not by the `.camrig` reader:
+building a camera from the map refuses an unknown model, a missing parameter
+and a parameter the model does not define
+([camera-model-registry.md](../core/camera/camera-model-registry.md#the-registry)).
+`sfm solve`, `sfm match` and `sfm to-colmap-db` build each camera they use
+this way before using it
+([solve-command.md](../cli/reconstruction/solve-command.md)).
 
 - The pool should contain only *distinct* cameras; a writer is expected to
   deduplicate intrinsics so that, e.g., a 100 000-tile rig stores one camera.

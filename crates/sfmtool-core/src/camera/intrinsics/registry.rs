@@ -483,6 +483,17 @@ impl TryFrom<&SfmrCamera> for CameraIntrinsics {
             other => fixed_arity_from_sfmr(other, p)?,
         };
 
+        // Every key must be one the model defines: a key it does not is
+        // refused rather than dropped, since the camera would otherwise be
+        // read as something other than what its writer meant.
+        let names = model.parameter_names();
+        if let Some(unknown) = p.keys().find(|k| !names.iter().any(|n| n == k.as_str())) {
+            return Err(CameraIntrinsicsError::UnknownParameter {
+                model: m.to_string(),
+                parameter: unknown.clone(),
+            });
+        }
+
         Ok(CameraIntrinsics {
             model,
             width: cam.width,
