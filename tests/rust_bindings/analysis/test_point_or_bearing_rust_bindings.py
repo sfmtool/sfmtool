@@ -22,6 +22,7 @@ from sfmtool.analysis import (
     observed_rays,
 )
 from sfmtool.geometry import CameraIntrinsics
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 
 SCORE_KEYS = {
@@ -250,6 +251,23 @@ def test_reprojection_noise(seoul_bull_ground_truth_sfmr):
     assert noise["per_camera_observation_count"].sum() == noise["observation_count"]
     assert noise["observation_count"] == 1229
     assert noise["outlier_count"] == 4
+
+    # A progress receives the two phases and a count of the observations that
+    # ends at every observation; a cancelled one stops the call.
+    events = []
+    assert (
+        recon.reprojection_noise_px(progress=Progress(on_event=events.append)) == sigma
+    )
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["read pixels", "residuals"]
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    n_obs = len(recon.track_point_indexes)
+    assert counts[0] == (0, n_obs, "observations")
+    assert counts[-1] == (n_obs, n_obs, "observations")
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        recon.reprojection_noise(progress=cancelled)
 
 
 def _rays_by_hand(recon, sigma_px):

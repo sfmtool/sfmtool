@@ -8155,15 +8155,22 @@ fn a_fit_classifies_at_the_reconstructions_measured_noise() {
     }
     let edited = EditedReconstruction::new(Arc::new(recon));
     let measured = edited
-        .base_reprojection_noise_px()
+        .base_reprojection_noise_px(&Progress::none())
+        .expect("not cancelled")
         .expect("the fixture's finite point measures one");
     assert_eq!(
         Some(measured),
-        edited.base.reprojection_noise_px().expect("inline pixels"),
+        edited
+            .base
+            .reprojection_noise_px(&Progress::none())
+            .expect("inline pixels"),
         "the cached level is the base's own"
     );
     // A clone shares the measurement rather than taking its own.
-    assert_eq!(edited.clone().base_reprojection_noise_px(), Ok(measured));
+    assert_eq!(
+        edited.clone().base_reprojection_noise_px(&Progress::none()),
+        Ok(Ok(measured))
+    );
 
     let (bench, label) = bench_with_point(&edited, 0);
     let track = track_of(&bench, &label);
@@ -8187,7 +8194,10 @@ fn a_fit_classifies_at_the_reconstructions_measured_noise() {
     // a pixel or so, which the fit classifies at rather than refusing.
     let exact = edited_with_columns(&scene, WORLD);
     let resolution = crate::analysis::reprojection_noise::keypoint_resolution_px(&exact.base);
-    assert_eq!(exact.base_reprojection_noise_px(), Ok(resolution));
+    assert_eq!(
+        exact.base_reprojection_noise_px(&Progress::none()),
+        Ok(Ok(resolution))
+    );
     let (bench, label) = bench_with_point(&exact, 0);
     let (_, report) = fit(
         &track_of(&bench, &label),

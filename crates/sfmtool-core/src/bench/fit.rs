@@ -1171,7 +1171,7 @@ pub(super) fn fit_track(
     // The one classification every bench step that triangulates goes through, so
     // a fit cannot write a depth the geometry does not carry -- nor refuse a
     // track whose sightings have just given it one.
-    let sigma_px = noise_level(edited, options)?;
+    let sigma_px = noise_level(edited, options, progress)?;
     let (triangulation, rays) = triangulate_keypoints(&next, images, &ins, sigma_px)?;
     let (position, at_infinity, classification) = match range {
         None => {
@@ -1483,30 +1483,35 @@ fn fit_round(
 /// once measured. The measure is never finer than the base's keypoints can be
 /// stored at (`keypoint_resolution_px`), so keypoints at the exact projections
 /// of their points still weight their rays, as they do for reclassification
-/// and discovery.
+/// and discovery. A measurement reports through `progress`, and a cancelled
+/// one is [`FitError::Cancelled`].
 pub(super) fn noise_level(
     edited: &EditedReconstruction,
     options: &FitOptions,
+    progress: &Progress<'_>,
 ) -> Result<f64, FitError> {
-    stated_or_measured_noise(options.sigma_px, || edited.base_reprojection_noise_px())
-        .map_err(FitError::NoNoiseLevel)
+    stated_or_measured_noise(options.sigma_px, || {
+        edited.base_reprojection_noise_px(progress)
+    })?
+    .map_err(FitError::NoNoiseLevel)
 }
 
 /// The noise level `sigma_px` states where it is a finite positive number, a
 /// refusal where it is another number, and `measure`'s answer where it states
 /// none. The rule [`noise_level`] reads a fit's options by, shared with
 /// [`refit_points`](super::refit_points::refit_points), which measures the
-/// level once for every point it fits.
+/// level once for every point it fits. A cancelled measurement is the outer
+/// [`Cancelled`].
 pub(super) fn stated_or_measured_noise(
     sigma_px: Option<f64>,
-    measure: impl FnOnce() -> Result<f64, String>,
-) -> Result<f64, String> {
+    measure: impl FnOnce() -> Result<Result<f64, String>, Cancelled>,
+) -> Result<Result<f64, String>, Cancelled> {
     match sigma_px {
-        Some(s) if s.is_finite() && s > 0.0 => Ok(s),
-        Some(s) => Err(format!(
+        Some(s) if s.is_finite() && s > 0.0 => Ok(Ok(s)),
+        Some(s) => Ok(Err(format!(
             "a noise level of {} px weights no ray",
             crate::readable::Readable(s)
-        )),
+        ))),
         None => measure(),
     }
 }

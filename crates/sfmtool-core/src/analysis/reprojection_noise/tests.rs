@@ -12,6 +12,7 @@ use rand_distr::StandardNormal;
 use tempfile::TempDir;
 
 use crate::camera::{CameraIntrinsics, CameraModel};
+use crate::progress::Progress;
 use crate::{ObservationSource, SfmrReconstruction};
 
 /// The demo reconstruction with a second camera (the odd images use it) and an
@@ -125,18 +126,21 @@ pub(crate) fn as_sift_only(recon: &SfmrReconstruction, dir: &TempDir) -> SfmrRec
 #[test]
 fn recovers_a_known_noise_level() {
     let recon = noisy_demo(3000, [0.4, 0.4], 1);
-    let noise = recon.reprojection_noise().unwrap();
+    let noise = recon.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(noise.observation_count, 6000);
     let sigma = noise.sigma_px.unwrap();
     // 12,000 residual components: the RMS is within about 1% of 0.4.
     assert!((sigma - 0.4).abs() < 0.015, "sigma {sigma}");
-    assert_eq!(recon.reprojection_noise_px().unwrap(), Some(sigma));
+    assert_eq!(
+        recon.reprojection_noise_px(&Progress::none()).unwrap(),
+        Some(sigma)
+    );
 }
 
 #[test]
 fn measures_each_camera_separately() {
     let recon = noisy_demo(3000, [0.3, 0.9], 2);
-    let noise = recon.reprojection_noise().unwrap();
+    let noise = recon.reprojection_noise(&Progress::none()).unwrap();
     let [n0, n1] = [
         noise.per_camera_observation_count[0],
         noise.per_camera_observation_count[1],
@@ -154,14 +158,16 @@ fn measures_each_camera_separately() {
 #[test]
 fn every_observation_source_gives_the_same_value() {
     let recon = noisy_demo(200, [0.5, 0.5], 3);
-    let inline = recon.reprojection_noise().unwrap();
+    let inline = recon.reprojection_noise(&Progress::none()).unwrap();
     let embedded_recon = as_embedded(&recon);
     assert_eq!(embedded_recon.feature_source(), "embedded_patches");
-    let embedded = embedded_recon.reprojection_noise().unwrap();
+    let embedded = embedded_recon
+        .reprojection_noise(&Progress::none())
+        .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let sift_only = as_sift_only(&recon, &dir);
     assert!(sift_only.keypoints_xy().is_none());
-    let from_sift = sift_only.reprojection_noise().unwrap();
+    let from_sift = sift_only.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(inline, embedded);
     assert_eq!(inline, from_sift);
 }
@@ -172,13 +178,13 @@ fn a_sift_only_reconstruction_without_its_files_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let mut sift_only = as_sift_only(&recon, &dir);
     sift_only.workspace_dir = dir.path().join("elsewhere");
-    assert!(sift_only.reprojection_noise().is_err());
+    assert!(sift_only.reprojection_noise(&Progress::none()).is_err());
 }
 
 #[test]
 fn points_at_infinity_are_left_out() {
     let recon = noisy_demo(400, [0.5, 0.5], 5);
-    let before = recon.reprojection_noise().unwrap();
+    let before = recon.reprojection_noise(&Progress::none()).unwrap();
 
     // Demote every third point to a bearing whose observations are far off:
     // the measure then counts only the remaining finite points' observations,
@@ -208,7 +214,7 @@ fn points_at_infinity_are_left_out() {
         kept_sq += du * du + dv * dv;
         kept += 1;
     }
-    let after = demoted.reprojection_noise().unwrap();
+    let after = demoted.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(after.observation_count, kept);
     assert!(after.observation_count < before.observation_count);
     let expected = (kept_sq / (2 * kept) as f64).sqrt();
@@ -223,24 +229,27 @@ fn no_finite_point_gives_none() {
         point.w = 0.0;
     }
     recon.rebuild_derived_fields();
-    let noise = recon.reprojection_noise().unwrap();
+    let noise = recon.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(noise.sigma_px, None);
     assert_eq!(noise.observation_count, 0);
     assert_eq!(noise.per_camera_sigma_px, vec![None, None]);
     assert_eq!(noise.per_camera_observation_count, vec![0, 0]);
 
     let empty = SfmrReconstruction::demo(0);
-    assert_eq!(empty.reprojection_noise_px().unwrap(), None);
+    assert_eq!(
+        empty.reprojection_noise_px(&Progress::none()).unwrap(),
+        None
+    );
 }
 
 #[test]
 fn a_non_finite_pixel_is_left_out() {
     let mut recon = noisy_demo(50, [0.5, 0.5], 7);
-    let before = recon.reprojection_noise().unwrap();
+    let before = recon.reprojection_noise(&Progress::none()).unwrap();
     if let Some(k) = recon.point_set.keypoints_xy.as_mut() {
         k[[0, 0]] = f32::NAN;
     }
-    let after = recon.reprojection_noise().unwrap();
+    let after = recon.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(after.observation_count, before.observation_count - 1);
 }
 
@@ -255,7 +264,7 @@ fn set_keypoint(recon: &mut SfmrReconstruction, row: usize, xy: [f32; 2]) {
 #[test]
 fn a_gross_outlier_is_left_out_of_the_rms() {
     let clean = noisy_demo(1000, [0.5, 0.5], 8);
-    let before = clean.reprojection_noise().unwrap();
+    let before = clean.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(before.outlier_count, 0);
     assert_eq!(before.observation_count, 2000);
 
@@ -265,7 +274,7 @@ fn a_gross_outlier_is_left_out_of_the_rms() {
     let mut planted = clean.clone();
     let k = clean.keypoints_xy().unwrap();
     set_keypoint(&mut planted, 7, [k[[7, 0]] + 40.0, k[[7, 1]]]);
-    let after = planted.reprojection_noise().unwrap();
+    let after = planted.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(after.outlier_count, 1);
     assert_eq!(after.observation_count, 1999);
     let sigma = after.sigma_px.unwrap();
@@ -276,7 +285,7 @@ fn a_gross_outlier_is_left_out_of_the_rms() {
     let mut huge = clean.clone();
     set_keypoint(&mut huge, 3, [1.0e9, 1.0e9]);
     set_keypoint(&mut huge, 1500, [1.0e9, 1.0e9]);
-    let huge_noise = huge.reprojection_noise().unwrap();
+    let huge_noise = huge.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(huge_noise.outlier_count, 2);
     assert_eq!(huge_noise.observation_count, 1998);
     assert!((huge_noise.sigma_px.unwrap() - 0.5).abs() < 0.03);
@@ -288,7 +297,7 @@ fn the_gate_reads_each_cameras_own_spread() {
     // over both, camera 1's own tail would be cut; gated per camera, neither
     // loses an observation and both are recovered.
     let recon = noisy_demo(3000, [0.3, 0.9], 9);
-    let noise = recon.reprojection_noise().unwrap();
+    let noise = recon.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(noise.outlier_count, 0);
     let s1 = noise.per_camera_sigma_px[1].unwrap();
     assert!((s1 - 0.9).abs() < 0.04, "camera 1: {s1}");
@@ -317,11 +326,11 @@ fn an_observation_the_ray_construction_declines_is_left_out() {
         rolling_shutter: None,
     };
     observe(&mut recon, [0.5, 0.5], 10);
-    let before = recon.reprojection_noise().unwrap();
+    let before = recon.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(before.observation_count, 400);
 
     set_keypoint(&mut recon, 11, [960.0 + 500.0 * 0.85, 540.0]);
-    let after = recon.reprojection_noise().unwrap();
+    let after = recon.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(after.observation_count, 399);
     assert_eq!(after.outlier_count, 0);
 }
@@ -333,7 +342,7 @@ fn round_off_residuals_are_not_outliers() {
     // leaves every one in.
     let mut recon = SfmrReconstruction::demo(50);
     observe(&mut recon, [0.0, 0.0], 11);
-    let noise = recon.reprojection_noise().unwrap();
+    let noise = recon.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(noise.outlier_count, 0);
     assert_eq!(noise.observation_count, 100);
     assert!(noise.sigma_px.unwrap() < 1e-3);
@@ -362,7 +371,11 @@ fn residuals_are_read_through_each_images_intrinsics() {
     use crate::IntrinsicAdjustment;
     let mut recon = as_embedded(&noisy_demo(500, [0.0, 0.0], 3));
     adjust_and_reproject(&mut recon, varied_adjustment);
-    let sigma = recon.reprojection_noise().unwrap().sigma_px.unwrap();
+    let sigma = recon
+        .reprojection_noise(&Progress::none())
+        .unwrap()
+        .sigma_px
+        .unwrap();
     assert!(sigma < 1e-3, "sigma {sigma}");
     let mut scored = recon.clone();
     scored.recompute_point_errors().unwrap();
@@ -380,7 +393,11 @@ fn residuals_are_read_through_each_images_intrinsics() {
     for image in &mut shared.image_set.images {
         image.intrinsic_adjustment = IntrinsicAdjustment::default();
     }
-    let sigma = shared.reprojection_noise().unwrap().sigma_px.unwrap();
+    let sigma = shared
+        .reprojection_noise(&Progress::none())
+        .unwrap()
+        .sigma_px
+        .unwrap();
     assert!(sigma > 1.0, "sigma {sigma}");
 }
 
@@ -408,7 +425,7 @@ fn the_median_noise_recovers_a_known_level_and_is_not_moved_by_a_tail() {
         .median_noise_px(&crate::progress::Progress::none())
         .unwrap()
         .unwrap();
-    let rms = moved.reprojection_noise().unwrap();
+    let rms = moved.reprojection_noise(&Progress::none()).unwrap();
     assert_eq!(rms.outlier_count, 0, "the gate kept the tail");
     let rms = rms.sigma_px.unwrap();
     // A twentieth of the norms at about 2.8 px moves the median to the
@@ -483,7 +500,10 @@ fn the_median_noise_reads_points_at_infinity() {
     for row in finite {
         set_keypoint(&mut recon, row, [f32::NAN, f32::NAN]);
     }
-    assert_eq!(recon.reprojection_noise_px().unwrap(), None);
+    assert_eq!(
+        recon.reprojection_noise_px(&Progress::none()).unwrap(),
+        None
+    );
     let sigma = recon
         .median_noise_px(&crate::progress::Progress::none())
         .unwrap()
@@ -501,5 +521,81 @@ fn the_median_noise_reports_a_cancel() {
     assert!(matches!(
         recon.median_noise_px(&progress),
         Err(crate::reconstruction::ReconstructionError::Cancelled)
+    ));
+}
+
+// ── Progress and cancellation of the reprojection noise ─────────────────
+
+/// The reprojection noise reads its pixels in a `read pixels` phase, here
+/// from `.sift` files, then counts the observations in a `residuals` phase,
+/// from none up to every observation.
+#[test]
+fn the_reprojection_noise_reports_its_phases_and_counts() {
+    use crate::progress::Event;
+    use std::sync::Mutex;
+    let recon = noisy_demo(20, [0.5, 0.5], 14);
+    let dir = tempfile::tempdir().unwrap();
+    let sift_only = as_sift_only(&recon, &dir);
+    let entered = Mutex::new(Vec::new());
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| match event {
+        Event::Enter { phase, .. } => entered.lock().unwrap().push(phase.to_string()),
+        Event::Count { done, total, unit } => {
+            counts.lock().unwrap().push((done, total, unit.to_string()))
+        }
+        _ => {}
+    };
+    let noise = sift_only.reprojection_noise(&Progress::to(&sink)).unwrap();
+    assert_eq!(noise, recon.reprojection_noise(&Progress::none()).unwrap());
+    assert_eq!(entered.into_inner().unwrap(), ["read pixels", "residuals"]);
+    let total = recon.point_set.tracks.len() as u64;
+    assert_eq!(
+        counts.into_inner().unwrap(),
+        [
+            (0, Some(total), "observations".to_string()),
+            (total, Some(total), "observations".to_string()),
+        ]
+    );
+}
+
+/// A reprojection noise measurement cancelled at the start of either phase
+/// stops there and says so rather than answering, through both
+/// `reprojection_noise` and `reprojection_noise_px`.
+#[test]
+fn the_reprojection_noise_reports_a_cancel() {
+    use crate::progress::Event;
+    use crate::reconstruction::ReconstructionError;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    let recon = noisy_demo(20, [0.5, 0.5], 15);
+    for at in ["read pixels", "residuals"] {
+        let flag = AtomicBool::new(false);
+        let entered = Mutex::new(Vec::new());
+        let sink = |event: Event<'_>| {
+            if let Event::Enter { phase, .. } = event {
+                entered.lock().unwrap().push(phase.to_string());
+                if phase == at {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        };
+        let progress = Progress::to(&sink).cancelled_by(&flag);
+        assert!(
+            matches!(
+                recon.reprojection_noise(&progress),
+                Err(ReconstructionError::Cancelled)
+            ),
+            "cancelled at {at}"
+        );
+        assert_eq!(
+            entered.into_inner().unwrap().last().map(String::as_str),
+            Some(at),
+            "cancelled at {at}"
+        );
+    }
+    let flag = AtomicBool::new(true);
+    assert!(matches!(
+        recon.reprojection_noise_px(&Progress::none().cancelled_by(&flag)),
+        Err(ReconstructionError::Cancelled)
     ));
 }

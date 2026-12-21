@@ -24,6 +24,7 @@ use ndarray::Array2;
 use rayon::prelude::*;
 
 use crate::analysis::infinity::InfinityInputError;
+use crate::progress::Progress;
 use crate::readable::Readable;
 use crate::reconstruction::triangulation::point_or_bearing::{
     bearing_score_batch, check_batch_offsets, check_options, fit_point_and_bearing,
@@ -443,7 +444,7 @@ impl SfmrReconstruction {
         let sigma_px = match sigma_px {
             Some(s) => s,
             None => self
-                .reprojection_noise_from_pixels(&pixels)
+                .reprojection_noise_from_pixels(&pixels, &Progress::none())?
                 .sigma_px
                 .ok_or(PointOrBearingError::NoNoiseLevel)?,
         };

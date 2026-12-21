@@ -330,7 +330,7 @@ fn upgrade(
         stage: Stage::Track(TrackPayload::default()),
         ..track.clone()
     };
-    let sigma_px = noise_level(edited, options)?;
+    let sigma_px = noise_level(edited, options, progress)?;
     let (_, rays) = triangulate_in_seeds(&seeded, images, sigma_px)?;
     // A cluster holds no coordinate, so the point fit starts from nothing.
     let classification = classify(&rays, None, edited, options)?;

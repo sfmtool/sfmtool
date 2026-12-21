@@ -2445,12 +2445,37 @@ impl PySfmrReconstruction {
     /// ``REPROJECTION_NOISE_OUTLIER_GATE`` robust spreads of its camera's
     /// residuals. This is the default noise level of
     /// ``point_or_bearing_scores`` and ``classify_points_at_infinity``.
-    fn reprojection_noise_px(&self, py: Python<'_>) -> PyResult<Option<f64>> {
+    ///
+    /// Args:
+    ///     progress: A :class:`sfmtool.progress.Progress` that receives the
+    ///         phases ``read pixels`` and ``residuals``, the latter with a
+    ///         count of ``observations``; cancelling it stops the call. The
+    ///         call runs with the GIL released, and Ctrl+C, or an exception
+    ///         ``on_event`` raises, stops it and is raised from it.
+    ///
+    /// Raises:
+    ///     OSError: A ``.sift`` file the pixels come from could not be read.
+    ///     InterruptedError: ``progress`` was cancelled.
+    #[pyo3(signature = (*, progress = None))]
+    fn reprojection_noise_px(
+        &self,
+        py: Python<'_>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
+    ) -> PyResult<Option<f64>> {
+        use crate::progress::{run, Watch};
+
         let recon = &self.inner;
-        py.detach(|| recon.reprojection_noise_px()).map_err(os_err)
+        // The measure reports from the thread it runs on.
+        run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.reprojection_noise_px(p)
+        })?
+        .map_err(reconstruction_err)
     }
 
     /// ``reprojection_noise_px`` over all cameras and for each camera.
+    ///
+    /// Args:
+    ///     progress: As for ``reprojection_noise_px``.
     ///
     /// Returns:
     ///     A dict: ``sigma_px`` (float or ``None``), ``observation_count``
@@ -2459,9 +2484,24 @@ impl PySfmrReconstruction {
     ///     camera with no counted observation) and
     ///     ``per_camera_observation_count`` ``(C,)`` int64, indexed as the
     ///     reconstruction's cameras.
-    fn reprojection_noise(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    ///
+    /// Raises:
+    ///     OSError: A ``.sift`` file the pixels come from could not be read.
+    ///     InterruptedError: ``progress`` was cancelled.
+    #[pyo3(signature = (*, progress = None))]
+    fn reprojection_noise(
+        &self,
+        py: Python<'_>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
+    ) -> PyResult<Py<PyAny>> {
+        use crate::progress::{run, Watch};
+
         let recon = &self.inner;
-        let noise = py.detach(|| recon.reprojection_noise()).map_err(os_err)?;
+        // The measure reports from the thread it runs on.
+        let noise = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.reprojection_noise(p)
+        })?
+        .map_err(reconstruction_err)?;
         noise_to_py(py, &noise)
     }
 
@@ -2702,8 +2742,11 @@ impl PySfmrReconstruction {
     ///     sigma_px: Per-axis pixel noise to weight the rays by; measured from
     ///         the reconstruction's finite points when None.
     ///     progress: A :class:`sfmtool.progress.Progress` that receives the
-    ///         phases ``reading keypoints``, with a count of ``images`` read,
-    ///         ``clustering directions`` and ``deciding tracks``; cancelling
+    ///         phases ``measuring noise``, when ``sigma_px`` is None, with
+    ///         ``read pixels`` and ``residuals`` (a count of
+    ///         ``observations``) inside it, then ``reading keypoints``, with a
+    ///         count of ``images`` read, ``clustering directions`` and
+    ///         ``deciding tracks``; cancelling
     ///         it stops the call. The call runs with the GIL released, and
     ///         Ctrl+C, or an exception ``on_event`` raises, stops it and is
     ///         raised from it.

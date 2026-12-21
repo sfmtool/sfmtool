@@ -569,10 +569,11 @@ impl SfmrReconstruction {
     /// is the reconstruction unchanged, with a summary whose `sigma_px` is
     /// `None`.
     ///
-    /// `progress` receives the phases `reading keypoints`, with a count of
-    /// `images` read, `clustering directions` and `deciding tracks`. It is
-    /// checked for cancellation before each image is read and between the
-    /// phases.
+    /// `progress` receives the phases `measuring noise`, when `sigma_px` is
+    /// `None`, with the phases [`reprojection_noise`](Self::reprojection_noise)
+    /// reports inside it, then `reading keypoints`, with a count of `images`
+    /// read, `clustering directions` and `deciding tracks`. It is checked for
+    /// cancellation before each image is read and between the phases.
     ///
     /// # Errors
     ///
@@ -624,7 +625,10 @@ impl SfmrReconstruction {
         let sigma = match sigma_px {
             Some(s) => s,
             None => {
-                let noise = self.reprojection_noise()?;
+                let noise = {
+                    let phase = progress.phase("measuring noise");
+                    self.reprojection_noise(&phase)?
+                };
                 let measured = noise.sigma_px;
                 summary.noise = Some(noise);
                 match measured {

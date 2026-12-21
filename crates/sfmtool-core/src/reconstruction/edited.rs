@@ -30,7 +30,7 @@ use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
 use crate::patch::cloud::{split_halfvec, OrientedPatch};
 use crate::patch::normal_refine::ProjectedImage;
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Progress};
 
 use super::data::{
     carry_patch_surface_rows, carry_visibility_row, ImageSet, ObservationReading,
@@ -720,7 +720,8 @@ fn is_camera_sized(view: &ProjectedImage<'_>) -> bool {
 /// once. See [`EditedReconstruction::base_reprojection_noise_px`].
 #[derive(Default)]
 struct BaseMeasures {
-    /// `reprojection_noise_px`, or why there is none, as a sentence.
+    /// `reprojection_noise_px`, or why there is none, as a sentence, kept
+    /// only once a measurement completed.
     noise_px: OnceLock<Result<f64, String>>,
     /// `median_noise_px`, kept only once a measurement completed.
     median_noise_px: OnceLock<Option<f64>>,
@@ -817,9 +818,18 @@ fn constraints_agree(
 /// `recon`'s reprojection noise level, in px, or a sentence saying why it has
 /// none: the measure [`EditedReconstruction::base_reprojection_noise_px`] keeps
 /// for a base, taken on a plain value by a caller that has no
-/// `EditedReconstruction` to keep it in.
-pub(crate) fn reprojection_noise_level(recon: &SfmrReconstruction) -> Result<f64, String> {
-    match recon.reprojection_noise_px() {
+/// `EditedReconstruction` to keep it in. Measured through `progress`, as
+/// [`SfmrReconstruction::reprojection_noise`] is.
+///
+/// # Errors
+///
+/// [`Cancelled`] where `progress` was cancelled, which is no answer about the
+/// noise level, so it is not one of the sentences.
+pub(crate) fn reprojection_noise_level(
+    recon: &SfmrReconstruction,
+    progress: &Progress<'_>,
+) -> Result<Result<f64, String>, Cancelled> {
+    Ok(match recon.reprojection_noise_px(progress) {
         Ok(Some(s)) if s.is_finite() => Ok(s),
         Ok(Some(s)) => Err(format!(
             "the reconstruction's reprojection noise measures {s} px"
@@ -829,8 +839,9 @@ pub(crate) fn reprojection_noise_level(recon: &SfmrReconstruction) -> Result<f64
                          measure the reprojection noise from"
                 .to_string(),
         ),
+        Err(ReconstructionError::Cancelled) => return Err(Cancelled),
         Err(e) => Err(format!("the reprojection noise could not be measured: {e}")),
-    }
+    })
 }
 
 impl EditedReconstruction {
@@ -889,8 +900,9 @@ impl EditedReconstruction {
 
     /// The base's reprojection noise level, in px: its
     /// [`reprojection_noise_px`](SfmrReconstruction::reprojection_noise_px),
-    /// measured on the first call and kept for every version that shares this
-    /// base.
+    /// measured through `progress` on the first call that completes and kept
+    /// for every later call on a version that shares this base, which reads
+    /// no progress.
     ///
     /// The noise level the bench weights a track's rays by in the
     /// point-or-bearing test. It is the base's and not this version's because a
@@ -900,20 +912,30 @@ impl EditedReconstruction {
     /// than once per edit. A new base (a load, a materialisation, a whole-value
     /// edit) starts with none.
     ///
-    /// # Errors
-    ///
-    /// A sentence saying why there is no level: no observation of a finite
-    /// point to measure it from, or pixels that could not be read (a
-    /// `sift_files` base without its `.sift` files). The error is kept too, so
-    /// a base without a level does not re-read its `.sift` files on every call.
     /// A base whose keypoints sit at the exact projections of its points
     /// measures the resolution an `f32` keypoint is stored at
     /// ([`keypoint_resolution_px`](crate::analysis::reprojection_noise::keypoint_resolution_px)).
-    pub fn base_reprojection_noise_px(&self) -> Result<f64, String> {
-        self.base_measures
-            .noise_px
-            .get_or_init(|| reprojection_noise_level(&self.base))
-            .clone()
+    ///
+    /// # Errors
+    ///
+    /// The inner `Err` is a sentence saying why there is no level: no
+    /// observation of a finite point to measure it from, or pixels that could
+    /// not be read (a `sift_files` base without its `.sift` files). It is kept
+    /// too, so a base without a level does not re-read its `.sift` files on
+    /// every call. The outer [`Cancelled`] is a call whose `progress` was
+    /// cancelled; it keeps nothing, so the next call measures again.
+    pub fn base_reprojection_noise_px(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Result<f64, String>, Cancelled> {
+        let kept = &self.base_measures.noise_px;
+        if let Some(level) = kept.get() {
+            return Ok(level.clone());
+        }
+        let level = reprojection_noise_level(&self.base, progress)?;
+        // Another thread may have kept one meanwhile; both measured the same
+        // base, so either answer is the one kept.
+        Ok(kept.get_or_init(|| level).clone())
     }
 
     /// The base's median noise, in px: its

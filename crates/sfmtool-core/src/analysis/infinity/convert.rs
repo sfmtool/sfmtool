@@ -25,6 +25,7 @@ use crate::analysis::point_or_bearing::{
 };
 use crate::analysis::reprojection_noise::ReprojectionNoise;
 use crate::numeric::median_in_place;
+use crate::progress::Progress;
 use crate::reconstruction::data::{count_points_at_infinity, observation_reprojection_error};
 use crate::reconstruction::triangulation::{
     bearing_score_batch, is_finite, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
@@ -331,7 +332,7 @@ impl SfmrReconstruction {
         let sigma = match sigma_px {
             Some(s) => s,
             None => {
-                let noise = self.reprojection_noise_from_pixels(&pixels);
+                let noise = self.reprojection_noise_from_pixels(&pixels, &Progress::none())?;
                 let measured = noise.sigma_px;
                 summary.noise = Some(noise);
                 match measured {
