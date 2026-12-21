@@ -205,9 +205,9 @@ every field, the per-observation, per-image and per-point columns
 included, whether the test was read or stored, and at either thread
 count. The dino ground truth has enough views that the noise-floor fit
 reads a sample of its texel rows, chosen by a hash, and the floors it
-fitted were the same at every thread count. At this commit a run's result depends only
-on its input; the different bar came from a difference in that run's input
-or build, not from the run. The bars are not those of the
+fitted were the same at both thread counts. At this commit a run's result
+depends only on its input; the different bar came from a difference in that
+run's input or build, not from the run. The bars are not those of the
 tables above, which are of the step of 2026-12-17: the colour test has
 changed since. The test
 `the_step_gives_the_same_result_on_one_thread_as_on_four` in
