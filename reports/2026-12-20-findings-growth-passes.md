@@ -72,3 +72,10 @@ that switched growth, and each candidate, by environment variable.
 - Proposed fix: say in both places that the images growth rejected were posed by the neighbour-initialised fallback, tens of pixels off, as the previous finding measures.
 - Effort: small.
 - Risk: none (specs only).
+
+**No test reads the consensus start's second round at the quartile its first round left**
+- Location: `crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes.rs` (`run_consensus_start`, the line `quartile_sigma = trial.quartile_sigma_px;`); `crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes/tests/consensus_start.rs`.
+- Problem: each round after the first reads its bound in the lower of the σs the kept round before it left, at the median and at the lower quartile. With that line removed, so that every later round reads the start's quartile σ, all seven consensus-start tests still pass: in their scenes the first round brings the median's σ to the noise, and the lower of the two σs is then the median's either way. The case the line is for, a start whose median still reads mismatches after the first round, has no test.
+- Proposed fix: a test scene where the first round leaves more than half the residuals as mismatches, asserting the second bound against the σs read at the first round's state.
+- Effort: small.
+- Risk: none (a test only).
