@@ -62,6 +62,14 @@ def test_image_adjustment_methods_are_on_the_reconstruction():
         assert not hasattr(reconstruction, name), name
 
 
+def test_image_table_edits_are_on_the_reconstruction():
+    """Adding images and sorting them by name are methods of
+    `SfmrReconstruction`, not functions of the submodule."""
+    for name in ("add_images", "sort_images_by_name"):
+        assert callable(getattr(reconstruction.SfmrReconstruction, name, None)), name
+        assert not hasattr(reconstruction, name), name
+
+
 def test_measurement_endpoint_methods_are_on_the_reconstruction():
     """Resolving measurement endpoints, and the scale the resolved distance
     measurements give, are methods of `SfmrReconstruction`, not functions of

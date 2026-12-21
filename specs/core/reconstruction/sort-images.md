@@ -67,6 +67,21 @@ if !images_in_name_order(&recon.image_set) {
 }
 ```
 
+### Python binding
+
+`sort_images_by_name` is bound as `SfmrReconstruction.sort_images_by_name`
+([sort_images.rs](../../../crates/sfmtool-py/src/reconstruction/sort_images.rs)),
+so the edit the viewer runs is available offline:
+
+```python
+sorted_recon, new_indexes = recon.sort_images_by_name()
+```
+
+`new_indexes` is a `(N,)` uint32 array, `SortedImages::new_indexes`. It leaves
+this reconstruction as it was, and a rig raises `ValueError` with the error's
+message. `images_in_name_order` is not bound: the images are in order exactly when
+`sfmtool.workspace.image_name_order(recon.image_names)` is the identity.
+
 ## The order
 
 The image name order is `sfmtool_archive_io::compare_image_names`
@@ -140,3 +155,8 @@ names that plain string order sorts otherwise, with the `.sift` hashes of a
 `sift_files` value following; and the kerry_park rig is refused.
 `bench/tests/delete_image.rs` and `bench/tests/measurement.rs` check the
 bench's renumbering.
+
+[`test_add_and_sort_images_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_add_and_sort_images_rust_bindings.py)
+checks the binding: the seoul_bull v02 ground truth's images reversed and
+sorted back, with `new_indexes` and every pose and point as they were, images
+in order returning the identity and the content hash, and the rig refused.

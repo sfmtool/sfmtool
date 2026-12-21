@@ -7,12 +7,14 @@
 //! their index effect in, and the `RangeExpr` integer-range parser used for
 //! image/frame selection, plus the rule-carrying triangulation of a track set,
 //! the point-subset selection over track arrays, the per-camera release checks
-//! of bundle adjustment and the
+//! of bundle adjustment, the image-table edits (adding images and sorting them
+//! by name) and the
 //! `DemoScene` that renders a known scene and writes down its reconstruction.
 
 use pyo3::prelude::*;
 
 pub mod add_image_to_tracks;
+pub mod add_images;
 pub mod bundle_adjust;
 pub mod clone;
 pub mod demo_scene;
@@ -25,6 +27,7 @@ pub mod range_expr;
 pub mod read_texel_agreement;
 pub mod render_patch_surfaces;
 pub mod sfmr_reconstruction;
+pub mod sort_images;
 pub mod switch_camera_model;
 pub mod triangulate_points;
 
