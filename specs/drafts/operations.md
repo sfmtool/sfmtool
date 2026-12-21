@@ -7,7 +7,7 @@
 [python-bindings.md](../python-bindings.md) and
 the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
-Nothing in it is built. Agreed with the maintainer in conversation: an
+Nothing in it is built. Decided by the maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
 callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
 is derived from that definition; an op's settings are described by a small
@@ -852,6 +852,13 @@ plain values only, never a reference to another step, so an op is a function
 of its inputs and its params, is tested by calling it with values, and is
 called the same way whether or not its params came from a pipeline.
 
+Pipelines would be used by `sfm xform`, by a possible MCP `run_pipeline` tool,
+and by a viewer *Copy as pipeline* on the Action Log, which writes the edits
+of a run of versions as a pipeline. That last overlaps with
+[session-recording.md](session-recording.md), whose records store the
+operation each edit resolved to and its parameters; an op id and its params
+value are that record's natural form.
+
 ### What a step records about its params
 
 Each step's resolved params record, for every key, its value and its source:
@@ -896,13 +903,6 @@ The steps are a list rather than an object keyed by op because a chain can
 run one op twice. The file is written after the output `.sfmr` is saved, so
 it describes a file that exists; a run that fails or is interrupted writes
 none. The console output does not change.
-
-Pipelines would be used by `sfm xform`, by a possible MCP `run_pipeline` tool,
-and by a viewer *Copy as pipeline* on the Action Log, which writes the edits
-of a run of versions as a pipeline. That last overlaps with
-[session-recording.md](session-recording.md), whose records store the
-operation each edit resolved to and its parameters; an op id and its params
-value are that record's natural form.
 
 ## Scope
 
@@ -958,10 +958,9 @@ value are that record's natural form.
   file for settings and flags that name an op only. A binding has the same
   question: one option is `KEY=@STEP.FIELD` in a step's `key=value` list, a
   shorthand that compiles to `{ "from": "STEP.FIELD" }`, with `STEP` the
-  earlier step's `id`, where a key whose
-  value is a path (`report` of `--fill-surface-gaps`, `wspath` of
-  `--minimal`) takes no `@` value, so that no path that works today stops
-  working.
+  earlier step's `id`. A key whose value is a path (`report` of
+  `--fill-surface-gaps`, `wspath` of `--minimal`) would take no `@` value,
+  so that no path that works today stops working.
 - **A removal of images and the stored colour test.** Whether
   `subset_by_image_indices` reads the colour test again, which needs the
   photographs, or clears it, so that the next op that needs it reads its own
