@@ -101,14 +101,16 @@ budget (`max_images`, default 14). Finish with the adjustment in passes
 ([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)) over
 the posed set at fixed `f0`, at `RotationInitOptions::passes`, the passes'
 defaults with the consensus start unless the caller changes them. On the
-synthetic far-field scenes without mismatches the passes end at the
-schedule's rotations, to 0.001°. Where 10% of the keypoints are moved to
-random pixels and the core is only the seed pair, they end within 0.012° of
-the pair's relative rotation, where the schedule the adjustment ran before
+synthetic far-field scenes without mismatches the passes end within 0.001°
+of the schedule's median rotation error on every scene but one whose core is
+the seed pair, where they end at 0.038° against the schedule's 0.048°. Where
+10% of the keypoints are moved to random pixels and the core is only the
+seed pair, they end within 0.012° of the pair's relative rotation, where the schedule the adjustment ran before
 turned one such pair by 5.7°; on the ten-image cores with mismatches the
 consensus start keeps every rotation within 0.04°, where the passes without
 it turned one core's images by up to 13°
-([bundle-adjustment-measurements.md § The rotation initialisation on the passes](bundle-adjustment-measurements.md#the-rotation-initialisation-on-the-passes)).
+([bundle-adjustment-measurements.md § The rotation initialisation on the passes](bundle-adjustment-measurements.md#the-rotation-initialisation-on-the-passes),
+§ [The consensus start's bound from the lower quartile](bundle-adjustment-measurements.md#the-consensus-starts-bound-from-the-lower-quartile)).
 `RotationInitOptions::schedule`, `None` by default, runs the staged kernel
 under the schedule it gives instead, as the finishing adjustment ran before
 the passes; it remains until the schedule's types are removed

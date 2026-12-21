@@ -1129,9 +1129,10 @@ pub struct AdjustmentPassesOptions {
 }
 
 pub const CONSENSUS_START_MAX_ROUNDS: usize = 4;
+pub const CONSENSUS_START_QUANTILE: f64 = 0.25; // the lower quartile, the start's second σ
 
 pub struct ConsensusStart {
-    pub start_sigma_px: f64,          // σ at the caller's start, which the first bound is read in
+    pub start_sigma_px: f64,          // σ at the caller's start; the first bound is read in it or its lower quartile's
     pub bounds_px: Vec<f64>,          // each round's bound; the last may be a round that was dropped
     pub sigma_px: Option<f64>,        // σ at the state kept; None where no round lowered it
     pub placed: Vec<usize>,           // points whose row or representation it changed
@@ -1266,6 +1267,32 @@ noise; on the measured starts the fourth round was sometimes still falling,
 and the passes' own solves took σ the rest of the way. Each
 round places the points from the caller's rows and inclusion, so the kept
 round's decisions replace the start's whole.
+
+Each round's σ is read twice over the same residuals: at their median, as
+`median_noise` reads it, and at their lower quartile
+(`CONSENSUS_START_QUANTILE`), divided by a Rayleigh's quartile,
+`√(−2 ln 0.75)`, and floored at the keypoint resolution as the median's is.
+The bound is read in the lower of the two. Over residuals that are noise the
+two estimate the same σ. Where more than half the residuals come from
+mismatches, as when growth's refill has placed most points through moved
+keypoints, the median reads the mismatches, and a bound of five times it can
+pass nearly every pixel in the frame: the round then places each point
+through the same observations, σ falls by less than `settled_sigma_fall`, and
+the start would end hundreds of times above the noise. The lower quartile
+still reads the residuals of the points no mismatch pulled, so the bound
+starts near the noise: on growth's synthetic arc of 72° with 30% of keypoints
+moved the start's σ was 178.7 px and its lower quartile's 0.76 px, a first
+round at 3.8 px brought σ to 0.16 px, and growth, run on the passes in a
+measurement build, registered every image on all 24 draws of that arc, where
+it had on 13
+([bundle-adjustment-measurements.md § The consensus start's bound from the
+lower quartile](bundle-adjustment-measurements.md#the-consensus-starts-bound-from-the-lower-quartile)).
+On real residuals, whose tails are heavier than noise's, the quartile's σ is
+often a little lower than the median's, so the bound is a little tighter
+than five times σ: on the test data's files the first bound fell by 5% to
+13%, the start set aside more observations, 102 on Kerry Park `_v02`, where
+with the median's bound alone no round lowered σ, and the answers moved by
+at most two thirds of the distance the adjustment itself moved the poses.
 
 Four things keep the start from changing what it should not. A held point is
 not read; a ranged point keeps its distance and, with no consensus, its row,

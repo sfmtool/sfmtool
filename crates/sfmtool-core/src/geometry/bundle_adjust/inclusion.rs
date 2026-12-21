@@ -25,7 +25,7 @@ mod passes;
 mod resection;
 pub use passes::{
     bundle_adjust_in_passes, AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions,
-    ConsensusStart, PassReport, PassesEnd, CONSENSUS_START_MAX_ROUNDS,
+    ConsensusStart, PassReport, PassesEnd, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
     DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 pub use resection::{

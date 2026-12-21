@@ -59,7 +59,7 @@ pub use inclusion::{
     ImageClassification, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
     MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointInclusion,
     StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
-    CONSENSUS_START_MAX_ROUNDS, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
+    CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 mod reduced_system;
 use reduced_system::{
