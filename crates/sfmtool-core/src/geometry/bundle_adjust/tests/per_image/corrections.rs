@@ -539,8 +539,8 @@ fn corrections_that_do_not_vary_derive_the_floor() {
     // Every image through the camera itself, on nearly exact pixels: the
     // spreads round to nothing, and both widths are the floor. (The solve
     // derives its widths once, from its first round under the loose prior,
-    // where the corrections take up the pixel noise: at 0.3 px of noise they
-    // spread 3.7e-4, over the floor of 1e-4.)
+    // where the corrections take up the pixel noise: at 0.3 px of noise the
+    // rolling-shutter rates spread 3.6e-4, over the floor of 1e-4.)
     let truth = spline_pinhole();
     let scanlines = RollingShutterScanlines::Columns;
     let planted = vec![IntrinsicAdjustment::default(); 30];
@@ -588,6 +588,8 @@ fn fixed_widths_cover_the_corrections() {
         Some(&options),
         &settings(),
     );
+    // Fixed widths have nothing to derive, so the solve runs its round once.
+    assert_eq!(out.rounds.len(), 1);
     let prior = out.image_priors[0].unwrap();
     assert!(!prior.derived);
     assert_eq!(prior.widths.radial_bspline, fixed.radial_bspline);

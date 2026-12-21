@@ -19,7 +19,8 @@ change.
   the loose prior, and every solve, a pass's included, starts again from the
   loose prior. On the test's scene of 30 images whose radial corrections and
   rolling-shutter rates are all zero, at 0.3 px of pixel noise, the derived
-  radial width is 3.6e-4 after one plain solve, 3.7e-4 after the passes and
+  rolling-shutter width is 3.6e-4 after one plain solve (the radial
+  width reaches the floor), 3.7e-4 after the passes and
   3.7e-4 after three plain solves in sequence, against the floor of 1e-4 that
   the default trim schedule's three rounds, deriving before each of its later
   rounds, reached. The test now runs at 0.02 px of noise, where one derivation

@@ -63,7 +63,7 @@ fn staged() -> Vec<BundleSolveOptions> {
 
 /// How a test adjusts: one plain solve, plain solves in sequence, or the
 /// passes from every observation included. A helper takes `impl Into<Adjust>`,
-/// so a test passes `&settings()`, `&staged()` or `&staged()`.
+/// so a test passes `&settings()`, `&staged()` or `&passes()`.
 #[derive(Clone, Debug)]
 enum Adjust {
     Solve(BundleSolveOptions),
@@ -5115,9 +5115,9 @@ fn free_points_cross_in_both_directions() {
 /// Ten cameras on the arc of [`make_scene`] over 300 points: enough structure
 /// that a single far track cannot bend the poses toward the representation it
 /// carries, so its verdict reads its own rays. (Over the six cameras and forty
-/// points of [`make_scene`], one round's solve bends the poses by up to half a
-/// degree to fit a far track as whichever of a point or a direction it was
-/// given, and the next re-estimation reads that bend back.)
+/// points of [`make_scene`], a solve bends the poses by up to half a degree
+/// to fit a far track as whichever of a point or a direction it was given, and
+/// the verdict then reads that bend rather than the track's own rays.)
 fn make_dense_scene() -> Scene {
     make_scene_cam(simple_pinhole(500.0), 10, 300)
 }
@@ -7498,7 +7498,8 @@ fn track_residuals(s: &Scene, row: [f64; 3], dir: bool) -> Vec<f64> {
 /// its track past the re-estimation's bound (the passes' mismatch bound). The
 /// mean ray then costs least by reprojecting one observation under the bound,
 /// which is too few for the track test to re-admit the point, so taking it
-/// would hand the caller a direction the test never read. The position stands; with a `min_track` of one the same ray is taken.
+/// would hand the caller a direction the test never read. The position
+/// stands; with a `min_track` of one the same ray is taken.
 #[test]
 fn a_change_of_representation_needs_min_track_observations_under_the_bound() {
     // A far direction, its keypoints pushed 30 px apart in alternating

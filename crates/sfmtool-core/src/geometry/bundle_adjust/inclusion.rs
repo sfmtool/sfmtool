@@ -85,8 +85,9 @@ impl BundleSolveOptions {
 /// that adjustment applied, and the adjustment is held unless a per-image
 /// release below moves it. Poses and points are refined in place.
 ///
-/// No point is dropped for a short track and no point is re-triangulated. The one inclusion decision the solve makes
-/// is the guard, read once from the residuals at the start: an included
+/// No point is dropped for a short track and no point is re-triangulated.
+/// The one inclusion decision the solve makes is the guard, read once from the
+/// residuals at the start: an included
 /// observation at or over `options.guard_sigmas · sigma_px` is set aside, and
 /// with the default `f64::INFINITY` none is. An observation with no valid
 /// residual at the start, whose point is not finite, does not project or is

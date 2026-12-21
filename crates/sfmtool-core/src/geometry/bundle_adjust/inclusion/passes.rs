@@ -43,8 +43,8 @@ mod tests;
 /// The default loss scales of the passes' solves, in units of the noise level:
 /// the first pass's, the second's, and every later pass's: 5, 2 and 1 px at a
 /// noise level of 1/8 px, the loss scales the adjustment ran at before the
-/// passes. Measured: no other sequence tried moved the worst rotation error by more than about
-/// 0.05° (`specs/core/geometry/bundle-adjustment-measurements.md` § "The passes'
+/// passes. Measured: no other sequence tried moved the worst rotation error
+/// by more than about 0.05° (`specs/core/geometry/bundle-adjustment-measurements.md` § "The passes'
 /// defaults").
 pub const DEFAULT_PASS_LOSS_SCALE_SIGMAS: [f64; 3] = [40.0, 16.0, 8.0];
 
