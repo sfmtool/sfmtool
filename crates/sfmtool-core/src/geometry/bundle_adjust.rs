@@ -3325,11 +3325,13 @@ pub struct RoundReport {
     /// observations at the round's loss scale, the per-image prior with its
     /// mean holds, and the released splines' penalty).
     pub start_cost: f64,
-    /// The same cost at the state the round ended at: the last value it
-    /// reported as [`COST_VALUE`], which is the cost of the last step it
-    /// accepted, so a cancelled iteration does not change it. It is never above
-    /// `start_cost` but where a trend-regularized spline is released, whose
-    /// penalty the first iteration restates after `start_cost` is read. Two
+    /// The same cost at the state the round ended at: the cost of the last
+    /// step it accepted, which is the last value it reported as
+    /// [`COST_VALUE`], so a cancelled iteration does not change it. It is never
+    /// above `start_cost` but where a trend-regularized spline is released,
+    /// whose penalty the first iteration restates after `start_cost` is read;
+    /// a first iteration cancelled after that restatement leaves the restated
+    /// cost here, which the round did not report as [`COST_VALUE`]. Two
     /// rounds' costs are not comparable: each is over its own kept
     /// observations at its own loss scale.
     pub cost: f64,

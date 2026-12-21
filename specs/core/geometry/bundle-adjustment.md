@@ -61,7 +61,8 @@ The kernel lives in
 (`bundle_adjust`, `BaCameras`, `BaSchedule`, `BundleAdjustment`,
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
 `ImagePrior`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
-`FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundReport`, `RoundEnd`),
+`FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundReport`,
+`RoundEnd`),
 bound as `sfmtool.geometry.bundle_adjust`. The reduced camera system of its LM
 solve, its normal equations, Schur elimination and factorization, is in
 [bundle_adjust/reduced_system.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/reduced_system.rs),
@@ -262,19 +263,22 @@ first iteration; and `COST_VALUE`, the cost its damping ladder compares (the
 robust data cost over the kept observations at the round's loss scale, the
 per-image prior with its mean holds and the spline penalty, in px²), once before
 the first iteration and once at the end of each. The cost never rises within a
-round and stays where it was after an iteration whose ladder found no downhill
-step. Divided by the round's `σ_n²` it is in the units the scanlines race
-compares; two solves' costs compare directly only within one round and over
-the same kept observations. A caller comparing two solves as they run reads
-them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)).
+round but at a trend-regularized spline's restatement, below, and stays where
+it was after an iteration whose ladder found no downhill step. Divided by the
+round's `σ_n²` it is in the units the scanlines race compares; two solves'
+costs compare directly only within one round and over the same kept
+observations. A caller comparing two solves as they run reads them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)).
 The result keeps them per round in `BundleAdjustment::rounds`, for a caller
 that reads the result rather than the run: a `RoundReport`'s
 `kept_observations` and `sigma_px` are the round's `KEPT_VALUE` and
 `NOISE_VALUE` (`None` without a per-image release), its `start_cost` the
-round's first `COST_VALUE` and its `cost` its last, the cost of the last step
-it accepted. A trend-regularized spline's penalty is restated in the round's
-first iteration, after the first `COST_VALUE`, so only there can a round's
-`cost` be above its `start_cost`. It is also how the solve is asked to stop. The
+round's first `COST_VALUE` and its `cost` the cost of the last step it
+accepted, which is its last `COST_VALUE`. A trend-regularized spline's penalty
+is restated in the round's first iteration, after the first `COST_VALUE`, so
+only there can a round's `cost` be above its `start_cost`, and a first
+iteration cancelled after that restatement leaves in `cost` the restated cost,
+which the round did not report. `progress` is also how the solve is asked to
+stop. The
 solve polls it between rounds, at the top of each LM iteration, at the top of
 each rung of the damping ladder, every 1024 points inside the Schur elimination
 (`CANCEL_POLL_POINTS`, in each of its parallel tasks), and before each
