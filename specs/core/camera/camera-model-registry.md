@@ -145,14 +145,16 @@ reads and writes them around the registry's.
 
 `TryFrom<&SfmrCamera>` refuses a map that is not exactly its model's: a name
 not in the table is `UnknownModel`, a key the model needs and the map lacks is
-`MissingParameter`, a value the model cannot accept is `InvalidParameter`, and
-a key the model does not define is `UnknownParameter`, checked against
-`CameraModel::parameter_names()` once the model is read. A key it does not
-define is refused rather than dropped, so a camera is never read as something
-other than what its writer meant. Every reader of a camera map goes through
-this conversion: the `.sfmr` reader, COLMAP import, `CameraIntrinsics.from_dict`
-and the `CameraIntrinsics` constructor in Python, and the `.camrig` cameras a
-solve uses.
+`MissingParameter`, a value the model cannot accept is `InvalidParameter`, as
+is a `bspline_c*` key that is not one of a spline model's declared
+coefficients, and any other key the model does not define is
+`UnknownParameter`, checked against `CameraModel::parameter_names()` once the
+model is read. A key the model does not define is refused rather than
+dropped, so a camera is never read as something other than what its writer
+meant. Every camera built from a map goes through this conversion: in the
+`.sfmr` reader, COLMAP import, `CameraIntrinsics.from_dict` and the
+`CameraIntrinsics` constructor in Python, and for the `.camrig` cameras a
+solve uses, which the `.camrig` reader itself does not check.
 
 ### What the compiler enforces
 
