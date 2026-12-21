@@ -35,7 +35,10 @@ use sfmtool_core::patch::spawn::{
 ///         :class:`SfmrReconstruction` (only its cameras and poses are read;
 ///         the per-candidate patch views are always explicit).
 ///     images: An :class:`ImagePyramidSet` built from that scene, or one source
-///         image (HxWxC uint8 numpy array) per view.
+///         image (HxWxC uint8 numpy array) per view. The images of one
+///         candidate's ``patch_views`` must have one channel count, since the
+///         localizer and the refinement compare its views; otherwise the call
+///         raises ``ValueError``.
 ///     cloud: The :class:`PatchCloud` holding the parents.
 ///     parents: Per candidate, shape ``(n,)`` uint32 — an index into ``cloud``'s
 ///         patches. May repeat.
