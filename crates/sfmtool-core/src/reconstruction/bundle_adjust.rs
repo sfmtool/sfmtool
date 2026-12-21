@@ -1838,7 +1838,7 @@ impl Problem<'_> {
     /// `scanlines` its images' rates are read on, from `inclusion`, and return
     /// the state their last solve ended at with what they did. Every kernel
     /// flag is on, each camera's own release narrowing them, as in
-    /// [`Self::run`].
+    /// [`Self::solve_over`].
     fn run_passes(
         &self,
         state: &SolveState,
