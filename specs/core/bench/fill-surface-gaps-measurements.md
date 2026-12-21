@@ -154,7 +154,7 @@ photographs held in core where the row says so (a build with
 | #1549 | 1,239 | 3,594 / 992 | 930 | 53 / 5 / 4 | 902 (97.0%) | 1.7% |
 | before #1621, in core | 1,239 | 3,594 / 992 | 930 | 53 / 5 / 4 | 902 (97.0%) | 1.7% |
 | #1621, in core | 1,239 | 3,594 / 992 | 905 | 55 / 31 / 1 | 865 (95.6%) | 3.1% |
-| #1794, in core | 1,239 | 3,594 / 992 | 904 | 56 / 31 / 1 | 864 (95.6%) | 3.1% |
+| #1794, in core | 1,239 | 3,594 / 992 | 904 | 56 / 31 / 1 | 864 (95.5%) | 3.1% |
 | #1794, from the mipmaps | 1,237 | 3,583 / 992 | 900 | 61 / 28 / 3 | 851 (94.6%) | 3.9% |
 
 - **#1621** scores a measured surface by its mask and places a view of a
@@ -168,9 +168,10 @@ photographs held in core where the row says so (a build with
   read in core, 23 of those 31 moved the centre by 0.05 to 0.09 half-extents
   in their third fit, against the 0.05 of `settled_half_extents`, and
   `max_fits` 5 drops 4 as not converged and 8 none, writing 931 and 935
-  fill-ins, with 3.3% of the sides over `|z| = 3` in both runs. So the larger share of sides over `|z| = 3` comes from how #1621
-  places and scores a fill-in's views, and not from the fills it no longer
-  gets to; which of its two parts gives it was not separated.
+  fill-ins, with 3.3% of the sides over `|z| = 3` in both runs. So the
+  larger share of sides over `|z| = 3` comes from how #1621 places and
+  scores a fill-in's views, and not from the fill-ins it drops as not
+  converged; which of its two parts gives it was not separated.
 - **#1575** reads every photograph with a side over 1536 px from its mipmap.
   The dino photographs are not region-readable, so a kernel reads their
   level 0 from the mipmap's JPEG copy at quality 95, and their other levels
