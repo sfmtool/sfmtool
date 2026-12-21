@@ -178,7 +178,10 @@ impl SfmrReconstruction {
             };
             let start = self.point_set.observation_offsets[point_idx];
             let mut max_size = 0.0f32;
-            for (k, obs) in self.observations_for_point(point_idx).iter().enumerate() {
+            let observations = self
+                .observations_for_point(point_idx)
+                .expect("point_idx runs over the point set");
+            for (k, obs) in observations.iter().enumerate() {
                 let obs_global = start + k;
                 let xy = [keypoints_xy[[obs_global, 0]], keypoints_xy[[obs_global, 1]]];
                 let i = obs.image_index as usize;

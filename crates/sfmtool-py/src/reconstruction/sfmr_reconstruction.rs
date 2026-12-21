@@ -2393,7 +2393,9 @@ impl PySfmrReconstruction {
             if pt.is_at_infinity() {
                 continue;
             }
-            let obs = recon.observations_for_point(pidx);
+            let obs = recon
+                .observations_for_point(pidx)
+                .expect("pidx runs over the point set");
             if obs.len() < 2 {
                 continue;
             }

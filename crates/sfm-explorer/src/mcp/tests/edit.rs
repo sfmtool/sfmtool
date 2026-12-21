@@ -4943,6 +4943,7 @@ fn save_point_patch_writes_the_point_and_leaves_the_node() {
     );
     let track: Vec<String> = base
         .track_image_indices(7)
+        .unwrap()
         .into_iter()
         .map(|i| base.image_set.images[i].name.clone())
         .collect();

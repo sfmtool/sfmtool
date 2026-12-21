@@ -94,6 +94,7 @@ fn an_unedited_point_is_written_from_the_base() {
         .collect();
     let track: Vec<&str> = base
         .track_image_indices(5)
+        .unwrap()
         .into_iter()
         .map(|i| base.image_set.images[i].name.as_str())
         .collect();

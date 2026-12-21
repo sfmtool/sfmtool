@@ -432,7 +432,10 @@ fn measure(source: &SfmrReconstruction, options: &PruneCoveredOptions) -> Measur
                 let kind = c.point_constraints[point];
                 kind == POINT_CONSTRAINT_HELD || kind == POINT_CONSTRAINT_RANGED
             });
-        for (k, observation) in source.observations_for_point(point).iter().enumerate() {
+        let observations = source
+            .observations_for_point(point)
+            .expect("point runs over the point set");
+        for (k, observation) in observations.iter().enumerate() {
             let row = start + k;
             let xy = [keypoints[[row, 0]], keypoints[[row, 1]]];
             let image = observation.image_index as usize;

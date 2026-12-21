@@ -83,7 +83,8 @@ pub struct PointSet {
 impl PointSet {
     pub fn point_count(&self) -> usize;
     pub fn observation_count(&self) -> usize;
-    pub fn observations_for_point(&self, point_idx: usize) -> &[TrackObservation];
+    // `None` for an index not below `point_count()`; `observation_row` too.
+    pub fn observations_for_point(&self, point_idx: usize) -> Option<&[TrackObservation]>;
     // The reference observations of a set built by selecting points and
     // observation rows of this one, each index moved with its observation;
     // a row past the points or the tracks is a `PointSetRowError`.
@@ -291,7 +292,7 @@ let recon = SfmrReconstruction::load(path)?;
 
 // Counts and per-point reads, through the forwarding methods.
 println!("{} images, {} points", recon.image_count(), recon.point_count());
-for obs in recon.observations_for_point(0) {
+for obs in recon.observations_for_point(0).unwrap_or_default() {
     println!("image {} sees point 0", obs.image_index);
 }
 

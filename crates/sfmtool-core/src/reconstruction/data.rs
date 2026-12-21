@@ -607,8 +607,9 @@ impl SfmrReconstruction {
         self.image_set.image_intrinsics(image_index)
     }
 
-    /// Returns a point's observations. See [`PointSet::observations_for_point`].
-    pub fn observations_for_point(&self, point_idx: usize) -> &[TrackObservation] {
+    /// Returns a point's observations, or `None` for an index past the points.
+    /// See [`PointSet::observations_for_point`].
+    pub fn observations_for_point(&self, point_idx: usize) -> Option<&[TrackObservation]> {
         self.point_set.observations_for_point(point_idx)
     }
 
@@ -624,9 +625,9 @@ impl SfmrReconstruction {
             .observation_row(image_index, point_index, feature_index)
     }
 
-    /// Returns the image indices that observe a point. See
-    /// [`PointSet::track_image_indices`].
-    pub fn track_image_indices(&self, point_idx: usize) -> Vec<usize> {
+    /// Returns the image indices that observe a point, or `None` for an index
+    /// past the points. See [`PointSet::track_image_indices`].
+    pub fn track_image_indices(&self, point_idx: usize) -> Option<Vec<usize>> {
         self.point_set.track_image_indices(point_idx)
     }
 

@@ -94,6 +94,7 @@ fn finite_tracks(recon: &SfmrReconstruction) -> usize {
             let mut images: Vec<u32> = recon
                 .point_set
                 .observations_for_point(p)
+                .unwrap()
                 .iter()
                 .map(|o| o.image_index)
                 .collect();
@@ -425,7 +426,7 @@ fn with_a_broken_part(recon: &SfmrReconstruction, part: u32) -> SfmrReconstructi
     }
     let mut keep = vec![true; out.point_set.points.len()];
     for (p, keep) in keep.iter_mut().enumerate() {
-        let images = out.point_set.observations_for_point(p);
+        let images = out.point_set.observations_for_point(p).unwrap();
         let inside = images.iter().filter(|o| o.image_index < part).count();
         if inside == images.len() {
             let point = &mut out.point_set.points[p];

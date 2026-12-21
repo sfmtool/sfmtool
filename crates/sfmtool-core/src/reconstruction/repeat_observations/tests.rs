@@ -190,7 +190,7 @@ fn kept_original_rows(recon: &SfmrReconstruction) -> Vec<Vec<u8>> {
     (0..recon.point_count())
         .map(|p| {
             let start = recon.point_set.observation_offsets[p];
-            (0..recon.observations_for_point(p).len())
+            (0..recon.observations_for_point(p).unwrap().len())
                 .map(|k| confidence[start + k])
                 .collect()
         })
@@ -238,9 +238,9 @@ fn each_image_keeps_its_best_observation() {
 
     // No point loses an image, and none moves.
     for p in 0..before.point_count() {
-        let mut images_before = before.track_image_indices(p);
+        let mut images_before = before.track_image_indices(p).unwrap();
         images_before.dedup();
-        let images_after = after.track_image_indices(p);
+        let images_after = after.track_image_indices(p).unwrap();
         assert_eq!(images_after, images_before, "point {p}");
         assert_eq!(
             after.point_set.points[p].position,

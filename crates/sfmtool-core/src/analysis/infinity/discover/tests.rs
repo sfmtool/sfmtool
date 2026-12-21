@@ -268,7 +268,12 @@ fn members_of(recon: &SfmrReconstruction, points: &[usize]) -> (Vec<(u32, u32)>,
     let mut pixels = HashMap::new();
     for &point in points {
         let start = recon.point_set.observation_offsets[point];
-        for (k, obs) in recon.observations_for_point(point).iter().enumerate() {
+        for (k, obs) in recon
+            .observations_for_point(point)
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
             let row = start + k;
             let member = (obs.image_index, row as u32);
             members.push(member);

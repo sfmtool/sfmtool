@@ -415,15 +415,21 @@ impl PointSet {
         }
     }
 
-    /// Return the observations for a given 3D point. O(1) lookup.
-    pub fn observations_for_point(&self, point_idx: usize) -> &[TrackObservation] {
-        let start = self.observation_offsets[point_idx];
-        let end = self.observation_offsets[point_idx + 1];
-        &self.tracks[start..end]
+    /// The observations of point `point_idx`, in stored order, or `None` when
+    /// the index is not below [`Self::point_count`]. O(1) lookup.
+    pub fn observations_for_point(&self, point_idx: usize) -> Option<&[TrackObservation]> {
+        if point_idx >= self.points.len() {
+            return None;
+        }
+        let start = *self.observation_offsets.get(point_idx)?;
+        let end = *self.observation_offsets.get(point_idx + 1)?;
+        self.tracks.get(start..end)
     }
 
     /// The observation row of the `(image, point, feature)` triple, or `None`
-    /// when that image does not observe that point through that feature.
+    /// when that image does not observe that point through that feature, the
+    /// point index is not below [`Self::point_count`], or the set has no
+    /// feature indexes (an `embedded_patches` reconstruction).
     ///
     /// A row index is what the per-observation columns (`keypoints_xy`,
     /// `observation_confidence`) are addressed by, while
@@ -436,8 +442,9 @@ impl PointSet {
         feature_index: u32,
     ) -> Option<usize> {
         let feature_indexes = self.feature_indexes()?;
+        let observations = self.observations_for_point(point_index as usize)?;
         let start = self.observation_offsets[point_index as usize];
-        self.observations_for_point(point_index as usize)
+        observations
             .iter()
             .enumerate()
             .find(|(k, obs)| {
@@ -447,12 +454,15 @@ impl PointSet {
             .map(|(k, _)| start + k)
     }
 
-    /// Return the image indices that observe a given 3D point.
-    pub fn track_image_indices(&self, point_idx: usize) -> Vec<usize> {
-        self.observations_for_point(point_idx)
-            .iter()
-            .map(|obs| obs.image_index as usize)
-            .collect()
+    /// The image indices that observe point `point_idx`, in stored order, or
+    /// `None` when the index is not below [`Self::point_count`].
+    pub fn track_image_indices(&self, point_idx: usize) -> Option<Vec<usize>> {
+        Some(
+            self.observations_for_point(point_idx)?
+                .iter()
+                .map(|obs| obs.image_index as usize)
+                .collect(),
+        )
     }
 
     /// Rebuild derived fields (observation offsets, feature→point maps, and the

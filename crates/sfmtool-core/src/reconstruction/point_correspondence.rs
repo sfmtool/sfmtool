@@ -353,6 +353,7 @@ pub fn merge_points_and_tracks(
         let mut obs = HashSet::new();
         for (k, track) in recon
             .observations_for_point(point_id as usize)
+            .expect("correspondence_groups were checked against the point counts above, and the unique points run over the point set")
             .iter()
             .enumerate()
         {

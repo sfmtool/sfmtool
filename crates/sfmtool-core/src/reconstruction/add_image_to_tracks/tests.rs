@@ -329,7 +329,7 @@ fn a_removed_observation_is_found_again_where_it_was() {
     );
     let kps = next.keypoints_xy().unwrap();
     for (p, (world, _)) in points.iter().enumerate() {
-        let obs = next.observations_for_point(p);
+        let obs = next.observations_for_point(p).unwrap();
         let images: Vec<u32> = obs.iter().map(|o| o.image_index).collect();
         assert_eq!(images, vec![0, 1, 2, 3, 4], "tracks stay in image order");
         let row = next.point_set.observation_offsets[p] + 4;

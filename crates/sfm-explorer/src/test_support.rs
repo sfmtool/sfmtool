@@ -751,7 +751,7 @@ pub(crate) fn demo_scene_point(normal: [f32; 3], views: usize) -> usize {
         .find(|&p| {
             let n = recon.point_set.points[p].normal;
             (n - nalgebra::Vector3::from(normal)).norm() < 1e-6
-                && recon.point_set.track_image_indices(p).len() == views
+                && recon.point_set.track_image_indices(p).unwrap().len() == views
         })
         .unwrap_or_else(|| panic!("the scene has a point facing {normal:?} seen {views} times"))
 }

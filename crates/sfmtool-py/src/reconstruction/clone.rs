@@ -1641,6 +1641,7 @@ fn settle_reference_observations(
                 recon
                     .point_set
                     .observations_for_point(p)
+                    .expect("p runs over the point set")
                     .iter()
                     .position(|o| o.image_index == image)
                     .map_or(NO_REFERENCE_OBSERVATION, |k| k as i32)
