@@ -397,7 +397,8 @@ fn an_added_image_is_not_calibrated_and_every_other_colour_record_is_kept() {
     // The image that was taken out and added back holds no record: the one
     // it had went with it.
     assert_eq!(model.model().images()[n], ImageColourRecord::IDENTITY);
-    assert!(model.image_record_standard_errors_stops_rgb()[n]
+    assert!(model.image_record_standard_errors()[n]
+        .to_array()
         .iter()
         .all(|e| e.is_nan()));
     // Every other image holds the record, the standard error and the
@@ -410,8 +411,12 @@ fn an_added_image_is_not_calibrated_and_every_other_colour_record_is_kept() {
     for (new, &old) in kept.iter().enumerate() {
         assert_eq!(model.model().images()[new], was.model().images()[old]);
         assert_eq!(
-            model.image_record_standard_errors_stops_rgb()[new].map(f32::to_bits),
-            was.image_record_standard_errors_stops_rgb()[old].map(f32::to_bits)
+            model.image_record_standard_errors()[new]
+                .to_array()
+                .map(f32::to_bits),
+            was.image_record_standard_errors()[old]
+                .to_array()
+                .map(f32::to_bits)
         );
         assert_eq!(sets[new], old_sets[old]);
     }

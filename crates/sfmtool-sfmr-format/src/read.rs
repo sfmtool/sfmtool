@@ -360,10 +360,15 @@ fn read_colour_model_section(
         read_binary_array(archive, &entries::colour_model_image_status(n), n)?;
     let status = crate::colour_model::resolve_status("image_status", &status_raw, &parsed.legend)
         .map_err(SfmrError::InvalidFormat)?;
-    let errors: Vec<f32> = read_binary_array(
+    let exposure_errors: Vec<f32> = read_binary_array(
         archive,
-        &entries::colour_model_image_record_standard_errors_rgb(n),
-        n * 3,
+        &entries::colour_model_image_exposure_offset_standard_errors(n),
+        n,
+    )?;
+    let channel_errors: Vec<f32> = read_binary_array(
+        archive,
+        &entries::colour_model_image_channel_offset_standard_errors(n),
+        n,
     )?;
     let vignetting: Vec<f32> = read_binary_array(
         archive,
@@ -380,8 +385,8 @@ fn read_colour_model_section(
         image_channel_offsets_rgb: Array2::from_shape_vec((n, 3), channels)
             .map_err(|e| reshape("image_channel_offsets_rgb", e))?,
         image_status: Array1::from_vec(status),
-        image_record_standard_errors_rgb: Array2::from_shape_vec((n, 3), errors)
-            .map_err(|e| reshape("image_record_standard_errors_rgb", e))?,
+        image_exposure_offset_standard_errors: Array1::from_vec(exposure_errors),
+        image_channel_offset_standard_errors: Array1::from_vec(channel_errors),
         camera_vignetting_rgb_r2_r4_r6: Array3::from_shape_vec((c, 3, 3), vignetting)
             .map_err(|e| reshape("camera_vignetting_rgb_r2_r4_r6", e))?,
         camera_vignetting_covered_radii: Array1::from_vec(radii),

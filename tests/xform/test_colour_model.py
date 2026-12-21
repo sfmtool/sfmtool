@@ -34,7 +34,8 @@ COLUMNS = [
     "image_exposure_offsets",
     "image_channel_offsets_rgb",
     "image_status",
-    "image_record_standard_errors_rgb",
+    "image_exposure_offset_standard_errors",
+    "image_channel_offset_standard_errors",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
     "camera_response_q2",
@@ -157,7 +158,8 @@ def test_an_image_reset_is_calibrated_on_its_own_and_the_rest_kept(workspace):
     reset["image_exposure_offsets"][2] = 0
     reset["image_channel_offsets_rgb"][2] = 0
     reset["image_status"][2] = 0
-    reset["image_record_standard_errors_rgb"][2] = np.nan
+    reset["image_exposure_offset_standard_errors"][2] = np.nan
+    reset["image_channel_offset_standard_errors"][2] = np.nan
     calibrated.clone_with_changes(colour_model=reset).save(
         str(workspace_dir / "reset.sfmr"), operation="test"
     )
@@ -170,7 +172,10 @@ def test_an_image_reset_is_calibrated_on_its_own_and_the_rest_kept(workspace):
         "images=uncalibrated",
     )
     assert result.exit_code == 0, result.output
-    leftover = before["calibration"]["held_out_leftover_stops_rgb"]
+    record = before["calibration"]
+    leftover = record["held_out_leftover_stops_rgb"]
+    common = record["held_out_leftover_common_stops"]
+    chromatic = record["held_out_leftover_chromatic_stops"]
     after = SfmrReconstruction.load(workspace_dir / "added.sfmr").colour_model
     views = re.search(
         r"  Newly calibrated: seoul_bull_sculpture_03\.jpg \((\d+) views\)\n",
@@ -180,7 +185,7 @@ def test_an_image_reset_is_calibrated_on_its_own_and_the_rest_kept(workspace):
     assert int(views[1]) > 0
     assert (
         "  Calibrated 1 of 1 image that was not calibrated, against the "
-        f"leftover R {leftover[0]:.3f}, G {leftover[1]:.3f}, B {leftover[2]:.3f} "
+        f"leftover {common:.3f} common and {chromatic:.3f} chromatic "
         "stops; 16 were calibrated already\n"
     ) in result.output
     # A calibration of the images not calibrated says nothing of responses.
@@ -213,7 +218,8 @@ def test_the_summary_prints_why_each_image_was_left_not_calibrated():
         "already_calibrated": 1,
         "newly_calibrated": 1,
         "not_calibrated": 2,
-        "held_out_leftover_stops_rgb": [0.1, 0.08, 0.12],
+        "held_out_leftover_common_stops": 0.1,
+        "held_out_leftover_chromatic_stops": 0.08,
         "image_observation_counts": np.array([0, 40, 0, 3], dtype=np.uint32),
         "not_calibrated_reasons": [
             None,
@@ -221,7 +227,7 @@ def test_the_summary_prints_why_each_image_was_left_not_calibrated():
             {"reason": "no_comparable_view"},
             {
                 "reason": "standard_error",
-                "channel": "G",
+                "part": "channel_offsets",
                 "standard_error_stops": 0.2,
                 "held_out_leftover_stops": 0.08,
             },
@@ -230,10 +236,11 @@ def test_the_summary_prints_why_each_image_was_left_not_calibrated():
     names = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
     assert _uncalibrated_summary(report, names) == [
         "  Calibrated 1 of 3 images that were not calibrated, against the "
-        "leftover R 0.100, G 0.080, B 0.120 stops; 1 was calibrated already",
+        "leftover 0.100 common and 0.080 chromatic stops; 1 was calibrated already",
         "  Newly calibrated: b.jpg (40 views)",
         "  Left not calibrated: c.jpg (no view that can be compared with "
-        "calibrated views), d.jpg (standard error 0.200 stops in G, not below 0.080)",
+        "calibrated views), d.jpg (standard error 0.200 stops of its channel "
+        "offsets, not below 0.080)",
     ]
     report["image_outcomes"] = ["already_calibrated"] * 4
     report["not_calibrated_reasons"] = [None] * 4
@@ -252,13 +259,14 @@ def test_each_summary_sentence_reads_for_one_and_for_many():
         "already_calibrated": 1,
         "newly_calibrated": 1,
         "not_calibrated": 0,
-        "held_out_leftover_stops_rgb": [0.1, 0.08, 0.12],
+        "held_out_leftover_common_stops": 0.1,
+        "held_out_leftover_chromatic_stops": 0.08,
         "image_observation_counts": np.array([1, 0], dtype=np.uint32),
         "not_calibrated_reasons": [None, None],
     }
     assert _uncalibrated_summary(one, ["a.jpg", "b.jpg"]) == [
         "  Calibrated 1 of 1 image that was not calibrated, against the "
-        "leftover R 0.100, G 0.080, B 0.120 stops; 1 was calibrated already",
+        "leftover 0.100 common and 0.080 chromatic stops; 1 was calibrated already",
         "  Newly calibrated: a.jpg (1 view)",
     ]
     joint = {

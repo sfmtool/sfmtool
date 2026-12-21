@@ -242,7 +242,7 @@ of zero left out:
 
 ```text
 Calibrated 2 images of seoul_bull that were not calibrated: judged against the
-held-out leftover R 0.086, G 0.075, B 0.113 stops, 3 images left not
+held-out leftover 0.084 common and 0.047 chromatic stops, 3 images left not
 calibrated (1 with no view that can be compared with calibrated views, 2 whose
 record's standard error is not below the held-out leftover), 12 images
 calibrated already (v4 → v5)

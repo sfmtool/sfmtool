@@ -189,7 +189,8 @@ impl SfmrReconstruction {
         let settled = SettledColourCalibration {
             model: stored.model(),
             image_connected_sets: &record.image_connected_sets,
-            held_out_leftover_stops_rgb: record.held_out_leftover_stops_rgb,
+            held_out_leftover_common_stops: record.held_out_leftover_common_stops,
+            held_out_leftover_chromatic_stops: record.held_out_leftover_chromatic_stops,
         };
         let [p_calibrate, p_test] = progress.split(CALIBRATION_AND_TEST_SHARES);
         let calibration = calibrate_uncalibrated_images_at_views(

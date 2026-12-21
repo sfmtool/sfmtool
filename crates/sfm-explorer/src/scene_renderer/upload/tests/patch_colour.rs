@@ -16,7 +16,7 @@ use std::sync::Arc;
 use ndarray::{Array2, Array4};
 use sfmtool_core::reconstruction::colour_model::{
     CameraResponse, CameraVignetting, ColourCalibrationRecord, ColourModel, ImageColourRecord,
-    StoredColourCalibrationOptions, StoredColourModel,
+    ImageRecordStandardErrors, StoredColourCalibrationOptions, StoredColourModel,
 };
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
@@ -61,7 +61,16 @@ fn stored_model(
     let model = ColourModel::new(records, vec![vignetting], vec![response]).unwrap();
     let errors = CALIBRATED
         .iter()
-        .map(|&calibrated| if calibrated { [0.01; 3] } else { [f32::NAN; 3] })
+        .map(|&calibrated| {
+            if calibrated {
+                ImageRecordStandardErrors {
+                    exposure_offset_stops: 0.01,
+                    channel_offset_stops: 0.01,
+                }
+            } else {
+                ImageRecordStandardErrors::NAN
+            }
+        })
         .collect();
     let calibration = ColourCalibrationRecord {
         image_connected_sets: vec![0; CALIBRATED.len()],

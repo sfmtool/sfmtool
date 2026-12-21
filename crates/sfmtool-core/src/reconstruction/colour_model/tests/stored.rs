@@ -15,17 +15,17 @@ use crate::{EditedReconstruction, SfmrReconstruction};
 
 use super::super::{
     CameraVignetting, ColourCalibration, ColourCalibrationOptions, ColourCalibrationState,
-    ColourModel, ColourModelError, ImageColourRecord, StoredColourModel,
+    ColourModel, ColourModelError, ImageColourRecord, ImageRecordStandardErrors, StoredColourModel,
     UncalibratedResponseReason,
 };
 use super::without_response;
 
 /// The bits of every standard error, so that two `NaN`s compare.
-fn error_bits(model: &StoredColourModel) -> Vec<[u32; 3]> {
+fn error_bits(model: &StoredColourModel) -> Vec<[u32; 2]> {
     model
-        .image_record_standard_errors_stops_rgb()
+        .image_record_standard_errors()
         .iter()
-        .map(|e| e.map(f32::to_bits))
+        .map(|e| e.to_array().map(f32::to_bits))
         .collect()
 }
 
@@ -41,20 +41,29 @@ fn calibrated_demo() -> SfmrReconstruction {
 fn the_stored_model_refuses_parts_a_file_cannot_hold() {
     let good = StoredColourModel::for_tests(4, 2);
     let model = good.model().clone();
-    let errors = good.image_record_standard_errors_stops_rgb().to_vec();
+    let errors = good.image_record_standard_errors().to_vec();
     let record = good.calibration().cloned();
-    let refused =
-        |errors: Vec<[f32; 3]>, record| match StoredColourModel::new(model.clone(), errors, record)
-        {
-            Err(ColourModelError::Stored { why }) => why,
-            other => panic!("expected a refusal, got {other:?}"),
-        };
+    let refused = |errors: Vec<ImageRecordStandardErrors>, record| match StoredColourModel::new(
+        model.clone(),
+        errors,
+        record,
+    ) {
+        Err(ColourModelError::Stored { why }) => why,
+        other => panic!("expected a refusal, got {other:?}"),
+    };
     // A standard error on the image that is not calibrated.
     let mut with_error = errors.clone();
-    with_error[1] = [0.01; 3];
-    assert!(refused(with_error, record.clone()).contains("on an image that is not calibrated"));
+    with_error[1] = ImageRecordStandardErrors {
+        exposure_offset_stops: 0.01,
+        channel_offset_stops: 0.01,
+    };
+    assert!(refused(with_error, record.clone()).contains("image 1 is not calibrated"));
+    // A standard error known for one part only.
+    let mut half = errors.clone();
+    half[0].channel_offset_stops = f32::NAN;
+    assert!(refused(half, record.clone()).contains("image 0's standard errors are"));
     // One row too few.
-    assert!(refused(errors[..3].to_vec(), record.clone()).contains("has shape [3, 3], not [4, 3]"));
+    assert!(refused(errors[..3].to_vec(), record.clone()).contains("has shape [3], not [4]"));
     // Calibrated images with no calibration record.
     assert!(refused(errors.clone(), None).contains("but 3 images are calibrated"));
     // Connected sets of another length.
@@ -63,7 +72,11 @@ fn the_stored_model_refuses_parts_a_file_cannot_hold() {
     assert!(refused(errors.clone(), Some(short)).contains("image_connected_sets has 3 entries"));
     // A record on a model with no calibrated image.
     assert!(matches!(
-        StoredColourModel::new(ColourModel::identity(2, 1), vec![[f32::NAN; 3]; 2], record),
+        StoredColourModel::new(
+            ColourModel::identity(2, 1),
+            vec![ImageRecordStandardErrors::NAN; 2],
+            record
+        ),
         Err(ColourModelError::Stored { why }) if why.contains("but no image is calibrated")
     ));
 
@@ -72,9 +85,9 @@ fn the_stored_model_refuses_parts_a_file_cannot_hold() {
     assert!(identity.model().is_identity());
     assert!(identity.calibration().is_none());
     assert!(identity
-        .image_record_standard_errors_stops_rgb()
+        .image_record_standard_errors()
         .iter()
-        .flatten()
+        .flat_map(|e| e.to_array())
         .all(|e| e.is_nan()));
 }
 
@@ -113,7 +126,12 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         uncorrected_spread_stops_rgb: [0.2; 3],
         // The image left not calibrated has a standard error the test on
         // it failed; the stored model keeps none for it.
-        image_record_standard_errors_stops_rgb: vec![[0.014; 3], [0.2; 3], [0.016; 3]],
+        image_record_standard_errors: [[0.014, 0.012], [0.2, 0.1], [0.016, 0.013]]
+            .map(|[t, c]| ImageRecordStandardErrors {
+                exposure_offset_stops: t,
+                channel_offset_stops: c,
+            })
+            .to_vec(),
         camera_vignetting_log2_gains_at_covered_radii_rgb: vec![[-0.22; 3]],
         camera_vignetting_standard_errors_stops_rgb: vec![[0.03; 3]],
         camera_vignetting_f_values: vec![20.0],
@@ -130,9 +148,12 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
     };
     let stored = StoredColourModel::from_calibration(&calibration).unwrap();
     assert_eq!(stored.model(), &calibration.model);
-    let errors = stored.image_record_standard_errors_stops_rgb();
-    assert_eq!((errors[0], errors[2]), ([0.014; 3], [0.016; 3]));
-    assert!(errors[1].iter().all(|e| e.is_nan()));
+    let errors = stored.image_record_standard_errors();
+    assert_eq!(
+        (errors[0].to_array(), errors[2].to_array()),
+        ([0.014, 0.012], [0.016, 0.013])
+    );
+    assert!(errors[1].to_array().iter().all(|e| e.is_nan()));
     let record = stored.calibration().unwrap();
     assert_eq!(record.image_connected_sets, vec![0, 1, 0]);
     assert_eq!((record.point_count, record.observation_count), (30, 76));
@@ -164,7 +185,7 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         held_out_leftover_stops_rgb: [f32::NAN; 3],
         held_out_leftover_common_stops: f32::NAN,
         held_out_leftover_chromatic_stops: f32::NAN,
-        image_record_standard_errors_stops_rgb: vec![[f32::INFINITY; 3]; 3],
+        image_record_standard_errors: vec![ImageRecordStandardErrors::INFINITY; 3],
         ..calibration
     };
     assert_eq!(
@@ -194,7 +215,8 @@ fn a_rearranged_stored_model_moves_each_record_with_its_error_and_its_set() {
     assert_eq!(images[3], stored.model().images()[4]);
     let (was, is) = (error_bits(&stored), error_bits(&moved));
     assert_eq!((is[0], is[2], is[3]), (was[3], was[0], was[4]));
-    assert!(moved.image_record_standard_errors_stops_rgb()[1]
+    assert!(moved.image_record_standard_errors()[1]
+        .to_array()
         .iter()
         .all(|e| e.is_nan()));
     assert_eq!(

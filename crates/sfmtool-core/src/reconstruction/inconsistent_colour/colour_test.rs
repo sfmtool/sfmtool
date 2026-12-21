@@ -33,8 +33,8 @@ use crate::reconstruction::SfmrReconstruction;
 
 use super::rule::{self, all_null_views, bars, flag_views, pair_null_views, NullView};
 use super::statistic::{
-    fit_noise_floors, fit_rows, ErrorModel, FitRows, View, FALLBACK_NOISE_FLOOR_LEVELS,
-    MAX_FIT_ROWS,
+    fit_noise_floors, fit_rows, ErrorModel, FitRows, RecordVariance, View,
+    FALLBACK_NOISE_FLOOR_LEVELS, MAX_FIT_ROWS,
 };
 use super::tile_gain::{read_gains, TileGains};
 use super::{
@@ -72,8 +72,8 @@ pub(crate) struct ColourTest {
     /// Per image, its colour record where it is calibrated and had a view
     /// when the test was read.
     pub(super) records: Vec<Option<PhotographColourRecord>>,
-    /// Per image, the squared standard error of its record per channel.
-    pub(super) record_variances: Vec<[f32; 3]>,
+    /// Per image, the squared standard errors of its record.
+    pub(super) record_variances: Vec<RecordVariance>,
 }
 
 /// What [`ColourTest::flag_surface_views`] finds of one judged view.
@@ -280,7 +280,7 @@ impl ColourTest {
         options: &ClearInconsistentColourOptions,
         resolution: usize,
         records: Vec<Option<PhotographColourRecord>>,
-        record_variances: Vec<[f32; 3]>,
+        record_variances: Vec<RecordVariance>,
     ) -> Option<Self> {
         let stored = recon.colour_model().colour_test()?;
         if stored.resolution as usize != resolution

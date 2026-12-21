@@ -725,9 +725,13 @@ fn test_content_hash_populated() {
 
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    // Frozen at format version 21, which stamps the new version into
-    // `metadata.json`, hashed; the fixture's identity model has no
-    // calibration record, so no `colour_test` key. Before that it was frozen
+    // Frozen at format version 21 as it changed in place, which no release
+    // wrote: the standard error of each image's colour record became two
+    // entries, of the exposure offset and of the channel offsets, in place
+    // of one per channel, and the fixture's identity model holds both, all
+    // `NaN`. Before that it was frozen at format version 21, which stamps the
+    // new version into `metadata.json`, hashed; the fixture's identity model
+    // has no calibration record, so no `colour_test` key. Before that it was frozen
     // at format version 20, which stamps the new version into
     // `metadata.json`, hashed, and adds the three camera response entries,
     // the `camera_response_status_names` legend and the response stage of
@@ -770,7 +774,7 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "786f35dd4fe5d3a9ffbca617ff5d1297"
+        "1f19f179d17aa1d9a7f28b91b4aa8291"
     );
 
     // All hashes should be non-empty 32-char hex strings
@@ -3746,8 +3750,12 @@ fn entry_names_are_pinned() {
         "colour_model/image_status.11.uint8.zst"
     );
     assert_eq!(
-        e::colour_model_image_record_standard_errors_rgb(11),
-        "colour_model/image_record_standard_errors_rgb.11.3.float32.zst"
+        e::colour_model_image_exposure_offset_standard_errors(11),
+        "colour_model/image_exposure_offset_standard_errors.11.float32.zst"
+    );
+    assert_eq!(
+        e::colour_model_image_channel_offset_standard_errors(11),
+        "colour_model/image_channel_offset_standard_errors.11.float32.zst"
     );
     assert_eq!(
         e::colour_model_camera_vignetting_rgb_r2_r4_r6(2),
@@ -3832,9 +3840,10 @@ fn archive_entry_names_pin_call_sites() {
         "colour_model/camera_response_status.1.uint8.zst",
         "colour_model/camera_vignetting_covered_radii.1.float32.zst",
         "colour_model/camera_vignetting_rgb_r2_r4_r6.1.3.3.float32.zst",
+        "colour_model/image_channel_offset_standard_errors.3.float32.zst",
         "colour_model/image_channel_offsets_rgb.3.3.float32.zst",
+        "colour_model/image_exposure_offset_standard_errors.3.float32.zst",
         "colour_model/image_exposure_offsets.3.float32.zst",
-        "colour_model/image_record_standard_errors_rgb.3.3.float32.zst",
         "colour_model/image_status.3.uint8.zst",
         "colour_model/metadata.json.zst",
         "content_hash.json.zst",

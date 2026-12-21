@@ -263,12 +263,23 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    at the texel, which carries the noise through the record and the
    response. `S_p` is the record error of the difference: the colour
    records of the view's image and of the consensus views' images are
-   estimated, and each is off by its standard error `S_c`, per channel in
-   stops, for every view of the image. Through the same slopes,
-   `S_p = Σ_c u_pc² a_c² (S_c² + v(m) S̄_c²)`, the three channels' errors
-   taken as independent, with `S_c` the view's image's and `S̄_c²` the mean
-   of `S_c²` over the images of the `m` views the consensus is taken over
-   at the texel. The consensus is a median of values whose variances
+   estimated, and each is off by its standard errors for every view of the
+   image. A record is an exposure offset and three channel offsets that sum
+   to zero, and the calibration gives each image a standard error `σ_t` of
+   its exposure offset and `σ_x` of each of its channel offsets
+   ([colour-model.md § What is kept](colour-model.md#what-is-kept)), so the
+   record's error in the three channels has the covariance
+   `Σ = σ_t² 11ᵀ + (3/2) σ_x² (I − 11ᵀ/3)`, split as the leftover is. Through
+   the same slopes it moves plane `p` with the variance `uᵀ Σ u`, with
+   `u_c = u_pc a_c`: `R_p(σ_t², σ_x²) = σ_t² A_p + σ_x² B_p`. So
+   `S_p = R_p(σ_t² + v(m) σ̄_t², σ_x² + v(m) σ̄_x²)`, with `σ_t` and `σ_x`
+   the view's image's and `σ̄_t²` and `σ̄_x²` the means of `σ_t²` and `σ_x²`
+   over the images of the `m` views the consensus is taken over at the
+   texel; `Σ` is linear in the two variances, so this is the mean of those
+   images' covariances. An exposure error moves the three channels together,
+   so on a grey all of it is in the level plane and none in the chroma
+   planes, and the channel offsets' error moves no level there. The
+   consensus is a median of values whose variances
    differ, and the variance of such a median turns on the density of the
    values near their centre: for many normal values of variances
    `σ_k² = N + R_k`, a part `N` the same for each and a part `R_k` of
@@ -372,7 +383,7 @@ differences are taken for the fit, in
   rows, which would take the same brightness spread off twice and leave
   the floors under the noise.
 - **Nor is the part of the chromatic leftover and of the record error
-  common to the channels.** The gain is read from the light summed over the
+  that moves the gain.** The gain is read from the light summed over the
   channels, so an error of `e_c` stops in channel `c` moves it by
   `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of the linear light at the
   consensus colour, and the division takes that out. What is left in each
@@ -386,11 +397,13 @@ differences are taken for the fit, in
   v_pc)²/3)`, `B_p` with `v_pc` in place of `u_pc a_c`. Every view of an
   image shares its record error, which the image's trend divides out, the
   trend alone for a view that has no gain of its own, and each view of the
-  consensus has its own gain divided out as well; its term is
-  `Σ_c v_pc² (S_c² + v(m) S̄_c²)`, `S_p` with `v_pc` in place of
-  `u_pc a_c`. On a grey both
-  are zero for the level plane, and the chroma planes' terms are as they
-  are without the division. The trend is a median over points of other
+  consensus has its own gain divided out as well; its term is `S_p` with
+  `v_pc` in place of `u_pc a_c` in `uᵀ Σ u`. The `v_pc` of a plane sum to
+  zero over the channels, since the shares `ℓ_c` do, so an exposure error,
+  the same in every channel, leaves nothing: the term is the channel
+  offsets' part alone, `(3/2) (σ_x² + v(m) σ̄_x²) Σ_c v_pc²`. On a grey both
+  terms are zero for the level plane, and the chroma planes' terms are as
+  they are without the division. The trend is a median over points of other
   colours, so the shares at the view's own consensus colour stand in for
   those of the part the trend divided out.
 

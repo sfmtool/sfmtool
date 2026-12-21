@@ -1471,8 +1471,8 @@ fn verify_tracks_section<R: Read + Seek>(
 }
 
 /// Verify the `colour_model/` section: its hash over its entries in
-/// lexicographic path order, ten from [`COLOUR_RESPONSE_FORMAT_VERSION`] on
-/// and seven before it, and the rules [`crate::validate_colour_model`] checks.
+/// lexicographic path order, eleven from [`COLOUR_RESPONSE_FORMAT_VERSION`]
+/// on and eight before it, and the rules [`crate::validate_colour_model`] checks.
 /// Returns the section hash, or `None` for a file older than
 /// [`COLOUR_MODEL_FORMAT_VERSION`], which holds no section, and for a file
 /// whose section cannot be read, which is reported.
@@ -1556,18 +1556,18 @@ fn verify_colour_model_section<R: Read + Seek>(
     let check = (|| -> Result<(), String> {
         let (response_raw, raw) = raw.split_at(first);
         let (response_names, names) = names.split_at(first);
-        let meta: serde_json::Value = serde_json::from_slice(&raw[6])
+        let meta: serde_json::Value = serde_json::from_slice(&raw[7])
             .map_err(|e| format!("colour_model/metadata.json does not parse: {e}"))?;
         let parsed =
             crate::colour_model::parse_colour_model_metadata(&meta, n, c, metadata.version)?;
-        if raw[5].len() != n {
+        if raw[6].len() != n {
             return Err(format!(
                 "{} holds {} bytes, not {n}",
-                names[5],
-                raw[5].len()
+                names[6],
+                raw[6].len()
             ));
         }
-        let status = crate::colour_model::resolve_status("image_status", &raw[5], &parsed.legend)?;
+        let status = crate::colour_model::resolve_status("image_status", &raw[6], &parsed.legend)?;
         let shape = |e: ndarray::ShapeError| e.to_string();
         let columns = crate::ColourModelColumns {
             camera_response_q2: ndarray::Array1::zeros(0),
@@ -1581,17 +1581,18 @@ fn verify_colour_model_section<R: Read + Seek>(
                 f32_values(&raw[1], &names[1], c * 9)?,
             )
             .map_err(shape)?,
+            image_channel_offset_standard_errors: ndarray::Array1::from_vec(f32_values(
+                &raw[2], &names[2], n,
+            )?),
             image_channel_offsets_rgb: ndarray::Array2::from_shape_vec(
                 (n, 3),
-                f32_values(&raw[2], &names[2], n * 3)?,
+                f32_values(&raw[3], &names[3], n * 3)?,
             )
             .map_err(shape)?,
-            image_exposure_offsets: ndarray::Array1::from_vec(f32_values(&raw[3], &names[3], n)?),
-            image_record_standard_errors_rgb: ndarray::Array2::from_shape_vec(
-                (n, 3),
-                f32_values(&raw[4], &names[4], n * 3)?,
-            )
-            .map_err(shape)?,
+            image_exposure_offset_standard_errors: ndarray::Array1::from_vec(f32_values(
+                &raw[4], &names[4], n,
+            )?),
+            image_exposure_offsets: ndarray::Array1::from_vec(f32_values(&raw[5], &names[5], n)?),
             image_status: ndarray::Array1::from_vec(status),
             calibration: parsed.calibration,
         };

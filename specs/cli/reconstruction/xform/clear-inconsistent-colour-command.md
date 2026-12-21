@@ -145,19 +145,19 @@ its five cameras, which are far apart, give near-identical pairs:
   1079 near-identical pairs, bars from near_identical_pairs
   judge views...
     ...done (0.1s)
-  bar 1555.115, minimum region 47 texels
+  bar 1555.073, minimum region 47 texels
   choose references...
     ...done (0.0s)
   write back...
     ...done (0.0s)
   19 of 1712 judged views flagged: 19 kept whole, 0 retired; 0 not judged; 0 points dropped
-  Bar 1555.11, minimum region 47 texels, read from 1079 null views of 1079 near-identical pairs; noise floors fitted
+  Bar 1555.07, minimum region 47 texels, read from 1079 null views of 1079 near-identical pairs; noise floors fitted
   Judged 1712 of 1712 views: 1693 clean, 19 kept whole, 0 retired
   Flagged 19 views: 11 brighter, 8 darker, 0 mostly chroma
   Reference view flagged: 2 points (replaced by a view with no flagged texel 2)
 ```
 
-At the default settings the demo scene has no near-identical pair, and the first line reads `Bar 1595.31, minimum region
+At the default settings the demo scene has no near-identical pair, and the first line reads `Bar 1595.29, minimum region
 72 texels, read from 1712 views against their consensus, with 0
 near-identical pairs, too few to read them from; noise floors fitted`.
 

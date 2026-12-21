@@ -3,7 +3,7 @@
 
 //! The Python form of a `.sfmr` file's colour model, as `read_sfmr` returns
 //! it and `write_sfmr` and `SfmrReconstruction.from_data` take it: a dict of
-//! the nine columns of the `colour_model/` section, named as the file names
+//! the ten columns of the `colour_model/` section, named as the file names
 //! them, and `"calibration"`, the record of the last joint calibration as a
 //! dict, or `None` where no image is calibrated.
 //!
@@ -19,8 +19,8 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::reconstruction::colour_model::{
     ColourCalibration, ColourCalibrationOptions, ImageCalibrationOutcome,
-    UncalibratedImageCalibration, UncalibratedImageReason, UncalibratedResponseReason,
-    VignettingNotKeptReason,
+    ImageRecordStandardErrors, UncalibratedImageCalibration, UncalibratedImageReason,
+    UncalibratedResponseReason, VignettingNotKeptReason,
 };
 use sfmtool_sfmr_format::{
     ColourCalibrationRecord, ColourModelColumns, ColourTestNullSource,
@@ -60,13 +60,14 @@ where
     Ok(array.as_array().as_standard_layout().into_owned())
 }
 
-/// The keys of a colour model dict: the nine columns, as the `.sfmr` file
+/// The keys of a colour model dict: the ten columns, as the `.sfmr` file
 /// names their entries, and the calibration record.
-pub(crate) const COLOUR_MODEL_KEYS: [&str; 10] = [
+pub(crate) const COLOUR_MODEL_KEYS: [&str; 11] = [
     "image_exposure_offsets",
     "image_channel_offsets_rgb",
     "image_status",
-    "image_record_standard_errors_rgb",
+    "image_exposure_offset_standard_errors",
+    "image_channel_offset_standard_errors",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
     "camera_response_q2",
@@ -266,8 +267,20 @@ pub(crate) fn colour_model_to_py<'py>(
         to_numpy(py, c.image_status.clone(), read_only),
     )?;
     d.set_item(
-        "image_record_standard_errors_rgb",
-        to_numpy(py, c.image_record_standard_errors_rgb.clone(), read_only),
+        "image_exposure_offset_standard_errors",
+        to_numpy(
+            py,
+            c.image_exposure_offset_standard_errors.clone(),
+            read_only,
+        ),
+    )?;
+    d.set_item(
+        "image_channel_offset_standard_errors",
+        to_numpy(
+            py,
+            c.image_channel_offset_standard_errors.clone(),
+            read_only,
+        ),
     )?;
     d.set_item(
         "camera_vignetting_rgb_r2_r4_r6",
@@ -437,10 +450,15 @@ pub(crate) fn colour_model_from_py(
             "a 2D float32 array",
         )?,
         image_status: extract_array(d, "image_status", "a 1D uint8 array")?,
-        image_record_standard_errors_rgb: extract_array(
+        image_exposure_offset_standard_errors: extract_array(
             d,
-            "image_record_standard_errors_rgb",
-            "a 2D float32 array",
+            "image_exposure_offset_standard_errors",
+            "a 1D float32 array",
+        )?,
+        image_channel_offset_standard_errors: extract_array(
+            d,
+            "image_channel_offset_standard_errors",
+            "a 1D float32 array",
         )?,
         camera_vignetting_rgb_r2_r4_r6: extract_array(
             d,
@@ -513,7 +531,7 @@ pub(crate) fn calibration_report_to_py<'py>(
         &d,
         &calibration.image_connected_sets,
         &calibration.image_observation_counts,
-        &calibration.image_record_standard_errors_stops_rgb,
+        &calibration.image_record_standard_errors,
     )?;
     d.set_item("point_count", calibration.point_count)?;
     d.set_item("observation_count", calibration.observation_count)?;
@@ -720,12 +738,12 @@ pub(crate) fn uncalibrated_report_to_py<'py>(
                 let r = PyDict::new(py);
                 r.set_item("reason", reason.name())?;
                 if let UncalibratedImageReason::StandardError {
-                    channel,
+                    part,
                     standard_error_stops,
                     held_out_leftover_stops,
                 } = *reason
                 {
-                    r.set_item("channel", ["R", "G", "B"][channel.min(2)])?;
+                    r.set_item("part", part.name())?;
                     r.set_item("standard_error_stops", standard_error_stops)?;
                     r.set_item("held_out_leftover_stops", held_out_leftover_stops)?;
                 }
@@ -738,25 +756,29 @@ pub(crate) fn uncalibrated_report_to_py<'py>(
         &d,
         &calibration.image_connected_sets,
         &calibration.image_observation_counts,
-        &calibration.image_record_standard_errors_stops_rgb,
+        &calibration.image_record_standard_errors,
     )?;
     d.set_item("point_count", calibration.point_count)?;
     d.set_item("observation_count", calibration.observation_count)?;
     d.set_item("common_texel_count", calibration.common_texel_count)?;
     d.set_item("clipped_texel_count", calibration.clipped_texel_count)?;
     d.set_item(
-        "held_out_leftover_stops_rgb",
-        calibration.held_out_leftover_stops_rgb,
+        "held_out_leftover_common_stops",
+        calibration.held_out_leftover_common_stops,
+    )?;
+    d.set_item(
+        "held_out_leftover_chromatic_stops",
+        calibration.held_out_leftover_chromatic_stops,
     )?;
     Ok(d)
 }
 
-/// The three per-image columns both reports carry, as read-only arrays.
+/// The four per-image columns both reports carry, as read-only arrays.
 fn set_per_image(
     d: &Bound<'_, PyDict>,
     connected_sets: &[u32],
     observation_counts: &[u32],
-    standard_errors: &[[f32; 3]],
+    standard_errors: &[ImageRecordStandardErrors],
 ) -> PyResult<()> {
     let py = d.py();
     d.set_item(
@@ -767,14 +789,21 @@ fn set_per_image(
         "image_observation_counts",
         read_only(ndarray::Array1::from_vec(observation_counts.to_vec()).into_pyarray(py)),
     )?;
-    d.set_item(
-        "image_record_standard_errors_stops_rgb",
-        read_only(
-            ndarray::Array2::from_shape_fn((standard_errors.len(), 3), |(i, k)| {
-                standard_errors[i][k]
-            })
-            .into_pyarray(py),
+    for (key, part) in [
+        (
+            "image_exposure_offset_standard_errors_stops",
+            (|e| e.exposure_offset_stops) as fn(&ImageRecordStandardErrors) -> f32,
         ),
-    )?;
+        ("image_channel_offset_standard_errors_stops", |e| {
+            e.channel_offset_stops
+        }),
+    ] {
+        d.set_item(
+            key,
+            read_only(
+                ndarray::Array1::from_iter(standard_errors.iter().map(part)).into_pyarray(py),
+            ),
+        )?;
+    }
     Ok(())
 }

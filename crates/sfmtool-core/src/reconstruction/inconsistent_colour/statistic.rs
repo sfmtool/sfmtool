@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 use super::POSITION_TOLERANCE_TEXELS;
 use crate::numeric::{leave_one_out_medians, median, splitmix64};
-use crate::reconstruction::colour_model::srgb_encode;
+use crate::reconstruction::colour_model::{srgb_encode, ImageRecordStandardErrors};
 
 /// The level-and-chroma basis differences are taken in: `Y = (R+G+B)/√3`,
 /// `C1 = (R−B)/√2`, `C2 = (R−2G+B)/√6`, as rows over R, G and B.
@@ -76,9 +76,52 @@ pub(super) struct View {
     pub scale: f32,
     /// The unit direction from the patch to the camera.
     pub direction: [f64; 3],
-    /// The squared standard error of the image's colour record, per
-    /// channel, in stops².
-    pub record_variance: [f32; 3],
+    /// The squared standard errors of the image's colour record.
+    pub record_variance: RecordVariance,
+}
+
+/// The squared standard errors of an image's colour record, in stops²: of
+/// its exposure offset, which moves the three channels' log gains together,
+/// and of each of its channel offsets, which sum to zero
+/// ([`ImageRecordStandardErrors`]). Their errors are independent, so the
+/// covariance of the record's error in the three channels is
+/// `exposure 11ᵀ + (3/2) channel P`, with `P = I − 11ᵀ/3`, and it is linear
+/// in the two: a mean of records' covariances is the covariance of the mean
+/// of their variances.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct RecordVariance {
+    /// The exposure offset's squared standard error.
+    pub exposure: f32,
+    /// Each channel offset's squared standard error.
+    pub channel: f32,
+}
+
+impl RecordVariance {
+    /// The squared standard errors of `errors`, `0` where one is not known.
+    pub(super) fn of(errors: ImageRecordStandardErrors) -> Self {
+        let square = |e: f32| if e.is_finite() { e * e } else { 0.0 };
+        Self {
+            exposure: square(errors.exposure_offset_stops),
+            channel: square(errors.channel_offset_stops),
+        }
+    }
+
+    /// `self + factor · other`, part by part.
+    fn plus(self, factor: f32, other: Self) -> Self {
+        Self {
+            exposure: self.exposure + factor * other.exposure,
+            channel: self.channel + factor * other.channel,
+        }
+    }
+
+    /// The variance of `Σ_c v_c e_c`, `e_c` the record's error in the log
+    /// gain of channel `c`, in stops: `vᵀ (exposure 11ᵀ + (3/2) channel P) v`,
+    /// which is `exposure (Σ v)² + (3/2) channel (Σ v² − (Σ v)²/3)`.
+    fn along(self, v: [f32; 3]) -> f32 {
+        let sum = v[0] + v[1] + v[2];
+        let squares = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        self.exposure * sum * sum + 1.5 * self.channel * (squares - sum * sum / 3.0)
+    }
 }
 
 /// What [`compare`] reads of one view.
@@ -312,17 +355,18 @@ fn consensus_record_variances(
     views: &[&View],
     members: &[&[bool]],
     texels: usize,
-) -> Vec<Vec<[f32; 3]>> {
+) -> Vec<Vec<RecordVariance>> {
     let n = views.len();
-    let mut means = vec![vec![[0.0_f32; 3]; texels]; n];
+    let parts = |v: RecordVariance| [v.exposure, v.channel].map(f64::from);
+    let mut means = vec![vec![RecordVariance::default(); texels]; n];
     for t in 0..texels {
-        let mut sum = [0.0_f64; 3];
+        let mut sum = [0.0_f64; 2];
         let mut count = 0_usize;
         for (view, member) in views.iter().zip(members) {
             if member[t] {
                 count += 1;
-                for (sum, &variance) in sum.iter_mut().zip(&view.record_variance) {
-                    *sum += f64::from(variance);
+                for (sum, variance) in sum.iter_mut().zip(parts(view.record_variance)) {
+                    *sum += variance;
                 }
             }
         }
@@ -332,15 +376,12 @@ fn consensus_record_variances(
             if others == 0 {
                 continue;
             }
-            means[j][t] = [0, 1, 2].map(|c| {
-                let rest = sum[c]
-                    - if own {
-                        f64::from(views[j].record_variance[c])
-                    } else {
-                        0.0
-                    };
+            let own_parts = parts(views[j].record_variance);
+            let [exposure, channel] = [0, 1].map(|k| {
+                let rest = sum[k] - if own { own_parts[k] } else { 0.0 };
                 (rest.max(0.0) / others as f64) as f32
             });
+            means[j][t] = RecordVariance { exposure, channel };
         }
     }
     means
@@ -364,18 +405,18 @@ fn consensus_record_variances(
 /// consensus colour; the gain divides that out, and `e_c − Σ_d ℓ_d e_d` is
 /// left in each channel. For the record error, which every view of the
 /// image shares, the image's trend is what divides it out, for the view and
-/// for each view of its consensus alike.
+/// for each view of its consensus alike. An error of the exposure offset is
+/// the same in each channel, so the division leaves none of it.
 fn model_variance(
     consensus: [f32; 3],
     others: usize,
-    record_variance: [f32; 3],
-    consensus_record_variance: [f32; 3],
+    record_variance: RecordVariance,
+    consensus_record_variance: RecordVariance,
     model: &ErrorModel,
     gain_divided: bool,
 ) -> ([f32; 3], f32) {
     let a = consensus.map(levels_per_stop);
-    let record = [0, 1, 2]
-        .map(|c| record_variance[c] + median_variance(others) * consensus_record_variance[c]);
+    let record = record_variance.plus(median_variance(others), consensus_record_variance);
     if !gain_divided {
         return model_variance_at(a, others, record, [0.0; 3], model);
     }
@@ -398,7 +439,10 @@ fn model_variance(
 /// variance `record_variance` of the view's difference from its consensus,
 /// the view's own and the consensus's together, and each channel's share
 /// `shares` of the gain divided out of the view, all zero where none is.
-/// The record errors of the three channels are taken as independent.
+/// The record error moves the plane by `Σ_c v_c e_c` too, with the
+/// variance [`RecordVariance::along`]: its exposure part moves the three
+/// channels together and its channel part sums to zero over them, as the
+/// leftover's two parts do.
 ///
 /// The chromatic leftover `κ_x` is the spread of each channel's error, in
 /// stops, less the mean of the three ([`ErrorModel::chromatic_stops`]), so
@@ -410,7 +454,7 @@ fn model_variance(
 fn model_variance_at(
     a: [f32; 3],
     others: usize,
-    record_variance: [f32; 3],
+    record_variance: RecordVariance,
     shares: [f32; 3],
     model: &ErrorModel,
 ) -> ([f32; 3], f32) {
@@ -429,7 +473,7 @@ fn model_variance_at(
         let v = [0, 1, 2].map(|c| u[c] * a[c] - shares[c] * w);
         let sum = v[0] + v[1] + v[2];
         let chromatic = 1.5 * (v.iter().map(|v| v * v).sum::<f32>() - sum * sum / 3.0);
-        let record: f32 = (0..3).map(|c| v[c] * v[c] * record_variance[c]).sum();
+        let record = record_variance.along(v);
         (kc2 * common + kx2 * chromatic) * factor + record
     });
     (variance, factor)
@@ -449,8 +493,8 @@ pub(super) fn expected_variance(
     others: usize,
     slope2: f32,
     keep: f32,
-    record_variance: [f32; 3],
-    consensus_record_variance: [f32; 3],
+    record_variance: RecordVariance,
+    consensus_record_variance: RecordVariance,
     model: &ErrorModel,
 ) -> [f32; 3] {
     expected_variance_at(
@@ -472,12 +516,11 @@ pub(super) fn expected_variance_at(
     others: usize,
     slope2: f32,
     keep: f32,
-    record_variance: [f32; 3],
-    consensus_record_variance: [f32; 3],
+    record_variance: RecordVariance,
+    consensus_record_variance: RecordVariance,
     model: &ErrorModel,
 ) -> [f32; 3] {
-    let record = [0, 1, 2]
-        .map(|c| record_variance[c] + median_variance(others) * consensus_record_variance[c]);
+    let record = record_variance.plus(median_variance(others), consensus_record_variance);
     let (variance, _) = model_variance_at(a, others, record, [0.0; 3], model);
     let noise = noise_variance(others, slope2, keep, model);
     [0, 1, 2].map(|p| noise[p] + variance[p])

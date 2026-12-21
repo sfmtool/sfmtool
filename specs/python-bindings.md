@@ -560,7 +560,8 @@ operation of the same name on `SfmrReconstruction`
   and raises `ValueError` where the model has no calibrated image. Its
   report says, in `not_calibrated_reasons`, why each image it left not
   calibrated was left so: a dict whose `reason` is `"no_comparable_view"`,
-  or `"standard_error"` with the `channel` (`"R"`, `"G"` or `"B"`) and the
+  or `"standard_error"` with the `part` (`"exposure_offset"` or
+  `"channel_offsets"`) and the
   `standard_error_stops` and `held_out_leftover_stops` there, the core's
   `UncalibratedImageReason`. The read-only property
   `calibrate_uncalibrated_images_refusal` is the sentence of the
@@ -609,7 +610,7 @@ what the call would carry: where the same call renames an image, which the
 rule below would leave not calibrated, the image holds the record the dict
 gives it. Without the keyword the call carries the model by the rule below.
 
-**The dict.** `colour_model` is a dict of the section's nine columns, under
+**The dict.** `colour_model` is a dict of the section's ten columns, under
 the names of their entries, and `calibration`, a dict or `None`. The three
 columns of the response are `camera_response_q2` `(C,)` float32, each
 camera's coefficient; `camera_response_covered_levels` `(C,)` float32, its
@@ -914,7 +915,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20 and the colour test from version 21) as `colour_model`, a dict of the section's nine columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20 and the colour test from version 21) as `colour_model`, a dict of the section's ten columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, each but `read_sift_metadata` with `progress=None`, a `sfmtool.progress.Progress` receiving the count of `entry`s (§ "Signal handlers during a run"), `SiftFile`, whose `read_*` methods take the same keyword `progress=None` for a call that reads the file, `SiftWriteQueue`, whose `progress=None`, given when it is made, cancels its pending saves and receives from each wait the count of files saved, as `file` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |

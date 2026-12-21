@@ -448,11 +448,14 @@ impl PySfmrReconstruction {
     }
 
     /// The colour model, as a dict of the same form as the ``colour_model``
-    /// of the dict ``read_sfmr`` returns: the nine columns of the file's
+    /// of the dict ``read_sfmr`` returns: the ten columns of the file's
     /// ``colour_model/`` section under their entries' names
     /// (``image_exposure_offsets`` ``(N,)``, ``image_channel_offsets_rgb``
     /// ``(N, 3)``, ``image_status`` ``(N,)`` uint8, ``0`` not calibrated and
-    /// ``1`` calibrated, ``image_record_standard_errors_rgb`` ``(N, 3)``,
+    /// ``1`` calibrated, ``image_exposure_offset_standard_errors`` ``(N,)``
+    /// and ``image_channel_offset_standard_errors`` ``(N,)``, the standard
+    /// errors of each image's exposure offset and of each of its channel
+    /// offsets,
     /// ``camera_vignetting_rgb_r2_r4_r6`` ``(C, 3, 3)``,
     /// ``camera_vignetting_covered_radii`` ``(C,)``, ``camera_response_q2``
     /// ``(C,)``, each camera's response coefficient in stops,
@@ -1774,8 +1777,11 @@ impl PySfmrReconstruction {
     /// ``calibrated_image_count``, ``image_calibrated`` (``(N,)`` bool),
     /// ``image_connected_sets`` (``(N,)`` uint32),
     /// ``image_observation_counts`` (``(N,)`` uint32, the views of each image
-    /// used), ``image_record_standard_errors_stops_rgb`` (``(N, 3)`` float32,
-    /// ``inf`` for an image with no used view), ``point_count``,
+    /// used), ``image_exposure_offset_standard_errors_stops`` and
+    /// ``image_channel_offset_standard_errors_stops`` (``(N,)`` float32 each,
+    /// the standard errors of each image's exposure offset and of each of its
+    /// channel offsets, ``inf`` for an image with no used view),
+    /// ``point_count``,
     /// ``observation_count``, ``common_texel_count``,
     /// ``clipped_texel_count``, ``held_out_leftover_stops_rgb`` (three
     /// floats, ``nan`` when nothing was calibrated),
@@ -1910,10 +1916,11 @@ impl PySfmrReconstruction {
     ///
     /// The model's calibrated records and every camera's vignetting are held
     /// as they are and nothing is recentred, so everything computed through
-    /// them stays as it was. An image's record is kept where its standard
-    /// error is below the held-out leftover of the last joint calibration in
-    /// every channel; an image the data do not determine stays not
-    /// calibrated. The calibration record keeps the counts, leftover and
+    /// them stays as it was. An image's record is kept where the standard
+    /// error of its exposure offset is below the held-out leftover common to
+    /// the channels of the last joint calibration, and that of its channel
+    /// offsets below its chromatic leftover; an image the data do not
+    /// determine stays not calibrated. The calibration record keeps the counts, leftover and
     /// options of the last joint calibration and takes the connected set
     /// each newly calibrated image was fitted in; this reconstruction is
     /// unchanged (``specs/core/reconstruction/colour-model.md``
@@ -1934,22 +1941,24 @@ impl PySfmrReconstruction {
     /// counts ``already_calibrated``, ``newly_calibrated`` and
     /// ``not_calibrated``, ``image_connected_sets`` (``(N,)`` uint32),
     /// ``image_observation_counts`` (``(N,)`` uint32, the views each record
-    /// was fitted on), ``image_record_standard_errors_stops_rgb``
-    /// (``(N, 3)`` float32: ``inf`` for an image not calibrated with no
-    /// usable view, ``nan`` for one calibrated already),
-    /// ``point_count``, ``observation_count``, ``common_texel_count``,
-    /// ``clipped_texel_count``, ``held_out_leftover_stops_rgb``, the
-    /// leftover the standard errors were judged against, and
+    /// was fitted on), ``image_exposure_offset_standard_errors_stops`` and
+    /// ``image_channel_offset_standard_errors_stops`` (``(N,)`` float32
+    /// each: ``inf`` for an image not calibrated with no usable view,
+    /// ``nan`` for one calibrated already), ``point_count``,
+    /// ``observation_count``, ``common_texel_count``,
+    /// ``clipped_texel_count``, ``held_out_leftover_common_stops`` and
+    /// ``held_out_leftover_chromatic_stops``, the leftovers the two standard
+    /// errors were judged against, and
     /// ``not_calibrated_reasons``, a list with one entry per image: ``None``
     /// for an image that was calibrated already or is newly calibrated, and
     /// for an image left not calibrated a dict whose ``reason`` is
     /// ``"no_comparable_view"`` (no view of it could be compared with
     /// calibrated views, and no record was fitted) or ``"standard_error"``
-    /// (its record's standard error is not below the leftover), the latter
-    /// with ``channel`` (``"R"``, ``"G"`` or ``"B"``, the channel where the
-    /// standard error is furthest above the leftover, a leftover of 0
-    /// counting as furthest), ``standard_error_stops`` and
-    /// ``held_out_leftover_stops`` in that channel. Its arrays are read-only.
+    /// (a standard error of its record is not below its leftover), the latter
+    /// with ``part`` (``"exposure_offset"`` or ``"channel_offsets"``, the
+    /// part whose standard error is furthest above its leftover, a leftover
+    /// of 0 counting as furthest), ``standard_error_stops`` and
+    /// ``held_out_leftover_stops`` of that part. Its arrays are read-only.
     ///
     /// Raises:
     ///     ValueError: The colour model has no calibrated image, so there is

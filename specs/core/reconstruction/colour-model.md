@@ -103,6 +103,24 @@ impl ImageColourRecord {
     pub fn log2_gains(&self) -> [f32; 3];
 }
 
+/// The standard errors of one image's record: of its exposure offset, and
+/// of each of its channel offsets (the same for the three).
+pub struct ImageRecordStandardErrors {
+    pub exposure_offset_stops: f32, // σ_t
+    pub channel_offset_stops: f32,  // σ_x
+}
+impl ImageRecordStandardErrors {
+    pub const NAN: Self;      // not known
+    pub const INFINITY: Self; // no view determines the record
+    pub fn to_array(self) -> [f32; 2]; // [σ_t, σ_x]
+}
+
+/// The part of a record a standard error is read for.
+pub enum ImageRecordPart { ExposureOffset, ChannelOffsets }
+impl ImageRecordPart {
+    pub fn name(self) -> &'static str; // "exposure_offset" or "channel_offsets"
+}
+
 pub struct CameraVignetting {
     pub coefficients_rgb: [[f32; 3]; 3], // [channel][α_1, α_2, α_3]
     pub covered_radius: f32,             // R: the curve is held past it
@@ -269,7 +287,7 @@ pub struct ColourCalibration {
     pub held_out_leftover_chromatic_stops: f32,
     pub held_out_leftover_levels_rgb: [f32; 3],
     pub uncorrected_spread_stops_rgb: [f32; 3],
-    pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     pub camera_vignetting_log2_gains_at_covered_radii_rgb: Vec<[f32; 3]>,
     pub camera_vignetting_standard_errors_stops_rgb: Vec<[f32; 3]>,
     pub camera_vignetting_f_values: Vec<f32>,
@@ -294,7 +312,7 @@ pub enum ColourCalibrationError {
     ViewCount { views: usize, images: usize },
     ModelSize { model_images: usize, model_cameras: usize, images: usize, cameras: usize },
     ConnectedSetCount { sets: usize, images: usize },
-    HeldOutLeftover { channel: usize, value: f32 },
+    HeldOutLeftover { part: ImageRecordPart, value: f32 },
     NoSettledCalibration,
     Model(ColourModelError),
 }
@@ -320,7 +338,8 @@ pub fn calibrate_colour_model_at_views(
 pub struct SettledColourCalibration<'a> {
     pub model: &'a ColourModel,
     pub image_connected_sets: &'a [u32],
-    pub held_out_leftover_stops_rgb: [f32; 3],
+    pub held_out_leftover_common_stops: f32,
+    pub held_out_leftover_chromatic_stops: f32,
 }
 
 pub enum ImageCalibrationOutcome { AlreadyCalibrated, NewlyCalibrated, NotCalibrated }
@@ -330,7 +349,7 @@ impl ImageCalibrationOutcome {
 
 pub enum UncalibratedImageReason {
     NoComparableView,
-    StandardError { channel: usize, standard_error_stops: f32, held_out_leftover_stops: f32 },
+    StandardError { part: ImageRecordPart, standard_error_stops: f32, held_out_leftover_stops: f32 },
 }
 impl UncalibratedImageReason {
     pub fn name(self) -> &'static str; // "no_comparable_view" or "standard_error"
@@ -346,8 +365,9 @@ pub struct UncalibratedImageCalibration {
     pub observation_count: usize,
     pub common_texel_count: u64,
     pub clipped_texel_count: u64,
-    pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
-    pub held_out_leftover_stops_rgb: [f32; 3],
+    pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
+    pub held_out_leftover_common_stops: f32,
+    pub held_out_leftover_chromatic_stops: f32,
     pub options: ColourCalibrationOptions,
 }
 
@@ -376,7 +396,7 @@ impl StoredColourModel {
     pub fn identity(image_count: usize, camera_count: usize) -> Self;
     pub fn new(
         model: ColourModel,
-        image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+        image_record_standard_errors: Vec<ImageRecordStandardErrors>,
         calibration: Option<ColourCalibrationRecord>,
     ) -> Result<Self, ColourModelError>;
     pub fn from_calibration(calibration: &ColourCalibration) -> Result<Self, ColourModelError>;
@@ -386,7 +406,7 @@ impl StoredColourModel {
     ) -> Result<Self, ColourModelError>;
     pub fn is_identity(&self) -> bool;
     pub fn model(&self) -> &ColourModel;
-    pub fn image_record_standard_errors_stops_rgb(&self) -> &[[f32; 3]];
+    pub fn image_record_standard_errors(&self) -> &[ImageRecordStandardErrors];
     pub fn calibration(&self) -> Option<&ColourCalibrationRecord>;
     pub fn rearranged(
         &self,
@@ -581,8 +601,10 @@ Why it is shaped this way:
   `ColourCalibrationError`, and it has the same two entry points for the
   same reason.
 - **The leftover is an argument, not a default.** An added record is kept
-  where its standard error is below the settled calibration's held-out
-  leftover, so a caller that has no leftover cannot use these functions:
+  where its standard errors are below the settled calibration's held-out
+  leftover, its exposure offset's below the part common to the channels
+  and its channel offsets' below the chromatic part, so a caller that has
+  no leftover cannot use these functions:
   a leftover that is not finite, which is what a calibration that
   calibrated nothing reports, or is negative, is
   `ColourCalibrationError::HeldOutLeftover`. No fallback figure is
@@ -959,10 +981,10 @@ An `SfmrReconstruction` holds a `StoredColourModel` in its image set, read
 with `colour_model()`. It is three things kept together:
 
 - **the model**, a `ColourModel`;
-- **the standard error of each image's record**, per channel, in stops, as
-  the calibration that fitted the record reported it
-  ([What is kept](#what-is-kept)): `NaN` where it is not known, and for an
-  image that is not calibrated;
+- **the standard errors of each image's record**, of its exposure offset
+  and of each of its channel offsets, in stops, as the calibration that
+  fitted the record reported them ([What is kept](#what-is-kept)): `NaN`
+  where they are not known, and for an image that is not calibrated;
 - **the calibration record**, a `ColourCalibrationRecord`: the connected
   set of each image, and the point count, observation count, held-out
   leftover in stops and in stored levels, and options of the last joint
@@ -999,7 +1021,7 @@ let calibrated = recon.with_colour_model(StoredColourModel::from_calibration(&ca
 calibrated.save("scene-calibrated.sfmr".as_ref(), &Progress::none())?;
 ```
 
-- `from_calibration` keeps the standard error of each calibrated image and
+- `from_calibration` keeps the standard errors of each calibrated image and
   stores none for an image the calibration left not calibrated, which
   holds no fitted record, and stores the calibration's held-out leftover in
   stored levels in the record beside the leftover in stops. A calibration
@@ -1126,9 +1148,9 @@ model that calibration was settled on:
 - the model is the calibration's: every calibrated record, every curve and
   every response of the stored model bit for bit, with each newly
   calibrated record added;
-- the standard error of a newly calibrated image is the one the
-  calibration reported, that of an image calibrated already is the stored
-  model's, and an image left not calibrated has none;
+- the standard errors of a newly calibrated image are the ones the
+  calibration reported, those of an image calibrated already are the
+  stored model's, and an image left not calibrated has none;
 - the calibration record keeps the counts, the held-out leftover and the
   options of the last joint calibration, which every calibrated record of
   the result was judged against, and takes the connected sets the
@@ -2173,34 +2195,52 @@ leave out a group of photographs, in one pass or two; then the images.
   or not the record differs from the identity: a photograph that already
   matches the others is measured as well as one that does not, and its
   record near zero is kept as fitted. The test is on the record's
-  **standard error**, per channel, since the record is one number per
-  channel, `Δt_i + c_i,ch`:
+  **standard errors**, one for each of the two parts the record holds, its
+  exposure offset `Δt_i` and its channel offsets `c_i,ch`:
 
   ```
-  e_i,ch = max(s_i,ch, L_ch) / sqrt(n_i)
+  σ_t,i = max(s_t,i, κ_c) / sqrt(n_i)
+  σ_x,i = max(s_x,i, κ_x) / sqrt(n_i)
   ```
 
   with `n_i` the number of the image's used views that have a gain in every
-  channel, `s_i,ch` the robust standard deviation of those views' held-out
-  residuals in the channel, and `L_ch` the pooled held-out leftover of the
-  channel over every image. The image is calibrated where `e_i,ch < L_ch` in all three
-  channels, which is `n_i > (max(s_i,ch, L_ch) / L_ch)²`. The larger of the
-  two spreads is taken so that a few views that happen to agree do not
-  count as a tight measurement. One view never passes, two pass where they
-  scatter no more than the pooled leftover, and an image whose views
-  scatter `k` times the pooled leftover needs more than `k²` of them. An
-  image with no used view is not calibrated. Where a channel's pooled
-  leftover is exactly zero, an image of two or more views whose own spread
-  is zero too passes. An image that fails holds the identity record and is
-  not calibrated. `image_record_standard_errors_stops_rgb` reports `e_i,ch`
+  channel, `s_t,i` the robust standard deviation of those views' held-out
+  residuals' means over the three channels, `s_x,i` that of each residual's
+  difference from its mean, and `κ_c` and `κ_x` the pooled held-out
+  leftover over every image, common and chromatic
+  ([The held-out leftover](#the-held-out-leftover)): the image's own spread
+  is split as the leftover is. The record is fitted as one number per
+  channel, `Δt_i + c_i,ch`, the location of what the image's views measure
+  in that channel, so its error in the three channels is close to the mean
+  of the views' errors, and their covariance is that of one view's over
+  `n_i`. The exposure offset is the mean of the three and the channel
+  offsets each one's difference from it, so their errors are those of the
+  mean and of the differences, and the covariance of the record's error in
+  the three channels is `σ_t,i² 11ᵀ + (3/2) σ_x,i² (I − 11ᵀ/3)`: an
+  exposure error moves the three channels together, and the channel
+  offsets' errors sum to zero, each with the variance `σ_x,i²`. That
+  covariance takes the exposure offset's error as uncorrelated with the
+  channel offsets' errors, and those errors as spread alike over the three
+  channels, as the split of the leftover into `κ_c` and `κ_x` does; two
+  numbers per image hold no more. The image
+  is calibrated where `σ_t,i < κ_c` and `σ_x,i < κ_x`, which is
+  `n_i > (max(s, κ) / κ)²` for each part. The larger of the two spreads is
+  taken so that a few views that happen to agree do not count as a tight
+  measurement. One view never passes, two pass where they scatter no more
+  than the pooled leftover, and an image whose views scatter `k` times the
+  pooled leftover needs more than `k²` of them. An image with no used view
+  is not calibrated. Where a part of the pooled leftover is exactly zero,
+  an image of two or more views whose own spread in that part is zero too
+  passes it. An image that fails holds the identity record and is not
+  calibrated. `image_record_standard_errors` reports `σ_t,i` and `σ_x,i`
   for every image.
 
-  The residuals and `L_ch` are those of the pair of half fits that holds
+  The residuals and `κ_c` and `κ_x` are those of the pair of half fits that holds
   the vignetting and the responses kept and fits every observed image: one
   of the two pairs the responses were proposed on, where the terms kept are
   its terms, and otherwise a pair run for them.
 
-  The standard error is optimistic. It takes an image's views as
+  The standard errors are optimistic. They take an image's views as
   independent measurements, and nearby patches of one photograph share part
   of the leftover, so `n_i` views hold fewer than `n_i` independent ones.
   The response's standard error is read over whole photographs for this
@@ -2318,16 +2358,18 @@ leftover is 0.086, 0.075 and 0.113 stops in R, G and B, 0.084 common and
 0.047 chromatic, where the gains spread by 0.154, 0.139 and 0.176 stops
 with no model. The exposure offsets run from −0.42 to +0.66 stops and no
 channel offset is past 0.12. All seventeen images are calibrated, the
-largest standard error being 0.023 stops, under a quarter of its channel's
-leftover; the camera keeps its vignetting, at a `p` of 0.030, with a
+largest standard errors being 0.016 stops for an exposure offset and 0.009
+for the channel offsets, each under a fifth of its part of the leftover
+(measured on 2026-12-20); the camera keeps its vignetting, at a `p` of 0.030, with a
 covered radius of 0.83, and 5,969 of the 149,062 texels that three or more
 views of a point see are left out as clipped (measured on 2026-12-16). The
 leftover in stored levels is 3.05, 2.52 and 3.15. The camera's
 response is not calibrated, for the reason `NotBetter` (below), so the
 model and every figure in stops are those of a calibration that fits no
 response, bit for bit. Every image of `seattle_backyard`'s
-ground truth is calibrated too, with a largest standard error of 0.046
-stops; its response is not calibrated either.
+ground truth is calibrated too, with largest standard errors of 0.027
+stops for an exposure offset and 0.016 for the channel offsets; its
+response is not calibrated either.
 
 **The response on the eight checked-in reconstructions**, the four ground
 truths and the three solve files beside them, each calibrated on a copy with
@@ -2687,32 +2729,34 @@ An image is calibrated by [the joint calibration's rule](#what-is-kept),
 with the leftover the caller gives in place of the pooled one:
 
 ```
-e_i,ch = max(s_i,ch, L_ch) / sqrt(n_i)
+σ_t,i = max(s_t,i, κ_c) / sqrt(n_i)
+σ_x,i = max(s_x,i, κ_x) / sqrt(n_i)
 ```
 
-with `n_i` the views the record was fitted on, `s_i,ch` the robust
-standard deviation of those views' `z` about the record, and `L_ch` the
-settled calibration's held-out leftover. The image is `NewlyCalibrated`
-where `e_i,ch < L_ch` in all three channels, and also where a channel's
-leftover is exactly zero and two or more views agree exactly. Otherwise it
-keeps the identity record, `NotCalibrated`. An image that was calibrated
-in the model given is `AlreadyCalibrated` and is not measured.
-`not_calibrated_reasons` says why each `NotCalibrated` image was left so
-(`UncalibratedImageReason`): `NoComparableView` where no view of it could
-be compared with calibrated views, so no record was fitted, and
-`StandardError` where a record was fitted and `e_i,ch` is not below
-`L_ch` in some channel, with the channel where it is furthest above it
-(as the ratio `e_i,ch / L_ch`, a channel whose leftover is 0 counting as
-furthest, the first of several as far) and the two figures there.
-`image_record_standard_errors_stops_rgb` holds `e_i,ch` for each image
-that was not calibrated, `INFINITY` where it has no usable view, and `NaN`
-for an image that was calibrated already.
+with `n_i` the views the record was fitted on, `s_t,i` and `s_x,i` the
+robust standard deviations of the means over the three channels of those
+views' `z` less the record and of each channel's difference from that
+mean, and `κ_c` and `κ_x` the settled calibration's held-out leftover,
+common and chromatic. The image is `NewlyCalibrated` where `σ_t,i < κ_c`
+and `σ_x,i < κ_x`, and also where a part's leftover is exactly zero and
+two or more views agree exactly in it. Otherwise it keeps the identity
+record, `NotCalibrated`. An image that was calibrated in the model given
+is `AlreadyCalibrated` and is not measured. `not_calibrated_reasons` says
+why each `NotCalibrated` image was left so (`UncalibratedImageReason`):
+`NoComparableView` where no view of it could be compared with calibrated
+views, so no record was fitted, and `StandardError` where a record was
+fitted and a standard error is not below its leftover, with the part
+where it is furthest above it (as the ratio of the two, a part whose
+leftover is 0 counting as furthest, the exposure offset of two as far)
+and the two figures there. `image_record_standard_errors` holds `σ_t,i`
+and `σ_x,i` for each image that was not calibrated, `INFINITY` where it
+has no usable view, and `NaN` for an image that was calibrated already.
 
-- `s_i,ch` is read on the views the record was fitted to, where the joint
-  calibration reads held-out residuals. One number per channel is fitted
-  to `n_i` values, so the in-sample spread reads low by about
-  `sqrt((n_i − 1) / n_i)`, and the larger of it and `L_ch` is taken, as in
-  the joint rule. A record's standard error does not include the errors
+- `s_t,i` and `s_x,i` are read on the views the record was fitted to,
+  where the joint calibration reads held-out residuals. One number per
+  channel is fitted to `n_i` values, so the in-sample spread reads low by
+  about `sqrt((n_i − 1) / n_i)`, and the larger of it and the leftover is
+  taken, as in the joint rule. A record's standard error does not include the errors
   of the settled records it was fitted against.
 - **Calling again.** The images a call calibrates are references for the
   next call, so an image whose points only they see can be calibrated by
@@ -2761,7 +2805,9 @@ four are left out of the joint calibration. On `seoul_bull_sculpture` that
 is most of the difference: leaving out three of seventeen moves the
 records of images 0 to 8 by about −0.025 stops and those of images 10 to
 16 by about +0.03, and each added record follows the images around it.
-The standard errors of the seven records are 0.008 to 0.029 stops. On
+The standard errors of the seven records are 0.010 to 0.019 stops for the
+exposure offsets and 0.003 to 0.008 for the channel offsets (measured on
+2026-12-20). On
 `dino_dog_toy` the calibration of the four takes 0.56 s after the
 photographs are decoded, where the joint calibration of the 85, which keeps
 the response, takes 14.2 s, and one that fits no response 7.1 s, since it
@@ -2924,7 +2970,9 @@ more between sets of runs.
 
 The parameters are `f32`, in stops. The held-out leftover they are judged
 against is 0.06 stops or more in every channel of the four checked-in
-datasets, and an `f32` near 1 resolves `1.2e-7`. Applying the model is `f32` arithmetic: its input is an
+datasets, and 0.04 stops or more in each of its common and chromatic parts,
+which a record's standard errors are judged against, and an `f32` near 1
+resolves `1.2e-7`. Applying the model is `f32` arithmetic: its input is an
 8-bit sample, and the decode, a power of two and a multiplication each round
 by about `6e-8` of the value. Decoding each of the 256 stored values and
 encoding it again gives the value back to within `0.01`, which a test

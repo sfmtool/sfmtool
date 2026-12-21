@@ -433,7 +433,7 @@ fn outcome_count(report: &UncalibratedImageCalibration, outcome: ImageCalibratio
 }
 
 /// What a calibration of the images that were not calibrated did, as the
-/// Action Log says it: the version label, then the held-out leftover the
+/// Action Log says it: the version label, then the held-out leftovers the
 /// records were judged against, the images left not calibrated, by the
 /// reasons the report gives, and the images calibrated already. Each count of
 /// zero is left out.
@@ -445,8 +445,8 @@ pub(crate) fn images_not_calibrated_text(
     let left = outcome_count(report, ImageCalibrationOutcome::NotCalibrated);
     let already = outcome_count(report, ImageCalibrationOutcome::AlreadyCalibrated);
     let mut parts = vec![format!(
-        "judged against the held-out leftover {}",
-        stops(report.held_out_leftover_stops_rgb)
+        "judged against the held-out leftover {:.3} common and {:.3} chromatic stops",
+        report.held_out_leftover_common_stops, report.held_out_leftover_chromatic_stops
     )];
     if left > 0 {
         // The match names every reason, so a reason added to the core does

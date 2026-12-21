@@ -241,7 +241,8 @@ def _uncalibrated_summary(report: dict, names: list[str]) -> list[str]:
         f"  Calibrated {report['newly_calibrated']} of {fitted} "
         f"image{'' if fitted == 1 else 's'} that {'was' if fitted == 1 else 'were'} "
         f"not calibrated, against the leftover "
-        f"{_stops(report['held_out_leftover_stops_rgb'])} stops; {already} "
+        f"{report['held_out_leftover_common_stops']:.3f} common and "
+        f"{report['held_out_leftover_chromatic_stops']:.3f} chromatic stops; {already} "
         f"{'was' if already == 1 else 'were'} calibrated already"
     ]
     views = report["image_observation_counts"]
@@ -320,7 +321,8 @@ def _reason(reason: dict) -> str:
     """One entry of a report's ``not_calibrated_reasons`` as a phrase."""
     if reason["reason"] == "no_comparable_view":
         return "no view that can be compared with calibrated views"
+    part = {"exposure_offset": "exposure offset", "channel_offsets": "channel offsets"}
     return (
-        f"standard error {reason['standard_error_stops']:.3f} stops in "
-        f"{reason['channel']}, not below {reason['held_out_leftover_stops']:.3f}"
+        f"standard error {reason['standard_error_stops']:.3f} stops of its "
+        f"{part[reason['part']]}, not below {reason['held_out_leftover_stops']:.3f}"
     )
