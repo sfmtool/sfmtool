@@ -640,9 +640,7 @@ impl PendingInput {
                 // what Windows reports for a wheel and what egui asks for when
                 // the phase is unknown, and its source is `Unknown`, which is
                 // what `egui_winit` gives every wheel on Windows and Linux:
-                // only macOS tells a wheel from a trackpad, and a trackpad
-                // source would turn on egui's rubber-banding past a scroll
-                // area's edge, which no real scroll does on Windows.
+                // only macOS tells a wheel from a trackpad.
                 let (unit, xy) = match delta {
                     ScrollDelta::Lines([x, y]) => {
                         (egui::MouseWheelUnit::Line, egui::vec2(x as f32, y as f32))

@@ -79,6 +79,7 @@ mod scene_renderer;
 mod sift_files;
 mod sift_index;
 mod state;
+mod style;
 mod table_sort;
 #[cfg(test)]
 mod test_support;
@@ -362,6 +363,7 @@ pub fn run_with_args(args: impl IntoIterator<Item = String>) -> Result<(), RunEr
 
     let egui_ctx = egui::Context::default();
     fonts::install(&egui_ctx);
+    style::install(&egui_ctx);
     let mut app = App {
         proxy,
         egui_ctx,

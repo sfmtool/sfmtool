@@ -1795,7 +1795,9 @@ anywhere on the rows, the headings or the threshold row except on a control.
 The *Keep* switches and the pins take a drag begun on them, which does
 nothing, so a drag that starts on a switch does not scroll the table and
 cannot toggle a switch it passes over. A drag on the rows keeps moving briefly
-after the button is released, as egui's scroll area does on a touch screen.
+after the button is released, as egui's scroll area does on a touch screen,
+and stops at the table's ends, since no scroll area of the viewer
+rubber-bands past them ([architecture.md](architecture.md) § "Style").
 The scroll area drags on a touch screen only unless it is asked to drag always
 (`ScrollSource::ALL`), and the headings and the threshold row are outside it,
 so a drag of either is added to its offset by the panel.
