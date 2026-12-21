@@ -47,8 +47,8 @@ pub use bundle_adjust::{
     ImagePrior, ImagePriorOptions, ImagePriorWidths, Inclusion, InclusionInputError, MedianNoise,
     MedianNoiseOptions, MismatchOptions, MismatchReport, ObservationInclusion, PassReport,
     PassesEnd, PointConstraint, PointConstraints, PointConstraintsError, PointInclusion, RoundEnd,
-    SplineTrendOptions, StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions,
-    TrackReport, CONSENSUS_START_MAX_ROUNDS, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
+    RoundReport, SplineTrendOptions, StuckResection, StuckResectionEnd, StuckResectionOptions,
+    TrackOptions, TrackReport, CONSENSUS_START_MAX_ROUNDS, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
     DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
 pub use estimate_intrinsics::{

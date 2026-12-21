@@ -950,6 +950,18 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
 
     let rounds = rounds.into_inner().unwrap();
     assert_eq!(rounds.len(), DEFAULT_SCHEDULE.len());
+    // The result keeps what each round said: its kept observations, its noise
+    // level, and its first and last cost.
+    assert_eq!(heard_out.rounds.len(), rounds.len());
+    for (r, (round, said)) in heard_out.rounds.iter().zip(&rounds).enumerate() {
+        assert_eq!(
+            round.kept_observations as f64, said.values[0].1,
+            "round {r}"
+        );
+        assert_eq!(round.sigma_px, Some(said.values[1].1), "round {r}");
+        assert_eq!(round.start_cost, said.values[2].1, "round {r}");
+        assert_eq!(round.cost, said.values.last().unwrap().1, "round {r}");
+    }
     let n_obs = quiet.uv.len() as f64;
     for (r, round) in rounds.iter().enumerate() {
         let names: Vec<&str> = round.values.iter().map(|(name, _)| name.as_str()).collect();

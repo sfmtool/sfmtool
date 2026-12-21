@@ -1075,12 +1075,12 @@ pub struct BundleAdjustment {
     /// What the final round ended with, for comparing two solves of one
     /// problem; `None` when no round ran or the solve exited degenerate.
     pub final_round: Option<FinalRound>,
-    /// How each round that ran its solve ended, in schedule order: one entry
-    /// per round up to the last one solved, so a degenerate exit or a
-    /// cancellation between rounds leaves it shorter than the schedule. A
-    /// round that settled at a step guard is told apart here from one that
-    /// ran out of iterations.
-    pub round_ends: Vec<RoundEnd>,
+    /// What each round that ran its solve kept and measured, its cost and how
+    /// it ended, in schedule order: one entry per round up to the last one
+    /// solved, so a degenerate exit or a cancellation between rounds leaves it
+    /// shorter than the schedule. A round that settled at a step guard is told
+    /// apart here from one that ran out of iterations.
+    pub rounds: Vec<RoundReport>,
 }
 
 /// The final round of a solve as the cost its damping ladder compares: the
@@ -3287,7 +3287,7 @@ fn trend_weight(d: f64, t: f64) -> f64 {
 }
 
 /// How one round's Levenberg–Marquardt solve ended, as
-/// [`BundleAdjustment::round_ends`] reports it.
+/// [`RoundReport::end`] reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoundEnd {
     /// Two accepted full steps in a row each improved the cost by less than
@@ -3302,6 +3302,37 @@ pub enum RoundEnd {
     SettledAtGuard,
     /// The iteration budget ran out, or the solve was cancelled.
     Stopped,
+}
+
+/// One round of a solve, as [`BundleAdjustment::rounds`] reports it: the
+/// figures the round reports live through its [`Progress`] values, kept for a
+/// caller that reads the result rather than the run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoundReport {
+    /// How the round's Levenberg–Marquardt solve ended.
+    pub end: RoundEnd,
+    /// The observations the round's trim kept and it solved over
+    /// ([`KEPT_VALUE`]).
+    pub kept_observations: usize,
+    /// The noise level the round weighed its per-image prior at, px
+    /// ([`NOISE_VALUE`]): the gated RMS of its kept residuals at the state it
+    /// started from, or its loss scale where those measure no level. `None`
+    /// where no camera of the solve releases a per-image parameter, so the
+    /// round weighs no prior.
+    pub sigma_px: Option<f64>,
+    /// The cost the round's damping ladder compared before its first
+    /// iteration, px² ([`COST_VALUE`]: the robust data cost over the kept
+    /// observations at the round's loss scale, the per-image prior with its
+    /// mean holds, and the released splines' penalty).
+    pub start_cost: f64,
+    /// The same cost at the state the round ended at: the last value it
+    /// reported as [`COST_VALUE`], which is the cost of the last step it
+    /// accepted, so a cancelled iteration does not change it. It is never above
+    /// `start_cost` but where a trend-regularized spline is released, whose
+    /// penalty the first iteration restates after `start_cost` is read. Two
+    /// rounds' costs are not comparable: each is over its own kept
+    /// observations at its own loss scale.
+    pub cost: f64,
 }
 
 /// A candidate step's lens state, as the step guards read it.
@@ -3330,9 +3361,15 @@ struct ImageRound<'a> {
     sigma_n: f64,
 }
 
-/// What one round's solve hands back for the per-image release.
+/// What one round's solve hands back besides how it ended: its costs, and what
+/// the per-image release reads.
 #[derive(Debug, Default)]
 struct ImageRoundResult {
+    /// The cost the ladder compared before the first iteration
+    /// ([`RoundReport::start_cost`]).
+    start_cost: f64,
+    /// The cost of the last step the ladder accepted ([`RoundReport::cost`]).
+    cost: f64,
     /// The images the round solved, by image index: the posed images with a
     /// kept observation, in index order.
     images: Vec<usize>,
@@ -4058,6 +4095,7 @@ fn solve_lm<const CAM_COLS: usize>(
         + penalty_cost(&penalties, |j| &bsplines[j])
         + prior_cost(&adj);
     progress.value(COST_VALUE, prev_cost);
+    let start_cost = prev_cost;
     // The latest linearisation's data-only block of each image's slots, the
     // points eliminated, for the derivation of the prior's widths, and which
     // images carried a translation column in it.
@@ -5003,6 +5041,8 @@ fn solve_lm<const CAM_COLS: usize>(
         lens.pp = pps[j];
     }
     let mut image_result = ImageRoundResult {
+        start_cost,
+        cost: prev_cost,
         prior_cost: final_prior,
         spline_penalty: final_penalty,
         moved: write_back,
@@ -5470,7 +5510,7 @@ fn bundle_adjust_staged(
     // measures, and how that round ended.
     let mut prev_kept: Vec<usize> = Vec::new();
     let mut last_end = RoundEnd::Stopped;
-    let mut round_ends: Vec<RoundEnd> = Vec::with_capacity(schedule.len());
+    let mut round_reports: Vec<RoundReport> = Vec::with_capacity(schedule.len());
     // The last round's loss scale and the cost of its prior (in units of its
     // `σ_n²`) and its spline penalty, and the radial correction each camera's
     // re-centring has moved into its spline.
@@ -5605,7 +5645,7 @@ fn bundle_adjust_staged(
                 image_priors: image_priors_of(&lenses, &round_widths, derive, &spreads),
                 moved_radial_bspline: moved_radial,
                 final_round: None,
-                round_ends,
+                rounds: round_reports,
             };
         }
         let anchors_now = anchors.as_deref();
@@ -5677,7 +5717,13 @@ fn bundle_adjust_staged(
             (true, _, true, true) => round_at!(BSPLINE_CORR_CAM_COLS),
         };
         last_end = end;
-        round_ends.push(end);
+        round_reports.push(RoundReport {
+            end,
+            kept_observations: kept.len(),
+            sigma_px: image_cols.then_some(sigma_n),
+            start_cost: image_result.start_cost,
+            cost: image_result.cost,
+        });
         moved |= image_result.moved;
         // A round that moved nothing has no adjustments to derive widths from
         // or re-centre: re-centring moves the images' mean adjustment into the
@@ -5910,7 +5956,7 @@ fn bundle_adjust_staged(
         image_priors: image_priors_of(&lenses, &round_widths, derive, &spreads),
         moved_radial_bspline: moved_radial,
         final_round,
-        round_ends,
+        rounds: round_reports,
     }
 }
 

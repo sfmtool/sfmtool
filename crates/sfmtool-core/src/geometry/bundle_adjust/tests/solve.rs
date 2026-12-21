@@ -134,7 +134,7 @@ fn assert_same_answer(a: &Scene, oa: &BundleAdjustment, b: &Scene, ob: &BundleAd
         format!("{:?}", ob.image_adjustments)
     );
     assert_eq!(oa.point_at_infinity, ob.point_at_infinity);
-    assert_eq!(oa.round_ends, ob.round_ends);
+    assert_eq!(format!("{:?}", oa.rounds), format!("{:?}", ob.rounds));
     assert_eq!(
         format!("{:?}", oa.final_round),
         format!("{:?}", ob.final_round)
@@ -202,7 +202,7 @@ fn plain_solve_matches_a_one_round_unbounded_schedule_bit_for_bit() {
         ba_focal(&out).to_bits(),
         start.cam.focal_lengths().0.to_bits()
     );
-    assert_eq!(out.round_ends.len(), 1);
+    assert_eq!(out.rounds.len(), 1);
 
     let out = assert_parity(
         || {
@@ -251,7 +251,7 @@ fn plain_solve_matches_a_one_round_unbounded_schedule_bit_for_bit() {
         },
     );
     // Fixed widths run one round, and the images' adjustments moved.
-    assert_eq!(out.round_ends.len(), 1);
+    assert_eq!(out.rounds.len(), 1);
     assert!(out.image_adjustments.iter().any(|a| !a.is_zero()));
 }
 
@@ -538,7 +538,7 @@ fn a_derived_prior_runs_twice_without_re_triangulating() {
         &BundleSolveOptions::new(LOSS_SCALE_SIGMAS),
     )
     .unwrap();
-    assert_eq!(out.round_ends.len(), 2);
+    assert_eq!(out.rounds.len(), 2);
     assert!(out.image_priors[0].as_ref().unwrap().derived);
     assert_eq!(
         point_bits(&[s.points[victim_point as usize]]),
@@ -550,7 +550,7 @@ fn a_derived_prior_runs_twice_without_re_triangulating() {
     // The kernel's one round runs twice, and the point, solved there, moves.
     let mut k = make_perturbed_scene();
     let out_kernel = kernel_one_round(&mut k, None, r, LOSS_SCALE, 1);
-    assert_eq!(out_kernel.round_ends.len(), 2);
+    assert_eq!(out_kernel.rounds.len(), 2);
     assert_ne!(
         point_bits(&[k.points[victim_point as usize]]),
         point_bits(&[start_point])
@@ -574,7 +574,7 @@ fn a_cancelled_solve_returns_the_state_it_was_given() {
         &Progress::none().cancelled_by(&flag),
     )
     .unwrap();
-    assert!(out.round_ends.is_empty());
+    assert!(out.rounds.is_empty());
     assert!(out.final_round.is_none());
     assert_eq!(
         pose_bits(&s.quats, &s.trans),
@@ -670,7 +670,7 @@ fn a_solve_cancelled_before_its_first_step_moves_nothing() {
     let flag = AtomicBool::new(true);
     let mut s = start.clone();
     let out = solve(&mut s, &Progress::none().cancelled_by(&flag));
-    assert!(out.round_ends.is_empty());
+    assert!(out.rounds.is_empty());
     check(&s, &out);
 
     // Cancelled as the round opens: the round runs no iteration.
@@ -682,7 +682,15 @@ fn a_solve_cancelled_before_its_first_step_moves_nothing() {
     };
     let mut s = start.clone();
     let out = solve(&mut s, &Progress::to(&sink).cancelled_by(&flag));
-    assert_eq!(out.round_ends, [RoundEnd::Stopped]);
+    assert_eq!(out.rounds.len(), 1);
+    let round = out.rounds[0];
+    assert_eq!(round.end, RoundEnd::Stopped);
+    // No step was taken, so the round ends at the cost it started at.
+    assert_eq!(round.cost.to_bits(), round.start_cost.to_bits());
+    assert!(
+        round.start_cost.is_finite() && round.start_cost > 0.0,
+        "{round:?}"
+    );
     check(&s, &out);
 }
 

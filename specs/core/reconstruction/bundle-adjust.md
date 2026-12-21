@@ -142,8 +142,9 @@ pub struct BundleAdjustReport {
     pub cameras: Vec<CameraAdjustment>, // one per camera in the solve
     /// The kernel's storage decision; `None` under `FreePointPolicy::NO_CROSS`.
     pub free_point_decision: Option<FreePointDecision>,
-    /// How each round of the solve written back ended (`BundleAdjustment::round_ends`).
-    pub round_ends: Vec<RoundEnd>,
+    /// Each round of the solve written back (`BundleAdjustment::rounds`): its
+    /// kept observations, its noise level, its start and end cost, its end.
+    pub rounds: Vec<RoundReport>,
     /// What the passes did and decided; None under a schedule.
     pub passes: Option<BundleAdjustPasses>,
 }
@@ -456,7 +457,7 @@ points still move
 ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
 § "Step guards and the held-distortion retry"). A final round that settles
 that way is not converged: `report.free_point_decision` carries
-`converged: false`, `report.round_ends` ends with
+`converged: false`, the last of `report.rounds` ends
 `RoundEnd::SettledAtGuard`, and the kernel's progress names the held camera. Whether
 the report carries the held state per camera is an
 [open question](#open-questions).
@@ -885,6 +886,19 @@ by side.
 The derived indexes are rebuilt, so the observation offsets, the feature maps and
 the infinity-point count describe the value that comes back.
 
+The report's `rounds` are the rounds of the solve whose state is written back,
+each a `RoundReport` holding the figures its round reports live
+([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
+§ "Rust API"): the observations its trim kept, the noise level its per-image
+prior is weighed at (`None` without a per-image release), the cost its damping
+ladder compared before its first iteration and at its end, in px², and how it
+ended. That solve is the last scanlines race's winner where a race ran, the
+last pass's solve under the passes otherwise, whose first round's `start_cost`
+and last round's `cost` are then that pass's `PassReport::start_cost` and
+`cost`, and the one solve of an explicit schedule. A round's costs are over its
+own kept observations at its own loss scale, so the first round's start cost
+and the last round's end cost compare only where the solve ran one round.
+
 ### 5. The points that do not come back
 
 A point in the solve is **deleted** when the passes leave it set aside
@@ -1088,8 +1102,10 @@ pairs as `(x, y)`, its radial correction's as `(e_0, e_1)` and its rates' as
 the dict the kernel binding reports (`sigma_px`, `observation_count`,
 `outlier_count`, `decided`, `converged`, `to_finite`, `to_direction`,
 `unscored`) or
-`None` with the crossing off, `round_ends` a list of `"converged"`,
-`"settled_at_guard"` or `"stopped"`, `passes` `None` under a schedule and
+`None` with the crossing off, `rounds` a list of dicts as the kernel binding
+reports them (`end`, one of `"converged"`, `"settled_at_guard"` or
+`"stopped"`, `kept_observations`, `sigma_px` or `None`, `start_cost` and
+`cost`), `passes` `None` under a schedule and
 otherwise a dict of `sigma_px`, `end` (`"settled"` or `"pass_limit"`),
 `passes` (one dict per pass as `bundle_adjust_in_passes` reports it, its lists
 in the reconstruction's indexes), `inclusion` (an `Inclusion`), and `images`,
@@ -1133,7 +1149,12 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
 
 - The poses and the points converging, with three points held at the truth to
   pin the gauge the solve is otherwise free in, and the residual median coming
-  down.
+  down; the report's one round, the last pass's solve's, holding that pass's
+  start cost, end cost and kept count, with no noise level.
+- A sighting pushed 30 px off, trimmed by the default schedule and kept by an
+  unbounded one: the report holds a round per round of each schedule, the
+  unbounded one keeping every observation and the default's last round fewer,
+  every round's cost finite and under its start cost.
 - The input value untouched.
 - A released focal found from 6 % off, reported, and written into the camera.
 - The same with every image carrying its own intrinsic adjustment and its

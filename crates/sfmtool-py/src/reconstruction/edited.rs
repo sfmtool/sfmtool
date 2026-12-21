@@ -1062,9 +1062,12 @@ impl PyEditedReconstruction {
     ///     the returned value holds in the other representation from this
     ///     one's, over the whole adjustment, and under a ``schedule`` the
     ///     kernel's last solve's, or
-    ///     ``None`` with ``free_points_cross=False``, and ``round_ends``, how
-    ///     each round of the solve ended as ``geometry.bundle_adjust`` reports
-    ///     it (``"converged"``, ``"settled_at_guard"`` or ``"stopped"``),
+    ///     ``None`` with ``free_points_cross=False``, and ``rounds``, one dict
+    ///     per round of the solve whose result is returned, as
+    ///     ``geometry.bundle_adjust`` reports it (``end``,
+    ///     ``kept_observations``, ``sigma_px``, ``start_cost``, ``cost``): the
+    ///     last scanlines race's winner where a race ran, else the last
+    ///     pass's solve, else the ``schedule``'s,
     ///     and ``passes``: ``None`` under a ``schedule``, and otherwise a dict
     ///     of ``sigma_px`` (the noise level at the value returned, or
     ///     ``None``), ``end`` (``"settled"`` or ``"pass_limit"``),
@@ -1241,12 +1244,10 @@ impl PyEditedReconstruction {
                 report.free_point_decision.as_ref(),
             )?,
         )?;
-        let ends: Vec<&str> = report
-            .round_ends
-            .iter()
-            .map(|&e| crate::geometry::bundle_adjust::round_end_name(e))
-            .collect();
-        d.set_item("round_ends", ends)?;
+        d.set_item(
+            "rounds",
+            crate::geometry::bundle_adjust::rounds_to_py(py, &report.rounds)?,
+        )?;
         d.set_item("passes", passes_report_to_py(py, report.passes.as_ref())?)?;
         Ok((
             PyEditedReconstruction {

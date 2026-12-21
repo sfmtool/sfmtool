@@ -7921,7 +7921,8 @@ fn a_round_settled_at_the_guard_is_not_converged() {
     let (out, said) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 60);
     let decision = out.free_point_decision.expect("a decision");
     assert!(!decision.converged, "{decision:?}");
-    assert_eq!(out.round_ends, [RoundEnd::SettledAtGuard]);
+    assert_eq!(out.rounds.len(), 1);
+    assert_eq!(out.rounds[0].end, RoundEnd::SettledAtGuard);
     assert!(
         said.iter().any(|t| t
             .starts_with("the round settled with a distortion held at its step guard: camera 0 (spline end slope ")),
@@ -7944,7 +7945,7 @@ fn a_round_settled_at_the_guard_is_not_converged() {
 /// after one iteration is `Stopped`, and the same scene unfolded, its focal
 /// and spline released, converges.
 #[test]
-fn round_ends_tell_a_round_at_the_guard_from_one_out_of_iterations() {
+fn round_reports_tell_a_round_at_the_guard_from_one_out_of_iterations() {
     let f = 130.0;
     let cam = sfmtool_fisheye(f, &[0.0; 8]);
     let (mut s, _) = make_fisheye_scene_for(cam.clone(), 8, 140);
@@ -7953,9 +7954,30 @@ fn round_ends_tell_a_round_at_the_guard_from_one_out_of_iterations() {
     perturb_scene(&mut folded);
     let image_camera = vec![0u32; s.quats.len()];
     let (out, _) = run_at_the_guard(&mut folded, std::slice::from_ref(&cam), &image_camera, 1);
-    assert_eq!(out.round_ends, [RoundEnd::Stopped]);
+    assert_eq!(out.rounds.len(), 1);
+    let round = out.rounds[0];
+    assert_eq!(round.end, RoundEnd::Stopped);
+    // The perturbed scene's one iteration took a step, which lowered the cost.
+    assert!(
+        round.cost.is_finite() && round.cost < round.start_cost,
+        "{round:?}"
+    );
     let (out, _) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 60);
-    assert_eq!(out.round_ends, [RoundEnd::Converged]);
+    assert_eq!(out.rounds.len(), 1);
+    let round = out.rounds[0];
+    assert_eq!(round.end, RoundEnd::Converged);
+    // The scene is exact, so the converged round starts and ends at a cost
+    // of zero to rounding; it kept observations, and weighed no per-image
+    // prior, since no camera releases a per-image parameter.
+    assert!(
+        round.start_cost < 1e-9 && round.cost <= round.start_cost,
+        "{round:?}"
+    );
+    assert!(
+        round.kept_observations > 0 && round.kept_observations <= s.uv.len(),
+        "{round:?}"
+    );
+    assert_eq!(round.sigma_px, None);
 }
 
 // ── A released spline's weakly supported tail ───────────────────────────────

@@ -373,6 +373,16 @@ class TestBundleAdjust:
         assert (
             report["median_residual_after"] <= report["median_residual_before"] + 1e-9
         )
+        # The rounds of the last pass's solve, whose costs that pass reports,
+        # and with nothing released per image no noise level.
+        rounds = report["rounds"]
+        last_pass = report["passes"]["passes"][-1]
+        assert len(rounds) == 1
+        assert rounds[0]["start_cost"] == last_pass["start_cost"]
+        assert rounds[0]["cost"] == last_pass["cost"]
+        assert rounds[0]["cost"] <= rounds[0]["start_cost"]
+        assert rounds[0]["kept_observations"] == last_pass["solved_over"]
+        assert rounds[0]["sigma_px"] is None
 
         value = after.materialize()[0]
         assert value.image_count == before.image_count

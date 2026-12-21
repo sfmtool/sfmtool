@@ -726,8 +726,8 @@ lens above.
 supported spline tail" above, released with the focal and the spline through
 the kernel binding with the trend off and at `κ = 10⁻²` (free points crossing,
 as the reconstruction-level adjustment does). The rows off reproduce that
-section's medians, tails and end slopes; "Rounds" is
-`BundleAdjustment::round_ends`.
+section's medians, tails and end slopes; "Rounds" is each
+`RoundReport::end` in `BundleAdjustment::rounds`.
 
 | Start | Schedule | Trend | Median residual (px), before → after | Last three coefficients | End slope | Focal | Rounds |
 |---|---|---|---|---|---|---|---|

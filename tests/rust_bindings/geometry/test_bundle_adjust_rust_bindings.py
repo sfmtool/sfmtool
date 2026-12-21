@@ -893,16 +893,22 @@ def test_opt_f_and_opt_bspline_release_together():
     npt.assert_allclose(_bspline(out), _PLANTED_BSPLINE, atol=0.02)
 
 
-def test_round_ends_and_the_trend_regularization():
-    # One name per round that ran, the trend on by default at 0.01, None
+def test_rounds_and_the_trend_regularization():
+    # One record per round that ran, the trend on by default at 0.01, None
     # turning it off, and a support weight that is not positive and finite
     # refused by the kernel.
     f = 130.0
     s = _wide_scene(f=f, cam=_sfmtool_fisheye_cam(f, _PLANTED_BSPLINE))
     s["cam"] = _sfmtool_fisheye_cam(f, [0.0] * 8)
     default = _run(s, opt_bspline=True)
-    assert len(default["round_ends"]) == 3
-    assert set(default["round_ends"]) <= {"converged", "settled_at_guard", "stopped"}
+    assert len(default["rounds"]) == 3
+    for r in default["rounds"]:
+        assert set(r) == {"end", "kept_observations", "sigma_px", "start_cost", "cost"}
+        assert r["end"] in {"converged", "settled_at_guard", "stopped"}
+        assert 0 < r["kept_observations"] <= len(s["uv"])
+        # Nothing is released per image, so no round weighs a prior.
+        assert r["sigma_px"] is None
+        assert np.isfinite(r["start_cost"]) and np.isfinite(r["cost"])
     on = _run(s, opt_bspline=True, bspline_trend=0.01)
     npt.assert_array_equal(_bspline(on), _bspline(default))
     off = _run(s, opt_bspline=True, bspline_trend=None)

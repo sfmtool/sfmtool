@@ -296,6 +296,20 @@ fn the_poses_and_the_points_converge_on_the_truth() {
         report.cameras[0].focal_before,
         report.cameras[0].focal_after
     );
+    // The rounds are the last pass's solve's: one round with no per-image
+    // release, whose costs are the ones that pass reports.
+    let last_pass = report
+        .passes
+        .as_ref()
+        .and_then(|passes| passes.passes.last())
+        .expect("the default runs the passes");
+    assert_eq!(report.rounds.len(), 1);
+    let round = report.rounds[0];
+    assert_eq!(Some(round.start_cost), last_pass.start_cost);
+    assert_eq!(Some(round.cost), last_pass.cost);
+    assert_eq!(round.kept_observations, last_pass.solved_over);
+    assert!(round.cost <= round.start_cost, "{round:?}");
+    assert_eq!(round.sigma_px, None);
 
     for i in 0..IMAGES {
         assert!(
@@ -1019,20 +1033,38 @@ fn an_unbounded_trim_keeps_an_observation_the_default_trims() {
     keypoints_xy[[row, 0]] += 30.0;
 
     let error = |options: &BundleAdjustOptions| {
-        let (out, _) = bundle_adjust(&source, options, &Progress::none()).expect("well posed");
-        (out.point_set.points[7].position - truth.point_set.points[7].position).norm()
+        let (out, report) = bundle_adjust(&source, options, &Progress::none()).expect("well posed");
+        let error = (out.point_set.points[7].position - truth.point_set.points[7].position).norm();
+        (error, report)
     };
-    let trimmed = error(&BundleAdjustOptions {
+    let (trimmed, trimmed_report) = error(&BundleAdjustOptions {
         schedule: Some(DEFAULT_SCHEDULE.to_vec()),
         ..BundleAdjustOptions::default()
     });
-    let kept = error(&BundleAdjustOptions {
+    let (kept, kept_report) = error(&BundleAdjustOptions {
         schedule: Some(vec![BaSchedule {
             trim_px: f64::INFINITY,
             loss_scale: 1000.0,
         }]),
         ..BundleAdjustOptions::default()
     });
+    // The report holds one record per round of the schedule: the unbounded
+    // trim kept every observation and the default schedule's last round
+    // trimmed the sighting, each round lowered its cost, and no round weighed a
+    // per-image prior.
+    let observations = source.point_set.tracks.len();
+    assert_eq!(trimmed_report.rounds.len(), DEFAULT_SCHEDULE.len());
+    assert_eq!(kept_report.rounds.len(), 1);
+    assert_eq!(kept_report.rounds[0].kept_observations, observations);
+    let last = trimmed_report.rounds.last().unwrap();
+    assert!(last.kept_observations < observations, "{last:?}");
+    for round in trimmed_report.rounds.iter().chain(&kept_report.rounds) {
+        assert!(
+            round.cost.is_finite() && round.cost < round.start_cost,
+            "{round:?}"
+        );
+        assert_eq!(round.sigma_px, None);
+    }
     assert!(
         kept > 3.0 * trimmed,
         "point 7 is {kept} from the truth with the sighting kept and {trimmed} with it trimmed"
