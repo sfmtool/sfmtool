@@ -86,7 +86,7 @@ where
 ///   measurements (a dict of kinds, `{"distance": {...}}` with the
 ///   `distances`, `units`, `image_indexes`, `endpoints_xy` and `labels`
 ///   columns, or `None`), and
-///   colour_model (a dict of the nine columns of the file's `colour_model/`
+///   colour_model (a dict of the ten columns of the file's `colour_model/`
 ///   section, named as the file names them, and `calibration`, the record
 ///   of the last joint calibration as a dict, or `None` where no image is
 ///   calibrated).

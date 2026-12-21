@@ -2218,7 +2218,11 @@ leave out a group of photographs, in one pass or two; then the images.
   mean and of the differences, and the covariance of the record's error in
   the three channels is `σ_t,i² 11ᵀ + (3/2) σ_x,i² (I − 11ᵀ/3)`: an
   exposure error moves the three channels together, and the channel
-  offsets' errors sum to zero, each with the variance `σ_x,i²`. The image
+  offsets' errors sum to zero, each with the variance `σ_x,i²`. That
+  covariance takes the exposure offset's error as uncorrelated with the
+  channel offsets' errors, and those errors as spread alike over the three
+  channels, as the split of the leftover into `κ_c` and `κ_x` does; two
+  numbers per image hold no more. The image
   is calibrated where `σ_t,i < κ_c` and `σ_x,i < κ_x`, which is
   `n_i > (max(s, κ) / κ)²` for each part. The larger of the two spreads is
   taken so that a few views that happen to agree do not count as a tight

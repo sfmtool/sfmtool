@@ -3,7 +3,7 @@
 
 //! The Python form of a `.sfmr` file's colour model, as `read_sfmr` returns
 //! it and `write_sfmr` and `SfmrReconstruction.from_data` take it: a dict of
-//! the nine columns of the `colour_model/` section, named as the file names
+//! the ten columns of the `colour_model/` section, named as the file names
 //! them, and `"calibration"`, the record of the last joint calibration as a
 //! dict, or `None` where no image is calibrated.
 //!
