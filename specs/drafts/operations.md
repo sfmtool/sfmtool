@@ -29,7 +29,14 @@ its input's stored state; a pipeline step records every param's value and
 source; a value that a run can leave null binds to a required field only
 with a fallback, and is otherwise refused before the run; and a value the
 earlier step did not produce although its schema says it always does is an
-error before the step that binds it runs. How an op knows that object
+error before the step that binds it runs. Decided by the maintainer:
+**field type** names what the schema says a param or value field holds,
+and the **field type system** is the set of field types and the rules that
+check a value against its field. Following from that name rather than
+decided apart from it, the draft calls the enum of objects a port holds
+`ObjectType`, not `ObjectKind`, so that fields and ports use one word. Which
+field types there are, beyond that name, is proposed, not decided. How an op
+knows that object
 state derived from a measurement, such as the stored colour test, no longer
 describes its input is open, and so is how the command line spells a
 binding. Several names and details,
@@ -145,15 +152,8 @@ pub struct GrownPlaneNormalOptions {
 
 Field attributes include a range, a unit, a log scale, `advanced` (shown in
 the sheet's collapsed section) and `skip` (not a setting, such as per-track
-state). The kinds of field are:
-
-- bool, integer, float, string, enum;
-- a struct, shown as a group;
-- an optional value and a list;
-- a **tagged variant**: an enum whose variants carry their own fields, written
-  as `{ "kind": …, …fields }`;
-- an **op choice**, an op from a family together with that op's own settings
-  ([Op families and op choice](#op-families-and-op-choice)).
+state). Each field has a **field type**, listed in
+[Field types](#field-types).
 
 The crate converts a settings value to and from a dynamic JSON-like value, so
 a surface that speaks JSON (MCP, a pipeline file, Python dictionaries) needs no
@@ -167,9 +167,129 @@ applied back to the value. The model knows nothing of egui. The first renderer
 is an egui one in `sfm-explorer`; another (a web page, a terminal) could read
 the same model later.
 
+### Field types
+
+A **field type** is what the schema says a param or value field holds. It is not the field's Rust type: a field whose Rust type is
+`[f64; 4]` can have field type `Rotation`, and two fields of one Rust type
+can have different field types. This draft says "Rust type" wherever the
+Rust type of a struct field is meant. The **field type system** is the set
+of field types and the rules that check them: a value bound from an earlier
+step fits a field only where its field type, unit, quantity and frame are
+the field's, and a literal or a bound value is checked against the field's
+range and form
+([A bound value that is missing](#a-bound-value-that-is-missing)).
+
+The field types are:
+
+- bool, integer, float, string, enum;
+- a struct, shown as a group;
+- an optional value and a list;
+- a **tagged variant**: an enum whose variants carry their own fields, written
+  as `{ "kind": …, …fields }`;
+- an **op choice**, an op from a family together with that op's own settings
+  ([Op families and op choice](#op-families-and-op-choice));
+- the **geometric** field types below;
+- an **element reference** and its set form, a param that names an image, a
+  camera or a point of an input
+  ([Params that name an element](#params-that-name-an-element));
+- a **path** ([Paths](#paths)).
+
+#### Geometric field types
+
+`sfmtool-params` keeps no dependency but `std` and `serde_json`, so it does
+not use nalgebra. A geometric field type is stored as fixed-size float
+arrays with a stated meaning, and core converts it to its nalgebra type where
+it computes. Quaternions are WXYZ,
+scalar first, as [formats/camrig-file-format.md § Coordinate and quaternion
+conventions](../formats/camrig-file-format.md#coordinate-and-quaternion-conventions)
+states for `.camrig` and `.sfmr`.
+
+| Field type | Stored form | Core type | A use today |
+|------------|-------------|-----------|-------------|
+| `Point3` | `[x, y, z]` | `nalgebra::Point3<f64>` | none as a setting today |
+| `Vector3` | `[x, y, z]` | `nalgebra::Vector3<f64>` | `sfm xform --translate X,Y,Z` (`TranslateTransform`) |
+| `Direction3` | a unit `[x, y, z]`, normalised on input; a zero vector is refused | `nalgebra::Vector3<f64>` | the axis of `sfm xform --rotate`: `RotateTransform` normalises it, and `Se3Transform::from_axis_angle` refuses a zero axis |
+| `Rotation` | a unit quaternion `[w, x, y, z]` | `RotQuaternion` | `sfm xform --rotate AXISX,AXISY,AXISZ,ANGLE`, the angle with a `deg` or `rad` suffix (`_parse_rotate` and `parse_angle` in [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py)) |
+| `Pose` | a rotation and a translation, `{ "rotation_wxyz": [w, x, y, z], "translation": [x, y, z] }` | `RigidTransform` | Move Camera: `move_camera(recon, image, world_from_camera)` in [`move_camera.rs`](../../crates/sfmtool-core/src/reconstruction/move_camera.rs) takes an `Se3Transform` and does not read its scale, and the wire's `move_camera_image` sends `world_from_camera` as `rotation_wxyz` and `translation`. As a `Pose` it carries no scale |
+| `Similarity` | a rotation, a translation and a scale, `{ "rotation_wxyz", "translation", "scale" }`, applied as `p' = scale · (R · p) + t` | `Se3Transform`, which despite its name holds a scale ([`se3_transform.rs`](../../crates/sfmtool-core/src/geometry/se3_transform.rs)) | as a value: the fitted transform of alignment, `RobustSimilarity::transform` from `fit_robust_similarity` ([`robust_similarity.rs`](../../crates/sfmtool-core/src/analysis/alignment/robust_similarity.rs)); `--rotate`, `--translate` and `--scale` each build an `Se3Transform` today |
+| `Matrix { rows, cols }` | `rows × cols` floats, row-major | `nalgebra::Matrix3<f64>` and the like | mostly values: `FundamentalEstimate::f_matrix`, `RayEssential::e_matrix` and `HomographyEstimate::h_matrix` in core's `geometry` module; none is an op's value today |
+| `Point2` | `[x, y]` in pixels, origin at the image's top-left, `x` right, `y` down, the centre of the pixel in column `x` and row `y` at `(x + 0.5, y + 0.5)` ([formats/sfmr-file-format.md § Pixel space](../formats/sfmr-file-format.md#pixel-space)) | `[f64; 2]` | the `pixel` of Create Track at Pixel (`build_track_at_pixel`) and Find Nearby Tracks (`find_nearby_tracks`), in the image their `image` names |
+
+**One stored form, several entry forms.** JSON, pipelines and Python always
+carry the stored form, Python as a numpy array of the declared shape. Each
+surface converts the entry forms it accepts into it: a `Rotation` can be
+entered as an axis and an angle, as `--rotate` takes it, as a quaternion, or
+as a 3×3 matrix, and the viewer shows Euler angles for entry and display only,
+never storing them. Input is checked: a quaternion is normalised where its
+norm is within a tolerance of 1 and refused otherwise, and a matrix entered as
+a rotation is checked to be one. Today the wire's `move_camera_image`
+normalises its `rotation_wxyz` on arrival, and core's `move_camera` refuses a
+rotation whose norm is more than `1e-6` from 1 (`MoveCameraError::InvalidPose`).
+
+**Frame.** A geometric field type carries the coordinate frame it is in
+(world, camera or image), as a field carries its unit. A `Pose` or a
+`Similarity` names the two frames it maps between, as `world_from_camera`
+does; the glossary's **`quaternion_wxyz`** and **`rotation_wxyz`** rows
+([GLOSSARY.md](../GLOSSARY.md) § "Camera poses on the wire") keep a
+world-to-camera rotation apart from a camera-to-world one by field name
+today. A length in the world frame is in the reconstruction's
+`world_space_unit`, or in **scene units** where the file names none
+([GLOSSARY.md](../GLOSSARY.md), **world-space unit** / **scene units**). The
+check before a run compares frames as it compares units and quantities, so a
+camera-frame direction does not bind to a world-frame field.
+
+#### Paths
+
+`Path { role, entry, extensions }`, where `role` is `Input` (a file the op
+reads), `Output` (a file it writes) or `Recorded` (a path it stores rather
+than opens), `entry` is a file or a directory, and `extensions` lists the
+extensions it takes. The uses:
+
+- the paths of the files Open reads, `Input` files, which are its param
+  ([Every constant as an op](#every-constant-as-an-op));
+- `report` of `--fill-surface-gaps`, an `Output` file, `.json`. Today it is
+  taken as written, as Python's `Path(report)`, so a relative path is against
+  the process's working directory, and its parent directories are made
+  ([`xform/_fill_surface_gaps.py`](../../src/sfmtool/xform/_fill_surface_gaps.py));
+- `wspath` of `--minimal`, `Recorded`: it is written into the output's
+  `workspace.relative_path` as given, relative to the output's directory, and
+  never resolved
+  ([cli/reconstruction/xform/xform-command.md](../cli/reconstruction/xform/xform-command.md)
+  § "`--minimal wspath=<path>`").
+
+A file that holds an object an op reads, such as the reference `.sfmr` of
+`sfm xform --align-to PATH`, is an input port chosen by its path
+([How each surface handles objects](#how-each-surface-handles-objects)), not
+a `Path` param.
+
+The viewer shows a file dialog for an `Input` or `Output` path. A pipeline
+file resolves a relative `Input` or `Output` path against the workspace,
+which is a change: `sfm xform` takes such paths against the working
+directory today, and a flag given on the command line still does, being
+resolved before it becomes a pipeline step. A `Recorded` path is never
+resolved. What a pipeline file run outside any workspace takes a relative
+path against is open ([Open questions](#open-questions)). The command line's
+binding shorthand refuses an `@` binding on a field whose field type is
+`Path`, so no path that works today stops working.
+
+#### Pickers in the sheet model
+
+The property sheet model can declare that a field is picked from somewhere,
+without naming a widget: a point from the 3D view, an image from the Image
+Browser, a rotation or a pose by a 3D gizmo, a file from a file dialog. The
+egui renderer maps each to a widget. An element reference is shown as a
+picker rather than a number box. Number boxes and pickers come first; gizmos
+come later.
+
+#### Not field types
+
+An array sized by the data, such as a weight per point or a mask per image,
+is never a param. It is an input port, or a value keyed to an object's
+elements ([Values keyed to an object's elements](#values-keyed-to-an-objects-elements)).
+
 ## Params and ports
 
-An op has two kinds of argument, and they are kept apart.
+An op has two sorts of argument, and they are kept apart.
 
 - **Params** are settings: small values that can be written down, edited in a
   property sheet, serialised into a pipeline, and given defaults.
@@ -178,11 +298,11 @@ An op has two kinds of argument, and they are kept apart.
   label, as a Python object, as an earlier step's output), never edited in a
   sheet.
 
-`sfmtool-params` knows what kind an object is but nothing of what it holds:
+`sfmtool-params` knows an object's type but nothing of what it holds:
 
 ```rust
 #[non_exhaustive]
-pub enum ObjectKind {
+pub enum ObjectType {
     Reconstruction,
     Track,
     ImageSet,
@@ -194,27 +314,28 @@ pub enum ObjectKind {
 
 pub struct Port {
     pub name: &'static str,
-    pub kind: ObjectKind,
+    pub object_type: ObjectType,
     pub doc: &'static str,
     pub arity: Arity,   // One, Optional or Many
     pub role: PortRole, // outputs only; see below
 }
 
 pub struct ObjectValue {
-    pub kind: ObjectKind,
+    pub object_type: ObjectType,
     pub payload: Arc<dyn Any + Send + Sync>,
 }
 ```
 
-`ObjectKind` is a closed enum rather than a registry of strings because every
-kind lives in this workspace, and a closed enum lets each surface match on it
-exhaustively, so adding a kind shows every place that has to handle it. A
+`ObjectType` is a closed enum rather than a registry of strings because every
+object type lives in this workspace, and a closed enum lets each surface match
+on it exhaustively, so adding an object type shows every place that has to
+handle it. A
 derive over an op's `Inputs` and `Outputs` structs lists its ports. The op's
 typed wrapper downcasts the payloads, so a Rust caller passes and receives
 typed values and never sees `Any`.
 
 There is no triangle mesh type in the workspace today. `TriangleMesh` would
-be the first kind added through this design rather than before it.
+be the first object type added through this design rather than before it.
 
 ### Port roles
 
@@ -229,9 +350,39 @@ so that a surface knows what to do with it:
 What a run found, as opposed to an object it made, is not a port: it is the
 op's values ([Values](#values)).
 
+### Params that name an element
+
+A param can name an element of an object on one of the op's input ports: an
+image, a camera or a point. Its field type is
+`ElementRef { port, element: Image | Camera | Point }`, and a set of them is
+`ElementSet { port, element }`. The uses today are Move Camera's `image:
+usize` (`move_camera`), the `image: u32` of Create Track at Pixel and Find
+Nearby Tracks, and, in set form, `RefineNormalsOptions::point_indexes:
+Option<Vec<u32>>`.
+
+- **Across versions**: it follows the index maps from version to version as
+  the selection does
+  ([Every object type is an edited object](#every-object-type-is-an-edited-object)).
+- **Checked**: it is checked in range against the object actually on the
+  port, as core checks it today (`MoveCameraError::ImageOutOfRange`, and
+  `refine_normals` refusing a point index the value does not hold).
+- **By name**: MCP and Python may accept a name that resolves to the index,
+  such as an image's name. The wire's `camera_image` already takes an index
+  or a name (`CameraImageSel` in
+  [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs)).
+- **In the viewer**: a picker rather than a number box
+  ([Pickers in the sheet model](#pickers-in-the-sheet-model)).
+
+A per-element value bound as a selection ([Pipelines](#pipelines)) gives an
+`ElementSet`: the points whose per-point value is above a bound fill a
+`point_indexes` field. The check before the run confirms that the value is
+keyed by the elements the field names, points by points, and that it
+belongs to the object on the field's port; where the value was keyed at an
+earlier version, the runner follows it through the index maps between.
+
 ## How each surface handles objects
 
-Each surface implements one trait whose methods match on `ObjectKind`:
+Each surface implements one trait whose methods match on `ObjectType`:
 
 | Hook | Viewer | MCP | Python | Pipeline runner |
 |------|--------|-----|--------|-----------------|
@@ -245,7 +396,7 @@ the bindings, the runner), so every dependency still points downward.
 ## Values
 
 Decided by the maintainer: an op outputs **values** as well as objects. An
-op's outputs are of three kinds:
+op's outputs are of three sorts:
 
 - **Objects**, its output ports, each `Replaces` or `New`
   ([Port roles](#port-roles)).
@@ -272,8 +423,8 @@ op's outputs are of three kinds:
   Python's `_summary` ([What one operation costs today](#what-one-operation-costs-today)),
   with one, written once beside the values it reads.
 
-Values are described in the same schema language as params: kinds, units and
-doc comments. So `sfmtool-params` describes both the settings that go into
+Values are described in the same schema language as params: field types
+([Field types](#field-types)), units and doc comments. So `sfmtool-params` describes both the settings that go into
 an op and the values that come out, and the same derive, placed on the op's
 report struct, gives that struct's schema. The schema of a param and of a
 value carries its unit and, where two different quantities share a unit,
@@ -285,11 +436,11 @@ bound to such a struct ([The `Op` trait](#the-op-trait)), and `DynOp::run`
 returns the values as the dynamic JSON-like value beside the output objects.
 
 **A report is values, not a port.** There is no port role for a report
-(such as a `Side` role) and no `Report` object kind, because a report is not
+(such as a `Side` role) and no `Report` object type, because a report is not
 something a later op reads: by the rule in
 [Values versus object state](#values-versus-object-state) it is a value, and
 as a value it has a schema, so every surface can show it, serialise it and
-bind to it without a hook per kind. An op that makes no object, such as Find
+bind to it without a hook per object type. An op that makes no object, such as Find
 Points, has values only.
 
 ### Values keyed to an object's elements
@@ -325,7 +476,7 @@ What each surface does with a keyed value:
 - **A pipeline** can bind a later step to it ([Pipelines](#pipelines)).
 
 Because the key is an object's index, the index maps of the edited-object
-pattern apply ([Every kind is an edited object](#every-kind-is-an-edited-object)):
+pattern apply ([Every object type is an edited object](#every-object-type-is-an-edited-object)):
 a per-point value measured at one version can be followed to the current
 version through the `PointMap`s between them, as the selection is followed
 today.
@@ -461,7 +612,7 @@ the tree today, and the approaches worth weighing.
   object (its images, cameras, points, observations, colour records) carries
   a counter that an edit of that part increments, and a measurement records
   the counters it read. The edited-object pattern
-  ([Every kind is an edited object](#every-kind-is-an-edited-object)) makes
+  ([Every object type is an edited object](#every-object-type-is-an-edited-object)) makes
   this natural, and `EditedReconstruction` already holds the coarse form of
   it: its `BaseMeasures` keep the reprojection noise, the minimum point depth
   and the colour test measured once per base, shared by every version on
@@ -727,7 +878,7 @@ before, and the run's record
 ([The run's record as JSON](#the-runs-record-as-json)) shows each round's
 values side by side.
 
-## Every kind is an edited object
+## Every object type is an edited object
 
 A reconstruction already flows through the viewer as an edited value:
 `EditedReconstruction` holds an immutable base behind an `Arc`, an overlay of
@@ -735,23 +886,24 @@ pending point edits, a materialisation that merges them into a new base, and a
 `PointMap` saying where each index went
 ([core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md),
 [gui/document-model.md](../gui/document-model.md)). The draft proposes that
-every object kind follows the same pattern. To join it a kind provides:
+every object type follows the same pattern. To join it an object type provides:
 
 - an immutable base, shared by `Arc`;
-- an overlay type for edits not yet merged, which may be empty for a kind that
-  is only ever replaced whole;
+- an overlay type for edits not yet merged, which may be empty for an object
+  type that is only ever replaced whole;
 - a materialisation that merges the overlay into a new base;
 - an index map between two versions, which the surfaces use to carry a
   selection or a reference across an op.
 
-The `Reconstruction` kind carries `EditedReconstruction`. When an op asks for
+The `Reconstruction` object type carries `EditedReconstruction`. When an op asks for
 the base value, the runner materialises once and hands the same base to every
 op that asks. Today each viewer job does that itself:
 `refine_all_normals_job` calls `edited.materialize()` and chains the row map
 in front of its own, as do the other bulk edits, and core's `refine_normals`
 then wraps the value in a new `EditedReconstruction` of its own.
 
-Open: what an index map means for a kind other than a reconstruction. For a
+Open: what an index map means for an object type other than a
+reconstruction. For a
 mesh it could map vertices and faces, or nothing; for an image set, image
 indexes; for a track, observation indexes.
 
@@ -812,8 +964,8 @@ op's id and meta, the schemas of its params and its values, its lists of
 input and output ports, and `check` and `run` that take the ports as
 `ObjectValue`s and the params as the dynamic JSON-like value, `run`
 returning the values in that form too. It converts the params to and from
-the typed `Params` and downcasts the ports to the op's `Inputs`, so a wrong
-kind or a bad setting is an error, not a panic. Every surface and the
+the typed `Params` and downcasts the ports to the op's `Inputs`, so a port
+of the wrong object type or a bad setting is an error, not a panic. Every surface and the
 pipeline runner go through `DynOp`; a typed Rust caller calls the `Op`
 directly.
 
@@ -869,7 +1021,7 @@ and Track View button, and all five belong to a **family**: an object-safe
 trait, `TrackNormal`, which a configured op (an op together with its settings)
 implements.
 
-A parameter of kind **op choice** names a family and a default member. Its
+A param of field type **op choice** names a family and a default member. Its
 value is `{ "op": "masked_plane_normal", "params": { … } }`. Refine All
 Normals' options would hold `normal: OpChoice<dyn TrackNormal>` in place of
 the closed `RefineNormalsStep`. The family's members are found in the
@@ -1027,7 +1179,7 @@ A pipeline is data:
 ```
 
 It is checked before it runs, against the requires and produces facts and the
-port kinds, and run with a shared context, such as the photograph cache that
+ports' object types, and run with a shared context, such as the photograph cache that
 `apply_transforms` already shares between `xform` steps. A linear `sfm xform`
 chain is the case where each step's `Replaces` output feeds the input of the
 same name in the next step.
@@ -1035,7 +1187,7 @@ same name in the next step.
 A step's param can be a reference to an earlier step's value instead of a
 literal, written `{ "from": "<step>.<value>" }`, where a step is named by an
 `id` of its own. The static check confirms that the value exists, that its
-type, unit and quantity fit the field, and that a value that can be null is
+field type, unit, quantity and frame fit the field, and that a value that can be null is
 bound only where the field accepts null or the binding gives a fallback
 ([A bound value that is missing](#a-bound-value-that-is-missing)). A
 per-element value can bind as a selection: the points whose per-point value
@@ -1058,7 +1210,7 @@ adjustment left with a residual over 2 pixels:
 ```
 
 Bundle adjustment has no per-point residual value today; it is named here as
-the kind of value the example needs.
+the value the example needs.
 
 The pipeline runner resolves a binding to a plain value just before the step
 runs, for every surface that runs a pipeline. An op's `*Options` struct holds
@@ -1092,7 +1244,8 @@ it came from ([Where a figure came from](#where-a-figure-came-from)).
 ### A bound value that is missing
 
 The static check confirms that a bound value is one the earlier op declares,
-that its kind, unit and quantity fit the field ([Values](#values)), and that
+that its field type, unit, quantity and frame fit the field
+([Field types](#field-types)), and that
 it can be null only where the field accepts null. A value the values schema
 marks optional, such as the calibration's `colour_test`, which is null where
 the calibration read no test, and any value reached through it, binds to a
@@ -1120,7 +1273,7 @@ run, and nothing is written. It is a fault in the earlier op, reported as an
 error rather than a panic.
 
 A value that is present is checked against the field's schema as a literal
-is, so a value of the wrong kind or out of the field's range is refused as a
+is, so a value of the wrong field type or out of the field's range is refused as a
 literal would be.
 
 ### The run's record as JSON
@@ -1197,7 +1350,7 @@ does not change.
     that captures the value at the cursor.
 
   The two ways to keep this under `Op`: declare `locks` explicitly on these
-  two ops, or give each a `Replaces` port of a new object kind for the
+  two ops, or give each a `Replaces` port of a new object type for the
   node's attached file set (its `.sift` files, its index and its
   cluster-patches file), which states the reason in the type. Not decided.
 - **How the CLI spells an op choice.** Nested flags with `--param`, a call
@@ -1206,9 +1359,8 @@ does not change.
   file for settings and flags that name an op only. A binding has the same
   question: one option is `KEY=@STEP.FIELD` in a step's `key=value` list, a
   shorthand that compiles to `{ "from": "STEP.FIELD" }`, with `STEP` the
-  earlier step's `id`. A key whose value is a path (`report` of
-  `--fill-surface-gaps`, `wspath` of `--minimal`) would take no `@` value,
-  so that no path that works today stops working.
+  earlier step's `id`. A field whose field type is `Path` takes no `@`
+  value ([Paths](#paths)), so that no path that works today stops working.
 - **Staleness of measured object state.** How an op knows that object state
   derived from a measurement, such as the stored colour test, still
   describes its input, and what an op that changes the input does with it:
@@ -1226,7 +1378,7 @@ does not change.
 - **The pipeline file.** Whether a saved pipeline is a file format under
   [formats/format-versions.md](../formats/format-versions.md), or plain JSON
   until its shape settles.
-- **Index maps** for kinds other than a reconstruction.
+- **Index maps** for object types other than a reconstruction.
 - **How far binding goes.** Whether a param bound to an earlier step's value
   stays limited to settings and selections, as proposed for now, or any input,
   an object port included, can be bound that way.
@@ -1237,6 +1389,20 @@ does not change.
   maintainer's call.
 - **Images as a port**: whether an owned `ImageSet` is worth its memory
   against each op reading through the photograph cache.
+- **The frame of a geometric field type.** Whether every geometric field
+  type carries a frame, or the frame is optional and a field without one
+  binds to any frame ([Geometric field types](#geometric-field-types)).
+- **Euler angles in the viewer.** Whether the viewer shows a rotation as
+  Euler angles for entry and display only, never storing them or sending
+  them on the wire, as proposed, and in which axis order.
+- **A similarity's scale.** Whether the `Similarity` field type refuses a
+  scale that is zero or negative. Today `Se3Transform::new` takes any scale
+  and `Se3Transform::inverse` refuses only a zero one, while `sfm xform
+  --scale` refuses a factor that is not positive (`ScaleTransform` in
+  [`xform/_scale.py`](../../src/sfmtool/xform/_scale.py)).
+- **Relative paths outside a workspace.** What a pipeline file run outside
+  any workspace takes a relative `Input` or `Output` path against
+  ([Paths](#paths)).
 
 ## Migration plan
 
@@ -1244,8 +1410,15 @@ One op at a time, each step leaving every surface working:
 
 1. `sfmtool-params` with its derive and the property sheet model, the
    derive placed on the normal steps' `*Options` structs, and the glossary
-   row for **params (of an operation)** (see
-   [`sfmtool-params`](#sfmtool-params-describing-settings)).
+   rows for **params (of an operation)** (see
+   [`sfmtool-params`](#sfmtool-params-describing-settings)), for **field
+   type** and **field type system**, what the schema says a param or value
+   field holds and the rules that check a value against its field, with
+   "Rust type" kept for the Rust type of a struct field
+   ([Field types](#field-types)), and for **object type**, what an object on
+   a port is (`ObjectType`). The rows record *kind* as the word not to use
+   for either, since the Action Log `Kind`, a tagged variant's `"kind"` tag
+   and the glossary's measurement **kind** already use it.
 2. The normal family and Refine All Normals end to end through every surface:
    the five normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
    registry, the generic MCP schema and parse for these ops, the Python
