@@ -242,7 +242,7 @@ fn variant_schema(variant: &Variant) -> Value {
 
 /// The inclusive integer bounds of a field: its Rust type's, narrowed by
 /// its range.
-fn integer_bounds(min: i128, max: i128, range: Option<Range>) -> (i128, i128) {
+pub(crate) fn integer_bounds(min: i128, max: i128, range: Option<Range>) -> (i128, i128) {
     let Some(range) = range else {
         return (min, max);
     };

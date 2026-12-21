@@ -124,12 +124,13 @@ pub struct Row {
     pub log_scale: bool,
     /// The row's current value, as JSON.
     pub value: Value,
-    /// The value [`Edit::Reset`] gives the row: the field's default, and for
-    /// a list element or a set optional's value, its field type's
-    /// [`default_value`](FieldType::default_value).
-    pub default: Value,
-    /// Whether `value` equals `default`.
-    pub is_default: bool,
+    /// The value [`Edit::Reset`] gives the row: the field's default, which a
+    /// set optional's value shares with its optional. `None` for a list
+    /// element and every row inside one, since an element has no default of
+    /// its own; its list's row says whether the whole list is at its default.
+    pub default: Option<Value>,
+    /// Whether `value` equals `default`; `None` where `default` is.
+    pub is_default: Option<bool>,
     /// Whether the field's `show_if` condition does not hold. A hidden row is
     /// still part of the value; whether to draw it is the renderer's choice.
     pub hidden: bool,
@@ -218,7 +219,7 @@ impl Sheet {
         if !value.is_object() {
             unplaced_problems.push(crate::field::wrong_type(&root, "an object", value));
         }
-        let root = build_group(schema, value, &root, false, &mut unplaced_problems);
+        let root = build_group(schema, value, &root, false, false, &mut unplaced_problems);
         Self {
             root,
             unplaced_problems,
@@ -281,12 +282,15 @@ impl RowMeta {
 }
 
 /// The rows of `schema`'s fields in `value`, an object: a struct's, or with
-/// `variant` a tagged variant's, whose `kind` key is not a field.
+/// `variant` a tagged variant's, whose `kind` key is not a field. With
+/// `in_element`, the group is inside a list element, so its rows have no
+/// default.
 fn build_group(
     schema: &Schema,
     value: &Value,
     path: &ParamPath,
     variant: bool,
+    in_element: bool,
     unplaced: &mut Vec<ParamsError>,
 ) -> Group {
     let empty = Map::new();
@@ -311,7 +315,7 @@ fn build_group(
             RowMeta::of(field),
             &field.field_type,
             value,
-            &field.default,
+            (!in_element).then_some(&field.default),
             path.key(field.name),
             unplaced,
         );
@@ -331,11 +335,12 @@ fn build_row(
     meta: RowMeta,
     field_type: &FieldType,
     value: &Value,
-    default: &Value,
+    default: Option<&Value>,
     path: ParamPath,
     unplaced: &mut Vec<ParamsError>,
 ) -> Row {
     let mut problem = None;
+    let in_element = default.is_none();
     // A row with no rows inside it is checked whole, as an edit of it is.
     let check = || edit::checked(field_type, &meta.constraints, value, None, &path).err();
     let content = match field_type {
@@ -368,16 +373,19 @@ fn build_row(
             if !value.is_object() {
                 problem = Some(crate::field::wrong_type(&path, "an object", value));
             }
-            RowContent::Group(build_group(schema, value, &path, false, unplaced))
+            RowContent::Group(build_group(
+                schema, value, &path, false, in_element, unplaced,
+            ))
         }
         FieldType::Optional(item) => RowContent::Optional {
+            // The value's row is at the optional's path, so `Reset` there
+            // gives it the optional's default.
             inner: (!value.is_null()).then(|| {
-                let default = item.default_value();
                 Box::new(build_row(
                     meta.clone(),
                     item,
                     value,
-                    &default,
+                    default,
                     path.clone(),
                     unplaced,
                 ))
@@ -385,20 +393,17 @@ fn build_row(
         },
         FieldType::List(item) => {
             let elements = match value.as_array() {
-                Some(elements) => {
-                    let default = item.default_value();
-                    elements
-                        .iter()
-                        .enumerate()
-                        .map(|(i, element)| {
-                            let meta = RowMeta {
-                                label: format!("[{i}]"),
-                                ..meta.clone()
-                            };
-                            build_row(meta, item, element, &default, path.index(i), unplaced)
-                        })
-                        .collect()
-                }
+                Some(elements) => elements
+                    .iter()
+                    .enumerate()
+                    .map(|(i, element)| {
+                        let meta = RowMeta {
+                            label: format!("[{i}]"),
+                            ..meta.clone()
+                        };
+                        build_row(meta, item, element, None, path.index(i), unplaced)
+                    })
+                    .collect(),
                 None => {
                     problem = Some(crate::field::wrong_type(&path, "a list", value));
                     Vec::new()
@@ -416,7 +421,14 @@ fn build_row(
                 }
             };
             let fields = match selected {
-                Some(i) => build_group(&variants[i].fields, value, &path, true, unplaced),
+                Some(i) => build_group(
+                    &variants[i].fields,
+                    value,
+                    &path,
+                    true,
+                    in_element,
+                    unplaced,
+                ),
                 None => Group::default(),
             };
             RowContent::Variant {
@@ -436,9 +448,9 @@ fn build_row(
         range: meta.constraints.range,
         allow_non_finite: meta.constraints.allow_non_finite,
         log_scale: meta.log_scale,
-        is_default: value == default,
+        is_default: default.map(|default| value == default),
         value: value.clone(),
-        default: default.clone(),
+        default: default.cloned(),
         hidden: false,
         problem,
     }

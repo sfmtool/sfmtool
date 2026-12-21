@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::error::{quoted_list, ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 use crate::field::{integer_of, wrong_type, ParamField};
-use crate::json::integer_value;
+use crate::json::{integer_bounds, integer_value};
 use crate::schema::{Constraints, Field, FieldType, FloatWidth, Range, Schema, Variant};
 
 /// One change a property sheet makes to a settings value, at a row's path.
@@ -20,18 +20,20 @@ pub enum Edit {
     /// [`Params::from_value`](crate::Params::from_value) reads a partial
     /// object; a tagged variant's object takes its missing fields' defaults.
     Set(Value),
-    /// Set the field, or a whole group, to its default.
+    /// Set the field, or a whole group, to its default. Refused inside a list
+    /// element, which has no default of its own.
     Reset,
     /// Switch a tagged variant to the variant of this wire name, its fields
     /// at their defaults. Choosing the variant the value already has changes
     /// nothing.
     SelectVariant(String),
-    /// Set an optional value, to its item type's
-    /// [`default_value`](FieldType::default_value) when it was unset, or
-    /// clear it to `null`.
+    /// Set an optional value, when it was unset to its item type's
+    /// [`default_value`](FieldType::default_value) brought into the field's
+    /// range, or clear it to `null`.
     SetPresent(bool),
     /// Add an element at the end of a list, at its item type's
-    /// [`default_value`](FieldType::default_value).
+    /// [`default_value`](FieldType::default_value) brought into the field's
+    /// range.
     AddElement,
     /// Remove the list element at this index.
     RemoveElement(usize),
@@ -57,7 +59,12 @@ pub fn apply_edit(
     let current = lookup(value, path);
     let new = match edit {
         Edit::Set(new) => checked(target.field_type, &target.constraints, &new, current, path)?,
-        Edit::Reset => target.default,
+        Edit::Reset => target.default.ok_or_else(|| {
+            cannot_edit(
+                path,
+                "a list element has no default; set it, or remove it from its list",
+            )
+        })?,
         Edit::SelectVariant(name) => {
             let FieldType::TaggedVariant { variants } = through_set_optional(&target, current)
             else {
@@ -85,7 +92,7 @@ pub fn apply_edit(
             };
             match current {
                 Some(current) if present && !current.is_null() => current.clone(),
-                _ if present => item.default_value(),
+                _ if present => new_value(item, &target.constraints, path)?,
                 _ => Value::Null,
             }
         }
@@ -104,7 +111,7 @@ pub fn apply_edit(
                 Edit::RemoveElement(index) => {
                     elements.remove(index);
                 }
-                _ => elements.push(item.default_value()),
+                _ => elements.push(new_value(item, &target.constraints, path)?),
             }
             Value::Array(elements)
         }
@@ -119,7 +126,8 @@ pub fn apply_edit(
 pub(super) struct Target<'s> {
     field_type: &'s FieldType,
     constraints: Constraints,
-    default: Value,
+    /// `None` inside a list element, which has no default of its own.
+    default: Option<Value>,
 }
 
 fn cannot_edit(path: &ParamPath, reason: &str) -> ParamsError {
@@ -129,6 +137,52 @@ fn cannot_edit(path: &ParamPath, reason: &str) -> ParamsError {
             reason: reason.to_owned(),
         },
     )
+}
+
+/// The value a new list element or a newly set optional value starts at:
+/// the item type's [`default_value`](FieldType::default_value), a number
+/// brought into the field's range, and checked as [`Edit::Set`] checks a
+/// value. A number's zero goes to the nearest value the range allows: an
+/// integer to its range's bounds, a float to an inclusive limit it passes,
+/// or past an exclusive end to the start, or to `end - 1.0` where there is no
+/// start. A value that still does not fit, such as a struct whose own
+/// defaults break its fields' ranges, is refused.
+fn new_value(
+    item: &FieldType,
+    constraints: &Constraints,
+    path: &ParamPath,
+) -> Result<Value, ParamsError> {
+    let value = match (item, constraints.range) {
+        (FieldType::Integer { min, max }, Some(range)) => {
+            let (lo, hi) = integer_bounds(*min, *max, Some(range));
+            integer_value(0i128.max(lo).min(hi))
+        }
+        (FieldType::Float { .. }, Some(range)) => {
+            let mut x = 0.0;
+            if let Some(start) = range.start {
+                x = f64::max(x, start.as_f64());
+            }
+            if let Some(end) = range.end {
+                let end = end.as_f64();
+                if range.end_inclusive && x > end {
+                    x = end;
+                } else if !range.end_inclusive && x >= end {
+                    x = match range.start {
+                        Some(start) => start.as_f64(),
+                        None => end - 1.0,
+                    };
+                }
+            }
+            Value::from(x)
+        }
+        _ => item.default_value(),
+    };
+    checked(item, constraints, &value, None, path).map_err(|error| {
+        cannot_edit(
+            path,
+            &format!("the new value would not fit its field: {error}"),
+        )
+    })
 }
 
 /// The error for an index past a list's end.
@@ -194,7 +248,7 @@ fn resolve<'s>(
     let mut target = Target {
         field_type: root,
         constraints: Constraints::default(),
-        default: root.default_value(),
+        default: Some(root.default_value()),
     };
     let mut current = Some(value);
     let mut at = ParamPath::root();
@@ -211,7 +265,7 @@ fn resolve<'s>(
                 target = Target {
                     field_type: &field.field_type,
                     constraints: field.constraints(),
-                    default: field.default.clone(),
+                    default: target.default.as_ref().map(|_| field.default.clone()),
                 };
                 at = at.key(key);
             }
@@ -222,7 +276,7 @@ fn resolve<'s>(
                 target = Target {
                     field_type: &field.field_type,
                     constraints: field.constraints(),
-                    default: field.default.clone(),
+                    default: target.default.as_ref().map(|_| field.default.clone()),
                 };
                 at = at.key(key);
             }
@@ -234,7 +288,7 @@ fn resolve<'s>(
                 target = Target {
                     field_type: item,
                     constraints: target.constraints,
-                    default: item.default_value(),
+                    default: None,
                 };
                 at = at.index(*index);
             }

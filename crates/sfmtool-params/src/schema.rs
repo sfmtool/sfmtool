@@ -224,7 +224,7 @@ pub enum Limit {
 }
 
 impl Limit {
-    fn as_f64(self) -> f64 {
+    pub(crate) fn as_f64(self) -> f64 {
         match self {
             Limit::Integer(i) => i as f64,
             Limit::Float(x) => x,

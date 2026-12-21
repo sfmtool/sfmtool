@@ -254,8 +254,9 @@ step). A test of each settings struct calls it, with `check_conditions`. A varia
 tagged variant is replaced whole by `from_value`, unlike a struct.
 
 `FieldType::default_value` is the value a new value of a field type starts
-from, which the property sheet gives a list element it adds or an optional
-value it sets: `false`, `0`, `0.0`, `""`, `null` and `[]`, as Rust's `Default`
+from, which the property sheet brings into the field's range and gives a
+list element it adds or an optional value it sets
+([The property sheet model](#the-property-sheet-model)): `false`, `0`, `0.0`, `""`, `null` and `[]`, as Rust's `Default`
 gives them; a struct's field defaults (`Schema::default_value`), which for a
 struct under an `Option` or a `Vec` are its own `Default`'s, as `from_value`
 builds it there; and for an enum or a tagged variant its first variant, with
@@ -388,8 +389,8 @@ pub struct Row {
     pub allow_non_finite: bool,
     pub log_scale: bool,
     pub value: Value,
-    pub default: Value,
-    pub is_default: bool,
+    pub default: Option<Value>,
+    pub is_default: Option<bool>,
     pub hidden: bool,
     pub problem: Option<ParamsError>,
 }
@@ -448,9 +449,14 @@ an integer's bounds, an enum's choices with their labels and docs.
 
 **Each row says where it differs.** `default` is what `Edit::Reset` gives the
 row: the field's `Field::default`, so a nested struct's defaults are the
-enclosing struct's ([Rust API](#rust-api)), and for a list element or a set
-optional's value its field type's `default_value`. `is_default` compares the
-row's value with it, a group's whole object included. `problem` is what is
+enclosing struct's ([Rust API](#rust-api)), and a set optional's value shares
+its optional's, since the two rows have one path. `is_default` compares the
+row's value with it, a group's whole object included. A list element has no
+default of its own, so its row and every row inside it have `default` and
+`is_default` both `None`, and `Reset` there is refused; the list's own row
+says whether the whole list is at its default. Comparing an element with its
+item type's zero would mark `0.5` in a list whose default is `[0.5]` as
+changed. `problem` is what is
 wrong with the row's value against its field: a wrong type, a number outside
 the range or not finite, an unknown variant. A key of the value that the
 schema does not know has no row, so it goes to `unplaced_problems`.
@@ -472,7 +478,19 @@ with the new variant's defaults, and keeps them when the variant is the one
 the value has. `SetPresent(true)` sets an unset optional to its item type's
 `default_value`, as `from_value` builds a struct under an `Option` from its
 own `Default`; `SetPresent(false)` clears it to `null`. `AddElement` appends
-the item type's `default_value`; `RemoveElement` removes by index. A path
+the item type's `default_value`; `RemoveElement` removes by index.
+
+**A new element or optional value starts inside the field's range.** The
+item type's `default_value` of a number is zero, which a range can leave
+out, so `AddElement` and `SetPresent(true)` move it to the nearest value the
+field's range allows: an integer to its range's bounds (`range = 1..` gives
+1, `range = ..0` gives -1, the largest integer below an exclusive end), and a
+float to an inclusive limit it passes (`range = 0.5..=1.0` gives 0.5), or,
+past an exclusive end, to the start, or to one below the end where there is
+no start (`range = ..-2.5` gives -3.5). The new value is then checked as
+`Set` checks one, and refused with `CannotEdit` if it does not fit, which
+the move rules out for a number but not for a struct whose own `Default`
+breaks its fields' ranges; `check_defaults` reports such a struct too. A path
 reaches through a set optional, so on an `Option<Vec<f64>>` field
 `AddElement` adds to the list. An edit that does not fit, a range broken, a
 list edit on a bool, an index past the end, a path through an unset optional,
@@ -578,7 +596,11 @@ levels deep and under an `Option` and a `Vec`.
 sheet of a derived struct with a nested group, advanced fields, conditions of
 both forms, an optional value, a list and a tagged variant, and compares its
 text with an expected string before and after edits; it checks labels with
-and without `label`, `is_default` after an edit and a reset, each edit, each
+and without `label`, `is_default` after an edit and a reset and its absence
+in a list element and the rows inside it, each edit, a new element or
+optional value moved into a range that leaves out zero (an open start, an
+inclusive float range, an exclusive integer end, an exclusive float end
+with and without a start) and one that is refused, each
 kind of refused edit with the value unchanged, a variant switch, the
 problems of a value that does not fit, an `f32` field's value rounded as its
 Rust type holds it, `check_conditions` on conditions it refuses, and

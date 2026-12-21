@@ -167,7 +167,7 @@ Refinement rounds: 2 [hidden]
 Nearest bias: 0.5 [hidden]
 Seed: not set
 Weights: 1 element
-  [0]: 0.5 [changed]
+  [0]: 0.5
 Start: here
 Advanced
   Max turn: 30.0 deg
@@ -200,7 +200,7 @@ Refinement rounds: 2
 Nearest bias: 0.5 [hidden]
 Seed: 0 [changed]
 Weights: 2 elements [changed]
-  [0]: 0.5 [changed]
+  [0]: 0.5
   [1]: 0.0
 Start: ring [changed]
   Count: 1
@@ -348,7 +348,8 @@ fn show_if_hides_rows_until_their_condition_holds() {
 fn is_default_follows_edits_and_resets() {
     let schema = SheetOptions::schema();
     let mut value = SheetOptions::default().to_value();
-    let is_default = |value: &Value, at: &str| row(&Sheet::build(&schema, value), at).is_default;
+    let is_default =
+        |value: &Value, at: &str| row(&Sheet::build(&schema, value), at).is_default == Some(true);
     assert!(is_default(&value, "localize.window"));
     assert!(is_default(&value, "localize"));
     edit(&mut value, "localize.window", Edit::Set(json!(9)));
@@ -544,7 +545,12 @@ fn optional_and_list_edits() {
     assert_eq!(value["weights"], json!([0.5, 0.75, 0.0]));
     edit(&mut value, "weights", Edit::RemoveElement(0));
     assert_eq!(value["weights"], json!([0.75, 0.0]));
-    edit(&mut value, "weights[1]", Edit::Reset);
+    // An element has no default, so it cannot be reset; its list can.
+    let error = apply_edit(&schema, &mut value, &path("weights[1]"), Edit::Reset).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "`weights[1]`: a list element has no default; set it, or remove it from its list"
+    );
     assert_eq!(value["weights"], json!([0.75, 0.0]));
     edit(&mut value, "weights", Edit::Reset);
     assert_eq!(value["weights"], json!([0.5]));
@@ -725,7 +731,10 @@ fn a_set_f32_is_stored_as_the_f32_it_reads_as() {
     let mut value = F32Options::default().to_value();
     let gain = path("gain");
     apply_edit(&schema, &mut value, &gain, Edit::Set(json!(0.1))).unwrap();
-    assert!(row(&Sheet::build(&schema, &value), "gain").is_default);
+    assert_eq!(
+        row(&Sheet::build(&schema, &value), "gain").is_default,
+        Some(true)
+    );
     apply_edit(&schema, &mut value, &gain, Edit::Set(json!(0.1234567891))).unwrap();
     assert_eq!(value["gain"], json!(0.12345679));
     // What the sheet stored is what the struct holds.
@@ -734,4 +743,118 @@ fn a_set_f32_is_stored_as_the_f32_it_reads_as() {
     // A finite number past `f32`'s range is refused.
     let error = apply_edit(&schema, &mut value, &gain, Edit::Set(json!(1e39))).unwrap_err();
     assert!(matches!(error.kind(), ParamsErrorKind::OutOfRange { .. }));
+}
+
+/// A point in a list, whose fields have defaults of their own type.
+#[derive(Debug, Clone, PartialEq, Params)]
+struct Point {
+    #[param(range = 0.0..)]
+    x: f64,
+}
+
+impl Default for Point {
+    fn default() -> Self {
+        Self { x: 2.0 }
+    }
+}
+
+/// A struct whose own `Default` breaks its field's range.
+#[derive(Debug, Clone, Default, PartialEq, Params)]
+struct BrokenDefault {
+    #[param(range = 1..)]
+    n: u32,
+}
+
+/// Lists and optionals whose ranges leave out zero.
+#[derive(Debug, Clone, PartialEq, Params)]
+struct RangedNew {
+    #[param(range = 1..)]
+    counts: Vec<u32>,
+    #[param(range = 0.5..=1.0)]
+    scale: Option<f64>,
+    #[param(range = ..0)]
+    below: Vec<i32>,
+    #[param(range = ..-2.5)]
+    far_below: Vec<f64>,
+    #[param(range = -1.0..0.0)]
+    negative: Option<f64>,
+    points: Vec<Point>,
+    broken: Vec<BrokenDefault>,
+}
+
+impl Default for RangedNew {
+    fn default() -> Self {
+        Self {
+            counts: vec![3],
+            scale: None,
+            below: Vec::new(),
+            far_below: Vec::new(),
+            negative: None,
+            points: Vec::new(),
+            broken: Vec::new(),
+        }
+    }
+}
+
+#[test]
+fn a_new_element_or_optional_value_starts_inside_the_field_s_range() {
+    let schema = RangedNew::schema();
+    let mut value = RangedNew::default().to_value();
+    let mut apply = |at: &str, edit: Edit| apply_edit(&schema, &mut value, &path(at), edit);
+    apply("counts", Edit::AddElement).unwrap();
+    apply("scale", Edit::SetPresent(true)).unwrap();
+    // An exclusive integer end: the largest integer below it.
+    apply("below", Edit::AddElement).unwrap();
+    // An exclusive float end with no start: one below the end.
+    apply("far_below", Edit::AddElement).unwrap();
+    // An exclusive float end with a start: the start.
+    apply("negative", Edit::SetPresent(true)).unwrap();
+    assert_eq!(value["counts"], json!([3, 1]));
+    assert_eq!(value["scale"], json!(0.5));
+    assert_eq!(value["below"], json!([-1]));
+    assert_eq!(value["far_below"], json!([-3.5]));
+    assert_eq!(value["negative"], json!(-1.0));
+    let options = RangedNew::from_value(&value).unwrap();
+    assert_eq!(options.counts, [3, 1]);
+    assert_eq!(options.check(), Ok(()));
+}
+
+#[test]
+fn a_new_element_that_does_not_fit_is_refused() {
+    let schema = RangedNew::schema();
+    let original = RangedNew::default().to_value();
+    let mut value = original.clone();
+    let error = apply_edit(&schema, &mut value, &path("broken"), Edit::AddElement).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "`broken`: the new value would not fit its field: `broken.n`: 0 is outside the range 1.."
+    );
+    assert_eq!(value, original);
+}
+
+#[test]
+fn a_list_element_and_the_rows_inside_it_have_no_default() {
+    let schema = RangedNew::schema();
+    let mut value = RangedNew::default().to_value();
+    edit_in(&schema, &mut value, "points", Edit::AddElement);
+    let sheet = Sheet::build(&schema, &value);
+    for at in ["counts[0]", "points[0]", "points[0].x"] {
+        let row = row(&sheet, at);
+        assert_eq!((&row.default, row.is_default), (&None, None), "{at}");
+    }
+    // The list itself says whether it is at its default.
+    assert_eq!(row(&sheet, "counts").is_default, Some(true));
+    assert_eq!(row(&sheet, "points").is_default, Some(false));
+    assert_eq!(value["points"], json!([{ "x": 2.0 }]));
+    let error = apply_edit(&schema, &mut value, &path("points[0].x"), Edit::Reset).unwrap_err();
+    assert!(matches!(error.kind(), ParamsErrorKind::CannotEdit { .. }));
+    // `check_defaults` finds the element struct whose `AddElement` is refused.
+    assert_eq!(
+        schema.check_defaults().unwrap_err().path().to_string(),
+        "broken.n"
+    );
+}
+
+fn edit_in(schema: &sfmtool_params::Schema, value: &mut Value, at: &str, edit: Edit) {
+    apply_edit(schema, value, &path(at), edit).unwrap_or_else(|e| panic!("edit at {at}: {e}"));
 }
