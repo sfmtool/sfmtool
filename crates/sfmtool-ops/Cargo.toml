@@ -1,0 +1,21 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "sfmtool-ops"
+version = "0.4.1"
+edition = "2021"
+rust-version.workspace = true
+license = "Apache-2.0"
+description = "sfmtool's operations: each op's params, ports and values, defined once for every surface"
+
+# Above core: an op wraps a core step, and nothing below this crate depends
+# on it.
+[dependencies]
+sfmtool-core = { path = "../sfmtool-core" }
+sfmtool-params = { path = "../sfmtool-params" }
+sfmtool-progress = { path = "../sfmtool-progress" }
+
+# Rustdoc lints are denied workspace-wide (see the root Cargo.toml).
+[lints]
+workspace = true

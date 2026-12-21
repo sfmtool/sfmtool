@@ -1,0 +1,80 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Why an op did not run.
+
+use std::fmt;
+
+use sfmtool_core::bench::{NormalError, RefineNormalsError};
+use sfmtool_params::ParamsError;
+
+use crate::object::ObjectType;
+
+/// Why an op refused to run, or failed.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum OpError {
+    /// A param is missing its type, out of its range or unknown; the error
+    /// names its path.
+    Params(ParamsError),
+    /// The op was given a different count of objects than it has ports.
+    PortCount {
+        /// The op's count of ports.
+        expected: usize,
+        /// The count of objects given.
+        got: usize,
+    },
+    /// An object of another type was given for a port.
+    WrongObjectType {
+        /// The port's name.
+        port: &'static str,
+        /// The port's object type.
+        expected: ObjectType,
+        /// The object type given.
+        got: ObjectType,
+    },
+    /// A normal step refused the track or its settings, or failed.
+    Normal(NormalError),
+    /// Refine All Normals refused the reconstruction or its settings, or
+    /// failed.
+    RefineNormals(RefineNormalsError),
+}
+
+impl fmt::Display for OpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OpError::Params(e) => write!(f, "bad params: {e}"),
+            OpError::PortCount { expected, got } => write!(
+                f,
+                "the op takes {expected} object(s), one per port, but was given {got}"
+            ),
+            OpError::WrongObjectType {
+                port,
+                expected,
+                got,
+            } => write!(f, "port `{port}` takes a {expected}, not a {got}"),
+            OpError::Normal(e) => e.fmt(f),
+            OpError::RefineNormals(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for OpError {}
+
+impl From<ParamsError> for OpError {
+    fn from(e: ParamsError) -> Self {
+        OpError::Params(e)
+    }
+}
+
+impl From<NormalError> for OpError {
+    fn from(e: NormalError) -> Self {
+        OpError::Normal(e)
+    }
+}
+
+impl From<RefineNormalsError> for OpError {
+    fn from(e: RefineNormalsError) -> Self {
+        OpError::RefineNormals(e)
+    }
+}

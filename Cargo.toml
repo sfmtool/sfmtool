@@ -15,6 +15,7 @@ members = [
     "crates/sfmtool-sfmr-patch-format",
     "crates/sfmtool-colmap",
     "crates/sfmtool-core",
+    "crates/sfmtool-ops",
     "crates/sfm-explorer",
     "crates/sfmtool-py",
 ]

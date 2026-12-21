@@ -10,7 +10,14 @@ the `xform` step specs such as
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
 field types from bool to tagged variant and the property sheet model,
 described in the standing spec [params.md](../params.md), and the derive on
-the five normal steps' settings structs in core; nothing else in it is built. Decided by the
+the five normal steps' settings structs in core; the `Values` derive on the
+normal steps' reports and Refine All Normals' report, and the op choice
+field type, also in [params.md](../params.md); and the crate `sfmtool-ops`,
+described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
+and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
+family of the five normal ops, and Refine All Normals as an op whose params
+choose a member. No surface is derived from it yet; nothing else in it is
+built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
 callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
@@ -319,7 +326,10 @@ An op has two sorts of argument, and they are kept apart.
   label, as a Python object, as an earlier step's output), never edited in a
   sheet.
 
-`sfmtool-params` knows an object's type but nothing of what it holds:
+An object's type is declared beside the ops, which know what each type
+holds; as built, `ObjectType`, `Port` and `ObjectValue` are in `sfmtool-ops`
+([ops.md](../ops.md)) rather than in `sfmtool-params`, since no settings
+field names an object type yet. The sketch:
 
 ```rust
 #[non_exhaustive]
@@ -446,8 +456,13 @@ op's outputs are of three sorts:
 
 Values are described in the same schema language as params: field types
 ([Field types](#field-types)), units and doc comments. So `sfmtool-params` describes both the settings that go into
-an op and the values that come out, and the same derive, placed on the op's
-report struct, gives that struct's schema. The schema of a param and of a
+an op and the values that come out. A report struct derives `Values`, a
+sibling of `Params` that shares its field types, its schema and its JSON
+writer (the `ValueField` half of `ParamField`) but asks for no `Default`,
+states no default and no range in its schema, and refuses no value for
+leaving a range: a run reports what it measured. `Schema::check_values`
+checks a report's value against its schema, as `check_defaults` checks
+settings ([params.md](../params.md)). The schema of a param and of a
 value carries its unit and, where two different quantities share a unit,
 the quantity it is, and it says which values are optional: a value that a
 run can leave null, such as a calibration's colour test where none was read
@@ -962,7 +977,7 @@ pub trait Op {
     type Params: Params;   // a core *Options struct
     type Inputs: Ports;
     type Outputs: Ports;
-    type Values: Params;   // the op's report struct; the same derive gives its schema
+    type Values: Values;   // the op's report struct, deriving `Values`
 
     fn meta() -> OpMeta;
 
@@ -1052,8 +1067,10 @@ implements.
 
 A param of field type **op choice** names a family and a default member. Its
 value is `{ "op": "masked_plane_normal", "params": { … } }`. Refine All
-Normals' options would hold `normal: OpChoice<dyn TrackNormal>` in place of
-the closed `RefineNormalsStep`. The family's members are found in the
+Normals' params hold `normal: OpChoice<TrackNormalFamily>` in place of
+the closed `RefineNormalsStep` (built: [ops.md](../ops.md)); the type
+parameter is a marker type implementing `OpFamily`, since `sfmtool-params`
+knows no op, and the registry supplies the family's members. The family's members are found in the
 registry: its `DynOp` entries registered as members of the family, since
 whether a type implements a trait cannot be asked at run time. The `op`
 field names one by id, and that `DynOp` converts the `params` field to the
@@ -1435,6 +1452,13 @@ does not change.
   any workspace takes a relative `Input` or `Output` path against
   ([Paths](#paths)).
 
+- **`type Values: Values` in place of `type Values: Params`.** The draft
+  bound an op's values to `Params`, the same derive as its settings. As
+  built, values derive a sibling trait, `Values`, because a report has no
+  meaningful default, which `Params` requires, and a measured value must not
+  be refused for leaving a range, which `Params::check` does. The maintainer
+  has not yet chosen between the two.
+
 ## Migration plan
 
 One op at a time, each step leaving every surface working:
@@ -1454,7 +1478,7 @@ One op at a time, each step leaving every surface working:
    on the normal steps' `*Options` structs and every settings type inside
    them. The **object type** row,
    what an object on a port is (`ObjectType`), with *kind* as the word not
-   to use for it either, waits for step 2, since nothing has that type
+   to use for it either, came with step 2, since nothing had that type
    before then.
 2. The normal family and Refine All Normals end to end through every surface:
    the five normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
@@ -1463,7 +1487,20 @@ One op at a time, each step leaving every surface working:
    Track View for the normal buttons and in a Refine All Normals dialog.
    These are also the first values: the derive on `NormalReport` and
    `RefineNormalsReport`, the per-point turn as a `PerPoint` value, and one
-   narrative in place of the three summary sentences.
+   narrative in place of the three summary sentences. Built so far, in
+   Rust only: the `Values` derive on both reports and every type inside
+   them, the op choice field type with its schema, JSON Schema and sheet
+   edits, and `sfmtool-ops` with `ObjectType`, ports, `Op`, `DynOp`, the
+   registry, the `TrackNormal` family and its five ops, and Refine All
+   Normals as an op ([ops.md](../ops.md)), with the glossary rows **op**,
+   **object type**, **values**, **op family** and **op choice**. Left of this
+   step: the MCP schema and parse, the Python binding, the `xform` step and
+   the viewer's sheets for these ops; the `PerPoint` value (the report's
+   per-point records are already keyed by point index, so it waits for a
+   surface that reads one); the narrative; the masked plane's `warm_start`
+   as an optional input port; and the facts, the index map Refine All
+   Normals' output carries, and the `ImageSet` port, in place of the
+   photographs `OpContext` passes today.
 3. Evaluate the schema, the sheet and the registration tests on that one
    family before moving any further op.
 4. Move the viewer's background queues onto `DynOp`

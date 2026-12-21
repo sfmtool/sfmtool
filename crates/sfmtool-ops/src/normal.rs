@@ -1,0 +1,315 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The bench's five normal steps as ops, and their family, [`TrackNormal`].
+//!
+//! Each op reads a track and the reconstruction it was put on the bench
+//! from, writes the turned track as the next version of its input track, and
+//! reports the step's [`NormalReport`]. Its params are the step's own
+//! `*Options` struct, which is also the family's configured op.
+
+use std::sync::Arc;
+
+use sfmtool_core::bench::{
+    finite_difference_normal, grid_plane_normal, grown_plane_normal, masked_plane_normal,
+    normal_preconditions, pairwise_flow_normal, EditableTrack, FiniteDifferenceOptions,
+    GridPlaneNormalOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport,
+    PairwiseFlowNormalOptions, TrackNormal,
+};
+use sfmtool_core::EditedReconstruction;
+use sfmtool_params::serde_json::Value;
+use sfmtool_params::{
+    OpChoice, OpChoiceMember, OpChoiceType, OpFamily, ParamPath, Params, ParamsError,
+    ParamsErrorKind, PathSegment,
+};
+use sfmtool_progress::Progress;
+
+use crate::dyn_op::DynOp;
+use crate::error::OpError;
+use crate::object::{ObjectType, ObjectValue};
+use crate::op::{Op, OpContext, OpMeta};
+use crate::port::{check_count, take, Port, PortRole, Ports};
+
+/// The inputs of a normal step: the track, and the reconstruction it was put
+/// on the bench from.
+#[derive(Debug, Clone)]
+pub struct TrackInputs {
+    /// The track whose patch the step turns.
+    pub track: Arc<EditableTrack>,
+    /// The reconstruction the track was put on the bench from.
+    pub reconstruction: Arc<EditedReconstruction>,
+}
+
+impl Ports for TrackInputs {
+    const PORTS: &'static [Port] = &[
+        Port {
+            name: "track",
+            object_type: ObjectType::Track,
+            doc: "The track whose patch the step turns.",
+            role: None,
+        },
+        Port {
+            name: "reconstruction",
+            object_type: ObjectType::Reconstruction,
+            doc: "The reconstruction the track was put on the bench from.",
+            role: None,
+        },
+    ];
+
+    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError> {
+        check_count(Self::PORTS, objects)?;
+        Ok(Self {
+            track: take(Self::PORTS, objects, 0)?,
+            reconstruction: take(Self::PORTS, objects, 1)?,
+        })
+    }
+
+    fn into_objects(self) -> Vec<ObjectValue> {
+        vec![
+            ObjectValue::from_arc(self.track),
+            ObjectValue::from_arc(self.reconstruction),
+        ]
+    }
+}
+
+/// The output of a normal step: the turned track.
+#[derive(Debug, Clone)]
+pub struct TrackOutputs {
+    /// The track at the step's normal, the next version of the input track.
+    pub track: Arc<EditableTrack>,
+}
+
+impl Ports for TrackOutputs {
+    const PORTS: &'static [Port] = &[Port {
+        name: "track",
+        object_type: ObjectType::Track,
+        doc: "The track at the step's normal.",
+        role: Some(PortRole::Replaces("track")),
+    }];
+
+    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError> {
+        check_count(Self::PORTS, objects)?;
+        Ok(Self {
+            track: take(Self::PORTS, objects, 0)?,
+        })
+    }
+
+    fn into_objects(self) -> Vec<ObjectValue> {
+        vec![ObjectValue::from_arc(self.track)]
+    }
+}
+
+/// Declares the op `$op` for a normal step: its id, title, doc, options
+/// struct and the core function it calls.
+macro_rules! normal_op {
+    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $options:ty, $step:path) => {
+        $(#[$attr])*
+        #[derive(Debug, Clone, Copy, Default)]
+        pub struct $op;
+
+        impl Op for $op {
+            const ID: &'static str = $id;
+            type Params = $options;
+            type Inputs = TrackInputs;
+            type Outputs = TrackOutputs;
+            type Values = NormalReport;
+
+            fn meta() -> OpMeta {
+                OpMeta {
+                    title: $title,
+                    doc: $doc,
+                }
+            }
+
+            fn check(inputs: &TrackInputs, params: &$options) -> Result<(), OpError> {
+                normal_preconditions(&inputs.track)?;
+                TrackNormal::check(params)?;
+                Ok(())
+            }
+
+            fn run(
+                inputs: TrackInputs,
+                params: &$options,
+                ctx: &OpContext<'_>,
+                progress: &Progress<'_>,
+            ) -> Result<(TrackOutputs, NormalReport), OpError> {
+                let (track, report) = $step(
+                    &inputs.track,
+                    &inputs.reconstruction,
+                    ctx.images,
+                    ctx.pool,
+                    params,
+                    progress,
+                )?;
+                Ok((
+                    TrackOutputs {
+                        track: Arc::new(track),
+                    },
+                    report,
+                ))
+            }
+        }
+    };
+}
+
+normal_op!(
+    /// The bench's Grown Plane Normal, [`grown_plane_normal`].
+    GrownPlaneNormal,
+    "grown_plane_normal",
+    "Grown Plane Normal",
+    "Turn the track's patch to the one plane its views agree on, fitted directly to the photographs.",
+    GrownPlaneNormalOptions,
+    grown_plane_normal
+);
+
+normal_op!(
+    /// The bench's Pairwise Flow Normal, [`pairwise_flow_normal`].
+    PairwiseFlowNormal,
+    "pairwise_flow_normal",
+    "Pairwise Flow Normal",
+    "Turn the track's patch to the plane on which dense optical flow between pairs of its observations agrees, at the largest support where it agrees.",
+    PairwiseFlowNormalOptions,
+    pairwise_flow_normal
+);
+
+normal_op!(
+    /// The bench's Masked Plane Normal, [`masked_plane_normal`]. Its
+    /// `warm_start` is no param: through [`DynOp`] it is always `None`, and a
+    /// typed caller that sets it gives the step its state.
+    MaskedPlaneNormal,
+    "masked_plane_normal",
+    "Masked Plane Normal",
+    "Turn the track's patch to the plane fitted to the part of a square three half-extents wide that lies on it, after Grown Plane Normal.",
+    MaskedPlaneNormalOptions,
+    masked_plane_normal
+);
+
+normal_op!(
+    /// The bench's Grid Plane Normal, [`grid_plane_normal`].
+    GridPlaneNormal,
+    "grid_plane_normal",
+    "Grid Plane Normal",
+    "Turn the track's patch to the plane through its cells.",
+    GridPlaneNormalOptions,
+    grid_plane_normal
+);
+
+normal_op!(
+    /// The bench's Finite Difference Normal, [`finite_difference_normal`].
+    FiniteDifferenceNormal,
+    "finite_difference_normal",
+    "Finite Difference Normal",
+    "Turn the track's patch to the plane its pieces fit on.",
+    FiniteDifferenceOptions,
+    finite_difference_normal
+);
+
+/// A member of the [`TrackNormal`] family: its op, and how a member's params
+/// become a configured op.
+#[derive(Clone, Copy)]
+pub struct TrackNormalMember {
+    /// The member's op.
+    pub op: &'static dyn DynOp,
+    build: fn(&Value) -> Result<Box<dyn TrackNormal>, ParamsError>,
+}
+
+impl TrackNormalMember {
+    /// The member of op `T`, whose params are its configured op.
+    pub const fn of<T>(op: &'static T) -> Self
+    where
+        T: Op,
+        T::Params: TrackNormal,
+    {
+        Self {
+            op,
+            build: build::<T>,
+        }
+    }
+
+    /// The configured op of `params`, read as the member's params.
+    ///
+    /// # Errors
+    ///
+    /// The [`ParamsError`] naming the param that is refused.
+    pub fn build(&self, params: &Value) -> Result<Box<dyn TrackNormal>, ParamsError> {
+        (self.build)(params)
+    }
+}
+
+impl std::fmt::Debug for TrackNormalMember {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrackNormalMember")
+            .field("op", &self.op.id())
+            .finish_non_exhaustive()
+    }
+}
+
+fn build<T>(params: &Value) -> Result<Box<dyn TrackNormal>, ParamsError>
+where
+    T: Op,
+    T::Params: TrackNormal,
+{
+    Ok(Box::new(T::Params::from_value(params)?))
+}
+
+/// The family of the normal steps as an op choice: `track_normal`, whose
+/// members the [registry](crate::registry::TRACK_NORMAL) lists and whose
+/// default is the masked-plane normal, Refine All Normals' default step.
+#[derive(Debug, Clone, Copy)]
+pub struct TrackNormalFamily;
+
+impl TrackNormalFamily {
+    /// The configured op `choice` names, with its params.
+    ///
+    /// # Errors
+    ///
+    /// [`OpError::Params`] naming the op or param refused, with its path
+    /// under the choice (`op`, `params.…`).
+    pub fn build(choice: &OpChoice<Self>) -> Result<Box<dyn TrackNormal>, OpError> {
+        // An `OpChoice` was checked against the family when it was read, so
+        // these refusals are for a choice built before the family changed.
+        let member = crate::registry::track_normal_member(choice.op()).ok_or_else(|| {
+            OpError::Params(ParamsError::new(
+                ParamPath::root().key("op"),
+                ParamsErrorKind::UnknownOp {
+                    got: choice.op().to_owned(),
+                    valid: crate::registry::TRACK_NORMAL
+                        .iter()
+                        .map(|m| m.op.id())
+                        .collect(),
+                },
+            ))
+        })?;
+        member.build(choice.params()).map_err(|e| {
+            let mut path = ParamPath::root().key("params");
+            for segment in e.path().segments() {
+                path = match segment {
+                    PathSegment::Key(key) => path.key(key),
+                    PathSegment::Index(i) => path.index(*i),
+                };
+            }
+            OpError::Params(ParamsError::new(path, e.kind().clone()))
+        })
+    }
+}
+
+impl OpFamily for TrackNormalFamily {
+    fn choice_type() -> OpChoiceType {
+        OpChoiceType {
+            family: "track_normal",
+            default: MaskedPlaneNormal::ID,
+            members: crate::registry::TRACK_NORMAL
+                .iter()
+                .map(|member| {
+                    let meta = member.op.meta();
+                    OpChoiceMember {
+                        id: member.op.id(),
+                        label: meta.title,
+                        doc: meta.doc,
+                        params: member.op.params_schema(),
+                    }
+                })
+                .collect(),
+        }
+    }
+}

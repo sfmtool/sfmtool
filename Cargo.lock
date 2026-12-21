@@ -5066,6 +5066,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sfmtool-ops"
+version = "0.4.1"
+dependencies = [
+ "sfmtool-core",
+ "sfmtool-params",
+ "sfmtool-progress",
+]
+
+[[package]]
 name = "sfmtool-params"
 version = "0.4.1"
 dependencies = [
