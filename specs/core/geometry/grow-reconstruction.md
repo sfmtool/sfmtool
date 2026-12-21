@@ -63,13 +63,6 @@ index list), and options:
   position again ([bundle-adjustment.md](bundle-adjustment.md) § "Free points:
   inverse depth and the storage decision"). `FreePointPolicy::NO_CROSS` keeps every
   triangulated point a position.
-- `schedule` (default `false`): `true` runs every adjustment under the staged
-  kernel's schedules, `GROW_SCHEDULE` for the growth adjustments and
-  `DEFAULT_SCHEDULE` for the finishing one, as growth ran before the
-  adjustment in passes, and no guard spares a force-accepted image. It stays
-  while the schedule's types do
-  ([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md),
-  step 4). The binding does not take it.
 
 `grow_reconstruction` returns a `GrowError` before it computes anything
 when `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
@@ -320,9 +313,6 @@ following the geometry submodule's conventions.
   is deferred, and growth brings it in by the force-accept, within 0.1° of its
   pose relative to the first image and with every good observation within a
   pixel; without the sparing growth leaves it out.
-- `schedule`: the synthetic orbit grows under the staged kernel's schedules
-  to every image within the default run's bounds, with a focal other than
-  the passes', so the option reaches the adjustments.
 - Degenerate inputs (no seed poses, no triangulable clusters, all images
   below `min_obs`) return the input state with empty growth, not an error.
 - The crossing: on the synthetic orbit with a far field 10⁶ units out, every

@@ -22,11 +22,9 @@ loop holds"). The step is built on `select_point_subset_of_tracks`, which
 chooses a bundle adjustment's observations
 ([point-subset.md](../reconstruction/point-subset.md)), and on the adjustment
 in passes `bundle_adjust_in_passes`
-([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)), or,
-under an explicit schedule, on the kernel `bundle_adjust`
-([bundle-adjustment.md](bundle-adjustment.md)); a loop that needs what the
-step does not offer, such as point constraints or protected observations,
-calls those itself.
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)); a
+loop that needs what the step does not offer, such as point constraints or
+protected observations, calls the passes itself.
 
 ## The adjustment step
 
@@ -45,15 +43,10 @@ that stays the same from one adjustment to the next.
 
 ```rust
 pub struct PointSubsetAdjustmentOptions<'a> {
-    pub release: CameraRelease,             // default HELD
-    pub free_points: FreePointPolicy,       // default CROSS
-    pub schedule: Option<&'a [BaSchedule]>, // default None: the passes
-    pub passes: AdjustmentPassesOptions,    // default AdjustmentPassesOptions::default()
-    pub guard_spared: Option<&'a [bool]>,   // default None; one per observation; the passes'
-    pub max_iters: usize,                   // default 60; the schedule's
-    pub min_track: usize,                   // default 2; the schedule's
-    pub min_obs: usize,                     // default 12; the schedule's
-    pub inlier_px: f64,                     // default 3.0; the schedule's
+    pub release: CameraRelease,           // default HELD
+    pub free_points: FreePointPolicy,     // default CROSS
+    pub passes: AdjustmentPassesOptions,  // default AdjustmentPassesOptions::default()
+    pub guard_spared: Option<&'a [bool]>, // default None; one per observation
 }
 
 pub struct PointSubsetAdjustment {
@@ -66,7 +59,7 @@ pub struct PointSubsetAdjustment {
     pub inlier_denominator: usize,
     pub inlier_fraction: f64,
     pub free_point_decision: Option<FreePointDecision>,
-    pub passes: Option<PointSubsetPasses>,     // None under a schedule
+    pub passes: PointSubsetPasses,
 }
 
 pub struct PointSubsetPasses {
@@ -82,9 +75,7 @@ pub struct PointSubsetPasses {
 
 pub enum PointSubsetAdjustmentError {
     Length { array: &'static str, len: usize, reference: &'static str, expected: usize },
-    Schedule(String),
     Passes(AdjustmentPassesError),
-    InlierBound { inlier_px: f64 },
     FocalNotReleasable { camera_model: &'static str },
     DistortionNotReleasable { camera_model: &'static str },
     PerImageRelease,
@@ -217,19 +208,15 @@ this way. When the passes end:
 the observations still in the solve), how the passes ended and each pass's
 report, its observations renumbered to the caller's rows. A cancelled call
 returns `Cancelled`; a degenerate one returns its state with every residual
-norm `+∞` and no inlier, as a schedule's degenerate exit does.
+norm `+∞` and no inlier.
 
-**Under an explicit schedule.** `schedule: Some(..)` runs the kernel
-`bundle_adjust` over the chosen observations instead, under that schedule,
-`max_iters`, `min_track` and `min_obs`, and counts the inliers under
-`inlier_px`. Every point row it was given no observation of comes back as the
-kernel leaves it: unplaced once a second round has run, since each round after
-the first estimates every point again from the observations it was given, and
-as it went in after a one-round schedule or a first round that exits
-degenerate. `passes` and `guard_spared` are not read and the result's
-`passes` is `None`. `grow_reconstruction` runs its adjustments this way under
-an explicit `GrowOptions::schedule`, and the option goes with the schedule's
-types.
+The step has no option for the staged kernel under a trim schedule, which it
+ran beside the passes until
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+§ "Steps" step 4a. The passes' iteration budget, degenerate floor and track
+minimum are `passes.max_iters`, `passes.min_obs` and
+`passes.tracks.min_track`; the selection's `min_track_length` is a different
+quantity, the observations a point is selected with.
 
 **The camera.** `release` is the kernel's `CameraRelease`: held, the focal,
 the focal and the distortion (`k1` or the radial spline, whichever the model
@@ -244,13 +231,13 @@ through one camera and hold no per-image adjustments to release.
 norm at the adjusted state for an observation the adjustment was given, and
 `+∞` for any other. `inlier_count` is how many of the observations the
 adjustment was given, but those still set aside as mismatches, have a
-residual norm strictly below `inlier_bound_px`. Under the passes that bound is
-their inlier test, `passes.classes.inlier_sigmas` (5) times σ at the adjusted
+residual norm strictly below `inlier_bound_px`. That bound is the passes'
+inlier test, `passes.classes.inlier_sigmas` (5) times σ at the adjusted
 state, the test the image classes read, so an inlier means
 the same on a capture whose σ is 0.05 px and on one whose σ is 1 px, where a
 fixed 3 px is 60σ on the first and 3σ on the second. With no σ measured, as
 after a degenerate solve, the bound is `None` and no observation is an
-inlier. Under a schedule the bound is `inlier_px`. `inlier_denominator` is how
+inlier. `inlier_denominator` is how
 many observations the **reference
 selection** keeps: the same selection over every candidate, whether or not its
 point is placed, with a minimum track length of 1. It reads no point and no
@@ -269,29 +256,18 @@ explain. The reference selection and the adjustment's are separate walks
 under the caps, so the count is not a bound on the adjusted observations in
 every case; the fraction is a score, not a proportion of a fixed population.
 
-**`max_iters`, `min_track` and `min_obs`** are the kernel's own, passed
-through under a schedule: the iteration budget of a round, the trim survivors
-a point needs within a round, and the floor below which a round exits
-degenerate. They are options, with the kernel binding's defaults, because the
-selection's `min_track_length` is a different quantity (the observations a
-point is selected with, before any trim). The passes take their iteration
-budget and floor from `passes.max_iters` and `passes.min_obs`, and their
-minimum track from `passes.tracks.min_track`.
-
 **Errors, cancellation and cost.** Every refusal is returned before anything
 moves. The step checks the lengths that are its own (`image_indexes`, `uv`,
 `candidates` and `guard_spared` against `point_indexes`; `translations` against
 `quaternions`; `point_at_infinity` against `points`), the passes' settings
-(`AdjustmentPassesOptions::check`, as `Passes`) or, under a schedule, the
-schedule (`reconstruction::bundle_adjust::check_schedule`, with its words) and
-the inlier bound, and the release. The selection checks the candidates'
+(`AdjustmentPassesOptions::check`, as `Passes`), and the release. The selection checks the candidates'
 indexes and order, the rank, the image flags and the caps, and its error
 comes back as `Selection`, with a row it names numbered in the caller's
 arrays; the solve checks the camera, and its error comes back as
 `Adjustment`. The step takes a `&Progress` because a bundle adjustment runs
 for seconds on a large reconstruction. It reports `Select reference
 observations`, `Select observations` and `Adjust poses and points`, with the
-selection's phases and the passes' (or the kernel's rounds) under them, and a
+selection's phases and the passes' under them, and a
 cancelled `Progress` returns `Cancelled`; when the adjustment was the one
 stopped, the poses and points are the state it had reached. The bindings raise
 `InterruptedError` for that and `ValueError` for every refusal. The two
@@ -488,9 +464,8 @@ fractions at each focal's own bound were 0.86, 0.90, 0.95, 0.96 and 0.94, the
 peak not at the true focal, and on Kerry Park 0.82, 0.79, 0.94, 0.81 and 0.81
 (§ "Measurements"). The count, the fraction and the bound are therefore those
 of the cameras evaluated together, and every other number of a result, its
-own σ (`passes.sigma_px`) among them, is the camera's alone. Under a schedule
-each camera is counted under `inlier_px`, as the step counts it, and its
-whole result is its own. Either way the inlier fractions compare. Which
+own σ (`passes.sigma_px`) among them, is the camera's alone, and the inlier
+fractions compare. Which
 focals to evaluate, in what window, how to read a peak at the edge of the
 window and what to do with the best one are the caller's.
 
@@ -552,12 +527,11 @@ point_at_infinity=None, candidates=None, max_points=None,
 max_observations_per_image=None, min_observations_per_image=None,
 min_track_length=2, order="random", seed=0, rank=None, images=None,
 opt_f=False, opt_distortion=False, opt_pp=False, free_points_cross=True,
-schedule=None, passes=None, guard_spared=None, max_iters=60, min_track=None,
-min_obs=12, inlier_px=None, progress=None)` (a dict of `camera`, `quaternions_wxyz`,
-`translations`, `points`, `point_at_infinity`, `observation_in_adjustment`,
-`residual_norms`, `inlier_bound_px`, `inlier_count`, `inlier_denominator`,
-`inlier_fraction`, `free_point_decision` and `passes`, `None` under a
-schedule and otherwise a dict of `sigma_px`, `end`, `passes` (one dict per
+passes=None, guard_spared=None, max_iters=60, min_obs=12, progress=None)` (a
+dict of `camera`, `quaternions_wxyz`, `translations`, `points`,
+`point_at_infinity`, `observation_in_adjustment`, `residual_norms`,
+`inlier_bound_px`, `inlier_count`, `inlier_denominator`, `inlier_fraction`,
+`free_point_decision` and `passes`, a dict of `sigma_px`, `end`, `passes` (one dict per
 pass, as `bundle_adjust_in_passes` reports it), `set_aside`,
 `points_set_aside`, `stuck` and `unconstrained`; it returns new arrays and
 changes no argument; its selection keywords are
@@ -568,9 +542,8 @@ point_indexes, image_indexes, uv, quaternions_wxyz, translations,
 point_count, *, max_points=None, max_observations_per_image=None,
 min_observations_per_image=None, min_track_length=2, order="random", seed=0,
 rank=None, images=None, opt_f=False, opt_distortion=False, opt_pp=False,
-free_points_cross=True, schedule=None, passes=None, guard_spared=None,
-max_iters=60, min_track=None, min_obs=12, inlier_px=None, progress=None)` (a
-list with one
+free_points_cross=True, passes=None, guard_spared=None, max_iters=60,
+min_obs=12, progress=None)` (a list with one
 dict per camera, each the dict `bundle_adjust_point_subset` returns and
 `translation_scale`; it changes no argument, and its keywords are
 `bundle_adjust_point_subset`'s), NumPy in/out, following the geometry
@@ -580,17 +553,13 @@ The adjustment's keywords are `EditedReconstruction.bundle_adjust`'s
 ([bundle-adjust.md](../reconstruction/bundle-adjust.md)): `passes` is a dict
 of `bundle_adjust_in_passes`' keyword arguments other than `max_iters` and
 `min_obs` (`loss_scale_sigmas`, `guard_sigmas`, `noise`, `classes`,
-`resection`, `mismatch`, `tracks`, `max_passes`, `settled_fraction` and
-`settled_sigma_fall`), each at its default where it is missing; `max_iters`
-and `min_obs` go to the passes or the schedule, whichever runs; and a
-`schedule` runs the kernel under it. `passes` or `guard_spared` with a
-`schedule`, and `min_track` or `inlier_px` without one, are refused with `ValueError` naming
-what to give instead, since only the schedule reads them; under a schedule
-they default to 2 and 3 px.
+`resection`, `mismatch`, `tracks`, `max_passes`, `settled_fraction`,
+`settled_sigma_fall` and `consensus_start`), each at its default where it is
+missing; `max_iters` and `min_obs` are the passes' iteration budget and
+degenerate floor.
 
-`bundle_adjust_point_subset` normalises every
-quaternion, as `bundle_adjust` does, so that the two bindings solve from the
-same bits. `bundle_adjust_point_subset_at_focals` does both what
+`bundle_adjust_point_subset` normalises every quaternion before the
+adjustment starts from it. `bundle_adjust_point_subset_at_focals` does both what
 `triangulate_points` and what `bundle_adjust_point_subset` do with a
 quaternion: its triangulation takes a posed image's quaternion as given,
 refusing one whose norm is not 1 within `1e-9`, and its adjustment starts
@@ -649,9 +618,6 @@ highest fraction, by more than 0.02, where the default schedule ties 1.0 and
   points, observations that are not candidates and a placed point whose
   observations are not, which comes back unplaced, and a gross mismatch,
   which is set aside in the caller's row with its residual norm and is not an
-  inlier; under an explicit schedule its poses, points and residual norms
-  equal, bit for bit, the same subset followed by the kernel on those rows,
-  and an observation whose residual norm equals the inlier bound is not an
   inlier; the denominator is the reference selection's count, is the same
   with other points unplaced and smaller with candidates left out; a held
   camera comes back as it went in and a released focal that starts 5% off
@@ -659,8 +625,7 @@ highest fraction, by more than 0.02, where the default schedule ties 1.0 and
   flag, a point the adjustment was not given comes back unplaced with no
   flag, and with the crossing on the result carries the storage decision;
   each `PointSubsetAdjustmentError`, the passes' settings among them, with
-  nothing moved and a row named in the caller's numbering, and the schedule's
-  inlier bound not read under the passes; the three phases with one phase per
+  nothing moved and a row named in the caller's numbering; the three phases with one phase per
   pass under them, and `Cancelled` for a `Progress` cancelled before the
   call, at the second selection and at the adjustment.
 - The adjustment step's binding, on the seoul bull and Kerry Park ground
@@ -671,37 +636,30 @@ highest fraction, by more than 0.02, where the default schedule ties 1.0 and
   the count within five times `median_noise`'s σ, at a fixed focal and with
   the focal released, with its lists in the call's rows; a point set aside or
   not named comes back unplaced, a set-aside observation keeps its residual
-  norm and is not an inlier, and an image not posed is unconstrained. Under
-  an explicit schedule it equals, bit for bit, the three calls a Python
-  solver makes in its place (`select_point_subset_of_tracks` over the placed
-  rows, `bundle_adjust` with one camera on the rows it keeps, and the count of
-  residuals under 2 px over the rows a second selection with
-  `min_track_length=1` keeps), at a fixed focal with two schedules, with the
-  focal released, with the focal and the spline released, with candidates
-  left out and with directions handed in, and with the inlier bound set to
-  one observation's residual norm. `passes` with a schedule, `min_track` and
-  `inlier_px` without one, and the passes' settings out of range or not
-  theirs raise `ValueError`. Both sides run the same solve in one process,
+  norm and is not an inlier, and an image not posed is unconstrained; under
+  caps that bind no image is given more than its cap; the same equality holds
+  with the focal and the spline released, with candidates left out (the
+  denominator then smaller) and with directions handed in (each placed one
+  coming back a unit direction with its flag). The passes' settings out of
+  range or not theirs raise `ValueError`, and `schedule`, `min_track` and
+  `inlier_px` are no keywords of it (`TypeError`). Both sides run the same solve in one process,
   so they are compared for equal bits.
 - The adjustment step at several focals, in Rust, on a synthetic scene of six
   cameras imaged at one focal, 60 near points, six points 10⁹ units away and
-  one point seen by one posed image, under the passes and under a schedule:
-  each result equals, bit for bit, the translations times the focal ratio,
+  one point seen by one posed image: each result equals, bit for bit, the translations times the focal ratio,
   `triangulate_points_from_observations` over the posed images' observations
-  and `bundle_adjust_point_subset`, with its inliers counted again under the
-  passes at five times the smallest σ of the focals, with caps that bind and
+  and `bundle_adjust_point_subset`, with its inliers counted again at five
+  times the smallest σ of the focals, with caps that bind and
   an image left out, whose translation comes back scaled and whose point
-  stays unplaced; under the passes a focal off the true one measures a σ more
-  than 1.5 times the true one's; a focal evaluated with four others, and in
-  the reverse order, equals the focal evaluated alone but for the inlier
-  count under the passes, which is the one alone counted again at the shared
-  bound; of five focals the one the scene was imaged at has the highest
-  inlier fraction, by more than 0.03, over one denominator and one bound
-  (under the passes with the crossing on, since a far point held as a
+  stays unplaced; a focal off the true one measures a σ more than 1.5 times
+  the true one's; a focal evaluated with four others, and in the reverse
+  order, equals the focal evaluated alone but for the inlier count, which is
+  the one alone counted again at the shared bound; of five focals the one the
+  scene was imaged at has the highest inlier fraction, by more than 0.03,
+  over one denominator and one bound (with the crossing on, since a far point held as a
   position 10⁹ units away does not fit within the noise level of the true
   focal and is set aside); with the crossing off no point is a direction, a
-  far point being kept as a position or, under the passes, set aside and
-  unplaced, and with it on the far points of a scene observed without noise
+  far point being set aside and unplaced, and with it on the far points of a scene observed without noise
   are unit directions with their flags; a camera with two focals is scaled
   by their one ratio and refused when they give two; each
   `PointSubsetAdjustmentAtFocalsError`, with a `point_count` above its cap
@@ -715,19 +673,15 @@ highest fraction, by more than 0.02, where the default schedule ties 1.0 and
   phase of an adjustment, and `Adjustment(Cancelled)` for a `Progress`
   cancelled before the call and as the focals start.
 - The binding of the adjustment step at several focals, on the seoul bull and
-  Kerry Park ground truths: by default each result equals the adjustment
-  step's binding on the rescaled poses and the points triangulated at its
-  focal, its inliers counted again at five times the smallest σ, and the
-  ground truth's focal has the smallest σ and the highest inlier fraction, by
-  more than 0.02; under a schedule it equals, bit for bit, the lines a Python
-  solver evaluates one focal with (`translations * (f / f_reference)`,
-  `triangulate_points` on the rows of the posed images,
-  `select_point_subset_of_tracks` over the rows whose point that placed,
-  `bundle_adjust` with one camera at a fixed focal, and the count of
-  residuals under 2 px over the reference selection's rows), at three
-  focals, with 25 and 60 iterations a round, under caps that bind and caps
-  that do not; a reference that triangulates from normalised rotations gives
-  other bits; a focal evaluated with others, in another order and twice in
-  one call equals the focal evaluated alone, under the passes but for its
-  inlier count; a `point_count` above its cap and a product above its bound
+  Kerry Park ground truths: each result equals, bit for bit, the lines a
+  Python solver evaluates one focal with (`translations * (f / f_reference)`,
+  `triangulate_points` on the rows of the posed images, and
+  `bundle_adjust_point_subset` at a fixed focal), its inliers counted again
+  at five times the smallest σ over the reference selection's rows, at three
+  focals, with 25 and 60 iterations a solve, under caps that bind and caps
+  that do not, an unposed image's translation scaled; with the caps that do not bind and 25 iterations the ground truth's
+  focal has the smallest σ and the highest inlier fraction, by more than
+  0.02; a reference that triangulates from normalised rotations gives other
+  bits; a focal evaluated with others, in another order and twice in one call
+  equals the focal evaluated alone but for its inlier count; a `point_count` above its cap and a product above its bound
   raise `ValueError` with the core error's words.

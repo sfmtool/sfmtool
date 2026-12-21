@@ -20,12 +20,18 @@ release").
 
 This is the optimizer that the trimmed pose-only refinement
 (`crates/sfmtool-core/src/geometry/pose_refine.rs`) is the single-pose
-special case of. It runs inside [reconstruction growth](reconstruction-growth.md)
-and [far-field rotation initialization](rotation-init.md), and the
-[reconstruction-level adjustment](../reconstruction/bundle-adjust.md) calls it
-on a whole `.sfmr` for the viewer's Bundle Adjust command and for
+special case of. The [plain solve](#the-plain-solve) runs it as one round over
+the observations it includes, and the [adjustment in passes](#the-passes)
+runs the plain solve between its decisions. Through them it runs inside
+[reconstruction growth](reconstruction-growth.md),
+[far-field rotation initialization](rotation-init.md) and the
+[reconstruction-level adjustment](../reconstruction/bundle-adjust.md), which
+adjusts a whole `.sfmr` for the viewer's Bundle Adjust command and for
 `sfm xform --bundle-adjust` when any camera of the reconstruction has a spline
-model (otherwise that command uses pycolmap).
+model (otherwise that command uses pycolmap). No caller runs the kernel under
+a schedule of several rounds;
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+§ "Steps", step 4b, removes the schedule's types.
 
 ## Definitions
 
@@ -62,8 +68,9 @@ The kernel lives in
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
 `ImagePrior`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
 `FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundReport`,
-`RoundEnd`),
-bound as `sfmtool.geometry.bundle_adjust`. The reduced camera system of its LM
+`RoundEnd`).
+It has no Python binding of its own; its arguments and its result are those of
+the plain solve's binding ([Bindings](#bindings)). The reduced camera system of its LM
 solve, its normal equations, Schur elimination and factorization, is in
 [bundle_adjust/reduced_system.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/reduced_system.rs),
 and tested in
@@ -2640,8 +2647,16 @@ camera.
 
 ## Bindings
 
+The kernel is reached from Python through the plain solve,
+`sfmtool.geometry.bundle_adjust_solve`, and the passes,
+`bundle_adjust_in_passes`
+([The solve, the steps and the passes](#the-solve-the-steps-and-the-passes)).
+The arguments and the result they share with the kernel are read and written
+by
+[geometry/bundle_adjust.rs](../../../crates/sfmtool-py/src/geometry/bundle_adjust.rs):
+
 ```python
-bundle_adjust(
+bundle_adjust_solve(
     cameras,                   # sequence of CameraIntrinsics, one per camera
                                # (each carries its own initial f)
     image_camera,              # (n_img,) uint32 index into `cameras`
@@ -2651,6 +2666,10 @@ bundle_adjust(
     uv,                        # (n_obs, 2)
     obs_image,                 # (n_obs,) uint32
     obs_point,                 # (n_obs,) uint32
+    included,                  # (n_obs,) bool: the observations solved over
+    sigma_px,                  # the noise level σ the loss scale is read in
+    loss_scale_sigmas,         # the soft-L1 loss scale, in σ
+    *,
     point_at_infinity=None,    # (n_pt,) bool; a marked row of `points` is a
                                # world-frame direction, the representation the
                                # point starts in. None and all-False agree bit
@@ -2666,12 +2685,13 @@ bundle_adjust(
                                # each one's representation at the end, on the
                                # point-or-bearing test at the measured noise;
                                # False keeps the caller's representation
-    protected=None,            # (n_obs,) bool; protected observations survive
-                               # every trim gate and take the wider loss scale.
+    protected=None,            # (n_obs,) bool; protected observations pass
+                               # the guard and take the wider loss scale.
                                # None/all-False reproduces the unprotected
                                # behavior bit for bit
-    protected_loss_scale=3.0,  # multiplier on each stage's loss scale for
+    protected_loss_scale=3.0,  # multiplier on the solve's loss scale for
                                # protected observations (positive and finite)
+    guard_spared=None,         # (n_obs,) bool: what the guard spares
     opt_f=False,               # every camera SIMPLE_PINHOLE,
                                # EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE,
                                # SFMTOOL_FISHEYE or SFMTOOL_PINHOLE
@@ -2686,10 +2706,6 @@ bundle_adjust(
     image_prior=None,          # {"loose", "floor", "fixed"}: dicts of focal,
                                # principal_point, radial_bspline and
                                # rolling_shutter; None = the defaults
-    schedule=[(50.0, 5.0), (12.0, 2.0), (4.0, 1.0)],
-    max_iters=60,
-    min_track=2,
-    min_obs=12,
     opt_image_radial_bspline=False,  # each image's radial correction,
                                # SFMTOOL_PINHOLE only
     opt_image_rolling_shutter=False, # each image's rates, SFMTOOL_PINHOLE
@@ -2699,6 +2715,12 @@ bundle_adjust(
     rolling_shutter_scanlines=None,  # one "ROWS" / "COLUMNS" / None per camera
     bspline_trend=0.01,        # κ of the trend regularization; None = off
     bspline_trend_cubic=True,  # the trend carries τ³; read only with a κ
+    guard_sigmas=inf,          # the guard, in σ, on each observation's
+                               # residual at the start
+    max_iters=60,              # the LM iteration budget
+    min_obs=12,                # fewer observations to solve over exit
+                               # degenerate
+    progress=None,
 ) -> dict                      # cameras (list of CameraIntrinsics),
                                # quaternions_wxyz (n_img, 4),
                                # translations (n_img, 3), points (n_pt, 3),
@@ -2712,7 +2734,9 @@ bundle_adjust(
                                # rounds (list of dict: end, one of
                                # "converged", "settled_at_guard" or
                                # "stopped", kept_observations,
-                               # sigma_px or None, start_cost, cost)
+                               # sigma_px or None, start_cost, cost),
+                               # kept (int64 indexes of FinalRound::kept,
+                               # or None)
 ```
 
 `cameras` in the result holds one `CameraIntrinsics` per input camera, in
@@ -2738,8 +2762,7 @@ correction and rates are two more arrays rather than wider columns of
 array: `image_radial_bspline_adjustments` (n_img, 2) and
 `image_rolling_shutter_rates` (n_img, 3) go in held unless
 `opt_image_radial_bspline` or `opt_image_rolling_shutter` moves them, zero where
-absent, and come back in the same layouts. The new arguments come after
-`min_obs`, so a positional call that predates them reads as it did.
+absent, and come back in the same layouts.
 `rolling_shutter_scanlines` is `BaCameras::rolling_shutter_scanlines`, one
 `"ROWS"`, `"COLUMNS"` or `None` per camera: one known setting each, since the
 kernel runs one solve, and not read for a camera that releases no rates and
@@ -2810,8 +2833,9 @@ The plain solve, the decision steps and the passes are bound in
 [geometry/bundle_adjust_inclusion.rs](../../../crates/sfmtool-py/src/geometry/bundle_adjust_inclusion.rs)
 and
 [geometry/bundle_adjust_in_passes.rs](../../../crates/sfmtool-py/src/geometry/bundle_adjust_in_passes.rs),
-on the argument readers of `bundle_adjust`'s binding, so every argument they
-share with it is read and refused as it is there.
+on the argument readers of
+[geometry/bundle_adjust.rs](../../../crates/sfmtool-py/src/geometry/bundle_adjust.rs)
+above, so every argument they share is read and refused the same way.
 
 ```python
 Inclusion(observations, points, images)   # uint8 codes; frozen, compares by value
@@ -2822,15 +2846,7 @@ OBSERVATION_INCLUSION_NAMES = ("included", "mismatch", "excluded")
 POINT_INCLUSION_NAMES = ("included", "inconsistent", "excluded")
 IMAGE_CLASS_NAMES = ("fitting", "stuck", "unconstrained")
 
-bundle_adjust_solve(
-    cameras, image_camera, quaternions_wxyz, translations, points, uv,
-    obs_image, obs_point, included, sigma_px, loss_scale_sigmas, *,
-    point_at_infinity=None, ...,     # bundle_adjust's per-point, protection,
-    guard_spared=None,               # (n_obs,) bool: what the guard spares
-    image_prior=None, ...,           # release, image and trend arguments
-    guard_sigmas=inf, max_iters=60, min_obs=12, progress=None,
-) -> dict                            # bundle_adjust's keys, and kept: int64
-                                     # indexes of FinalRound::kept, or None
+bundle_adjust_solve(...)             # as above
 
 median_noise(residual_norms, obs_image, obs_point, inclusion,
              keypoint_resolution_px, *, min_image_observations=10) -> MedianNoise
@@ -2909,7 +2925,7 @@ Rust fields of the same names. A resection is a dict of `StuckResection`'s
 fields with its `end` as a name (`"kept"`, `"not_better"`, `"still_stuck"`,
 `"no_consensus"`, `"too_few_correspondences"` or `"no_capture_sigma"`) and
 its `share_before` and `share_after`; a pass is a dict of `PassReport`'s
-fields with its `round_end` as `bundle_adjust`'s `rounds` name an `end`. The
+fields with its `round_end` as `bundle_adjust_solve`'s `rounds` name an `end`. The
 passes' `solve` is the last solve as `bundle_adjust_solve` returns it, whose
 poses, points, cameras and image adjustments are the state the passes ended
 at, or `None` where no solve ran and the state is the input's; their `end` is
@@ -3412,8 +3428,7 @@ returned. The four steps are linear in the observations and take none.
   - Through the binding, on the seoul bull ground truth `_v02` with its own
     pixels, every image but the first turned 0.2° and three turned 20° and
     moved: the passes resect, settle and leave every image within 0.15° of
-    the reference, where the default schedule leaves one of the three over
-    10° off
+    the reference
     ([`test_bundle_adjust_in_passes_rust_bindings.py`](../../../tests/rust_bindings/geometry/test_bundle_adjust_in_passes_rust_bindings.py)).
 
 ## Points at infinity
@@ -3495,7 +3510,7 @@ contributes the standard `(1e6, 0)` penalized residual with a zero Jacobian row.
 
 ### Binding
 
-`bundle_adjust(..., point_at_infinity=None)` — optional `(n_pt,)` bool
+`bundle_adjust_solve(..., point_at_infinity=None)` — optional `(n_pt,)` bool
 array. The returned `points` rows of marked points are unit directions.
 All other shapes, validation, and outputs are unchanged.
 
@@ -4159,7 +4174,7 @@ matches so the trim never discards them.
 
 ### Binding
 
-`bundle_adjust(..., protected=None, protected_loss_scale=3.0)` — optional
+`bundle_adjust_solve(..., protected=None, protected_loss_scale=3.0)` — optional
 `(n_obs,)` bool array plus the widening multiplier. All other shapes,
 validation, and outputs are unchanged.
 
