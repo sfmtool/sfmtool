@@ -423,6 +423,64 @@ fn the_record_error_s_part_common_to_the_channels_is_not_taken_off_the_gain_divi
 }
 
 #[test]
+fn the_chromatic_leftover_sums_to_zero_over_the_channels() {
+    // Five views of a grey of 100 stored levels with a chromatic error at
+    // each texel: per channel `s · n_c` stops less the mean of the three,
+    // so the three sum to zero and each has the spread `κ_x = s √(2/3)`,
+    // what the calibration reads as its chromatic leftover. Each texel and
+    // channel has noise of 3 levels too. The error is drawn per texel, not
+    // per view, so that the fit reads many draws of it.
+    let s = 0.15_f32;
+    let kx = s * (2.0_f32 / 3.0).sqrt();
+    let linear = sfmtool_sfmr_format::colour_srgb_decode(100.0);
+    let mut state = 31;
+    let points: Vec<Vec<View>> = (0..30)
+        .map(|_| {
+            (0..5)
+                .map(|row| {
+                    let texels: Vec<[f32; 3]> = (0..R * R)
+                        .map(|_| {
+                            let e = [0; 3].map(|_| s * normal(&mut state));
+                            let mean = (e[0] + e[1] + e[2]) / 3.0;
+                            e.map(|e| {
+                                srgb_encode(linear * (e - mean).exp2()) + 3.0 * normal(&mut state)
+                            })
+                        })
+                        .collect();
+                    tile(row, |y, x| texels[y * R + x])
+                })
+                .collect()
+        })
+        .collect();
+    let model = ErrorModel {
+        floors: [[0.0; 2]; 3],
+        chromatic_stops: kx,
+        ..UNIT_MODEL
+    };
+    // On a grey the error moves no level: the expected error of the level
+    // plane holds none of it, and each chroma plane holds `(3/2) κ_x² a²`,
+    // here times 2 for a consensus of one other view.
+    let a = super::statistic::levels_per_stop(100.0);
+    let expected = super::statistic::expected_variance([100.0; 3], 1, 1.0, 1.0, [0.0; 3], &model);
+    assert!(expected[0].abs() < 1e-3, "{expected:?}");
+    for p in [1, 2] {
+        let want = 2.0 * 1.5 * kx * kx * a * a;
+        assert!((expected[p] / want - 1.0).abs() < 1e-3, "{expected:?}");
+    }
+    // So the level floor the fit reads is the noise's 3 levels. Taking the
+    // chromatic leftover as three independent channels would take some 16
+    // levels² off the level plane's differences, more than the noise's 9.
+    let mut rows = super::statistic::FitRows::default();
+    for (p, views) in points.iter().enumerate() {
+        let refs: Vec<&View> = views.iter().collect();
+        rows.append(fit_rows(p as u32, &refs, &[], R, &model, 0.25));
+    }
+    let floors = fit_noise_floors(&rows).unwrap();
+    let level = (floors[0][0] + floors[0][1]).sqrt();
+    assert!((2.4..3.6).contains(&level), "{level}");
+}
+
+#[test]
 fn an_image_s_tile_spread_is_not_widened_by_a_few_glare_views() {
     // Image 0's views deviate from its trend with a spread of 0.1 stops,
     // and a tenth of them are a stop brighter, as under glare; image 1's

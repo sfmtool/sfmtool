@@ -105,7 +105,8 @@ pub(super) struct ErrorModel {
     pub floors: [[f32; 2]; 3],
     /// The calibration's held-out leftover common to the channels, stops.
     pub common_stops: f32,
-    /// The calibration's held-out leftover per channel, stops.
+    /// The calibration's held-out leftover per channel less the mean of
+    /// the three, stops.
     pub chromatic_stops: f32,
 }
 
@@ -273,12 +274,13 @@ fn leave_one_out_consensus(
 ///
 /// With `gain_divided`, for a view with a gain common to its channels
 /// divided out of its light, the terms are those the division leaves: no
-/// common leftover, and of the record error the part not common to the
-/// channels. A gain is read from the light summed over the channels, so a
-/// record error of `e_c` stops in channel `c`, which every view of the
-/// image shares, moves it by `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of
-/// the linear light at the consensus colour; the image's trend divides
-/// that out, and `e_c − Σ_d ℓ_d e_d` is left in each channel.
+/// common leftover, and of the chromatic leftover and the record error the
+/// part not common to the channels. A gain is read from the light summed
+/// over the channels, so an error of `e_c` stops in channel `c` moves it by
+/// `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of the linear light at the
+/// consensus colour; the gain divides that out, and `e_c − Σ_d ℓ_d e_d` is
+/// left in each channel. For the record error, which every view of the
+/// image shares, the image's trend is what divides it out.
 fn model_variance(
     consensus: [f32; 3],
     others: usize,
@@ -309,6 +311,14 @@ fn model_variance(
 /// channel's share `shares` of the gain divided out of the view, all zero
 /// where none is. The record errors of the three channels are taken as
 /// independent.
+///
+/// The chromatic leftover `κ_x` is the spread of each channel's error, in
+/// stops, less the mean of the three ([`ErrorModel::chromatic_stops`]), so
+/// the three errors sum to zero: their covariance is `(3/2) κ_x² P`, with
+/// `P = I − 11ᵀ/3`, whose diagonal gives each channel the variance `κ_x²`.
+/// A plane that moves by `Σ_c v_c e_c` moves with the variance
+/// `(3/2) κ_x² (Σ_c v_c² − (Σ_c v_c)²/3)`, which is zero for the level plane
+/// on a grey, where every `a_c` is the same.
 fn model_variance_at(
     a: [f32; 3],
     others: usize,
@@ -323,14 +333,15 @@ fn model_variance_at(
     );
     let variance = [0, 1, 2].map(|p| {
         let u = BASIS[p];
-        let common = (u[0] * a[0] + u[1] * a[1] + u[2] * a[2]).powi(2);
-        let chromatic: f32 = (0..3).map(|c| u[c] * u[c] * a[c] * a[c]).sum();
-        // The plane moves by `Σ_c u_c a_c (e_c − Σ_d ℓ_d e_d)`, which is
-        // `Σ_c (u_c a_c − ℓ_c w) e_c` with `w = Σ_d u_d a_d`.
         let w = u[0] * a[0] + u[1] * a[1] + u[2] * a[2];
-        let record: f32 = (0..3)
-            .map(|c| (u[c] * a[c] - shares[c] * w).powi(2) * record_variance[c])
-            .sum();
+        let common = w * w;
+        // An error of `e_c` stops moves the plane by
+        // `Σ_c u_c a_c (e_c − Σ_d ℓ_d e_d)`, which is `Σ_c v_c e_c` with
+        // `v_c = u_c a_c − ℓ_c w`.
+        let v = [0, 1, 2].map(|c| u[c] * a[c] - shares[c] * w);
+        let sum = v[0] + v[1] + v[2];
+        let chromatic = 1.5 * (v.iter().map(|v| v * v).sum::<f32>() - sum * sum / 3.0);
+        let record: f32 = (0..3).map(|c| v[c] * v[c] * record_variance[c]).sum();
         (kc2 * common + kx2 * chromatic) * factor + record
     });
     (variance, factor)
@@ -614,8 +625,10 @@ fn with_gain_divided(view: &View, gain: f32) -> (Cow<'_, [[f32; 3]]>, Cow<'_, [f
 /// its reading's noise holds back. What that share leaves, `(1 − w)² σ_i²`,
 /// is at most a quarter of the noise of the gain's reading, `k s²/n`, itself
 /// the texels' own noise over their count, so it is left to the floors. Nor
-/// is the part of the image's record error common to the channels, which
-/// the image's trend divides out ([`model_variance`]).
+/// is the part of the chromatic leftover or of the image's record error
+/// that moves the gain, which the gain and the image's trend divide out
+/// ([`model_variance`]); of the chromatic leftover's part the gain leaves
+/// the share `1 − w`, within the same bound.
 ///
 /// The regressors are, each times the consensus factor: the squared slope of
 /// the encoding; the same times `min(1, 1/s²)` for a view at `s` photograph

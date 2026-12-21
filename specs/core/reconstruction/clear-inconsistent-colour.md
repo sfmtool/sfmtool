@@ -236,8 +236,20 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    `1 + (π/2)/m`. It is what carries a point with two or three views: its
    differences are judged against a wider error, not by another rule.
    `κ_c` and `κ_x` are the calibration's held-out leftover, common and
-   chromatic, in stops, and `A_p` and `B_p` turn a stop of gain at the
-   consensus colour into levels of plane `p`. `n_a` and `n_b` are two noise
+   chromatic, in stops, and `A_p` and `B_p` turn them into levels² of plane
+   `p` at the consensus colour. An error of `e_c` stops in channel `c` moves
+   plane `p` by `Σ_c u_pc a_c e_c`, with `u_p` the plane's row of the
+   level-and-chroma basis and `a_c` the stored levels per stop of channel
+   `c` at the consensus colour. The common leftover moves the three
+   channels alike, so `A_p = (Σ_c u_pc a_c)²`. The chromatic leftover is
+   the spread of each channel's error less the mean of the three
+   ([colour-model.md § The held-out leftover](colour-model.md#the-held-out-leftover)),
+   so the three errors sum to zero: their covariance is `(3/2) κ_x² (I −
+   11ᵀ/3)`, which gives each channel the variance `κ_x²`, and
+   `B_p = (3/2) (Σ_c u_pc² a_c² − (Σ_c u_pc a_c)²/3)`. On a grey, where the
+   three `a_c` are equal, the chromatic leftover moves no level, so `B_p` is
+   zero for the level plane and `(3/2) a²` for each chroma plane; off a grey
+   the level plane takes a small part of it. `n_a` and `n_b` are two noise
    floors in stored levels, one that does not depend on the view's scale
    and one that falls as the sampler averages photograph pixels; `J²` is
    the squared slope of the encoded common colour against the stored value
@@ -318,24 +330,28 @@ differences are taken for the fit, in
   out. Of it the division leaves the share `1 − w` of the tile's own
   deviation, a variance of `(1 − w)² σ_i²`, which is at most a quarter of
   the noise of the gain's reading `k s²/n`, itself the texels' own noise
-  over their count. So the fit takes the chromatic leftover `κ_x² · B_p`
-  off a view's rows, and not `κ_c² · A_p`, which would take the same
-  brightness spread off twice and leave the floors under the noise.
-- **Nor is the record error's common part.** Every view of an image shares
-  its record error, `e_c` stops in channel `c`. The gain is read from the
-  light summed over the channels, so that error moves every gain of the
-  image by `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of the linear light at
-  the consensus colour, and the image's trend divides it out; the trend
-  alone does so for a view that has no gain of its own. What is left in
-  each channel is `e_c − Σ_d ℓ_d e_d`, so plane `p` moves by
-  `Σ_c (u_pc a_c − ℓ_c W_p) e_c`, with `u_p` the plane's row of the
-  level-and-chroma basis, `a_c` the stored levels per stop of channel `c`
-  at the consensus colour and `W_p = Σ_d u_pd a_d`. The record term the
-  fit takes off a view's rows is the variance of that,
-  `Σ_c (u_pc a_c − ℓ_c W_p)² S_c²` for the image's per-channel standard
-  errors `S_c`, the three channels' errors taken as independent as in
-  `S_p`. On a grey it is zero for the level plane and leaves the chroma
-  planes' terms as they are. The trend is a median over points of other
+  over their count. So the fit does not take `κ_c² · A_p` off a view's
+  rows, which would take the same brightness spread off twice and leave
+  the floors under the noise.
+- **Nor is the part of the chromatic leftover and of the record error
+  common to the channels.** The gain is read from the light summed over the
+  channels, so an error of `e_c` stops in channel `c` moves it by
+  `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of the linear light at the
+  consensus colour, and the division takes that out. What is left in each
+  channel is `e_c − Σ_d ℓ_d e_d`, so plane `p` moves by `Σ_c v_pc e_c`
+  with `v_pc = u_pc a_c − ℓ_c W_p` and `W_p = Σ_d u_pd a_d`. The chromatic
+  leftover sums to zero over the channels in stops, not weighted by the
+  light, so off a grey it moves a gain a little, as part of the tile's own
+  deviation, which the gain divides out but for the share `1 − w`, left to
+  the floors as that of the common leftover is; on a grey it moves none. Its term
+  the fit takes off a view's rows is `(3/2) κ_x² (Σ_c v_pc² − (Σ_c
+  v_pc)²/3)`, `B_p` with `v_pc` in place of `u_pc a_c`. Every view of an
+  image shares its record error, which the image's trend divides out, the
+  trend alone for a view that has no gain of its own; its term is
+  `Σ_c v_pc² S_c²` for the image's per-channel standard errors `S_c`, the
+  three channels' errors taken as independent as in `S_p`. On a grey both
+  are zero for the level plane, and the chroma planes' terms are as they
+  are without the division. The trend is a median over points of other
   colours, so the shares at the view's own consensus colour stand in for
   those of the part the trend divided out.
 
@@ -343,7 +359,8 @@ The images' trends and spreads are read from at most 50,000 views, an
 evenly thinned share of the points where there are more. Only the fit sees
 the gains: the statistic, the null, the bar and the minimum region compare
 the views as they are, with no gain applied to any tile, and their expected
-error keeps the `κ_c² · A_p` term and the whole of `S_p`.
+error keeps the `κ_c² · A_p` and `κ_x² · B_p` terms and the whole of
+`S_p`.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has
