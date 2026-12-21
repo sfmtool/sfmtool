@@ -52,7 +52,7 @@ pub struct ReferenceReadings {
 /// except [`Self::min_coverage`], which is set by decision, and
 /// [`Self::capped_radius_factor`], whose value the measurements do not
 /// separate from its neighbours.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
 pub struct ReferenceViewOptions {
     /// `k`, the angle factor's weight: a view at viewing angle `θ` counts as
     /// `1 + k · tan θ` times as blurry as its radius says. `0` removes the
@@ -92,6 +92,7 @@ pub struct ReferenceViewOptions {
     pub min_coverage: f64,
     /// The radius `r`, in grid px, every view takes where no view has a
     /// self-similarity radius. Default `1`.
+    #[param(unit = "px")]
     pub unread_radius: f64,
 }
 

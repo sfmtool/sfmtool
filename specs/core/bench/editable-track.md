@@ -1202,6 +1202,11 @@ grown plane's renders, the track-at-pixel cascade's members, the far-field
 sweep's refits, `refine_normals`' and `refit_points`' points -- the first read
 that failed is kept and returned in place of the result.
 
+**The normal steps' settings derive `Params`.** `FiniteDifferenceOptions`,
+`GridPlaneNormalOptions` and every settings type inside them, `FitOptions` and
+`EvaluateOptions` among them, have a schema, JSON conversion and range checks
+([params.md](../../params.md)).
+
 **The kernel parameters are not the track's thresholds.** `EvaluateOptions` and
 `FitOptions` carry what the kernels are allowed to do; the track's `Thresholds`
 are what the *painting* judges the result against. Keeping them apart is what

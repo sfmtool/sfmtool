@@ -19,6 +19,7 @@
 //! the turned square. The centre does not move.
 
 use nalgebra::{Point3, SymmetricEigen, Vector3};
+use sfmtool_params::Params;
 
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
@@ -87,7 +88,7 @@ pub const MAX_OVERLAP: f64 = 0.9;
 const MIN_LINE_SINE: f64 = 0.17; // about 10 degrees
 
 /// How [`finite_difference_normal`] cuts the patch into pieces.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Params)]
 pub struct FiniteDifferenceOptions {
     /// How the pieces are laid out on the patch.
     pub layout: PieceLayout,
@@ -95,11 +96,14 @@ pub struct FiniteDifferenceOptions {
     /// axes, from [`MIN_PIECES`] to [`MAX_PIECES`]: `pieces` in a row along
     /// each axis for [`PieceLayout::Cross`], `pieces × pieces` for
     /// [`PieceLayout::Grid`].
+    #[param(range = 2..=8, label = "Pieces per axis")]
     pub pieces: usize,
     /// How much two neighbouring pieces overlap, as a fraction of a piece's
     /// side, from 0 to [`MAX_OVERLAP`].
+    #[param(range = 0.0..=0.9)]
     pub overlap: f64,
     /// The fit each piece is given, and the reading the step ends with.
+    #[param(advanced)]
     pub fit: FitOptions,
 }
 
@@ -115,7 +119,7 @@ impl Default for FiniteDifferenceOptions {
 }
 
 /// Where [`finite_difference_normal`] places its pieces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Params)]
 pub enum PieceLayout {
     /// A row of pieces through the centre along each in-plane axis, each row
     /// giving a line in the surface; the normal is the cross product of the

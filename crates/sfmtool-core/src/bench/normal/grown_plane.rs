@@ -110,7 +110,7 @@ const SHIFT_ONLY_GRID_ITERATIONS: u32 = 2;
 
 /// How [`grown_plane_normal`] grows its windows, fits its planes and decides
 /// which views it keeps.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct GrownPlaneNormalOptions {
     /// Side of the working grid the views are sampled on, in samples. `None`
     /// follows the reference view's footprint of the patch at the starting
@@ -118,18 +118,22 @@ pub struct GrownPlaneNormalOptions {
     /// the rule [`grid_plane_normal`](super::grid_plane_normal) uses. At least
     /// [`Self::spot_window`] either way. At most 2048, as
     /// [`GridPlaneNormalOptions::working_resolution`](super::GridPlaneNormalOptions::working_resolution).
+    #[param(range = ..=2048)]
     pub working_resolution: Option<u32>,
     /// Side of the first window, grid px, centred on the grid's centre
     /// sample, from 1 to 2048, since the working grid is at least this wide.
     /// 7.
+    #[param(range = 1..=2048, unit = "px")]
     pub spot_window: u32,
     /// Half-widths of the later windows about the same sample, as fractions
     /// of the working grid's side, each rounded to grid px; one no wider than
     /// the first window's half-width is dropped, and `1/2` covers the whole
     /// grid. `[1/8, 1/5, 1/3, 1/2]`, which is 6, 10, 16, 24 on a 48 grid.
+    #[param(range = 0.0..)]
     pub window_fractions: Vec<f64>,
     /// The ZNCC difference noise can produce, `τ`: an estimate's information
     /// about the tilt becomes the covariance `2τ·I⁻¹`. 0.01.
+    #[param(range = 0.0..)]
     pub zncc_tolerance: f64,
     /// An estimate agrees when the Mahalanobis distance between its own plane
     /// and the combined plane, the two covariances added, is at most this. 3.
@@ -141,6 +145,7 @@ pub struct GrownPlaneNormalOptions {
     pub min_held_zncc: f64,
     /// A weakest-direction `σ` above this, degrees, is reported as low
     /// confidence. It does not by itself stop the turn. 3.67.
+    #[param(unit = "deg")]
     pub low_confidence_sigma_deg: f64,
     /// The smallest turn, degrees, that must be backed by evidence: a turn
     /// from the starting normal to the combined plane of at least this, with
@@ -148,28 +153,35 @@ pub struct GrownPlaneNormalOptions {
     /// [`Self::min_turn_sigma_ratio`], is not made, and the step keeps the
     /// starting normal ([`GrownPlaneOutcome::WeakTurn`]). Infinite never
     /// keeps it. 70.
+    #[param(range = 0.0.., allow_non_finite, unit = "deg")]
     pub weak_turn_deg: f64,
     /// The ratio of the turn to the combined plane's weakest-direction `σ`
     /// ([`GrownPlanePrecision::sigma_weak_deg`], every kept estimate's
     /// information summed, no pair halved) that a turn of at least
     /// [`Self::weak_turn_deg`] needs to be made. A `σ` that is not finite
     /// counts as no evidence, a ratio of 0. 0 never keeps the start. 3.
+    #[param(range = 0.0..)]
     pub min_turn_sigma_ratio: f64,
     /// The most pairs of kept views matched against each other. 3.
     pub max_pairs: usize,
     /// The selection stops matching views once the combined plane's weakest
     /// `σ` is at most this, degrees. 2.75.
+    #[param(range = 0.0.., unit = "deg")]
     pub target_sigma_deg: f64,
     /// The selection stops matching views once this many have passed the
     /// floor, a joint growth counting two. 6.
+    #[param(range = 1..)]
     pub max_selected_views: usize,
     /// The selection's first rung, degrees from the reference: its first
     /// pick is the view nearest this angle within [`Self::first_rung_min_deg`]
     /// to [`Self::first_rung_max_deg`]. 15.
+    #[param(unit = "deg")]
     pub first_rung_deg: f64,
     /// The narrowest angle of the selection's first rung, degrees. 10.
+    #[param(range = 0.0.., unit = "deg")]
     pub first_rung_min_deg: f64,
     /// The widest angle of the selection's first rung, degrees. 20.
+    #[param(range = 0.0.., unit = "deg")]
     pub first_rung_max_deg: f64,
     /// Each later rung of the selection aims at this many times the widest
     /// angle kept so far, and takes views within a factor of its square root
@@ -177,10 +189,12 @@ pub struct GrownPlaneNormalOptions {
     pub rung_ratio: f64,
     /// A ZNCC is read only when at least this share of its samples lands on
     /// the photograph. 0.6.
+    #[param(range = 0.0..=1.0)]
     pub min_coverage: f64,
     /// The most Levenberg–Marquardt iterations one stage takes. 20.
     pub max_iterations: u32,
     /// The damping a stage's fit starts from. 1e-3.
+    #[param(range = 0.0..)]
     pub initial_damping: f64,
     /// A stage stops once an iteration raises its score by less than this.
     /// 1e-6.
@@ -190,18 +204,22 @@ pub struct GrownPlaneNormalOptions {
     /// turned to the plane the growth has reached, cap each stage's turn,
     /// repeat the whole-grid stage as rounds, and read every whole grid at a
     /// plane on the grid laid there. `false` is the step with one grid laid on
-    /// the starting square, no cap and one whole-grid stage, and then the
-    /// three settings below are not read. `true`.
+    /// the starting square, no cap and one whole-grid stage, and then
+    /// `stage_turn_cap_deg`, `min_stage_turn_cap_deg` and `max_grid_rounds`
+    /// are not read. `true`.
     pub turned_support: bool,
     /// The most a window stage, and the first whole-grid round, may turn the
     /// plane from where the stage began, degrees: above 0 and under 90, or
     /// infinite for no cap. 12.
+    #[param(range = 0.0..90.0, allow_non_finite, unit = "deg")]
     pub stage_turn_cap_deg: f64,
     /// The whole-grid rounds stop once their cap would fall under this, and
     /// after a round that turned less than half of it, degrees: finite, above
     /// 0 and at most [`Self::stage_turn_cap_deg`]. 0.5.
+    #[param(range = 0.0.., unit = "deg")]
     pub min_stage_turn_cap_deg: f64,
     /// The most whole-grid rounds a growth or a pair runs; at least 1. 16.
+    #[param(range = 1..)]
     pub max_grid_rounds: u32,
     /// The reading the step ends with, and the reference-view rule's grazing
     /// gate and sampler (`localize`).

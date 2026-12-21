@@ -47,6 +47,8 @@
 
 use std::f64::consts::SQRT_2;
 
+use sfmtool_params::ParamField;
+
 use crate::camera::image::{ImageF32WithGrad, ImageU8, ImageU8Pyramid};
 use crate::camera::remap::{
     remap_aniso_with_grad_into, remap_aniso_with_pyramid, remap_bilinear_held, remap_bilinear_mip,
@@ -213,6 +215,92 @@ impl Default for SamplerChoice {
 impl From<Sampler> for SamplerChoice {
     fn from(sampler: Sampler) -> Self {
         Self::Fixed(sampler)
+    }
+}
+
+/// [`SamplerChoice`] as its settings schema describes it: one variant per
+/// name [`SamplerChoice::name`] gives, so the wire names are the strings the
+/// bindings take, `per_view`, `bilinear`, `bilinear_mip` and `anisotropic`.
+///
+/// The `Params` derive takes no tuple variant, and [`SamplerChoice::Fixed`]
+/// is one, so [`SamplerChoice`]'s `ParamField` goes through this enum.
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
+enum SamplerChoiceWire {
+    /// Each view renders with the sampler the sampler rule picks from its own
+    /// Jacobian.
+    PerView {
+        /// The rule's threshold `a`: a view moves to the anisotropic sampler
+        /// when its minor axis would be read at least this many times coarser
+        /// than its own compression needs.
+        #[param(default = DEFAULT_ANISOTROPIC_THRESHOLD)]
+        anisotropic_threshold: f64,
+    },
+    /// Every view renders with plain bilinear sampling from the
+    /// full-resolution level.
+    Bilinear,
+    /// Every view renders with one bilinear sample from the pyramid level
+    /// nearest the warp's local compression.
+    BilinearMip,
+    /// Every view renders with anisotropic sampling over the pyramid.
+    Anisotropic,
+}
+
+impl From<SamplerChoice> for SamplerChoiceWire {
+    fn from(choice: SamplerChoice) -> Self {
+        match choice {
+            SamplerChoice::PerView {
+                anisotropic_threshold,
+            } => Self::PerView {
+                anisotropic_threshold,
+            },
+            SamplerChoice::Fixed(Sampler::Bilinear) => Self::Bilinear,
+            SamplerChoice::Fixed(Sampler::BilinearMip) => Self::BilinearMip,
+            SamplerChoice::Fixed(Sampler::Anisotropic) => Self::Anisotropic,
+        }
+    }
+}
+
+impl From<SamplerChoiceWire> for SamplerChoice {
+    fn from(wire: SamplerChoiceWire) -> Self {
+        match wire {
+            SamplerChoiceWire::PerView {
+                anisotropic_threshold,
+            } => Self::PerView {
+                anisotropic_threshold,
+            },
+            SamplerChoiceWire::Bilinear => Sampler::Bilinear.into(),
+            SamplerChoiceWire::BilinearMip => Sampler::BilinearMip.into(),
+            SamplerChoiceWire::Anisotropic => Sampler::Anisotropic.into(),
+        }
+    }
+}
+
+impl ParamField for SamplerChoice {
+    fn field_type() -> sfmtool_params::FieldType {
+        SamplerChoiceWire::field_type()
+    }
+
+    fn field_type_from(defaults: &Self) -> sfmtool_params::FieldType {
+        SamplerChoiceWire::field_type_from(&(*defaults).into())
+    }
+
+    fn to_field_value(&self) -> sfmtool_params::serde_json::Value {
+        SamplerChoiceWire::from(*self).to_field_value()
+    }
+
+    fn from_field_value(
+        value: &sfmtool_params::serde_json::Value,
+        path: &sfmtool_params::ParamPath,
+    ) -> Result<Self, sfmtool_params::ParamsError> {
+        SamplerChoiceWire::from_field_value(value, path).map(Self::from)
+    }
+
+    fn check_field(
+        &self,
+        constraints: &sfmtool_params::Constraints,
+        path: &sfmtool_params::ParamPath,
+    ) -> Result<(), sfmtool_params::ParamsError> {
+        SamplerChoiceWire::from(*self).check_field(constraints, path)
     }
 }
 

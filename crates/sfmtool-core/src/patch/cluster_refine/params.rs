@@ -124,7 +124,7 @@ pub const MAX_PATCH_ELONGATION: f64 = MAX_ANISOTROPY as f64;
 pub const REFERENCE_UNREFINABLE: u32 = CLUSTER_REFERENCE_UNREFINABLE;
 
 /// Tunables for [`refine_cluster_patches`](super::refine_cluster_patches).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, sfmtool_params::Params)]
 pub struct ClusterRefineParams {
     /// Template half-width, keypoint-frame units (the reference's SIFT affine
     /// shape maps one keypoint-frame unit to source pixels).
@@ -171,6 +171,7 @@ pub struct ClusterRefineParams {
     /// the keypoint localizer's
     /// [`DEFAULT_MAX_MEMBER_ZNCC_SELF_SIMILARITY_RADIUS`], `2.5`, so the two
     /// member gates start from the same bar.
+    #[param(allow_non_finite, unit = "px")]
     pub max_member_zncc_self_similarity_radius: f64,
     /// Read the member gate again at the member's refined shape and position,
     /// for every member that passes the ZNCC and shift gates: the member's own

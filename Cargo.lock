@@ -5017,6 +5017,7 @@ dependencies = [
  "sfmtool-camrig-format",
  "sfmtool-kdf-format",
  "sfmtool-matches-format",
+ "sfmtool-params",
  "sfmtool-progress",
  "sfmtool-sfmr-format",
  "sfmtool-sfmr-patch-format",

@@ -100,12 +100,13 @@ const FLAT_VARIANCE: f64 = 1e-9;
 pub const BENCH_MIN_CELL_ZNCC: f32 = 0.6;
 
 /// How [`grid_plane_normal`] measures the cells and when its loop stops.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct GridPlaneNormalOptions {
     /// Search bound for a cell's shift, grid px of the working grid; also the
     /// margin, rounded up, each view's context tile is rendered with. The
     /// piecewise refinement's
     /// [`cell_shift_bound_px`](PiecewiseParams::cell_shift_bound_px), 2.0.
+    #[param(unit = "px")]
     pub cell_shift_bound_px: f32,
     /// A cell whose ZNCC at its optimum is below this is refused in that view.
     /// [`BENCH_MIN_CELL_ZNCC`], 0.6.
@@ -122,12 +123,14 @@ pub struct GridPlaneNormalOptions {
     /// (see `working_side`), with `R` the reconstruction's own patch
     /// resolution where it stores patch bitmaps and otherwise the fit's
     /// sub-pixel resolution, the grid the track's bitmap is rendered on.
+    #[param(range = ..=2048)]
     pub working_resolution: Option<u32>,
     /// Triangulation, floors, Tukey loop and determinacy, as the cell plane
     /// normal kernel reads them.
     pub plane: CellPlaneParams,
     /// The loop stops when a turn moves no cell centre by more than this, in
     /// grid px.
+    #[param(unit = "px")]
     pub update_tolerance_px: f32,
     /// The most renders the loop makes, at least 1. A turn is kept only once
     /// a render at the turned patch frame has scored it, so the last render's own
@@ -142,6 +145,7 @@ pub struct GridPlaneNormalOptions {
     /// degrees, or not finite, proposes no turn, so a loop that meets one ends
     /// [`LoopStop::Measured`] and the step [`GridPlaneOutcome::Undetermined`].
     /// `None`, the default, gates nothing.
+    #[param(unit = "deg")]
     pub max_normal_precision_deg: Option<f64>,
     /// The reading the step ends with, the sampler the context tiles are
     /// rendered with (`refine.sampler`), and the reference-view rule's
@@ -151,6 +155,7 @@ pub struct GridPlaneNormalOptions {
     /// [`GridPlaneCells::detail`]: the tiles, every cell's reading in every
     /// view, each view's affine fit, each cell's rays and triangulation, and
     /// the plane. Off by default; the step's result does not depend on it.
+    #[param(advanced)]
     pub record_detail: bool,
 }
 
@@ -197,7 +202,7 @@ impl Default for GridPlaneNormalOptions {
 }
 
 /// Which rule [`grid_plane_normal`]'s loop keeps a rendered turn by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Params)]
 pub enum GridPlaneAcceptance {
     /// The piecewise loop's rule: a turn is kept only when the mean windowed
     /// ZNCC of the views against the reference does not fall by more than

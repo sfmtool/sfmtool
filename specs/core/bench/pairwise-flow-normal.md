@@ -294,6 +294,9 @@ crop's half width does not.
 *Options"). The flow's settings are a `DisFlowParams` field, which keeps its
 name as backlog from before that ruling. The fallback and single-pair radii are
 entries of `radii`, so the fits they read are in the report.
+`PairwiseFlowNormalOptions` and every settings type inside it derive `Params`,
+which gives them a schema, JSON conversion and range checks
+([params.md](../../params.md)).
 
 **It takes a `Progress`** (STANDARDS § "Long-running functions take a
 Progress"): a point with 20 views reads 10 pairs, each a dense flow, in every

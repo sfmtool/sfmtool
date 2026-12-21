@@ -11,16 +11,19 @@
 /// Notation follows Kroeger et al., "Fast Optical Flow using Dense Inverse Search," ECCV 2016.
 /// The flow functions check every field against the image and return an
 /// [`OpticalFlowError`] for a value outside the range its doc gives.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct DisFlowParams {
     /// Patch size (square edge length in pixels), at least 1 and no larger
     /// than the image's width or height. Default: 8.
+    #[param(range = 1.., unit = "px")]
     pub patch_size: u32,
     /// Spacing in pixels between the top-left corners of neighbouring patches
     /// on the grid, along both axes; at least 1. The paper's overlap
     /// `theta_ov` is `1 - patch_stride / patch_size`. Default: 4.
+    #[param(range = 1.., unit = "px")]
     pub patch_stride: u32,
     /// Gradient descent iterations per patch, at least 1. Default: 12.
+    #[param(range = 1..)]
     pub grad_descent_iterations: u32,
     /// Finest pyramid level (0 = full res). If None, `coarsest_scale - 2`
     /// (saturating at 0). Flow is solved down to this level and then
@@ -41,16 +44,21 @@ pub struct DisFlowParams {
     /// or OpenCV's DIS. Jacobi converges slower per iteration than Gauss-Seidel
     /// SOR but each iteration is fully parallelizable (SIMD, multi-core).
     /// Roughly 4/3× the SOR count gives equivalent convergence.
+    #[param(range = 1..)]
     pub variational_jacobi_iterations: u32,
     /// Variational outer iterations base multiplier, at least 1: level `s`
     /// runs `variational_outer_iterations_base * (s + 1)` outer iterations.
     /// Default: 1.
+    #[param(range = 1..)]
     pub variational_outer_iterations_base: u32,
     /// Variational smoothness weight (alpha), finite and at least 0. Default: 10.
+    #[param(range = 0.0..)]
     pub variational_alpha: f32,
     /// Variational gradient weight (gamma), finite and at least 0. Default: 10.
+    #[param(range = 0.0..)]
     pub variational_gamma: f32,
     /// Variational intensity weight (delta), finite and at least 0. Default: 5.
+    #[param(range = 0.0..)]
     pub variational_delta: f32,
     /// Mean-normalize patches before matching. Default: true.
     pub normalize_patches: bool,
@@ -59,6 +67,13 @@ pub struct DisFlowParams {
     /// tiny images where CPU is faster. Default: 50000 (~224×224).
     /// Set to 0 to always use GPU when available.
     pub gpu_min_pixels: u32,
+}
+
+impl Default for DisFlowParams {
+    /// [`Self::default_quality`], the recommended operating point.
+    fn default() -> Self {
+        Self::default_quality()
+    }
 }
 
 impl DisFlowParams {
