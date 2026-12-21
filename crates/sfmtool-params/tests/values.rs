@@ -279,3 +279,48 @@ fn a_value_that_does_not_fit_its_schema_is_refused_by_path() {
         .unwrap_err();
     assert!(matches!(error.kind(), ParamsErrorKind::UnknownKey { .. }));
 }
+
+/// A settings struct with a field `kind`, by its wire name.
+#[derive(Debug, Clone, PartialEq, Default, Params)]
+struct Renamed {
+    #[param(rename = "kind")]
+    layout: u32,
+}
+
+/// A report struct with a field `kind`, which only a variant's unnamed field
+/// may not be.
+#[derive(Debug, Clone, PartialEq, Values)]
+struct Kinded {
+    kind: u32,
+}
+
+/// Structs whose Rust field `kind` is no wire name `kind`.
+#[derive(Debug, Clone, PartialEq, Values)]
+struct KindUnderAnotherName {
+    #[value(rename = "sort")]
+    kind: u32,
+}
+#[derive(Debug, Clone, PartialEq, Values)]
+struct KindSkipped {
+    #[value(skip)]
+    #[allow(dead_code)]
+    kind: u32,
+    count: u32,
+}
+
+/// What the derive's const assertion on a variant's unnamed field reads. The
+/// `compile_fail` example of the `Values` derive's docs shows it refusing one.
+#[test]
+fn a_struct_says_whether_it_would_overwrite_a_kind_tag() {
+    fn has<T: ValueField>() -> bool {
+        T::HAS_KIND_FIELD
+    }
+    assert!(has::<Kinded>());
+    assert!(has::<Box<Kinded>>());
+    assert!(has::<Renamed>());
+    assert!(!has::<KindUnderAnotherName>());
+    assert!(!has::<KindSkipped>());
+    assert!(!has::<Rounds>());
+    // An enum in a variant is written under `value`, so its own tag is safe.
+    assert!(!has::<Estimate>());
+}

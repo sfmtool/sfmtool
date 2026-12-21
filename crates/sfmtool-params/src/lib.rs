@@ -98,7 +98,34 @@ pub use sfmtool_params_derive::Params;
 /// [`FieldType::Enum`]; an enum with a variant that carries named fields or
 /// one unnamed field is a [`FieldType::TaggedVariant`], a variant with one
 /// unnamed field taking that field's struct fields as its own, or a single
-/// field `value` where that field is not a struct.
+/// field `value` where that field is not a struct. A struct there with a field
+/// named `kind` does not compile, since the field would overwrite the
+/// variant's `"kind"` tag:
+///
+/// ```compile_fail
+/// #[derive(sfmtool_params::Values)]
+/// struct Rounds {
+///     kind: u32,
+/// }
+/// #[derive(sfmtool_params::Values)]
+/// enum Estimate {
+///     Rounds(Rounds),
+/// }
+/// ```
+///
+/// With the field under another name it does:
+///
+/// ```
+/// #[derive(sfmtool_params::Values)]
+/// struct Rounds {
+///     #[value(rename = "round_kind")]
+///     kind: u32,
+/// }
+/// #[derive(sfmtool_params::Values)]
+/// enum Estimate {
+///     Rounds(Rounds),
+/// }
+/// ```
 ///
 /// A field takes `#[value(…)]` with any of `rename = "…"`, `label = "…"`,
 /// `unit = "…"`, `quantity = "…"`, `advanced`, `skip` and `with = path`,

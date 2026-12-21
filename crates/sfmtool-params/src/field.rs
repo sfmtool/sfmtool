@@ -25,6 +25,13 @@ pub trait ValueField {
     #[doc(hidden)]
     const IS_STRUCT: bool = false;
 
+    /// Whether this type is a struct with a field whose wire name is `kind`,
+    /// which the derives set. The `Values` derive refuses such a struct as a
+    /// variant's unnamed field, where that field would overwrite the
+    /// variant's `"kind"` tag.
+    #[doc(hidden)]
+    const HAS_KIND_FIELD: bool = false;
+
     /// What the schema says a field of this type holds.
     fn field_type() -> FieldType;
 
@@ -510,6 +517,7 @@ impl ValueField for &str {
 
 impl<T: ValueField> ValueField for Box<T> {
     const IS_STRUCT: bool = T::IS_STRUCT;
+    const HAS_KIND_FIELD: bool = T::HAS_KIND_FIELD;
 
     fn field_type() -> FieldType {
         T::field_type()

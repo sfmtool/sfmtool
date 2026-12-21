@@ -335,6 +335,7 @@ fn field_tokens(
 fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
     let settings: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
     let names: Vec<&String> = settings.iter().map(|f| &f.name).collect();
+    let has_kind_field = settings.iter().any(|f| f.name == "kind");
 
     let schema_fields = settings.iter().map(|f| {
         let member = &f.ident;
@@ -374,6 +375,7 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         #[automatically_derived]
         impl ::sfmtool_params::ValueField for #ident {
             const IS_STRUCT: bool = true;
+            const HAS_KIND_FIELD: bool = #has_kind_field;
 
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::Struct(<Self as ::sfmtool_params::Params>::schema())
@@ -470,6 +472,7 @@ fn value_field_value(field: &FieldInfo, access: TokenStream) -> TokenStream {
 
 fn expand_values_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
     let values: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
+    let has_kind_field = values.iter().any(|f| f.name == "kind");
     let schema_fields = values.iter().map(|f| {
         field_tokens(
             f,
@@ -489,6 +492,7 @@ fn expand_values_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         #[automatically_derived]
         impl ::sfmtool_params::ValueField for #ident {
             const IS_STRUCT: bool = true;
+            const HAS_KIND_FIELD: bool = #has_kind_field;
 
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::Struct(<Self as ::sfmtool_params::Values>::schema())
@@ -857,10 +861,13 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
 /// A values enum with a variant that carries data: a tagged variant, its
 /// variants with named fields written as a params tagged variant's are, and
 /// a variant with one unnamed field taking that field's struct fields, or a
-/// field `value` where it is not a struct.
+/// field `value` where it is not a struct. The macro does not see that
+/// struct's fields, so a const assertion refuses one with a field `kind`,
+/// which would overwrite the tag.
 fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     let mut schema_variants = Vec::new();
     let mut to_arms = Vec::new();
+    let mut kind_checks = TokenStream::new();
     for variant in variants {
         let (v_ident, v_name, v_label, v_doc) =
             (&variant.ident, &variant.name, &variant.label, &variant.doc);
@@ -883,6 +890,15 @@ fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream 
                 to_arms.push(quote!(Self::#v_ident => { #kind }));
             }
             VariantShape::Newtype(ty) => {
+                let message = format!(
+                    "the struct in variant `{v_ident}` has a field named `kind`, which would overwrite the variant's `kind` tag"
+                );
+                kind_checks.extend(quote_spanned! {ty.span()=>
+                    const _: () = ::core::assert!(
+                        !<#ty as ::sfmtool_params::ValueField>::HAS_KIND_FIELD,
+                        #message
+                    );
+                });
                 schema_variants.push(quote! {
                     ::sfmtool_params::Variant {
                         name: #v_name,
@@ -936,6 +952,8 @@ fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream 
         }
     }
     quote! {
+        #kind_checks
+
         #[automatically_derived]
         impl ::sfmtool_params::ValueField for #ident {
             fn field_type() -> ::sfmtool_params::FieldType {

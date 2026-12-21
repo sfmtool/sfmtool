@@ -408,7 +408,11 @@ shows, such as a per-cell state or a raster. Beside unit variants and
 variants with named fields, a values enum takes a variant with one unnamed
 field: its value is the field's struct fields after `kind`, or, where the
 field is not a struct, `kind` and a field `value`, so `Refused(&'static str)`
-writes `{ "kind": "refused", "value": "…" }`. The derive takes no `range`,
+writes `{ "kind": "refused", "value": "…" }`. A struct there with a field
+whose wire name is `kind` would overwrite the tag, so it does not compile: the
+macro does not see the struct's fields, and a const assertion the expansion
+emits per such variant reads whether the struct has one from a hidden const of
+`ValueField`, which both derives set. The derive takes no `range`,
 `default`, `show_if`, `log_scale` or `allow_non_finite`, and refuses each as
 an unknown attribute, since a report has no default and no range and every
 float may be non-finite.
@@ -750,16 +754,17 @@ of the Rust types directly, and the sheet on schemas built by hand, for a
 condition naming a missing sibling that the derive would refuse. The derive
 crate's unit tests call its expansion on bad attributes, malformed `show_if`
 conditions among them, and check each compile error's message; the errors that depend on
-a field's Rust type are trait bounds only the compiler reports, and no test
-compiles a failing crate, since the workspace has no compile-fail test
-harness.
+a field's Rust type are trait bounds and const assertions only the compiler
+reports, and of these only the `kind` field of a variant's struct is tested,
+by a doc test.
 [`tests/values.rs`](../crates/sfmtool-params/tests/values.rs) derives
 `Values` on a report with a unit enum, a tagged variant with a boxed struct
 variant and a string variant, `with`, `skip` and a list of optional numbers,
 and checks the JSON it writes (`null` for a missing measurement, `"nan"` for
 a NaN), its schema (no default, no range, the `with` field's field type), and
 `check_values` on what it writes and on values that do not fit, each refused
-by path. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)
+by path; it checks which structs have a field `kind`, and a `compile_fail`
+example in the derive's docs shows one refused in a variant. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)
 holds a family of two members in a settings struct and checks the schema,
 the default, the round trip and a missing `params`, each refusal by path,
 the JSON Schema, `check_defaults` and `check_conditions` through it, and the
