@@ -26,8 +26,10 @@ typed measurements of its run described in the same schema language as its
 params, from which the sentence a person reads is built. Also decided: an
 op says where each figure it used came from, read in its run or taken from
 its input's stored state; a pipeline step records every param's value and
-source; and a bound value that is null in a run, or that the earlier step did
-not produce, is an error before the step runs. How an op knows that object
+source; a value that a run can leave null binds to a required field only
+with a fallback, and is otherwise refused before the run; and a value the
+earlier step did not produce although its schema says it always does is an
+error before the step that binds it runs. How an op knows that object
 state derived from a measurement, such as the stored colour test, no longer
 describes its input is open, and so is how the command line spells a
 binding. Several names and details,
@@ -609,14 +611,47 @@ source.
 
 **Calibrate Colour Model.** Its output `Replaces` the reconstruction, and
 the fitted model with its calibration record, the stored colour test
-included, is object state. Its values are fields of `ColourCalibration`
+included, is object state. Its report is `ColourCalibration`
 ([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs)),
-among them the held-out leftover per channel in stops,
-`held_out_leftover_stops_rgb`, its parts `held_out_leftover_common_stops`
-and `held_out_leftover_chromatic_stops`, the same leftover in stored levels,
-`held_out_leftover_levels_rgb`, per image
-`image_record_standard_errors_stops_rgb`, and `options`, the settings the
-calibration ran with. One value is proposed:
+and one of its fields is not a value: `model`, the fitted model, is the
+object state of the output. `StoredColourModel::from_calibration`
+([`colour_model/stored.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/stored.rs))
+stores it, or the identity model where `state` says no image was
+calibrated.
+
+Every other field is a value:
+
+- for the run: `state` (whether any image was calibrated), the counts
+  `point_count`, `observation_count`, `common_texel_count` and
+  `clipped_texel_count`, the held-out leftover per channel in stops,
+  `held_out_leftover_stops_rgb`, its parts `held_out_leftover_common_stops`
+  and `held_out_leftover_chromatic_stops`, the same leftover in stored
+  levels, `held_out_leftover_levels_rgb`, the spread with no model applied,
+  `uncorrected_spread_stops_rgb`, how the fit went (`keep_passes`,
+  `judged_fit_returned`, `rounds`, `converged`), and `options`, the
+  settings the calibration ran with;
+- per image: `image_connected_sets`, `image_observation_counts` and
+  `image_record_standard_errors_stops_rgb`;
+- per camera: the vignetting at the covered radius,
+  `camera_vignetting_log2_gains_at_covered_radii_rgb`, with
+  `camera_vignetting_standard_errors_stops_rgb`,
+  `camera_vignetting_f_values`, `camera_vignetting_p_values` and
+  `camera_vignetting_reasons`, and the response's
+  `camera_response_coefficient_standard_errors`, `camera_response_z_values`
+  and `camera_response_reasons`.
+
+`from_calibration` also copies some of these values into what it stores:
+per calibrated image its standard error beside the model, and in the
+calibration record the connected sets, the point and observation counts,
+the held-out leftovers and the options. Those copies are object state of
+the output, which later ops read, as Calibrate Images Not Calibrated reads
+the connected sets and the held-out leftover; the report's fields are the
+values of this run. No field describes the edit: whether the output
+differs from the input is found by comparing its model with the input's,
+as the viewer does before it pushes a version (`Finished::NoChange` in
+[`state/edits/colour_model.rs`](../../crates/sfm-explorer/src/state/edits/colour_model.rs)).
+
+One value is proposed:
 `colour_test`, the test the run read and stored, in the form Clear
 Inconsistent Colour's values give it (the floors in stored levels, the bar,
 the minimum region, the null source and counts, whether the floors were
