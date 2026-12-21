@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use super::rule::{
     bars, flag_point, largest_region, near_identical_pairs, regions_at_least, NullView,
 };
-use super::statistic::{compare, fit_noise_floors, fit_rows, MIN_FIT_ROWS};
+use super::statistic::{compare, fit_noise_floors, fit_rows, RecordVariance, MIN_FIT_ROWS};
 use super::tile_gain::{read_gains, GainReading, TileGains};
 use super::*;
 use crate::camera::image::ImageU8;
@@ -45,7 +45,18 @@ fn tile(row: usize, colour: impl Fn(usize, usize) -> [f32; 3]) -> View {
         slope2: vec![1.0; R * R],
         scale: 1.0,
         direction: [0.0, 0.0, 1.0],
-        record_variance: [0.0; 3],
+        record_variance: RecordVariance::default(),
+    }
+}
+
+/// The record variance of an image whose record is off by an error of
+/// variance `v` stops² in each channel, independently: a covariance of
+/// `v I`, which is `v 11ᵀ/3 + v P`, so an exposure part of `v/3` and a
+/// channel part whose `(3/2) σ_c²` is `v`.
+fn independent(v: f32) -> RecordVariance {
+    RecordVariance {
+        exposure: v / 3.0,
+        channel: 2.0 * v / 3.0,
     }
 }
 
@@ -425,7 +436,7 @@ fn tile_gain_points(record_sd: f32) -> (Vec<ImagesAndViews>, TileGains) {
                         .map(|_| colour.map(|c| c + 3.0 * normal(&mut state)))
                         .collect();
                     View {
-                        record_variance: [record_sd * record_sd; 3],
+                        record_variance: independent(record_sd * record_sd),
                         ..tile(row, |y, x| noise[y * R + x])
                     }
                 })
@@ -515,7 +526,7 @@ fn the_record_errors_of_the_consensus_views_are_taken_off_the_differences() {
                         .map(|_| colour.map(|c| c + 3.0 * normal(&mut state)))
                         .collect();
                     View {
-                        record_variance: [sd * sd; 3],
+                        record_variance: independent(sd * sd),
                         ..tile(row, |y, x| texels[y * R + x])
                     }
                 })
@@ -541,14 +552,81 @@ fn the_record_errors_of_the_consensus_views_are_taken_off_the_differences() {
     // so a consensus of two views whose record variances are 0.01 stops²
     // adds `v(2) a² 0.01`, half of the view's own.
     let a = super::statistic::levels_per_stop(100.0);
-    let own =
-        super::statistic::expected_variance([100.0; 3], 2, 1.0, 1.0, [0.01; 3], [0.0; 3], &model);
-    let both =
-        super::statistic::expected_variance([100.0; 3], 2, 1.0, 1.0, [0.01; 3], [0.01; 3], &model);
+    let (none, record) = (RecordVariance::default(), independent(0.01));
+    let own = super::statistic::expected_variance([100.0; 3], 2, 1.0, 1.0, record, none, &model);
+    let both = super::statistic::expected_variance([100.0; 3], 2, 1.0, 1.0, record, record, &model);
     for p in 0..3 {
         assert!((own[p] / (a * a * 0.01) - 1.0).abs() < 1e-3, "{own:?}");
         assert!((both[p] / (a * a * 0.015) - 1.0).abs() < 1e-3, "{both:?}");
     }
+}
+
+#[test]
+fn the_record_error_s_exposure_part_moves_the_three_channels_together() {
+    // Points of three views of a grey of 100 stored levels, each view's
+    // record off by an exposure error of 0.1 stops, the same in its three
+    // channels, with noise of 3 levels at each texel and channel. On a grey
+    // an error common to the channels moves only the level plane, by
+    // `√3 a` a stop: some 32 levels² a view against the noise's 9. Taken as
+    // three independent channels of 0.1 stops each, the record error would
+    // give each plane a third of that, so the level floor would hold the
+    // rest, some 5.4 levels, and the chroma planes, which hold none of it,
+    // would have about 16 levels² a row taken off the noise's 13.5.
+    let sd = 0.1_f32;
+    let linear = sfmtool_sfmr_format::colour_srgb_decode(100.0);
+    let mut state = 83;
+    let points: Vec<Vec<View>> = (0..500)
+        .map(|_| {
+            (0..3)
+                .map(|row| {
+                    let exposure = sd * normal(&mut state);
+                    let colour = srgb_encode(linear * exposure.exp2());
+                    let texels: Vec<[f32; 3]> = (0..R * R)
+                        .map(|_| [0; 3].map(|_| colour + 3.0 * normal(&mut state)))
+                        .collect();
+                    View {
+                        record_variance: RecordVariance {
+                            exposure: sd * sd,
+                            channel: 0.0,
+                        },
+                        ..tile(row, |y, x| texels[y * R + x])
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let model = ErrorModel {
+        floors: [[0.0; 2]; 3],
+        ..UNIT_MODEL
+    };
+    let mut rows = super::statistic::FitRows::default();
+    for (p, views) in points.iter().enumerate() {
+        let refs: Vec<&View> = views.iter().collect();
+        rows.append(fit_rows(p as u32, &refs, &[], R, &model, 0.25));
+    }
+    let floors = fit_noise_floors(&rows).unwrap();
+    for (p, floor) in floors.iter().enumerate() {
+        let levels = (floor[0] + floor[1]).sqrt();
+        assert!((2.7..3.3).contains(&levels), "plane {p}: {levels}");
+    }
+    // The statistic's expected error holds the same term: `3 a² σ_t²` in
+    // the level plane and none in the chroma planes.
+    let a = super::statistic::levels_per_stop(100.0);
+    let record = RecordVariance {
+        exposure: 0.01,
+        channel: 0.0,
+    };
+    let none = RecordVariance::default();
+    let expected =
+        super::statistic::expected_variance([100.0; 3], 2, 1.0, 1.0, record, none, &model);
+    assert!(
+        (expected[0] / (3.0 * a * a * 0.01) - 1.0).abs() < 1e-3,
+        "{expected:?}"
+    );
+    assert!(
+        expected[1].abs() < 1e-3 && expected[2].abs() < 1e-3,
+        "{expected:?}"
+    );
 }
 
 #[test]
@@ -590,8 +668,8 @@ fn the_chromatic_leftover_sums_to_zero_over_the_channels() {
     // plane holds none of it, and each chroma plane holds `(3/2) κ_x² a²`,
     // here times 2 for a consensus of one other view.
     let a = super::statistic::levels_per_stop(100.0);
-    let expected =
-        super::statistic::expected_variance([100.0; 3], 1, 1.0, 1.0, [0.0; 3], [0.0; 3], &model);
+    let none = RecordVariance::default();
+    let expected = super::statistic::expected_variance([100.0; 3], 1, 1.0, 1.0, none, none, &model);
     assert!(expected[0].abs() < 1e-3, "{expected:?}");
     for p in [1, 2] {
         let want = 2.0 * 1.5 * kx * kx * a * a;
@@ -1392,7 +1470,7 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
         views: &views,
         pool: test_pool(),
         records: vec![None; 5],
-        record_variances: vec![[0.0; 3]; 5],
+        record_variances: vec![RecordVariance::default(); 5],
         keypoints: recon.keypoints_xy().unwrap(),
         resolution: R,
         sampler: SamplerChoice::default(),

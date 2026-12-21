@@ -113,7 +113,7 @@ by the calibration's result, in the `.sfmr` file's `colour_model/` section
 ([formats/sfmr-file-format.md § "Colour model"](../../../formats/sfmr-file-format.md#11-colour-model-version-19)):
 
 - **`images=all`**: the fitted model, each camera's response and covered
-  level among it, the standard error of each calibrated image's record, and
+  level among it, the standard errors of each calibrated image's record, and
   a calibration record of this calibration: each image's connected set, the
   points and observations it used, its held-out leftover in stops and in
   stored levels, its options, and the colour test read through the fitted
@@ -249,7 +249,7 @@ image 2's record reset to not calibrated:
   fit colour records...
     ...done (0.0s)
   1 newly calibrated, 0 left not calibrated
-  Calibrated 1 of 1 image that was not calibrated, against the leftover R 0.086, G 0.075, B 0.113 stops; 16 were calibrated already
+  Calibrated 1 of 1 image that was not calibrated, against the leftover 0.084 common and 0.047 chromatic stops; 16 were calibrated already
   Newly calibrated: seoul_bull_sculpture_03.jpg (100 views)
 ```
 
@@ -258,7 +258,8 @@ every view is read through them.
 
 - **`Calibrated`** gives the images newly calibrated of those that were not
   calibrated, the held-out leftover of the last joint calibration they were
-  judged against, and the images calibrated already. Where every image is
+  judged against, its part common to the channels and its chromatic part,
+  and the images calibrated already. Where every image is
   calibrated already, the one line is `Every one of the N images is
   calibrated already`, or `The one image is calibrated already`.
 - **`Newly calibrated`** names each newly calibrated image with the views
@@ -270,10 +271,11 @@ every view is read through them.
   `no view that can be compared with calibrated views` for
   `no_comparable_view`, where no record was fitted, since no point the
   image sees has enough calibrated views of one connected set with enough
-  texels they all see; or `standard error S stops in C, not below L` for
-  `standard_error`, where its record was fitted and its standard error `S`
-  is not below the leftover `L` in channel `C`, the channel where it is
-  furthest above it. The step formats the reason and works out none of it.
+  texels they all see; or `standard error S stops of its P, not below L`
+  for `standard_error`, where its record was fitted and the standard error
+  `S` of its part `P`, `exposure offset` or `channel offsets`, is not below
+  that part's leftover `L`, the common or the chromatic one, the part where
+  it is furthest above it. The step formats the reason and works out none of it.
 
 Each sentence reads for one and for many: `1 image`, `1 view`, `1 round`
 and `1 was calibrated already` beside `17 images`, `100 views`, `3 rounds`

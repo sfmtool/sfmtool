@@ -62,7 +62,7 @@ mod tile_gain;
 pub(crate) use colour_test::{ColourTest, SurfaceFlags, SurfaceView};
 pub(crate) use crop::{ColourCrop, ColourPair};
 use rule::flag_views;
-use statistic::{ErrorModel, View};
+use statistic::{ErrorModel, RecordVariance, View};
 
 /// The flagged share of a view's read texels over which the view is retired,
 /// for a view of a point with a measured patch surface. A chosen value: the
@@ -1146,17 +1146,16 @@ fn stored_resolution(recon: &SfmrReconstruction) -> usize {
     recon.point_set.default_bitmap_resolution().max(2) as usize
 }
 
-/// Per image of `recon`, the squared standard error of its colour record per
-/// channel, `0` where it is not known.
-fn record_variances(recon: &SfmrReconstruction) -> Vec<[f32; 3]> {
-    let errors = recon
-        .colour_model()
-        .image_record_standard_errors_stops_rgb();
+/// Per image of `recon`, the squared standard errors of its colour record,
+/// `0` where one is not known.
+fn record_variances(recon: &SfmrReconstruction) -> Vec<RecordVariance> {
+    let errors = recon.colour_model().image_record_standard_errors();
     (0..recon.image_count())
         .map(|i| {
-            errors.get(i).map_or([0.0; 3], |e| {
-                e.map(|e| if e.is_finite() { e * e } else { 0.0 })
-            })
+            errors
+                .get(i)
+                .copied()
+                .map_or_else(RecordVariance::default, RecordVariance::of)
         })
         .collect()
 }
@@ -1184,7 +1183,7 @@ struct Context<'a> {
     /// Per image, its colour record where it is calibrated and has a view.
     records: Vec<Option<PhotographColourRecord>>,
     /// Per image, the squared standard error of its record per channel.
-    record_variances: Vec<[f32; 3]>,
+    record_variances: Vec<RecordVariance>,
     keypoints: &'a ndarray::Array2<f32>,
     resolution: usize,
     sampler: SamplerChoice,
@@ -1463,7 +1462,7 @@ struct ViewRead<'a> {
 /// `keypoint`, rendered through `surface` where there is one (a texel
 /// `surface` marks unseen is not read) and on the flat square otherwise, and
 /// taken into the common colour space by `record`. `row` is the view's
-/// [`View::row`], and `record_variance` the squared standard error of its
+/// [`View::row`], and `record_variance` the squared standard errors of its
 /// image's record.
 #[allow(clippy::too_many_arguments)]
 fn read_view(
@@ -1473,7 +1472,7 @@ fn read_view(
     view: &ProjectedImage<'_>,
     keypoint: Option<[f64; 2]>,
     record: &PhotographColourRecord,
-    record_variance: [f32; 3],
+    record_variance: RecordVariance,
     how: &ViewRead<'_>,
     progress: &Progress<'_>,
 ) -> Result<View, ClearInconsistentColourError> {

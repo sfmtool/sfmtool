@@ -26,21 +26,8 @@ fn calibrated_model() -> ColourModelColumns {
         )
         .unwrap(),
         image_status: Array1::from_vec(vec![1, 0, 1]),
-        image_record_standard_errors_rgb: Array2::from_shape_vec(
-            (3, 3),
-            vec![
-                0.011,
-                0.012,
-                0.013,
-                f32::NAN,
-                f32::NAN,
-                f32::NAN,
-                f32::NAN,
-                f32::NAN,
-                f32::NAN,
-            ],
-        )
-        .unwrap(),
+        image_exposure_offset_standard_errors: Array1::from_vec(vec![0.011, f32::NAN, f32::NAN]),
+        image_channel_offset_standard_errors: Array1::from_vec(vec![0.012, f32::NAN, f32::NAN]),
         camera_vignetting_rgb_r2_r4_r6: Array3::from_shape_fn((1, 3, 3), |(_, ch, k)| {
             -0.1 * (ch as f32 + 1.0) + 0.01 * k as f32
         }),
@@ -136,9 +123,14 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
     // Equality treats two NaNs as equal, so the float columns are compared
     // by their bits too.
     let bits = |a: &Array2<f32>| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let bits1 = |a: &Array1<f32>| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
     assert_eq!(
-        bits(&read.image_record_standard_errors_rgb),
-        bits(&model.image_record_standard_errors_rgb)
+        bits1(&read.image_exposure_offset_standard_errors),
+        bits1(&model.image_exposure_offset_standard_errors)
+    );
+    assert_eq!(
+        bits1(&read.image_channel_offset_standard_errors),
+        bits1(&model.image_channel_offset_standard_errors)
     );
     assert_eq!(
         bits(&read.image_channel_offsets_rgb),
@@ -304,9 +296,8 @@ fn a_value_without_a_model_is_written_with_the_identity_model() {
     assert_eq!(data.colour_model.as_ref(), Some(&identity));
     let loaded = read_sfmr(&path).unwrap();
     assert_eq!(loaded.colour_model, Some(identity.clone()));
-    assert!(identity
-        .image_record_standard_errors_rgb
-        .iter()
+    assert!((identity.image_exposure_offset_standard_errors.iter())
+        .chain(&identity.image_channel_offset_standard_errors)
         .all(|e| e.is_nan()));
     assert_eq!(
         stored_metadata(&path)["calibration"],
@@ -347,14 +338,17 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
     let base = written(tmp.path(), "base.sfmr", Some(calibrated_model()));
     let base_hash = read_sfmr_content_hash(&base).unwrap();
     type Change = fn(&mut ColourModelColumns);
-    let changes: [(&str, Change); 21] = [
+    let changes: [(&str, Change); 22] = [
         ("exposure", |m| m.image_exposure_offsets[0] = 0.5),
         ("channel offsets", |m| {
             m.image_channel_offsets_rgb[[2, 0]] = -0.25;
             m.image_channel_offsets_rgb[[2, 1]] = 0.375;
         }),
-        ("standard error", |m| {
-            m.image_record_standard_errors_rgb[[0, 1]] = 0.5
+        ("exposure standard error", |m| {
+            m.image_exposure_offset_standard_errors[0] = 0.5
+        }),
+        ("channel standard error", |m| {
+            m.image_channel_offset_standard_errors[0] = 0.5
         }),
         ("status", |m| {
             m.image_status[2] = 0;
@@ -492,7 +486,7 @@ fn a_corrupted_colour_model_entry_fails_its_section_hash() {
 #[test]
 fn the_writer_refuses_a_model_the_format_does_not_allow() {
     type Change = fn(&mut ColourModelColumns);
-    let cases: [(&str, Change, &str); 35] = [
+    let cases: [(&str, Change, &str); 36] = [
         (
             "exposure shape",
             |m| m.image_exposure_offsets = Array1::zeros(4),
@@ -509,9 +503,14 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
             "colour_model/image_status has shape [2], not [3]",
         ),
         (
-            "errors shape",
-            |m| m.image_record_standard_errors_rgb = Array2::zeros((2, 3)),
-            "colour_model/image_record_standard_errors_rgb has shape [2, 3], not [3, 3]",
+            "exposure errors shape",
+            |m| m.image_exposure_offset_standard_errors = Array1::zeros(2),
+            "colour_model/image_exposure_offset_standard_errors has shape [2], not [3]",
+        ),
+        (
+            "channel errors shape",
+            |m| m.image_channel_offset_standard_errors = Array1::zeros(4),
+            "colour_model/image_channel_offset_standard_errors has shape [4], not [3]",
         ),
         (
             "vignetting shape",
@@ -565,19 +564,19 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
         ),
         (
             "a standard error on an image that is not calibrated",
-            |m| m.image_record_standard_errors_rgb[[1, 0]] = 0.01,
-            "colour_model/image_record_standard_errors_rgb row 1 is [0.01, NaN, NaN] on an image \
-             that is not calibrated",
+            |m| m.image_channel_offset_standard_errors[1] = 0.01,
+            "image 1 is not calibrated and its standard errors are [NaN, 0.01] (exposure \
+             offset, channel offsets)",
         ),
         (
-            "a standard error known in one channel only",
-            |m| m.image_record_standard_errors_rgb[[0, 2]] = f32::NAN,
-            "colour_model/image_record_standard_errors_rgb row 0 is [0.011, 0.012, NaN]",
+            "a standard error known for the exposure offset only",
+            |m| m.image_channel_offset_standard_errors[0] = f32::NAN,
+            "image 0's standard errors are [0.011, NaN] (exposure offset, channel offsets)",
         ),
         (
             "a negative standard error",
-            |m| m.image_record_standard_errors_rgb[[0, 0]] = -0.01,
-            "colour_model/image_record_standard_errors_rgb row 0 is [-0.01, 0.012, 0.013]",
+            |m| m.image_exposure_offset_standard_errors[0] = -0.01,
+            "image 0's standard errors are [-0.01, 0.012] (exposure offset, channel offsets)",
         ),
         (
             "vignetting not finite",
@@ -1178,7 +1177,7 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_v
             .iter()
             .filter(|(name, _)| name.starts_with("colour_model/"))
             .count(),
-        7
+        8
     );
     assert_eq!(verify_sfmr(&v19).unwrap(), (true, vec![]));
 
@@ -1200,7 +1199,8 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_v
     );
     assert_ne!(model, calibrated_model());
 
-    // Saved again, it is a file of the current version with all ten entries.
+    // Saved again, it is a file of the current version with all eleven
+    // entries.
     let saved = tmp.path().join("from_v19.sfmr");
     write_sfmr(&saved, &mut loaded).unwrap();
     assert_eq!(
@@ -1212,7 +1212,7 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_v
             .iter()
             .filter(|(name, _)| name.starts_with("colour_model/"))
             .count(),
-        10
+        11
     );
     let meta = stored_metadata(&saved);
     assert_eq!(
@@ -1436,7 +1436,7 @@ fn the_section_and_its_hash_key_go_with_version_19() {
         "{errors:?}"
     );
 
-    // A file without one of the section's seven version 19 entries: the
+    // A file without one of the section's eight version 19 entries: the
     // reader and the verifier each name the entry and the version that
     // requires it.
     let all_entries = decompressed_entries(&current);
@@ -1447,7 +1447,7 @@ fn the_section_and_its_hash_key_go_with_version_19() {
             name.starts_with("colour_model/") && !name.starts_with("colour_model/camera_response_")
         })
         .collect();
-    assert_eq!(model_entries.len(), 7, "{model_entries:?}");
+    assert_eq!(model_entries.len(), 8, "{model_entries:?}");
     for entry in model_entries {
         let missing = tmp.path().join("v20_missing_v19_entry.sfmr");
         let without: Vec<(String, Vec<u8>)> = all_entries
@@ -1505,11 +1505,13 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
     assert_eq!(other.image_channel_offsets_rgb[[0, 1]], -0.01);
     other.camera_vignetting_rgb_r2_r4_r6[[0, 0, 0]] += 0.0;
     let payloads = [0x7FC0_0001u32, 0xFFC0_0000, 0x7FA0_0000];
-    for (k, bits) in payloads.into_iter().enumerate() {
-        other.image_record_standard_errors_rgb[[1, k]] = f32::from_bits(bits);
-        other.image_record_standard_errors_rgb[[2, k]] = f32::from_bits(bits);
+    for bits in payloads {
         assert!(f32::from_bits(bits).is_nan());
     }
+    other.image_exposure_offset_standard_errors[1] = f32::from_bits(payloads[0]);
+    other.image_channel_offset_standard_errors[1] = f32::from_bits(payloads[1]);
+    other.image_exposure_offset_standard_errors[2] = f32::from_bits(payloads[2]);
+    other.image_channel_offset_standard_errors[2] = f32::from_bits(payloads[0]);
     assert_eq!(other, calibrated_model());
     assert_eq!(validate_colour_model(&calibrated_model(), 3, 1), Ok(()));
     let refusal = validate_colour_model(&other, 3, 1).unwrap_err();
@@ -1530,7 +1532,8 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
         m.image_exposure_offsets
             .iter()
             .chain(&m.image_channel_offsets_rgb)
-            .chain(&m.image_record_standard_errors_rgb)
+            .chain(&m.image_exposure_offset_standard_errors)
+            .chain(&m.image_channel_offset_standard_errors)
             .map(|v| v.to_bits())
             .collect()
     };
@@ -1544,13 +1547,15 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
     );
     // The `NaN` the file stores is the format's bit pattern, by its bits.
     let stored = read_sfmr(&path).unwrap().colour_model.unwrap();
-    for k in 0..3 {
-        for image in [1, 2] {
-            assert_eq!(
-                stored.image_record_standard_errors_rgb[[image, k]].to_bits(),
-                0x7FC0_0000
-            );
-        }
+    for image in [1, 2] {
+        assert_eq!(
+            stored.image_exposure_offset_standard_errors[image].to_bits(),
+            0x7FC0_0000
+        );
+        assert_eq!(
+            stored.image_channel_offset_standard_errors[image].to_bits(),
+            0x7FC0_0000
+        );
     }
 
     // A `-0` leftover or tolerance is written `+0` too.
@@ -1624,11 +1629,11 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
              0x7FC00000 at value 1",
         ),
         (
-            "colour_model/image_record_standard_errors_rgb.3.3.float32.zst",
-            12,
+            "colour_model/image_channel_offset_standard_errors.3.float32.zst",
+            4,
             0x7FC0_0001,
-            "colour_model/image_record_standard_errors_rgb holds -0 or a NaN of another bit \
-             pattern than 0x7FC00000 at value 3",
+            "colour_model/image_channel_offset_standard_errors holds -0 or a NaN of another bit \
+             pattern than 0x7FC00000 at value 1",
         ),
         (
             "colour_model/camera_response_q2.1.float32.zst",

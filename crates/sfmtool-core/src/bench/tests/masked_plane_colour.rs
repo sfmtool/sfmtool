@@ -39,7 +39,8 @@ use crate::camera::TiledPhotograph;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 use crate::reconstruction::colour_model::{
-    CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, StoredColourModel,
+    CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, ImageRecordStandardErrors,
+    StoredColourModel,
 };
 use crate::reconstruction::data::test_support::surface_rows;
 use crate::reconstruction::edited::{BaseColourTest, BaseColourTestError, EditedReconstruction};
@@ -466,7 +467,8 @@ fn a_model_that_calibrates_no_image_gives_the_bits_of_a_value_with_no_model() {
         vec![CameraResponse::default()],
     )
     .unwrap();
-    let stored = StoredColourModel::new(model, vec![[f32::NAN; 3]; 5], None).unwrap();
+    let stored =
+        StoredColourModel::new(model, vec![ImageRecordStandardErrors::NAN; 5], None).unwrap();
     let none_calibrated = value([true; 5]).with_colour_model(stored).unwrap();
     assert!(!none_calibrated.colour_model().model().is_identity());
     let (no_model, _) = none_calibrated.drop_colour_model();

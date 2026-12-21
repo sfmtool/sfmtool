@@ -37,8 +37,9 @@
 //!
 //! The parameters are `f32`, in stops. The calibration's held-out leftover,
 //! what the values are judged against, is 0.06 stops or more in every
-//! channel of the four checked-in datasets, and an `f32` near 1 resolves
-//! `1.2e-7`. Applying the
+//! channel of the four checked-in datasets, and 0.04 stops or more in each
+//! of its common and chromatic parts, which a record's standard errors are
+//! judged against, and an `f32` near 1 resolves `1.2e-7`. Applying the
 //! model is `f32` arithmetic too: its input is an 8-bit sample, and the
 //! decode, one power of two and one multiplication each round by about
 //! `6e-8` of the value, under 1/60,000 of a grey level after re-encoding.
@@ -121,6 +122,66 @@ impl ImageColourRecord {
     /// gain, before its camera's vignetting.
     pub fn log2_gains(&self) -> [f32; 3] {
         self.channel_offsets.map(|c| self.exposure_offset + c)
+    }
+}
+
+/// One of the two parts of an image's colour record a standard error is
+/// read for ([`ImageRecordStandardErrors`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageRecordPart {
+    /// The exposure offset `Δt`, judged against the held-out leftover
+    /// common to the channels.
+    ExposureOffset,
+    /// The channel offsets `c_ch`, judged against the chromatic held-out
+    /// leftover.
+    ChannelOffsets,
+}
+
+impl ImageRecordPart {
+    /// The part's name in a report: `exposure_offset` or `channel_offsets`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ExposureOffset => "exposure_offset",
+            Self::ChannelOffsets => "channel_offsets",
+        }
+    }
+}
+
+/// The standard error of one image's colour record, in stops, in the two
+/// parts the record holds: its exposure offset `Δt`, which moves the three
+/// channels together, and its channel offsets `c_ch`, which sum to zero.
+///
+/// The error of the record's log gain `Δt + c_ch` in the three channels then
+/// has the covariance `σ_t² 11ᵀ + (3/2) σ_c² P`, with `P = I − 11ᵀ/3`: each
+/// channel's variance is `σ_t² + σ_c²`, and the error of the channel offsets
+/// is independent of that of the exposure offset. A quantity that moves by
+/// `Σ_ch v_ch e_ch` for an error `e_ch` in each channel's log gain moves with
+/// the variance `σ_t² (Σ v)² + (3/2) σ_c² (Σ v² − (Σ v)²/3)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImageRecordStandardErrors {
+    /// `σ_t`: the standard error of the exposure offset.
+    pub exposure_offset_stops: f32,
+    /// `σ_c`: the standard error of each channel offset, the same for the
+    /// three.
+    pub channel_offset_stops: f32,
+}
+
+impl ImageRecordStandardErrors {
+    /// The standard errors of a record that is not known.
+    pub const NAN: Self = Self {
+        exposure_offset_stops: f32::NAN,
+        channel_offset_stops: f32::NAN,
+    };
+
+    /// The standard errors of a record no view determines.
+    pub const INFINITY: Self = Self {
+        exposure_offset_stops: f32::INFINITY,
+        channel_offset_stops: f32::INFINITY,
+    };
+
+    /// The two standard errors, the exposure offset's first.
+    pub fn to_array(self) -> [f32; 2] {
+        [self.exposure_offset_stops, self.channel_offset_stops]
     }
 }
 

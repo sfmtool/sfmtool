@@ -786,26 +786,38 @@ fn each_connected_set_is_recentred_and_an_image_the_data_do_not_determine_is_not
     let images = calibration.model.images();
     assert!(images[..12].iter().all(|r| r.calibrated));
     assert_eq!(images[12..], [ImageColourRecord::IDENTITY; 3]);
-    // The standard errors say why. A record is determined where its error
-    // is below the leftover: a well-observed image's is the leftover over
-    // the square root of its hundred or so views; one view gives the
-    // leftover itself; twelve scattered views give their own spread over
-    // the square root of twelve, which is above it; no view gives none.
-    let leftover = calibration.held_out_leftover_stops_rgb;
-    let errors = &calibration.image_record_standard_errors_stops_rgb;
-    for c in 0..3 {
+    // The standard errors say why. A record is determined where the error
+    // of each part is below its leftover: a well-observed image's is the
+    // leftover over the square root of its hundred or so views; one view
+    // gives the leftover itself in the exposure offset, a single mean having
+    // no spread, and at least the leftover in the channel offsets, whose
+    // three differences from that mean have one (the leftover reported is
+    // that of the half fits with the images calibrated, a little off the one
+    // the errors were judged against); twelve views scattered in
+    // exposure give
+    // their own spread over the square root of twelve in the exposure
+    // offset, which is above it, and none in the channel offsets, which
+    // stay below theirs; no view gives none.
+    let leftover = floors(&calibration);
+    let errors: Vec<[f32; 2]> = (calibration.image_record_standard_errors.iter())
+        .map(|e| e.to_array())
+        .collect();
+    for k in 0..2 {
         for (error, &n) in errors[..12]
             .iter()
             .zip(&calibration.image_observation_counts)
         {
-            let ratio = error[c] * (n as f32).sqrt() / leftover[c];
+            let ratio = error[k] * (n as f32).sqrt() / leftover[k];
             assert!((0.9..1.6).contains(&ratio), "{n} views: {ratio}");
         }
-        let one = errors[12][c] / leftover[c];
-        assert!((0.9..1.1).contains(&one), "one view: {one} leftovers");
-        assert!(errors[13][c] > 2.0 * leftover[c], "{:?}", errors[13]);
-        assert_eq!(errors[14][c], f32::INFINITY);
+        let one = errors[12][k] / leftover[k];
+        assert!(one > 0.9, "one view: {one} leftovers");
+        assert_eq!(errors[14][k], f32::INFINITY);
     }
+    let one = errors[12][0] / leftover[0];
+    assert!((0.9..1.1).contains(&one), "one view: {one} leftovers");
+    assert!(errors[13][0] > 2.0 * leftover[0], "{:?}", errors[13]);
+    assert!(errors[13][1] < leftover[1], "{:?}", errors[13]);
     // Each set's means are zero on their own.
     for set in [0..6, 6..12] {
         let mean: f32 = images[set.clone()]
@@ -864,12 +876,9 @@ fn photographs_that_already_match_are_calibrated_at_the_identity() {
             .iter()
             .fold(0.0_f32, |m, g| m.max(g.abs()));
         assert!(largest < 0.015, "image {image} is {largest} stops off");
-        for c in 0..3 {
-            let error = calibration.image_record_standard_errors_stops_rgb[image][c];
-            assert!(
-                error < 0.2 * calibration.held_out_leftover_stops_rgb[c],
-                "image {image}: {error}"
-            );
+        let errors = calibration.image_record_standard_errors[image].to_array();
+        for (error, leftover) in errors.into_iter().zip(floors(&calibration)) {
+            assert!(error < 0.2 * leftover, "image {image}: {error}");
         }
     }
 }
@@ -1531,12 +1540,9 @@ fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop
     // the ones near the identity included: each standard error is under a
     // quarter of the leftover.
     assert!(calibration.model.images().iter().all(|r| r.calibrated));
-    for errors in &calibration.image_record_standard_errors_stops_rgb {
-        for c in 0..3 {
-            assert!(
-                errors[c] < 0.25 * calibration.held_out_leftover_stops_rgb[c],
-                "{errors:?}"
-            );
+    for errors in &calibration.image_record_standard_errors {
+        for (error, leftover) in errors.to_array().into_iter().zip(floors(&calibration)) {
+            assert!(error < 0.25 * leftover, "{errors:?}");
         }
     }
     // The fit on every point ends because a round changed nothing by the
@@ -1690,8 +1696,19 @@ fn settled(calibration: &ColourCalibration) -> SettledColourCalibration<'_> {
     SettledColourCalibration {
         model: &calibration.model,
         image_connected_sets: &calibration.image_connected_sets,
-        held_out_leftover_stops_rgb: calibration.held_out_leftover_stops_rgb,
+        held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
+        held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
     }
+}
+
+/// A joint calibration's held-out leftover common to the channels and its
+/// chromatic leftover: what the standard errors of a record's exposure
+/// offset and of its channel offsets are judged against.
+fn floors(calibration: &ColourCalibration) -> [f32; 2] {
+    [
+        calibration.held_out_leftover_common_stops,
+        calibration.held_out_leftover_chromatic_stops,
+    ]
 }
 
 /// The tiles of `rendered` as the calibration of uncalibrated images reads
@@ -1855,15 +1872,15 @@ fn images_added_after_a_calibration_are_fitted_into_its_frame_and_nothing_else_m
         let error = record_error(&added.model, image, expected);
         assert!(error < 0.03, "image {image} is {error} stops off");
         // Its standard error is reported and is below the leftover.
-        for c in 0..3 {
-            let e = added.image_record_standard_errors_stops_rgb[image][c];
-            assert!(e > 0.0 && e < 0.5 * joint.held_out_leftover_stops_rgb[c]);
+        let errors = added.image_record_standard_errors[image].to_array();
+        for (e, leftover) in errors.into_iter().zip(floors(&joint)) {
+            assert!(e > 0.0 && e < 0.5 * leftover);
         }
         assert!(added.image_observation_counts[image] > 100);
     }
-    assert!(added.image_record_standard_errors_stops_rgb[..8]
+    assert!(added.image_record_standard_errors[..8]
         .iter()
-        .all(|e| e.iter().all(|e| e.is_nan())));
+        .all(|e| e.to_array().iter().all(|e| e.is_nan())));
     assert_eq!(added.image_observation_counts[..8], [0; 8]);
     assert_eq!(
         added.observation_count,
@@ -1872,8 +1889,11 @@ fn images_added_after_a_calibration_are_fitted_into_its_frame_and_nothing_else_m
     assert!(added.point_count > 400 && added.point_count <= 600);
     assert_eq!(added.image_connected_sets, vec![0; 12]);
     assert_eq!(
-        added.held_out_leftover_stops_rgb,
-        joint.held_out_leftover_stops_rgb
+        [
+            added.held_out_leftover_common_stops,
+            added.held_out_leftover_chromatic_stops
+        ],
+        floors(&joint)
     );
 
     // The recentring constraint holds over the eight images of the joint
@@ -1980,15 +2000,20 @@ fn an_added_image_the_data_do_not_determine_stays_not_calibrated() {
     // view with two calibrated views to compare with, give none.
     assert!(added.image_observation_counts[6] > 100);
     assert_eq!(added.image_observation_counts[7..], [1, 12, 0, 0, 0]);
-    let leftover = joint.held_out_leftover_stops_rgb;
-    let errors = &added.image_record_standard_errors_stops_rgb;
-    for c in 0..3 {
-        assert_eq!(errors[7][c], leftover[c]);
-        assert!(errors[8][c] > 2.0 * leftover[c], "{:?}", errors[8]);
+    let leftover = floors(&joint);
+    let errors: Vec<[f32; 2]> = (added.image_record_standard_errors.iter())
+        .map(|e| e.to_array())
+        .collect();
+    for k in 0..2 {
+        assert_eq!(errors[7][k], leftover[k]);
         for error in &errors[9..12] {
-            assert_eq!(error[c], f32::INFINITY);
+            assert_eq!(error[k], f32::INFINITY);
         }
     }
+    // Image 8's views scatter in exposure, which its exposure offset's
+    // standard error shows and its channel offsets' does not.
+    assert!(errors[8][0] > 2.0 * leftover[0], "{:?}", errors[8]);
+    assert!(errors[8][1] < leftover[1], "{:?}", errors[8]);
     // The forty points of images 10 and 11 have one calibrated view each,
     // and are not used at all.
     let images = [10, 11, 3];
@@ -2193,37 +2218,42 @@ fn the_huber_location_is_the_mean_of_close_values_and_bounds_a_far_one() {
 #[test]
 fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_is_refused() {
     let model = random_model(3, 0.5, 0.1, vec![CameraVignetting::default()], 1);
-    let run = |sets: &[u32], leftover: [f32; 3]| {
+    let run = |sets: &[u32], leftover: [f32; 2]| {
         calibrate_images_from_tiles(
             &Referenced::default(),
             &SettledColourCalibration {
                 model: &model,
                 image_connected_sets: sets,
-                held_out_leftover_stops_rgb: leftover,
+                held_out_leftover_common_stops: leftover[0],
+                held_out_leftover_chromatic_stops: leftover[1],
             },
             &ColourCalibrationOptions::default(),
             &Progress::none(),
         )
     };
     assert_eq!(
-        run(&[0, 0], [0.1; 3]),
+        run(&[0, 0], [0.1; 2]),
         Err(ColourCalibrationError::ConnectedSetCount { sets: 2, images: 3 })
     );
     // The leftover of a calibration that calibrated nothing is `NaN`.
+    use ImageRecordPart::{ChannelOffsets, ExposureOffset};
     assert!(matches!(
-        run(&[0; 3], [0.1, f32::NAN, 0.1]),
-        Err(ColourCalibrationError::HeldOutLeftover { channel: 1, value }) if value.is_nan()
+        run(&[0; 3], [0.1, f32::NAN]),
+        Err(ColourCalibrationError::HeldOutLeftover { part: ChannelOffsets, value }) if value.is_nan()
     ));
     assert_eq!(
-        run(&[0; 3], [0.1, 0.1, -0.5]),
+        run(&[0; 3], [-0.5, 0.1]),
         Err(ColourCalibrationError::HeldOutLeftover {
-            channel: 2,
+            part: ExposureOffset,
             value: -0.5
         })
     );
     assert!(matches!(
-        run(&[0; 3], [f32::INFINITY, 0.1, 0.1]),
-        Err(ColourCalibrationError::HeldOutLeftover { channel: 0, .. })
+        run(&[0; 3], [f32::INFINITY, 0.1]),
+        Err(ColourCalibrationError::HeldOutLeftover {
+            part: ExposureOffset,
+            ..
+        })
     ));
     // An image that is not calibrated holds the identity record, so no
     // model gives the fit a record of the caller's to start from: `new`
@@ -2242,7 +2272,7 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
     }
 
     // With no tile, every image is as it was.
-    let nothing = run(&[0; 3], [0.1, 0.0, 0.1]).unwrap();
+    let nothing = run(&[0; 3], [0.1, 0.0]).unwrap();
     assert_eq!(nothing.model, model);
     assert_eq!(
         nothing.image_outcomes,
@@ -2393,7 +2423,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
     let views = photographs.views();
     let run = |model: &ColourModel,
                sets: &[u32],
-               leftover: [f32; 3],
+               leftover: [f32; 2],
                options: ColourCalibrationOptions,
                views: &[Option<ProjectedImage<'_>>]| {
         calibrate_uncalibrated_images_at_views(
@@ -2403,7 +2433,8 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
             &SettledColourCalibration {
                 model,
                 image_connected_sets: sets,
-                held_out_leftover_stops_rgb: leftover,
+                held_out_leftover_common_stops: leftover[0],
+                held_out_leftover_chromatic_stops: leftover[1],
             },
             &options,
             &Progress::none(),
@@ -2413,7 +2444,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
     let model = ColourModel::identity(5, 1);
     let fewer = ColourModel::identity(4, 1);
     assert_eq!(
-        run(&fewer, &[0; 4], [0.1; 3], default, &views),
+        run(&fewer, &[0; 4], [0.1; 2], default, &views),
         Err(ColourCalibrationError::ModelSize {
             model_images: 4,
             model_cameras: 1,
@@ -2423,30 +2454,33 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
     );
     let more_cameras = ColourModel::identity(5, 2);
     assert!(matches!(
-        run(&more_cameras, &[0; 5], [0.1; 3], default, &views),
+        run(&more_cameras, &[0; 5], [0.1; 2], default, &views),
         Err(ColourCalibrationError::ModelSize {
             model_cameras: 2,
             ..
         })
     ));
     assert_eq!(
-        run(&model, &[0; 6], [0.1; 3], default, &views),
+        run(&model, &[0; 6], [0.1; 2], default, &views),
         Err(ColourCalibrationError::ConnectedSetCount { sets: 6, images: 5 })
     );
     assert!(matches!(
-        run(&model, &[0; 5], [f32::NAN; 3], default, &views),
-        Err(ColourCalibrationError::HeldOutLeftover { channel: 0, .. })
+        run(&model, &[0; 5], [f32::NAN; 2], default, &views),
+        Err(ColourCalibrationError::HeldOutLeftover {
+            part: ImageRecordPart::ExposureOffset,
+            ..
+        })
     ));
     let bad = ColourCalibrationOptions {
         trim_share: 0.0,
         ..default
     };
     assert!(matches!(
-        run(&model, &[0; 5], [0.1; 3], bad, &views),
+        run(&model, &[0; 5], [0.1; 2], bad, &views),
         Err(ColourCalibrationError::Options(_))
     ));
     assert_eq!(
-        run(&model, &[0; 5], [0.1; 3], default, &views[..4]),
+        run(&model, &[0; 5], [0.1; 2], default, &views[..4]),
         Err(ColourCalibrationError::ViewCount {
             views: 4,
             images: 5
@@ -2454,7 +2488,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
     );
     // A model with no calibrated image has nothing to compare with: every
     // image stays not calibrated, which is not an error.
-    let none = run(&model, &[0; 5], [0.1; 3], default, &views).unwrap();
+    let none = run(&model, &[0; 5], [0.1; 2], default, &views).unwrap();
     assert_eq!(
         none.image_outcomes,
         vec![ImageCalibrationOutcome::NotCalibrated; 5]
@@ -2516,9 +2550,9 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
             added.image_outcomes[image],
             ImageCalibrationOutcome::NewlyCalibrated
         );
-        for c in 0..3 {
-            let error = added.image_record_standard_errors_stops_rgb[image][c];
-            assert!(error < 0.25 * joint.held_out_leftover_stops_rgb[c]);
+        let errors = added.image_record_standard_errors[image].to_array();
+        for (error, leftover) in errors.into_iter().zip(floors(&joint)) {
+            assert!(error < 0.25 * leftover);
         }
         let expected = truth_in_frame(&all.model, &joint.model, |_| true, image);
         let difference = record_error(&added.model, image, expected);

@@ -35,7 +35,8 @@ COLUMNS = [
     "image_exposure_offsets",
     "image_channel_offsets_rgb",
     "image_status",
-    "image_record_standard_errors_rgb",
+    "image_exposure_offset_standard_errors",
+    "image_channel_offset_standard_errors",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
     "camera_response_q2",
@@ -44,7 +45,7 @@ COLUMNS = [
 ]
 
 # The three per-camera response columns, the last of `COLUMNS`.
-RESPONSE_COLUMNS = COLUMNS[6:]
+RESPONSE_COLUMNS = COLUMNS[7:]
 
 
 def calibrated_model(images: int, cameras: int) -> dict:
@@ -58,10 +59,11 @@ def calibrated_model(images: int, cameras: int) -> dict:
     channels = np.stack([step, -0.5 * step + 0.0, -0.5 * step + 0.0], axis=1)
     channels = channels.astype(np.float32)
     status = np.ones(images, dtype=np.uint8)
-    errors = np.tile(np.array([0.01, 0.02, 0.03], dtype=np.float32), (images, 1))
-    errors += (np.arange(images, dtype=np.float32) / 1024)[:, None]
+    exposure_errors = (0.01 + np.arange(images) / 1024).astype(np.float32)
+    channel_errors = (0.02 + np.arange(images) / 1024).astype(np.float32)
     exposure[1], channels[1], status[1] = 0.0, 0.0, 0
-    errors[[1, 2]] = np.nan
+    exposure_errors[[1, 2]] = np.nan
+    channel_errors[[1, 2]] = np.nan
     vignetting = np.zeros((cameras, 3, 3), dtype=np.float32)
     for c in range(cameras):
         for ch in range(3):
@@ -70,7 +72,8 @@ def calibrated_model(images: int, cameras: int) -> dict:
         "image_exposure_offsets": exposure,
         "image_channel_offsets_rgb": channels,
         "image_status": status,
-        "image_record_standard_errors_rgb": errors,
+        "image_exposure_offset_standard_errors": exposure_errors,
+        "image_channel_offset_standard_errors": channel_errors,
         "camera_vignetting_rgb_r2_r4_r6": vignetting,
         "camera_vignetting_covered_radii": (
             0.75 + np.arange(cameras, dtype=np.float32) / 16
@@ -167,8 +170,12 @@ def test_a_checked_in_file_reads_with_the_identity_model():
     assert model["image_status"].tolist() == [0] * images
     assert not model["image_exposure_offsets"].any()
     assert not model["image_channel_offsets_rgb"].any()
-    assert np.isnan(model["image_record_standard_errors_rgb"]).all()
-    assert model["image_record_standard_errors_rgb"].shape == (images, 3)
+    for key in [
+        "image_exposure_offset_standard_errors",
+        "image_channel_offset_standard_errors",
+    ]:
+        assert np.isnan(model[key]).all()
+        assert model[key].shape == (images,)
     assert model["camera_vignetting_rgb_r2_r4_r6"].shape == (cameras, 3, 3)
     assert not model["camera_vignetting_rgb_r2_r4_r6"].any()
     assert not model["camera_vignetting_covered_radii"].any()
@@ -412,14 +419,16 @@ def test_a_zero_or_a_nan_spelled_another_way_is_the_same_file_content(calibrated
     other["calibration"] = model["calibration"]
     other["image_exposure_offsets"][1] = -0.0
     other["image_channel_offsets_rgb"][1] = -0.0
-    errors = other["image_record_standard_errors_rgb"].view(np.uint32)
-    errors[1] = 0xFFC00000
-    errors[2] = 0x7FC00001
-    assert np.isnan(other["image_record_standard_errors_rgb"][[1, 2]]).all()
-    assert (
-        other["image_record_standard_errors_rgb"].tobytes()
-        != model["image_record_standard_errors_rgb"].tobytes()
-    )
+    exposure_errors = other["image_exposure_offset_standard_errors"].view(np.uint32)
+    channel_errors = other["image_channel_offset_standard_errors"].view(np.uint32)
+    exposure_errors[1] = 0xFFC00000
+    channel_errors[2] = 0x7FC00001
+    for key in [
+        "image_exposure_offset_standard_errors",
+        "image_channel_offset_standard_errors",
+    ]:
+        assert np.isnan(other[key][[1, 2]]).all()
+        assert other[key].tobytes() != model[key].tobytes()
     data["colour_model"] = other
     spelled = path.with_name("spelled.sfmr")
     write_sfmr(spelled, data)
@@ -476,7 +485,7 @@ def test_a_clone_carries_each_record_with_the_image_of_its_name(calibrated):
     order = list(range(len(names)))
     order[0], order[3] = 3, 0
     want = dict(model)
-    for key in COLUMNS[:4]:
+    for key in COLUMNS[:5]:
         want[key] = model[key][order]
     want["calibration"] = dict(model["calibration"])
     want["calibration"]["image_connected_sets"] = model["calibration"][
@@ -503,7 +512,8 @@ def test_a_clone_leaves_an_image_of_another_name_or_camera_not_calibrated(calibr
         want["image_exposure_offsets"][image] = 0.0
         want["image_channel_offsets_rgb"][image] = 0.0
         want["image_status"][image] = 0
-        want["image_record_standard_errors_rgb"][image] = np.nan
+        want["image_exposure_offset_standard_errors"][image] = np.nan
+        want["image_channel_offset_standard_errors"][image] = np.nan
         return want
 
     # A second photograph under another name takes image 4's place: the
@@ -539,7 +549,7 @@ def test_a_clone_leaves_an_image_of_another_name_or_camera_not_calibrated(calibr
         ),
         "second_camera.sfmr",
     )
-    for key in COLUMNS[:4]:
+    for key in COLUMNS[:5]:
         assert got[key].tobytes() == model[key].tobytes(), key
     for camera in (0, 1):
         assert (
@@ -588,7 +598,7 @@ def curves(model: dict) -> list[bytes]:
     response coefficient, covered level and status, as bytes: every curve a
     camera has, which go together."""
     return [
-        b"".join(model[key][camera].tobytes() for key in COLUMNS[4:])
+        b"".join(model[key][camera].tobytes() for key in COLUMNS[5:])
         for camera in range(len(model["camera_vignetting_covered_radii"]))
     ]
 
@@ -617,7 +627,7 @@ def test_a_clone_that_renumbers_cameras_moves_each_curve_with_its_images(tmp_pat
     swapped.save(out)
     got = read_sfmr(out)["colour_model"]
     assert curves(got) == [curves(model)[1], curves(model)[0]]
-    for key in COLUMNS[:4]:
+    for key in COLUMNS[:5]:
         assert got[key].tobytes() == model[key].tobytes(), key
     np.testing.assert_array_equal(
         got["calibration"]["image_connected_sets"],
@@ -631,7 +641,7 @@ def test_a_clone_that_renumbers_cameras_moves_each_curve_with_its_images(tmp_pat
     relabelled.save(out)
     got = read_sfmr(out)["colour_model"]
     assert curves(got) == curves(model)
-    for key in COLUMNS[:4]:
+    for key in COLUMNS[:5]:
         assert got[key].tobytes() == model[key].tobytes(), key
 
 
@@ -657,7 +667,7 @@ def test_a_clone_that_drops_or_joins_cameras_leaves_no_curve_on_another_lens(
     dropped.save(out, operation="clone")
     got = read_sfmr(out)["colour_model"]
     assert curves(got) == [curves(model)[1]]
-    for key in COLUMNS[:4]:
+    for key in COLUMNS[:5]:
         assert got[key].tobytes() == model[key].tobytes(), key
 
     # Two cameras that each have images joined into one: no one curve was
@@ -733,7 +743,7 @@ def test_a_merge_keeps_the_first_inputs_model_and_no_curve_on_another_lens(
     assert curves(got)[1] == curves(model)[2]
     # C's images keep their records; the images of A and B and the four the
     # second input brings are not calibrated.
-    for key in COLUMNS[:4]:
+    for key in COLUMNS[:5]:
         assert got[key][6:13].tobytes() == model[key][6:13].tobytes(), key
     assert got["image_status"].tolist() == [0] * 6 + [1] * 7 + [0] * 4
     assert not got["image_exposure_offsets"][[*range(6), *range(13, 17)]].any()
@@ -757,7 +767,7 @@ def test_a_command_that_removes_images_carries_the_model(calibrated):
     rows = [source["image_names"].index(name) for name in data["image_names"]]
     assert 0 < len(rows) < len(source["image_names"])
     got = data["colour_model"]
-    for key in COLUMNS[:4]:
+    for key in COLUMNS[:5]:
         assert got[key].tobytes() == model[key][rows].tobytes(), key
     np.testing.assert_array_equal(
         got["calibration"]["image_connected_sets"],
@@ -768,7 +778,7 @@ def test_a_command_that_removes_images_carries_the_model(calibrated):
         got["calibration"]["held_out_leftover_stops_rgb"]
         == model["calibration"]["held_out_leftover_stops_rgb"]
     )
-    for key in COLUMNS[4:]:
+    for key in COLUMNS[5:]:
         assert got[key].tobytes() == model[key].tobytes(), key
 
 

@@ -492,10 +492,9 @@ fn model_and_figures(c: &ColourCalibration) -> Vec<u32> {
             .chain(c.held_out_leftover_levels_rgb)
             .chain(c.uncorrected_spread_stops_rgb)
             .chain(
-                c.image_record_standard_errors_stops_rgb
+                c.image_record_standard_errors
                     .iter()
-                    .flatten()
-                    .copied(),
+                    .flat_map(|e| e.to_array()),
             )
             .map(f32::to_bits),
     );
@@ -716,7 +715,8 @@ fn images_added_later_are_read_through_the_responses_which_stay_as_they_are() {
             &SettledColourCalibration {
                 model,
                 image_connected_sets: &[0; 12],
-                held_out_leftover_stops_rgb: [0.05; 3],
+                held_out_leftover_common_stops: 0.05,
+                held_out_leftover_chromatic_stops: 0.05,
             },
         )
     };
@@ -790,10 +790,9 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
                 c.held_out_leftover_chromatic_stops,
             ])
             .chain(
-                c.image_record_standard_errors_stops_rgb
+                c.image_record_standard_errors
                     .iter()
-                    .flatten()
-                    .copied(),
+                    .flat_map(|e| e.to_array()),
             )
             .map(f32::to_bits)
             .collect::<Vec<_>>()

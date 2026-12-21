@@ -527,12 +527,20 @@ pub(crate) fn colour_model_image_status(image_count: impl std::fmt::Display) -> 
     format!("colour_model/image_status.{image_count}.uint8.zst")
 }
 
-/// `colour_model/image_record_standard_errors_rgb` — the standard error of
-/// each image's record per channel.
-pub(crate) fn colour_model_image_record_standard_errors_rgb(
+/// `colour_model/image_exposure_offset_standard_errors` — the standard
+/// error of each image's exposure offset.
+pub(crate) fn colour_model_image_exposure_offset_standard_errors(
     image_count: impl std::fmt::Display,
 ) -> String {
-    format!("colour_model/image_record_standard_errors_rgb.{image_count}.3.float32.zst")
+    format!("colour_model/image_exposure_offset_standard_errors.{image_count}.float32.zst")
+}
+
+/// `colour_model/image_channel_offset_standard_errors` — the standard error
+/// of each of an image's channel offsets.
+pub(crate) fn colour_model_image_channel_offset_standard_errors(
+    image_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/image_channel_offset_standard_errors.{image_count}.float32.zst")
 }
 
 /// `colour_model/camera_vignetting_rgb_r2_r4_r6` — three vignetting
@@ -555,20 +563,21 @@ pub(crate) fn colour_model_camera_vignetting_covered_radii(
     format!("colour_model/camera_vignetting_covered_radii.{camera_count}.float32.zst")
 }
 
-/// The seven `colour_model/` entries every file of version 19 or later
+/// The eight `colour_model/` entries every file of version 19 or later
 /// carries, of a file of `image_count` images and `camera_count` cameras,
 /// in lexicographic path order, which is the order the section's hash takes
 /// them in after the three response entries of version 20.
 pub(crate) fn colour_model_entries(
     image_count: impl std::fmt::Display + Copy,
     camera_count: impl std::fmt::Display + Copy,
-) -> [String; 7] {
+) -> [String; 8] {
     [
         colour_model_camera_vignetting_covered_radii(camera_count),
         colour_model_camera_vignetting_rgb_r2_r4_r6(camera_count),
+        colour_model_image_channel_offset_standard_errors(image_count),
         colour_model_image_channel_offsets_rgb(image_count),
+        colour_model_image_exposure_offset_standard_errors(image_count),
         colour_model_image_exposure_offsets(image_count),
-        colour_model_image_record_standard_errors_rgb(image_count),
         colour_model_image_status(image_count),
         colour_model_metadata().to_string(),
     ]

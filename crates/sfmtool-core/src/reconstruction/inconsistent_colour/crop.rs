@@ -19,7 +19,7 @@ use super::colour_test::ColourTest;
 use super::encoded_slope2;
 use super::statistic::{
     averaging, blur_to, expected_variance_at, levels_per_stop, noise_variance, outside_range,
-    to_planes, view_blur,
+    to_planes, view_blur, RecordVariance,
 };
 use super::POSITION_TOLERANCE_TEXELS;
 use crate::reconstruction::colour_model::srgb_encode;
@@ -48,8 +48,8 @@ pub(crate) struct ColourCrop {
     keep: f32,
     /// The view's blur, in samples.
     blur: f32,
-    /// The squared standard error of the image's colour record, per channel.
-    record_variance: [f32; 3],
+    /// The squared standard errors of the image's colour record.
+    record_variance: RecordVariance,
 }
 
 /// Two crops on one grid, matched in blur, as the statistic compares them:

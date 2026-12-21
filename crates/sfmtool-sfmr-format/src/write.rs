@@ -1398,7 +1398,7 @@ fn write_tracks<S: EntrySink>(
     Ok(tracks_hasher.digest128())
 }
 
-/// Write the `colour_model/` section, its ten entries hashed in
+/// Write the `colour_model/` section, its eleven entries hashed in
 /// lexicographic path order, and give back the section hash.
 fn write_colour_model<S: EntrySink>(
     sink: &mut S,
@@ -1439,20 +1439,26 @@ fn write_colour_model<S: EntrySink>(
     )?;
     binary_hashed(
         sink,
+        &entries::colour_model_image_channel_offset_standard_errors(image_count),
+        &row_major_bytes(&columns.image_channel_offset_standard_errors),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
         &entries::colour_model_image_channel_offsets_rgb(image_count),
         &row_major_bytes(&columns.image_channel_offsets_rgb),
         &mut hasher,
     )?;
     binary_hashed(
         sink,
-        &entries::colour_model_image_exposure_offsets(image_count),
-        &row_major_bytes(&columns.image_exposure_offsets),
+        &entries::colour_model_image_exposure_offset_standard_errors(image_count),
+        &row_major_bytes(&columns.image_exposure_offset_standard_errors),
         &mut hasher,
     )?;
     binary_hashed(
         sink,
-        &entries::colour_model_image_record_standard_errors_rgb(image_count),
-        &row_major_bytes(&columns.image_record_standard_errors_rgb),
+        &entries::colour_model_image_exposure_offsets(image_count),
+        &row_major_bytes(&columns.image_exposure_offsets),
         &mut hasher,
     )?;
     binary_hashed(

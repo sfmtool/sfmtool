@@ -5573,8 +5573,8 @@ where the fit on every point did not converge in the words of
 ```
 
 The other two report *"Calibrated 1 image of seoul_bull that was not
-calibrated: judged against the held-out leftover R 0.086, G 0.075, B 0.113
-stops, 16 images calibrated already"*, with the images left not calibrated and
+calibrated: judged against the held-out leftover 0.084 common and 0.047
+chromatic stops, 16 images calibrated already"*, with the images left not calibrated and
 their reasons where there are any, and *"Dropped the colour model of
 seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting
 curve and 0 had a calibrated response"*. A calibration that leaves the model
@@ -5614,8 +5614,8 @@ sentence, in the words of
 
 ```jsonc
 { "reconstruction_label": "dino", "cursor": "v2", "serial": "v2",
-  "label": "Cleared inconsistent colour in dino: 416 of 23432 judged views retired",
-  "report": "Cleared inconsistent colour in dino: 416 of 23432 judged views retired; bar 6.22, minimum region 17 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21514 clean, 1502 kept whole, 416 retired; flagged 1918 views: 873 brighter, 320 darker, 725 mostly chroma; reference view flagged: 83 points (replaced by a view with no flagged texel 83) (v1 → v2)",
+  "label": "Cleared inconsistent colour in dino: 421 of 23432 judged views retired",
+  "report": "Cleared inconsistent colour in dino: 421 of 23432 judged views retired; bar 6.25, minimum region 17 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21501 clean, 1510 kept whole, 421 retired; flagged 1931 views: 878 brighter, 326 darker, 727 mostly chroma; reference view flagged: 84 points (replaced by a view with no flagged texel 84) (v1 → v2)",
   "dirty": true, "changed": true }
 ```
 

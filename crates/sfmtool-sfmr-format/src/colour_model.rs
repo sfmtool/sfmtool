@@ -468,7 +468,7 @@ pub struct StoredColourTest {
     pub options: StoredColourTestOptions,
 }
 
-/// The colour model of a `.sfmr` file: the nine columns of its
+/// The colour model of a `.sfmr` file: the ten columns of its
 /// `colour_model/` section and the calibration its metadata records.
 ///
 /// `N` is the image count and `C` the camera count. Equality compares the
@@ -494,14 +494,23 @@ pub struct ColourModelColumns {
     /// On disk `colour_model/image_status.{N}.uint8.zst`, indexing the
     /// `image_status_names` legend of `colour_model/metadata.json`.
     pub image_status: Array1<u8>,
-    /// `(N, 3)` standard error of each image's record per channel, in stops:
-    /// a row is three finite values that are not negative, or three `NaN`
-    /// where the standard error is not known. The row of an image that is
-    /// not calibrated is `NaN`.
+    /// `(N,)` standard error of each image's exposure offset, in stops. With
+    /// [`Self::image_channel_offset_standard_errors`] it is an image's pair
+    /// of standard errors: both finite and not negative, or both `NaN`
+    /// where they are not known. Both are `NaN` for an image that is not
+    /// calibrated.
     ///
     /// On disk
-    /// `colour_model/image_record_standard_errors_rgb.{N}.3.float32.zst`.
-    pub image_record_standard_errors_rgb: Array2<f32>,
+    /// `colour_model/image_exposure_offset_standard_errors.{N}.float32.zst`.
+    pub image_exposure_offset_standard_errors: Array1<f32>,
+    /// `(N,)` standard error of each of an image's three channel offsets,
+    /// the same for the three, in stops. The channel offsets sum to zero, so
+    /// their errors do too: their covariance is `(3/2) s² (I − 11ᵀ/3)` for
+    /// the standard error `s`, independent of the exposure offset's error.
+    ///
+    /// On disk
+    /// `colour_model/image_channel_offset_standard_errors.{N}.float32.zst`.
+    pub image_channel_offset_standard_errors: Array1<f32>,
     /// `(C, 3, 3)` vignetting coefficients per camera: `[c, ch, k]` is
     /// coefficient `a_(k+1)` of channel `ch` (R, G, B) of camera `c`. Finite.
     ///
@@ -540,16 +549,18 @@ pub struct ColourModelColumns {
 impl PartialEq for ColourModelColumns {
     fn eq(&self, other: &Self) -> bool {
         let errors = |c: &Self| -> Vec<u32> {
-            c.image_record_standard_errors_rgb
-                .iter()
+            (c.image_exposure_offset_standard_errors.iter())
+                .chain(&c.image_channel_offset_standard_errors)
                 .map(|e| if e.is_nan() { u32::MAX } else { e.to_bits() })
                 .collect()
         };
         self.image_exposure_offsets == other.image_exposure_offsets
             && self.image_channel_offsets_rgb == other.image_channel_offsets_rgb
             && self.image_status == other.image_status
-            && self.image_record_standard_errors_rgb.shape()
-                == other.image_record_standard_errors_rgb.shape()
+            && self.image_exposure_offset_standard_errors.len()
+                == other.image_exposure_offset_standard_errors.len()
+            && self.image_channel_offset_standard_errors.len()
+                == other.image_channel_offset_standard_errors.len()
             && errors(self) == errors(other)
             && self.camera_vignetting_rgb_r2_r4_r6 == other.camera_vignetting_rgb_r2_r4_r6
             && self.camera_vignetting_covered_radii == other.camera_vignetting_covered_radii
@@ -570,7 +581,8 @@ impl ColourModelColumns {
             image_exposure_offsets: Array1::zeros(image_count),
             image_channel_offsets_rgb: Array2::zeros((image_count, 3)),
             image_status: Array1::from_elem(image_count, ColourImageStatus::NotCalibrated.code()),
-            image_record_standard_errors_rgb: Array2::from_elem((image_count, 3), f32::NAN),
+            image_exposure_offset_standard_errors: Array1::from_elem(image_count, f32::NAN),
+            image_channel_offset_standard_errors: Array1::from_elem(image_count, f32::NAN),
             camera_vignetting_rgb_r2_r4_r6: Array3::zeros((camera_count, 3, 3)),
             camera_vignetting_covered_radii: Array1::zeros(camera_count),
             camera_response_q2: Array1::zeros(camera_count),
@@ -619,7 +631,9 @@ impl ColourModelColumns {
         self.camera_response_covered_levels
             .iter_mut()
             .for_each(number);
-        for error in self.image_record_standard_errors_rgb.iter_mut() {
+        for error in (self.image_exposure_offset_standard_errors.iter_mut())
+            .chain(self.image_channel_offset_standard_errors.iter_mut())
+        {
             *error = if error.is_nan() {
                 COLOUR_MODEL_NAN
             } else {
@@ -666,7 +680,8 @@ impl ColourModelColumns {
         let c = self.camera_vignetting_covered_radii.len();
         self.image_channel_offsets_rgb.shape() == [n, 3]
             && self.image_status.len() == n
-            && self.image_record_standard_errors_rgb.shape() == [n, 3]
+            && self.image_exposure_offset_standard_errors.len() == n
+            && self.image_channel_offset_standard_errors.len() == n
             && self.camera_vignetting_rgb_r2_r4_r6.shape() == [c, 3, 3]
             && self.camera_response_q2.len() == c
             && self.camera_response_covered_levels.len() == c
@@ -687,9 +702,8 @@ impl ColourModelColumns {
                 .all(|&status| status == ColourImageStatus::NotCalibrated.code())
             && self.image_exposure_offsets.iter().all(|&v| v == 0.0)
             && self.image_channel_offsets_rgb.iter().all(|&v| v == 0.0)
-            && self
-                .image_record_standard_errors_rgb
-                .iter()
+            && (self.image_exposure_offset_standard_errors.iter())
+                .chain(&self.image_channel_offset_standard_errors)
                 .all(|e| e.is_nan())
             && self
                 .camera_vignetting_rgb_r2_r4_r6
@@ -1312,8 +1326,8 @@ fn canonical_column(name: &str, mut values: impl Iterator<Item = f32>) -> Result
 /// [`ColourImageStatus`] or [`ColourResponseStatus`] code;
 /// that an image that is not calibrated holds the identity record, exposure
 /// and channel offsets `0` and standard errors `NaN`; that a calibrated
-/// image's standard errors are three finite values that are not negative or
-/// three `NaN`; that no value is `-0` and every `NaN` has the bit pattern
+/// image's two standard errors, of its exposure offset and of its channel
+/// offsets, are both finite and not negative or both `NaN`; that no value is `-0` and every `NaN` has the bit pattern
 /// `0x7FC00000` ([`ColourModelColumns::canonicalize`] makes them so); and
 /// that the calibration record is present exactly when some
 /// image is calibrated, with one connected set per image, a held-out
@@ -1329,7 +1343,7 @@ pub fn validate_colour_model(
     camera_count: usize,
 ) -> Result<(), String> {
     let (n, c) = (image_count, camera_count);
-    let shapes: [(&str, &[usize], Vec<usize>); 9] = [
+    let shapes: [(&str, &[usize], Vec<usize>); 10] = [
         (
             "image_exposure_offsets",
             columns.image_exposure_offsets.shape(),
@@ -1342,9 +1356,14 @@ pub fn validate_colour_model(
         ),
         ("image_status", columns.image_status.shape(), vec![n]),
         (
-            "image_record_standard_errors_rgb",
-            columns.image_record_standard_errors_rgb.shape(),
-            vec![n, 3],
+            "image_exposure_offset_standard_errors",
+            columns.image_exposure_offset_standard_errors.shape(),
+            vec![n],
+        ),
+        (
+            "image_channel_offset_standard_errors",
+            columns.image_channel_offset_standard_errors.shape(),
+            vec![n],
         ),
         (
             "camera_vignetting_rgb_r2_r4_r6",
@@ -1391,8 +1410,15 @@ pub fn validate_colour_model(
         columns.image_channel_offsets_rgb.iter().copied(),
     )?;
     canonical_column(
-        "image_record_standard_errors_rgb",
-        columns.image_record_standard_errors_rgb.iter().copied(),
+        "image_exposure_offset_standard_errors",
+        columns
+            .image_exposure_offset_standard_errors
+            .iter()
+            .copied(),
+    )?;
+    canonical_column(
+        "image_channel_offset_standard_errors",
+        columns.image_channel_offset_standard_errors.iter().copied(),
     )?;
     canonical_column(
         "camera_vignetting_rgb_r2_r4_r6",
@@ -1415,7 +1441,10 @@ pub fn validate_colour_model(
     for i in 0..n {
         let exposure = columns.image_exposure_offsets[i];
         let channels = [0, 1, 2].map(|k| columns.image_channel_offsets_rgb[[i, k]]);
-        let errors = [0, 1, 2].map(|k| columns.image_record_standard_errors_rgb[[i, k]]);
+        let errors = [
+            columns.image_exposure_offset_standard_errors[i],
+            columns.image_channel_offset_standard_errors[i],
+        ];
         if !exposure.is_finite() {
             return Err(format!(
                 "colour_model/image_exposure_offsets row {i} is not finite: {exposure}"
@@ -1452,9 +1481,9 @@ pub fn validate_colour_model(
                 }
                 if errors.iter().any(|e| !e.is_nan()) {
                     return Err(format!(
-                        "colour_model/image_record_standard_errors_rgb row {i} is {errors:?} \
-                         on an image that is not calibrated, which has no fitted record \
-                         (expected NaN)"
+                        "image {i} is not calibrated and its standard errors are {errors:?} \
+                         (exposure offset, channel offsets); an image that is not \
+                         calibrated has no fitted record (expected NaN)"
                     ));
                 }
             }
@@ -1464,9 +1493,9 @@ pub fn validate_colour_model(
                 let all_known = errors.iter().all(|e| e.is_finite() && *e >= 0.0);
                 if !all_nan && !all_known {
                     return Err(format!(
-                        "colour_model/image_record_standard_errors_rgb row {i} is {errors:?}; \
-                         a row is three finite values that are not negative, or three NaN \
-                         where the standard error is not known"
+                        "image {i}'s standard errors are {errors:?} (exposure offset, channel \
+                         offsets); they are two finite values that are not negative, or two \
+                         NaN where they are not known"
                     ));
                 }
             }

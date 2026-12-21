@@ -11,8 +11,8 @@ use std::sync::atomic::AtomicBool;
 use super::super::{
     assert_colour_model_carried, with_test_colour_model, ColourCalibrationError,
     ColourCalibrationOptions, ColourCalibrationState, ColourModel, ColourModelError,
-    DroppedColourModel, ImageCalibrationOutcome, ImageColourRecord, StoredColourModel,
-    UncalibratedImageReason,
+    DroppedColourModel, ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart,
+    ImageRecordStandardErrors, StoredColourModel, UncalibratedImageReason,
 };
 use super::{demo_photographs_through, demo_recon, demo_truth, without_response, Photographs};
 use crate::camera::sampler::test_pool;
@@ -50,8 +50,8 @@ fn with_image_0_not_calibrated(recon: &SfmrReconstruction) -> SfmrReconstruction
     let stored = recon.colour_model();
     let mut records = stored.model().images().to_vec();
     records[0] = ImageColourRecord::IDENTITY;
-    let mut errors = stored.image_record_standard_errors_stops_rgb().to_vec();
-    errors[0] = [f32::NAN; 3];
+    let mut errors = stored.image_record_standard_errors().to_vec();
+    errors[0] = ImageRecordStandardErrors::NAN;
     let model = without_response(records, stored.model().vignetting().to_vec()).unwrap();
     let reset = StoredColourModel::new(model, errors, stored.calibration().cloned()).unwrap();
     recon.with_colour_model(reset).unwrap()
@@ -150,9 +150,16 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
     );
     assert_eq!(report.not_calibrated_reasons, [None; 5]);
     // The records were judged against the leftover the reconstruction held.
+    let record = before.calibration().unwrap();
     assert_eq!(
-        report.held_out_leftover_stops_rgb,
-        before.calibration().unwrap().held_out_leftover_stops_rgb
+        [
+            report.held_out_leftover_common_stops,
+            report.held_out_leftover_chromatic_stops
+        ],
+        [
+            record.held_out_leftover_common_stops,
+            record.held_out_leftover_chromatic_stops
+        ]
     );
     let stored = added.colour_model();
     assert_eq!(stored.model(), &report.model);
@@ -169,16 +176,16 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
         record_bits(stored.model(), 1..5),
         record_bits(before.model(), 1..5)
     );
-    let error_bits = |m: &StoredColourModel| -> Vec<[u32; 3]> {
-        m.image_record_standard_errors_stops_rgb()
+    let error_bits = |m: &StoredColourModel| -> Vec<[u32; 2]> {
+        m.image_record_standard_errors()
             .iter()
-            .map(|e| e.map(f32::to_bits))
+            .map(|e| e.to_array().map(f32::to_bits))
             .collect()
     };
     assert_eq!(error_bits(stored)[1..], error_bits(before)[1..]);
     assert_eq!(
-        stored.image_record_standard_errors_stops_rgb()[0],
-        report.image_record_standard_errors_stops_rgb[0]
+        stored.image_record_standard_errors()[0],
+        report.image_record_standard_errors[0]
     );
     // The record still describes the joint calibration, with the connected
     // sets this calibration gave.
@@ -257,25 +264,32 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
         ]
     );
     assert_eq!(kept.colour_model(), reset.colour_model());
-    assert!(
-        kept.colour_model().image_record_standard_errors_stops_rgb()[0]
-            .iter()
-            .all(|e| e.is_nan())
-    );
+    assert!(kept.colour_model().image_record_standard_errors()[0]
+        .to_array()
+        .iter()
+        .all(|e| e.is_nan()));
 
     // Judged against a leftover far below what the views scatter, the
-    // fitted record is not kept, and the reason names the channel whose
+    // fitted record is not kept, and the reason names the part whose
     // standard error is furthest above its leftover, with the two figures;
-    // a channel whose leftover is 0 is the furthest above.
-    for (leftover, expected_channel) in [([1e-4, 2e-4, 1e-4], None), ([1e-4, 0.0, 1e-4], Some(1))] {
+    // a part whose leftover is 0 is the furthest above.
+    use ImageRecordPart::{ChannelOffsets, ExposureOffset};
+    for (leftover, expected_part) in [
+        ([1e-4, 2e-4], None),
+        ([1e-4, 0.0], Some(ChannelOffsets)),
+        ([0.0, 1e-4], Some(ExposureOffset)),
+    ] {
         let stored = reset.colour_model();
         let mut record = stored.calibration().unwrap().clone();
-        record.held_out_leftover_stops_rgb = leftover;
+        [
+            record.held_out_leftover_common_stops,
+            record.held_out_leftover_chromatic_stops,
+        ] = leftover;
         let strict = reset
             .with_colour_model(
                 StoredColourModel::new(
                     stored.model().clone(),
-                    stored.image_record_standard_errors_stops_rgb().to_vec(),
+                    stored.image_record_standard_errors().to_vec(),
                     Some(record),
                 )
                 .unwrap(),
@@ -285,24 +299,23 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
             .calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
             .unwrap();
         assert_eq!(report.image_outcomes[0], NotCalibrated);
-        let errors = report.image_record_standard_errors_stops_rgb[0];
-        let above = |c: usize| {
-            if leftover[c] > 0.0 {
-                errors[c] / leftover[c]
+        let errors = report.image_record_standard_errors[0].to_array();
+        let above = |k: usize| {
+            if leftover[k] > 0.0 {
+                errors[k] / leftover[k]
             } else {
                 f32::INFINITY
             }
         };
-        let furthest = (0..3)
-            .max_by(|&a, &b| above(a).total_cmp(&above(b)).then(b.cmp(&a)))
-            .unwrap();
-        if let Some(channel) = expected_channel {
-            assert_eq!(furthest, channel);
+        let furthest = usize::from(above(1) > above(0));
+        let part = [ExposureOffset, ChannelOffsets][furthest];
+        if let Some(expected) = expected_part {
+            assert_eq!(part, expected);
         }
         assert_eq!(
             report.not_calibrated_reasons[0],
             Some(UncalibratedImageReason::StandardError {
-                channel: furthest,
+                part,
                 standard_error_stops: errors[furthest],
                 held_out_leftover_stops: leftover[furthest],
             })
@@ -343,7 +356,7 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
         .with_colour_model(
             StoredColourModel::new(
                 without_response(model.model().images().to_vec(), vignetting).unwrap(),
-                model.image_record_standard_errors_stops_rgb().to_vec(),
+                model.image_record_standard_errors().to_vec(),
                 None,
             )
             .unwrap(),

@@ -35,7 +35,8 @@ use super::gains::{
 };
 use super::significance::curve_significance;
 use super::{
-    CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, RESPONSE_START_LEVEL,
+    CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, ImageRecordPart,
+    ImageRecordStandardErrors, RESPONSE_START_LEVEL,
 };
 
 /// The fits a calibration runs, at most: the two folds with every camera's
@@ -412,24 +413,27 @@ pub struct ColourCalibration {
     /// held-out leftover is compared with. `NaN` with fewer than two
     /// usable points.
     pub uncorrected_spread_stops_rgb: [f32; 3],
-    /// Per image and channel, the standard error of the image's record
-    /// (`Δt + c_ch`), in stops: `s / sqrt(n)`, with `n` the image's used
-    /// views that have a gain in every channel and `s` the larger of the
-    /// robust standard deviation of those views' held-out residuals in the
-    /// channel and the pooled held-out leftover of the channel. An image is calibrated where
-    /// this is below the pooled leftover in all three channels. `INFINITY`
-    /// for an image with no such view, and for every image where fewer than
-    /// two points are usable.
+    /// Per image, the standard errors of the image's record, in stops
+    /// (`record_standard_errors`): of its exposure offset, `s_t / sqrt(n)`,
+    /// and of each of its channel offsets, `s_c / sqrt(n)`, with `n` the
+    /// image's used views that have a gain in every channel. `s_t` is the
+    /// larger of the robust standard deviation of those views' held-out
+    /// residuals' means over the three channels and the pooled held-out
+    /// leftover common to the channels, and `s_c` the larger of that of each
+    /// residual's difference from its mean and the pooled chromatic
+    /// leftover. An image is calibrated where each is below its pooled
+    /// leftover. `INFINITY` for an image with no such view, and for every
+    /// image where fewer than two points are usable.
     ///
-    /// The figure is optimistic: it takes an image's views as independent,
-    /// and nearby patches of one photograph share part of the leftover, so
-    /// `n` views hold fewer than `n` independent measurements. The residuals
-    /// and the pooled leftover are those of the half fits the decision is
-    /// taken on, which hold the vignetting and the responses kept and fit
-    /// every observed image; they are the half fits of
+    /// The figures are optimistic: they take an image's views as
+    /// independent, and nearby patches of one photograph share part of the
+    /// leftover, so `n` views hold fewer than `n` independent measurements.
+    /// The residuals and the pooled leftover are those of the half fits the
+    /// decision is taken on, which hold the vignetting and the responses
+    /// kept and fit every observed image; they are the half fits of
     /// [`Self::held_out_leftover_stops_rgb`] unless an image is not
     /// calibrated.
-    pub image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     /// Per camera, the value of its vignetting curve at its covered radius
     /// per channel, in stops, in the fit the keep rule judged it in: the fit
     /// of the candidate terms on every point, of the last pass that held the
@@ -559,10 +563,12 @@ pub enum ColourCalibrationError {
     /// The settled calibration's connected sets have `sets` entries where
     /// its model has `images` images.
     ConnectedSetCount { sets: usize, images: usize },
-    /// The settled calibration's held-out leftover in channel `channel` (0,
-    /// 1, 2 for R, G, B) is `value`, which is not finite or is negative, so
+    /// The part of the settled calibration's held-out leftover that the
+    /// standard error of the record's part `part` is judged against, the
+    /// common part for the exposure offset and the chromatic part for the
+    /// channel offsets, is `value`, which is not finite or is negative, so
     /// no standard error can be judged against it.
-    HeldOutLeftover { channel: usize, value: f32 },
+    HeldOutLeftover { part: ImageRecordPart, value: f32 },
     /// [`SfmrReconstruction::calibrate_uncalibrated_images`] was called on a
     /// reconstruction whose colour model has no calibrated image, so there is
     /// no joint calibration to settle new records against: no settled record
@@ -605,12 +611,15 @@ impl std::fmt::Display for ColourCalibrationError {
                 f,
                 "{sets} connected sets were given for a colour model of {images} images"
             ),
-            Self::HeldOutLeftover { channel, value } => write!(
+            Self::HeldOutLeftover { part, value } => write!(
                 f,
-                "the held-out leftover of channel {} is {value}; it must be a finite number \
-                 of stops, 0 or more, as a calibration that calibrated an image reports \
-                 (calibrate the colour model jointly to get one)",
-                ["R", "G", "B"].get(*channel).copied().unwrap_or("?")
+                "the {} held-out leftover is {value}; it must be a finite number of stops, \
+                 0 or more, as a calibration that calibrated an image reports (calibrate the \
+                 colour model jointly to get one)",
+                match part {
+                    ImageRecordPart::ExposureOffset => "common",
+                    ImageRecordPart::ChannelOffsets => "chromatic",
+                }
             ),
             Self::NoSettledCalibration => f.write_str(
                 "the colour model has no calibrated image, so there is no joint calibration \
@@ -812,9 +821,10 @@ impl<'r> ReadViews<'r> {
 /// says which of these failed for a camera that does not keep it). An
 /// image is calibrated where the data determine its record: where the
 /// record's standard error
-/// ([`image_record_standard_errors_stops_rgb`](ColourCalibration::image_record_standard_errors_stops_rgb))
-/// is below the held-out leftover in every channel, whether or not the
-/// record differs from the identity. An image with too few or too scattered
+/// ([`image_record_standard_errors`](ColourCalibration::image_record_standard_errors))
+/// of its exposure offset is below the held-out leftover common to the
+/// channels and that of its channel offsets below the chromatic leftover,
+/// whether or not the record differs from the identity. An image with too few or too scattered
 /// observations for that holds the identity record and is not calibrated.
 /// A camera's response is calibrated where, in this order, the two half
 /// fits with the responses met the tolerance and their curves are strictly
@@ -1482,7 +1492,7 @@ pub(super) fn calibrate_from_tiles_with(
         held_out_leftover_chromatic_stops: f32::NAN,
         held_out_leftover_levels_rgb: [f32::NAN; 3],
         uncorrected_spread_stops_rgb: [f32::NAN; 3],
-        image_record_standard_errors_stops_rgb: vec![[f32::INFINITY; 3]; image_count],
+        image_record_standard_errors: vec![ImageRecordStandardErrors::INFINITY; image_count],
         camera_vignetting_log2_gains_at_covered_radii_rgb: vec![[f32::NAN; 3]; camera_count],
         camera_vignetting_standard_errors_stops_rgb: vec![[f32::NAN; 3]; camera_count],
         camera_vignetting_f_values: vec![f32::NAN; camera_count],
@@ -1845,38 +1855,27 @@ pub(super) fn calibrate_from_tiles_with(
         };
         finished(counted + 2);
         let chosen = &observed.stops;
-        let pooled = leftover(chosen).per_channel;
-        let mut of_image: Vec<[Vec<f64>; 3]> = vec![Default::default(); image_count];
+        let pooled = leftover(chosen);
+        let floors = [pooled.common, pooled.chromatic];
+        let mut of_image: Vec<Vec<[f64; 3]>> = vec![Vec::new(); image_count];
         for (view, residual) in points
             .iter()
             .zip(chosen)
             .flat_map(|(point, rows)| point.views.iter().zip(rows))
         {
             if residual.iter().all(|r| r.is_finite()) {
-                for (values, r) in of_image[view.image as usize].iter_mut().zip(residual) {
-                    values.push(f64::from(*r));
-                }
+                of_image[view.image as usize].push(residual.map(f64::from));
             }
         }
-        let mut image_errors = vec![[f32::INFINITY; 3]; image_count];
+        let mut image_errors = vec![ImageRecordStandardErrors::INFINITY; image_count];
         let mut keep_image = vec![false; image_count];
-        for (image, values) in of_image.iter_mut().enumerate() {
-            let n = values[0].len();
-            if n == 0 {
+        for (image, rows) in of_image.iter().enumerate() {
+            if rows.is_empty() {
                 continue;
             }
-            let errors = [0, 1, 2].map(|c| {
-                // The image's own spread, and never less than the pooled
-                // leftover: a few views that happen to agree do not show
-                // that the image's views scatter less than everyone's.
-                let own = robust_sd(&mut values[c]) as f32;
-                own.max(pooled[c]) / (n as f32).sqrt()
-            });
+            let errors = record_standard_errors(rows, floors);
             image_errors[image] = errors;
-            // With a leftover of exactly zero nothing is below it; two
-            // views that agree exactly then determine the record.
-            keep_image[image] = (0..3)
-                .all(|c| errors[c] < pooled[c] || (n >= 2 && errors[c] == 0.0 && pooled[c] == 0.0));
+            keep_image[image] = record_refusal(errors, floors, rows.len()).is_none();
         }
 
         // A calibration that calibrates no image returns the identity model,
@@ -1937,7 +1936,7 @@ pub(super) fn calibrate_from_tiles_with(
     }
     finished(FIT_COUNT);
 
-    calibration.image_record_standard_errors_stops_rgb = settled.image_errors;
+    calibration.image_record_standard_errors = settled.image_errors;
     if settled.keep_image.iter().any(|&kept| kept) {
         calibration.model = settled.fitted.model;
         calibration.state = ColourCalibrationState::Calibrated;
@@ -1971,7 +1970,7 @@ pub(super) fn calibrate_from_tiles_with(
 struct Settled {
     keep_response: Vec<bool>,
     keep_image: Vec<bool>,
-    image_errors: Vec<[f32; 3]>,
+    image_errors: Vec<ImageRecordStandardErrors>,
     held_out_stops: Leftover,
     held_out_levels: [f32; 3],
     fitted: Fitted,
@@ -2073,6 +2072,81 @@ fn connected_sets(points: &[PointTiles], image_count: usize) -> Vec<u32> {
             numbers[r]
         })
         .collect()
+}
+
+/// The standard errors of one image's record from `rows`, what its views
+/// measure the record as less the record, one row of three channels per
+/// view: the robust standard deviation of each row's mean over the
+/// channels, for the exposure offset, and of each channel's difference from
+/// that mean, for the channel offsets, each never less than its pooled
+/// leftover in `floors` (the common part, then the chromatic), over the
+/// square root of the number of rows. [`ImageRecordStandardErrors::INFINITY`]
+/// for no row.
+///
+/// The record of each channel, `Δt + c_ch`, is fitted as the location of
+/// what its views measure in that channel, so its error is close to the
+/// mean of their errors, and the covariance of the three channels' errors
+/// is that of one view's over `n`. The exposure offset is the mean of the
+/// three and the channel offsets each one's difference from it, so their
+/// errors are those of the rows' means and of the rows' differences from
+/// them, as the leftover is split into its common and chromatic parts
+/// ([`leftover`]). The image's own spread is never taken below the pooled
+/// one: a few views that happen to agree do not show that the image's views
+/// scatter less than everyone's.
+pub(super) fn record_standard_errors(
+    rows: &[[f64; 3]],
+    floors: [f32; 2],
+) -> ImageRecordStandardErrors {
+    if rows.is_empty() {
+        return ImageRecordStandardErrors::INFINITY;
+    }
+    let mean = |row: &[f64; 3]| (row[0] + row[1] + row[2]) / 3.0;
+    let mut common: Vec<f64> = rows.iter().map(mean).collect();
+    let mut chromatic: Vec<f64> = rows
+        .iter()
+        .flat_map(|row| row.map(|r| r - mean(row)))
+        .collect();
+    let root = (rows.len() as f32).sqrt();
+    ImageRecordStandardErrors {
+        exposure_offset_stops: (robust_sd(&mut common) as f32).max(floors[0]) / root,
+        channel_offset_stops: (robust_sd(&mut chromatic) as f32).max(floors[1]) / root,
+    }
+}
+
+/// The part of a record of `n` views whose standard error in `errors` is
+/// not below its pooled leftover in `floors` (the common part for the
+/// exposure offset, the chromatic part for the channel offsets), the one
+/// furthest above it as the ratio of the two, a leftover of 0 counting as
+/// furthest and the exposure offset first of two as far; `None` where both
+/// are below, and the record is determined. With a leftover of exactly zero
+/// nothing is below it; two views that agree exactly then determine that
+/// part.
+pub(super) fn record_refusal(
+    errors: ImageRecordStandardErrors,
+    floors: [f32; 2],
+    n: usize,
+) -> Option<ImageRecordPart> {
+    let errors = errors.to_array();
+    let kept = |k: usize| errors[k] < floors[k] || (n >= 2 && errors[k] == 0.0 && floors[k] == 0.0);
+    let above = |k: usize| {
+        if floors[k] > 0.0 {
+            errors[k] / floors[k]
+        } else {
+            f32::INFINITY
+        }
+    };
+    let part = |k: usize| {
+        [
+            ImageRecordPart::ExposureOffset,
+            ImageRecordPart::ChannelOffsets,
+        ][k]
+    };
+    match (kept(0), kept(1)) {
+        (true, true) => None,
+        (false, true) => Some(part(0)),
+        (true, false) => Some(part(1)),
+        (false, false) => Some(part(usize::from(above(1) > above(0)))),
+    }
 }
 
 /// The held-out leftover's three statistics.

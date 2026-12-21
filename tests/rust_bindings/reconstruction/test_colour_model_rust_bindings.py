@@ -22,7 +22,8 @@ COLUMNS = [
     "image_exposure_offsets",
     "image_channel_offsets_rgb",
     "image_status",
-    "image_record_standard_errors_rgb",
+    "image_exposure_offset_standard_errors",
+    "image_channel_offset_standard_errors",
     "camera_vignetting_rgb_r2_r4_r6",
     "camera_vignetting_covered_radii",
     "camera_response_q2",
@@ -118,7 +119,8 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
         assert len(report[name]) == 3
     # The leftover in stored levels is a few levels, not a figure in stops.
     assert all(0.1 < v < 50 for v in report["held_out_leftover_levels_rgb"])
-    assert report["image_record_standard_errors_stops_rgb"].shape == (5, 3)
+    assert report["image_exposure_offset_standard_errors_stops"].shape == (5,)
+    assert report["image_channel_offset_standard_errors_stops"].shape == (5,)
     assert report["camera_covered_radii"].shape == (1,)
     # The camera's vignetting, as the report gives it and as the model holds
     # it: the figures the keep rule read, and the reason where it kept none.
@@ -171,10 +173,11 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     np.testing.assert_array_equal(
         model["camera_vignetting_covered_radii"], report["camera_covered_radii"]
     )
-    np.testing.assert_array_equal(
-        model["image_record_standard_errors_rgb"],
-        report["image_record_standard_errors_stops_rgb"],
-    )
+    for part in ("exposure_offset", "channel_offset"):
+        np.testing.assert_array_equal(
+            model[f"image_{part}_standard_errors"],
+            report[f"image_{part}_standard_errors_stops"],
+        )
     np.testing.assert_array_equal(
         record["held_out_leftover_levels_rgb"],
         np.float32(report["held_out_leftover_levels_rgb"]),
@@ -249,7 +252,8 @@ def test_the_getter_and_the_report_hand_out_read_only_arrays(calibrated):
         "image_calibrated",
         "image_connected_sets",
         "image_observation_counts",
-        "image_record_standard_errors_stops_rgb",
+        "image_exposure_offset_standard_errors_stops",
+        "image_channel_offset_standard_errors_stops",
         "camera_keeps_vignetting",
         "camera_covered_radii",
         "camera_vignetting_log2_gains_at_covered_radii_rgb",
@@ -321,7 +325,8 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
     reset["image_exposure_offsets"][2] = 0
     reset["image_channel_offsets_rgb"][2] = 0
     reset["image_status"][2] = 0
-    reset["image_record_standard_errors_rgb"][2] = np.nan
+    reset["image_exposure_offset_standard_errors"][2] = np.nan
+    reset["image_channel_offset_standard_errors"][2] = np.nan
     one_reset = out.clone_with_changes(colour_model=reset)
     assert one_reset.colour_model["image_status"].tolist() == [1, 1, 0, 1, 1]
 
@@ -343,9 +348,9 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
     ) == (4, 1, 0)
     assert report["not_calibrated_reasons"] == [None] * 5
     assert report["image_observation_counts"][2] > 0
-    assert np.isnan(
-        report["image_record_standard_errors_stops_rgb"][[0, 1, 3, 4]]
-    ).all()
+    for part in ("exposure_offset", "channel_offset"):
+        errors = report[f"image_{part}_standard_errors_stops"]
+        assert np.isnan(errors[[0, 1, 3, 4]]).all()
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
     assert entered.index("render tiles") < entered.index("fit colour records")
 
@@ -376,23 +381,25 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
         after["calibration"]["image_connected_sets"], report["image_connected_sets"]
     )
 
-    # Judged against a leftover far below what its views scatter, with 0 in G,
-    # image 2 is left not calibrated, and the reason names G, where nothing is
-    # below the leftover, with the two figures.
+    # Judged against a leftover far below what its views scatter, with a
+    # chromatic leftover of 0, image 2 is left not calibrated, and the reason
+    # names its channel offsets, where nothing is below the leftover, with
+    # the two figures.
     strict = writeable(reset)
-    strict["calibration"]["held_out_leftover_stops_rgb"] = [1e-4, 0.0, 1e-4]
+    strict["calibration"]["held_out_leftover_common_stops"] = 1e-4
+    strict["calibration"]["held_out_leftover_chromatic_stops"] = 0.0
     _, report = out.clone_with_changes(
         colour_model=strict
     ).calibrate_uncalibrated_images(images)
     assert report["image_outcomes"][2] == "not_calibrated"
-    errors = report["image_record_standard_errors_stops_rgb"]
+    errors = report["image_channel_offset_standard_errors_stops"]
     assert report["not_calibrated_reasons"] == [
         None,
         None,
         {
             "reason": "standard_error",
-            "channel": "G",
-            "standard_error_stops": float(errors[2, 1]),
+            "part": "channel_offsets",
+            "standard_error_stops": float(errors[2]),
             "held_out_leftover_stops": 0.0,
         },
         None,
@@ -526,8 +533,11 @@ def test_clone_with_changes_sets_a_model_by_hand_with_full_validation(calibrated
     identity["image_exposure_offsets"] = np.zeros(4, dtype=np.float32)
     identity["image_channel_offsets_rgb"] = np.zeros((4, 3), dtype=np.float32)
     identity["image_status"] = np.zeros(4, dtype=np.uint8)
-    identity["image_record_standard_errors_rgb"] = np.full(
-        (4, 3), np.nan, dtype=np.float32
+    identity["image_exposure_offset_standard_errors"] = np.full(
+        4, np.nan, dtype=np.float32
+    )
+    identity["image_channel_offset_standard_errors"] = np.full(
+        4, np.nan, dtype=np.float32
     )
     with pytest.raises(ValueError, match="colour_model"):
         out.clone_with_changes(colour_model=identity)

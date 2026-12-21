@@ -167,7 +167,7 @@ A writer with the photographs that reads the point again
 
 | Area | Version 18 | Version 19 |
 |------|------------|------------|
-| `colour_model/` section | Not defined | In every file: the colour model's metadata and six columns, per image an exposure offset, three channel offsets, a status and the standard error of the record, per camera a vignetting curve per channel and its covered radius ([Colour model](#11-colour-model-version-19)) |
+| `colour_model/` section | Not defined | In every file: the colour model's metadata and seven columns, per image an exposure offset, three channel offsets, a status and the standard errors of the exposure offset and of the channel offsets, per camera a vignetting curve per channel and its covered radius ([Colour model](#11-colour-model-version-19)) |
 | `content_hash.json.zst` | No `colour_model_xxh128` key | `colour_model_xxh128` in every file, folded into `content_xxh128` last, after `measurements_xxh128` where the file has one |
 
 A version 16, 17 or 18 file has no `colour_model/` section and reads as a
@@ -473,9 +473,10 @@ reconstruction.sfmr (ZIP archive)
     ├── camera_response_status.{C}.uint8.zst               # (version 20+) Response status code per camera, indexing camera_response_status_names
     ├── camera_vignetting_covered_radii.{C}.float32.zst    # Covered radius per camera
     ├── camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst # Vignetting coefficients per camera and channel
+    ├── image_channel_offset_standard_errors.{N}.float32.zst # Standard error of each image's channel offsets, stops (NaN where not known)
     ├── image_channel_offsets_rgb.{N}.3.float32.zst        # Channel offsets per image, stops
+    ├── image_exposure_offset_standard_errors.{N}.float32.zst # Standard error of each image's exposure offset, stops (NaN where not known)
     ├── image_exposure_offsets.{N}.float32.zst             # Exposure offset per image, stops
-    ├── image_record_standard_errors_rgb.{N}.3.float32.zst # Standard error of each image's record, stops (NaN where not known)
     ├── image_status.{N}.uint8.zst                         # Status code per image, indexing image_status_names
     └── metadata.json.zst                                  # The model's definition, the status legends, the calibration record
 ```
@@ -747,7 +748,7 @@ in the `content_xxh128` entry below.
 - `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba`, and the patch surface's `patch_height_codes_y_x` and `patch_surface_status` (version 18+; in that order, after `patch_bitmaps_y_x_rgba`, or after `normal_confidence` or `metadata.json` when the bitmaps are absent, and before `patch_u_halfvec_xyz`) — only when they are present.
 - `tracks_xxh128`: The `tracks/` section hash. `feature_indexes` is present for a `sift_files` file and absent for an `embedded_patches` one. `keypoints_xy` participates in either mode (only a version 16 `sift_files` file may lack it) in its lexicographic slot (after `image_indexes`, before `metadata.json`). The optional `observation_confidence` column participates when present, in its lexicographic slot (after `metadata.json`, before `observation_counts`). `reference_observations` participates when present (exactly when `points3d/metadata.json` has `has_uv_frames`), in its lexicographic slot, after `point_indexes`. The patch surface's `patch_visibility_y_x_bits` (version 18+) participates when present, after `observation_counts` and before `plain_bitmap_zncc_deficit` (before `point_indexes` without the observation readings). The eight observation-reading columns participate when `has_observation_readings` is set, each in its lexicographic slot: `blur_matched_bitmap_zncc_deficit` first, before `feature_indexes`; `plain_bitmap_zncc_deficit` after `observation_counts`, before `point_indexes`; and the six `zncc_self_similarity_*` columns last, after `reference_observations`, in the order `cos_view_angle`, `ellipse_axes`, `ellipse_axes_is_at_least`, `ellipse_major_angle`, `tilt_angle`, `zoom`.
 - `measurements_xxh128`: (Optional, version 17+) The `measurements/` section hash, over the entries of every kind present in lexicographic path order: for the distance kind, `measurements/distance/distances`, `measurements/distance/endpoints_xy`, `measurements/distance/image_indexes`, `measurements/distance/labels.json`, `measurements/distance/metadata.json` and `measurements/distance/units`, in that order. Present if and only if the `measurements/` section exists, that is, if at least one kind is present.
-- `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its entries in lexicographic path order, ten in a file of version 20: `camera_response_covered_levels`, `camera_response_q2`, `camera_response_status`, `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offsets_rgb`, `image_exposure_offsets`, `image_record_standard_errors_rgb`, `image_status` and `metadata.json`; in a version 19 file, the seven of them that do not start `camera_response_`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
+- `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its entries in lexicographic path order, eleven in a file of version 20 or later: `camera_response_covered_levels`, `camera_response_q2`, `camera_response_status`, `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offset_standard_errors`, `image_channel_offsets_rgb`, `image_exposure_offset_standard_errors`, `image_exposure_offsets`, `image_status` and `metadata.json`; in a version 19 file, the eight of them that do not start `camera_response_`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
 - `derived_xxh128`: (required) The `derived/` section hash, over `depth_statistics.json.zst` then `observed_depth_histogram_counts`. Verified like every other section hash, and **not** part of `content_xxh128`. A file without it is refused.
 - `content_xxh128`: The whole-file digest over the section hashes that say what the reconstruction *is*, in the order metadata, cameras, rigs (if present), frames (if present), images, points3d, tracks, measurements (if present), colour model (version 19+). The `derived/` section is excluded (see "Derived data is verified but not identifying").
 
@@ -3771,7 +3772,8 @@ image `i` and row `k` of a per-camera entry to camera `k`.
 | `colour_model/image_exposure_offsets.{N}.float32.zst` | `(N,)` `float32` | Per image, its exposure offset `Δt`, in stops |
 | `colour_model/image_channel_offsets_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | Per image, its channel offsets `c_R`, `c_G`, `c_B`, in stops, summing to `0` |
 | `colour_model/image_status.{N}.uint8.zst` | `(N,)` `uint8` | Per image, a code into the metadata's `image_status_names` legend: `not_calibrated` or `calibrated` |
-| `colour_model/image_record_standard_errors_rgb.{N}.3.float32.zst` | `(N, 3)` `float32` | Per image and channel, the standard error of the image's record, in stops; `NaN` where it is not known |
+| `colour_model/image_exposure_offset_standard_errors.{N}.float32.zst` | `(N,)` `float32` | Per image, the standard error of its exposure offset, in stops; `NaN` where it is not known |
+| `colour_model/image_channel_offset_standard_errors.{N}.float32.zst` | `(N,)` `float32` | Per image, the standard error of each of its channel offsets, in stops; `NaN` where it is not known |
 | `colour_model/camera_vignetting_rgb_r2_r4_r6.{C}.3.3.float32.zst` | `(C, 3, 3)` `float32` | Per camera and channel (R, G, B), the vignetting coefficients `a_1`, `a_2`, `a_3` |
 | `colour_model/camera_vignetting_covered_radii.{C}.float32.zst` | `(C,)` `float32` | Per camera, its covered radius `R`, in units of the centre-to-corner distance |
 | `colour_model/camera_response_q2.{C}.float32.zst` (version 20+) | `(C,)` `float32` | Per camera, its response coefficient `b`, in stops |
@@ -3937,15 +3939,28 @@ A writer states the legend `["not_calibrated", "calibrated"]`. A reader
 resolves each stored code through the legend the file states, which names at
 least one status, only these two, and each at most once.
 
-#### The standard error of a record
+#### The standard errors of a record
 
-`image_record_standard_errors_rgb[i, ch]` is the standard error, in stops,
-of the record of image `i` in channel `ch`, the sum `Δt_i + c_i,ch`, as the
-calibration that fitted the record reported it. It says how well the record
-is known: a consumer that judges a colour difference through the record of
-an image adds it to what it expects the difference to be. A row is three
-finite values that are not negative, or three `NaN` where the standard
-error is not known. The row of an image that is not calibrated is `NaN`.
+`image_exposure_offset_standard_errors[i]` is the standard error `σ_t`, in
+stops, of the exposure offset `Δt_i` of image `i`, and
+`image_channel_offset_standard_errors[i]` the standard error `σ_x` of each
+of its channel offsets `c_i,ch`, as the calibration that fitted the record
+reported them. The channel offsets sum to zero, so their errors do too,
+and those errors are independent of the exposure offset's: the error of
+the record `Δt_i + c_i,ch` in the three channels has the covariance
+
+```
+Σ_i = σ_t² 11ᵀ + (3/2) σ_x² (I − 11ᵀ/3)
+```
+
+which gives each channel the variance `σ_t² + σ_x²`. An exposure error
+moves the three channels together, and an error of the channel offsets
+moves no channel's sum with the others. The two say how well the record is
+known: a consumer that judges a colour difference through the record of an
+image adds `vᵀ Σ_i v` to what it expects the difference to be, for a
+difference that moves by `v_ch` per stop of gain in channel `ch`. An
+image's two values are both finite and not negative, or both `NaN` where
+they are not known. Both are `NaN` for an image that is not calibrated.
 
 #### Recentring and connected sets
 
@@ -4132,8 +4147,9 @@ and a reader takes the nearest `float32` of the number it reads.)
     always has one entry per image of the file. So `point_count` and
     `observation_count` can exceed what the file holds, and the leftover is
     the figure every calibrated record of the file was judged against: a
-    record fitted on its own afterwards is kept where its standard error is
-    below it.
+    record fitted on its own afterwards is kept where its standard errors
+    are below it, that of its exposure offset below the part common to the
+    channels and that of its channel offsets below the chromatic part.
   - A file whose last calibrated image was removed holds the state
     `not_calibrated` and no figures, since it holds no record that
     calibration fitted. Its cameras keep their curves and responses.
@@ -4201,10 +4217,13 @@ the stored value at the texel; `κ_c` and `κ_x` are this calibration's
 with `A_p` and `B_p` the squared changes of plane `p`, in levels, for a
 stop of gain at the median's colour, common to the three channels and per
 channel; `S_p` is the record error of the difference carried the same way,
-the variance of the view's image's record plus `f(m) − 1` times the mean
-of those of the images of the `m` views the median is taken over, each
-image's from its `image_record_standard_errors_rgb`, the channels
-taken as independent; and `f(m)` is one plus the variance of the median
+`vᵀ Σ v` for the plane's `v_ch = u_p,ch a_ch`, `u_p` its row of the
+level-and-chroma basis and `a_ch` the stored levels per stop of channel
+`ch` at the median's colour, with `Σ` the covariance of the view's image's
+record plus `f(m) − 1` times the mean of those of the images of the `m`
+views the median is taken over, each image's from its two standard errors
+([The standard errors of a record](#the-standard-errors-of-a-record)); and
+`f(m)` is one plus the variance of the median
 of `m` independent normal values over the variance of one, for `m` other views read at the
 texel, the median of an even count being the mean of the two middle values:
 `2`, `1.5`, `2 − √3/π ≈ 1.449`, `1.298`, `1.287`, `1.215` for `m = 1` to `6`,
@@ -4224,7 +4243,9 @@ Of `S_p` it takes the part the gain leaves: the gain is read from the light
 summed over the channels, so a record error of `e_c` stops in channel `c`
 moves it by `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of the linear light at
 the median's colour, and `e_c − Σ_d ℓ_d e_d` is left in each channel, for
-the view and for each view the median is taken over. The bar and the minimum
+the view and for each view the median is taken over: `v_ch` becomes
+`u_p,ch a_ch − ℓ_ch Σ_d u_p,d a_d`, which sums to zero over the channels, so
+an exposure error leaves nothing. The bar and the minimum
 region are read from the views with no gain divided out, with the whole of
 `S_p`.
 `noise_floors_fitted` is `false` where there were too few of those
@@ -4339,9 +4360,10 @@ except for zero and `NaN`, so the format fixes those two:
   and has other bits. So a camera with no response has one spelling for its
   coefficient, `+0`, and its status says whether that zero was fitted;
 - **`NaN` is the one bit pattern `0x7FC00000`**, in
-  `image_record_standard_errors_rgb`, the only column that holds one,
+  `image_exposure_offset_standard_errors` and
+  `image_channel_offset_standard_errors`, the only columns that hold one,
   whether the row is that of an image that is not calibrated or of a
-  calibrated image whose standard error is not known.
+  calibrated image whose standard errors are not known.
 
 The identity model of a version 20 file is the version 19 identity model
 with every response coefficient and covered level `+0` and every camera's
@@ -4358,8 +4380,8 @@ not written by a conforming writer.
 A valid `colour_model/` section satisfies all of the following; the writer,
 the reader and the verifier all enforce them:
 
-- a file of version 20 or later holds all ten entries and
-  `content_hash.colour_model_xxh128`; a file of version 19 holds the seven
+- a file of version 20 or later holds all eleven entries and
+  `content_hash.colour_model_xxh128`; a file of version 19 holds the eight
   entries that do not start `colour_model/camera_response_`, none that
   does, and the hash key; a file of an older version holds neither an entry
   under `colour_model/` nor the hash key;
@@ -4385,8 +4407,8 @@ the reader and the verifier all enforce them:
   and every `NaN` has the bit pattern `0x7FC00000`;
 - an image that is not calibrated has an exposure offset of `0`, channel
   offsets of `0` and standard errors of `NaN`;
-- a calibrated image's standard errors are three finite values that are not
-  negative, or three `NaN`;
+- a calibrated image's two standard errors are finite values that are not
+  negative, or both `NaN`;
 - `calibration.state` is `calibrated` exactly when some image is calibrated,
   and the object holds exactly the keys of its state and the file's
   version, with `image_connected_sets` one entry per image, each leftover
@@ -5124,7 +5146,7 @@ describes. Other parts of this spec are implemented by:
   images carries
   ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-colour-model-of-a-reconstruction)).
   Python sees the section in the dict `read_sfmr` returns and `write_sfmr`
-  and `SfmrReconstruction.from_data` take, as `colour_model`: a dict of the nine columns under the names of
+  and `SfmrReconstruction.from_data` take, as `colour_model`: a dict of the ten columns under the names of
   their entries and `calibration`, the record as a dict with
   `image_connected_sets` as a `uint32` array and `held_out_leftover_levels_rgb`
   three numbers or `None`, or `None` where no image is
@@ -5419,12 +5441,12 @@ reads versions 1 to 15; this build reads versions 16 to 21
   response in the `model` text, in `apply` and as a fourth stage; and the
   calibration's held-out leftover in stored levels,
   `held_out_leftover_levels_rgb`, or `null`. `colour_model_xxh128` is over
-  ten entries. A version 19 file reads with the identity response on every
+  eleven entries. A version 19 file reads with the identity response on every
   camera and that leftover `null`.
 - **Version 19**: Adds the `colour_model/` section,
   in every file: per image an exposure offset, three channel offsets
   summing to zero, a status (`not_calibrated` or `calibrated`) and the
-  standard error of the record, per camera three vignetting coefficients
+  standard errors of the exposure offset and of the channel offsets, per camera three vignetting coefficients
   per channel and a covered radius past which the curve is held, all in
   stops, and a metadata object that states the model, the record of the
   last joint calibration (its connected sets, counts, held-out leftover and

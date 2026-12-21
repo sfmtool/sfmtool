@@ -13,8 +13,9 @@ use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::reconstruction::colour_model::{
     srgb_decode, srgb_encode, CameraResponse, CameraVignetting, ColourCalibration,
     ColourCalibrationOptions, ColourCalibrationState, ColourModel, DroppedColourModel,
-    ImageCalibrationOutcome, ImageColourRecord, StoredColourModel, UncalibratedImageCalibration,
-    UncalibratedImageReason, UncalibratedResponseReason, VignettingNotKeptReason,
+    ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart, ImageRecordStandardErrors,
+    StoredColourModel, UncalibratedImageCalibration, UncalibratedImageReason,
+    UncalibratedResponseReason, VignettingNotKeptReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -88,10 +89,10 @@ pub(crate) fn with_images_not_calibrated(
 ) -> SfmrReconstruction {
     let stored = recon.colour_model();
     let mut records = stored.model().images().to_vec();
-    let mut errors = stored.image_record_standard_errors_stops_rgb().to_vec();
+    let mut errors = stored.image_record_standard_errors().to_vec();
     for &image in images {
         records[image] = ImageColourRecord::IDENTITY;
-        errors[image] = [f32::NAN; 3];
+        errors[image] = ImageRecordStandardErrors::NAN;
     }
     let model = ColourModel::new(
         records,
@@ -126,7 +127,7 @@ pub(crate) fn with_response(
     .unwrap();
     let changed = StoredColourModel::new(
         model,
-        stored.image_record_standard_errors_stops_rgb().to_vec(),
+        stored.image_record_standard_errors().to_vec(),
         stored.calibration().cloned(),
     )
     .unwrap();
@@ -168,7 +169,8 @@ fn bits(model: &StoredColourModel) -> Vec<u32> {
     let columns = model.to_columns();
     (columns.image_exposure_offsets.iter())
         .chain(&columns.image_channel_offsets_rgb)
-        .chain(&columns.image_record_standard_errors_rgb)
+        .chain(&columns.image_exposure_offset_standard_errors)
+        .chain(&columns.image_channel_offset_standard_errors)
         .chain(&columns.camera_vignetting_rgb_r2_r4_r6)
         .chain(&columns.camera_vignetting_covered_radii)
         .chain(&columns.camera_response_q2)
@@ -267,7 +269,7 @@ fn the_images_not_calibrated_are_calibrated_and_the_rest_kept_bit_for_bit() {
     assert!(
         text.starts_with(
             "Calibrated 2 images of demo that were not calibrated: judged against the \
-             held-out leftover R 0."
+             held-out leftover 0."
         ),
         "{text}"
     );
@@ -479,7 +481,13 @@ fn joint_report_of(images: usize, calibrated: usize, points: usize) -> ColourCal
         held_out_leftover_chromatic_stops: 0.04,
         held_out_leftover_levels_rgb: [3.06, 2.52, 3.15],
         uncorrected_spread_stops_rgb: [0.5; 3],
-        image_record_standard_errors_stops_rgb: vec![[0.01; 3]; images],
+        image_record_standard_errors: vec![
+            ImageRecordStandardErrors {
+                exposure_offset_stops: 0.01,
+                channel_offset_stops: 0.01,
+            };
+            images
+        ],
         camera_vignetting_log2_gains_at_covered_radii_rgb: Vec::new(),
         camera_vignetting_standard_errors_stops_rgb: Vec::new(),
         camera_vignetting_f_values: Vec::new(),
@@ -746,8 +754,15 @@ fn images_report(
         observation_count: 0,
         common_texel_count: 0,
         clipped_texel_count: 0,
-        image_record_standard_errors_stops_rgb: vec![[0.0; 3]; n],
-        held_out_leftover_stops_rgb: [0.0864, 0.075, 0.1126],
+        image_record_standard_errors: vec![
+            ImageRecordStandardErrors {
+                exposure_offset_stops: 0.0,
+                channel_offset_stops: 0.0,
+            };
+            n
+        ],
+        held_out_leftover_common_stops: 0.0841,
+        held_out_leftover_chromatic_stops: 0.0472,
         options: ColourCalibrationOptions::default(),
     }
 }
@@ -759,7 +774,7 @@ fn images_report(
 fn the_images_not_calibrated_words_read_for_one_and_for_many() {
     use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated, NotCalibrated};
     let standard_error = UncalibratedImageReason::StandardError {
-        channel: 2,
+        part: ImageRecordPart::ChannelOffsets,
         standard_error_stops: 0.2,
         held_out_leftover_stops: 0.1,
     };
@@ -770,7 +785,7 @@ fn the_images_not_calibrated_words_read_for_one_and_for_many() {
             &images_report(&[NewlyCalibrated, AlreadyCalibrated], &[None, None])
         ),
         "Calibrated 1 image of bull that was not calibrated: judged against the held-out \
-         leftover R 0.086, G 0.075, B 0.113 stops, 1 image calibrated already"
+         leftover 0.084 common and 0.047 chromatic stops, 1 image calibrated already"
     );
     assert_eq!(
         images_not_calibrated_text(
@@ -797,14 +812,14 @@ fn the_images_not_calibrated_words_read_for_one_and_for_many() {
             )
         ),
         "Calibrated 2 images of bull that were not calibrated: judged against the held-out \
-         leftover R 0.086, G 0.075, B 0.113 stops, 3 images left not calibrated (1 with no \
+         leftover 0.084 common and 0.047 chromatic stops, 3 images left not calibrated (1 with no \
          view that can be compared with calibrated views, 2 whose record's standard error \
          is not below the held-out leftover), 2 images calibrated already"
     );
     assert_eq!(
         images_not_calibrated_text("bull", &images_report(&[NotCalibrated], &[Some(no_view)])),
-        "Calibrated no image of bull: judged against the held-out leftover R 0.086, G 0.075, \
-         B 0.113 stops, 1 image left not calibrated (1 with no view that can be compared \
+        "Calibrated no image of bull: judged against the held-out leftover 0.084 common and \
+         0.047 chromatic stops, 1 image left not calibrated (1 with no view that can be compared \
          with calibrated views)"
     );
 }
@@ -869,7 +884,7 @@ fn the_colour_model_s_state_reads_for_one_and_for_many() {
         vec![SHOULDER; cameras],
     )
     .unwrap();
-    let errors = vec![[f32::NAN; 3]; model.images().len()];
+    let errors = vec![ImageRecordStandardErrors::NAN; model.images().len()];
     let responses_only = StoredColourModel::new(model, errors, None).unwrap();
     assert_eq!(
         state_of(identity.with_colour_model(responses_only).unwrap()),

@@ -16,7 +16,7 @@ use crate::camera::sampler::{Sampler, SamplerChoice};
 use super::{
     CameraResponse, CameraVignetting, ColourCalibration, ColourCalibrationOptions,
     ColourCalibrationState, ColourModel, ColourModelError, ImageCalibrationOutcome,
-    ImageColourRecord, UncalibratedImageCalibration,
+    ImageColourRecord, ImageRecordStandardErrors, UncalibratedImageCalibration,
 };
 
 /// The colour model a reconstruction holds: the [`ColourModel`], per image
@@ -28,15 +28,16 @@ use super::{
 /// format's `colour_model/` section, and every other constructor makes
 /// parts that keep them. Those rules, beyond the model's own:
 ///
-/// - an image that is not calibrated has no standard error (`NaN` in each
-///   channel), and a calibrated image has three that are finite and not
-///   negative, or three `NaN` where they are not known;
+/// - an image that is not calibrated has no standard errors (both `NaN`),
+///   and a calibrated image has two, of its exposure offset and of its
+///   channel offsets, that are finite and not negative, or both `NaN` where
+///   they are not known;
 /// - the calibration record is present exactly when some image is
 ///   calibrated, with one connected set per image.
 #[derive(Debug, Clone)]
 pub struct StoredColourModel {
     model: ColourModel,
-    image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+    image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     calibration: Option<ColourCalibrationRecord>,
 }
 
@@ -44,19 +45,18 @@ impl PartialEq for StoredColourModel {
     /// Two standard errors that are both `NaN` are equal: both say the
     /// error is not known.
     fn eq(&self, other: &Self) -> bool {
-        let same = |a: &[f32; 3], b: &[f32; 3]| {
-            a.iter()
-                .zip(b)
+        let same = |a: &ImageRecordStandardErrors, b: &ImageRecordStandardErrors| {
+            (a.to_array().iter())
+                .zip(&b.to_array())
                 .all(|(a, b)| a == b || (a.is_nan() && b.is_nan()))
         };
         self.model == other.model
             && self.calibration == other.calibration
-            && self.image_record_standard_errors_stops_rgb.len()
-                == other.image_record_standard_errors_stops_rgb.len()
+            && self.image_record_standard_errors.len() == other.image_record_standard_errors.len()
             && self
-                .image_record_standard_errors_stops_rgb
+                .image_record_standard_errors
                 .iter()
-                .zip(&other.image_record_standard_errors_stops_rgb)
+                .zip(&other.image_record_standard_errors)
                 .all(|(a, b)| same(a, b))
     }
 }
@@ -69,14 +69,14 @@ impl StoredColourModel {
     pub fn identity(image_count: usize, camera_count: usize) -> Self {
         Self {
             model: ColourModel::identity(image_count, camera_count),
-            image_record_standard_errors_stops_rgb: vec![[f32::NAN; 3]; image_count],
+            image_record_standard_errors: vec![ImageRecordStandardErrors::NAN; image_count],
             calibration: None,
         }
     }
 
-    /// A stored model of a caller's parts: `model`, the standard error of
-    /// each image's record in stops per channel (`NaN` where it is not
-    /// known, and for every image that is not calibrated), and the record
+    /// A stored model of a caller's parts: `model`, the standard errors of
+    /// each image's record in stops (`NaN` where they are not known, and for
+    /// every image that is not calibrated), and the record
     /// of the joint calibration that fitted the calibrated records, `None`
     /// exactly when no image is calibrated.
     ///
@@ -88,12 +88,12 @@ impl StoredColourModel {
     /// with the rule in its message.
     pub fn new(
         model: ColourModel,
-        image_record_standard_errors_stops_rgb: Vec<[f32; 3]>,
+        image_record_standard_errors: Vec<ImageRecordStandardErrors>,
         calibration: Option<ColourCalibrationRecord>,
     ) -> Result<Self, ColourModelError> {
         let stored = Self {
             model,
-            image_record_standard_errors_stops_rgb,
+            image_record_standard_errors,
             calibration,
         };
         validate_colour_model(
@@ -135,11 +135,11 @@ impl StoredColourModel {
             .enumerate()
             .map(|(image, record)| {
                 calibration
-                    .image_record_standard_errors_stops_rgb
+                    .image_record_standard_errors
                     .get(image)
                     .copied()
                     .filter(|_| record.calibrated)
-                    .unwrap_or([f32::NAN; 3])
+                    .unwrap_or(ImageRecordStandardErrors::NAN)
             })
             .collect();
         Self::new(
@@ -205,7 +205,7 @@ impl StoredColourModel {
         }
         let (outcomes, standard_errors) = (
             calibration.image_outcomes.len(),
-            calibration.image_record_standard_errors_stops_rgb.len(),
+            calibration.image_record_standard_errors.len(),
         );
         if outcomes != images || standard_errors != images {
             return Err(ColourModelError::Stored {
@@ -219,12 +219,12 @@ impl StoredColourModel {
             .enumerate()
             .map(|(image, outcome)| match outcome {
                 ImageCalibrationOutcome::NewlyCalibrated => {
-                    calibration.image_record_standard_errors_stops_rgb[image]
+                    calibration.image_record_standard_errors[image]
                 }
                 ImageCalibrationOutcome::AlreadyCalibrated => {
-                    self.image_record_standard_errors_stops_rgb[image]
+                    self.image_record_standard_errors[image]
                 }
-                ImageCalibrationOutcome::NotCalibrated => [f32::NAN; 3],
+                ImageCalibrationOutcome::NotCalibrated => ImageRecordStandardErrors::NAN,
             })
             .collect();
         let record = self
@@ -261,12 +261,12 @@ impl StoredColourModel {
         &self.model
     }
 
-    /// Per image and channel, the standard error of the image's record
-    /// (`Δt + c_ch`) in stops, as the calibration that fitted it reported:
-    /// `NaN` where it is not known, and for an image that is not
-    /// calibrated.
-    pub fn image_record_standard_errors_stops_rgb(&self) -> &[[f32; 3]] {
-        &self.image_record_standard_errors_stops_rgb
+    /// Per image, the standard errors of the image's record in stops, of its
+    /// exposure offset and of its channel offsets, as the calibration that
+    /// fitted it reported: `NaN` where they are not known, and for an image
+    /// that is not calibrated.
+    pub fn image_record_standard_errors(&self) -> &[ImageRecordStandardErrors] {
+        &self.image_record_standard_errors
     }
 
     /// What the last joint calibration measured, or `None` where no image
@@ -303,7 +303,7 @@ impl StoredColourModel {
         };
         Self::new(
             self.model.clone(),
-            self.image_record_standard_errors_stops_rgb.clone(),
+            self.image_record_standard_errors.clone(),
             Some(ColourCalibrationRecord {
                 colour_test: test,
                 ..record.clone()
@@ -342,8 +342,8 @@ impl StoredColourModel {
         let errors = images
             .iter()
             .map(|source| {
-                source.map_or([f32::NAN; 3], |image| {
-                    self.image_record_standard_errors_stops_rgb[image]
+                source.map_or(ImageRecordStandardErrors::NAN, |image| {
+                    self.image_record_standard_errors[image]
                 })
             })
             .collect();
@@ -371,7 +371,7 @@ impl StoredColourModel {
         });
         Ok(Self {
             model,
-            image_record_standard_errors_stops_rgb: errors,
+            image_record_standard_errors: errors,
             calibration,
         }
         .without_a_record_no_image_holds())
@@ -408,9 +408,11 @@ impl StoredColourModel {
                     ColourImageStatus::NotCalibrated.code()
                 }
             })),
-            image_record_standard_errors_rgb: Array2::from_shape_fn(
-                (self.image_record_standard_errors_stops_rgb.len(), 3),
-                |(i, k)| self.image_record_standard_errors_stops_rgb[i][k],
+            image_exposure_offset_standard_errors: Array1::from_iter(
+                (self.image_record_standard_errors.iter()).map(|e| e.exposure_offset_stops),
+            ),
+            image_channel_offset_standard_errors: Array1::from_iter(
+                (self.image_record_standard_errors.iter()).map(|e| e.channel_offset_stops),
             ),
             camera_vignetting_rgb_r2_r4_r6: Array3::from_shape_fn(
                 (vignetting.len(), 3, 3),
@@ -477,8 +479,11 @@ impl StoredColourModel {
             .collect();
         Ok(Self {
             model: ColourModel::new(images, vignetting, response)?,
-            image_record_standard_errors_stops_rgb: (0..image_count)
-                .map(|i| [0, 1, 2].map(|k| columns.image_record_standard_errors_rgb[[i, k]]))
+            image_record_standard_errors: (0..image_count)
+                .map(|i| ImageRecordStandardErrors {
+                    exposure_offset_stops: columns.image_exposure_offset_standard_errors[i],
+                    channel_offset_stops: columns.image_channel_offset_standard_errors[i],
+                })
                 .collect(),
             calibration: columns.calibration.clone(),
         })
@@ -548,8 +553,11 @@ impl StoredColourModel {
             .collect();
         let errors = (0..images)
             .map(|i| match i {
-                1 | 2 => [f32::NAN; 3],
-                _ => [0.01, 0.02, 0.03].map(|e| e + i as f32 / 1024.0),
+                1 | 2 => ImageRecordStandardErrors::NAN,
+                _ => ImageRecordStandardErrors {
+                    exposure_offset_stops: 0.01 + i as f32 / 1024.0,
+                    channel_offset_stops: 0.02 + i as f32 / 1024.0,
+                },
             })
             .collect();
         Self::new(
@@ -603,7 +611,8 @@ pub(crate) fn assert_colour_model_carried(
             c.image_exposure_offsets
                 .iter()
                 .chain(&c.image_channel_offsets_rgb)
-                .chain(&c.image_record_standard_errors_rgb)
+                .chain(&c.image_exposure_offset_standard_errors)
+                .chain(&c.image_channel_offset_standard_errors)
                 .chain(&c.camera_vignetting_rgb_r2_r4_r6)
                 .chain(&c.camera_vignetting_covered_radii)
                 .chain(&c.camera_response_q2)

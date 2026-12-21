@@ -677,7 +677,7 @@ fn an_identity_record_draws_the_tile_as_rendered() {
     .unwrap();
     let model = StoredColourModel::new(
         identity,
-        stored.image_record_standard_errors_stops_rgb().to_vec(),
+        stored.image_record_standard_errors().to_vec(),
         stored.calibration().cloned(),
     )
     .unwrap();
@@ -724,7 +724,7 @@ fn with_exposures_raised(recon: &SfmrReconstruction, stops: f32) -> SfmrReconstr
     .unwrap();
     let raised = StoredColourModel::new(
         model,
-        stored.image_record_standard_errors_stops_rgb().to_vec(),
+        stored.image_record_standard_errors().to_vec(),
         stored.calibration().cloned(),
     )
     .unwrap();
@@ -749,7 +749,7 @@ fn with_exposure_raised(
     .unwrap();
     let raised = StoredColourModel::new(
         model,
-        stored.image_record_standard_errors_stops_rgb().to_vec(),
+        stored.image_record_standard_errors().to_vec(),
         stored.calibration().cloned(),
     )
     .unwrap();
@@ -1243,7 +1243,7 @@ fn a_response_with_identity_records_draws_every_tile_as_rendered() {
     .unwrap();
     let model = StoredColourModel::new(
         identity,
-        stored.image_record_standard_errors_stops_rgb().to_vec(),
+        stored.image_record_standard_errors().to_vec(),
         stored.calibration().cloned(),
     )
     .unwrap();
