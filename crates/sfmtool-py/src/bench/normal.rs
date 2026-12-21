@@ -147,9 +147,12 @@ fn view_detail_dict<'py>(py: Python<'py>, view: &GridPlaneView) -> PyResult<Boun
     )?;
     d.set_item(
         "shift",
-        cell_vectors(cells.map(|c| c.shift)).into_pyarray(py),
+        cell_vectors(cells.map(|c| c.shift.unwrap_or([f64::NAN; 2]))).into_pyarray(py),
     )?;
-    d.set_item("zncc", cell_grid(cells.map(|c| c.zncc)).into_pyarray(py))?;
+    d.set_item(
+        "zncc",
+        cell_grid(cells.map(|c| c.zncc.unwrap_or(f64::NAN))).into_pyarray(py),
+    )?;
     d.set_item(
         "curvature",
         cell_grid(cells.map(|c| c.curvature)).into_pyarray(py),
@@ -258,14 +261,26 @@ fn render_detail_dict<'py>(
     )?;
     c.set_item(
         "position",
-        cell_vectors(std::array::from_fn(|k| cells[k].position)).into_pyarray(py),
+        cell_vectors(std::array::from_fn(|k| {
+            cells[k].position.unwrap_or([f64::NAN; 3])
+        }))
+        .into_pyarray(py),
     )?;
+    // A number a cell left unmeasured is `NaN` in its `(3, 3)` array, as a
+    // numpy array holds no `None`.
+    let unmeasured = |value: Option<f64>| value.unwrap_or(f64::NAN);
     for (name, value) in [
-        ("residual_px", std::array::from_fn(|k| cells[k].residual_px)),
-        ("sigma_px", std::array::from_fn(|k| cells[k].sigma_px)),
+        (
+            "residual_px",
+            std::array::from_fn(|k| unmeasured(cells[k].residual_px)),
+        ),
+        (
+            "sigma_px",
+            std::array::from_fn(|k| unmeasured(cells[k].sigma_px)),
+        ),
         (
             "normal_variance",
-            std::array::from_fn(|k| cells[k].normal_variance),
+            std::array::from_fn(|k| unmeasured(cells[k].normal_variance)),
         ),
         (
             "precision_weight",
@@ -330,12 +345,9 @@ fn render_detail_dict<'py>(
     let plane = &render.plane;
     let iteration = &render.iteration;
     let p = PyDict::new(py);
-    p.set_item("centroid", PyArray1::from_vec(py, plane.centroid.to_vec()))?;
-    p.set_item(
-        "fitted_normal",
-        PyArray1::from_vec(py, plane.fitted_normal.to_vec()),
-    )?;
-    p.set_item("normal", PyArray1::from_vec(py, plane.normal.to_vec()))?;
+    p.set_item("centroid", maybe_vector(py, plane.centroid))?;
+    p.set_item("fitted_normal", maybe_vector(py, plane.fitted_normal))?;
+    p.set_item("normal", maybe_vector(py, plane.normal))?;
     p.set_item("determinacy", plane.determinacy.name())?;
     p.set_item(
         "free_axis",
@@ -343,15 +355,12 @@ fn render_detail_dict<'py>(
     )?;
     p.set_item(
         "scatter_eigenvalues",
-        PyArray1::from_vec(py, plane.scatter_eigenvalues.to_vec()),
+        maybe_vector(py, plane.scatter_eigenvalues),
     )?;
     p.set_item("anisotropy", plane.anisotropy)?;
     p.set_item("n_eff", plane.n_eff)?;
     p.set_item("plane_rms", plane.plane_rms)?;
-    p.set_item(
-        "precision_deg",
-        PyArray1::from_vec(py, plane.precision_deg.to_vec()),
-    )?;
+    p.set_item("precision_deg", plane.precision_deg.to_vec())?;
     p.set_item("score", iteration.score)?;
     p.set_item("normal_precision_deg", iteration.normal_precision_deg)?;
     p.set_item("gated", iteration.gated)?;
@@ -490,10 +499,7 @@ pub(super) fn maybe_vector<'py, const N: usize>(
 fn attempt_dict<'py>(py: Python<'py>, attempt: &GrownPlaneAttempt) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("tilt_start", tilt_start_name(attempt.tilt_start))?;
-    d.set_item(
-        "stage_zncc",
-        PyArray1::from_vec(py, attempt.stage_zncc.clone()),
-    )?;
+    d.set_item("stage_zncc", attempt.stage_zncc.clone())?;
     d.set_item("shift", PyArray1::from_vec(py, attempt.shift.to_vec()))?;
     d.set_item("normal", PyArray1::from_vec(py, attempt.normal.to_vec()))?;
     d.set_item("grid_zncc", attempt.grid_zncc)?;
@@ -908,18 +914,22 @@ fn finite_difference_normal(
 /// ``view_cells`` (per observation, ``[row][col]`` registration words:
 /// ``"fitted"``, ``"refused_curvature"``, ``"refused_zncc"``,
 /// ``"not_attempted"``, ``"refused_bound"``, ``"refused_outlier"``),
-/// ``plane_rms`` and ``plane_offset`` (scene units, ``NaN`` where there is no
+/// ``plane_rms`` and ``plane_offset`` (scene units, ``None`` where there is no
 /// plane), ``working_resolution``, ``iterations`` (renders made), and
 /// ``score_before`` and ``score_after`` (the acceptance score at the start
-/// and at the last render kept), ``normal_precision_deg`` (the last kept
+/// and at the last render kept, ``None`` where no view scored),
+/// ``normal_precision_deg`` (the last kept
 /// render's plane's predicted precision in degrees, along its weaker in-plane
-/// axis under both axes and along the fixed one under one axis, ``NaN``
+/// axis under both axes and along the fixed one under one axis, ``None``
 /// with no axis fixed), ``view_baseline_deg`` (the largest angle between two
-/// ``in`` sightings' directions from the patch centre) and ``trace``, one
+/// ``in`` sightings' directions from the patch centre, ``None`` with fewer
+/// than two) and ``trace``, one
 /// dict per render in order with ``score``, ``determinacy``, ``in_plane``,
 /// ``normal_precision_deg``, ``gated`` (the precision bar stopped its turn),
 /// ``proposed_normal`` (the normal its turn reaches, or ``None``),
-/// ``largest_move_px`` (grid px, ``NaN`` with no turn) and ``taken``.
+/// ``largest_move_px`` (grid px, ``None`` with no turn) and ``taken``;
+/// ``score`` and ``normal_precision_deg`` are ``None`` where the render
+/// measured none.
 ///
 /// With ``record_detail=True`` (default ``False``; the result is the same
 /// either way) ``estimate`` also carries ``detail``, one dict per render in
@@ -938,7 +948,8 @@ fn finite_difference_normal(
 /// 2 margin, channels)``), ``score`` (its windowed ZNCC term of the
 /// acceptance score, or ``None``), per cell as ``(3, 3)`` arrays
 /// ``whole_shift`` (``(3, 3, 2)``, ``NaN`` where the search did not finish),
-/// ``shift`` (``(3, 3, 2)`` sub-pixel, ``NaN`` with no peak), ``zncc``,
+/// ``shift`` (``(3, 3, 2)`` sub-pixel, ``NaN`` with no peak), ``zncc``
+/// (``NaN`` with no peak),
 /// ``curvature`` and ``fit_weight`` (the cell's IRLS weight in the view's
 /// fit), ``reading`` and ``status`` (``[row][col]`` registration words
 /// before and after the view's fit), and ``fit`` (``None`` or ``model``,
@@ -946,15 +957,19 @@ fn finite_difference_normal(
 /// ``b`` ``(2,)``). ``cells`` holds ``status`` (plane-fit words), ``position``
 /// (``(3, 3, 3)``), and ``(3, 3)`` arrays ``residual_px``, ``sigma_px``,
 /// ``normal_variance``, ``precision_weight``, ``tukey_weight``, ``weight``
-/// and ``ray_count``. ``rays`` lists every cell's rays, one row each:
+/// and ``ray_count``; a cell the render left unpositioned is ``NaN`` in
+/// ``position``, ``residual_px``, ``sigma_px`` and ``normal_variance``, as a
+/// numpy array holds no ``None``. ``rays`` lists every cell's rays, one row each:
 /// ``cell`` (``row * 3 + col``), ``observation``, ``image``, ``pixel``
 /// (``(n, 2)``), ``origin`` and ``direction`` (``(n, 3)``) and ``floor_px``.
 /// ``plane`` holds ``centroid``, ``fitted_normal`` (the least-variance
-/// direction, whatever the verdict), ``normal`` (the verdict's), the
+/// direction, whatever the verdict), ``normal`` (the verdict's), each
+/// ``None`` where no cell was positioned, the
 /// ``determinacy`` word with ``free_axis``, ``scatter_eigenvalues``
 /// (ascending, the in-plane scatter the verdict reads), ``anisotropy``,
-/// ``n_eff``, ``plane_rms``, ``precision_deg`` (``(2,)``, weaker and stronger
-/// axis), and the render's trace entry: ``score``,
+/// ``n_eff``, ``plane_rms`` (these four ``None`` where no cell was
+/// positioned), ``precision_deg`` (a list of two, weaker and stronger axis,
+/// each ``None`` where unmeasured), and the render's trace entry: ``score``,
 /// ``normal_precision_deg``, ``gated``, ``proposed_normal``,
 /// ``largest_move_px`` and ``taken``.
 ///
@@ -1143,8 +1158,8 @@ fn grid_plane_normal(
 /// or would have given, or ``None``), ``turn_sigma_ratio`` (``turn_deg``
 /// over ``sigma_weak_deg``, 0 where that is not finite, or ``None``),
 /// ``agreement`` (the mean ``grid_zncc`` at the final plane of the views
-/// ``"joined"`` and ``"shift_only"``, a ``NaN`` score left out; ``NaN`` when
-/// none has a score), ``precision`` (``None`` when no
+/// ``"joined"`` and ``"shift_only"``, a view with no score left out; ``None``
+/// when none has a score), ``precision`` (``None`` when no
 /// view joined, else ``sigma_weak_deg`` and ``sigma_strong_deg`` from every
 /// kept estimate's information summed, ``discounted_sigma_weak_deg`` and
 /// ``discounted_sigma_strong_deg`` with each kept pair's halved, and
@@ -1169,12 +1184,13 @@ fn grid_plane_normal(
 /// grown alone), ``outcome`` (``"matched"`` or ``"left_out"``),
 /// ``combined_normal`` (the plane of the views picked so far, this one among
 /// them, or ``None`` for a try that left the view out),
-/// ``combined_sigma_deg`` (``NaN`` then) and ``attempts``, each
-/// with ``stage_zncc`` (a float64 array, one score per stage,
+/// ``combined_sigma_deg`` (``None`` then) and ``attempts``, each
+/// with ``stage_zncc`` (a list, one score per stage, ``None`` where a stage
+/// read none,
 /// ending at the window stage a growth stopped early at, the whole-grid
 /// stage's the last round's), ``shift``,
 /// ``normal`` (the growth's own plane), ``grid_zncc`` and ``sigma_deg`` (its
-/// own weakest ``σ``), both ``NaN`` for a growth that stopped early;
+/// own weakest ``σ``), both ``None`` for a growth that stopped early;
 /// ``grid_zncc`` is read on the grid laid at the growth's plane with
 /// ``turned_support``, and can differ slightly from the last ``stage_zncc``,
 /// ``refusal`` (``None`` when it was taken, else ``"under_floor"`` or
@@ -1197,11 +1213,12 @@ fn grid_plane_normal(
 /// ``picks`` has one dict per pick of
 /// the selection: ``observation``, ``image``,
 /// ``angle_deg``, ``offset_direction`` (``(2,)``, in the starting patch frame),
-/// ``scale_px``, ``predicted_weak`` (the smallest eigenvalue of the
-/// information predicted with it added, ``NaN`` for a pick made by angle
+/// ``scale_px`` (``None`` where the anchor does not project),
+/// ``predicted_weak`` (the smallest eigenvalue of the
+/// information predicted with it added, ``None`` for a pick made by angle
 /// alone, in the first rung), ``matched``, ``rung`` (the rung it was picked
 /// for, from 0), ``partner`` (the observation of the other view of its joint
-/// growth, or ``None``) and ``sigma_after_deg`` (``NaN`` when it was not
+/// growth, or ``None``) and ``sigma_after_deg`` (``None`` when it was not
 /// matched). A joint growth's two views are both in ``picks``.
 /// ``pairs`` has one dict per pair: ``observations``, ``images``,
 /// ``angle_deg`` (between the two views), ``normal``, ``relative_shift``,

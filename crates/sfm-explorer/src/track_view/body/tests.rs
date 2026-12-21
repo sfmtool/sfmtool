@@ -1537,12 +1537,17 @@ fn finite_diff_normal_runs_in_the_layout_the_choice_names() {
     let (state, _, _, mut panel, ctx) = on_the_bench();
     panel.split_settings.overlap_fraction = 0.25;
     let texts = painted(&mut panel, &ctx, &state, Vec::new());
-    for shown in ["Cross layout", "25% overlap"] {
-        assert!(
-            texts.iter().any(|t| t == shown),
-            "{shown} is not drawn: {texts:?}"
-        );
-    }
+    assert!(
+        texts.iter().any(|t| t == "Cross layout"),
+        "the layout is not drawn: {texts:?}"
+    );
+    // The box paints its value and its suffix as two texts.
+    assert!(
+        texts
+            .windows(2)
+            .any(|w| w[0] == "25" && w[1] == "% overlap"),
+        "the overlap is not drawn as 25%: {texts:?}"
+    );
 
     let at = menu_entry_pos(&mut panel, &ctx, &state, "Cross layout");
     at_pointer(&mut panel, &ctx, &state, at, true);

@@ -33,3 +33,9 @@ branch `params-crate`, outside that change.
   their readers.
 - Risk: low; the readers of those fields are the bench, the viewer's Track
   View and their tests.
+
+> _Status (2026-12-21): **Done** — decided as the first proposal: a number a
+> normal step leaves unmeasured is an `Option` in its report (`None` in
+> Python, `null` on the wire), and the normal reports' fields and their
+> readers are converted, with `specs/drafts/operations.md` § "Values" saying
+> so; branch `normal-step-naming`._

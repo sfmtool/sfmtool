@@ -407,7 +407,7 @@ def run_grown(row, track, edited, ds, grown_options, to_cam, gt):
                 "attempts": [
                     {
                         "tilt_start": a["tilt_start"],
-                        "stage_zncc": a["stage_zncc"].tolist(),
+                        "stage_zncc": list(a["stage_zncc"]),
                         "shift": a["shift"].tolist(),
                         "own_deg": error(a["normal"]),
                         "grid_zncc": a["grid_zncc"],

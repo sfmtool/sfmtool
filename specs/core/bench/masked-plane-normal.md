@@ -178,21 +178,21 @@ pub struct MaskedPlaneFit {
     pub reference: Option<usize>,    // observation the cells are cut from
     pub views: Vec<usize>,           // the observations read against it
     pub side: u32,                   // samples a side of the read square
-    pub spacing: f64,                // scene units per sample
+    pub spacing: Option<f64>,        // scene units per sample; None: no view saw the plane
     pub cells_per_side: u32,
     pub outcome: MaskedPlaneOutcome,
     pub rounds: u32,                 // rounds that fitted a tilt
     pub steps_deg: Vec<f64>,         // the angle each of them stepped
     pub normal: [f64; 3],            // the answer, facing as the given normal
     pub masked_turn_deg: f64,        // from start_normal to normal
-    pub sigma_weak_deg: f64,         // the last fit's σ, weakest and strongest
-    pub sigma_strong_deg: f64,
-    pub chi2_per_dof: f64,
-    pub noise_scale: f64,
+    pub sigma_weak_deg: Option<f64>, // the last fit's σ, weakest and strongest; None with no fit
+    pub sigma_strong_deg: Option<f64>,
+    pub chi2_per_dof: Option<f64>,   // None with no fit
+    pub noise_scale: Option<f64>,    // None with no fit
     pub fit_views: usize,
     pub member_cells: usize,
-    pub patch: MaskedPlaneShares,    // class shares over the patch's square
-    pub read: MaskedPlaneShares,     // and over the read square
+    pub patch: Option<MaskedPlaneShares>, // class shares over the patch's square; None: the reference sees none of it
+    pub read: Option<MaskedPlaneShares>,  // and over the read square
     pub renders: u32,
     pub samples: u64,
     pub warm_start: MaskedPlaneWarmStart,

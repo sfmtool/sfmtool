@@ -208,9 +208,9 @@ class _SolveStrips:
         self._all = images
         self._views = {i: (images, i) for i in range(len(images))}
 
-    def refine(self, point_ids) -> float:
+    def refine(self, point_ids) -> float | None:
         """Turn the listed points to their grown-plane normals and return the
-        mean agreement over the turned ones (``nan`` when none has one).
+        mean agreement over the turned ones (``None`` when none has one).
 
         Runs ``sfmtool.bench.refine_normals`` on the listed points, converting a
         ``sift_files`` recon to ``embedded_patches`` first, since the run reads
@@ -247,7 +247,7 @@ class _SolveStrips:
                 if pid in index:
                     self._refined_frames[pid] = cloud[index[pid]]
             self._refined = refined
-        return float(report["mean_agreement"])
+        return report["mean_agreement"]
 
     def _frame(self, pid: int) -> OrientedPatch | None:
         """The point's patch frame: the one ``refine`` left it with, else the

@@ -451,8 +451,16 @@ report struct, gives that struct's schema. The schema of a param and of a
 value carries its unit and, where two different quantities share a unit,
 the quantity it is, and it says which values are optional: a value that a
 run can leave null, such as a calibration's colour test where none was read
-([The colour steps' values](#the-colour-steps-values)). A pipeline's check
-reads both ([Pipelines](#pipelines)). The `Op` trait's `type Values` is
+([The colour steps' values](#the-colour-steps-values)). A number a run can
+leave unmeasured is an `Option` in the report struct, `None` in Python and
+`null` on the wire, never `NaN`: the normal steps' reports already hold
+theirs that way (`NormalEstimate::FiniteDifferenceGrid`'s `off_plane`, the
+grid-plane step's scores and plane, the grown plane's `agreement()`, the
+pairwise-flow normal's `sigma_deg` and `mean_chi2` with no combined normal,
+`RefineNormalsReport::mean_agreement`), so the derive placed on them in step
+2 writes no `"nan"`. A `NaN` stays only where it is a computed value, or a
+missing sample in a raster or per-cell array that numpy carries as a float
+array. A pipeline's check reads both ([Pipelines](#pipelines)). The `Op` trait's `type Values` is
 bound to such a struct ([The `Op` trait](#the-op-trait)), and `DynOp::run`
 returns the values as the dynamic JSON-like value beside the output objects.
 

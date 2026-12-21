@@ -66,9 +66,10 @@ fn a_textured_plane_from_a_near_start_is_fitted_by_the_masked_fit_alone() {
     assert!(fit.outcome.converged(), "{fit}");
     let after = degrees(patch_frame_of(&turned).normal(), truth());
     assert!(after < 0.5, "{after}° off\n{fit}");
-    assert!(fit.patch.mask > 0.9, "{fit}");
-    assert!(fit.patch.off < 0.05, "{fit}");
-    assert!(fit.sigma_weak_deg < 1.0, "{fit}");
+    let patch = fit.patch.expect("the reference sees the patch");
+    assert!(patch.mask > 0.9, "{fit}");
+    assert!(patch.off < 0.05, "{fit}");
+    assert!(fit.sigma_weak_deg.is_some_and(|s| s < 1.0), "{fit}");
     assert!(fit.renders > 0 && fit.samples > 0);
     assert_eq!(fit.views.len(), 3);
 }
@@ -143,11 +144,12 @@ fn another_surface_beside_the_patch_is_left_out_of_the_mask() {
     let after = degrees(patch_frame_of(&turned).normal(), n);
     assert!(after < 1.0, "{after}° off\n{fit}");
     // A sixth or more of the read square is the other surface.
-    let elsewhere = fit.read.off + fit.read.no_height;
-    assert!(elsewhere > 0.1, "{fit}: {:?}", fit.read);
-    assert!(fit.read.mask < 0.9, "{:?}", fit.read);
+    let read = fit.read.expect("the reference sees the read square");
+    let elsewhere = read.off + read.no_height;
+    assert!(elsewhere > 0.1, "{fit}: {read:?}");
+    assert!(read.mask < 0.9, "{read:?}");
     assert!(
-        fit.patch.mask > 0.9,
+        fit.patch.expect("the reference sees the patch").mask > 0.9,
         "the patch's own square is on its plane: {:?}",
         fit.patch
     );

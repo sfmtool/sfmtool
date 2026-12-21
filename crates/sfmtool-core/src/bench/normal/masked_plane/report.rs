@@ -189,7 +189,8 @@ pub enum MaskedPlaneWarmStart {
 }
 
 /// How much of a square the cells of each class cover: shares of the
-/// square's cells the reference sees, each `NaN` when it sees none.
+/// square's cells the reference sees. A report holds none where the
+/// reference sees no cell of the square.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaskedPlaneShares {
     pub member: f64,
@@ -276,9 +277,9 @@ pub struct MaskedPlaneFit {
     /// The other observations read against it.
     pub views: Vec<usize>,
     /// Samples along one side of the read square, and scene units per
-    /// sample.
+    /// sample; `0` and `None` where no view saw the plane.
     pub side: u32,
-    pub spacing: f64,
+    pub spacing: Option<f64>,
     /// Cells along one side.
     pub cells_per_side: u32,
     pub outcome: MaskedPlaneOutcome,
@@ -292,25 +293,28 @@ pub struct MaskedPlaneFit {
     pub masked_turn_deg: f64,
     /// `σ` of the last fitted tilt along its weakest and strongest
     /// directions, degrees: the tilt's covariance from the fit inflated by
-    /// its χ² per degree of freedom where that is over 1. `NaN` with no fit.
-    pub sigma_weak_deg: f64,
-    pub sigma_strong_deg: f64,
-    /// The last fit's χ² per degree of freedom; `NaN` with no fit.
-    pub chi2_per_dof: f64,
+    /// its χ² per degree of freedom where that is over 1; infinite where the
+    /// covariance is not finite. `None` with no fit.
+    pub sigma_weak_deg: Option<f64>,
+    pub sigma_strong_deg: Option<f64>,
+    /// The last fit's χ² per degree of freedom; `None` with no fit.
+    pub chi2_per_dof: Option<f64>,
     /// The factor the last fitted round inflated its cells' height σ by: the
     /// square root of the patch's central cells' median χ² per degree of
-    /// freedom, at least 1. `NaN` with no fit.
-    pub noise_scale: f64,
+    /// freedom, at least 1. `None` with no fit.
+    pub noise_scale: Option<f64>,
     /// How many views the last fit read.
     pub fit_views: usize,
     /// The member cells of the mask the last fit read.
     pub member_cells: usize,
     /// The classes' shares over the patch's own square: a mask share well
     /// under 1 says the patch holds more than one plane ("too large"), and a
-    /// large `off` share says it holds several surfaces or curves.
-    pub patch: MaskedPlaneShares,
+    /// large `off` share says it holds several surfaces or curves. `None`
+    /// where the reference sees no cell of the patch's square, as with no
+    /// fit.
+    pub patch: Option<MaskedPlaneShares>,
     /// The same over the whole read square.
-    pub read: MaskedPlaneShares,
+    pub read: Option<MaskedPlaneShares>,
     /// How many views were rendered, and how many samples, over the call.
     pub renders: u32,
     pub samples: u64,
@@ -432,20 +436,23 @@ impl std::fmt::Display for MaskedPlaneFit {
                 write!(f, ", the per-cell state given not used as {why}")?
             }
         }
-        if self.sigma_weak_deg.is_finite() {
+        if let (Some(weak), Some(strong)) = (self.sigma_weak_deg, self.sigma_strong_deg) {
+            if weak.is_finite() {
+                write!(
+                    f,
+                    "; \u{3c3} {weak:.2}\u{b0} weakest, {strong:.2}\u{b0} strongest"
+                )?;
+            }
+        }
+        write!(f, "; {} member cells", self.member_cells)?;
+        if let Some(patch) = &self.patch {
             write!(
                 f,
-                "; \u{3c3} {:.2}\u{b0} weakest, {:.2}\u{b0} strongest",
-                self.sigma_weak_deg, self.sigma_strong_deg
+                ", mask {:.0}% of the patch, {:.0}% of it off the plane",
+                100.0 * patch.mask,
+                100.0 * patch.off
             )?;
         }
-        write!(
-            f,
-            "; {} member cells, mask {:.0}% of the patch, {:.0}% of it off the plane",
-            self.member_cells,
-            100.0 * self.patch.mask,
-            100.0 * self.patch.off
-        )?;
         write!(f, ", masked turn {:.1}\u{b0}", self.masked_turn_deg)?;
         match self.surface {
             None => Ok(()),

@@ -802,13 +802,13 @@ pub enum GridPlaneAcceptance { WindowedZncc, None }
 
 // One render of the loop, in the report's trace.
 pub struct GridPlaneIteration {
-    pub score: f64,                           // acceptance score at this render
+    pub score: Option<f64>,                   // acceptance score at this render; None: no view scored
     pub determinacy: NormalDeterminacy,
     pub in_plane: usize,
-    pub normal_precision_deg: f64,            // the plane's predicted precision
+    pub normal_precision_deg: Option<f64>,    // the plane's predicted precision; None: no axis fixed
     pub gated: bool,                          // the precision gate stopped its turn
     pub proposed_normal: Option<[f64; 3]>,    // the normal its turn reaches
-    pub largest_move_px: f64,                 // grid px, NaN with no turn
+    pub largest_move_px: Option<f64>,         // grid px, None with no turn
     pub taken: bool,                          // whether the loop took the turn
 }
 
@@ -819,16 +819,16 @@ pub struct GridPlaneCells {
     pub cell_rays: [u32; 9],
     pub cell_weight: [f64; 9],
     pub view_cells: Vec<[CellStatus; 9]>,     // per observation, each cell's registration status
-    pub plane_rms: f64,                       // scene units
-    pub plane_offset: f64,                    // plane from the centre along the normal, scene units
+    pub plane_rms: Option<f64>,               // scene units; None: no plane
+    pub plane_offset: Option<f64>,            // plane from the centre along the normal, scene units; None: no plane
     pub working_resolution: u32,              // the grid side every render was made on
     pub iterations: u8,                       // renders made
     pub stop: LoopStop,                       // the piecewise loop's stop reasons
-    pub score_before: f64,                    // acceptance score at the start
-    pub score_after: f64,                     // and at the last render kept
+    pub score_before: Option<f64>,            // acceptance score at the start; None: no view scored
+    pub score_after: Option<f64>,             // and at the last render kept
     pub outcome: GridPlaneOutcome,            // Turned, Undetermined or Unstable
-    pub normal_precision_deg: f64,            // the last kept render's plane's
-    pub view_baseline_deg: f64,               // widest angle between two `in` sightings
+    pub normal_precision_deg: Option<f64>,    // the last kept render's plane's
+    pub view_baseline_deg: Option<f64>,       // widest angle between two `in` sightings; None with fewer than two
     pub trace: Vec<GridPlaneIteration>,       // every render, in order
     pub detail: Option<Box<GridPlaneDetail>>, // with record_detail; None without
 }
@@ -873,8 +873,8 @@ pub struct GridPlaneView {
 
 pub struct GridPlaneViewCell {
     pub whole_shift: Option<[i64; 2]>,        // best whole shift; None: the search did not finish
-    pub shift: [f64; 2],                      // sub-pixel, NaN with no peak
-    pub zncc: f64,
+    pub shift: Option<[f64; 2]>,              // sub-pixel, None with no peak
+    pub zncc: Option<f64>,                    // None: the search did not run to its end
     pub curvature: f64,
     pub reading: CellStatus,                  // from the cell's own reading
     pub status: CellStatus,                   // after the view's affine fit
@@ -890,10 +890,10 @@ pub struct GridPlaneViewFit {
 pub struct GridPlaneCell {
     pub rays: Vec<GridPlaneRay>,              // the reference's, then each view's, in row order
     pub status: CellPlaneStatus,
-    pub position: [f64; 3],
-    pub residual_px: f64,
-    pub sigma_px: f64,                        // the residual, floored
-    pub normal_variance: f64,                 // along the normal the weights were computed with
+    pub position: Option<[f64; 3]>,           // None: the cell was not positioned, as are the next three
+    pub residual_px: Option<f64>,
+    pub sigma_px: Option<f64>,                // the residual, floored
+    pub normal_variance: Option<f64>,         // along the normal the weights were computed with
     pub precision_weight: f64,                // its inverse
     pub tukey_weight: f64,
     pub weight: f64,                          // precision × Tukey
@@ -909,15 +909,15 @@ pub struct GridPlaneRay {
 }
 
 pub struct GridPlanePlane {
-    pub centroid: [f64; 3],
-    pub fitted_normal: [f64; 3],              // least-variance direction, whatever the verdict
-    pub normal: [f64; 3],                     // the verdict's normal, NaN under none
+    pub centroid: Option<[f64; 3]>,           // None here and below: no cell was positioned
+    pub fitted_normal: Option<[f64; 3]>,      // least-variance direction, whatever the verdict
+    pub normal: Option<[f64; 3]>,             // the verdict's normal, None under none
     pub determinacy: NormalDeterminacy,       // with the free axis under one
-    pub scatter_eigenvalues: [f64; 3],        // ascending, the in-plane scatter the verdict reads
-    pub anisotropy: f64,
-    pub n_eff: f64,
-    pub plane_rms: f64,
-    pub precision_deg: [f64; 2],              // weaker and stronger in-plane axis
+    pub scatter_eigenvalues: Option<[f64; 3]>, // ascending, the in-plane scatter the verdict reads
+    pub anisotropy: Option<f64>,
+    pub n_eff: Option<f64>,
+    pub plane_rms: Option<f64>,
+    pub precision_deg: [Option<f64>; 2],      // weaker and stronger in-plane axis
 }
 
 /// The localizer with every per-view gate off, which is what both steps run.
@@ -4351,9 +4351,9 @@ lists of the `.matches` cell-status words, `"fitted"`, `"refused_curvature"`,
 `"refused_zncc"`, `"not_attempted"`, `"refused_bound"`, `"refused_outlier"`),
 `plane_rms`, `plane_offset`, `working_resolution`, `iterations`,
 `score_before`, `score_after`, `normal_precision_deg`, `view_baseline_deg`
-and `trace`, a list of dicts with `score`, `determinacy`, `in_plane`,
+(each of these six `None` where the step left it unmeasured) and `trace`, a list of dicts with `score`, `determinacy`, `in_plane`,
 `normal_precision_deg`, `gated`, `proposed_normal` (an array or `None`),
-`largest_move_px` and `taken`. `grid_plane_normal(..., record_detail=True)`
+`largest_move_px` (`None` with no turn) and `taken`. `grid_plane_normal(..., record_detail=True)`
 adds `detail` to that estimate, a list of one dict per render: the layout
 (`working_resolution`, `margin`, `reach`, `cell_bounds`, `cell_centres` as
 `(3, 3, 2)`), `patch_frame` (`center`, `u_axis`, `v_axis`, `normal`,
@@ -4361,16 +4361,18 @@ adds `detail` to that estimate, a list of one dict per render: the layout
 `(R, R, channels)` float32 array, `NaN` off the photograph), `views` (each
 with `observation`, `image`, `tile` of side `R + 2 margin`, `score`,
 `whole_shift` and `shift` as `(3, 3, 2)` arrays, `NaN` where not read,
-`zncc`, `curvature` and `fit_weight` as `(3, 3)` arrays, `reading` and
+`zncc` (`NaN` where not read), `curvature` and `fit_weight` as `(3, 3)` arrays, `reading` and
 `status` as `[row][col]` registration words, and `fit`, `None` or `model`
 (`"affine"`, `"similarity"` or `"shift"`) with `a` and `b`), `cells`
 (`status` words, `position` `(3, 3, 3)`, and `(3, 3)` arrays `residual_px`,
 `sigma_px`, `normal_variance`, `precision_weight`, `tukey_weight`, `weight`
-and `ray_count`), `rays` (one row per ray: `cell`, `observation`, `image`,
+and `ray_count`, a cell left unpositioned `NaN` in `position`, `residual_px`,
+`sigma_px` and `normal_variance`, as a numpy array holds no `None`), `rays` (one row per ray: `cell`, `observation`, `image`,
 `pixel` `(n, 2)`, `origin` and `direction` `(n, 3)`, `floor_px`) and `plane`
 (`centroid`, `fitted_normal`, `normal`, `determinacy`, `free_axis`,
-`scatter_eigenvalues`, `anisotropy`, `n_eff`, `plane_rms`, `precision_deg`
-`(2,)`, and the render's trace entry: `score`, `normal_precision_deg`,
+`scatter_eigenvalues`, `anisotropy`, `n_eff`, `plane_rms`, each `None` where
+no cell was positioned, `precision_deg`, a list of two numbers each `None`
+where unmeasured, and the render's trace entry: `score`, `normal_precision_deg`,
 `gated`, `proposed_normal`, `largest_move_px` and `taken`).
 
 `grown_plane_normal` takes every `GrownPlaneNormalOptions` setting as a
@@ -4383,7 +4385,7 @@ list of ints), `outcome` (`"turned"`, `"none_joined"` or `"weak_turn"`),
 `normal` (an array, the plane found under `"weak_turn"` too, or `None` when
 no view joined), `turn_deg` and `turn_sigma_ratio` (the turn to that plane
 and its ratio to `sigma_weak_deg`, or `None`), `agreement`
-(`GrownPlaneSequence::agreement`, `NaN` when no view has a score),
+(`GrownPlaneSequence::agreement`, `None` when no view has a score),
 `precision` (`None`, or `sigma_weak_deg`, `sigma_strong_deg`,
 `discounted_sigma_weak_deg`, `discounted_sigma_strong_deg` and
 `low_confidence`), `turned`, `joined`, `left_out`, `shift_only`, `matched`,
@@ -4396,17 +4398,17 @@ one dict per observation whose `kind` names the `GrownPlaneView`:
 `"no_keypoint"`), `distance` and `held_zncc`; and `"not_attempted"`. `trace` holds one dict per try with
 `observation`, `image`, `angle_deg`, `outcome` (`"matched"` or
 `"left_out"`), `combined_normal`, `combined_sigma_deg` and `attempts`, each
-with `stage_zncc` (a float64 array), `shift`, `normal`,
-`grid_zncc`, `sigma_deg` (both `NaN` for a growth that stopped early at a
+with `stage_zncc` (a list, `None` for a stage that read no score), `shift`,
+`normal`, `grid_zncc`, `sigma_deg` (both `None` for a growth that stopped early at a
 window stage), `refusal` (`None`, `"under_floor"` or `"stopped_early"`),
 `tilt_start` (`"starting"` or `"combined"`, the plane the growth started
 from), `stage_turn_deg` (a float64 array, each fitted window stage's turn,
 degrees) and `grid_rounds` (one dict per whole-grid round, with `cap_deg`,
 infinite with no cap, `turn_deg` and `zncc`). `picks` holds one dict per pick of the selection, with
 `observation`, `image`, `angle_deg`, `offset_direction`, `scale_px`,
-`predicted_weak` (`NaN` for a pick of the first rung, made by angle alone),
+`predicted_weak` (`None` for a pick of the first rung, made by angle alone),
 `matched`, `rung` (the selection's rung, from 0) and
-`sigma_after_deg` (`NaN` when not matched); `pairs` one per pair of
+`sigma_after_deg` (`None` when not matched); `pairs` one per pair of
 views matched against each other, with `observations`, `images`,
 `angle_deg`, `normal`, `relative_shift`, `zncc`, `sigma_deg`, `distance`,
 `kept`, `refusal` (`None`, a `reason` word or `"view_left_out"`) and

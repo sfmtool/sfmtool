@@ -232,7 +232,7 @@ pub(super) fn rounds_dict<'py>(
 /// turned) and ``rounds``, one dict per round in the order run, with
 /// ``plane_normal`` (the plane the crops were rendered on, facing the views),
 /// ``sample_spacing`` (scene units per grid sample) and ``samples_per_patch``
-/// (both ``NaN`` where no view saw the plane), ``crop_half_width`` (grid
+/// (both ``None`` where no view saw the plane), ``crop_half_width`` (grid
 /// samples), ``crops``, ``pairs``, ``radii``, ``outcome`` (that round's,
 /// on that round alone), ``chosen_radius``, ``normal`` (the round's answer,
 /// facing the views, or ``None``), ``sigma_deg``, ``from_mean_view_deg`` and
@@ -244,7 +244,7 @@ pub(super) fn rounds_dict<'py>(
 /// ``coverage``; ``"too_oblique"`` with ``image`` and ``angle_deg``; or
 /// ``"not_attempted"``. ``pairs`` has one dict per pair read, in observation
 /// order: ``observations``, ``images``, ``angle_deg`` (between the two
-/// views), ``level`` (the pyramid level read), ``half_width`` (of the square
+/// views, ``None`` where either crop has no centre), ``level`` (the pyramid level read), ``half_width`` (of the square
 /// read, samples at that level) and ``fits``, one per radius, ``None`` where
 /// the pair has no fit there, else a dict with ``normal``, ``sigma_deg``
 /// (the larger of ``sigma_texture_deg`` and ``sigma_residual_deg``),
@@ -252,7 +252,7 @@ pub(super) fn rounds_dict<'py>(
 /// samples), ``rms_residual``, ``residual_variance``, ``determined`` and
 /// ``combined``. ``radii`` has one dict per radius: ``radius``, ``normal``
 /// (``None`` with no determined pair), ``sigma_deg`` and ``mean_chi2``
-/// (``NaN`` where there is none), ``pairs_fitted``, ``pairs_determined`` and
+/// (``None`` where there is none), ``pairs_fitted``, ``pairs_determined`` and
 /// ``pairs_combined``. Vectors are float64 arrays.
 ///
 /// ``progress``, a :class:`sfmtool.progress.Progress`, receives the step's

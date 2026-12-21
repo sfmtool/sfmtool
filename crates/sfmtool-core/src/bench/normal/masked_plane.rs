@@ -952,17 +952,19 @@ fn masked_pass(
         reference: chosen.first().map(|&k| attempted[k].0),
         views: chosen.iter().skip(1).map(|&k| attempted[k].0).collect(),
         side: fitted.grid.map_or(0, |g| g.side as u32),
-        spacing: fitted.grid.map_or(f64::NAN, |g| g.spacing),
+        spacing: fitted.grid.map(|g| g.spacing),
         cells_per_side: fitted.grid.map_or(0, |g| g.per_side as u32),
         outcome: fitted.outcome,
         rounds: fitted.steps.len() as u32,
         steps_deg: fitted.steps,
         normal: answer.into(),
         masked_turn_deg: angle_deg(start, answer),
-        sigma_weak_deg: fitted.sigmas[0],
-        sigma_strong_deg: fitted.sigmas[1],
-        chi2_per_dof: fitted.last.map_or(f64::NAN, |f| f.chi2_per_dof),
-        noise_scale: fitted.noise_scale,
+        sigma_weak_deg: crate::bench::normal::measured(fitted.sigmas[0]),
+        sigma_strong_deg: crate::bench::normal::measured(fitted.sigmas[1]),
+        chi2_per_dof: fitted
+            .last
+            .and_then(|f| crate::bench::normal::measured(f.chi2_per_dof)),
+        noise_scale: crate::bench::normal::measured(fitted.noise_scale),
         fit_views: fitted.last.map_or(0, |f| f.views),
         member_cells: fitted.member_cells,
         patch: fitted.patch,
@@ -1332,8 +1334,8 @@ struct Fitted {
     last: Option<TiltFit>,
     member_cells: usize,
     noise_scale: f64,
-    patch: MaskedPlaneShares,
-    read: MaskedPlaneShares,
+    patch: Option<MaskedPlaneShares>,
+    read: Option<MaskedPlaneShares>,
     grid: Option<CellGrid>,
     renders: u32,
     samples: u64,
@@ -1361,36 +1363,25 @@ fn mean_over(values: &[f64], selected: &[bool]) -> f64 {
 }
 
 /// The shares of each class over the cells `within` holds that the
-/// reference sees.
-fn shares(analysis: &Analysis, within: &[bool]) -> MaskedPlaneShares {
+/// reference sees; `None` where it sees none of them.
+fn shares(analysis: &Analysis, within: &[bool]) -> Option<MaskedPlaneShares> {
     let seen: Vec<usize> = (0..within.len())
         .filter(|&k| within[k] && analysis.classes[k] != MaskedPlaneCellClass::Unseen)
         .collect();
+    if seen.is_empty() {
+        return None;
+    }
     let n = seen.len() as f64;
-    let share = |f: &dyn Fn(usize) -> bool| {
-        if seen.is_empty() {
-            f64::NAN
-        } else {
-            seen.iter().filter(|&&k| f(k)).count() as f64 / n
-        }
-    };
+    let share = |f: &dyn Fn(usize) -> bool| seen.iter().filter(|&&k| f(k)).count() as f64 / n;
     let class = |c: MaskedPlaneCellClass| share(&|k| analysis.classes[k] == c);
-    MaskedPlaneShares {
+    Some(MaskedPlaneShares {
         member: class(MaskedPlaneCellClass::Member),
         off: class(MaskedPlaneCellClass::Off),
         no_height: class(MaskedPlaneCellClass::NoHeight),
         unknown: class(MaskedPlaneCellClass::Unknown),
         mask: share(&|k| analysis.mask[k]),
-    }
+    })
 }
-
-const NO_SHARES: MaskedPlaneShares = MaskedPlaneShares {
-    member: f64::NAN,
-    off: f64::NAN,
-    no_height: f64::NAN,
-    unknown: f64::NAN,
-    mask: f64::NAN,
-};
 
 impl Reader<'_, '_> {
     /// The read square's axes on the plane of unit `normal`: `v` the
@@ -1597,8 +1588,8 @@ impl Fitted {
             last: None,
             member_cells: 0,
             noise_scale: f64::NAN,
-            patch: NO_SHARES,
-            read: NO_SHARES,
+            patch: None,
+            read: None,
             grid,
             renders: 0,
             samples: 0,

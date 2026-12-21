@@ -145,8 +145,8 @@ impl PairwiseFlowRounds {
 
 pub struct PairwiseFlowRound {
     pub plane_normal: [f64; 3],          // the plane rendered on, facing the views
-    pub sample_spacing: f64,             // scene units per grid sample; NaN: no view saw the plane
-    pub samples_per_patch: f64,          // by the rule, or fewer under the crop cap; NaN: no view saw the plane
+    pub sample_spacing: Option<f64>,     // scene units per grid sample; None: no view saw the plane
+    pub samples_per_patch: Option<f64>,  // by the rule, or fewer under the crop cap; None: no view saw the plane
     pub crop_half_width: u32,            // grid samples; 0: no view saw the plane
     pub crops: Vec<PairwiseFlowCrop>,    // one per observation of the track
     pub pairs: Vec<PairwiseFlowPair>,    // the pairs read, in observation order
@@ -177,7 +177,7 @@ pub enum PairwiseFlowCrop {
 pub struct PairwiseFlowPair {
     pub observations: [usize; 2],        // the flow is read from the first's crop to the second's
     pub images: [u32; 2],
-    pub angle_deg: f64,                  // between the two views, from the point
+    pub angle_deg: Option<f64>,          // between the two views, from the point; None: a crop has no centre
     pub level: u32,                      // the crops' pyramid level the pair is read at
     pub half_width: u32,                 // the square read, samples at that level
     pub fits: Vec<Option<PairwiseFlowFit>>, // one per radius
@@ -198,8 +198,8 @@ pub struct PairwiseFlowFit {
 pub struct PairwiseFlowRadius {
     pub radius: f64,                     // patch half-extents
     pub normal: Option<[f64; 3]>,        // the combined normal; None: no determined pair
-    pub sigma_deg: f64,                  // NaN with no combined normal
-    pub mean_chi2: f64,                  // NaN with fewer than two determined pairs
+    pub sigma_deg: Option<f64>,          // None with no combined normal
+    pub mean_chi2: Option<f64>,          // None with fewer than two determined pairs
     pub pairs_fitted: usize,
     pub pairs_determined: usize,
     pub pairs_combined: usize,
@@ -734,7 +734,7 @@ turned to face the point's mean viewing direction:
    Its σ is the inverse square root of the summed weights, in degrees.
 3. **χ²**: the mean over the determined pairs, those outside the window
    included, of (angle from the combined normal / that pair's σ)², taken only
-   where at least two pairs are determined; with fewer it is `NaN`.
+   where at least two pairs are determined; with fewer there is none.
 
 A radius has **enough evidence** when at least two pairs are determined there,
 so that their agreement can be tested. The chosen radius is the largest radius

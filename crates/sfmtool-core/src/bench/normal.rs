@@ -840,6 +840,20 @@ fn principal_direction(points: &[Point3<f64>]) -> Option<Vector3<f64>> {
     (spread.values[2] > 0.0).then_some(spread.directions[2])
 }
 
+/// `value` as a report states it: `None` where the step left it unmeasured,
+/// which the step's own arithmetic marks with `NaN`. A report never carries
+/// `NaN` for "not measured", so that Python reads `None` and a JSON writer
+/// `null`.
+pub(crate) fn measured(value: f64) -> Option<f64> {
+    (!value.is_nan()).then_some(value)
+}
+
+/// [`measured`] for a vector of `N` numbers measured together: `None` where
+/// any of them is `NaN`.
+pub(crate) fn measured_all<const N: usize>(values: [f64; N]) -> Option<[f64; N]> {
+    values.iter().all(|v| !v.is_nan()).then_some(values)
+}
+
 /// `normal` with its component along the unit `line` removed, normalized: the
 /// normal nearest it that is perpendicular to the line. `None` where the two
 /// are parallel.
