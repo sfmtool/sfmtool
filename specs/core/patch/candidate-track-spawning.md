@@ -134,10 +134,13 @@ pub fn spawn_candidate_tracks(
 Before spawning anything, the call checks the batch and returns a `SpawnError`
 for an `offsets_uv` or `patch_views` whose length differs from `parents`
 (`OffsetsLength`, `PatchViewsLength`), a parent index out of range for the
-cloud (`ParentOutOfRange`), a parent at infinity (`ParentAtInfinity`), and a
-patch view out of range for `views` (`ViewOutOfRange`). `check_spawn_requests`
-runs the same checks alone, so the binding refuses a malformed batch before it
-builds the image pyramids. The localization and the refinement read the
+cloud (`ParentOutOfRange`), a parent at infinity (`ParentAtInfinity`), a
+patch view out of range for `views` (`ViewOutOfRange`), and a candidate whose
+patch views' photographs differ in channel count, as a grey and a colour
+photograph do (`ChannelCounts`), since the localization and the refinement
+compare a candidate's views with each other. `check_spawn_requests` runs the
+same checks alone but the last, which needs the photographs, so the binding
+refuses a malformed batch before it builds the image pyramids. The localization and the refinement read the
 photographs through `pool`, and a read that fails is
 `SpawnError::Photograph`, with nothing spawned. A `search` whose localizer
 buffers cannot be allocated is `SpawnError::OutOfMemory`, with the bytes asked

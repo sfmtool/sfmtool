@@ -162,6 +162,18 @@ pub enum SpawnError {
         view: u32,
         views: usize,
     },
+    /// `patch_views[candidate]` names image `view`, whose photograph has
+    /// `channels` channels, where its first image, `first_view`, has a
+    /// photograph of `first_channels`: the localization and the refinement
+    /// compare a candidate's views with each other, which needs one channel
+    /// count.
+    ChannelCounts {
+        candidate: usize,
+        view: u32,
+        channels: u32,
+        first_view: u32,
+        first_channels: u32,
+    },
     /// A photograph could not be read, or `progress` was cancelled
     /// (`PhotographReadError::Cancelled`).
     Photograph(PhotographReadError),
@@ -207,6 +219,18 @@ impl std::fmt::Display for SpawnError {
                 "patch_views[{candidate}] contains image index {view} out of range for \
                  this scene's {views} views"
             ),
+            SpawnError::ChannelCounts {
+                candidate,
+                view,
+                channels,
+                first_view,
+                first_channels,
+            } => write!(
+                f,
+                "patch_views[{candidate}] contains image index {view}, whose photograph has \
+                 {channels} channels, where its first image index, {first_view}, has a \
+                 photograph of {first_channels}; a candidate's views must have one channel count"
+            ),
             SpawnError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
             SpawnError::OutOfMemory { bytes } => write!(
                 f,
@@ -219,14 +243,16 @@ impl std::fmt::Display for SpawnError {
 impl std::error::Error for SpawnError {}
 
 /// Check a [`spawn_candidate_tracks`] batch of `views` images before any of
-/// it runs, returning the refusal that call would. [`spawn_candidate_tracks`]
-/// runs this itself; a caller with costly work to do before that call, such as
-/// building the image pyramids, can run it first to refuse a malformed batch
-/// before that work.
+/// it runs, returning the refusal that call would for anything but the
+/// photographs' channel counts, which need the views themselves.
+/// [`spawn_candidate_tracks`] runs this itself; a caller with costly work to
+/// do before that call, such as building the image pyramids, can run it first
+/// to refuse a malformed batch before that work.
 ///
 /// # Errors
 ///
-/// The [`SpawnError`] that [`spawn_candidate_tracks`] would return.
+/// The [`SpawnError`] that [`spawn_candidate_tracks`] would return, but
+/// [`SpawnError::ChannelCounts`].
 pub fn check_spawn_requests(
     views: usize,
     cloud: &PatchCloud,
@@ -301,7 +327,9 @@ pub fn check_spawn_requests(
 ///
 /// A [`SpawnError`], with nothing spawned, when `offsets_uv` or `patch_views`
 /// is not parallel to `parents`, a parent index is out of range for `cloud` or
-/// names a patch at infinity, or a patch view is out of range for `views`; and
+/// names a patch at infinity, a patch view is out of range for `views`, or the
+/// photographs of one candidate's patch views differ in channel count, as a
+/// grey and a colour photograph do ([`SpawnError::ChannelCounts`]); and
 /// [`SpawnError::Photograph`] when a read of a photograph failed, and
 /// [`SpawnError::OutOfMemory`] when a localizer search buffer, sized by
 /// [`SpawnParams::search`], cannot be allocated.
@@ -317,6 +345,24 @@ pub fn spawn_candidate_tracks(
     progress: &Progress<'_>,
 ) -> Result<SpawnedTracks, SpawnError> {
     check_spawn_requests(views.len(), cloud, parents, offsets_uv, patch_views)?;
+    // The localizer picks no reference among views of mixed channel counts,
+    // and the refinement refuses them, so a candidate's views must agree.
+    let channels = |view: u32| views[view as usize].source.channels();
+    for (candidate, vs) in patch_views.iter().enumerate() {
+        let Some(&first_view) = vs.first() else {
+            continue;
+        };
+        let first_channels = channels(first_view);
+        if let Some(&view) = vs.iter().find(|&&v| channels(v) != first_channels) {
+            return Err(SpawnError::ChannelCounts {
+                candidate,
+                view,
+                channels: channels(view),
+                first_view,
+                first_channels,
+            });
+        }
+    }
     let n = parents.len();
 
     let mut out = SpawnedTracks::with_capacity(n);
@@ -424,7 +470,8 @@ pub fn spawn_candidate_tracks(
         )
         .map_err(|e| {
             SpawnError::Photograph(e.expect_photograph(
-                "the refinement's views are the localizer's kept views, one seed each",
+                "the refinement's views are the localizer's kept views, one seed each, \
+                 of one channel count",
             ))
         })?
         .into_iter()

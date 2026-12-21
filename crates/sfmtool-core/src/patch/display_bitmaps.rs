@@ -36,8 +36,11 @@ use crate::{progress_note, SfmrReconstruction};
 /// bench commit and `--add-patch-bitmaps` use ([`render_patch_cloud_bitmaps`]):
 /// each point's tile from the reference observation `recon` stores for it, or,
 /// for a point at `-1`, from the observation the reference-view rule picks. A
-/// photograph that cannot be read, or is not the size its camera says, is left
-/// out of every patch's views rather than failing the operation; a point whose
+/// photograph that cannot be read, is not the size its camera says, or has
+/// another channel count than the first photograph kept (which only an image
+/// a caller put in `photographs` itself can have, since the cache decodes
+/// every file to RGB), is left out of every patch's views rather than failing
+/// the operation; a point whose
 /// reference observation's photograph is left out, or a point at `-1` that two
 /// readable views do not see, gets a zero row. A read of a photograph that
 /// was handed back and then fails fails the call: one whose tiles the cache
@@ -118,7 +121,7 @@ pub fn render_patch_bitmap_column(
         // A photograph that is not the size its camera says would be sampled
         // at the wrong pixels, so it is left out like an unreadable one. The
         // size is the layout's, which a read's pixels are checked against.
-        let sources: Vec<Option<Arc<TiledPhotograph>>> = found
+        let mut sources: Vec<Option<Arc<TiledPhotograph>>> = found
             .into_iter()
             .zip(&intrinsics)
             .map(|(source, camera)| {
@@ -126,6 +129,16 @@ pub fn render_patch_bitmap_column(
                     .filter(|source| source.layout().level_size(0) == (camera.width, camera.height))
             })
             .collect();
+        // The reference-view rule compares a point's views with each other,
+        // so a photograph of another channel count than the first kept is
+        // left out too. The cache decodes every file to RGB; only an image a
+        // caller put in the cache itself can differ.
+        let channels = sources.iter().flatten().next().map(|s| s.channels());
+        for source in &mut sources {
+            if source.as_ref().map(|s| s.channels()) != channels {
+                *source = None;
+            }
+        }
         let read = sources.iter().filter(|p| p.is_some()).count();
         let mut note = format!("{read} of {total} read");
         if tally.reused > 0 {
@@ -187,7 +200,8 @@ pub fn render_patch_bitmap_column(
         CloudRenderError::Cancelled => PhotographReadError::Cancelled,
         CloudRenderError::Photograph(e) => e,
         // The cloud, the keypoints checked above and one view per image all
-        // come from `recon`, so they agree with it.
+        // come from `recon`, so they agree with it, and the views kept have
+        // one channel count.
         e => unreachable!("a display render of a reconstruction's own frames: {e}"),
     });
     let column = match rendered {

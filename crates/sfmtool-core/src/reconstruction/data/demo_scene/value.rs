@@ -417,7 +417,7 @@ impl DemoScene {
                 ::image::ImageError::IoError(std::io::Error::other(e.to_string())),
             ),
             // The cloud, the keypoints and one view per image all come from
-            // `recon`, so they agree with it.
+            // `recon`, so they agree with it, and every photograph is RGB.
             e => unreachable!("the demo scene's bitmaps of its own frames: {e}"),
         })?;
         recon.point_set.patch_bitmaps_y_x_rgba = Some(Arc::new(column.bitmaps));

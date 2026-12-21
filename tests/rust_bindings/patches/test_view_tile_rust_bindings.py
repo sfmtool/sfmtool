@@ -185,6 +185,29 @@ def test_render_bitmaps_stores_the_tile_of_the_reference_observation(ground_trut
         np.testing.assert_array_equal(bitmaps[p], expected, err_msg=f"point {p}")
 
 
+def test_render_bitmaps_refuses_a_point_to_pick_for_in_photographs_of_mixed_channels(
+    ground_truth,
+):
+    """The reference-view rule compares a point's views with each other, so a
+    point at ``-1`` seen in a grey and a colour photograph is a ValueError, not
+    a panic; with ``referenced_only`` the rule does not run, and the render
+    goes ahead."""
+    recon, images = ground_truth
+    unreferenced = recon.clone_with_changes(
+        reference_observations=np.full(recon.point_count, -1, dtype=np.int32)
+    )
+    mixed = list(images)
+    mixed[0] = np.ascontiguousarray(images[0][:, :, 0])
+    cloud = unreferenced.patches
+    with pytest.raises(ValueError, match="has no reference observation"):
+        cloud.render_bitmaps(unreferenced, mixed, resolution=RESOLUTION)
+    bitmaps, refs = cloud.render_bitmaps(
+        unreferenced, mixed, resolution=RESOLUTION, referenced_only=True
+    )
+    assert np.all(refs == -1)
+    assert not bitmaps.any()
+
+
 def test_refine_keypoints_bitmap_is_the_tile_of_its_reference_image(ground_truth):
     recon, images = ground_truth
     cloud = recon.patches

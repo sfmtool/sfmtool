@@ -809,3 +809,55 @@ fn a_measured_patchs_bitmap_follows_its_surface_and_no_other_row_changes() {
         assert!(differ > r * r / 2, "point {point}: {differ} texels moved");
     }
 }
+
+/// A photograph a caller put in the cache with another channel count than
+/// the first photograph kept is left out of every patch's views, as an
+/// unreadable one is, since the reference-view rule compares a point's views
+/// with each other: the render draws the rest and names no observation of
+/// that image as a reference.
+#[test]
+fn a_photograph_of_another_channel_count_is_left_out() {
+    use crate::camera::image::ImageU8;
+
+    let mut recon = seoul_bull();
+    // Every point at `-1`, so the rule runs on each.
+    recon.point_set.reference_observations = None;
+    let cache = PhotographCache::new(PhotographCacheOptions {
+        budget_bytes: 1 << 30,
+        ..Default::default()
+    });
+    // Image 1 is grey: its photograph's first channel.
+    let grey_image = 1;
+    let path = recon
+        .workspace_dir
+        .join(&recon.image_set.images[grey_image].name);
+    let rgb = ImageU8::read_rgb(&path).expect("the photograph reads");
+    let grey: Vec<u8> = rgb.data().iter().step_by(3).copied().collect();
+    cache.insert(
+        &path,
+        ImageU8::new(rgb.width(), rgb.height(), 1, grey).unwrap(),
+    );
+    let column = render_patch_bitmap_column(
+        &recon,
+        &cache,
+        crate::camera::sampler::test_pool(),
+        &Progress::none(),
+    )
+    .expect("not cancelled")
+    .expect("the colour photographs are readable");
+    let set = &recon.point_set;
+    let offsets = &set.observation_offsets;
+    let mut picked = 0;
+    for (point, &k) in column.reference_observations.iter().enumerate() {
+        if k >= 0 {
+            let image = set.tracks[offsets[point] + k as usize].image_index;
+            assert_ne!(image as usize, grey_image, "point {point}");
+            picked += 1;
+        }
+    }
+    assert!(
+        picked * 2 > recon.point_count(),
+        "most points pick a reference view, {picked} of {}",
+        recon.point_count()
+    );
+}

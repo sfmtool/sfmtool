@@ -419,8 +419,10 @@ pub(crate) fn render_and_read_again(
         .as_ref()
         .map(|r| r.options);
     let sampler = reading_options.as_ref().map_or(sampler, sampler_of_options);
-    // The checks above are those of `check_cloud_render`, so the only errors
-    // left are a cancel and a photograph that could not be read.
+    // The checks above are those of `check_cloud_render`, and the render
+    // skips the points with no reference, the only ones whose views' channel
+    // counts it checks, so the only errors left are a cancel and a
+    // photograph that could not be read.
     let photograph = |e: CloudRenderError| match e {
         CloudRenderError::Cancelled => PhotographReadError::Cancelled,
         CloudRenderError::Photograph(e) => e,
