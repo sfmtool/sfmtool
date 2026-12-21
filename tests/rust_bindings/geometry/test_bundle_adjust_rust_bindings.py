@@ -350,7 +350,10 @@ def test_opt_f_recovers_equidistant_focal_past_ninety_degrees():
     s["cam"] = _equidistant_cam(f_start)
     s["points"] = s["points"] * (f_start / 130.0)
     s["trans"] = s["trans"] * (f_start / 130.0)
-    out = _run(s, opt_f=True)
+    # The data carry no noise, so the solve runs close to least squares, at a
+    # loss scale of 50 px: at 1 px the far observations' residuals, tens of
+    # pixels at the start, weigh too little for 60 iterations to finish.
+    out = _run(s, loss_scale=50.0, opt_f=True)
     assert abs(_focal(out) - 130.0) / 130.0 < 0.01, _focal(out)
     assert np.max(out["residual_norms"]) < 0.5
 
@@ -1053,7 +1056,10 @@ def test_opt_bspline_recovers_a_planted_pinhole_spline():
     cam_true = _sfmtool_pinhole_cam(f, _PLANTED_PINHOLE_BSPLINE)
     s = _wide_pinhole_scene(cam_true, f=f)
     s["cam"] = _sfmtool_pinhole_cam(f, [0.0] * 6)
-    out = _run(s, opt_bspline=True)
+    # Close to least squares, at a loss scale of 50 px, as the data carry no
+    # noise: at 1 px the trend regularization outweighs the outer
+    # coefficients' few observations and holds them about half way.
+    out = _run(s, loss_scale=50.0, opt_bspline=True)
     assert _focal(out) == f, "the focal moved with opt_f off"
     npt.assert_allclose(_bspline(out), _PLANTED_PINHOLE_BSPLINE, atol=0.01)
     assert np.max(out["residual_norms"]) < 0.5

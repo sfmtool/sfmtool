@@ -99,10 +99,11 @@ def _ref_ba_selection(
     return keep
 
 
-def _ref_scan_candidate(sc, caps, f_try, nfev, quats=None):
+def _ref_scan_candidate(sc, caps, f_try, nfev, quats=None, **kwargs):
     """One focal of the solver's scan: rescale the translations, triangulate
-    again, and run the adjustment step at the fixed focal. ``quats`` are the
-    rotations the triangulation reads, where they are not the scene's."""
+    again, and run the adjustment step at the fixed focal, with ``kwargs``
+    added to its settings. ``quats`` are the rotations the triangulation
+    reads, where they are not the scene's."""
     scale = f_try / sc.f_probe
     tv_t = sc.tvec * scale
     cam = sc.cam_at(f_try)
@@ -121,6 +122,7 @@ def _ref_scan_candidate(sc, caps, f_try, nfev, quats=None):
         max_points=caps[0], max_observations_per_image=caps[1],
         min_observations_per_image=0, min_track_length=2, order="rank",
         rank=sc.rank, images=sc.posed, free_points_cross=False, max_iters=nfev,
+        **kwargs,
     )  # fmt: skip
     out["translation_scale"] = scale
     return {"scale": scale, "triangulated": p_t, "out": out}
@@ -303,8 +305,11 @@ def test_matches_rescale_triangulation_and_adjustment(scene, caps, nfev):
             # The caps bind: no image is given more than its cap.
             live = np.asarray(out["observation_in_adjustment"])
             assert np.bincount(sc.obs_i[live]).max() == caps[1]
-    # Each focal's adjustment fits most of the reference selection's rows.
-    assert all(0.5 < fraction <= 1.0 for fraction in fractions)
+    # The adjustment at the solved focal fits most of the reference
+    # selection's rows; one at another focal, counted under the same bound,
+    # may fit few of them, but some.
+    assert 0.5 < fractions[1] <= 1.0, fractions
+    assert all(0.0 < fraction <= 1.0 for fraction in fractions), fractions
     if caps == CAPS[0] and nfev == 25:
         # The focal the poses were solved at fits best: the smallest noise
         # level and the largest inlier fraction, by a margin.
@@ -318,14 +323,19 @@ def test_the_triangulation_reads_the_rotations_as_given(scene):
     # The adjustment starts from each rotation normalised and the
     # triangulation reads it as given. A reference that triangulated from
     # normalised rotations instead gives other bits on these scenes, so the
-    # equality the test above asserts tells the two apart.
+    # equality the test above asserts tells the two apart. The consensus
+    # start, which places every point again before the first solve, is off,
+    # so that the points the adjustment starts from are the triangulation's.
     sc, caps = scene, CAPS[0]
     normalised = sc.quats / np.sqrt((sc.quats * sc.quats).sum(axis=1))[:, None]
     assert normalised[sc.posed].tobytes() != sc.quats[sc.posed].tobytes()
     f_try = sc.focals[0]
-    out = _call(sc, caps, [f_try])[0]
-    as_given = _ref_scan_candidate(sc, caps, f_try, 25)
-    from_normalised = _ref_scan_candidate(sc, caps, f_try, 25, quats=normalised)
+    no_start = {"passes": {"consensus_start": False}}
+    out = _call(sc, caps, [f_try], **no_start)[0]
+    as_given = _ref_scan_candidate(sc, caps, f_try, 25, **no_start)
+    from_normalised = _ref_scan_candidate(
+        sc, caps, f_try, 25, quats=normalised, **no_start
+    )
     assert (
         from_normalised["triangulated"].tobytes() != as_given["triangulated"].tobytes()
     )
