@@ -51,7 +51,11 @@ pub trait Params: ParamField + Default {
     fn check(&self) -> Result<(), ParamsError>;
 }
 
-pub trait NumericField: ParamField { fn limit_from_int(value: i128) -> Limit; }
+pub trait NumericField: ParamField {
+    const FINITE_BOUNDS: (f64, f64);
+    const INTEGER_BOUNDS: Option<(i128, i128)>;
+    fn limit_from_int(value: i128) -> Limit;
+}
 pub trait FloatField: NumericField {}
 
 pub struct Schema { pub fields: Vec<Field> }
@@ -295,9 +299,16 @@ newlines, each without the space after `///`, and the whole trimmed.
 
 An unknown attribute, an attribute given twice, a range that is not literal
 or is empty, an empty `label`, a malformed `show_if` or one whose first name
-is not another field of the struct, `default` on a struct's field, two fields or variants with one wire
+is not another field of the struct, `default` on a struct's field, a `range`
+limit the field's Rust type cannot hold, two fields or variants with one wire
 name, a generic type, a tuple struct, a tuple variant and `#[param]` on the
-type itself are compile errors at the attribute's span. The derive needs `Default` on a struct;
+type itself are compile errors at the attribute's span. A limit outside the
+type is found by a const assertion the expansion emits per limit, with
+`NumericField`'s `FINITE_BOUNDS` and `INTEGER_BOUNDS`, since the macro does
+not know the type's bounds: `#[param(range = 1e39..)] above: Option<f32>`
+fails with "the `range` limit 1e39 of field `above` is outside the values
+of its type `Option<f32>`", and `range = 300..` on a `u8` likewise. The
+derive needs `Default` on a struct;
 without it the expansion does not compile.
 
 **A float is finite unless the field says otherwise.** `check` refuses an
@@ -491,14 +502,15 @@ no start (`range = ..-2.5` gives -3.5), or to the float just below the end
 where one below rounds to the end (`range = ..-1e20`). An `f32` field's value is then the
 nearest `f32` inside the range, since a limit such as `0.7` lies between two
 `f32`s (`range = 0.7..=1.0` gives `0.70000005`, `range = -1.0..=-0.7` gives
-`-0.70000005`). The value is written as the field type writes one, so where
-an `f32` field's limit is beyond `f32`'s range the nearest `f32` is
-infinite: an `allow_non_finite` field gets `"inf"` or `"-inf"`, and any other
-is refused as outside `f32`'s range (`range = ..=-1e39`). The new value is then
-checked as `Set` checks one, and refused with `CannotEdit` if it does not
-fit: a number whose range admits no value of its type (`range = 300..` on a
-`u8`), or a struct whose own `Default` breaks its fields' ranges, which
-`check_defaults` reports too. A path
+`-0.70000005`). The value is written as the field type writes one, so an
+infinity is `"inf"` or `"-inf"`, as where only minus infinity is below an
+exclusive end at the least finite `f32`. The new value is then checked as
+`Set` checks one, and refused with `CannotEdit` if it does not fit, such as a
+struct whose own `Default` breaks its fields' ranges, which
+`check_defaults` reports too. A range limit the field's Rust type cannot
+hold is a compile error ([Attributes](#attributes)); a `Schema` built by
+hand can still hold one (`range = 300..` on a `u8`), and the sheet then
+refuses the new value, with no panic. A path
 reaches through a set optional, so on an `Option<Vec<f64>>` field
 `AddElement` adds to the list. An edit that does not fit, a range broken, a
 list edit on a bool, an index past the end, a path through an unset optional,

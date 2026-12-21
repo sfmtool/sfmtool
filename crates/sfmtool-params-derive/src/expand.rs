@@ -149,6 +149,40 @@ fn limit_tokens(limit: LimitLit, range: &RangeAttr, ty: &Type) -> TokenStream {
     }
 }
 
+/// A compile-time assertion per range limit that the field's Rust type can
+/// hold it, since a limit beyond the type is a mistake in the struct: no
+/// value of the field could reach it.
+fn limit_checks(field: &FieldInfo, range: &RangeAttr) -> TokenStream {
+    let ty = &field.ty;
+    let type_name = quote!(#ty).to_string().replace(' ', "");
+    let span = range.span;
+    let mut out = TokenStream::new();
+    for limit in [range.start, range.end].into_iter().flatten() {
+        let (fits, written) = match limit {
+            LimitLit::Int(i) => {
+                let lit = Literal::i128_suffixed(i);
+                (
+                    quote_spanned!(span=> ::sfmtool_params::__private::int_limit_fits::<#ty>(#lit)),
+                    i.to_string(),
+                )
+            }
+            LimitLit::Float(x) => {
+                let lit = Literal::f64_suffixed(x);
+                (
+                    quote_spanned!(span=> ::sfmtool_params::__private::float_limit_fits::<#ty>(#lit)),
+                    format!("{x:?}"),
+                )
+            }
+        };
+        let message = format!(
+            "the `range` limit {written} of field `{}` is outside the values of its type `{type_name}`",
+            field.name
+        );
+        out.extend(quote_spanned!(span=> const _: () = ::core::assert!(#fits, #message);));
+    }
+    out
+}
+
 fn option_tokens(value: Option<TokenStream>) -> TokenStream {
     match value {
         Some(v) => quote!(::core::option::Option::Some(#v)),
@@ -186,6 +220,9 @@ fn constraints_tokens(field: &FieldInfo) -> TokenStream {
 fn type_checks(field: &FieldInfo) -> TokenStream {
     let ty = &field.ty;
     let mut out = TokenStream::new();
+    if let Some(range) = &field.attrs.range {
+        out.extend(limit_checks(field, range));
+    }
     if let Some(span) = field.attrs.log_scale {
         out.extend(quote_spanned!(span=> ::sfmtool_params::__private::require_numeric::<#ty>();));
     }

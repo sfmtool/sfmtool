@@ -7,8 +7,8 @@
 use serde_json::{json, Value};
 
 use crate::{
-    apply_edit, Edit, Field, FieldType, FloatWidth, ParamPath, RowContent, Schema, Sheet, ShowIf,
-    Variant,
+    apply_edit, Edit, Field, FieldType, FloatWidth, Limit, ParamPath, Range, RowContent, Schema,
+    Sheet, ShowIf, Variant,
 };
 
 fn field(name: &'static str, field_type: FieldType, default: Value) -> Field {
@@ -200,4 +200,51 @@ fn an_edit_through_an_unset_optional_is_refused() {
     apply_edit(&schema, &mut value, &maybe, Edit::SetPresent(true)).unwrap();
     apply_edit(&schema, &mut value, &path, Edit::Set(json!(1.0))).unwrap();
     assert_eq!(value, json!({ "maybe": { "a": 1.0 } }));
+}
+
+#[test]
+fn a_new_value_for_a_range_its_type_cannot_hold_is_refused() {
+    // The derive refuses these ranges at compile time; a schema built by
+    // hand can still hold them, and the sheet refuses the new value.
+    let mut on_f32 = field(
+        "gain",
+        FieldType::Optional(Box::new(FieldType::Float {
+            width: FloatWidth::F32,
+        })),
+        Value::Null,
+    );
+    on_f32.range = Some(Range {
+        start: Some(Limit::Float(1e39)),
+        end: None,
+        end_inclusive: false,
+    });
+    let mut on_u8 = field(
+        "count",
+        FieldType::List(Box::new(FieldType::Integer { min: 0, max: 255 })),
+        json!([]),
+    );
+    on_u8.range = Some(Range {
+        start: Some(Limit::Integer(300)),
+        end: None,
+        end_inclusive: false,
+    });
+    let schema = Schema {
+        fields: vec![on_f32, on_u8],
+    };
+    let original = json!({ "gain": null, "count": [] });
+    let refused = |at: &str, edit: Edit| {
+        let mut value = original.clone();
+        let error = apply_edit(&schema, &mut value, &ParamPath::root().key(at), edit).unwrap_err();
+        assert_eq!(value, original);
+        error.to_string()
+    };
+    assert_eq!(
+        refused("gain", Edit::SetPresent(true)),
+        "`gain`: the new value would not fit its field: `gain`: inf is not finite, and this \
+         field takes only finite numbers"
+    );
+    assert_eq!(
+        refused("count", Edit::AddElement),
+        "`count`: the new value would not fit its field: `count`: 255 is outside the range 300.."
+    );
 }

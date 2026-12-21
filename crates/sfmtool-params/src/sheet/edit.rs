@@ -148,8 +148,9 @@ fn cannot_edit(path: &ParamPath, reason: &str) -> ParamsError {
 /// start (the float just below `end` where `end - 1.0` rounds to `end`). An
 /// `f32` field's value is then the nearest `f32` inside the range, since
 /// a limit such as `0.7` lies between two `f32`s. A value that still does
-/// not fit, such as a struct whose own defaults break its fields' ranges or
-/// a number whose range admits no value of its type, is refused.
+/// not fit, such as a struct whose own defaults break its fields' ranges,
+/// or in a schema built by hand a number whose range its type cannot hold
+/// (the derive refuses such a range at compile time), is refused.
 fn new_value(
     item: &FieldType,
     constraints: &Constraints,
@@ -181,16 +182,7 @@ fn new_value(
             // non-finite number as "inf" or "-inf" where `Value::from` would
             // write null.
             match width {
-                FloatWidth::F32 => {
-                    let y = nearest_f32_in(x, range);
-                    if y.is_finite() || constraints.allow_non_finite {
-                        y.to_field_value()
-                    } else {
-                        // A limit beyond `f32`'s range: the finite `x`, which
-                        // the `f32` reader refuses as outside that range.
-                        x.to_field_value()
-                    }
-                }
+                FloatWidth::F32 => nearest_f32_in(x, range).to_field_value(),
                 FloatWidth::F64 => x.to_field_value(),
             }
         }

@@ -221,6 +221,21 @@ pub mod __private {
         Limit::Float(value)
     }
 
+    /// Whether an integer `range` limit is a value of a field of type `T`:
+    /// within an integer type's bounds, or a float type's finite values.
+    pub const fn int_limit_fits<T: NumericField>(value: i128) -> bool {
+        match T::INTEGER_BOUNDS {
+            Some((min, max)) => min <= value && value <= max,
+            None => float_limit_fits::<T>(value as f64),
+        }
+    }
+
+    /// Whether a float `range` limit is within a field of type `T`'s finite
+    /// values.
+    pub const fn float_limit_fits<T: NumericField>(value: f64) -> bool {
+        T::FINITE_BOUNDS.0 <= value && value <= T::FINITE_BOUNDS.1
+    }
+
     /// Compiles only for a numeric field: `log_scale` needs one.
     pub fn require_numeric<T: NumericField>() {}
 

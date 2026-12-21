@@ -421,3 +421,30 @@ fn snake_case_splits_words_and_acronyms() {
     assert_eq!(snake_case("Plane2D"), "plane2_d");
     assert_eq!(snake_case("A"), "a");
 }
+
+#[test]
+fn a_range_limit_its_type_cannot_hold_is_a_const_assertion() {
+    // The assertion fails when the crate compiles, so the test reads the
+    // expansion for it; `specs/params.md` § "Attributes" shows the error.
+    let input: DeriveInput = parse_quote! {
+        struct S {
+            #[param(range = 300..)]
+            count: u8,
+            #[param(range = 1e39..=2e39, allow_non_finite)]
+            gain: Option<f32>,
+        }
+    };
+    let expansion = expand(&input).unwrap().to_string();
+    for expected in [
+        "int_limit_fits :: < u8 > (300i128)",
+        "the `range` limit 300 of field `count` is outside the values of its type `u8`",
+        "float_limit_fits :: < Option < f32 > >",
+        "the `range` limit 1e39 of field `gain` is outside the values of its type `Option<f32>`",
+        "the `range` limit 2e39 of field `gain` is outside the values of its type `Option<f32>`",
+    ] {
+        assert!(
+            expansion.contains(expected),
+            "no {expected:?} in {expansion}"
+        );
+    }
+}
