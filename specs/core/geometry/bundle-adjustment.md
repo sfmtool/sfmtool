@@ -1,16 +1,16 @@
-# Staged bundle adjustment
+# Bundle adjustment
 
 ## Purpose
 
-Staged bundle adjustment jointly refines camera poses and 3D points, and
-optionally each camera's focal length and lens distortion (a radial coefficient
-or a spline), so that the points project as closely as possible onto the pixels
-where they were observed. It works in rounds. Each round first drops the
-observations whose reprojection error is above that round's threshold, then
-minimizes a robust (soft-L1) pixel reprojection error over what remains; every
-round after the first also re-triangulates the points from the current poses
-before it trims. The default schedule tightens the threshold from 50 px to
-12 px to 4 px, so gross outliers are removed before the fine fit. The images
+Bundle adjustment jointly refines camera poses and 3D points, and optionally
+each camera's focal length and lens distortion (a radial coefficient or a
+spline), so that the points project as closely as possible onto the pixels
+where they were observed. The solve minimizes a robust (soft-L1) pixel
+reprojection error over the observations its caller includes, at a loss scale
+in units of a noise level the caller measures. Which observations, points and
+images take part is decided between solves, by decision steps that read the
+residuals a solve returns, and the passes compose the solve and the steps into
+one adjustment, so a gross outlier is set aside before the fine fit. The images
 may be taken through one or more cameras: each camera keeps its own lens
 parameters in the solve, and every observation is read through the camera of
 its own image, with that image's intrinsic adjustment applied where it has one:
@@ -20,18 +20,15 @@ release").
 
 This is the optimizer that the trimmed pose-only refinement
 (`crates/sfmtool-core/src/geometry/pose_refine.rs`) is the single-pose
-special case of. The [plain solve](#the-plain-solve) runs it as one round over
-the observations it includes, and the [adjustment in passes](#the-passes)
-runs the plain solve between its decisions. Through them it runs inside
+special case of. The [plain solve](#the-plain-solve) runs it over the
+observations it includes, and the [adjustment in passes](#the-passes) runs
+the plain solve between its decisions. Through them it runs inside
 [reconstruction growth](reconstruction-growth.md),
 [far-field rotation initialization](rotation-init.md) and the
 [reconstruction-level adjustment](../reconstruction/bundle-adjust.md), which
 adjusts a whole `.sfmr` for the viewer's Bundle Adjust command and for
 `sfm xform --bundle-adjust` when any camera of the reconstruction has a spline
-model (otherwise that command uses pycolmap). No caller runs the kernel under
-a schedule of several rounds;
-[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-§ "Steps", step 4b, removes the schedule's types.
+model (otherwise that command uses pycolmap).
 
 ## Definitions
 
@@ -46,42 +43,33 @@ a schedule of several rounds;
   (`x_cam = R·X + t`; the camera looks along `−Z`, a point in front has
   `z < 0`), rotations supplied as WXYZ unit quaternions.
 - `n_pt` world **points** `X_p` (canonical world frame). Points may be
-  non-finite (`NaN`) — their observations are invalid until a
-  retriangulation round replaces them.
+  non-finite (`NaN`) — their observations are invalid, and the solve leaves
+  such a point as it is; the passes re-triangulate it as a set-aside point.
 - `n_obs` **observations** `(image, point, uv)` with `uv` the observed full
   (un-centered) pixel position.
 - A **track** is the set of observations of one point.
 
 The state arrays are full-sized (the solve compacts internally over what
 the observations reference). Images never touched by an observation pass
-through unchanged. Points do too under a single-round schedule — but any
-retriangulation round (rounds after the first) rebuilds the whole points
-array from the supplied observations, so under a multi-round schedule an
-unobserved point comes back `NaN`, not unchanged (see step 1 below; the
-callers refill).
+through unchanged, and so do points: the solve re-triangulates no point.
 
-## The staged loop
+## The kernel
 
-The kernel lives in
+The kernel's types live in
 [bundle_adjust.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust.rs)
-(`bundle_adjust`, `BaCameras`, `BaSchedule`, `BundleAdjustment`,
+(`BaCameras`, `BundleAdjustment`,
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
 `ImagePrior`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
 `FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundReport`,
-`RoundEnd`).
-It has no Python binding of its own; its arguments and its result are those of
-the plain solve's binding ([Bindings](#bindings)). The reduced camera system of its LM
+`RoundEnd`), with the rounds of the [plain solve](#the-plain-solve), which
+is its entry point. Its arguments and its result are those of the plain
+solve's binding ([Bindings](#bindings)). The reduced camera system of its LM
 solve, its normal equations, Schur elimination and factorization, is in
 [bundle_adjust/reduced_system.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/reduced_system.rs),
 and tested in
 [bundle_adjust/tests/parallel.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/tests/parallel.rs).
 
 ```rust
-pub struct BaSchedule {
-    pub trim_px: f64,     // pre-round trim threshold on the residual norm; may be ∞
-    pub loss_scale: f64,  // soft-L1 scale for the round's solve, px
-}
-
 /// The cameras of a solve, and which of them took each image.
 pub struct BaCameras<'a> {
     pub cameras: &'a [CameraIntrinsics], // n_cam, each with its initial focal
@@ -136,35 +124,6 @@ impl<'a> BaCameras<'a> {
     pub fn shared(camera: &'a CameraIntrinsics, n_img: usize) -> BaCameras<'a>;
 }
 
-pub fn bundle_adjust(
-    cameras: &BaCameras<'_>,             // the cameras and the image-to-camera column
-    quats: &mut [UnitQuaternion<f64>],   // n_img, world-to-camera
-    trans: &mut [Vector3<f64>],          // n_img
-    points: &mut [[f64; 3]],             // n_pt (NaN allowed)
-    uv: &[[f64; 2]],                     // n_obs
-    obs_img: &[u32],                     // n_obs
-    obs_pt: &[u32],                      // n_obs
-    point_at_infinity: Option<&[bool]>,  // n_pt, the INITIAL representation
-    constraints: Option<&PointConstraints>,  // n_pt constraints; None = all free
-    free_points: FreePointPolicy,        // default: free points cross; NO_CROSS opts out
-    protected: Option<&[bool]>,          // n_obs
-    protected_loss_scale: f64,
-    opt_f: bool,
-    opt_k1: bool,
-    opt_bspline: bool,
-    opt_pp: bool,
-    opt_image_f: bool,
-    opt_image_pp: bool,
-    opt_image_radial_bspline: bool,
-    opt_image_rolling_shutter: bool,
-    image_prior: Option<&ImagePriorOptions>, // None = ImagePriorOptions::default()
-    schedule: &[BaSchedule],             // default 50/5 → 12/2 → 4/1
-    max_iters: usize,                    // LM iterations per round
-    min_track: usize,                    // trim survivors per point (2)
-    min_obs: usize,                      // degenerate-exit floor (12)
-    progress: &Progress<'_>,             // phases, counts, values and the cancel flag
-) -> Result<BundleAdjustment, BaInputError>;
-
 pub struct BundleAdjustment {
     pub cameras: Vec<CameraIntrinsics>,  // n_cam, the cameras after the solve
     pub residual_norms: Vec<f64>,        // n_obs
@@ -174,12 +133,12 @@ pub struct BundleAdjustment {
     pub image_priors: Vec<Option<ImagePrior>>,       // n_cam; None without a per-image release
     pub moved_radial_bspline: Vec<[f64; 2]>,         // n_cam, the mean radial correction moved into each spline
     pub final_round: Option<FinalRound>,             // the final round's cost; None with no round or on a degenerate exit
-    pub rounds: Vec<RoundReport>,                    // each round that ran its solve, in order
+    pub rounds: Vec<RoundReport>,                    // each round that ran its solve, in order: one, or two under a derived prior
 }
 
 pub struct RoundReport {
     pub end: RoundEnd,
-    pub kept_observations: usize, // KEPT_VALUE: the observations the round's trim kept
+    pub kept_observations: usize, // KEPT_VALUE: the observations the round kept
     pub sigma_px: Option<f64>,    // NOISE_VALUE: the σ_n its prior is weighed at; None without a per-image release
     pub start_cost: f64,          // COST_VALUE before the first iteration, px²
     pub cost: f64,                // COST_VALUE at the round's end: the last accepted step's
@@ -200,20 +159,10 @@ pub struct FinalRound {
 }
 ```
 
-A single-camera caller passes `&BaCameras::shared(&cam, quats.len())`:
+A single-camera caller passes `&BaCameras::shared(&cam, quats.len())`; the
+plain solve's example shows a call.
 
-```rust
-let out = bundle_adjust(
-    &BaCameras::shared(&cam, quats.len()),
-    &mut quats, &mut trans, &mut points, &uv, &obs_img, &obs_pt,
-    None, None, FreePointPolicy::default(), None, DEFAULT_PROTECTED_LOSS_SCALE,
-    true, false, false, false, false, false, false, false, None, &DEFAULT_SCHEDULE, 60, 2, 12,
-    &Progress::none(),
-)?;
-let solved_focal = out.cameras[0].focal_lengths().0;
-```
-
-**Why a `Result`.** Every argument comes from the caller, so the kernel checks
+**Why a `Result`.** Every argument comes from the caller, so the solve checks
 each length, index and camera before it moves anything and returns a
 `BaInputError` naming what is wrong, leaving the state it was handed as it
 was: an array not as long as what it is parallel to (`trans`, `image_camera`
@@ -261,10 +210,10 @@ to the input camera otherwise. A caller copies it rather than reassembling it
 from scalars.
 
 `progress` is where the rounds and the LM iterations inside them are reported: a
-phase per schedule round with an iteration count under it, so a caller knows
+phase per round with an iteration count under it, so a caller knows
 which round a long solve is in. Each round also reports three values
 (`Progress::value`) under names the module exports: `KEPT_VALUE`, the
-observations its trim kept, and, in a solve with a per-image release,
+observations it kept, and, in a solve with a per-image release,
 `NOISE_VALUE`, the noise level `σ_n` it weighs the prior at, both before its
 first iteration; and `COST_VALUE`, the cost its damping ladder compares (the
 robust data cost over the kept observations at the round's loss scale, the
@@ -314,67 +263,39 @@ reports every phase into a sink returns the same output bit for bit as one
 passed `&Progress::none()`, which the reconstruction-level adjustment's tests
 assert ([../../gui/operation-progress.md](../../gui/operation-progress.md)).
 
-Per schedule round:
+A round of the solve:
 
-1. **Retriangulate (rounds after the first).** Rebuild *every* point from
-   *all* supplied observations at the current poses, through the point
-   estimation operation
-   ([triangulation-rules.md](../reconstruction/triangulation-rules.md)) with `marks`
-   on for the round's direction mask, `few = absent`, and the floor, likelihood,
-   cheirality and bar rules off (under `FreePointPolicy::cross`, `cheirality`
-   on, and a free point starts the round from the best of three states, see
-   "Re-estimation between rounds" under "The parametrisation"; a ranged or held
-   point reads neither, see "Point constraints"). Each observation's ray is
-   back-projected through the camera of its own image, so a track seen by two
-   cameras reads each observation through its own lens. A track
-   with fewer than 2 usable observations becomes `NaN`; a point with no
-   observations at all becomes `NaN` too. What happens to such a point is the
-   caller's choice: growth refills it from its full observation set after the
-   adjustment, and the reconstruction-level adjustment deletes it.
-   Re-admission is the point: observations a bad init lost re-enter once the
-   refined cameras explain them.
-2. **Trim.** Keep observations with residual norm `< trim_px`, an in-front
-   measure over the round's in-front floor (below), and a finite point; then
-   drop observations of points with fewer than `min_track` survivors. The
-   trim never exceeds the invalid residual (`1e6` px), so an observation whose
-   projection fails is left out whatever `trim_px` is, and `trim_px =
-   f64::INFINITY` passes the residual test for exactly the observations that
-   project; the
-   between-round re-estimation's capped cost and its count of observations
-   under the trim read the same bound. The
-   in-front measure is model-aware: the canonical depth `−z_cam` for the
-   perspective family, whose projection is defined only for `z_cam < 0`, and the
-   range `‖p_cam‖` for a ray-path model (fisheye, equirectangular), which images
-   rays out past `θ = 90°`; there the floor rejects only a point on the camera
-   centre and the domain test is `ray_to_pixel`, whose failure is an invalid
-   residual. A direction's measure is checked against zero (see "Points at
-   infinity").
-   If fewer than `min_obs` observations survive, return degenerate:
-   `residual_norms` all `+∞`, `free_point_decision` `None`, and the poses,
-   points and cameras as they stand at that moment. When the first round exits
-   this way that is the caller's input; when a later round does, it is the poses
-   and lenses the last completed round settled on, with the points this round
-   re-triangulated from them. A wildly wrong focal is the usual cause, and a
-   caller recognises the exit by its all-`+∞` residuals.
-3. **Solve.** One robust sparse Levenberg–Marquardt solve (below) over the
-   kept observations at the round's `loss_scale`.
+1. **Select.** Keep the observations the caller includes whose residual norm
+   is valid, whose in-front measure is over the round's in-front floor
+   (below), and, in the first round, whose residual is under the guard; the
+   second round, which a derived prior adds, starts from the first's set. A
+   residual is valid under the invalid residual (`1e6` px), so an observation
+   whose point is not finite or whose projection fails is left out with no
+   guard. The in-front measure is model-aware: the canonical depth `−z_cam`
+   for the perspective family, whose projection is defined only for
+   `z_cam < 0`, and the range `‖p_cam‖` for a ray-path model (fisheye,
+   equirectangular), which images rays out past `θ = 90°`; there the floor
+   rejects only a point on the camera centre and the domain test is
+   `ray_to_pixel`, whose failure is an invalid residual. A direction's
+   measure is checked against zero (see "Points at infinity"). A protected
+   observation the caller includes is kept whatever its residual and its
+   measure. If fewer than `min_obs` observations are kept, return
+   degenerate: `residual_norms` all `+∞`, `free_point_decision` `None`, and
+   the poses, points and cameras as they stand at that moment. When the first
+   round exits this way that is the caller's input; when the second does, it
+   is the poses and lenses the first settled on. A wildly wrong focal is the
+   usual cause, and a caller recognises the exit by its all-`+∞` residuals.
+2. **Solve.** One robust sparse Levenberg–Marquardt solve (below) over the
+   kept observations at the solve's loss scale.
 
 After the last round, `residual_norms` is the unweighted reprojection
 residual norm of **every supplied observation** at the final state (`+∞`
 where invalid), so callers tally inlier fractions against denominators of
 their own choosing.
 
-The trim decides inside the solve which observations take part, by each
-observation's residual alone, in pixels, and on the schedule's fixed
-timetable. [The plain solve](#the-plain-solve) runs over the observations its
-caller gives it instead, and [the decision
-steps](#deciding-inclusion-between-solves), run between such solves, make the
-decision in units of the measured noise; [the passes](#the-passes) compose
-them with the solve into one adjustment.
-
 ### The in-front floor
 
-A finite observation survives the trim when its in-front measure is greater
+A finite observation is kept when its in-front measure is greater
 than
 
 ```
@@ -391,8 +312,9 @@ centre: the direction from the centre to a point there is undefined, and the
 projection's derivative with respect to the point grows as one over the
 point's range. The other place a perspective projection breaks, the image
 plane (`z_cam → 0` at a finite range), needs no floor: a point there projects
-far outside any image, and its residual is trimmed by `trim_px` before its
-depth is read. Past the sign of the measure, which is the projection's own
+far outside any image, where its residual reaches the invalid residual or the
+guard, or the decision steps set it aside, and the soft-L1 loss bounds its
+pull while it is in. Past the sign of the measure, which is the projection's own
 domain test, the floor's one job is to reject a point at, or numerically at,
 its camera's centre. Such a point comes from a triangulation that failed
 (rays that cross at the camera that took one of them), and an observation of
@@ -401,15 +323,15 @@ larger than any other in the solve.
 
 **Why a fraction of the scene.** Range is a length, and a reconstruction's
 world unit is arbitrary: a solver's gauge, metres after a GPS fit, or anything
-an `xform --scale` makes of it. A floor stated in any fixed unit trims a
+an `xform --scale` makes of it. A floor stated in any fixed unit leaves out a
 different set of observations when the same scene is stated in another, so the
 floor is a fraction of a length the scene states. The median in-front measure
 is that length: it is positive whenever anything is in front, it is not moved
 by a minority of far or near points, and, unlike the spread of the camera
 centres, it does not vanish for a capture that rotates about one point. It is a
 selection, not a sum, so it does not depend on the order of the observations.
-It is read every round, at that round's state, from the same measures the trim
-reads.
+It is read every round, at that round's state, from the same measures the
+round's selection reads.
 
 **Why `1e-6`.** A legitimately near point sits at a percent-level fraction of
 the median: in a solve of `seoul_bull_sculpture`'s 17 images by COLMAP's
@@ -426,7 +348,7 @@ scale invariant: `1e-3 · f` on that same solve (`f` = 341) would sit at 0.24
 of the median depth, over 959 of its 2921 observations.
 
 **Inverse depth.** A free point solved in inverse depth (`p̃ = ρ·p_cam`, see
-"The parametrisation") is trimmed on the same measure, read from the position
+"The parametrisation") is tested on the same measure, read from the position
 the round handed back. In `(u, ρ)` the measure of the point is the measure of
 `p̃` divided by `ρ`, so the test reads `measure(p̃) > 1e-6 · s · ρ`. A point
 pulled onto its anchor (large `ρ`) meets the floor only where the anchor is
@@ -438,11 +360,12 @@ zero is the same rule at zero inverse depth, not a separate one.
 ## The plain solve
 
 `bundle_adjust_solve` is one robust Levenberg–Marquardt solve over the
-observations its caller marks, with no schedule. It is in
+observations its caller marks. It is in
 [bundle_adjust/inclusion.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion.rs)
-beside the kernel, and is the first step of
-[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md),
-whose later steps decide between solves which observations to give it.
+beside the kernel's types, and its rounds are the kernel's `solve_rounds` in
+[bundle_adjust.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust.rs).
+The [decision steps](#deciding-inclusion-between-solves) decide between
+solves which observations to give it.
 
 ```rust
 pub struct BundleSolveOptions {
@@ -459,19 +382,19 @@ impl BundleSolveOptions {
 }
 
 pub fn bundle_adjust_solve(
-    cameras: &BaCameras<'_>,
-    quats: &mut [UnitQuaternion<f64>],
-    trans: &mut [Vector3<f64>],
-    points: &mut [[f64; 3]],
-    uv: &[[f64; 2]],
-    obs_img: &[u32],
-    obs_pt: &[u32],
-    point_at_infinity: Option<&[bool]>,
+    cameras: &BaCameras<'_>,                // the cameras and the image-to-camera column
+    quats: &mut [UnitQuaternion<f64>],      // n_img, world-to-camera
+    trans: &mut [Vector3<f64>],             // n_img
+    points: &mut [[f64; 3]],                // n_pt (NaN allowed)
+    uv: &[[f64; 2]],                        // n_obs
+    obs_img: &[u32],                        // n_obs
+    obs_pt: &[u32],                         // n_obs
+    point_at_infinity: Option<&[bool]>,     // n_pt, the INITIAL representation
     included: &[bool],                      // n_obs: the observations to solve over
     sigma_px: f64,                          // the noise level the loss and guard are read in
-    constraints: Option<&PointConstraints>, // … through image_prior, as `bundle_adjust`
-    free_points: FreePointPolicy,
-    protected: Option<&[bool]>,
+    constraints: Option<&PointConstraints>, // n_pt constraints; None = all free
+    free_points: FreePointPolicy,           // default: free points cross; NO_CROSS opts out
+    protected: Option<&[bool]>,             // n_obs
     protected_loss_scale: f64,
     guard_spared: Option<&[bool]>,          // n_obs: the observations the guard does not test
     opt_f: bool,
@@ -482,33 +405,31 @@ pub fn bundle_adjust_solve(
     opt_image_pp: bool,
     opt_image_radial_bspline: bool,
     opt_image_rolling_shutter: bool,
-    image_prior: Option<&ImagePriorOptions>,
+    image_prior: Option<&ImagePriorOptions>, // None = ImagePriorOptions::default()
     options: &BundleSolveOptions,
-    progress: &Progress<'_>,
+    progress: &Progress<'_>,                // phases, counts, values and the cancel flag
 ) -> Result<BundleAdjustment, BaInputError>;
 ```
 
 The solve runs at a loss scale of `loss_scale_sigmas · sigma_px` pixels over
-the observations `included` marks. It trims nothing between rounds, drops no
-point for a short track and re-triangulates no point. Its one inclusion
+the observations `included` marks. It drops no point for a short track and
+re-triangulates no point. Its one inclusion
 decision is the guard, read once from the residuals at the start: an included
 observation whose residual norm is at or over `guard_sigmas · sigma_px` is set
 aside, and under the default `f64::INFINITY` none is. An included observation
 with no valid residual at the start, whose point is not finite, does not
 project or is under [the in-front floor](#the-in-front-floor), cannot take
-part in any solve and is left out as the trim leaves it out. A protected
-observation passes the guard and those tests as it passes the trim, where it
-is included; one that is not included is not solved over. An included
+part in any solve and is left out. A protected observation passes the guard
+and those tests where it is included; one that is not included is not solved over. An included
 observation `guard_spared` marks passes the guard alone: it is still left out
 where its residual is not valid or it is under the in-front floor, and it is
 solved at the loss scale of every other observation, where a protected one is
 solved at a wider one. `None`, or a mask with no `true`, spares none. Points
-at infinity take part as they do in the staged loop, and the cameras, constraints,
-free-point policy, releases and image prior mean what they mean for
-`bundle_adjust`.
+at infinity, the cameras, constraints, free-point policy, releases and image
+prior are as [the kernel](#the-kernel) and the sections after it describe.
 
-Three values the staged loop computes at the start of a round read
-observations the round may not solve over, and the plain solve decides each:
+Three values a round computes at its start read observations beyond those it
+solves over, and the plain solve decides each:
 
 - **A free point's inverse-depth anchor** reads only the observations the
   solve is given, less those its guard sets aside. The anchor is the centroid
@@ -516,22 +437,19 @@ observations the round may not solve over, and the plain solve decides each:
   storage decision's own point fit, which reads only the observations the
   final round solved over; an observation the caller left out, from an image
   whose pose is wrong, would otherwise still pull the anchor of a point it
-  observes. Over every observation with no guard the set is every
-  observation, and the anchors are the kernel's, bit for bit, since the sums
-  run in the same order; an observation with no valid residual counts, as it
-  does in the kernel. Leaving an observation out is then, bit for bit, the
-  same solve as removing it from the arrays wherever the two values below
+  observes. An observation with no valid residual counts. Leaving an
+  observation out is then, bit for bit, the same solve as removing it from the arrays wherever the two values below
   come out the same: with no released spline trend whose reach its pixel
   sets, and with no observation's in-front verdict changed by the floor's
   median moving.
 - **[The in-front floor](#the-in-front-floor)'s median** reads every supplied
-  observation of a finite point, as the kernel's does. It is a length the
-  scene states, and the floor sits four orders of magnitude under the nearest
-  legitimate point, so the observations it is read over change no verdict
-  short of moving the median by that much; reading the kernel's set keeps the
-  parity over a round's kept set exact.
+  observation of a finite point. It is a length the scene states, and the
+  floor sits four orders of magnitude under the nearest legitimate point, so
+  the observations it is read over change no verdict short of moving the
+  median by that much; reading every observation keeps it from depending on
+  the set the caller gives.
 - **A released spline's reach target** reads every supplied observation's
-  pixel, as the kernel's does. It asks each camera's map to reach past the
+  pixel. It asks each camera's map to reach past the
   farthest pixel at which the camera has an observation, capped at the image
   corner. An observation left out still marks a pixel of the image, and a set
   aside one is tested again on every pass; were the map allowed to stop short
@@ -544,7 +462,7 @@ residuals, and its `residual_norms` cover every supplied observation, included
 or not, at the state the solve returned, so a caller can test again an
 observation it left out. `final_round.residuals` covers only the kept ones.
 With fewer than `min_obs` observations to solve over, the solve takes the
-degenerate exit of step 2 of [the staged loop](#the-staged-loop).
+degenerate exit of step 1 of [a round](#the-kernel).
 
 ```rust
 let included = vec![true; uv.len()];
@@ -560,12 +478,12 @@ let out = bundle_adjust_solve(
 let solved_over = &out.final_round.as_ref().unwrap().kept;
 ```
 
-**Why a set and a noise level rather than a schedule.** A schedule makes the
-decision of which observations take part inside the solve, by residual in
-pixels on a fixed timetable. Taking the set as an argument leaves that
-decision to the caller, who can make it between solves with whatever the last
-solve's residuals say, and taking the loss scale and the guard in units of a
-noise level the caller measures keeps one setting meaning the same thing on a
+**Why a set and a noise level rather than a trim.** A trim inside the solve
+would decide which observations take part by residual in pixels, on a fixed
+timetable of rounds. Taking the set as an argument leaves that decision to
+the caller, who can make it between solves with whatever the last solve's
+residuals say, and taking the loss scale and the guard in units of a noise
+level the caller measures keeps one setting meaning the same thing on a
 capture whose noise is 0.05 px and on one whose noise is 1 px. The guard is
 the one decision kept inside, for a caller that has not yet measured the
 residuals it would decide on; it is off by default.
@@ -580,43 +498,22 @@ and stays. `guard_spared` keeps it in this one decision and in no other: the
 loss scale is the others', and the steps between solves test it as any
 other.
 
-**Why the kernel's other arguments, unchanged.** The plain solve runs the
-staged loop's own round, with the given set as the round's input, its guard as
-the round's trim and no survivor count, rather than a second copy of the LM
-loop, so every release, constraint and the per-image prior behave as they do
-in the kernel, and a fix to either is a fix to both. The checks the two share
-are made by one function, so the solve refuses what the kernel refuses with
-the same `BaInputError`.
-
 **The derived prior.** Under a per-image release whose prior widths are
-derived (`image_prior.fixed` is `None`), the solve runs twice, as the kernel
-runs a one-round schedule (`rounds_run`): the second time under widths derived
-from the first. The second run reads the guard no more and re-triangulates
-nothing; it solves over the first run's set less any observation no longer
-valid.
+derived (`image_prior.fixed` is `None`), the solve runs its round twice
+(`rounds_run`): the second time under widths derived from the first. The
+second run reads the guard no more and re-triangulates nothing; it solves
+over the first run's set less any observation no longer valid.
 
-**Parity.** With every observation included and no guard, the plain solve is
-the kernel's one-round schedule `(∞, loss_scale_sigmas · sigma_px)` at a
-`min_track` of one, bit for bit, on every output, wherever the prior widths
-are not derived. A one-round schedule re-triangulates nothing before its
-round, its unbounded trim leaves out exactly the observations with no valid
-residual, and at a `min_track` of one every kept observation's point has a
-survivor, so the round's set and its solve are the plain solve's. At a larger
-`min_track` the round also drops the tracks with fewer survivors, and the
-plain solve over the observations that round kept is the round, bit for bit.
-Under a derived prior the kernel's second run re-triangulates every point and
-the plain solve's does not, so the two differ there.
-
-**Refusals.** Besides the kernel's, before anything moves: `included` or
+**Refusals.** Besides those in [Why a `Result`](#the-kernel), before anything moves: `included` or
 `guard_spared` not as long as `obs_img` (`BaInputError::Length`), `sigma_px`, `loss_scale_sigmas` or
 the loss scale their product makes not positive and finite
 (`BaInputError::SolveSetting`, naming which), and `guard_sigmas` zero,
 negative or `NaN` (`BaInputError::GuardSigmas`).
 
-`progress` reports one round, with the values of the staged loop's rounds, a
+`progress` reports each round as [the kernel](#the-kernel) describes, after a
 first message naming the count of given observations, the loss scale and a
-finite guard, and is polled for cancellation where the staged loop polls it.
-A cancelled solve returns the state it reached.
+finite guard, and is polled for cancellation where that section says. A
+cancelled solve returns the state it reached.
 
 Its Python binding, `sfmtool.geometry.bundle_adjust_solve`, is in
 [§ Bindings](#the-solve-the-steps-and-the-passes).
@@ -1028,7 +925,7 @@ observation near the bound changes side as the solve moves it by a fraction of
 through, and no point set aside, keeps an observation out once it fits. A
 protected observation ([Protected
 observations](#protected-observations)) is never set aside, and one found set
-aside as a mismatch is re-admitted, as the kernel's trim never trims one.
+aside as a mismatch is re-admitted, as the solve's guard never sets one aside.
 
 ### The track test
 
@@ -1067,8 +964,7 @@ images' classes, is re-admitted when `min_track` of its observations are
 consistent under the smaller `readmit_sigmas` bound, the same margin as the
 mismatch test's. An included protected observation counts as
 consistent whatever its residual, and its point is never set aside, since that
-would set the protected observation aside with it, as the kernel's `min_track`
-never drops one. A point `constrained` marks, one whose position or distance
+would set the protected observation aside with it. A point `constrained` marks, one whose position or distance
 the caller owns, a held or ranged point of the solve's `PointConstraints`, is
 never set aside either, and one that was is re-admitted: the caller placed
 it, so whether its track fits is not the test's to judge. Its observations are
@@ -1271,8 +1167,8 @@ first pass every point in the solve that is not held is placed again by the
 consensus fit ([triangulation-rules.md § The consensus
 fit](../reconstruction/triangulation-rules.md#the-consensus-fit)), from its
 included observations in fitting images, at the current poses, under the
-rules the staged loop's re-triangulation uses, a ranged point at its
-distance. The observations the fit names as disagreeing are set aside as
+rules the re-triangulation of set-aside points uses (below), a ranged point
+at its distance. The observations the fit names as disagreeing are set aside as
 mismatches, and a free point with no consensus is set aside as inconsistent,
 so the mismatch test and the track test re-admit them in later passes as
 they re-admit any other. The fit's bound is `mismatch.set_aside_sigmas` times
@@ -1334,7 +1230,7 @@ that
 ([bundle-adjustment-measurements.md § The consensus start on the
 passes](bundle-adjustment-measurements.md#the-consensus-start-on-the-passes)).
 Placing the points again moves the start within the adjustment's free gauge,
-as the staged loop's re-triangulation does, so an answer can come back in a
+as any re-triangulation does, so an answer can come back in a
 slightly different gauge: on the reconstruction-level adjustment's
 noise-free test fixture, whose answers fit every pixel exactly, the scale of
 the answer moved by 0.06% against the start off.
@@ -1343,8 +1239,8 @@ start does not run, so a caller that turns the mismatch test off turns it off
 too.
 
 **The loss scale and the guard.** The loss scale falls over the first passes,
-40, 16 and then 8 times σ, the default schedule's 5, 2 and 1 px at a σ of 1/8
-px, and the guard sets aside, for one solve, an observation 20 times σ or
+40, 16 and then 8 times σ, 5, 2 and 1 px at a σ of 1/8 px, the loss scales
+the adjustment ran at before the passes, and the guard sets aside, for one solve, an observation 20 times σ or
 more from where the solve starts. Both are measured: no other loss
 schedule and no other guard tried moved the worst rotation error by more
 than about 0.05° on the captures of
@@ -1369,7 +1265,8 @@ read at the position it had when it was set aside, against cameras that have
 moved since. A point that started far from its observations, or was dragged
 there by a stuck image, would stay set aside for good. So at the start of each
 pass each point set aside as `Inconsistent` is re-triangulated, by the
-operation the staged loop's rounds use
+kernel's re-estimation (`reestimate_points`; see "Re-estimation between
+solves" under "The parametrisation") through the point estimation operation
 ([triangulation-rules.md](../reconstruction/triangulation-rules.md)), from
 its observations in the data in fitting images: every one the caller has not
 excluded, the set-aside mismatches among them, since a misplaced point's
@@ -1493,7 +1390,7 @@ solve is nearly all of it. A settled scene costs one pass, a scene with a
 stuck image three. The consensus start adds one to four consensus fits over
 the points, each followed by a residual and σ evaluation; growth on the
 dino tracks with 30% of keypoints moved took 2.6 s with it, against 3.0 s
-under the schedule.
+under the trim schedule it ran before the passes.
 
 ## The solve
 
@@ -1612,8 +1509,9 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
     `z` near or above one. The weight still counts each kept observation as
     two plain rows; counting each by its robust weight, or by `s²`, would
     change the penalty's share of the solve. On the `dino_dog_toy` case the
-    weight keeps the default schedule's release off the monotonicity limit,
-    but not a `[(12, 2)]` round run alone, which settles at the guard. On the
+    weight kept the release off the monotonicity limit under the trim
+    schedule the adjustment ran before the passes, but not under one round at
+    a 12 px trim and a 2 px loss scale, which settled at the guard. On the
     synthetic tail fixture it lets the one observation in the last span pull
     the end slope to between 0.0024 and 0.42, on 11 of the 43 runs in which an
     observation reaches that span
@@ -1783,7 +1681,7 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
 
   where `r_obs` is the largest distance from the camera's principal point, at
   the round's start, of any observation supplied for it (kept or not, since a
-  map that falls short trims the observations past it), and `r_corner` that of
+  map that falls short leaves out the observations past it), and `r_corner` that of
   the farthest image corner. The farthest observation rather than the corner,
   because a circular fisheye's corners are black and its image circle ends
   well inside them; the 5% margin keeps the farthest observation off the
@@ -2139,15 +2037,15 @@ Every rule the single block follows applies to each block separately:
   principal point), or whose spline breaks monotonicity on its own domain, has
   its distortion held for a retry of the step, and only that camera's: the
   other cameras' distortions move in the held step.
-- **Staged releases** are the caller's schedule, as with one camera.
+- **Staged releases** are the caller's, as with one camera.
 
 ### What reads the camera, per observation
 
 Everything that reads a camera reads the intrinsics of the observation's image:
 the camera `cameras[image_camera[obs_img[k]]]` with the image's adjustment
 applied, which is the camera itself for an image with none. That is the
-projection, its Jacobian and the lens columns; the trim's in-front measure; and
-`pixel_to_ray` in the inter-round re-estimation. The in-front floor is the
+projection, its Jacobian and the lens columns; the round's in-front measure; and
+`pixel_to_ray` in the re-estimation of set-aside points between solves. The in-front floor is the
 scene's, not a camera's, so it reads no camera.
 
 Under `FreePointPolicy::cross` the storage decision reads each camera twice
@@ -2383,15 +2281,14 @@ the spread, the floor and the loose width are of `t`. `ImagePriorOptions` keeps
 its defaults, 0.1 loose and 0.001 floor, which read as the same fractions of the
 focal they would of `s`.
 
-The widths are derived again before every round after the first, from the round
-just finished, and the round runs under them: the rounds are where the cost is
-already fixed and re-measured, and re-deriving follows the trim, so the final
-round runs under a width measured on the observations the earlier rounds left.
-The previous width enters a derivation only through the pull the undoing
-removes, so deriving again on the same observations gives the same width up to
-the linearisation, rather than ratcheting it down. A schedule of one round runs
-that round a second time under widths derived from the first, so every derived
-prior is derived at least once; with `ImagePriorOptions::fixed` every round runs
+The widths are derived before the second round, from the first, and the
+second round runs under them: the round is where the cost is already fixed and
+re-measured, so the final round runs under a width measured on the
+observations the first kept. The previous width enters a derivation only
+through the pull the undoing removes, so deriving again on the same
+observations gives the same width up to the linearisation, rather than
+ratcheting it down. The solve runs its round a second time under widths
+derived from the first, so every derived prior is derived once; with `ImagePriorOptions::fixed` every round runs
 under the fixed widths as given, without the floor or the cap, and nothing is
 derived.
 
@@ -2624,7 +2521,7 @@ the state the solve returned, the round's loss scale, the prior's cost with the
 mean holds' as `Σ (x − x̄)²/σ² + Σ (x̄ − x̄₀)²/σ_h²` (the ladder's prior cost over
 the round's `σ_n²`), and the spline penalty in px², both at the state the
 round's last accepted step left, before the re-centring. The data term is left
-to the caller, because two solves trim from their own states and are compared
+to the caller, because two solves keep observations from their own states and are compared
 over the observations both kept, under one noise level. The
 reconstruction-level adjustment's scanlines race reads it
 ([../reconstruction/bundle-adjust.md § The rolling-shutter
@@ -2947,20 +2844,31 @@ returned. The four steps are linear in the observations and take none.
 
 ## Testing requirements
 
+The kernel's tests in
+[bundle_adjust/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/tests.rs)
+and its `tests/` modules run one plain solve over every observation, at a
+loss scale of 1 px with no guard unless a test says otherwise. A test that
+starts too far from its answer for one solve to settle runs three plain
+solves in sequence, each from where the last ended, at loss scales of 5, 2
+and 1 px under guards of 50, 12 and 4 px; a test of what the passes do, such
+as re-admitting a point with no estimate, runs the passes.
+
 - **Perfect-data fixpoint**: synthetic poses/points/observations with zero
   noise stay put (cost already ~0, parameters unchanged to tolerance).
 - **Noise recovery**: perturbed poses and points recover the ground truth
   to sub-pixel reprojection on synthetic data; with `opt_f`, a focal
   started 20% off converges to the true value.
 - **Robustness**: a contaminated fraction of junk observations does not
-  pull the solution (soft-L1 + trim schedule), and the junk ends with
-  large `residual_norms` while inliers end small.
-- **Trim/track semantics**: an observation set where trimming leaves a
-  point with one survivor drops that point's observations from the solve;
-  fewer than `min_obs` survivors returns the degenerate all-∞ result with
-  the state passed through.
-- **Retriangulation re-admission**: a `NaN` point with ≥ 2 observations is
-  reborn in round 2 and its observations participate thereafter.
+  pull the solution (soft-L1 under the guard, or the passes), and the junk
+  ends with large `residual_norms` while inliers end small.
+- **Guard/track semantics**: a point the guard leaves with one kept
+  observation is not scored by the storage decision; fewer than `min_obs`
+  kept observations returns the degenerate all-∞ result with the state
+  passed through.
+- **Retriangulation re-admission**: a `NaN` point with ≥ 2 observations,
+  which the passes' track test sets aside, is re-triangulated by them before
+  a later solve, re-admitted, and ends with small residuals
+  (`retriangulation_readmits_nan_points`).
 - **World scale**: a scene with noise, perturbed poses, directions and a far
   track, scaled by `×0.01`, `×10` and `×1000`, gives under either policy the
   same representations, storage decision, focal and residuals as at `×1`, and
@@ -2968,17 +2876,16 @@ returned. The four steps are linear in the observations and take none.
   and translation of the world) that are the unscaled ones times the scale.
 - **In-front floor**: at every one of those scales, a point a billionth of the
   median depth in front of a camera's centre and a point behind it are
-  trimmed, and a point a thousandth of the median depth in front is kept.
+  left out, and a point a thousandth of the median depth in front is kept.
   Through the whole adjustment, a two-view point on a camera's centre is left
-  out of a one-round solve and comes back unchanged, while the same point a
+  out of the solve and comes back unchanged, while the same point a
   thousandth of the median depth out is solved.
 - **Pass-through**: images not referenced by any observation are returned
-  bit-identical; so are unreferenced points under a single-round schedule
-  (multi-round schedules retriangulate them to `NaN` by design).
+  bit-identical; so are unreferenced points.
 - **Non-perspective models**: a fisheye scene with perturbed poses
-  converges through the central-difference Jacobian fallback under a
-  single-round (no-retriangulation) schedule — guarding against a
-  zero-Jacobian no-op solve masked by live retriangulation.
+  converges through the central-difference Jacobian fallback in the plain
+  solve, which re-triangulates nothing — guarding against a zero-Jacobian
+  no-op solve.
 - **Focal column exactness off the perspective family**: the analytic
   `(u − cx)/f` column agrees with a central difference of the projection
   in the focal over an `EQUIDISTANT_FISHEYE` field sampled out to
@@ -3070,13 +2977,13 @@ returned. The four steps are linear in the observations and take none.
   so that the last of 20 coefficients is reached by one observation or none,
   with ±0.3 px of noise and a starting spline whose last three coefficients
   alternate and give an end slope `1 + δ'(d_max)` of 5.6; the poses and points
-  are settled under the default schedule with the lens held.
+  are settled by one plain solve with the lens held.
   - *Support gained within a round.* On a draw where no observation reaches
     the last span at the start and the first step of a round with the focal
     and the spline released carries one into it, two iterations of that
     round move the last coefficient from its start and keep it within 0.25.
   - *The release.* Over four draws at two scene sizes, the focal and the
-    spline released under the default schedule return a monotone spline with
+    spline released in one plain solve return a monotone spline with
     every coefficient within 0.25 (the spline's share of a focal up to 15%
     off is about 0.13), a median residual no more than 0.005 px above a held
     adjustment's from the same start, at a noise level near 0.16 px, and a
@@ -3117,8 +3024,8 @@ returned. The four steps are linear in the observations and take none.
   larger than the observations and no noise level, since nothing is released
   per image. A plain solve cancelled as its
   round opens reports one stopped round whose cost is its start cost, bit for
-  bit. In a solve with per-image corrections over the default schedule, each
-  `RoundReport` holds the values its round reported live: its kept count, its
+  bit. In a solve with per-image corrections, whose derived prior runs its
+  round twice, each `RoundReport` holds the values its round reported live: its kept count, its
   noise level, its first cost and its last.
 - **The principal-point release**: on every model, the `cx` and `cy` columns
   match a central difference of the projection in the principal point to
@@ -3168,7 +3075,7 @@ returned. The four steps are linear in the observations and take none.
   - one more image of eight observations through an offset twelve spreads out
     moves the width by less than 15%;
   - images that do not vary derive the floor; `fixed` widths are used as given
-    and nothing is derived; a one-round schedule derives once;
+    and nothing is derived; a solve derives once, for its second round;
   - images that share one offset, `(6, −4)` px from the starting camera's principal
     point, solved in one round under a fixed width far narrower than it, move
     together, and the camera ends within 1.5 px of their principal point: the
@@ -3247,9 +3154,9 @@ returned. The four steps are linear in the observations and take none.
     `k1` and a `SFMTOOL_FISHEYE` releasing its spline recover a planted `k1` and
     a planted spline together.
   - *Directions past 90°.* On an equidistant fisheye scene wider than 180°,
-    directions observed at `θ = 100°` survive the trim and recover the rotation
+    directions observed at `θ = 100°` are kept and recover the rotation
     of an image whose only observations they are; on a perspective camera a
-    direction behind the image plane is trimmed.
+    direction behind the image plane is left out.
   - *The storage decision reads each lens.* A decision over images split
     between two focal lengths measures the level the residuals of both cameras
     give, and decides each track as `bearing_score` does on rays weighted
@@ -3264,15 +3171,6 @@ returned. The four steps are linear in the observations and take none.
     release does not admit.
 - **The plain solve**
   ([bundle_adjust/tests/solve.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/tests/solve.rs)):
-  - *Parity.* Over every observation with no guard, it returns the one-round
-    `(∞, s)` schedule's answer at a `min_track` of one bit for bit (poses,
-    points, cameras, image adjustments, residual norms, representations, the
-    final round and the round ends) on a pinhole scene with the focal released,
-    the same with points at infinity, a fisheye scene reaching past 90° with
-    the focal released, and a pinhole scene releasing each image's focal and
-    principal point under fixed widths; and over the set a round at a
-    `min_track` of two kept, after it dropped a one-observation track, it is
-    that round bit for bit.
   - *The given set.* Corrupting an observation that is not included changes
     nothing the solve returns but that observation's residual norm, which is
     still reported at the corruption's size; included, the same corruption
@@ -3283,14 +3181,14 @@ returned. The four steps are linear in the observations and take none.
     ones' norms, and returns the solve over the given set less them, bit for
     bit.
   - *The derived prior.* It runs two rounds over one set and leaves a point
-    none of whose observations is given where it was; the kernel's one round,
-    which also runs twice, moves that point when it is solved.
+    none of whose observations is given where it was; the same solve over
+    every observation, which also runs twice, moves that point.
   - *Cancellation and refusals.* A cancelled `Progress` returns the state it
     was given; so does a cancel that lands as the round opens, before its
     first iteration, with directions not of unit length, free points in
     inverse depth and per-image adjustments of non-zero mean, poses, points,
-    cameras and adjustments bit for bit; each refusal of the solve's own settings, and a kernel refusal,
-    is returned before the state moves.
+    cameras and adjustments bit for bit; each refusal of the solve's own
+    settings, and a refusal of its arrays, is returned before the state moves.
 - **The decision steps**
   ([bundle_adjust/inclusion/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/tests.rs)),
   on synthetic residual norms whose answer is known:
@@ -3380,8 +3278,9 @@ returned. The four steps are linear in the observations and take none.
   ([bundle_adjust/inclusion/passes/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes/tests.rs)),
   on ten images of 150 finite points and 10 points at infinity, their pixels
   within 0.3 px of the true projections:
-  - An image moved 20° and 1.4 scene units, which the default schedule leaves
-    over 19° off, is classed stuck by the first pass, resected and kept by the
+  - An image moved 20° and 1.4 scene units, which the first pass's solve on
+    its own leaves over 19° off, its guard setting aside every observation of
+    it, is classed stuck by the first pass, resected and kept by the
     second, and fitting after it; the passes settle in three, within 0.005° of
     the passes' answer from the true state.
   - An image whose every observation is a random pixel is stuck on every pass
@@ -3433,8 +3332,8 @@ returned. The four steps are linear in the observations and take none.
 
 ## Points at infinity
 
-There is one staged loop, not two: direction handling is a per-point branch
-inside it, so with nothing marked the loop *is* the finite-only solve.
+There is one solve, not two: direction handling is a per-point branch
+inside it, so with nothing marked the solve *is* the finite-only solve.
 
 A point at infinity is a pure direction: its observations depend on the
 observing image's rotation and its camera's model, never on any
@@ -3450,7 +3349,7 @@ focal.
   points. A marked point's `X_p` slot holds a **world-frame direction**;
   the kernel normalizes it on input and returns it normalized. `NaN`
   directions are allowed and behave like `NaN` finite points (invalid
-  until re-estimated). An absent mask (binding: `point_at_infinity=None`)
+  until the passes re-estimate them). An absent mask (binding: `point_at_infinity=None`)
   is normalized to an all-`false` mask at the entry point, and an all-`false`
   mask skips every direction branch — so both are exactly the finite-only
   solve.
@@ -3463,12 +3362,12 @@ focal.
 
 A direction projects like a point at infinite depth: `uv_pred =
 ray_to_pixel(R_i · d)`. The residual is the same pixel difference as a
-finite observation — same units, same soft-L1 loss, same trim thresholds.
+finite observation — same units, same soft-L1 loss, same guard.
 Whether a direction is "in front" is model-aware, like the finite in-front
 measure: for the perspective family it is `(R_i · d)_z < 0` (canonical −Z
 forward), and for a ray-path model, whose domain runs past `θ = 90°`, it is
 that `ray_to_pixel(R_i · d)` is defined, so a direction a wide fisheye sees past
-90° off-axis is in front. The trim reads the same measure it reads for a finite
+90° off-axis is in front. A round reads the same measure it reads for a finite
 point, the range `‖R_i · d‖ = 1` for a ray-path model, against a floor of zero,
 and the domain test is the residual. A behind-camera or out-of-domain direction
 contributes the standard `(1e6, 0)` penalized residual with a zero Jacobian row.
@@ -3487,19 +3386,19 @@ contributes the standard `(1e6, 0)` penalized residual with a zero Jacobian row.
   owns it (a held finite point and a ranged point at a finite distance
   included). Its rotation still updates; otherwise the reduced camera system
   would carry a zero-curvature translation block. The `min_obs` degenerate-exit floor is independent of
-  that and counts **every trim survivor**, finite and direction alike: it
+  that and counts **every kept observation**, finite and direction alike: it
   measures whether the round retained enough evidence to solve on, and a
   direction constrains the rotations and its camera's lens parameters just
   as a finite observation does. A directions-only observation set therefore
   runs at the default floor.
 
-### Staged-loop semantics
+### Selection and re-estimation
 
-- **Trim** treats direction observations exactly like finite ones (pixel
-  threshold, `min_track` survivors per point); the in-front check is the
+- **A round's selection** treats direction observations exactly like finite
+  ones (the guard, the invalid residual); the in-front check is the
   model-aware test above, against a floor of zero, the in-front floor's
   value at zero inverse depth.
-- **Re-estimation (rounds after the first).** Where finite points
+- **Re-estimation (the passes, between solves).** Where finite points
   retriangulate, a direction re-estimates in closed form as the
   normalized mean of its observations' back-rotated rays
   `R_iᵀ · pixel_to_ray(uv)` at the current rotations. A direction track
@@ -3530,8 +3429,9 @@ All other shapes, validation, and outputs are unchanged.
   the true focal.
 - **Frozen translation**: an image observing only directions returns its
   translation bit-identical while its rotation refines.
-- **Re-estimation**: a `NaN` direction with ≥ 2 observations is reborn in
-  round 2 as the mean back-rotated ray.
+- **Re-estimation**: a `NaN` direction with ≥ 2 observations, which the
+  track test sets aside, is reborn by the passes' re-triangulation as the
+  mean back-rotated ray (`nan_direction_reborn_as_mean_back_rotated_ray`).
 - **Memory order and binding parity** as for the kernel above.
 
 ## Point constraints
@@ -3556,9 +3456,9 @@ constraints.
 The constraints nest: a held point is a ranged point that has also given up its
 direction, and a ranged point at an infinite distance is what the mask alone
 calls a marked point. `protected` stays orthogonal to both, being about whether
-an observation can be trimmed, not about whether a point can move. Trim,
-`min_track` and `min_obs` treat a ranged or held point's observations exactly
-like any other's.
+an observation can be set aside, not about whether a point can move. The
+guard, the in-front floor and `min_obs` treat a ranged or held point's
+observations exactly like any other's.
 
 A caller states only the points it owns, and leaves the rest free:
 
@@ -3567,13 +3467,13 @@ let mut cons = PointConstraints::all_free(points.len());
 cons.hold(survey_marker);                        // known in the solve's frame
 cons.constrain_distance(spire, 1045.0, Some(DistanceReference::Image(shot)));
 cons.constrain_distance(sky, f64::INFINITY, None);  // a bearing, no reference
-bundle_adjust(&BaCameras::shared(&cam, quats.len()),
-              quats, trans, points, uv, obs_img, obs_pt,
-              None, Some(&cons),
-              FreePointPolicy { cross: true },
-              None, DEFAULT_PROTECTED_LOSS_SCALE,
-              true, false, false, false, false, false, None,
-              &DEFAULT_SCHEDULE, 60, 2, 12, &Progress::none())?;
+bundle_adjust_solve(&BaCameras::shared(&cam, quats.len()),
+                    quats, trans, points, uv, obs_img, obs_pt,
+                    None, &vec![true; uv.len()], sigma_px, Some(&cons),
+                    FreePointPolicy { cross: true },
+                    None, DEFAULT_PROTECTED_LOSS_SCALE, None,
+                    true, false, false, false, false, false, false, false, None,
+                    &BundleSolveOptions::new(8.0), &Progress::none())?;
 ```
 
 An absent `constraints` is every point free, and with `FreePointPolicy::NO_CROSS`
@@ -3618,8 +3518,8 @@ by the point-or-bearing test
 ([batch-triangulation-api.md](../reconstruction/batch-triangulation-api.md)
 § "Point or bearing") at the noise level the final round's residuals measure.
 `BundleAdjustment::free_point_decision` reports that decision; it is `None`
-with the crossing off, and when the solve exits degenerate (see "The staged
-loop"), since no final round was solved to measure a noise level on. A free
+with the crossing off, and when the solve exits degenerate (see "The
+kernel"), since no final round was solved to measure a noise level on. A free
 point that ends as a direction comes back as a unit row, as any direction
 does. Ranged and held points keep their own parametrisations and are not
 decided.
@@ -3645,8 +3545,7 @@ points could not be scored, `; the final round stopped on its iteration
 budget` when the final round ran out of iterations, and `; the final round
 settled with a distortion held at its step guard` when it settled at the guard
 (see "Termination"), or `free points not decided: the final round kept no
-observation of a finite point`. An empty schedule, which only measures,
-says nothing. `sfm xform --bundle-adjust` prints its own line from the returned
+observation of a finite point`. `sfm xform --bundle-adjust` prints its own line from the returned
 decision instead (`Free points decided at 0.412 px: …`, without `noise`).
 
 #### The parametrisation
@@ -3689,53 +3588,54 @@ the test's own point fit (`fit_point_and_bearing`).
   point, one term per observation, at the poses the round starts from, and
   fixed for the round. A point that sits exactly on its anchor has no
   direction from it and is solved as a position for that round.
-- **In and out of the round.** Between rounds the arrays hold the ordinary
-  representation, which is what the trim, the re-estimation and the caller
-  read: a position `X` enters as `u = (X − a)/‖X − a‖`, `ρ = 1/‖X − a‖`, a
-  direction `d` as `u = d`, `ρ = 0`, and the round hands back a position where
-  `ρ > 0` and the direction `u` where `ρ = 0`. Soft-L1, the trim, `min_track`
-  and protection apply exactly as to any other point.
+- **In and out of the round.** Outside a round the arrays hold the ordinary
+  representation, which is what a round's selection, the re-estimation and
+  the caller read: a position `X` enters as `u = (X − a)/‖X − a‖`,
+  `ρ = 1/‖X − a‖`, a direction `d` as `u = d`, `ρ = 0`, and the round hands
+  back a position where `ρ > 0` and the direction `u` where `ρ = 0`. Soft-L1,
+  the guard and protection apply exactly as to any other point.
 - **Translation observability.** A point at `ρ = 0` carries no translation
   column, as a direction does not, so an image is pinned as before when none of
   its kept observations carries one, re-read every iteration rather than once a
   round since `ρ` moves.
-- **Re-estimation between rounds.** A free point starts the next round from
-  whichever of three states fits its whole track best: the state the last
-  round left it in, its midpoint over all its observations, and its mean ray
-  at `ρ = 0`. The fit is the sum over the track's observations of the squared
-  residual capped at the next round's `trim_px`, and a tie keeps the earlier
-  state in that order. A state in the other representation than the last
-  round left is taken only when at least `min_track` of the track's
-  observations reproject under that trim from it, the number the next round's
-  trim needs to keep the track; otherwise the last state stands. A point with
-  no estimate (`NaN`) takes its midpoint, or its mean ray where that costs
-  less, with no guard, since it has no representation of its own to keep. The
-  midpoint is read with
-  `cheirality` on, so one that lands behind an observing camera is the mean ray
-  ([triangulation-rules.md](../reconstruction/triangulation-rules.md)); a track
-  with fewer than two usable observations has no estimate and is `NaN`, as any
-  track is. That is a starting value, not a decision: the next round's solve
+- **Re-estimation between solves.** The passes re-triangulate each point
+  they set aside before the next solve (see "The passes"), and a free point
+  starts that solve from whichever of three states fits the observations they
+  read best: the state the last solve left it in, its midpoint over those
+  observations, and its mean ray at `ρ = 0`. The fit is the sum over them of
+  the squared residual capped at the passes' mismatch bound,
+  `set_aside_sigmas · σ`, and a tie keeps the earlier state in that order. A
+  state in the other representation than the last solve left is taken only
+  when at least the track test's `min_track` of them reproject under that
+  bound from it, the number the track test needs to re-admit the point;
+  otherwise the last state stands. A point with no estimate (`NaN`) takes its
+  midpoint, or its mean ray where that costs less, with no such condition,
+  since it has no representation of its own to keep. The midpoint is read with
+  `cheirality` on, so one that lands behind an observing camera is the mean
+  ray ([triangulation-rules.md](../reconstruction/triangulation-rules.md)); a
+  track with fewer than two usable observations has no estimate and is `NaN`,
+  as any track is. That is a starting value, not a decision: the next solve
   moves `ρ` from there. Neither closed form is right for every track. The
   midpoint of nearly parallel rays can land near the cameras, where its
-  residuals put the whole track past the trim, so a far point the solve has
+  residuals put the whole track past the bound, so a far point the solve has
   just fitted is kept as fitted; the mean ray of a near point is off by its
-  parallax, so a point handed in as a direction whose rays fan out, whose
-  observations the first round trimmed, starts the next round at its midpoint
-  and is solved there. The capped sum reads the track the way the next trim
-  will, so a single gross outlier costs no more than any other observation the
-  trim will drop. The guard on a change of representation is for a rough
-  start, where every state leaves most of a track past the trim and the mean
-  ray can cost least by bringing a single observation under it: the next trim
-  then starves the track, and the decision, which cannot score it, puts it
-  back to the row it was handed in with, discarding what the rounds made of
-  it. With the guard such a point comes back as the solve left it. On the
-  seoul bull `sift_files` solve from 1° and 5% at five iterations a round,
-  without the guard 62 positions become directions this way at the second
-  round and 60 of them come back unscored and are reset to their input rows;
-  with it 3 become directions and none is reset. The result holds 9 directions
-  either way, with a median residual of 2.814 px and 1,660 observations under
-  4 px against 2.819 px and 1,656 without the guard; the Kerry Park solve and
-  the Kerry Park ground truth from the same start store the same 225 and 27 directions either way.
+  parallax, so a point handed in as a direction whose rays fan out starts the
+  next solve at its midpoint and is solved there. The capped sum reads the
+  track the way the mismatch test will, so a single gross outlier costs no
+  more than any other observation the test will set aside. The condition on a
+  change of representation is for a rough start, where every state leaves
+  most of a track past the bound and the mean ray can cost least by bringing a
+  single observation under it: the track would then fit too thinly to be
+  re-admitted. These rules were chosen for the trim schedule's
+  re-triangulation between rounds, which the adjustment ran before the
+  passes, and measured there: on the seoul bull `sift_files` solve from 1° and
+  5% at five iterations a round, without the condition 62 positions became
+  directions at the second round and 60 of them came back unscored and were
+  reset to their input rows; with it 3 became directions and none was reset.
+  The result held 9 directions either way, with a median residual of 2.814 px
+  and 1,660 observations under 4 px against 2.819 px and 1,656 without the
+  condition; the Kerry Park solve and the Kerry Park ground truth from the same
+  start stored the same 225 and 27 directions either way.
 
 #### The storage decision
 
@@ -3761,25 +3661,24 @@ the camera of each observing image as the solve ended, and `is_finite` at
   the bound the solve's own fit ended. A bearing behind a camera describes no
   sighting there, and what the solve left stands.
 - **Too few kept observations to score.** A free point whose kept
-  observations give fewer than two usable rays -- its track trimmed below
-  `min_track`, or down to one observation that protection or a `min_track` of
-  one kept -- is not scored. It is stored in the representation the caller
-  handed it in: as the solve left it where that is the same, and as handed in
-  where the rounds moved it to the other, so that a point the test never read
-  is never stored in a representation nothing chose. A point handed in with no
-  estimate (`NaN`) has no row to go back to and keeps the representation the
-  re-estimation gave it. It is counted in `unscored` and in neither
-  `to_finite` nor `to_direction`.
+  observations give fewer than two usable rays -- the caller, the guard or the
+  in-front floor left out the rest -- is not scored. It is stored in the
+  representation the caller handed it in: as the solve left it where that is
+  the same, and as handed in where the rounds moved it to the other, so that a
+  point the test never read is never stored in a representation nothing
+  chose. A point handed in with no estimate (`NaN`) is not read, and comes
+  back as it went in, since the solve re-estimates no point. It is counted in
+  `unscored` and in neither `to_finite` nor `to_direction`.
 
 The decision reads the observations the solve fitted and nothing else. An
-observation the trim, the in-front floor or `min_track` rejected changes neither
-a verdict nor a stored bearing, so a trimmed outlier does not pull a bearing off
-or turn it finite, and a track whose observations the trim dropped as junk is
-not stored as the bearing that best fits that junk. The level and the scores are
+observation the caller, the guard or the in-front floor left out changes
+neither a verdict nor a stored bearing, so an outlier left out does not pull a
+bearing off or turn it finite, and a track whose observations the guard left
+out as junk is not stored as the bearing that best fits that junk. The level and the scores are
 then read from one set of observations at one state.
 
 `residual_norms` are read after the decision, at the representation stored,
-over every supplied observation as always; the trim and its counts are the
+over every supplied observation as always; the kept set and its counts are the
 solve's and the decision does not change them. A solve with no kept observation
 of a finite point at the end has no level and decides nothing (`sigma_px:
 None`); nor does a cancelled one; each free point is then stored as the solve
@@ -3823,8 +3722,8 @@ close to linear in the observations; and nothing is decided at a round
 boundary, so a rough round cannot demote anything. On synthetic far tracks
 spanning the threshold, the verdict at the result agrees with the verdict at
 the true poses on more tracks solved in inverse depth than carried as positions
-or as directions. On the default schedule over the four inputs of the
-point-or-bearing work, every converged solve stores every point as the test at
+or as directions. On the trim schedule the adjustment ran before the passes,
+over the four inputs of the point-or-bearing work, every converged solve stores every point as the test at
 the level the decision read says; read at the result's own level, the Kerry
 Park solve disagrees on 2 to 10 points, where the crossing between rounds left
 27 to 34
@@ -3845,12 +3744,13 @@ pin covers; no damping that reads the column's size is needed.
 **The anchor is re-read at the start of every round.** The anchor only chooses
 the parametrisation, but the bound at `ρ = 0` and the singularity at the anchor
 are places a point cannot move through, and an anchor left at the input poses
-can sit away from cameras a rough start has moved. Because the re-estimation
-reads a position between rounds anyway, `ρ` keeping its meaning across rounds
-buys nothing. From starts up to 1° and 5% the two choices store the same
-representation for every point and agree on the median residual to 0.001 px;
-from 4° and 20% the anchor left at the input poses stops the second round early
-and keeps fewer observations under 4 px
+can sit away from cameras a rough start has moved. Because a round reads a
+position at its start anyway, `ρ` keeping its meaning across rounds buys
+nothing. Measured under the trim schedule the adjustment ran before the
+passes, from starts up to 1° and 5% the two choices stored the same
+representation for every point and agreed on the median residual to 0.001 px;
+from 4° and 20% the anchor left at the input poses stopped the second round
+early and kept fewer observations under 4 px
 ([measurements](bundle-adjustment-measurements.md#re-reading-the-anchor-every-round)).
 
 **The decision is read at the end of an unconverged solve too.** A final round
@@ -3920,16 +3820,17 @@ or a direction reads the score that representation has pulled toward itself
 representation it is handed in, which is what a caller that opts out relies
 on.
 
-**The level is measured, not the loss scale.** `loss_scale` is a schedule
-constant, chosen before anything is measured, and one schedule runs over
-captures whose noise differs fivefold: the levels the decision reads on the
-clean inputs run from 0.19 px on the Kerry Park solve to 1.05 px on
-`dino_dog_toy`. The level comes from the final round's kept observations, the
-residuals the solve has just minimised, whose trim capped every residual it
-kept at 4 px by default, which bounds what a gross outlier the gate passes can
-add. The level `sfm analyze --depth-reliability` reports for a result is the
-stored measure over every observation, including those the adjustment's last
-trim left out, so it can be higher than the level the decision read, and a
+**The level is measured, not the loss scale.** The loss scale is a setting,
+chosen before the final residuals are measured, and one setting runs over
+captures whose noise differs fivefold: the levels the decision read on the
+clean inputs, under the trim schedule the adjustment ran before the passes,
+ran from 0.19 px on the Kerry Park solve to 1.05 px on `dino_dog_toy`. The
+level comes from the final round's kept observations, the residuals the solve
+has just minimised, from which the decision steps between solves set a gross
+outlier aside, and the gate bounds what one they pass can add. The level
+`sfm analyze --depth-reliability` reports for a result is the stored measure
+over every observation, including those the adjustment left out, so it can be
+higher than the level the decision read, and a
 point it lists as disagreeing with its stored representation can be one the
 decision stored as the test said
 ([measurements](bundle-adjustment-measurements.md#disagreements-left-at-a-converged-end)).
@@ -3976,9 +3877,9 @@ caller's other scale evidence shows up as residual rather than being absorbed.
 The converse is worth expecting: a solve carrying one distance moves the whole
 reconstruction under it until the scale fits.
 
-Re-estimation between rounds keeps `r` and re-solves `d` through the
-retriangulation operation's `distance` rule at the origin the reference
-resolves to at the round's poses
+The passes' re-estimation of a set-aside point between solves keeps `r` and
+re-solves `d` through the retriangulation operation's `distance` rule at the
+origin the reference resolves to at the poses the last solve left
 ([triangulation-rules.md](../reconstruction/triangulation-rules.md)).
 
 ### Held points: residuals without parameters
@@ -3991,7 +3892,8 @@ coordinates are copied through to the output untouched. A held direction row is
 normalized on input like any direction row; a held finite row passes through as
 it came.
 
-Trim applies to a held point's observations as to any other's; a held point does
+The guard and the decision steps apply to a held point's observations as to
+any other's; a held point does
 not make an observation `protected`, and a caller that wants both marks both. A
 held point that loses every observation contributes nothing and is still
 returned unchanged. An image observing one held finite point and otherwise only
@@ -4035,7 +3937,7 @@ directions keeps its translation live, which is what a surveyed landmark is for.
   same track 3,000 units out is finite with 0.09 px of noise and a bearing with
   0.76 px, from either starting representation, and the measured level follows
   the noise put in.
-- **The storage decision, by hand**: one round with no iterations and no trim,
+- **The storage decision, by hand**: one round with no iterations and no guard,
   so the state the decision reads is the input: its level is the gated RMS of
   the finite residuals computed by hand (a 40 px mismatch is the one outlier),
   and every verdict and bearing is that of `bearing_score` and `is_finite` on
@@ -4058,10 +3960,11 @@ directions keeps its translation live, which is what a surveyed landmark is for.
   tracks end directions as well.
 - **An unconverged round keeps points with a depth**: from rotations perturbed
   by up to about 6° about each axis and translations by up to 0.2 units along
-  each, over six rounds, the thirty points 250 to 395 units out, whose rays
-  carry a depth at the converged level but not at three pixels, and every near
-  point end finite with three iterations a round and with 60, and the decision
-  makes no point a direction.
+  each, over six plain solves in sequence at falling loss scales, the thirty
+  points 250 to 395 units out, whose rays carry a depth at the converged level
+  but not at three pixels, and every near point end finite with three
+  iterations a solve and with 60, and the decision makes no point a
+  direction.
 - **Held points**: their coordinates come back to the bit while free points
   move, and their observations still carry residuals; an image whose only
   finite evidence is one held point solves its translation, where the same
@@ -4081,12 +3984,12 @@ directions keeps its translation live, which is what a surveyed landmark is for.
   and is `None` with the crossing off;
   and every rejection above raises `ValueError`.
 - **What the crossing changes in the kernel's other tests**: the tests of a
-  marked direction held for the whole solve (its frozen translation, the trim
+  marked direction held for the whole solve (its frozen translation, the guard
   and protection of its observations) state `FreePointPolicy::NO_CROSS`, since
   under the default a marked free point is solved in inverse depth and decided
-  like any other. The `min_track` tests run under the default: a track the trim
-  starves comes back bit-identical, a position rather than a bearing through
-  its junk rays, and is the one point the decision counts as `unscored`. On
+  like any other. A track the guard starves, under the default, comes back a
+  position rather than a bearing through its junk rays, and is the one point
+  the decision counts as `unscored`. On
   the noisy low-parallax scene where far direction tracks lock the rotations
   for a focal release, marked directions recover the focal to within 5 px and
   the same tracks crossing to about 8 px, against 76 px off with no far
@@ -4094,29 +3997,29 @@ directions keeps its translation live, which is what a surveyed landmark is for.
   the absolute gauge drifts further under the crossing (camera 0 turns by
   about 7e-3 rad), so that test reads poses relative to camera 0.
 - **Kept observations only**: a far track with one observation shifted 20 px
-  across the baseline, which the final round trims, is stored as the same
+  across the baseline, which the guard sets aside, is stored as the same
   bearing, to 1e-6 rad in the first camera's frame, as the track with that
   observation left out; read over every observation the bearing moves about
   7e-3 rad. Shifted 100 px, the observation would turn the verdict finite and
   does not.
-- **Re-estimation under the crossing**: each of the three starting states is
-  needed. Without the state the last round left, the midpoint of a far track's
-  rays, through a trimmed outlier, starts it near the cameras and the trim then
-  drops the whole track; without the mean ray, a direction re-estimated from no
-  estimate starts at the midpoint of parallel rays and stays there;
-  re-estimating in the representation the round left instead leaves near
-  points handed in as directions, and a far direction on a wide fisheye, trimmed
-  in every round. A position whose mean ray costs least but reprojects only
-  one of five observations under the trim stays a position, and becomes the
-  mean ray with a `min_track` of one; a direction whose midpoint, a position,
-  does the same stays a direction. The cap is the trim itself: on a track
-  with one outlier, a cap of a quarter of the trim, of 1 px, of four times the
-  trim or no cap at all takes the midpoint over the state the last round left,
-  and the trim keeps that state.
+- **Re-estimation under the crossing**: each of the three starting states was
+  needed under the trim schedule, whose rounds re-estimated every point.
+  Without the state the last round left, the midpoint of a far track's rays,
+  through an outlier, started it near the cameras and the next trim dropped
+  the whole track; without the mean ray, a direction re-estimated from no
+  estimate started at the midpoint of parallel rays and stayed there;
+  re-estimating in the representation the round left instead left near
+  points handed in as directions, and a far direction on a wide fisheye,
+  trimmed in every round. The re-estimation's own tests: a position whose
+  mean ray costs least but reprojects only one of five observations under the
+  bound stays a position, and becomes the mean ray with a `min_track` of one;
+  a direction whose midpoint, a position, does the same stays a direction.
+  The cap is the bound itself: on a track with one outlier, a cap of a
+  quarter of the bound, of 1 px, of four times the bound or no cap at all
+  takes the midpoint over the state the last solve left.
 - **Unscored points**: a point the decision cannot score that the rounds left
   in the other representation comes back as it was handed in, a position or a
-  direction; one handed in with no estimate keeps the re-estimate it was given
-  and is counted in neither `to_finite` nor `to_direction`. The progress line
+  direction, and is counted in neither `to_finite` nor `to_direction`. The progress line
   appends `, 1 not scored: too few kept observations` for a starved track and
   says nothing of unscored points on a clean solve.
 
@@ -4124,11 +4027,11 @@ directions keeps its translation live, which is what a surveyed landmark is for.
 
 Appearance-verified observations (e.g. photometric LOO-ZNCC consensus) can
 carry corrective long-range signal on a drifted reconstruction — but they
-are a 1–2% minority whose *large* residuals are exactly what the staged trim
-classifies as outliers, so the unprotected BA silently removes the
-correction and re-converges inside the drift gauge. The `protected` mask
-lets the caller mark observations whose evidential standing exceeds SIFT
-matches so the trim never discards them.
+are a 1–2% minority whose *large* residuals are exactly what the guard and
+the mismatch test classify as outliers, so the unprotected BA silently
+removes the correction and re-converges inside the drift gauge. The
+`protected` mask lets the caller mark observations whose evidential standing
+exceeds SIFT matches so neither ever sets them aside.
 
 ### State and inputs
 
@@ -4142,22 +4045,20 @@ matches so the trim never discards them.
 
 ### Semantics
 
-- **Never trimmed.** A protected observation bypasses the inter-round trim
-  gates entirely: it stays in the solve set every round regardless of its
-  residual, depth, or validity (an invalid protected observation — `NaN`
+- **Never set aside.** A protected observation the caller includes bypasses a
+  round's selection entirely: it stays in the solve set every round
+  regardless of its residual, depth, or validity (an invalid protected observation — `NaN`
   point, behind-camera, out-of-domain — contributes the standard penalized
   `(1e6, 0)` residual with a zero Jacobian row: penalized, never steering).
-- **Counts toward `min_track`.** Protected observations count as trim
-  survivors for their track — they can keep an otherwise-starved track (and
-  its unprotected survivors) in the solve — and are themselves never
-  dropped by the `min_track` gate. They count toward the `min_obs`
-  degenerate-exit floor like any kept observation.
+- **Counts toward `min_obs`.** Protected observations count toward the
+  `min_obs` degenerate-exit floor like any kept observation, and toward the
+  track test's `min_track` as consistent ("The track test").
 - **Wider robust scale, bounded pull.** A protected observation passes
   through the same soft-L1 loss at scale
-  `protected_loss_scale · loss_scale` for the round. Soft-L1's influence
+  `protected_loss_scale` times the solve's loss scale. Soft-L1's influence
   saturates (the per-component gradient is bounded by `2·s`), so protected
-  observations pull with bounded influence rather than being either trimmed
-  or dominating a well-supported fit. The widened scale is applied per
+  observations pull with bounded influence rather than being either set
+  aside or dominating a well-supported fit. The widened scale is applied per
   observation inside the solve (cost and Triggs weighting); nothing else in
   the LM changes. Note the saturated cost is still *linear* in the residual
   — protection states that the caller trusts the observation, and does not
@@ -4165,9 +4066,8 @@ matches so the trim never discards them.
   protected pixels can outweigh the clean majority's fit, so the caller
   marks only observations whose evidential standing warrants exactly that
   trade.
-- **Re-estimation.** Protected observations participate in the inter-round
-  retriangulation / direction re-estimation like any retained observation
-  (retriangulation already consumes every supplied observation).
+- **Re-estimation.** Protected observations participate in the passes'
+  re-triangulation of set-aside points like any other observation they read.
 - **Composable with `point_at_infinity`.** The masks are independent — a
   protected direction observation is legal — and both simply apply; there
   is no special casing.
@@ -4183,25 +4083,23 @@ validation, and outputs are unchanged.
 - **Regression**: an all-`false` mask and an absent mask both reproduce the
   unprotected output bit for bit — with no direction marked and with a
   points-at-infinity mask in play.
-- **Trim survival**: a track corrupted with large mutually inconsistent
-  offsets is fully trimmed when unprotected (its point passes through
-  bit-identical under a single-round schedule) and stays in the solve when
-  protected — including through every round of the multi-round default
-  schedule — while the clean majority still fits and the junk never gets
-  driven to fit (bounded influence).
-- **`min_track` interaction**: protected survivors keep an
-  otherwise-starved track (and its clean member) in the solve.
+- **Passing the guard**: a track corrupted with large mutually inconsistent
+  offsets is set aside by the guard when unprotected (its point passes through
+  bit-identical, since the solve re-triangulates nothing) and stays in the
+  solve when protected — also from a perturbed start — while the clean
+  majority still fits and the junk never gets driven to fit (bounded
+  influence).
 - **Gauge correction (load-bearing)**: two internally rigid fragments tied
   only by a ~2% minority of long-range tracks, the second fragment drifted
   by a similarity that leaves every local observation self-consistent.
-  Unprotected, the BA trims the long-range observations and is a fixpoint
+  Unprotected, the guard sets the long-range observations aside and the BA is a fixpoint
   of the drift gauge; protected, the same solve recovers the true relative
   gauge (similarity-aligned camera-center RMS, asserted with margin, not
   bitwise). At least three non-collinear shared points are required — two
   leave a 1-DOF family that fits every observation without fixing the
   gauge.
-- **Composability**: a protected corrupted direction observation survives
-  the trim and pulls its direction, where the unprotected one is trimmed
+- **Composability**: a protected corrupted direction observation passes
+  the guard and pulls its direction, where the unprotected one is set aside
   (smoke).
 
 ## Non-goals
@@ -4233,9 +4131,9 @@ validation, and outputs are unchanged.
 ## Open questions
 
 - **The per-image prior's floor and passes.** The floor of `0.001` on a derived
-  width is provisional, and so is whether deriving between rounds is enough or
-  the final round should run once more under widths derived from its own
-  solution. Both are to be checked on solves noisier than the hand-curated
+  width is provisional, and so is whether deriving once, between the solve's
+  two rounds, is enough or the final round should run once more under widths
+  derived from its own solution. Both are to be checked on solves noisier than the hand-curated
   ground truths, which understate an ordinary solve's noise and spread: Kerry
   Park (the first case with a rig and a wide field, not yet measured) and the
   raw output of `sfm solve` on `dino_dog_toy` and `seoul_bull_sculpture` among
@@ -4278,12 +4176,12 @@ validation, and outputs are unchanged.
 - **A damped distortion step beside the held one.** The held-distortion retry
   pins the distortion outright, so when the full step crosses the guard by
   overshooting rather than because the optimum lies past the limit, the
-  distortion does not move for the round (the `[(50, 5)]` round run alone in
-  the measurements). The alternative is to damp the inadmissible
+  distortion does not move for the round (a round at a 50 px trim and a 5 px
+  loss scale, run alone, in the measurements). The alternative is to damp the inadmissible
   camera's distortion slots more, by their own factor on the diagonal, and
   retry at the same `λ` with that factor rising until the step is admissible,
   pinning being the limit. The poses and points would keep the step `λ`
   allows them while the distortion takes the largest admissible damped step.
   It costs more factorizations per rung and a second damping factor to carry
   between iterations. Whether a real case needs it is open, since the
-  default schedule's later rounds move the spline anyway.
+  passes' later solves move the spline anyway.

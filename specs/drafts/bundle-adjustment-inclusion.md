@@ -1,10 +1,12 @@
 # Deciding what takes part in a bundle adjustment, between solves
 
-**Status:** Draft. Amends
+**Status:** Draft. Amended
 [core/geometry/bundle-adjustment.md](../core/geometry/bundle-adjustment.md)
-(the staged loop's trim) and
+(the schedule's trim) and
 [core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
-(the schedule, `check_schedule`, and the points that do not come back). Its
+(the schedule, `check_schedule`, and the points that do not come back). Every
+step below is built and specified in those specs; what this draft still holds
+is its measurements and § "Open questions". Its
 first step, the plain solve, is built and specified in
 [bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve),
 and the first three parts of its second, the shared state, the decision steps
@@ -46,9 +48,10 @@ out of every caller and every binding, is built: the callers' specs above
 describe them with no schedule, and
 [bundle-adjustment.md § Bindings](../core/geometry/bundle-adjustment.md#bindings)
 the plain solve's binding in place of the kernel's. Its second half, step 4b,
-which removes the schedule's types from the kernel, is not built. The
-measurements below are taken; the rest of the interface is a proposal shaped
-by them.
+which removes the schedule's types from the kernel, is built:
+[bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)
+describes the solve taking its guard and loss scale directly. The
+measurements below are taken, and the interface they shaped is built.
 
 A bundle adjustment moves camera poses and 3D points until the points project
 as closely as they can onto the pixels where they were observed. Before it can
@@ -72,19 +75,18 @@ a composition of these steps. That draft is not changed here.
 
 ### The schedule decides inclusion inside the solve
 
-The kernel, `bundle_adjust` in
+This section describes the kernel as it was when this draft was written; the
+steps below removed what it describes. The kernel, `bundle_adjust` in
 [bundle_adjust.rs](../../crates/sfmtool-core/src/geometry/bundle_adjust.rs),
-runs a schedule of rounds, each a `BaSchedule { trim_px, loss_scale }`. Before
-each round it keeps the observations whose residual norm is under `trim_px`,
-then drops the points left with fewer than `min_track` kept observations, then
-solves the rest under a soft-L1 loss of scale `loss_scale`; every round after
-the first first re-triangulates every point from all supplied observations
-([bundle-adjustment.md § The staged loop](../core/geometry/bundle-adjustment.md#the-staged-loop)).
-`DEFAULT_SCHEDULE`, defined in the same file, is three rounds: trims of 50,
-12 and 4 px with loss scales of 5, 2 and 1 px. Growth's own adjustments ran
-`GROW_SCHEDULE`, (30 px, 3 px) then (8 px, 1.5 px), in
-[reconstruction_growth.rs](../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs),
-and run it now only under `GrowOptions::schedule`.
+ran a schedule of rounds, each a `BaSchedule { trim_px, loss_scale }`. Before
+each round it kept the observations whose residual norm was under `trim_px`,
+then dropped the points left with fewer than `min_track` kept observations,
+then solved the rest under a soft-L1 loss of scale `loss_scale`; every round
+after the first first re-triangulated every point from all supplied
+observations. `DEFAULT_SCHEDULE`, defined in the same file, was three rounds:
+trims of 50, 12 and 4 px with loss scales of 5, 2 and 1 px. Growth's own
+adjustments ran `GROW_SCHEDULE`, (30 px, 3 px) then (8 px, 1.5 px), in
+[reconstruction_growth.rs](../../crates/sfmtool-core/src/geometry/reconstruction_growth.rs).
 
 That puts three decisions in one place, made the same way:
 
@@ -114,12 +116,11 @@ That puts three decisions in one place, made the same way:
   On the tabletop capture it leaves out ordinary noise; on the 360×640
   capture it keeps residuals no noise explains.
 
-Pixel bounds are also used outside the solve. The rotation initialisation
-under an explicit schedule counts each image's observations under the
-schedule's last trim, 4 px for `DEFAULT_SCHEDULE`
+Pixel bounds were also used outside the solve. The rotation initialisation
+under a schedule counted each image's observations under the schedule's last
+trim, 4 px for `DEFAULT_SCHEDULE`
 ([rotation_init.rs](../../crates/sfmtool-core/src/geometry/rotation_init.rs)),
-and the adjustment step under an explicit schedule, as growth runs it under
-`GrowOptions::schedule`, counts
+and the adjustment step under a schedule, as growth ran it, counted
 inliers under `inlier_px`, 3 px by default
 ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)).
 A 4 px cut over all observations, used to score candidate solves, scored
@@ -133,11 +134,11 @@ either stays in the solve or moves out:
 
 | Decision | Where it is specified | Proposal |
 |----------|-----------------------|----------|
-| The residual trim, per round | [bundle-adjustment.md § The staged loop](../core/geometry/bundle-adjustment.md#the-staged-loop), step 2 | Moves out: the mismatch step. |
+| The residual trim, per round | the kernel's schedule, removed in step 4b | Moves out: the mismatch step. |
 | `min_track` survivors per point | the same step | Moves out: the track step. |
 | Re-triangulation between rounds, which re-admits trimmed observations | the same section, step 1 | Moves out: the passes re-triangulate the points set aside, and the mismatch step re-tests every observation each pass. |
 | The in-front floor and a projection that fails | [bundle-adjustment.md § The in-front floor](../core/geometry/bundle-adjustment.md#the-in-front-floor) | Stays: an observation with no valid residual cannot take part in any solve. The solve reports it, and the steps read it as not fitting. |
-| The degenerate exit under `min_obs` | the staged loop, step 2 | Stays, read over the observations given. |
+| The degenerate exit under `min_obs` | the kernel's rounds, step 2 | Stays, read over the observations given. |
 | The storage decision of a free point, a position or a direction | [bundle-adjustment.md § The storage decision](../core/geometry/bundle-adjustment.md#the-storage-decision) | Stays: it decides a point's representation, not whether it takes part. It reads the observations given rather than the final round's kept set. |
 | The scanlines race | [bundle-adjust.md § The rolling-shutter scanlines](../core/reconstruction/bundle-adjust.md#the-rolling-shutter-scanlines) | Stays: it chooses a camera model. Both solves are given the same observations, so the costs compare over one set, and the early stop's clause for rounds that kept different counts no longer arises. |
 | The per-image prior's derived widths, which make a one-round schedule run twice (`rounds_run`) | [bundle-adjustment.md § The per-image release](../core/geometry/bundle-adjustment.md#the-per-image-release) | Stays inside one solve ([open question](#open-questions)). |
@@ -540,12 +541,10 @@ caller to migrate.
 **What happens to the schedule's types.** `GROW_SCHEDULE`, growth's own
 schedule, went with `GrowOptions::schedule` in step 4a, since nothing else
 read it. `BaSchedule`, `DEFAULT_SCHEDULE`, `check_schedule` and the refusals
-`EmptySchedule`, `ScheduleTrim` and `ScheduleLossScale` remain after step 4a
-with the kernel's `schedule` argument, which only the plain solve's one round
-and the kernel's own tests pass, and are deleted in step 4b, with the
-kernel's `schedule` and `min_track` arguments. The trim and loss scale in pixels become
-`guard_sigmas` and `loss_scale_sigmas`, checked as positive (the guard may be
-infinite) by the options' own refusals.
+`EmptySchedule`, `ScheduleTrim` and `ScheduleLossScale` went in step 4b, with
+the kernel's `schedule` and `min_track` arguments. The trim and loss scale in
+pixels became `guard_sigmas` and `loss_scale_sigmas`, checked as positive (the
+guard may be infinite) by the options' own refusals.
 
 **Parity.** A one-round schedule `(∞, s)` with no derived prior already is a
 plain solve: its round has no re-triangulation, and its trim leaves out only
@@ -555,6 +554,8 @@ round keeps, at `sigma_px · loss_scale_sigmas = s`, returns the kernel's
 answer bit for bit, and so does it over every observation where `min_track`
 is one; the first step's tests check both on the kernel's test scenes
 ([bundle-adjustment.md § The plain solve](../core/geometry/bundle-adjustment.md#the-plain-solve)).
+Step 4b removed the schedule and with it those parity tests; it kept the
+plain solve and the passes bit for bit.
 
 **Tests of the steps.** Each step on a synthetic scene with what it must find:
 injected mismatches in fitting images (set aside), an observation set aside
@@ -898,15 +899,19 @@ capture's own precision.
       [core/geometry/rotation-init.md](../core/geometry/rotation-init.md),
       [core/geometry/grow-reconstruction.md](../core/geometry/grow-reconstruction.md),
       [bundle-adjustment.md § Bindings](../core/geometry/bundle-adjustment.md#bindings)).
-   2. *From the kernel* (4b). Not built. It deletes `BaSchedule`,
+   2. *From the kernel* (4b). Built. It deleted `BaSchedule`,
       `DEFAULT_SCHEDULE`, `check_schedule`, the refusals `EmptySchedule`,
-      `ScheduleTrim` and `ScheduleLossScale`, and the kernel's `schedule` and
-      `min_track` arguments; the one-round `BaSchedule` through which
-      `bundle_adjust_solve` reaches the staged loop, which then takes its
-      guard and loss scale directly, and the empty schedule the
-      reconstruction-level adjustment measures its "before" residuals with;
-      and the kernel's own tests that pass a schedule, in
-      `geometry/bundle_adjust/tests.rs` and its `tests/` modules (`solve.rs`,
-      whose parity test is against a one-round schedule, `per_image.rs`,
-      `per_image/corrections.rs` and `trend.rs`), and the passes' comparison
-      with the default schedule in `inclusion/passes/tests.rs`.
+      `ScheduleTrim` and `ScheduleLossScale`, the kernel under a schedule
+      with its `schedule` and `min_track` arguments, and the staged loop's
+      re-triangulation and track count between rounds; `bundle_adjust_solve`
+      runs its round, or its two under a derived prior, with its guard and
+      loss scale taken directly, and the reconstruction-level adjustment reads
+      its "before" residuals through the kernel's projection rather than
+      through an empty schedule. The kernel's own tests that passed a
+      schedule, in `geometry/bundle_adjust/tests.rs` and its `tests/` modules,
+      run the plain solve or the passes, and the passes' comparison with the
+      default schedule in `inclusion/passes/tests.rs` compares with one plain
+      solve; the tests of the schedule itself, the parity tests against a
+      one-round schedule among them, were deleted
+      ([core/geometry/bundle-adjustment.md](../core/geometry/bundle-adjustment.md),
+      [core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)).

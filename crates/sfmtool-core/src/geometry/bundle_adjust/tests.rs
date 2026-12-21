@@ -33,10 +33,9 @@ fn ba_bspline(out: &BundleAdjustment) -> Vec<f64> {
 
 /// The plain solve the kernel's tests run at: a loss scale of 1 px, the
 /// finest the trim schedule the kernel ran before the passes reached, with no
-/// guard, 60
-/// iterations and a degenerate exit under 12 observations. Read at a noise
-/// level of one pixel ([`solve_every`]), so its loss scale and guard are in
-/// pixels.
+/// guard, 60 iterations and a degenerate exit under 12 observations. Read at
+/// a noise level of one pixel ([`solve_every`]), so its loss scale and guard
+/// are in pixels.
 fn settings() -> BundleSolveOptions {
     BundleSolveOptions::new(1.0)
 }
