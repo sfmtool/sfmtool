@@ -527,3 +527,114 @@ fn the_full_json_lists_every_attribute() {
         json!({ "name": "lanczos3", "doc": "A Lanczos kernel." })
     );
 }
+
+#[derive(Debug, Clone, PartialEq, Params)]
+struct Inner {
+    a: u32,
+    b: u32,
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self { a: 1, b: 2 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Params)]
+struct Middle {
+    inner: Inner,
+    c: u32,
+}
+
+impl Default for Middle {
+    fn default() -> Self {
+        Self {
+            inner: Inner { a: 5, b: 2 },
+            c: 3,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Params)]
+struct Outer {
+    middle: Middle,
+    maybe: Option<Inner>,
+    many: Vec<Inner>,
+}
+
+impl Default for Outer {
+    fn default() -> Self {
+        Self {
+            middle: Middle {
+                inner: Inner { a: 7, b: 8 },
+                c: 9,
+            },
+            maybe: Some(Inner { a: 50, b: 60 }),
+            many: vec![Inner { a: 70, b: 80 }],
+        }
+    }
+}
+
+/// The schema's nested field `path` (one name per level of `Struct`).
+fn nested_field(schema: &sfmtool_params::Schema, path: &[&str]) -> sfmtool_params::Field {
+    let mut field = schema.field(path[0]).unwrap().clone();
+    for name in &path[1..] {
+        let FieldType::Struct(inner) = &field.field_type else {
+            panic!("expected a struct at {name}, got {:?}", field.field_type);
+        };
+        field = inner.field(name).unwrap().clone();
+    }
+    field
+}
+
+#[test]
+fn a_nested_struct_s_defaults_are_the_enclosing_struct_s() {
+    // One level: Middle's default `inner` has a = 5, Inner's own a = 1.
+    let middle = Middle::from_value(&json!({ "inner": {} })).unwrap();
+    assert_eq!(middle.inner.a, 5);
+    let schema = Middle::schema();
+    assert_eq!(
+        nested_field(&schema, &["inner", "a"]).default,
+        Some(json!(5))
+    );
+    let json_schema = schema.to_json_schema();
+    assert_eq!(
+        json_schema["properties"]["inner"]["properties"]["a"]["default"],
+        json!(5)
+    );
+
+    // Two levels: Outer's default sets middle.inner to a = 7, b = 8.
+    let outer = Outer::from_value(&json!({ "middle": { "inner": {} } })).unwrap();
+    assert_eq!((outer.middle.inner.a, outer.middle.inner.b), (7, 8));
+    let schema = Outer::schema();
+    assert_eq!(
+        nested_field(&schema, &["middle", "c"]).default,
+        Some(json!(9))
+    );
+    assert_eq!(
+        nested_field(&schema, &["middle", "inner", "a"]).default,
+        Some(json!(7))
+    );
+    assert_eq!(
+        schema.to_json_schema()["properties"]["middle"]["properties"]["inner"]["properties"]["b"]
+            ["default"],
+        json!(8)
+    );
+}
+
+#[test]
+fn a_struct_under_an_option_or_a_list_keeps_its_own_defaults() {
+    // `from_value` builds these from `Inner::default()`, a = 1, b = 2, not
+    // from the enclosing default's 50 and 70.
+    let outer = Outer::from_value(&json!({ "maybe": { "a": 4 }, "many": [{ "b": 6 }] })).unwrap();
+    assert_eq!(outer.maybe, Some(Inner { a: 4, b: 2 }));
+    assert_eq!(outer.many, vec![Inner { a: 1, b: 6 }]);
+
+    let json_schema = Outer::schema().to_json_schema();
+    let maybe = &json_schema["properties"]["maybe"];
+    assert_eq!(maybe["default"], json!({ "a": 50, "b": 60 }));
+    assert_eq!(maybe["oneOf"][0]["properties"]["b"]["default"], json!(2));
+    let many = &json_schema["properties"]["many"];
+    assert_eq!(many["default"], json!([{ "a": 70, "b": 80 }]));
+    assert_eq!(many["items"]["properties"]["a"]["default"], json!(1));
+}

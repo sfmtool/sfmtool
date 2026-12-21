@@ -43,6 +43,13 @@ fn integers_take_whole_numbers_their_type_holds() {
     );
     let err = usize::from_field_value(&json!(-1), &root()).unwrap_err();
     assert!(matches!(err.kind(), ParamsErrorKind::OutOfRange { .. }));
+    // A whole float too large for any integer type is out of range too.
+    let err = i64::from_field_value(&json!(1e40), &root()).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "the settings value: 1e+40 is outside the range \
+         -9223372036854775808..=9223372036854775807"
+    );
     let err = i64::from_field_value(&json!(2.5), &root()).unwrap_err();
     assert_eq!(
         *err.kind(),

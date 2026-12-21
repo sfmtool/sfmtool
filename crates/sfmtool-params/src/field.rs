@@ -21,6 +21,18 @@ pub trait ParamField: Sized {
     /// What the schema says a field of this type holds.
     fn field_type() -> FieldType;
 
+    /// The field type of a field whose default is `defaults`. For a struct,
+    /// its fields' defaults are read from `defaults`, since
+    /// [`update_from_field_value`](Self::update_from_field_value) keeps them
+    /// when a partial object leaves them out; every other type gives
+    /// [`field_type`](Self::field_type), so a struct under an `Option` or a
+    /// `Vec`, which is built from its own `Default`, keeps that type's
+    /// defaults.
+    fn field_type_from(defaults: &Self) -> FieldType {
+        let _ = defaults;
+        Self::field_type()
+    }
+
     /// The value as JSON. A non-finite float is the string `"inf"`, `"-inf"`
     /// or `"nan"`.
     fn to_field_value(&self) -> Value;
@@ -50,12 +62,22 @@ pub trait ParamField: Sized {
 
 /// A settings struct: one that `#[derive(Params)]` describes.
 ///
-/// The derive implements [`schema`](Self::schema); the other methods are
-/// built on [`ParamField`], which the derive also implements. A settings
-/// struct implements `Default`, which gives each field's default.
+/// The derive implements [`schema_from`](Self::schema_from); the other
+/// methods are built on it and on [`ParamField`], which the derive also
+/// implements. A settings struct implements `Default`, which gives each
+/// field's default.
 pub trait Params: ParamField + Default {
-    /// The struct's fields, with their field types, defaults and attributes.
-    fn schema() -> Schema;
+    /// The struct's fields, with their field types, defaults and attributes,
+    /// the defaults those of `Self::default()`.
+    fn schema() -> Schema {
+        Self::schema_from(&Self::default())
+    }
+
+    /// The struct's fields, with each default read from `defaults`, and the
+    /// defaults of a nested struct's fields from `defaults`' value of it, at
+    /// every depth: the values [`from_value`](Self::from_value) gives a key
+    /// that is missing when it starts from `defaults`.
+    fn schema_from(defaults: &Self) -> Schema;
 
     /// The value as a JSON object, one key per field the schema lists.
     fn to_value(&self) -> Value {
@@ -153,22 +175,36 @@ impl ParamField for String {
     }
 }
 
-/// The whole number a JSON number holds. A float with no fraction counts,
-/// as JSON Schema's `integer` counts it.
-fn integer_of(value: &Value, path: &ParamPath) -> Result<i128, ParamsError> {
+/// The whole number a JSON number holds, if it is from `min` to `max`. A
+/// float with no fraction counts, as JSON Schema's `integer` counts it.
+fn integer_of(value: &Value, path: &ParamPath, min: i128, max: i128) -> Result<i128, ParamsError> {
     let Value::Number(n) = value else {
         return Err(wrong_type(path, "an integer", value));
     };
-    if let Some(i) = n.as_i64() {
-        return Ok(i128::from(i));
-    }
-    if let Some(u) = n.as_u64() {
-        return Ok(i128::from(u));
-    }
-    match n.as_f64() {
-        // Below 2^127, the cast is exact for a float with no fraction.
-        Some(x) if x.fract() == 0.0 && x.abs() < 1.0e38 => Ok(x as i128),
-        _ => Err(wrong_type(path, "an integer", value)),
+    let whole = if let Some(i) = n.as_i64() {
+        Some(i128::from(i))
+    } else if let Some(u) = n.as_u64() {
+        Some(i128::from(u))
+    } else {
+        match n.as_f64() {
+            // Below 2^127, the cast is exact for a float with no fraction.
+            Some(x) if x.fract() == 0.0 && x.abs() < 1.0e38 => Some(x as i128),
+            // A whole float beyond that is outside every integer type.
+            Some(x) if x.fract() == 0.0 => None,
+            _ => return Err(wrong_type(path, "an integer", value)),
+        }
+    };
+    match whole {
+        Some(i) if (min..=max).contains(&i) => Ok(i),
+        _ => Err(out_of_range(
+            path,
+            n.to_string(),
+            Range {
+                start: Some(Limit::Integer(min)),
+                end: Some(Limit::Integer(max)),
+                end_inclusive: true,
+            },
+        )),
     }
 }
 
@@ -187,18 +223,9 @@ macro_rules! integer_field {
             }
 
             fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
-                let i = integer_of(value, path)?;
-                <$t>::try_from(i).map_err(|_| {
-                    out_of_range(
-                        path,
-                        i.to_string(),
-                        Range {
-                            start: Some(Limit::Integer(<$t>::MIN as i128)),
-                            end: Some(Limit::Integer(<$t>::MAX as i128)),
-                            end_inclusive: true,
-                        },
-                    )
-                })
+                let i = integer_of(value, path, <$t>::MIN as i128, <$t>::MAX as i128)?;
+                // Exact: `integer_of` checked that `i` is in the type's range.
+                Ok(i as $t)
             }
 
             fn check_field(&self, constraints: &Constraints, path: &ParamPath) -> Result<(), ParamsError> {

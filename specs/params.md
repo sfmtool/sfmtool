@@ -31,6 +31,7 @@ same `Value`.
 ```rust
 pub trait ParamField: Sized {
     fn field_type() -> FieldType;
+    fn field_type_from(defaults: &Self) -> FieldType;
     fn to_field_value(&self) -> Value;
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError>;
     fn update_from_field_value(&mut self, value: &Value, path: &ParamPath)
@@ -41,6 +42,7 @@ pub trait ParamField: Sized {
 
 pub trait Params: ParamField + Default {
     fn schema() -> Schema;
+    fn schema_from(defaults: &Self) -> Schema;
     fn to_value(&self) -> Value;
     fn from_value(value: &Value) -> Result<Self, ParamsError>;
     fn check(&self) -> Result<(), ParamsError>;
@@ -126,6 +128,19 @@ A key the schema does not know is refused rather than ignored, because a
 misspelt setting that is silently dropped runs the default the caller meant
 to change. `from_value` reads the value and then runs `check`; `check` alone
 validates a struct a Rust caller built directly.
+
+**A schema states the defaults `from_value` uses.** A field's
+`Field::default` is its value in `Self::default()`. For a field whose type is
+another settings struct, the nested schema's defaults are that field's value
+in the enclosing default, not the nested type's own `Default`, at every depth:
+`Params::schema_from(defaults)` builds a schema from a given default, and
+`ParamField::field_type_from(defaults)` gives a nested struct's field type
+from the enclosing default's value of it, so in the `fit` example above
+`fit.localize.window` has the default the enclosing struct gives it. Under an
+`Option` or a `Vec`, `from_value` builds a struct from its own `Default`,
+since there is no enclosing value to update, so there the nested schema's
+defaults are the nested type's own; the `Option` or `Vec` field's own
+`Field::default` is still its value in the enclosing default.
 
 **Errors carry a path, not a message alone.** `ParamsError` names the field
 as a path (`fit.localize.sampler`, `points[3]`), so a surface can attach the
@@ -264,7 +279,10 @@ reads "the settings value: expected an object, got a list".
 the object `from_value` takes, for an MCP tool's input schema. A struct is
 `{ "type": "object", "properties": …, "additionalProperties": false }` with no
 `required` list, since every field has a default; each property carries
-`description` from the doc comment and `default`. An integer has `minimum` and
+`description` from the doc comment and `default`, the default `from_value`
+gives a missing key: inside a struct nested directly in a struct, the
+enclosing default's value, and inside a struct under an `Option` or a `Vec`,
+the nested type's own (see [Rust API](#rust-api)). An integer has `minimum` and
 `maximum`, the Rust type's bounds narrowed by the range; a float has
 `minimum` and `maximum` or `exclusiveMaximum`, and a float that allows
 non-finite values is a `oneOf` of that number and the three strings. An enum
@@ -286,7 +304,9 @@ and so on. Both keep the order the struct declares its fields in.
 `Params` on nested structs, a unit enum and a tagged variant, as a crate
 outside the library does, and checks the round trip through JSON, defaults
 for missing keys, each error with its path, `skip`, `rename`, the doc
-comments, and the JSON Schema of a small struct against an expected value.
+comments, the JSON Schema of a small struct against an expected value, and
+that a schema's nested defaults are those `from_value` uses, one and two
+levels deep and under an `Option` and a `Vec`.
 The library's unit tests cover the `ParamField` implementations of the Rust
 types directly. The derive crate's unit tests call its expansion on bad
 attributes and check each compile error's message; the errors that depend on

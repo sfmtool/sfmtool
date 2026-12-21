@@ -157,9 +157,9 @@ fn type_checks(field: &FieldInfo) -> TokenStream {
     out
 }
 
-/// The `Field` of the schema, with `default` the tokens of its default.
-fn field_tokens(field: &FieldInfo, default: TokenStream) -> TokenStream {
-    let ty = &field.ty;
+/// The `Field` of the schema, with `field_type` and `default` the tokens of
+/// its field type and its default.
+fn field_tokens(field: &FieldInfo, field_type: TokenStream, default: TokenStream) -> TokenStream {
     let name = &field.name;
     let doc = &field.doc;
     let unit = option_tokens(field.attrs.unit.as_ref().map(|u| quote!(#u)));
@@ -175,7 +175,7 @@ fn field_tokens(field: &FieldInfo, default: TokenStream) -> TokenStream {
             ::sfmtool_params::Field {
                 name: #name,
                 doc: #doc,
-                field_type: <#ty as ::sfmtool_params::ParamField>::field_type(),
+                field_type: #field_type,
                 default: #default,
                 unit: #unit,
                 quantity: #quantity,
@@ -196,9 +196,10 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         let member = &f.ident;
         field_tokens(
             f,
+            quote!(::sfmtool_params::ParamField::field_type_from(&defaults.#member)),
             quote! {
                 ::core::option::Option::Some(
-                    ::sfmtool_params::ParamField::to_field_value(&default.#member)
+                    ::sfmtool_params::ParamField::to_field_value(&defaults.#member)
                 )
             },
         )
@@ -233,6 +234,12 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         impl ::sfmtool_params::ParamField for #ident {
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::Struct(<Self as ::sfmtool_params::Params>::schema())
+            }
+
+            fn field_type_from(defaults: &Self) -> ::sfmtool_params::FieldType {
+                ::sfmtool_params::FieldType::Struct(
+                    <Self as ::sfmtool_params::Params>::schema_from(defaults),
+                )
             }
 
             fn to_field_value(&self) -> ::sfmtool_params::__private::JsonValue {
@@ -283,9 +290,8 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
 
         #[automatically_derived]
         impl ::sfmtool_params::Params for #ident {
-            fn schema() -> ::sfmtool_params::Schema {
-                let default = <Self as ::core::default::Default>::default();
-                let _ = &default;
+            fn schema_from(defaults: &Self) -> ::sfmtool_params::Schema {
+                let _ = defaults;
                 ::sfmtool_params::Schema {
                     fields: ::std::vec![#(#schema_fields),*],
                 }
@@ -425,9 +431,14 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
         };
         let settings: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
         let keys: Vec<&String> = settings.iter().map(|f| &f.name).collect();
-        let schema_fields = settings
-            .iter()
-            .map(|f| field_tokens(f, quote!(::core::option::Option::None)));
+        let schema_fields = settings.iter().map(|f| {
+            let ty = &f.ty;
+            field_tokens(
+                f,
+                quote!(<#ty as ::sfmtool_params::ParamField>::field_type()),
+                quote!(::core::option::Option::None),
+            )
+        });
         schema_variants.push(quote! {
             ::sfmtool_params::Variant {
                 name: #v_name,
