@@ -31,7 +31,7 @@ use crate::geometry::bundle_adjust::{
     AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaSchedule, BundleAdjustment,
     BundleSolveOptions, ConsensusStart, DistanceReference, FreePointDecision, FreePointPolicy,
     ImageClass, Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
-    PointConstraints, PointConstraintsError, PointInclusion, RoundEnd, SplineTrendOptions,
+    PointConstraints, PointConstraintsError, PointInclusion, RoundReport, SplineTrendOptions,
     DEFAULT_PROTECTED_LOSS_SCALE, INVALID_RESIDUAL,
 };
 pub use crate::geometry::bundle_adjust::{
@@ -511,9 +511,18 @@ pub struct BundleAdjustReport {
     /// the kernel's last solve's, as it reported them. `None` under
     /// [`FreePointPolicy::NO_CROSS`].
     pub free_point_decision: Option<FreePointDecision>,
-    /// How each round of the solve whose result is written back ended
-    /// ([`BundleAdjustment::round_ends`]).
-    pub round_ends: Vec<RoundEnd>,
+    /// Each round of the solve whose result is written back
+    /// ([`BundleAdjustment::rounds`]): the observations it kept, the noise
+    /// level it weighed its per-image prior at, its cost at its start and at
+    /// its end, and how it ended. That solve is the last scanlines race's
+    /// winner where a race ran, and otherwise the last pass's under the
+    /// passes, whose first round's `start_cost` and last round's `cost` are
+    /// then the last [`PassReport::start_cost`] and [`PassReport::cost`], or
+    /// the one solve of an explicit [`BundleAdjustOptions::schedule`]. Each
+    /// round's costs are over its own kept observations at its own loss
+    /// scale, so the first round's `start_cost` and the last round's `cost`
+    /// compare as one cost only where the solve ran one round.
+    pub rounds: Vec<RoundReport>,
     /// What the passes did and decided; `None` under an explicit
     /// [`BundleAdjustOptions::schedule`].
     pub passes: Option<BundleAdjustPasses>,
@@ -1735,7 +1744,7 @@ pub fn bundle_adjust(
         } else {
             solved.free_point_decision
         },
-        round_ends: solved.round_ends.clone(),
+        rounds: solved.rounds.clone(),
         passes: passes_report,
     };
     Ok((out, report))

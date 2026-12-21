@@ -192,7 +192,7 @@ def test_everything_included_is_the_one_round_kernel_bit_for_bit():
         assert _bits(solve[key]) == _bits(kernel[key]), key
     assert solve["cameras"][0].to_dict() == kernel["cameras"][0].to_dict()
     assert solve["free_point_decision"] == kernel["free_point_decision"]
-    assert solve["round_ends"] == kernel["round_ends"]
+    assert solve["rounds"] == kernel["rounds"]
     assert solve["image_priors"] == kernel["image_priors"]
     # The solve moved the state, so the comparison compares a solve.
     assert not np.array_equal(solve["quaternions_wxyz"], s["quats"])

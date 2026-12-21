@@ -61,7 +61,8 @@ The kernel lives in
 (`bundle_adjust`, `BaCameras`, `BaSchedule`, `BundleAdjustment`,
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
 `ImagePrior`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
-`FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundEnd`),
+`FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundReport`,
+`RoundEnd`),
 bound as `sfmtool.geometry.bundle_adjust`. The reduced camera system of its LM
 solve, its normal equations, Schur elimination and factorization, is in
 [bundle_adjust/reduced_system.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/reduced_system.rs),
@@ -166,7 +167,15 @@ pub struct BundleAdjustment {
     pub image_priors: Vec<Option<ImagePrior>>,       // n_cam; None without a per-image release
     pub moved_radial_bspline: Vec<[f64; 2]>,         // n_cam, the mean radial correction moved into each spline
     pub final_round: Option<FinalRound>,             // the final round's cost; None with no round or on a degenerate exit
-    pub round_ends: Vec<RoundEnd>,                   // how each round that ran its solve ended, in order
+    pub rounds: Vec<RoundReport>,                    // each round that ran its solve, in order
+}
+
+pub struct RoundReport {
+    pub end: RoundEnd,
+    pub kept_observations: usize, // KEPT_VALUE: the observations the round's trim kept
+    pub sigma_px: Option<f64>,    // NOISE_VALUE: the σ_n its prior is weighed at; None without a per-image release
+    pub start_cost: f64,          // COST_VALUE before the first iteration, px²
+    pub cost: f64,                // COST_VALUE at the round's end: the last accepted step's
 }
 
 pub enum RoundEnd {
@@ -254,11 +263,22 @@ first iteration; and `COST_VALUE`, the cost its damping ladder compares (the
 robust data cost over the kept observations at the round's loss scale, the
 per-image prior with its mean holds and the spline penalty, in px²), once before
 the first iteration and once at the end of each. The cost never rises within a
-round and stays where it was after an iteration whose ladder found no downhill
-step. Divided by the round's `σ_n²` it is in the units the scanlines race
-compares; two solves' costs compare directly only within one round and over
-the same kept observations. A caller comparing two solves as they run reads
-them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)). It is also how the solve is asked to stop. The
+round but at a trend-regularized spline's restatement, below, and stays where
+it was after an iteration whose ladder found no downhill step. Divided by the
+round's `σ_n²` it is in the units the scanlines race compares; two solves'
+costs compare directly only within one round and over the same kept
+observations. A caller comparing two solves as they run reads them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)).
+The result keeps them per round in `BundleAdjustment::rounds`, for a caller
+that reads the result rather than the run: a `RoundReport`'s
+`kept_observations` and `sigma_px` are the round's `KEPT_VALUE` and
+`NOISE_VALUE` (`None` without a per-image release), its `start_cost` the
+round's first `COST_VALUE` and its `cost` the cost of the last step it
+accepted, which is its last `COST_VALUE`. A trend-regularized spline's penalty
+is restated in the round's first iteration, after the first `COST_VALUE`, so
+only there can a round's `cost` be above its `start_cost`, and a first
+iteration cancelled after that restatement leaves in `cost` the restated cost,
+which the round did not report. `progress` is also how the solve is asked to
+stop. The
 solve polls it between rounds, at the top of each LM iteration, at the top of
 each rung of the damping ladder, every 1024 points inside the Schur elimination
 (`CANCEL_POLL_POINTS`, in each of its parallel tasks), and before each
@@ -1129,8 +1149,8 @@ pub struct PassReport {
     pub loss_scale_sigmas: f64,
     pub observations: usize,           // given to the solve
     pub solved_over: usize,            // the solve's kept set
-    pub start_cost: Option<f64>,       // the solve's COST_VALUE before its first iteration, px²
-    pub cost: Option<f64>,             // and at its end
+    pub start_cost: Option<f64>,       // the solve's first round's RoundReport::start_cost, px²
+    pub cost: Option<f64>,             // and its last round's RoundReport::cost
     pub round_end: Option<RoundEnd>,
     pub largest_rotation_deg: f64,     // the largest change of an image's rotation in the pass
     pub sigma_px: Option<f64>,         // the σ the decisions read, at the solve's residuals
@@ -1978,9 +1998,9 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   (spline end slope 0.013)`, naming each camera the latest retry held, with
   its end slope `1 + δ'(d_max)` for a spline and its value for a `k1`
   (`camera 1 (k1 -0.1234)`). Each round's ending is
-  `BundleAdjustment::round_ends`, one `RoundEnd` per round that ran its
-  solve, so a caller tells a round that settled at the guard from one that ran
-  out of iterations. Only the final round's ending reaches
+  `RoundReport::end` in `BundleAdjustment::rounds`, one `RoundReport` per
+  round that ran its solve, so a caller tells a round that settled at the
+  guard from one that ran out of iterations. Only the final round's ending reaches
   `FreePointDecision::converged`, which is true for *converged* alone.
 
 ## Several cameras
@@ -2640,8 +2660,10 @@ bundle_adjust(
                                # image_radial_bspline_adjustments (n_img, 2),
                                # image_rolling_shutter_rates (n_img, 3),
                                # image_priors (list of dict or None),
-                               # round_ends (list of "converged",
-                               # "settled_at_guard" or "stopped")
+                               # rounds (list of dict: end, one of
+                               # "converged", "settled_at_guard" or
+                               # "stopped", kept_observations,
+                               # sigma_px or None, start_cost, cost)
 ```
 
 `cameras` in the result holds one `CameraIntrinsics` per input camera, in
@@ -2688,8 +2710,8 @@ where it released nothing per image, and otherwise a dict of `widths`,
 support weight `κ` (`SplineTrendOptions::default()` is `0.01` with the cubic
 term, the default), or `None` for the second-difference penalty alone; a
 weight that is not positive and finite raises the kernel's refusal as a
-`ValueError`. `round_ends` is `BundleAdjustment::round_ends`, one
-name per round that ran its solve.
+`ValueError`. `rounds` is `BundleAdjustment::rounds`, one dict per round
+that ran its solve, its `end` the round's `RoundEnd` by name.
 
 `held`, `distance` and `distance_from` are the flat form of the kernel's
 `PointConstraints`: the binding assembles them, so a caller states each point's
@@ -2837,7 +2859,7 @@ Rust fields of the same names. A resection is a dict of `StuckResection`'s
 fields with its `end` as a name (`"kept"`, `"not_better"`, `"still_stuck"`,
 `"no_consensus"`, `"too_few_correspondences"` or `"no_capture_sigma"`) and
 its `share_before` and `share_after`; a pass is a dict of `PassReport`'s
-fields with its `round_end` as `bundle_adjust`'s `round_ends` names it. The
+fields with its `round_end` as `bundle_adjust`'s `rounds` name an `end`. The
 passes' `solve` is the last solve as `bundle_adjust_solve` returns it, whose
 poses, points, cameras and image adjustments are the state the passes ended
 at, or `None` where no solve ran and the state is the input's; their `end` is
@@ -3021,10 +3043,17 @@ returned. The four steps are linear in the observations and take none.
     option ends short of the target, and with it (at a support weight too
     small to move the spline) settles at the guard with the map reaching the
     target.
-- **Round endings**: the folded-rim round run to its end reports
-  `[RoundEnd::SettledAtGuard]`, the same round cut off after one iteration
-  `[RoundEnd::Stopped]`, and the unfolded scene with the focal and the spline
-  released `[RoundEnd::Converged]`.
+- **Round endings**: the folded-rim round run to its end reports one round
+  ending `RoundEnd::SettledAtGuard`, the same round cut off after one iteration
+  one ending `RoundEnd::Stopped` whose cost fell below its start cost, and the
+  exact unfolded scene with the focal and the spline released one ending
+  `RoundEnd::Converged` at a cost of zero to rounding, with a kept count no
+  larger than the observations and no noise level, since nothing is released
+  per image. A plain solve cancelled as its
+  round opens reports one stopped round whose cost is its start cost, bit for
+  bit. In a solve with per-image corrections over the default schedule, each
+  `RoundReport` holds the values its round reported live: its kept count, its
+  noise level, its first cost and its last.
 - **The principal-point release**: on every model, the `cx` and `cy` columns
   match a central difference of the projection in the principal point to
   `10⁻⁶`, and point at the camera's `cx` and `cy` slots; on a distortion-free

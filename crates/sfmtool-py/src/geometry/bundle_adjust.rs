@@ -17,8 +17,8 @@ use sfmtool_core::camera::{
 use sfmtool_core::geometry::{
     bundle_adjust as core_bundle_adjust, BaCameras, BaSchedule, BundleAdjustment,
     DistanceReference, FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions,
-    ImagePriorWidths, PointConstraints, RoundEnd, SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE,
-    DEFAULT_SCHEDULE,
+    ImagePriorWidths, PointConstraints, RoundEnd, RoundReport, SplineTrendOptions,
+    DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
 use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::bundle_adjust::focal_is_releasable;
@@ -666,7 +666,7 @@ pub(crate) fn spline_trend(support_weight: Option<f64>, cubic: bool) -> Option<S
 ///     A dict ``{"cameras", "quaternions_wxyz" (n_img, 4), "translations"
 ///     (n_img, 3), "points" (n_pt, 3), "residual_norms" (n_obs,),
 ///     "point_at_infinity" (n_pt,), "free_point_decision", "image_adjustments"
-///     (n_img, 3), "image_priors", "round_ends"}``. ``cameras`` holds one
+///     (n_img, 3), "image_priors", "rounds"}``. ``cameras`` holds one
 ///     ``CameraIntrinsics`` per input camera, in order, with its released
 ///     parameters replaced by the solved ones. ``point_at_infinity`` is
 ///     ``True`` where the returned row is a direction and ``False`` where it
@@ -686,11 +686,17 @@ pub(crate) fn spline_trend(support_weight: Option<f64>, cubic: bool) -> Option<S
 ///     per image), ``derived`` and ``spread`` (the last derivation's spread
 ///     before it was clamped, ``NaN`` where nothing was derived), each widths
 ///     dict holding ``focal``, ``principal_point``, ``radial_bspline`` and
-///     ``rolling_shutter``. ``round_ends`` holds how each round that ran its
-///     solve ended, in schedule order: ``"converged"``,
-///     ``"settled_at_guard"`` (the poses and points settled with a camera's
-///     distortion held at its step guard) or ``"stopped"`` (the iteration
-///     budget ran out).
+///     ``rolling_shutter``. ``rounds`` holds one dict per round that ran its
+///     solve, in schedule order: ``end``, how it ended (``"converged"``,
+///     ``"settled_at_guard"``, the poses and points settled with a camera's
+///     distortion held at its step guard, or ``"stopped"``, the iteration
+///     budget ran out), ``kept_observations``, the observations its trim
+///     kept, ``sigma_px``, the noise level it weighed its per-image prior
+///     at in px (``None`` where no camera releases a per-image parameter),
+///     and ``start_cost`` and ``cost``, the cost its damping ladder compared
+///     before its first iteration and at its end, in px² (the robust data
+///     cost over the kept observations at the round's loss scale, with the
+///     per-image prior and the splines' penalty).
 ///
 /// Raises:
 ///     ValueError: On a shape mismatch, an empty ``cameras`` or ``schedule``,
@@ -885,7 +891,7 @@ pub fn bundle_adjust<'py>(
 /// one solve: its cameras, the poses and points it ended at, and the kernel's
 /// `BundleAdjustment` fields `cameras`, `residual_norms`, `point_at_infinity`,
 /// `free_point_decision`, the three image-adjustment arrays, `image_priors`
-/// and `round_ends`.
+/// and `rounds`.
 pub(crate) fn adjustment_to_py<'py>(
     py: Python<'py>,
     out: BundleAdjustment,
@@ -957,9 +963,28 @@ pub(crate) fn adjustment_to_py<'py>(
         priors.append(image_prior_to_py(py, prior.as_ref())?)?;
     }
     d.set_item("image_priors", priors)?;
-    let ends: Vec<&str> = out.round_ends.iter().map(|&e| round_end_name(e)).collect();
-    d.set_item("round_ends", ends)?;
+    d.set_item("rounds", rounds_to_py(py, &out.rounds)?)?;
     Ok(d)
+}
+
+/// The rounds of a solve as the list of dicts every binding reports them in:
+/// ``end`` (by [`round_end_name`]), ``kept_observations``, ``sigma_px`` (or
+/// ``None``), ``start_cost`` and ``cost``.
+pub(crate) fn rounds_to_py<'py>(
+    py: Python<'py>,
+    rounds: &[RoundReport],
+) -> PyResult<Bound<'py, pyo3::types::PyList>> {
+    let list = pyo3::types::PyList::empty(py);
+    for round in rounds {
+        let d = PyDict::new(py);
+        d.set_item("end", round_end_name(round.end))?;
+        d.set_item("kept_observations", round.kept_observations)?;
+        d.set_item("sigma_px", round.sigma_px)?;
+        d.set_item("start_cost", round.start_cost)?;
+        d.set_item("cost", round.cost)?;
+        list.append(d)?;
+    }
+    Ok(list)
 }
 
 /// The name a round's ending is reported under: ``converged``,

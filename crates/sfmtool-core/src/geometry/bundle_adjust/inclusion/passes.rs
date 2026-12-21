@@ -11,14 +11,13 @@
 //! `specs/core/geometry/bundle-adjustment.md` § "The passes".
 
 use std::borrow::Cow;
-use std::sync::Mutex;
 
 use nalgebra::{UnitQuaternion, Vector3};
 
 use super::super::{
     camera_centre, check_inputs, residual_norms_depths, retriangulate_round, BaCameras,
     BaInputError, BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions,
-    PointConstraint, PointConstraints, RoundEnd, COST_VALUE, INVALID_RESIDUAL,
+    PointConstraint, PointConstraints, RoundEnd, INVALID_RESIDUAL,
 };
 use super::resection::resect_stuck_images_except;
 use super::{
@@ -29,7 +28,7 @@ use super::{
 };
 use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::camera::intrinsics::{ImageIntrinsicsList, IntrinsicAdjustment};
-use crate::progress::{Event, Progress};
+use crate::progress::Progress;
 use crate::progress_info;
 use crate::reconstruction::triangulation::points::{
     triangulate_points_through_cameras, ConsensusOptions, FewObservations, ObservationSet,
@@ -255,7 +254,11 @@ pub struct PassReport {
     pub solved_over: usize,
     /// The cost the solve's damping ladder compared before its first
     /// iteration and at its end, px², at the solve's own loss scale (the
-    /// kernel's `COST_VALUE`); `None` where it ran no round.
+    /// kernel's `COST_VALUE`): its first round's
+    /// [`RoundReport::start_cost`](crate::geometry::RoundReport::start_cost)
+    /// and its last round's
+    /// [`RoundReport::cost`](crate::geometry::RoundReport::cost). `None` where
+    /// it ran no round.
     pub start_cost: Option<f64>,
     /// See `start_cost`.
     pub cost: Option<f64>,
@@ -695,18 +698,9 @@ pub fn bundle_adjust_in_passes(
             )
         };
 
-        // 4. The solve, its costs read off its progress on the way through.
+        // 4. The solve.
         let solve_set = inclusion.included_observations(obs_pt)?;
         let solve_options = options.solve_options(k);
-        let costs: Mutex<Vec<f64>> = Mutex::new(Vec::new());
-        let tap = |event: Event<'_>| {
-            if let Event::Value { name, value } = event {
-                if name == COST_VALUE {
-                    costs.lock().unwrap_or_else(|e| e.into_inner()).push(value);
-                }
-            }
-            p_solve.forward(event);
-        };
         let out = bundle_adjust_solve(
             &pass_cameras(cameras, &cams_now, adj_now.as_deref()),
             quats,
@@ -732,9 +726,8 @@ pub fn bundle_adjust_in_passes(
             opt_image_rolling_shutter,
             image_prior,
             &solve_options,
-            &p_solve.tapped(&tap),
+            &p_solve,
         )?;
-        let costs = costs.into_inner().unwrap_or_else(|e| e.into_inner());
         for (total, m) in moved_radial.iter_mut().zip(&out.moved_radial_bspline) {
             total[0] += m[0];
             total[1] += m[1];
@@ -762,9 +755,9 @@ pub fn bundle_adjust_in_passes(
             loss_scale_sigmas: solve_options.loss_scale_sigmas,
             observations: solve_set.iter().filter(|&&s| s).count(),
             solved_over: out.final_round.as_ref().map_or(0, |f| f.kept.len()),
-            start_cost: costs.first().copied(),
-            cost: costs.last().copied(),
-            round_end: out.round_ends.last().copied(),
+            start_cost: out.rounds.first().map(|r| r.start_cost),
+            cost: out.rounds.last().map(|r| r.cost),
+            round_end: out.rounds.last().map(|r| r.end),
             largest_rotation_deg,
             sigma_px: None,
             classes_changed: Vec::new(),

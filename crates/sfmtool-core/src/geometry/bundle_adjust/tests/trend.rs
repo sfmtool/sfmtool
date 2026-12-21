@@ -124,7 +124,7 @@ fn trend_tail_fixture_measurement() {
                 let f = out.cameras[0].focal_lengths().0;
                 let (err_end, shape_end) = map_error(f, &spline, TAIL_RHO_MAX);
                 let (err_corner, shape_corner) = map_error(f, &spline, TAIL_RHO_CORNER);
-                let end = out.round_ends.last().expect("a round ran");
+                let end = out.rounds.last().expect("a round ran").end;
                 println!(
                     "TREND {name} {n_pt} {salt} {:.4} {:.4} {before:.4} {:.4} {f:.3} {err_end:.3} {err_corner:.3} {shape_end:.3} {shape_corner:.3} {end:?} {} {last_span}",
                     tail_end_slope(&spline),
@@ -349,7 +349,8 @@ fn a_fisheye_release_does_not_pull_its_reach_under_the_target() {
     );
     let reach_on = spline_reach(f, &ba_bspline(&on), THETA_MAX);
     assert!(reach_on >= target, "{reach_on} against {target}");
-    assert_eq!(on.round_ends, [RoundEnd::SettledAtGuard]);
+    assert_eq!(on.rounds.len(), 1);
+    assert_eq!(on.rounds[0].end, RoundEnd::SettledAtGuard);
 }
 
 /// A support weight that is not positive and finite is refused before the

@@ -18,6 +18,7 @@ use crate::camera::CameraModel;
 use crate::geometry::bundle_adjust::{
     bundle_adjust, StuckResectionEnd, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
 };
+use crate::progress::Event;
 
 mod consensus_start;
 
