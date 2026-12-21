@@ -1,12 +1,13 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Staged bundle adjustment for images taken through one or more cameras.
+//! Bundle adjustment for images taken through one or more cameras.
 //!
 //! Jointly refines world-to-camera poses, world points, and optionally each
 //! camera's focal length, radial coefficient or spline, and principal point by
-//! minimizing soft-L1 pixel reprojection error over a trim schedule with
-//! inter-round retriangulation. It is the multi-view generalization of
+//! minimizing soft-L1 pixel reprojection error over the observations a caller
+//! includes ([`bundle_adjust_solve`]); the steps in [`inclusion`] decide
+//! between solves which observations those are. It is the multi-view generalization of
 //! [`crate::geometry::pose_refine`]. The design is in
 //! `specs/core/geometry/bundle-adjustment.md`.
 //!
@@ -67,47 +68,19 @@ use reduced_system::{
 };
 
 /// A point behind the camera / outside the model domain contributes this pixel
-/// residual per component — large enough to be trimmed, finite so the robust
+/// residual per component — large enough to be left out, finite so the robust
 /// cost stays well-posed (matches `reprojection_residuals` / `pose_refine`).
 pub(crate) const INVALID_RESIDUAL: f64 = 1e6;
 
-/// The trim's in-front floor for a finite observation, as a fraction of the
+/// The in-front floor for a finite observation, as a fraction of the
 /// round's scene scale ([`in_front_floor`]). A point whose in-front measure is
 /// at or under it sits on its camera's centre, where the projection is
 /// singular; nothing a camera can image in focus is a millionth of the scene's
 /// median depth away from it.
 const IN_FRONT_FLOOR_FRACTION: f64 = 1e-6;
 
-/// One round of the trim schedule.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BaSchedule {
-    /// Pre-round trim threshold on the reprojection residual norm, px.
-    /// `f64::INFINITY` trims nothing on the residual: every observation with a
-    /// valid projection is kept. An observation whose projection fails is
-    /// trimmed whatever the threshold.
-    pub trim_px: f64,
-    /// Soft-L1 scale for the round's solve, px.
-    pub loss_scale: f64,
-}
-
-/// The default staged schedule (gross-outlier trim → tighten → final).
-pub const DEFAULT_SCHEDULE: [BaSchedule; 3] = [
-    BaSchedule {
-        trim_px: 50.0,
-        loss_scale: 5.0,
-    },
-    BaSchedule {
-        trim_px: 12.0,
-        loss_scale: 2.0,
-    },
-    BaSchedule {
-        trim_px: 4.0,
-        loss_scale: 1.0,
-    },
-];
-
-/// The name of the [`Progress::value`] each schedule round reports once before
-/// its first LM iteration and once at the end of each: the cost its damping
+/// The name of the [`Progress::value`] each round of a solve reports once
+/// before its first LM iteration and once at the end of each: the cost its damping
 /// ladder compares at the state the round holds, the robust data cost over the
 /// round's kept observations at its loss scale, the per-image prior with its
 /// mean holds and the released splines' penalty, in px². It never rises within
@@ -118,31 +91,30 @@ pub const DEFAULT_SCHEDULE: [BaSchedule; 3] = [
 /// same kept observations ([`KEPT_VALUE`]).
 pub const COST_VALUE: &str = "cost";
 
-/// The name of the [`Progress::value`] each schedule round reports before its
-/// first cost: how many observations its trim kept.
+/// The name of the [`Progress::value`] each round of a solve reports before
+/// its first cost: how many observations it kept to solve over.
 pub const KEPT_VALUE: &str = "kept observations";
 
-/// The name of the [`Progress::value`] each schedule round of a solve with a
-/// per-image release reports before its first cost: the noise level `σ_n` the
+/// The name of the [`Progress::value`] each round of a solve with a per-image
+/// release reports before its first cost: the noise level `σ_n` the
 /// round weighs its prior at, px, the gated RMS of its kept residuals at the
 /// state it starts from.
 pub const NOISE_VALUE: &str = "noise";
 
-/// How many rounds [`bundle_adjust`] runs over a schedule of `schedule_len`
-/// rounds: those rounds, or two for a one-round schedule whose per-image prior
-/// is derived (`derived_prior`: some camera releases a per-image parameter and
-/// the widths are not fixed), which runs its round a second time under widths
-/// derived from the first.
-pub(crate) fn rounds_run(schedule_len: usize, derived_prior: bool) -> usize {
-    if derived_prior && schedule_len == 1 {
+/// How many rounds [`bundle_adjust_solve`] runs: one, or two where its
+/// per-image prior is derived (`derived_prior`: some camera releases a
+/// per-image parameter and the widths are not fixed), which runs the round a
+/// second time under widths derived from the first.
+pub(crate) fn rounds_run(derived_prior: bool) -> usize {
+    if derived_prior {
         2
     } else {
-        schedule_len
+        1
     }
 }
 
-/// Default widening multiplier on a stage's `loss_scale` for protected
-/// observations (see [`bundle_adjust`]'s `protected`).
+/// Default widening multiplier on a solve's loss scale for protected
+/// observations (see [`bundle_adjust_solve`]'s `protected`).
 pub const DEFAULT_PROTECTED_LOSS_SCALE: f64 = 3.0;
 
 /// What the solve owns of a point, orthogonal to the representation the point
@@ -402,7 +374,7 @@ impl std::fmt::Display for PointConstraintsError {
 
 impl std::error::Error for PointConstraintsError {}
 
-/// Why [`bundle_adjust`] refused its input.
+/// Why [`bundle_adjust_solve`] refused its input.
 ///
 /// The solve checks every length, index and camera it reads before it moves
 /// anything, so a caller's mistake is this error and the state it was handed
@@ -656,10 +628,9 @@ pub struct FreePointDecision {
     pub to_direction: usize,
     /// Free points with an estimate that the test could not score, because
     /// the final round kept fewer than two usable observations of them (the
-    /// trim or `min_track` dropped the rest). Each is stored in the
-    /// representation the caller handed it in -- as the solve left it where
-    /// that is the same, and as handed in otherwise; one handed in with no
-    /// estimate keeps the representation the re-estimation gave it -- and is
+    /// caller, the guard or the in-front floor left out the rest). Each is
+    /// stored in the representation the caller handed it in -- as the solve
+    /// left it where that is the same, and as handed in otherwise -- and is
     /// counted in neither `to_finite` nor `to_direction`. Zero where the test
     /// was not read.
     pub unscored: usize,
@@ -670,7 +641,7 @@ pub struct FreePointDecision {
 /// The camera list and the image-to-camera column only mean something
 /// together, so they travel as one argument and are checked in one place: an
 /// empty camera list, an `image_camera` whose length is not the image count,
-/// or an index past the list is a caller error, which [`bundle_adjust`]
+/// or an index past the list is a caller error, which [`bundle_adjust_solve`]
 /// returns as a [`BaInputError`] like its other shape checks.
 ///
 /// `image_camera` is a [`Cow`] so that [`BaCameras::shared`] can own the
@@ -698,7 +669,7 @@ pub struct BaCameras<'a> {
     /// Each image's intrinsic adjustment, one per image, or `None` for every
     /// image read through its camera exactly.
     ///
-    /// Every observation is projected, differentiated, trimmed and re-estimated
+    /// Every observation is projected, differentiated and tested for the solve
     /// through its camera with its image's adjustment applied, while a released
     /// focal, distortion or principal point is still the camera's shared one,
     /// the adjustment applied on top of it. The solve holds the adjustments
@@ -1032,7 +1003,7 @@ impl<'a> BaCameras<'a> {
     }
 }
 
-/// Result of [`bundle_adjust`]. Poses and points are refined in place; this
+/// Result of [`bundle_adjust_solve`]. Poses and points are refined in place; this
 /// carries what has no in-place home.
 #[derive(Clone, Debug)]
 pub struct BundleAdjustment {
@@ -1046,7 +1017,7 @@ pub struct BundleAdjustment {
     /// the final state; `+∞` where the point is non-finite, behind the
     /// camera, or outside the model domain. All-`∞` signals the degenerate
     /// exit (fewer than `min_obs` observations, finite and direction alike,
-    /// survived a trim).
+    /// were left to solve over).
     pub residual_norms: Vec<f64>,
     /// The representation each point ended with, one entry per point: `true`
     /// where the returned row is a world-frame direction and `false` where it
@@ -1076,9 +1047,9 @@ pub struct BundleAdjustment {
     /// problem; `None` when no round ran or the solve exited degenerate.
     pub final_round: Option<FinalRound>,
     /// What each round that ran its solve kept and measured, its cost and how
-    /// it ended, in schedule order: one entry per round up to the last one
-    /// solved, so a degenerate exit or a cancellation between rounds leaves it
-    /// shorter than the schedule. A round that settled at a step guard is told
+    /// it ended, in order: one round, or two where the per-image prior is
+    /// derived, so a degenerate exit or a cancellation between the two leaves
+    /// one. A round that settled at a step guard is told
     /// apart here from one that ran out of iterations.
     pub rounds: Vec<RoundReport>,
 }
@@ -1588,176 +1559,32 @@ fn image_spline(c: &[f64], e: [f64; 2]) -> Vec<f64> {
         .collect()
 }
 
-/// Staged bundle adjustment over images taken through one or more cameras.
+/// The residual norm of every supplied observation at the state handed in,
+/// read as [`bundle_adjust_solve`] reads the residuals at the start of a solve
+/// with nothing released: each through the camera of its own image with that
+/// image's adjustment applied, a direction row normalized, and a ranged
+/// point's representation taken from its distance. `+∞` where the point is not
+/// finite or the observation does not project. Moves nothing.
 ///
-/// `cameras` holds the camera list and, per image, the index of the camera
-/// that took it; [`BaCameras::shared`] is the single-camera case. Every
-/// observation is projected, differentiated, trimmed and re-estimated through
-/// the camera of its own image, and each camera keeps its own lens block in the
-/// reduced system, so two cameras' lens parameters couple only through the
-/// poses and points they both observe. Where [`BaCameras::image_adjustments`]
-/// gives an image an intrinsic adjustment, its observations are read through
-/// its camera with that adjustment applied, and the adjustment is held: the
-/// released lens parameters are the camera's shared ones.
-///
-/// Per schedule round: retriangulate every point from all supplied
-/// observations at the current poses (rounds after the first), trim to
-/// observations under `trim_px` with in-front depth and a finite point whose
-/// track keeps at least `min_track` survivors, then run one robust sparse LM
-/// solve at the round's `loss_scale`. Poses and points are refined in place;
-/// the returned [`BundleAdjustment`] carries the cameras and the
-/// per-observation residual norms at the final state (`+∞` where invalid — and
-/// everywhere, with the state passed through, when fewer than `min_obs`
-/// observations — finite and direction alike — survive a trim).
-///
-/// `point_at_infinity` optionally marks per-point directions: a marked row of
-/// `points` is a world-frame direction (normalized on input and output) whose
-/// observations depend on rotation and camera model only — see "Points at
-/// infinity" in `specs/core/geometry/bundle-adjustment.md`. An absent mask is an
-/// all-`false` mask, which reduces the solve to the finite-only one.
-///
-/// `constraints` optionally states a constraint per point (free, ranged or
-/// held) and what the ranged ones are held at; an absent one is every point
-/// free. `free_points` says whether a free point is solved in inverse depth and
-/// its representation decided at the end of the solve, on the point-or-bearing
-/// test at the noise level the final round's residuals measure. See "Point
-/// constraints" in
-/// `specs/core/geometry/bundle-adjustment.md`. The default policy crosses;
-/// under [`FreePointPolicy::NO_CROSS`] every free point keeps the representation
-/// it is handed in. Absent constraints and all-free ones are the same solve to
-/// the bit.
-///
-/// `protected` optionally marks per-observation protection (parallel to the
-/// observation arrays): a protected observation is never removed by the
-/// inter-round trim gates — it stays in the solve set every round regardless
-/// of its residual and always counts toward `min_track` survival — and passes
-/// through the robust loss at the wider scale
-/// `protected_loss_scale · loss_scale` (bounded pull, never trimmed nor
-/// dominating). See "Protected observations" in
-/// `specs/core/geometry/bundle-adjustment.md`. An absent or all-`false` mask
-/// reproduces the unprotected behavior bit for bit.
-///
-/// `opt_f` releases each camera's focal (SIMPLE_PINHOLE, EQUIDISTANT_FISHEYE,
-/// SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE and SFMTOOL_PINHOLE — the models
-/// this kernel's analytic focal column `(u − cx)/f` is exact for), `opt_k1`
-/// each camera's radial coefficient (SIMPLE_RADIAL_FISHEYE only, the one model
-/// carrying it), and `opt_bspline` each camera's radial spline coefficients
-/// (SFMTOOL_FISHEYE and SFMTOOL_PINHOLE, the two carrying a spline). Each is a
-/// request to every camera, decided per camera: a camera whose model the
-/// release is not exact for keeps that parameter fixed, never a half-modeled
-/// DOF, while the others release theirs. The binding rejects such a model
-/// loudly instead. `opt_pp` releases each camera's principal point, on every
-/// model: every model projects as `u = fx·x_d + cx`, `v = fy·y_d + cy` with a
-/// distorted coordinate that does not read the principal point, so its columns
-/// are the identity, exact everywhere, and it needs no focal release beside it.
-/// A candidate step whose principal point is not finite or leaves the image
-/// (`cx` outside `[0, width]`, `cy` outside `[0, height]`) is rejected whole
-/// and re-damped. [`BaCameras::releases`] narrows the four flags camera by
-/// camera, so a solve can release one camera's lens and hold another's.
-/// `opt_k1` and `opt_bspline` are exclusive on any one camera
-/// (no model carries both parameters). Callers stage the releases — fixed →
-/// `opt_f` → `opt_f` plus the model's distortion release — so the distortion
-/// is released on a focal that has already settled.
-///
-/// `opt_image_f` and `opt_image_pp` release each image's intrinsic adjustment:
-/// its focal scale (on the models `opt_f` admits) and its principal-point
-/// offset (on every model), narrowed per camera by
-/// [`CameraRelease::image_focal`] and [`CameraRelease::image_principal_point`].
-/// A camera that releases a per-image parameter holds its shared value of the
-/// same kind during the solve, so asking for both is the per-image release
-/// alone. Each image is held toward the mean adjustment of its camera's images
-/// in the round by a Gaussian prior whose widths `image_prior` chooses (`None`
-/// for [`ImagePriorOptions::default`], which derives them from the solve), and
-/// after every round the camera takes that mean while each image keeps its
-/// difference from it, which leaves every image's intrinsics as they were. The
-/// focal scale `s` is solved, held and re-centred as its logarithm
-/// `t = ln(1 + s)`, since a focal scale is multiplicative: the mean it is held
-/// toward and re-centred by is the mean of `t`, the geometric mean of `1 + s`.
-/// It is stored and returned as `s`.
-/// The solved adjustments come back in [`BundleAdjustment::image_adjustments`]
-/// and each camera's widths in [`BundleAdjustment::image_priors`]. With
-/// neither flag on, or no camera releasing either, the solve is the one before
-/// these flags existed, bit for bit. See "The per-image release" in
-/// `specs/core/geometry/bundle-adjustment.md`.
-///
-/// `opt_image_radial_bspline` and `opt_image_rolling_shutter` release each
-/// image's radial correction and rolling-shutter rates, on an
-/// `SFMTOOL_PINHOLE` camera (the radial correction only where its spline domain
-/// end is positive and finite), narrowed per camera by
-/// [`CameraRelease::image_radial_bspline`] and
-/// [`CameraRelease::image_rolling_shutter`]. A camera that releases its rates
-/// needs its entry of [`BaCameras::rolling_shutter_scanlines`], which the solve
-/// reads them on, and the solve refuses one without. Each image's correction
-/// and rates are held toward their camera's mean by the same prior, with their
-/// own widths, and that mean is held, per component, at its value at the start
-/// of each round by a stiff prior: the camera's spline and the mean radial
-/// correction move the images' splines alike, and the mean rate is nearly
-/// indistinguishable from a stretch of the scene. After each round the mean
-/// radial correction is moved into the camera's spline, which changes no
-/// image's intrinsics. With neither flag on, or no camera releasing either, the
-/// solve is the one before these flags existed, bit for bit. See "The
-/// per-image corrections" in `specs/core/geometry/bundle-adjustment.md`.
-///
-/// `progress` is where the rounds and the LM iterations inside them are
-/// reported: one phase per schedule round, carrying that round's trim and loss
-/// scale, and an iteration count under it, so a caller knows which round a long
-/// solve is in. Each round also reports, as [`Progress::value`]s, the
-/// observations it kept ([`KEPT_VALUE`]), its noise level where a per-image
-/// release weighs a prior at one ([`NOISE_VALUE`]), and the cost its damping
-/// ladder compares before its first iteration and after each ([`COST_VALUE`]),
-/// for a caller comparing two solves as they run. It is also how this call is
-/// asked to stop, which it is between rounds, between iterations and inside
-/// each rung of an iteration's damping ladder, before the rung writes any
-/// state (see `solve_lm`); a stopped solve returns the state it had reached
-/// rather than an error, and the caller asks `Progress::is_cancelled` again to
-/// find out. Pass `&Progress::none()` to
-/// report nothing and never stop: every method on it is a branch on a null
-/// sink, so the solve runs exactly as it did before this parameter existed.
+/// The reconstruction-level adjustment measures its "before" residuals with
+/// it, so they come from the same projection its "after" ones do.
 ///
 /// # Errors
 ///
-/// A [`BaInputError`], before anything is moved, when an array's length does
-/// not match what it is parallel to (`trans`, [`BaCameras::image_camera`] and
-/// [`BaCameras::image_adjustments`] to `quats`; `obs_pt`, `uv` and `protected`
-/// to `obs_img`; `point_at_infinity` and each array of `constraints` to
-/// `points`; [`BaCameras::releases`] and
-/// [`BaCameras::rolling_shutter_scanlines`] to [`BaCameras::cameras`]), when
-/// an index is out of range (an `image_camera` entry, an `obs_img` or `obs_pt`
-/// entry, an image a constraint's reference names), when the camera list is
-/// empty, a camera or image adjustment is one the projection cannot apply, a
-/// camera releases its rates with no scanlines setting, or a ranged point's
-/// distance is not strictly positive or its finite distance names no image to
-/// measure from.
+/// The [`BaInputError`] [`bundle_adjust_solve`] returns for the same arrays.
 #[allow(clippy::too_many_arguments)]
-pub fn bundle_adjust(
+pub(crate) fn residual_norms_at(
     cameras: &BaCameras<'_>,
-    quats: &mut [UnitQuaternion<f64>],
-    trans: &mut [Vector3<f64>],
-    points: &mut [[f64; 3]],
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &[[f64; 3]],
     uv: &[[f64; 2]],
     obs_img: &[u32],
     obs_pt: &[u32],
     point_at_infinity: Option<&[bool]>,
     constraints: Option<&PointConstraints>,
-    free_points: FreePointPolicy,
-    protected: Option<&[bool]>,
-    protected_loss_scale: f64,
-    opt_f: bool,
-    opt_k1: bool,
-    opt_bspline: bool,
-    opt_pp: bool,
-    opt_image_f: bool,
-    opt_image_pp: bool,
-    opt_image_radial_bspline: bool,
-    opt_image_rolling_shutter: bool,
-    image_prior: Option<&ImagePriorOptions>,
-    schedule: &[BaSchedule],
-    max_iters: usize,
-    min_track: usize,
-    min_obs: usize,
-    progress: &Progress<'_>,
-) -> Result<BundleAdjustment, BaInputError> {
-    let (cons, mut is_dir_state) = check_inputs(
+) -> Result<Vec<f64>, BaInputError> {
+    let (_, is_dir) = check_inputs(
         cameras,
         quats.len(),
         trans.len(),
@@ -1767,51 +1594,74 @@ pub fn bundle_adjust(
         obs_pt,
         point_at_infinity,
         constraints,
-        protected,
-        opt_image_rolling_shutter,
+        None,
+        false,
     )?;
-    // An all-`false` protection mask is exactly no mask.
-    let protected = protected.filter(|m| m.iter().any(|&b| b));
-    Ok(bundle_adjust_staged(
-        cameras.cameras,
-        &cameras.image_camera,
-        cameras.image_adjustments.as_deref(),
-        cameras.rolling_shutter_scanlines.unwrap_or_default(),
-        cameras.releases,
-        cameras.bspline_trend,
+    // The state as a solve's first round reads it: its direction rows
+    // normalized, and each camera as a lens with nothing released hands it on.
+    let points: Vec<[f64; 3]> = points
+        .iter()
+        .zip(&is_dir)
+        .map(|(&row, &dir)| if dir { normalized_dir(row) } else { row })
+        .collect();
+    let scanlines = cameras.rolling_shutter_scanlines.unwrap_or_default();
+    let cams: Vec<CameraIntrinsics> = cameras
+        .cameras
+        .iter()
+        .enumerate()
+        .map(|(j, c)| {
+            Lens::new(
+                c,
+                scanlines.get(j).copied().flatten(),
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            )
+            .camera()
+        })
+        .collect();
+    // With nothing released, all-zero adjustments are none at all.
+    let adjustments: Vec<IntrinsicAdjustment> = match cameras.image_adjustments.as_deref() {
+        Some(a) if a.iter().any(|a| !a.is_zero()) => a.to_vec(),
+        _ => Vec::new(),
+    };
+    let intrinsics = ImageIntrinsicsList::new(
+        &cams,
+        cameras.image_camera.as_ref(),
+        &adjustments,
+        scanlines,
+    );
+    let (norms, _) = residual_norms_depths(
+        &intrinsics.intrinsics,
+        &intrinsics.image_entry,
         quats,
         trans,
-        points,
+        &points,
+        &is_dir,
         uv,
         obs_img,
         obs_pt,
-        &mut is_dir_state,
-        &cons,
-        free_points,
-        protected,
-        protected_loss_scale,
-        opt_f,
-        opt_k1,
-        opt_bspline,
-        opt_pp,
-        opt_image_f,
-        opt_image_pp,
-        opt_image_radial_bspline,
-        opt_image_rolling_shutter,
-        &image_prior.copied().unwrap_or_default(),
-        schedule,
-        None,
-        None,
-        max_iters,
-        min_track,
-        min_obs,
-        progress,
-    ))
+    );
+    Ok(norms
+        .into_iter()
+        .map(|r| {
+            if r >= INVALID_RESIDUAL {
+                f64::INFINITY
+            } else {
+                r
+            }
+        })
+        .collect())
 }
 
-/// The checks [`bundle_adjust`] and [`bundle_adjust_solve`] make on what they
-/// share, before anything moves: every length and index, the cameras and the
-/// constraints. Returns the constraints as the staged loop reads them and the
+/// The checks [`bundle_adjust_solve`] and [`residual_norms_at`] make on what
+/// they share, before anything moves: every length and index, the cameras and the
+/// constraints. Returns the constraints as a round reads them and the
 /// representation each point starts the solve in: the caller's mask, with a
 /// ranged point's taken from its distance.
 #[allow(clippy::too_many_arguments)]
@@ -1860,7 +1710,7 @@ fn check_inputs(
         });
     }
     let cons = Constraints::resolve(constraints, n_pt, n_img)?;
-    // No mask is an all-`false` mask. The staged loop reduces exactly to a
+    // No mask is an all-`false` mask. A round reduces exactly to a
     // finite-only solve when nothing is marked: every direction-specific
     // branch in it is guarded by the per-point flag.
     let no_directions: Vec<bool>;
@@ -1884,7 +1734,7 @@ fn check_inputs(
 
 // ── Points at infinity ──────────────────────────────────────────────────────
 //
-// The staged loop below handles per-point direction masks
+// The solve below handles per-point direction masks
 // (`specs/core/geometry/bundle-adjustment.md`, "Points at infinity"). A marked row of
 // `points` is a world-frame direction `d` projecting as
 // `uv_pred = ray_to_pixel(R·d)` — no translation dependence — parameterized
@@ -1892,7 +1742,7 @@ fn check_inputs(
 // row marked, every direction branch is skipped and what remains is the
 // finite-only solve.
 
-/// The caller's [`PointConstraints`] as the staged loop reads them: one entry
+/// The caller's [`PointConstraints`] as a round reads them: one entry
 /// per point, validated once at the entry point, with a ranged point's
 /// reference flattened to the image indices whose centres are averaged.
 struct Constraints {
@@ -2128,14 +1978,14 @@ fn kept_residuals(
         .collect()
 }
 
-/// The trim's in-front floor for finite observations at one round's state:
+/// The in-front floor for finite observations at one round's state:
 /// [`IN_FRONT_FLOOR_FRACTION`] of the scene scale, the median in-front measure
 /// over the observations of finite points that are in front at all. Zero when
 /// no such observation exists, which leaves the sign test.
 ///
 /// The floor is a length, as the measure is, and it is a fraction of a length
-/// the scene states, so scaling the world scales the floor with it and the
-/// trim keeps exactly the observations it kept before. The median depends
+/// the scene states, so scaling the world scales the floor with it and a
+/// round keeps exactly the observations it kept before. The median depends
 /// only on the values, not on the order the observations come in.
 fn in_front_floor(depths: &[f64], is_dir: &[bool], obs_pt: &[u32]) -> f64 {
     let mut front: Vec<f64> = depths
@@ -2150,24 +2000,24 @@ fn in_front_floor(depths: &[f64], is_dir: &[bool], obs_pt: &[u32]) -> f64 {
     IN_FRONT_FLOOR_FRACTION * median_in_place(&mut front)
 }
 
-/// Re-estimation (rounds after the first): rebuild every point at the round's
-/// geometry through the shared retriangulation operation
-/// ([`crate::reconstruction::triangulation`]) with the adjustment's settings.
-/// `specs/core/geometry/bundle-adjustment.md` § "The staged loop" (step 1) and
-/// § "The parametrisation" ("Re-estimation between rounds") are the design, and
-/// `specs/core/reconstruction/triangulation-rules.md` § "Callers and their
-/// settings" lists the operation's settings for this caller.
+/// Re-estimation: rebuild every point at the given geometry through the shared
+/// retriangulation operation ([`crate::reconstruction::triangulation`]) with
+/// the adjustment's settings. The passes re-triangulate their set-aside points
+/// with it between solves. `specs/core/geometry/bundle-adjustment.md` § "The
+/// passes" and § "The parametrisation" ("Re-estimation between solves") are
+/// the design, and `specs/core/reconstruction/triangulation-rules.md` §
+/// "Callers and their settings" lists the operation's settings for this
+/// caller.
 ///
 /// A track with fewer than two usable observations, and a point with none,
-/// becomes `NaN`; what happens to it then is the caller's choice (the spec's
-/// step 1 says what growth and the reconstruction-level adjustment do).
+/// becomes `NaN`; what happens to it then is the caller's choice.
 /// `cross_trim` is `None` with the crossing off, where every free point keeps
-/// the representation it came in with, and otherwise the trim threshold of the
-/// round about to start, which the choice among a free point's three starting
-/// states reads; `min_track` is the count of observations under that trim a
-/// change of representation needs.
+/// the representation it came in with, and otherwise the bound a free point's
+/// change of representation is costed at, which the choice among its three
+/// starting states reads; `min_track` is the count of observations under that
+/// bound such a change needs.
 #[allow(clippy::too_many_arguments)]
-fn retriangulate_round(
+fn reestimate_points(
     cams: &[CameraIntrinsics],
     image_camera: &[u32],
     quats: &[UnitQuaternion<f64>],
@@ -2260,8 +2110,8 @@ fn retriangulate_round(
     let ray_rows: Vec<[f64; 3]> = ray.iter().map(|e| [e[0], e[1], e[2]]).collect();
     let ray_dirs = vec![true; points.len()];
     // A candidate state's cost per point, the squared residual of each of its
-    // observations capped at the next round's trim, and how many of them
-    // reproject under that trim.
+    // observations capped at the bound, and how many of them reproject under
+    // it.
     let capped_cost = |rows: &[[f64; 3]], dirs: &[bool]| {
         let (norms, _) = residual_norms_depths(
             cams,
@@ -2299,7 +2149,7 @@ fn retriangulate_round(
         }
         // A state with no estimate (`NaN`) is replaced by the midpoint, as any
         // track's is; otherwise a state in the other representation must keep
-        // enough of the track under the trim for the next round to solve it.
+        // enough of the track under the bound for the next solve to keep it.
         let now_finite = points[p].iter().all(|v| v.is_finite());
         let admissible =
             |dir: bool, under: usize| !now_finite || dir == is_dir[p] || under >= min_track;
@@ -2328,7 +2178,7 @@ fn retriangulate_round(
 ///
 /// `kept` is the final round's solve set and the state the one that solve
 /// settled on, so the level measures the residuals the adjustment has just
-/// minimised rather than its schedule's loss scale. A direction's residuals
+/// minimised rather than its loss scale. A direction's residuals
 /// are left out, as the stored measure leaves out points at infinity: they are
 /// the bearing's, which is the model under question. An observation the camera
 /// model cannot image at that state carries no residual and is left out too.
@@ -2944,7 +2794,7 @@ pub(crate) fn image_rolling_shutter_is_releasable(model: &CameraModel) -> bool {
     matches!(model, CameraModel::SfmtoolPinhole { .. })
 }
 
-/// One camera's state across the staged loop: the camera the caller handed in,
+/// One camera's state across a solve's rounds: the camera the caller handed in,
 /// the releases its model admits, and the current values of the parameters
 /// those releases move.
 #[derive(Clone, Debug)]
@@ -3312,7 +3162,7 @@ pub enum RoundEnd {
 pub struct RoundReport {
     /// How the round's Levenberg–Marquardt solve ended.
     pub end: RoundEnd,
-    /// The observations the round's trim kept and it solved over
+    /// The observations the round kept and solved over
     /// ([`KEPT_VALUE`]).
     pub kept_observations: usize,
     /// The noise level the round weighed its per-image prior at, px
@@ -3654,7 +3504,7 @@ fn solve_lm<const CAM_COLS: usize>(
     protected_loss_scale: f64,
     progress: &Progress<'_>,
 ) -> (RoundEnd, ImageRoundResult) {
-    // The spline instantiation is selected by width; the staged loop requests
+    // The spline instantiation is selected by width; the solve requests
     // it exactly when some camera releases a well-formed spline.
     debug_assert!(
         CAM_COLS == BSPLINE_CAM_COLS
@@ -5175,12 +5025,9 @@ fn image_adjustment_inv_info(
 /// camera centres of the images observing it, one term per observation, at the
 /// poses given. `NaN` for a point that is not free or has no observation.
 ///
-/// `counted` marks the observations that count: under the plain solve, those
-/// it is given less those its guard sets aside, so an observation the caller
-/// or the guard left out does not move the anchor of a point it observes.
-/// `None`, under the schedule, counts every supplied observation. Where
-/// `counted` marks every observation the anchors are those of `None`, bit for
-/// bit, since the sums run in the same order.
+/// `counted` marks the observations that count: those the solve is given less
+/// those its guard sets aside, so an observation the caller or the guard left
+/// out does not move the anchor of a point it observes.
 ///
 /// It is the default anchor of the test's own point fit
 /// ([`fit_point_and_bearing`]), which reads the observations the final round
@@ -5191,7 +5038,7 @@ fn free_point_anchors(
     trans: &[Vector3<f64>],
     obs_img: &[u32],
     obs_pt: &[u32],
-    counted: Option<&[bool]>,
+    counted: &[bool],
     cons: &Constraints,
     n_pt: usize,
 ) -> Vec<Vector3<f64>> {
@@ -5203,7 +5050,7 @@ fn free_point_anchors(
     let mut sum = vec![Vector3::zeros(); n_pt];
     let mut count = vec![0usize; n_pt];
     for (k, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
-        if counted.is_some_and(|c| !c[k]) {
+        if !counted[k] {
             continue;
         }
         let p = p as usize;
@@ -5230,12 +5077,12 @@ fn free_point_anchors(
 /// point is stored as the solve left it where that is in the representation
 /// the caller handed in (`input_points`, `input_is_dir`), and otherwise as the
 /// caller handed it in, so that a point the test never read is never stored in
-/// a representation it did not choose. A point handed in with no estimate has
-/// no row to go back to and keeps the representation the re-estimation gave it.
+/// a representation it did not choose. A point with no estimate is not read:
+/// the solve re-estimates no point, so it is handed back as it came in.
 ///
-/// - Only kept observations are read, so an observation the trim, the in-front
-///   floor or `min_track` rejected changes neither the verdict nor the stored
-///   bearing, and a track the trim starved is not stored from rays the solve
+/// - Only kept observations are read, so an observation the caller, the guard
+///   or the in-front floor left out changes neither the verdict nor the stored
+///   bearing, and a track the guard starved is not stored from rays the solve
 ///   did not fit.
 /// - A finite verdict on a point the solve left at a position keeps that
 ///   position, and on one it left at `ρ = 0` places it at the test's own point
@@ -5330,7 +5177,7 @@ fn decide_free_points(
             is_dir[p] = dir;
         }
         let handed_in = input_points[p];
-        if not_scored && is_dir[p] != input_is_dir[p] && handed_in.iter().all(|v| v.is_finite()) {
+        if not_scored && is_dir[p] != input_is_dir[p] {
             points[p] = handed_in;
             is_dir[p] = input_is_dir[p];
         }
@@ -5339,21 +5186,19 @@ fn decide_free_points(
     unscored
 }
 
-/// The staged loop: direction-aware residuals, trims, re-estimation, and the
-/// `min_obs` floor over every trim survivor. With an all-`false` `is_dir`
-/// every direction branch is skipped and this is the finite-only solve.
+/// The rounds of [`bundle_adjust_solve`]: direction-aware residuals, the
+/// guard and the validity tests, and the `min_obs` floor over what is left,
+/// then one robust LM solve per round. With an all-`false` `is_dir` every
+/// direction branch is skipped and this is the finite-only solve.
 ///
-/// `given` is `None` for the schedule. [`bundle_adjust_solve`] passes its
-/// observation set there, with a one-round schedule whose `trim_px` is its
-/// guard and a `min_track` of zero: the first round keeps the given
-/// observations that pass the guard and the validity tests, no round
-/// re-triangulates, and the second round a derived prior adds runs over the
-/// first's set less what is no longer valid, without the guard.
-/// `guard_spared` marks the observations the trim does not test: they still
-/// pass only the validity tests, as [`bundle_adjust_solve`]'s spared
-/// observations do. The schedule passes `None`.
+/// The first round keeps the observations `given` marks that pass the guard,
+/// `guard_px` (capped at the invalid residual), and the validity tests; the
+/// second round a derived prior adds ([`rounds_run`]) runs over the first's
+/// set less what is no longer valid, without the guard. Nothing is
+/// re-triangulated. `guard_spared` marks the observations the guard does not
+/// test: they still pass only the validity tests.
 #[allow(clippy::too_many_arguments)]
-fn bundle_adjust_staged(
+fn solve_rounds(
     cameras: &[CameraIntrinsics],
     image_camera: &[u32],
     adjustments: Option<&[IntrinsicAdjustment]>,
@@ -5380,18 +5225,18 @@ fn bundle_adjust_staged(
     opt_image_radial_bspline: bool,
     opt_image_rolling_shutter: bool,
     image_prior: &ImagePriorOptions,
-    schedule: &[BaSchedule],
-    given: Option<&[bool]>,
+    given: &[bool],
     guard_spared: Option<&[bool]>,
+    guard_px: f64,
+    loss_scale: f64,
     max_iters: usize,
-    min_track: usize,
     min_obs: usize,
     progress: &Progress<'_>,
 ) -> BundleAdjustment {
     let n_obs = obs_img.len();
-    // The set a round of the plain solve chooses from: the given one for the
-    // first round, and the round before's kept set after it.
-    let mut given_set: Option<Vec<bool>> = given.map(<[bool]>::to_vec);
+    // The set a round chooses from: the given one for the first round, and
+    // the round before's kept set after it.
+    let mut given_set: Vec<bool> = given.to_vec();
     let is_prot = |k: usize| protected.is_some_and(|m| m[k]);
     let is_spared = |k: usize| guard_spared.is_some_and(|m| m[k]);
 
@@ -5463,50 +5308,19 @@ fn bundle_adjust_staged(
         vec![image_prior.fixed.unwrap_or(image_prior.loose); cameras.len()];
     let mut spreads: Vec<ImagePriorWidths> = vec![ImagePriorWidths::NAN; cameras.len()];
     let mut round_widths: Vec<ImagePriorWidths> = widths.clone();
-    // A one-round schedule runs its round a second time under widths derived
+    // Under a derived prior the round runs a second time under widths derived
     // from the first, so that every derived prior is derived at least once.
-    let repeated: [BaSchedule; 2];
-    let schedule: &[BaSchedule] = if rounds_run(schedule.len(), derive) > schedule.len() {
-        repeated = [schedule[0], schedule[0]];
-        &repeated
+    let n_rounds = rounds_run(derive);
+    let guard = if guard_px < INVALID_RESIDUAL {
+        format!(", guard {guard_px} px")
     } else {
-        schedule
+        String::new()
     };
-
-    // A share of the range per round. Even shares, because the rounds run the
-    // same solve over a tightening trim and none of them is predictably the
-    // expensive one; an estimate, like every other set of weights.
-    // The schedule belongs to the solve rather than to any one round: the
-    // rounds fold into a single row for a reader, and a trim that is true of
-    // only the round that happened to run last is worse than no trim at all.
-    //
-    // Not said at all for an empty schedule, which is how a caller asks for the
-    // residuals at the state it handed over: no round runs, so there is no
-    // schedule to report and "0 rounds" is noise in front of the answer.
-    if let (Some(set), Some(stage)) = (&given_set, schedule.first()) {
-        let guard = if stage.trim_px < INVALID_RESIDUAL {
-            format!(", guard {} px", stage.trim_px)
-        } else {
-            String::new()
-        };
-        progress_info!(
-            progress,
-            "solve over {} given observations, loss scale {} px{guard}",
-            set.iter().filter(|&&g| g).count(),
-            stage.loss_scale
-        );
-    } else if !schedule.is_empty() {
-        progress_info!(
-            progress,
-            "{} rounds, trim {} px",
-            schedule.len(),
-            schedule
-                .iter()
-                .map(|stage| format!("{}", stage.trim_px))
-                .collect::<Vec<_>>()
-                .join("/")
-        );
-    }
+    progress_info!(
+        progress,
+        "solve over {} given observations, loss scale {loss_scale} px{guard}",
+        given_set.iter().filter(|&&g| g).count(),
+    );
     // The caller's representation, which the storage decision reports its
     // changes against and restores to a point it cannot score.
     let (input_points, input_is_dir): (Vec<[f64; 3]>, Vec<bool>) = if free_points.cross {
@@ -5518,7 +5332,7 @@ fn bundle_adjust_staged(
     // measures, and how that round ended.
     let mut prev_kept: Vec<usize> = Vec::new();
     let mut last_end = RoundEnd::Stopped;
-    let mut round_reports: Vec<RoundReport> = Vec::with_capacity(schedule.len());
+    let mut round_reports: Vec<RoundReport> = Vec::with_capacity(n_rounds);
     // The last round's loss scale and the cost of its prior (in units of its
     // `σ_n²`) and its spline penalty, and the radial correction each camera's
     // re-centring has moved into its spline.
@@ -5527,21 +5341,20 @@ fn bundle_adjust_staged(
     // Whether a round has written its state back, which every round does but
     // one a cancellation stopped before it accepted a step.
     let mut moved = false;
-    let rounds = progress.split_evenly(schedule.len());
-    for ((rnd, stage), p_round) in schedule.iter().enumerate().zip(rounds) {
+    for (rnd, p_round) in progress.split_evenly(n_rounds).enumerate() {
         // Between rounds the poses and the points hold what the last round
         // settled on, which is a whole answer to hand back.
         if progress.is_cancelled() {
             break;
         }
         let round = p_round.phase("round");
-        // The round's trim, never above the invalid residual, so an
-        // observation whose projection fails is trimmed even under an
-        // unbounded trim. The plain solve's guard is read at its start only.
-        let trim_px = if given_set.is_some() && rnd > 0 {
+        // The round's bound on the residual, never above the invalid
+        // residual, so an observation whose projection fails is left out
+        // even with no guard. The guard is read at the start only.
+        let trim_px = if rnd > 0 {
             INVALID_RESIDUAL
         } else {
-            stage.trim_px.min(INVALID_RESIDUAL)
+            guard_px.min(INVALID_RESIDUAL)
         };
         let cams_now: Vec<CameraIntrinsics> = lenses.iter().map(Lens::camera).collect();
         // The reach the trend regularization asks of each fisheye map.
@@ -5551,26 +5364,10 @@ fn bundle_adjust_staged(
                 lens.reach_px = r;
             }
         }
-        // Every image's intrinsics at the round's cameras: what the
-        // re-estimation casts rays through and the trim measures with.
+        // Every image's intrinsics at the round's cameras: what the round's
+        // tests measure with.
         let intrinsics_now =
             ImageIntrinsicsList::new(&cams_now, image_camera, &adj_state, scanlines);
-        if rnd > 0 && given_set.is_none() {
-            retriangulate_round(
-                &intrinsics_now.intrinsics,
-                &intrinsics_now.image_entry,
-                quats,
-                trans,
-                points,
-                is_dir,
-                uv,
-                obs_img,
-                obs_pt,
-                cons,
-                free_points.cross.then_some(trim_px),
-                min_track,
-            );
-        }
         let (norms, depths) = residual_norms_depths(
             &intrinsics_now.intrinsics,
             &intrinsics_now.image_entry,
@@ -5584,11 +5381,11 @@ fn bundle_adjust_staged(
         );
         // Under the crossing every free point is solved in inverse depth about
         // the centroid of its observing cameras at the poses the round starts
-        // from, fixed for the round. Under the plain solve only the
-        // observations it chooses from count, less those its guard sets aside:
-        // a valid residual at or over the round's trim. An observation with no
-        // valid residual counts, as it does under the schedule. A spared
-        // observation is held to the invalid residual alone, not the trim.
+        // from, fixed for the round. Only the observations the round chooses
+        // from count, less those its guard sets aside: a valid residual at or
+        // over the round's bound. An observation with no valid residual
+        // counts. A spared observation is held to the invalid residual alone,
+        // not the guard.
         let trim_of = |k: usize| {
             if is_spared(k) {
                 INVALID_RESIDUAL
@@ -5596,57 +5393,34 @@ fn bundle_adjust_staged(
                 trim_px
             }
         };
-        let counted: Option<Vec<bool>> = given_set.as_ref().map(|g| {
-            (0..n_obs)
-                .map(|k| {
-                    g[k] && (is_prot(k) || norms[k] < trim_of(k) || norms[k] >= INVALID_RESIDUAL)
-                })
-                .collect()
-        });
+        let counted: Vec<bool> = (0..n_obs)
+            .map(|k| {
+                given_set[k]
+                    && (is_prot(k) || norms[k] < trim_of(k) || norms[k] >= INVALID_RESIDUAL)
+            })
+            .collect();
         let anchors: Option<Vec<Vector3<f64>>> = free_points.cross.then(|| {
-            free_point_anchors(
-                quats,
-                trans,
-                obs_img,
-                obs_pt,
-                counted.as_deref(),
-                cons,
-                points.len(),
-            )
+            free_point_anchors(quats, trans, obs_img, obs_pt, &counted, cons, points.len())
         });
         // In-front: the model-aware measure from `residual_norms_depths`
         // (canonical depth for the perspective family, range for a ray-path
         // model) over the scene-scale floor for finite observations, and over
         // zero for directions, the floor's limit at zero inverse depth.
-        // Protected observations bypass the trim gates entirely.
+        // A protected observation bypasses the guard and these tests.
         let finite_floor = in_front_floor(&depths, is_dir, obs_pt);
-        let mut keep: Vec<bool> = (0..n_obs)
+        let keep: Vec<bool> = (0..n_obs)
             .map(|k| {
                 let floor = if is_dir[obs_pt[k] as usize] {
                     0.0
                 } else {
                     finite_floor
                 };
-                given_set.as_ref().is_none_or(|g| g[k])
-                    && (is_prot(k) || (norms[k] < trim_of(k) && depths[k] > floor))
+                given_set[k] && (is_prot(k) || (norms[k] < trim_of(k) && depths[k] > floor))
             })
             .collect();
-        // Track survival: drop observations of points with < min_track kept
-        // (protected observations count as survivors and are never dropped).
-        let mut surv = vec![0usize; points.len()];
-        for k in 0..n_obs {
-            if keep[k] {
-                surv[obs_pt[k] as usize] += 1;
-            }
-        }
-        for k in 0..n_obs {
-            keep[k] = keep[k] && (is_prot(k) || surv[obs_pt[k] as usize] >= min_track);
-        }
         let kept: Vec<usize> = (0..n_obs).filter(|&k| keep[k]).collect();
-        if let Some(set) = &mut given_set {
-            set.clone_from(&keep);
-        }
-        // The degenerate floor counts every trim survivor, finite and
+        given_set.clone_from(&keep);
+        // The degenerate floor counts every kept observation, finite and
         // direction alike: the floor asks whether the round retained enough
         // evidence to solve on, and a direction vouches for the rotations and
         // the camera model exactly as a finite observation does. Translation
@@ -5685,7 +5459,7 @@ fn bundle_adjust_staged(
                 &kept,
             )
             .sigma_px
-            .unwrap_or(stage.loss_scale)
+            .unwrap_or(loss_scale)
         } else {
             0.0
         };
@@ -5716,7 +5490,7 @@ fn bundle_adjust_staged(
                     &kept,
                     cons,
                     anchors_now,
-                    stage.loss_scale,
+                    loss_scale,
                     max_iters,
                     protected,
                     protected_loss_scale,
@@ -5748,10 +5522,10 @@ fn bundle_adjust_staged(
         // camera, and each focal scale through its logarithm and back, which
         // need not return the same bits even at a zero mean.
         if image_cols && image_result.moved {
-            // Before every round after the first, each camera's widths are
-            // derived from the round just finished; then the camera takes its
+            // Before the second round, each camera's widths are derived from
+            // the first; then the camera takes its
             // images' mean adjustment, and each image keeps its difference.
-            if derive && rnd + 1 < schedule.len() {
+            if derive && rnd + 1 < n_rounds {
                 // The noise the solved adjustments carry: the level of the
                 // round's kept residuals at the state it settled on, rather
                 // than the level it started from, which the prior's weight
@@ -5814,10 +5588,10 @@ fn bundle_adjust_staged(
         } else {
             0.0
         };
-        last_costs = Some((stage.loss_scale, prior, image_result.spline_penalty));
+        last_costs = Some((loss_scale, prior, image_result.spline_penalty));
         prev_kept = kept;
         drop(round);
-        progress.count(rnd as u64 + 1, Some(schedule.len() as u64), "round");
+        progress.count(rnd as u64 + 1, Some(n_rounds as u64), "round");
     }
     // A solve cancelled before any round moved its state hands back the state
     // it was given, its direction rows as the caller wrote them.
@@ -5886,34 +5660,31 @@ fn bundle_adjust_staged(
                 _ => {}
             }
         }
-        // The decision in one line, said whenever there was a round to decide
-        // after: an empty schedule only measures residuals.
-        if !schedule.is_empty() {
-            let unconverged = match last_end {
-                RoundEnd::Converged => "",
-                RoundEnd::SettledAtGuard => {
-                    "; the final round settled with a distortion held at its step guard"
-                }
-                RoundEnd::Stopped => "; the final round stopped on its iteration budget",
-            };
-            let unscored_clause = if unscored > 0 {
-                format!(", {unscored} not scored: too few kept observations")
-            } else {
-                String::new()
-            };
-            match sigma {
-                Some(s) => progress_info!(
-                    progress,
-                    "free points decided at noise {s:.3} px: {to_finite} to finite, \
-                     {to_direction} to directions{unscored_clause}{unconverged}"
-                ),
-                None if !progress.is_cancelled() => progress_info!(
-                    progress,
-                    "free points not decided: the final round kept no observation of a \
-                     finite point"
-                ),
-                None => {}
+        // The decision in one line.
+        let unconverged = match last_end {
+            RoundEnd::Converged => "",
+            RoundEnd::SettledAtGuard => {
+                "; the final round settled with a distortion held at its step guard"
             }
+            RoundEnd::Stopped => "; the final round stopped on its iteration budget",
+        };
+        let unscored_clause = if unscored > 0 {
+            format!(", {unscored} not scored: too few kept observations")
+        } else {
+            String::new()
+        };
+        match sigma {
+            Some(s) => progress_info!(
+                progress,
+                "free points decided at noise {s:.3} px: {to_finite} to finite, \
+                 {to_direction} to directions{unscored_clause}{unconverged}"
+            ),
+            None if !progress.is_cancelled() => progress_info!(
+                progress,
+                "free points not decided: the final round kept no observation of a \
+                 finite point"
+            ),
+            None => {}
         }
         FreePointDecision {
             sigma_px: noise.sigma_px,

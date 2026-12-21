@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The plain solve, [`bundle_adjust_solve`]: its parity with a one-round
-//! `(∞, s)` schedule, the observation set it is given, the guard, the
-//! derived prior's second run without re-triangulation, and its refusals.
+//! The plain solve, [`bundle_adjust_solve`]: the observation set it is given,
+//! the guard, the derived prior's second run without re-triangulation,
+//! cancellation, and its refusals.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -17,48 +17,6 @@ struct Releases {
     opt_f: bool,
     opt_image: bool,
     prior: Option<ImagePriorOptions>,
-}
-
-/// The kernel at the one-round schedule `(∞, loss_scale)`.
-fn kernel_one_round(
-    s: &mut Scene,
-    mask: Option<&[bool]>,
-    r: Releases,
-    loss_scale: f64,
-    min_track: usize,
-) -> BundleAdjustment {
-    bundle_adjust(
-        &BaCameras::shared(&s.cam, s.quats.len()),
-        &mut s.quats,
-        &mut s.trans,
-        &mut s.points,
-        &s.uv,
-        &s.obs_img,
-        &s.obs_pt,
-        mask,
-        None,
-        FreePointPolicy::default(),
-        None,
-        DEFAULT_PROTECTED_LOSS_SCALE,
-        r.opt_f,
-        false,
-        false,
-        false,
-        r.opt_image,
-        r.opt_image,
-        false,
-        false,
-        r.prior.as_ref(),
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale,
-        }],
-        60,
-        min_track,
-        12,
-        &Progress::none(),
-    )
-    .unwrap()
 }
 
 /// The plain solve over `included`, its guard sparing `guard_spared`, under
@@ -125,11 +83,10 @@ fn plain_solve(
     )
 }
 
-/// The noise level and loss scale in noise levels whose product is the loss
-/// scale `LOSS_SCALE`, exactly.
+/// The noise level and the loss scale in noise levels the solves run at: a
+/// loss scale of 1.5 px.
 const SIGMA_PX: f64 = 0.5;
 const LOSS_SCALE_SIGMAS: f64 = 3.0;
-const LOSS_SCALE: f64 = 1.5;
 
 /// Two solves' whole answers, bit for bit: the poses, the points, the cameras,
 /// the image adjustments, every residual norm, the representation of every
@@ -151,167 +108,6 @@ fn assert_same_answer(a: &Scene, oa: &BundleAdjustment, b: &Scene, ob: &BundleAd
         format!("{:?}", oa.final_round),
         format!("{:?}", ob.final_round)
     );
-}
-
-/// The parity of the plain solve over every observation with no guard and the
-/// kernel's one-round `(∞, s)` schedule at a `min_track` of one, on `build`'s
-/// scene. Returns the kernel's answer, for the caller to check that the case
-/// solved something.
-fn assert_parity(build: impl Fn() -> (Scene, Option<Vec<bool>>), r: Releases) -> BundleAdjustment {
-    let (mut kernel, mask) = build();
-    let out_kernel = kernel_one_round(&mut kernel, mask.as_deref(), r, LOSS_SCALE, 1);
-    let (mut solve, mask) = build();
-    let all = vec![true; solve.uv.len()];
-    let out_solve = plain_solve(
-        &mut solve,
-        mask.as_deref(),
-        r,
-        &all,
-        SIGMA_PX,
-        &BundleSolveOptions::new(LOSS_SCALE_SIGMAS),
-    )
-    .unwrap();
-    assert_same_answer(&kernel, &out_kernel, &solve, &out_solve);
-    out_kernel
-}
-
-/// `make_perturbed_scene`'s poses moved again: rotations by up to 0.02 rad
-/// and translations by up to 0.05, deterministically.
-fn perturb_poses(s: &mut Scene) {
-    for i in 1..s.quats.len() {
-        let d = Vector3::new(
-            0.02 * jitter(i, 41),
-            0.02 * jitter(i, 42),
-            0.02 * jitter(i, 43),
-        );
-        s.quats[i] = UnitQuaternion::from_scaled_axis(d) * s.quats[i];
-        s.trans[i] += Vector3::new(
-            0.05 * jitter(i, 44),
-            0.05 * jitter(i, 45),
-            0.05 * jitter(i, 46),
-        );
-    }
-}
-
-/// A pinhole scene from a perturbed start with the focal released, the same
-/// with ten points at infinity among the points, a fisheye scene whose
-/// observations reach past 90° off the axis with the focal released, and a
-/// pinhole scene with each image's focal scale and principal-point offset
-/// released under fixed prior widths: the plain solve is the one-round
-/// schedule on each, bit for bit.
-#[test]
-fn plain_solve_matches_a_one_round_unbounded_schedule_bit_for_bit() {
-    let start = make_perturbed_scene();
-    let out = assert_parity(
-        || (make_perturbed_scene(), None),
-        Releases {
-            opt_f: true,
-            ..Releases::default()
-        },
-    );
-    // The case solved something: the focal and the poses moved.
-    assert_ne!(
-        ba_focal(&out).to_bits(),
-        start.cam.focal_lengths().0.to_bits()
-    );
-    assert_eq!(out.rounds.len(), 1);
-
-    let out = assert_parity(
-        || {
-            let mut s = make_perturbed_scene();
-            let ids = add_direction_tracks(&mut s, 10, 900, 0.3);
-            let mask = dir_mask(&s, &ids);
-            (s, Some(mask))
-        },
-        Releases::default(),
-    );
-    assert!(out.point_at_infinity.iter().any(|&d| d));
-
-    let (fisheye, beyond_ninety) = make_fisheye_scene(6, 90);
-    assert!(beyond_ninety > 0);
-    let out = assert_parity(
-        || {
-            let (mut s, _) = make_fisheye_scene(6, 90);
-            perturb_poses(&mut s);
-            (s, None)
-        },
-        Releases {
-            opt_f: true,
-            ..Releases::default()
-        },
-    );
-    assert_ne!(
-        ba_focal(&out).to_bits(),
-        fisheye.cam.focal_lengths().0.to_bits()
-    );
-
-    let fixed = ImagePriorOptions {
-        fixed: Some(ImagePriorWidths {
-            focal: 0.01,
-            principal_point: 0.01,
-            radial_bspline: 0.01,
-            rolling_shutter: 0.01,
-        }),
-        ..ImagePriorOptions::default()
-    };
-    let out = assert_parity(
-        || (make_perturbed_scene(), None),
-        Releases {
-            opt_image: true,
-            prior: Some(fixed),
-            ..Releases::default()
-        },
-    );
-    // Fixed widths run one round, and the images' adjustments moved.
-    assert_eq!(out.rounds.len(), 1);
-    assert!(out.image_adjustments.iter().any(|a| !a.is_zero()));
-}
-
-/// A point observed once more, in one image, where it projects: a track the
-/// kernel's `min_track` of two drops.
-fn add_single_observation_point(s: &mut Scene) -> usize {
-    let x = [0.3, -0.2, 0.1];
-    let c = s.quats[0] * Vector3::new(x[0], x[1], x[2]) + s.trans[0];
-    let (u, v) = s.cam.ray_to_pixel([c.x, c.y, c.z]).unwrap();
-    let k = s.uv.len();
-    s.points.push(x);
-    s.uv.push([u + 0.4, v - 0.3]);
-    s.obs_img.push(0);
-    s.obs_pt.push((s.points.len() - 1) as u32);
-    k
-}
-
-/// Over the observations a one-round `(∞, s)` schedule kept at the default
-/// `min_track` of two, the plain solve is that round bit for bit: the draft's
-/// form of the parity, where the kernel's track survival dropped something.
-#[test]
-fn plain_solve_over_the_kept_set_matches_a_round_that_dropped_a_track() {
-    let build = || {
-        let mut s = make_perturbed_scene();
-        let k = add_single_observation_point(&mut s);
-        (s, k)
-    };
-    let (mut kernel, lone) = build();
-    let out_kernel = kernel_one_round(&mut kernel, None, Releases::default(), LOSS_SCALE, 2);
-    let kept = &out_kernel.final_round.as_ref().unwrap().kept;
-    // The round dropped the lone observation, and only it.
-    assert!(!kept.contains(&lone));
-    assert_eq!(kept.len(), kernel.uv.len() - 1);
-    let mut included = vec![false; kernel.uv.len()];
-    for &k in kept {
-        included[k] = true;
-    }
-    let (mut solve, _) = build();
-    let out_solve = plain_solve(
-        &mut solve,
-        None,
-        Releases::default(),
-        &included,
-        SIGMA_PX,
-        &BundleSolveOptions::new(LOSS_SCALE_SIGMAS),
-    )
-    .unwrap();
-    assert_same_answer(&kernel, &out_kernel, &solve, &out_solve);
 }
 
 /// An observation left out of the solve has no say in it: corrupting it by
@@ -676,9 +472,9 @@ fn a_spared_observation_under_the_in_front_floor_is_left_out() {
 
 /// Under a derived per-image prior the solve runs twice over one set, and
 /// re-triangulates nothing between the two: a point none of whose
-/// observations is given comes back as it went in. The kernel's one round
-/// runs twice too, and there the same point, solved over its observations,
-/// moves, so its start is not already where a solve would leave it.
+/// observations is given comes back as it went in. Given every observation,
+/// the same point is solved and moves, so its start is not already where a
+/// solve would leave it.
 #[test]
 fn a_derived_prior_runs_twice_without_re_triangulating() {
     let r = Releases {
@@ -707,18 +503,27 @@ fn a_derived_prior_runs_twice_without_re_triangulating() {
     let expected: Vec<usize> = (0..included.len()).filter(|&k| included[k]).collect();
     assert_eq!(out.final_round.as_ref().unwrap().kept, expected);
 
-    // The kernel's one round runs twice, and the point, solved there, moves.
-    let mut k = make_perturbed_scene();
-    let out_kernel = kernel_one_round(&mut k, None, r, LOSS_SCALE, 1);
-    assert_eq!(out_kernel.rounds.len(), 2);
+    // Given every observation, the point is solved and moves.
+    let mut every = make_perturbed_scene();
+    let all = vec![true; every.uv.len()];
+    let out_every = plain_solve(
+        &mut every,
+        None,
+        r,
+        &all,
+        SIGMA_PX,
+        &BundleSolveOptions::new(LOSS_SCALE_SIGMAS),
+    )
+    .unwrap();
+    assert_eq!(out_every.rounds.len(), 2);
     assert_ne!(
-        point_bits(&[k.points[victim_point as usize]]),
+        point_bits(&[every.points[victim_point as usize]]),
         point_bits(&[start_point])
     );
 }
 
 /// A cancelled `Progress` stops the solve before its round, and it returns
-/// the state it was given, as the kernel does.
+/// the state it was given.
 #[test]
 fn a_cancelled_solve_returns_the_state_it_was_given() {
     let mut s = make_perturbed_scene();

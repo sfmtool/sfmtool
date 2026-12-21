@@ -31,6 +31,253 @@ fn ba_bspline(out: &BundleAdjustment) -> Vec<f64> {
         .unwrap_or_default()
 }
 
+/// The plain solve the kernel's tests run at: a loss scale of 1 px, the
+/// finest the trim schedule the kernel ran before the passes reached, with no
+/// guard, 60
+/// iterations and a degenerate exit under 12 observations. Read at a noise
+/// level of one pixel ([`solve_every`]), so its loss scale and guard are in
+/// pixels.
+fn settings() -> BundleSolveOptions {
+    BundleSolveOptions::new(1.0)
+}
+
+/// The passes at their defaults, for a test that adjusts from a start the
+/// passes are for: lenses and poses far enough off that one solve over every
+/// observation does not reach the answer.
+fn passes() -> AdjustmentPassesOptions {
+    AdjustmentPassesOptions::default()
+}
+
+/// Three plain solves in sequence, each from where the last ended, at the
+/// loss scales and guards of the trim schedule the kernel ran by default
+/// before the passes: 5 px under a 50 px guard, 2 px under 12 px and 1 px
+/// under 4 px. A test whose start one solve at 1 px does not settle from runs
+/// them, as it ran that schedule's three rounds, which also re-triangulated
+/// every point between rounds; these re-triangulate nothing.
+fn staged() -> Vec<BundleSolveOptions> {
+    vec![
+        settings_at(5.0, 50.0),
+        settings_at(2.0, 12.0),
+        settings_at(1.0, 4.0),
+    ]
+}
+
+/// How a test adjusts: one plain solve, plain solves in sequence, or the
+/// passes from every observation included. A helper takes `impl Into<Adjust>`,
+/// so a test passes `&settings()`, `&staged()` or `&staged()`.
+#[derive(Clone, Debug)]
+enum Adjust {
+    Solve(BundleSolveOptions),
+    Solves(Vec<BundleSolveOptions>),
+    Passes(AdjustmentPassesOptions),
+}
+
+impl From<&Vec<BundleSolveOptions>> for Adjust {
+    fn from(options: &Vec<BundleSolveOptions>) -> Self {
+        Adjust::Solves(options.clone())
+    }
+}
+
+impl From<&BundleSolveOptions> for Adjust {
+    fn from(options: &BundleSolveOptions) -> Self {
+        Adjust::Solve(*options)
+    }
+}
+
+impl From<&AdjustmentPassesOptions> for Adjust {
+    fn from(options: &AdjustmentPassesOptions) -> Self {
+        Adjust::Passes(options.clone())
+    }
+}
+
+impl From<&Adjust> for Adjust {
+    fn from(adjust: &Adjust) -> Self {
+        adjust.clone()
+    }
+}
+
+/// [`settings`] at a loss scale of `loss_px` and a guard of `guard_px`.
+fn settings_at(loss_px: f64, guard_px: f64) -> BundleSolveOptions {
+    BundleSolveOptions {
+        loss_scale_sigmas: loss_px,
+        guard_sigmas: guard_px,
+        ..settings()
+    }
+}
+
+/// One adjustment over every observation: [`bundle_adjust_solve`] at a noise
+/// level of one pixel, so the options' loss scale and guard read in pixels,
+/// with no observation spared from the guard; several of them in sequence,
+/// returning the last with every solve's rounds and the radial correction
+/// they moved into each spline; or [`bundle_adjust_in_passes`]
+/// from every observation included, whose last solve is returned with the
+/// radial correction the passes moved into each spline. Every other argument
+/// is the solve's.
+#[allow(clippy::too_many_arguments)]
+fn solve_every(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &mut [[f64; 3]],
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    point_at_infinity: Option<&[bool]>,
+    constraints: Option<&PointConstraints>,
+    free_points: FreePointPolicy,
+    protected: Option<&[bool]>,
+    protected_loss_scale: f64,
+    opt_f: bool,
+    opt_k1: bool,
+    opt_bspline: bool,
+    opt_pp: bool,
+    opt_image_f: bool,
+    opt_image_pp: bool,
+    opt_image_radial_bspline: bool,
+    opt_image_rolling_shutter: bool,
+    image_prior: Option<&ImagePriorOptions>,
+    options: impl Into<Adjust>,
+    progress: &Progress<'_>,
+) -> Result<BundleAdjustment, BaInputError> {
+    match options.into() {
+        Adjust::Solves(list) => {
+            // Each solve starts from the cameras, image adjustments and
+            // representations the last one returned.
+            let mut cams_now: Vec<CameraIntrinsics> = cameras.cameras.to_vec();
+            let mut adj_now: Option<Vec<IntrinsicAdjustment>> =
+                cameras.image_adjustments.as_ref().map(|a| a.to_vec());
+            let mut dirs_now: Option<Vec<bool>> = point_at_infinity.map(<[bool]>::to_vec);
+            let mut rounds = Vec::new();
+            let mut moved: Option<Vec<[f64; 2]>> = None;
+            let mut last: Option<BundleAdjustment> = None;
+            for options in &list {
+                let now = BaCameras {
+                    cameras: &cams_now,
+                    image_camera: cameras.image_camera.clone(),
+                    releases: cameras.releases,
+                    image_adjustments: adj_now.as_deref().map(Cow::Borrowed),
+                    rolling_shutter_scanlines: cameras.rolling_shutter_scanlines,
+                    bspline_trend: cameras.bspline_trend,
+                };
+                let out = solve_every(
+                    &now,
+                    quats,
+                    trans,
+                    points,
+                    uv,
+                    obs_img,
+                    obs_pt,
+                    dirs_now.as_deref(),
+                    constraints,
+                    free_points,
+                    protected,
+                    protected_loss_scale,
+                    opt_f,
+                    opt_k1,
+                    opt_bspline,
+                    opt_pp,
+                    opt_image_f,
+                    opt_image_pp,
+                    opt_image_radial_bspline,
+                    opt_image_rolling_shutter,
+                    image_prior,
+                    options,
+                    progress,
+                )?;
+                rounds.extend(out.rounds.iter().copied());
+                moved = Some(match moved {
+                    None => out.moved_radial_bspline.clone(),
+                    Some(m) => m
+                        .iter()
+                        .zip(&out.moved_radial_bspline)
+                        .map(|(a, b)| [a[0] + b[0], a[1] + b[1]])
+                        .collect(),
+                });
+                cams_now = out.cameras.clone();
+                if adj_now.is_some()
+                    || opt_image_f
+                    || opt_image_pp
+                    || opt_image_radial_bspline
+                    || opt_image_rolling_shutter
+                {
+                    adj_now = Some(out.image_adjustments.clone());
+                }
+                dirs_now = Some(out.point_at_infinity.clone());
+                last = Some(out);
+            }
+            let mut out = last.expect("at least one solve");
+            out.rounds = rounds;
+            out.moved_radial_bspline = moved.expect("at least one solve");
+            Ok(out)
+        }
+        Adjust::Solve(options) => bundle_adjust_solve(
+            cameras,
+            quats,
+            trans,
+            points,
+            uv,
+            obs_img,
+            obs_pt,
+            point_at_infinity,
+            &vec![true; obs_img.len()],
+            1.0,
+            constraints,
+            free_points,
+            protected,
+            protected_loss_scale,
+            None,
+            opt_f,
+            opt_k1,
+            opt_bspline,
+            opt_pp,
+            opt_image_f,
+            opt_image_pp,
+            opt_image_radial_bspline,
+            opt_image_rolling_shutter,
+            image_prior,
+            &options,
+            progress,
+        ),
+        Adjust::Passes(options) => {
+            let inclusion = Inclusion::everything(obs_img.len(), points.len(), quats.len());
+            let out = bundle_adjust_in_passes(
+                cameras,
+                quats,
+                trans,
+                points,
+                uv,
+                obs_img,
+                obs_pt,
+                point_at_infinity,
+                constraints,
+                free_points,
+                protected,
+                protected_loss_scale,
+                None,
+                opt_f,
+                opt_k1,
+                opt_bspline,
+                opt_pp,
+                opt_image_f,
+                opt_image_pp,
+                opt_image_radial_bspline,
+                opt_image_rolling_shutter,
+                image_prior,
+                inclusion,
+                &options,
+                progress,
+            )
+            .map_err(|e| match e {
+                AdjustmentPassesError::Solve(e) => e,
+                e => panic!("the passes refused their settings: {e:?}"),
+            })?;
+            let mut solve = out.solve.expect("the passes ran a solve");
+            solve.moved_radial_bspline = out.moved_radial_bspline;
+            Ok(solve)
+        }
+    }
+}
+
 fn simple_pinhole(f: f64) -> CameraIntrinsics {
     CameraIntrinsics {
         model: CameraModel::SimplePinhole {
@@ -123,8 +370,8 @@ fn make_scene_cam(cam: CameraIntrinsics, n_img: usize, n_pt: usize) -> Scene {
     }
 }
 
-fn run(s: &mut Scene, opt_f: bool, schedule: &[BaSchedule]) -> BundleAdjustment {
-    bundle_adjust(
+fn run(s: &mut Scene, opt_f: bool, options: impl Into<Adjust>) -> BundleAdjustment {
+    solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -146,10 +393,7 @@ fn run(s: &mut Scene, opt_f: bool, schedule: &[BaSchedule]) -> BundleAdjustment 
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -160,17 +404,10 @@ fn run_masked(
     s: &mut Scene,
     mask: &[bool],
     opt_f: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
     min_obs: usize,
 ) -> BundleAdjustment {
-    run_masked_with(
-        s,
-        mask,
-        FreePointPolicy::default(),
-        opt_f,
-        schedule,
-        min_obs,
-    )
+    run_masked_with(s, mask, FreePointPolicy::default(), opt_f, options, min_obs)
 }
 
 /// [`run_masked`] under a stated [`FreePointPolicy`]: a test of what a marked
@@ -182,10 +419,10 @@ fn run_masked_with(
     mask: &[bool],
     free_points: FreePointPolicy,
     opt_f: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
     min_obs: usize,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -207,10 +444,27 @@ fn run_masked_with(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        min_obs,
+        match options.into() {
+            Adjust::Solve(o) => Adjust::Solve(BundleSolveOptions {
+                max_iters: 60,
+                min_obs,
+                ..o
+            }),
+            Adjust::Solves(list) => Adjust::Solves(
+                list.into_iter()
+                    .map(|o| BundleSolveOptions {
+                        max_iters: 60,
+                        min_obs,
+                        ..o
+                    })
+                    .collect(),
+            ),
+            Adjust::Passes(o) => Adjust::Passes(AdjustmentPassesOptions {
+                max_iters: 60,
+                min_obs,
+                ..o
+            }),
+        },
         &Progress::none(),
     )
     .unwrap()
@@ -221,9 +475,9 @@ fn run_protected(
     s: &mut Scene,
     protected: &[bool],
     opt_f: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -245,10 +499,7 @@ fn run_protected(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -259,7 +510,7 @@ fn perfect_data_stays_put() {
     let mut s = make_scene(6, 60);
     let q0 = s.quats.clone();
     let t0 = s.trans.clone();
-    let out = run(&mut s, false, &DEFAULT_SCHEDULE);
+    let out = run(&mut s, false, &settings());
     for k in 0..s.quats.len() {
         assert!(s.quats[k].angle_to(&q0[k]) < 1e-6, "camera {k} rotated");
         assert!((s.trans[k] - t0[k]).norm() < 1e-5, "camera {k} moved");
@@ -295,7 +546,7 @@ fn recovers_from_perturbed_state() {
             *xc += 0.05 * jitter(p, 30 + c as u64);
         }
     }
-    let out = run(&mut s, false, &DEFAULT_SCHEDULE);
+    let out = run(&mut s, false, &settings());
     let med = {
         let mut r: Vec<f64> = out.residual_norms.clone();
         r.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -331,7 +582,7 @@ fn recovers_focal_started_20_percent_off() {
     let mut s = make_scene(8, 80);
     // Observations were generated at f = 500; hand the solver f = 600.
     s.cam = simple_pinhole(600.0);
-    let out = run(&mut s, true, &DEFAULT_SCHEDULE);
+    let out = run(&mut s, true, &settings());
     assert!(
         (ba_focal(&out) - 500.0).abs() < 5.0,
         "focal {} (want ~500)",
@@ -345,11 +596,8 @@ fn junk_observations_do_not_pull_the_solution() {
     let q_true = s.quats.clone();
     // Corrupt every 10th POINT's whole track with large per-observation
     // offsets — the bootstrap's real contamination is junk clusters (wrong
-    // matches for every member), which the trim + min-track machinery drops
-    // track-wise. Per-member corruption inside otherwise-good tracks is NOT
-    // handled by design: the inter-round retriangulation rebuilds each point
-    // from ALL its observations (the script's re-admission semantics), so a
-    // junk member drags its own track until the trim excludes the track.
+    // matches for every member), which the passes' guard and decision steps
+    // set aside track-wise.
     let junk_track = |p: u32| p.is_multiple_of(10);
     for k in 0..s.uv.len() {
         if junk_track(s.obs_pt[k]) {
@@ -357,7 +605,7 @@ fn junk_observations_do_not_pull_the_solution() {
             s.uv[k][1] -= 70.0 + 30.0 * jitter(k, 43);
         }
     }
-    let out = run(&mut s, false, &DEFAULT_SCHEDULE);
+    let out = run(&mut s, false, &staged());
     for (i, (q, qt)) in s.quats.iter().zip(&q_true).enumerate() {
         let ang = q.angle_to(qt);
         assert!(ang < 5e-3, "camera {i} rotation err {ang} rad");
@@ -391,30 +639,24 @@ fn junk_observations_do_not_pull_the_solution() {
 fn degenerate_exit_passes_state_through() {
     let mut s = make_scene(3, 5);
     let q0 = s.quats.clone();
-    // A trim threshold no observation can pass (norm < 0 is impossible).
-    let schedule = [BaSchedule {
-        trim_px: 0.0,
-        loss_scale: 1.0,
-    }];
-    let out = run_with_schedule(&mut s, &schedule);
+    // A degenerate exit no solve over every observation can clear.
+    let options = BundleSolveOptions {
+        min_obs: s.uv.len() + 1,
+        ..settings()
+    };
+    let out = run(&mut s, false, &options);
     assert!(out.residual_norms.iter().all(|r| r.is_infinite()));
     for (q, q_orig) in s.quats.iter().zip(&q0) {
         assert!(q.angle_to(q_orig) < 1e-12, "state must pass through");
     }
 }
 
-fn run_with_schedule(s: &mut Scene, schedule: &[BaSchedule]) -> BundleAdjustment {
-    run(s, false, schedule)
-}
-
 #[test]
-fn min_track_drops_starved_points() {
+fn a_track_the_guard_starves_is_not_scored() {
     let mut s = make_scene(4, 30);
-    // Perturb every point so the solve visibly moves the survivors, then
-    // push one point's observations (except one) far off so trimming leaves
-    // a single survivor — the whole track must leave the solve, and with a
-    // single-round schedule (no retriangulation to overwrite it) the
-    // starved point must come back bit-identical while clean points move.
+    // Perturb every point so the solve moves them, then push one point's
+    // observations (except one) far off so the guard leaves it a single
+    // observation to solve over: too few for the storage decision to score.
     for (p, x) in s.points.iter_mut().enumerate() {
         for (c, xc) in x.iter_mut().enumerate() {
             *xc += 0.03 * jitter(p, 60 + c as u64);
@@ -432,19 +674,12 @@ fn min_track_drops_starved_points() {
             s.uv[k][0] += 500.0;
         }
     }
-    let schedule = [BaSchedule {
-        trim_px: 25.0,
-        loss_scale: 1.0,
-    }];
+    let options = settings_at(1.0, 25.0);
     // Under the default crossing the storage decision reads only the
     // observations the final round kept, so the starved track, whose junk rays
-    // the trim dropped, is not scored: it is counted and stored as the solve
-    // left it, a position, rather than as a bearing through those rays.
-    let out = run_with_schedule(&mut s, &schedule);
-    assert_eq!(
-        s.points[victim], victim_before,
-        "starved track must be dropped from the solve (point untouched)"
-    );
+    // the guard set aside, is not scored: it is counted and stored as the
+    // solve left it, a position, rather than as a bearing through those rays.
+    let out = run(&mut s, false, &options);
     assert!(
         !out.point_at_infinity[victim],
         "the starved track was stored as a bearing"
@@ -469,14 +704,15 @@ fn min_track_drops_starved_points() {
     let bad = (0..s.uv.len())
         .filter(|&k| s.obs_pt[k] as usize == victim && out.residual_norms[k] < 25.0)
         .count();
-    assert!(bad <= 1, "corrupted track kept {bad} obs under the trim");
+    assert!(bad <= 1, "corrupted track kept {bad} obs under the guard");
 }
 
 #[test]
 fn fisheye_solve_via_numeric_jacobian() {
     // Non-perspective models have no analytic pixel Jacobian; the solve must
     // fall back to the central difference (a zero-Jacobian regression left
-    // the LM unable to move anything while retriangulation still ran).
+    // the LM unable to move anything while the schedule's re-triangulation,
+    // which the kernel no longer runs, still moved the points).
     let cam = CameraIntrinsics {
         model: CameraModel::OpenCVFisheye {
             focal_length_x: 200.0,
@@ -501,12 +737,9 @@ fn fisheye_solve_via_numeric_jacobian() {
             0.04 * jitter(i, 73),
         );
     }
-    // Single round: no retriangulation, so any improvement is the LM's.
-    let schedule = [BaSchedule {
-        trim_px: 50.0,
-        loss_scale: 1.0,
-    }];
-    let out = run_with_schedule(&mut s, &schedule);
+    // The solve re-triangulates nothing, so any improvement is the LM's.
+    let options = settings_at(1.0, 50.0);
+    let out = run(&mut s, false, &options);
     let mut r: Vec<f64> = out.residual_norms.clone();
     r.sort_by(|a, b| a.partial_cmp(b).unwrap());
     assert!(r[r.len() / 2] < 0.05, "median residual {}", r[r.len() / 2]);
@@ -519,25 +752,53 @@ fn fisheye_solve_via_numeric_jacobian() {
     );
 }
 
+/// [`bundle_adjust_in_passes`] at its default settings over every
+/// observation of `s`, with `mask` marking its points at infinity, under the
+/// default crossing; returns the last pass's solve.
+fn run_passes(s: &mut Scene, mask: Option<&[bool]>) -> BundleAdjustment {
+    let inclusion = Inclusion::everything(s.uv.len(), s.points.len(), s.quats.len());
+    bundle_adjust_in_passes(
+        &BaCameras::shared(&s.cam, s.quats.len()),
+        &mut s.quats,
+        &mut s.trans,
+        &mut s.points,
+        &s.uv,
+        &s.obs_img,
+        &s.obs_pt,
+        mask,
+        None,
+        FreePointPolicy::default(),
+        None,
+        DEFAULT_PROTECTED_LOSS_SCALE,
+        None,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        None,
+        inclusion,
+        &AdjustmentPassesOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap()
+    .solve
+    .expect("the passes ran a solve")
+}
+
 #[test]
 fn retriangulation_readmits_nan_points() {
     let mut s = make_scene(5, 40);
-    // Wipe half the points to NaN; two rounds should re-create them from
-    // the (posed) observations and leave their residuals small.
+    // Wipe half the points to NaN; the passes set them aside, re-create them
+    // from the (posed) observations between solves, and re-admit them with
+    // small residuals.
     for p in (0..s.points.len()).step_by(2) {
         s.points[p] = [f64::NAN; 3];
     }
-    let schedule = [
-        BaSchedule {
-            trim_px: 50.0,
-            loss_scale: 2.0,
-        },
-        BaSchedule {
-            trim_px: 4.0,
-            loss_scale: 1.0,
-        },
-    ];
-    let out = run_with_schedule(&mut s, &schedule);
+    let out = run_passes(&mut s, None);
     for p in (0..s.points.len()).step_by(2) {
         assert!(s.points[p][0].is_finite(), "point {p} not re-admitted");
     }
@@ -663,8 +924,8 @@ fn make_lowpar_scene(n_img: usize, n_pt: usize, noise: f64) -> Scene {
 }
 
 /// Guards the entry point's `None` → all-`false` normalization: an absent
-/// mask must build a mask the staged loop treats identically to one the
-/// caller supplied.
+/// mask must build a mask the solve treats identically to one the caller
+/// supplied.
 #[test]
 fn all_false_and_absent_masks_match_bit_for_bit() {
     let build = || {
@@ -690,10 +951,10 @@ fn all_false_and_absent_masks_match_bit_for_bit() {
         s
     };
     let mut absent = build();
-    let out_absent = run(&mut absent, false, &DEFAULT_SCHEDULE);
+    let out_absent = run(&mut absent, false, &settings());
     let mut masked = build();
     let mask = vec![false; masked.points.len()];
-    let out_masked = run_masked(&mut masked, &mask, false, &DEFAULT_SCHEDULE, 12);
+    let out_masked = run_masked(&mut masked, &mask, false, &settings(), 12);
     assert_eq!(
         ba_focal(&out_absent).to_bits(),
         ba_focal(&out_masked).to_bits()
@@ -732,21 +993,21 @@ fn unobserved_direction_row_does_not_perturb_finite_results() {
     // come back bit-identical.
     //
     // The `min_obs` floor needs no separate finite-only test: it counts every
-    // trim survivor, so on a scene whose `is_dir` is all `false` (or, as here,
+    // kept observation, so on a scene whose `is_dir` is all `false` (or, as here,
     // marks only an unobserved row) the count is the finite one by
     // construction, and this bit-identity assertion covers it.
     //
-    // Since the finite-only kernel was folded into the staged loop this is
-    // the load-bearing guard on that reduction: a direction branch that
+    // Since the finite-only kernel was folded into the solve this is the
+    // load-bearing guard on that reduction: a direction branch that
     // stopped checking its flag would show up here.
     let mut plain = make_perturbed_scene();
-    let out_plain = run(&mut plain, false, &DEFAULT_SCHEDULE);
+    let out_plain = run(&mut plain, false, &settings());
 
     let mut extra = make_perturbed_scene();
     extra.points.push([0.0, 0.0, -1.0]);
     let mut mask = vec![false; extra.points.len()];
     *mask.last_mut().unwrap() = true;
-    let out_extra = run_masked(&mut extra, &mask, false, &DEFAULT_SCHEDULE, 12);
+    let out_extra = run_masked(&mut extra, &mask, false, &settings(), 12);
 
     // Compare only the rows the plain scene has; the appended direction is
     // unobserved, so re-estimation legitimately leaves it NaN.
@@ -786,7 +1047,7 @@ fn direction_observations_fixpoint() {
     let d_true: Vec<[f64; 3]> = ids.iter().map(|&p| s.points[p]).collect();
     let q0 = s.quats.clone();
     let t0 = s.trans.clone();
-    let out = run_masked(&mut s, &mask, false, &DEFAULT_SCHEDULE, 12);
+    let out = run_masked(&mut s, &mask, false, &settings(), 12);
     let max_res = out.residual_norms.iter().cloned().fold(0.0f64, f64::max);
     assert!(max_res < 1e-5, "max residual {max_res}");
     for k in 0..s.quats.len() {
@@ -825,21 +1086,11 @@ fn perturbed_rotations_recover_against_directions() {
         );
         s.quats[i] = UnitQuaternion::from_scaled_axis(d) * s.quats[i];
     }
-    let schedule = [BaSchedule {
-        trim_px: 50.0,
-        loss_scale: 1.0,
-    }];
+    let options = settings_at(1.0, 50.0);
     // The frozen translation is a property of marked directions, which the
     // crossing does not keep: under it a marked free point is solved in
     // inverse depth, where a translation column is `ρ·J` rather than absent.
-    let out = run_masked_with(
-        &mut s,
-        &mask,
-        FreePointPolicy::NO_CROSS,
-        false,
-        &schedule,
-        0,
-    );
+    let out = run_masked_with(&mut s, &mask, FreePointPolicy::NO_CROSS, false, &options, 0);
     // Translations are frozen: bit-identical pass-through.
     for (i, (t, t_orig)) in s.trans.iter().zip(&t0).enumerate() {
         for c in 0..3 {
@@ -891,11 +1142,8 @@ fn directions_only_scene_runs_at_default_min_obs() {
         );
         s.quats[i] = UnitQuaternion::from_scaled_axis(d) * s.quats[i];
     }
-    let schedule = [BaSchedule {
-        trim_px: 50.0,
-        loss_scale: 1.0,
-    }];
-    let out = run_masked(&mut s, &mask, false, &schedule, 12);
+    let options = settings_at(1.0, 50.0);
+    let out = run_masked(&mut s, &mask, false, &options, 12);
     // Not the degenerate exit: the residuals are real numbers, not `+∞`.
     assert!(
         out.residual_norms.iter().all(|r| r.is_finite()),
@@ -935,11 +1183,8 @@ fn directions_carry_a_scene_whose_finite_survivors_are_below_the_floor() {
         );
         s.quats[i] = UnitQuaternion::from_scaled_axis(d) * s.quats[i];
     }
-    let schedule = [BaSchedule {
-        trim_px: 50.0,
-        loss_scale: 1.0,
-    }];
-    let out = run_masked(&mut s, &mask, false, &schedule, 12);
+    let options = settings_at(1.0, 50.0);
+    let out = run_masked(&mut s, &mask, false, &options, 12);
     assert!(
         out.residual_norms.iter().all(|r| r.is_finite()),
         "degenerate exit with {n_finite} finite and {} total survivors",
@@ -979,10 +1224,7 @@ fn all_direction_image_translation_frozen_rotation_refines() {
         (s.quats[extra] * s.quats[0].inverse()).angle_to(&(q_true[extra] * q_true[0].inverse()));
     // Single round: no re-estimation, so the directions stay anchored by the
     // six true-pose images while the extra image's rotation is pulled back.
-    let schedule = [BaSchedule {
-        trim_px: 50.0,
-        loss_scale: 1.0,
-    }];
+    let options = settings_at(1.0, 50.0);
     // Marked directions held as directions (see
     // `perturbed_rotations_recover_against_directions`).
     let out = run_masked_with(
@@ -990,7 +1232,7 @@ fn all_direction_image_translation_frozen_rotation_refines() {
         &mask,
         FreePointPolicy::NO_CROSS,
         false,
-        &schedule,
+        &options,
         12,
     );
     for c in 0..3 {
@@ -1028,17 +1270,9 @@ fn nan_direction_reborn_as_mean_back_rotated_ray() {
     assert!(n_victim_obs >= 2);
     s.points[victim] = [f64::NAN; 3];
     let mask = dir_mask(&s, &ids);
-    let schedule = [
-        BaSchedule {
-            trim_px: 50.0,
-            loss_scale: 2.0,
-        },
-        BaSchedule {
-            trim_px: 4.0,
-            loss_scale: 1.0,
-        },
-    ];
-    let out = run_masked(&mut s, &mask, false, &schedule, 12);
+    // The passes set the NaN direction aside, re-estimate it between solves
+    // and re-admit it.
+    let out = run_passes(&mut s, Some(&mask));
     let d = s.points[victim];
     assert!(d[0].is_finite(), "direction not re-admitted");
     let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
@@ -1081,14 +1315,11 @@ fn directions_lock_rotations_for_focal_release() {
     // translation compensations absorb it within the noise), and far-field
     // direction tracks — which pin rotations without touching the
     // translation side — recover it.
-    let schedule = [BaSchedule {
-        trim_px: 300.0,
-        loss_scale: 2.0,
-    }];
+    let options = settings_at(2.0, 300.0);
     // Precondition: finite-only opt_f from f = 650 lands far from 500.
     let mut plain = make_lowpar_scene(6, 80, 0.3);
     plain.cam = simple_pinhole(650.0);
-    let out_plain = bundle_adjust(
+    let out_plain = solve_every(
         &BaCameras::shared(&plain.cam, plain.quats.len()),
         &mut plain.quats,
         &mut plain.trans,
@@ -1110,10 +1341,10 @@ fn directions_lock_rotations_for_focal_release() {
         false,
         false,
         None,
-        &schedule,
-        150,
-        2,
-        12,
+        &BundleSolveOptions {
+            max_iters: 150,
+            ..options
+        },
         &Progress::none(),
     )
     .unwrap();
@@ -1128,7 +1359,7 @@ fn directions_lock_rotations_for_focal_release() {
     let ids = add_direction_tracks(&mut s, 20, 700, 0.3);
     let mask = dir_mask(&s, &ids);
     s.cam = simple_pinhole(650.0);
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -1150,10 +1381,10 @@ fn directions_lock_rotations_for_focal_release() {
         false,
         false,
         None,
-        &schedule,
-        150,
-        2,
-        12,
+        &BundleSolveOptions {
+            max_iters: 150,
+            ..options
+        },
         &Progress::none(),
     )
     .unwrap();
@@ -1171,7 +1402,7 @@ fn directions_lock_rotations_for_focal_release() {
     let ids = add_direction_tracks(&mut crossed, 20, 700, 0.3);
     let mask = dir_mask(&crossed, &ids);
     crossed.cam = simple_pinhole(650.0);
-    let out_crossed = bundle_adjust(
+    let out_crossed = solve_every(
         &BaCameras::shared(&crossed.cam, crossed.quats.len()),
         &mut crossed.quats,
         &mut crossed.trans,
@@ -1193,10 +1424,10 @@ fn directions_lock_rotations_for_focal_release() {
         false,
         false,
         None,
-        &schedule,
-        150,
-        2,
-        12,
+        &BundleSolveOptions {
+            max_iters: 150,
+            ..options
+        },
         &Progress::none(),
     )
     .unwrap();
@@ -1260,10 +1491,10 @@ fn assert_bitwise_equal(a: &Scene, oa: &BundleAdjustment, b: &Scene, ob: &Bundle
 #[test]
 fn protected_absent_and_all_false_match_bit_for_bit() {
     let mut absent = make_perturbed_scene();
-    let out_absent = run(&mut absent, false, &DEFAULT_SCHEDULE);
+    let out_absent = run(&mut absent, false, &settings());
     let mut masked = make_perturbed_scene();
     let prot = vec![false; masked.uv.len()];
-    let out_masked = run_protected(&mut masked, &prot, false, &DEFAULT_SCHEDULE);
+    let out_masked = run_protected(&mut masked, &prot, false, &settings());
     assert_bitwise_equal(&absent, &out_absent, &masked, &out_masked);
 }
 
@@ -1278,9 +1509,9 @@ fn protected_all_false_with_infinity_mask_matches_bit_for_bit() {
         (s, mask)
     };
     let (mut plain, mask_a) = build();
-    let out_plain = run_masked(&mut plain, &mask_a, false, &DEFAULT_SCHEDULE, 12);
+    let out_plain = run_masked(&mut plain, &mask_a, false, &settings(), 12);
     let (mut prot, mask_b) = build();
-    let out_prot = bundle_adjust(
+    let out_prot = solve_every(
         &BaCameras::shared(&prot.cam, prot.quats.len()),
         &mut prot.quats,
         &mut prot.trans,
@@ -1302,10 +1533,7 @@ fn protected_all_false_with_infinity_mask_matches_bit_for_bit() {
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        60,
-        2,
-        12,
+        &settings(),
         &Progress::none(),
     )
     .unwrap();
@@ -1313,12 +1541,12 @@ fn protected_all_false_with_infinity_mask_matches_bit_for_bit() {
 }
 
 #[test]
-fn protected_observations_survive_trim_unprotected_are_dropped() {
+fn protected_observations_pass_the_guard_unprotected_are_set_aside() {
     // Two tracks corrupted identically with large mutually inconsistent
     // offsets (zero-mean: a consistent component would simply be absorbed by
     // the track's free point); the protected one stays in the solve set (its
-    // point moves under the LM), the unprotected one is fully trimmed (its
-    // point passes through bit-identical under a single-round schedule).
+    // point moves under the LM), the unprotected one is set aside whole by the
+    // guard (its point passes through bit-identical).
     let corrupt = corrupt_track_incoherent;
     let mut s = make_scene(6, 60);
     let victim_a = s.obs_pt[0] as usize;
@@ -1333,14 +1561,11 @@ fn protected_observations_survive_trim_unprotected_are_dropped() {
     let a_before = s.points[victim_a];
     let b_before = s.points[victim_b];
     let prot: Vec<bool> = s.obs_pt.iter().map(|&p| p as usize == victim_a).collect();
-    let schedule = [BaSchedule {
-        trim_px: 25.0,
-        loss_scale: 1.0,
-    }];
-    let out = run_protected(&mut s, &prot, false, &schedule);
+    let options = settings_at(1.0, 25.0);
+    let out = run_protected(&mut s, &prot, false, &options);
     assert_eq!(
         s.points[victim_b], b_before,
-        "unprotected corrupted track must be trimmed (point untouched)"
+        "unprotected corrupted track must be set aside (point untouched)"
     );
     assert_ne!(
         s.points[victim_a], a_before,
@@ -1390,11 +1615,11 @@ fn corrupt_track_incoherent(s: &mut Scene, victim: usize) {
 }
 
 #[test]
-fn protected_survives_every_round_of_a_multi_round_schedule() {
-    // Under the full default schedule (with retriangulation) an unprotected
-    // inconsistently-corrupted track is trimmed every round, so protecting
-    // it is the only difference between the two runs: if the protected
-    // observations were ever dropped, the runs would be bit-identical.
+fn protected_observations_pass_the_guard_from_a_perturbed_start() {
+    // From a perturbed start, under a 50 px guard, an unprotected
+    // inconsistently-corrupted track is set aside, so protecting it is the
+    // only difference between the two runs: if the protected observations
+    // were dropped, the runs would be bit-identical.
     let corrupt = corrupt_track_incoherent;
     let build = || {
         let mut s = make_perturbed_scene();
@@ -1402,15 +1627,16 @@ fn protected_survives_every_round_of_a_multi_round_schedule() {
         corrupt(&mut s, victim);
         (s, victim)
     };
+    let options = settings_at(1.0, 50.0);
     let (mut plain, victim) = build();
-    let out_plain = run(&mut plain, false, &DEFAULT_SCHEDULE);
+    let out_plain = run(&mut plain, false, &options);
     let (mut prot_scene, _) = build();
     let prot: Vec<bool> = prot_scene
         .obs_pt
         .iter()
         .map(|&p| p as usize == victim)
         .collect();
-    let out_prot = run_protected(&mut prot_scene, &prot, false, &DEFAULT_SCHEDULE);
+    let out_prot = run_protected(&mut prot_scene, &prot, false, &options);
     // The corrupted observations are outliers in the unprotected run …
     let victim_obs: Vec<usize> = (0..plain.uv.len())
         .filter(|&k| plain.obs_pt[k] as usize == victim)
@@ -1450,67 +1676,6 @@ fn protected_survives_every_round_of_a_multi_round_schedule() {
 }
 
 #[test]
-fn protected_counts_toward_min_track_survival() {
-    // A track trimmed down to one clean survivor leaves the solve entirely
-    // (min_track = 2) — unless its corrupted observations are protected, in
-    // which case they count as survivors and the track stays in.
-    let build = || {
-        let mut s = make_scene(4, 30);
-        for (p, x) in s.points.iter_mut().enumerate() {
-            for (c, xc) in x.iter_mut().enumerate() {
-                *xc += 0.03 * jitter(p, 60 + c as u64);
-            }
-        }
-        let victim = s.obs_pt[0] as usize;
-        let mut first = true;
-        for k in 0..s.uv.len() {
-            if s.obs_pt[k] as usize == victim {
-                if first {
-                    first = false;
-                    continue;
-                }
-                s.uv[k][0] += 500.0 + 100.0 * jitter(k, 87);
-            }
-        }
-        (s, victim)
-    };
-    let schedule = [BaSchedule {
-        trim_px: 25.0,
-        loss_scale: 1.0,
-    }];
-    // Unprotected: the whole track leaves the solve, point bit-identical, and
-    // the storage decision, which reads only kept observations, leaves it as
-    // the solve did (see `min_track_drops_starved_points`).
-    let (mut plain, victim) = build();
-    let before = plain.points[victim];
-    let out = run_with_schedule(&mut plain, &schedule);
-    assert_eq!(plain.points[victim], before, "starved track not dropped");
-    assert!(!out.point_at_infinity[victim]);
-    assert_eq!(out.free_point_decision.map(|d| d.unscored), Some(1));
-    // Protected corrupted observations count toward min_track: the track
-    // stays in the solve and its point moves.
-    let (mut prot_scene, _) = build();
-    let mut first = true;
-    let prot: Vec<bool> = (0..prot_scene.uv.len())
-        .map(|k| {
-            if prot_scene.obs_pt[k] as usize == victim {
-                if first {
-                    first = false;
-                    return false; // the clean survivor needs no protection
-                }
-                return true;
-            }
-            false
-        })
-        .collect();
-    run_protected(&mut prot_scene, &prot, false, &schedule);
-    assert_ne!(
-        prot_scene.points[victim], before,
-        "protected survivors must keep the track in the solve"
-    );
-}
-
-#[test]
 fn protected_direction_observation_composes_with_infinity_mask() {
     // A protected corrupted direction observation stays in the solve
     // (composability smoke: both masks apply, no special casing).
@@ -1518,7 +1683,7 @@ fn protected_direction_observation_composes_with_infinity_mask() {
         let mut s = make_scene(6, 40);
         let ids = add_direction_tracks(&mut s, 8, 950, 0.0);
         let mask = dir_mask(&s, &ids);
-        // Corrupt one direction observation far past every trim gate.
+        // Corrupt one direction observation far past the guard.
         let victim = ids[2];
         let k = (0..s.uv.len())
             .find(|&k| s.obs_pt[k] as usize == victim)
@@ -1527,16 +1692,13 @@ fn protected_direction_observation_composes_with_infinity_mask() {
         s.uv[k][1] -= 90.0;
         (s, mask, victim, k)
     };
-    let schedule = [BaSchedule {
-        trim_px: 25.0,
-        loss_scale: 1.0,
-    }];
+    let options = settings_at(1.0, 25.0);
     // Both runs hold the marked directions as directions. Under the default
     // crossing the storage decision re-fits a bearing over every observation
-    // of its track, the trimmed one included, so the unprotected direction
+    // of its track, the one set aside included, so the unprotected direction
     // would carry the corrupted observation's pull too.
     //
-    // Unprotected: the corrupted observation is trimmed; the direction stays
+    // Unprotected: the guard sets the corrupted observation aside; the direction stays
     // at the truth its clean observations pin.
     let (mut plain, mask, victim, _k) = build();
     let d_true = plain.points[victim];
@@ -1545,18 +1707,18 @@ fn protected_direction_observation_composes_with_infinity_mask() {
         &mask,
         FreePointPolicy::NO_CROSS,
         false,
-        &schedule,
+        &options,
         12,
     );
     assert!(
         angle_between(plain.points[victim], d_true) < 1e-9,
-        "unprotected corrupted direction obs must be trimmed"
+        "unprotected corrupted direction obs must be set aside"
     );
     // Protected: it stays in the solve and pulls the direction off truth.
     let (mut s, mask, victim, k) = build();
     let mut prot = vec![false; s.uv.len()];
     prot[k] = true;
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -1578,10 +1740,7 @@ fn protected_direction_observation_composes_with_infinity_mask() {
         false,
         false,
         None,
-        &schedule,
-        60,
-        2,
-        12,
+        &options,
         &Progress::none(),
     )
     .unwrap();
@@ -1756,13 +1915,14 @@ fn protected_long_range_observations_correct_a_drifted_gauge() {
     // The load-bearing test: a reconstruction drifted into a wrong
     // rotation/scale gauge whose local observations are self-consistent.
     // The ~2% minority of long-range observations carries the corrective
-    // signal — but their large residuals are exactly what the trim gates
-    // classify as outliers, so the unprotected BA silently removes the
+    // signal — but their large residuals are exactly what the guard
+    // classifies as outliers, so the unprotected BA silently removes the
     // correction and re-converges inside the drift. Protecting them keeps
     // the pull (at bounded influence) and moves the solution measurably
     // toward the true gauge.
+    const GUARD_PX: f64 = 50.0;
     let run_ba = |s: &mut Scene, prot: Option<&[bool]>| -> BundleAdjustment {
-        bundle_adjust(
+        solve_every(
             &BaCameras::shared(&s.cam, s.quats.len()),
             &mut s.quats,
             &mut s.trans,
@@ -1784,10 +1944,10 @@ fn protected_long_range_observations_correct_a_drifted_gauge() {
             false,
             false,
             None,
-            &DEFAULT_SCHEDULE,
-            150,
-            2,
-            12,
+            &BundleSolveOptions {
+                max_iters: 150,
+                ..settings_at(1.0, GUARD_PX)
+            },
             &Progress::none(),
         )
         .unwrap()
@@ -1795,8 +1955,8 @@ fn protected_long_range_observations_correct_a_drifted_gauge() {
     let drift = || make_drifted_scene(0.8, 0.5);
 
     // Precondition: the drift is real, and every drifted-half long-range
-    // observation starts beyond the first trim gate (50 px) — the corrective
-    // signal is exactly what the unprotected trim removes.
+    // observation starts beyond the guard — the corrective signal is exactly
+    // what the unprotected guard sets aside.
     let init = drift();
     let rms_init = aligned_center_rms(&init.s, &init.true_centers);
     assert!(rms_init > 0.2, "drift too tame: initial rms {rms_init}");
@@ -1814,27 +1974,27 @@ fn protected_long_range_observations_correct_a_drifted_gauge() {
     for &k in &init.long_obs {
         if init.s.obs_img[k] as usize >= 4 {
             assert!(
-                init_norms[k] > DEFAULT_SCHEDULE[0].trim_px,
-                "drifted long-range obs {k} starts at {} px — under the first trim gate",
+                init_norms[k] > GUARD_PX,
+                "drifted long-range obs {k} starts at {} px — under the guard",
                 init_norms[k]
             );
         }
     }
 
-    // Unprotected: the BA trims the long-range observations and re-converges
-    // inside the drift gauge.
+    // Unprotected: the guard sets the long-range observations aside and the BA
+    // re-converges inside the drift gauge.
     let mut plain = drift();
     let out_plain = run_ba(&mut plain.s, None);
     let rms_plain = aligned_center_rms(&plain.s, &plain.true_centers);
     let plain_long_trimmed = plain
         .long_obs
         .iter()
-        .filter(|&&k| out_plain.residual_norms[k] > DEFAULT_SCHEDULE[2].trim_px)
+        .filter(|&&k| out_plain.residual_norms[k] > 4.0)
         .count();
     assert!(
         plain_long_trimmed * 3 > plain.long_obs.len(),
         "long-range obs unexpectedly consistent without protection \
-         ({plain_long_trimmed} of {} beyond the final trim)",
+         ({plain_long_trimmed} of {} beyond 4 px)",
         plain.long_obs.len()
     );
     assert!(
@@ -1861,8 +2021,8 @@ fn protected_long_range_observations_correct_a_drifted_gauge() {
         "protection did not correct the gauge: rms {rms_prot} (unprotected {rms_plain}, \
          init {rms_init})"
     );
-    // The retained long-range observations end far better fit than the
-    // trimmed ones did.
+    // The retained long-range observations end far better fit than the set
+    // aside ones did.
     let mean_long = |out: &BundleAdjustment, obs: &[usize]| -> f64 {
         obs.iter().map(|&k| out.residual_norms[k]).sum::<f64>() / obs.len() as f64
     };
@@ -1884,13 +2044,8 @@ fn untouched_images_pass_through() {
     s.trans.push(spare_t);
     let n_pt_before = s.points.len();
     s.points.push([7.0, 8.0, 9.0]);
-    // Single-round schedule: no retriangulation, so untouched points also
-    // pass through (a retriangulation round would reset them to NaN).
-    let schedule = [BaSchedule {
-        trim_px: 4.0,
-        loss_scale: 1.0,
-    }];
-    run_with_schedule(&mut s, &schedule);
+    // The solve re-triangulates nothing, so untouched points also pass through.
+    run(&mut s, false, &settings());
     let last = s.quats.len() - 1;
     assert!(s.quats[last].angle_to(&spare_q) < 1e-15);
     assert!((s.trans[last] - spare_t).norm() < 1e-15);
@@ -1907,7 +2062,7 @@ fn untouched_images_pass_through() {
 //   * the projection/Jacobian path — analytic for this model (it shares the
 //     equidistant closed form), with `RadialFisheye` standing in below for
 //     the central-difference fallback the rest of the family still takes;
-//   * the inter-round in-front gate. Until the model-aware measure landed it
+//   * a round's in-front test. Until the model-aware measure landed it
 //     compared the canonical depth `−z_cam` against a positive floor, which
 //     DISCARDS every observation at `θ ≥ 90°` — the whole periphery of a
 //     >180° capture, i.e. exactly the part that carries the model
@@ -1996,7 +2151,7 @@ fn make_fisheye_scene_for(cam: CameraIntrinsics, n_img: usize, n_pt: usize) -> (
         ]);
     }
     // Observations first, then keep only the points at least two images see
-    // (a one-view track is re-estimated to NaN by the staged loop, which has
+    // (a one-view track would be re-estimated to NaN by the passes, which has
     // nothing to do with the camera model).
     let mut per_pt: Vec<Vec<(u32, [f64; 2], bool)>> = vec![Vec::new(); points.len()];
     for (p, x) in points.iter().enumerate() {
@@ -2052,7 +2207,7 @@ fn fixed_fisheye_intrinsics_keep_observations_past_ninety_degrees() {
         "scene is not wide enough: {n_behind}/{} past 90°",
         s.uv.len()
     );
-    // The gate the staged loop applies, evaluated at the ground-truth state.
+    // The test a round applies, evaluated at the ground-truth state.
     let (norms, depths) = residual_norms_depths(
         std::slice::from_ref(&s.cam),
         &vec![0; s.quats.len()],
@@ -2078,7 +2233,7 @@ fn fixed_fisheye_intrinsics_keep_observations_past_ninety_degrees() {
     );
     // And the counterfactual that motivates the model-aware measure: the
     // perspective family's `−z_cam` would have thrown the whole θ ≥ 90° band
-    // away at the very first trim.
+    // away at the very first round.
     let mut dropped_by_z = 0usize;
     for k in 0..s.uv.len() {
         let x = s.points[s.obs_pt[k] as usize];
@@ -2096,10 +2251,10 @@ fn fixed_fisheye_intrinsics_keep_observations_past_ninety_degrees() {
 }
 
 #[test]
-fn an_unbounded_trim_still_trims_an_observation_whose_projection_fails() {
+fn with_no_guard_an_observation_whose_projection_fails_is_left_out() {
     // `θ_d = θ·(1 − θ²)` folds at `θ = 1` rad, so a ray 70° off the axis is in
     // front of this ray-path camera and has no pixel: its residual is the
-    // invalid one, which an infinite trim must not let through.
+    // invalid one, which a solve with no guard must not let through.
     let cam = CameraIntrinsics {
         model: CameraModel::SimpleRadialFisheye {
             focal_length: 130.0,
@@ -2140,10 +2295,7 @@ fn an_unbounded_trim_still_trims_an_observation_whose_projection_fails() {
         let c = s.quats[i] * Vector3::new(x[0], x[1], x[2]) + s.trans[i];
         assert!(s.cam.ray_to_pixel([c.x, c.y, c.z]).is_none());
     }
-    let unbounded = [BaSchedule {
-        trim_px: f64::INFINITY,
-        loss_scale: 1.0,
-    }];
+    let unbounded = settings_at(1.0, f64::INFINITY);
     let out = run_masked_with(
         &mut s,
         &vec![false; n_pt],
@@ -2152,7 +2304,7 @@ fn an_unbounded_trim_still_trims_an_observation_whose_projection_fails() {
         &unbounded,
         12,
     );
-    // Every observation trimmed, so the round exits degenerate under
+    // Every observation left out, so the round exits degenerate under
     // `min_obs`, which is the one way a crossing solve decides nothing.
     assert!(out.free_point_decision.is_none());
     assert!(out.residual_norms.iter().all(|r| *r == f64::INFINITY));
@@ -2175,7 +2327,7 @@ fn fixed_fisheye_intrinsics_converge_from_a_perturbed_state() {
             *v += 0.05 * jitter(p * 3 + c, 31);
         }
     }
-    let out = run(&mut s, false, &DEFAULT_SCHEDULE);
+    let out = run(&mut s, false, &settings());
     assert_eq!(ba_focal(&out), 130.0, "fixed intrinsics must not move");
     let finite = out.residual_norms.iter().filter(|r| r.is_finite()).count();
     assert_eq!(
@@ -2250,8 +2402,8 @@ fn fisheye_analytic_and_central_difference_bundles_agree() {
     perturb(&mut legacy);
     perturb(&mut native);
 
-    let out_l = run(&mut legacy, false, &DEFAULT_SCHEDULE);
-    let out_n = run(&mut native, false, &DEFAULT_SCHEDULE);
+    let out_l = run(&mut legacy, false, &settings());
+    let out_n = run(&mut native, false, &settings());
 
     assert_eq!(ba_focal(&out_l), 130.0);
     assert_eq!(ba_focal(&out_n), 130.0);
@@ -2278,7 +2430,7 @@ fn fisheye_analytic_and_central_difference_bundles_agree() {
 // ── Focal release under the equidistant model ─────────────────────────────
 //
 // `opt_f` admits exactly the two single-focal, distortion-free models (the
-// gate in `bundle_adjust_staged`). The tests below pin the three things that claim
+// gate in `solve_rounds`). The tests below pin the three things that claim
 // rests on: the analytic focal column is exact for `EquidistantFisheye`
 // INCLUDING past θ = 90°, a released focal actually recovers a planted one
 // there, and every other model still holds its focal fixed rather than taking
@@ -2363,7 +2515,7 @@ fn equidistant_opt_f_recovers_a_perturbed_focal() {
     for t in s.trans.iter_mut() {
         *t *= f_start / f_true;
     }
-    let out = run(&mut s, true, &DEFAULT_SCHEDULE);
+    let out = run(&mut s, true, &settings());
     let err = (ba_focal(&out) - f_true).abs() / f_true;
     assert!(
         err < 0.01,
@@ -2399,14 +2551,14 @@ fn equidistant_fixed_focal_holds_exactly() {
             *t *= off / f0;
         }
     }
-    let out_fixed = run(&mut fixed, false, &DEFAULT_SCHEDULE);
+    let out_fixed = run(&mut fixed, false, &settings());
     assert_eq!(
         ba_focal(&out_fixed).to_bits(),
         off.to_bits(),
         "a fixed-focal equidistant solve moved the focal to {}",
         ba_focal(&out_fixed)
     );
-    let out_freed = run(&mut freed, true, &DEFAULT_SCHEDULE);
+    let out_freed = run(&mut freed, true, &settings());
     assert!(
         (ba_focal(&out_freed) - f0).abs() < (off - f0).abs() / 2.0,
         "the release did not close on the planted focal: {} (start {off}, true {f0})",
@@ -2433,7 +2585,7 @@ fn polynomial_fisheye_still_holds_its_focal_under_opt_f() {
     for t in s.trans.iter_mut() {
         *t *= off / f0;
     }
-    let out = run(&mut s, true, &DEFAULT_SCHEDULE);
+    let out = run(&mut s, true, &settings());
     assert_eq!(
         ba_focal(&out).to_bits(),
         off.to_bits(),
@@ -2470,8 +2622,13 @@ fn radial_fisheye(f: f64, k1: f64) -> CameraIntrinsics {
 }
 
 /// [`run`] with both shared-camera releases.
-fn run_k1(s: &mut Scene, opt_f: bool, opt_k1: bool, schedule: &[BaSchedule]) -> BundleAdjustment {
-    bundle_adjust(
+fn run_k1(
+    s: &mut Scene,
+    opt_f: bool,
+    opt_k1: bool,
+    options: impl Into<Adjust>,
+) -> BundleAdjustment {
+    solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -2493,10 +2650,7 @@ fn run_k1(s: &mut Scene, opt_f: bool, opt_k1: bool, schedule: &[BaSchedule]) -> 
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -2508,9 +2662,9 @@ fn run_k1_masked(
     mask: &[bool],
     opt_f: bool,
     opt_k1: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -2532,10 +2686,7 @@ fn run_k1_masked(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -2615,7 +2766,7 @@ fn opt_k1_recovers_a_planted_curvature() {
         assert!(n_behind >= 50, "scene is not wide enough: {n_behind}");
         // Hand the solver the same focal but no curvature at all.
         s.cam = radial_fisheye(f, 0.0);
-        let out = run_k1(&mut s, false, true, &DEFAULT_SCHEDULE);
+        let out = run_k1(&mut s, false, true, &settings());
         assert_eq!(
             ba_focal(&out).to_bits(),
             f.to_bits(),
@@ -2653,7 +2804,7 @@ fn opt_f_and_opt_k1_recover_together() {
     for t in s.trans.iter_mut() {
         *t *= f_start / f_true;
     }
-    let out = run_k1(&mut s, true, true, &DEFAULT_SCHEDULE);
+    let out = run_k1(&mut s, true, true, &settings());
     let f_err = (ba_focal(&out) - f_true).abs() / f_true;
     let k_err = (ba_k1(&out) - k1_true).abs() / k1_true;
     assert!(
@@ -2692,8 +2843,8 @@ fn opt_k1_holds_at_zero_on_an_equidistant_scene() {
     };
     perturb(&mut released);
     perturb(&mut fixed);
-    let out_r = run_k1(&mut released, false, true, &DEFAULT_SCHEDULE);
-    let out_f = run_k1(&mut fixed, false, false, &DEFAULT_SCHEDULE);
+    let out_r = run_k1(&mut released, false, true, &settings());
+    let out_f = run_k1(&mut fixed, false, false, &settings());
     assert_eq!(
         ba_k1(&out_f).to_bits(),
         0.0f64.to_bits(),
@@ -2725,8 +2876,8 @@ fn opt_k1_is_gated_on_the_radial_fisheye_model() {
     // solve is bit for bit the one without it.
     let (mut released, _) = make_fisheye_scene_for(equidistant_native(f), 6, 90);
     let mut plain = released.clone();
-    let out_r = run_k1(&mut released, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_k1(&mut plain, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_k1(&mut released, true, true, &settings());
+    let out_p = run_k1(&mut plain, true, false, &settings());
     assert_eq!(ba_k1(&out_r).to_bits(), 0.0f64.to_bits());
     assert_bitwise_equal(&released, &out_r, &plain, &out_p);
     // The multi-coefficient family holds BOTH parameters: its k1 is not
@@ -2734,12 +2885,12 @@ fn opt_k1_is_gated_on_the_radial_fisheye_model() {
     let (mut s, _) = make_fisheye_scene_for(equidistant_legacy(f), 6, 90);
     let off = 0.94 * f;
     s.cam = equidistant_legacy(off);
-    let out = run_k1(&mut s, true, true, &DEFAULT_SCHEDULE);
+    let out = run_k1(&mut s, true, true, &settings());
     assert_eq!(ba_focal(&out).to_bits(), off.to_bits());
     assert_eq!(ba_k1(&out).to_bits(), 0.0f64.to_bits());
     // A pinhole scene the same way (the release is a fisheye one).
     let mut ph = make_scene(6, 60);
-    let out_ph = run_k1(&mut ph, true, true, &DEFAULT_SCHEDULE);
+    let out_ph = run_k1(&mut ph, true, true, &settings());
     assert_eq!(ba_k1(&out_ph).to_bits(), 0.0f64.to_bits());
 }
 
@@ -2779,7 +2930,7 @@ fn released_k1_stays_admissible() {
     let f = 130.0;
     let (mut s, _) = make_fisheye_scene_for(radial_fisheye(f, -0.02), 8, 140);
     s.cam = radial_fisheye(f, 0.0);
-    let out = run_k1(&mut s, true, true, &DEFAULT_SCHEDULE);
+    let out = run_k1(&mut s, true, true, &settings());
     let (cx, cy) = s.cam.principal_point();
     let field_r =
         s.uv.iter()
@@ -2870,7 +3021,7 @@ fn directions_participate_in_the_k1_release() {
 
     // With the directions in the solve, the release recovers the curvature.
     let mut with_dirs = scene.clone();
-    let out = run_k1_masked(&mut with_dirs, &mask, false, true, &DEFAULT_SCHEDULE);
+    let out = run_k1_masked(&mut with_dirs, &mask, false, true, &staged());
     let err = (ba_k1(&out) - k1_true).abs() / k1_true;
     assert!(
         err < 0.15,
@@ -2887,7 +3038,7 @@ fn directions_participate_in_the_k1_release() {
     finite_only.uv = keep.iter().map(|&k| finite_only.uv[k]).collect();
     finite_only.obs_img = keep.iter().map(|&k| finite_only.obs_img[k]).collect();
     finite_only.obs_pt = keep.iter().map(|&k| finite_only.obs_pt[k]).collect();
-    let out_finite = run_k1(&mut finite_only, false, true, &DEFAULT_SCHEDULE);
+    let out_finite = run_k1(&mut finite_only, false, true, &staged());
     let err_finite = (ba_k1(&out_finite) - k1_true).abs() / k1_true;
     assert!(
         err_finite > 3.0 * err,
@@ -2933,13 +3084,13 @@ fn run_bspline(
     s: &mut Scene,
     opt_f: bool,
     opt_bspline: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
     run_bspline_trend(
         s,
         opt_f,
         opt_bspline,
-        schedule,
+        options,
         Some(SplineTrendOptions::default()),
     )
 }
@@ -2949,10 +3100,10 @@ fn run_bspline_trend(
     s: &mut Scene,
     opt_f: bool,
     opt_bspline: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
     trend: Option<SplineTrendOptions>,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras {
             bspline_trend: trend,
             ..BaCameras::shared(&s.cam, s.quats.len())
@@ -2977,10 +3128,7 @@ fn run_bspline_trend(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -2992,10 +3140,10 @@ fn run_bspline_masked_trend(
     mask: &[bool],
     opt_f: bool,
     opt_bspline: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
     trend: Option<SplineTrendOptions>,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras {
             bspline_trend: trend,
             ..BaCameras::shared(&s.cam, s.quats.len())
@@ -3020,10 +3168,7 @@ fn run_bspline_masked_trend(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -3090,10 +3235,8 @@ fn assert_noisy_recovery(
             let (mut s, mask) = build();
             add_noise(&mut s, noise, seed);
             let out = match &mask {
-                Some(m) => {
-                    run_bspline_masked_trend(&mut s, m, opt_f, true, &DEFAULT_SCHEDULE, trend)
-                }
-                None => run_bspline_trend(&mut s, opt_f, true, &DEFAULT_SCHEDULE, trend),
+                Some(m) => run_bspline_masked_trend(&mut s, m, opt_f, true, &staged(), trend),
+                None => run_bspline_trend(&mut s, opt_f, true, &staged(), trend),
             };
             seen.push((seed, trend.is_some(), error(&out)));
         }
@@ -3199,7 +3342,7 @@ fn opt_bspline_recovers_a_planted_spline() {
     let (mut s, n_behind) = make_fisheye_scene_for(sfmtool_fisheye(f, &PLANTED_BSPLINE), 8, 140);
     assert!(n_behind >= 50, "scene is not wide enough: {n_behind}");
     s.cam = sfmtool_fisheye(f, &[0.0; 8]);
-    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_trend(&mut s, false, true, &staged(), None);
     assert_eq!(
         ba_focal(&out).to_bits(),
         f.to_bits(),
@@ -3255,7 +3398,7 @@ fn opt_f_and_opt_bspline_recover_together() {
     for t in s.trans.iter_mut() {
         *t *= f_start / f_true;
     }
-    let out = run_bspline(&mut s, true, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline(&mut s, true, true, &settings());
     let map_err = fisheye_map_px(
         ba_focal(&out),
         &ba_bspline(&out),
@@ -3300,8 +3443,8 @@ fn opt_bspline_holds_at_zero_on_an_equidistant_scene() {
     };
     perturb(&mut released);
     perturb(&mut fixed);
-    let out_r = run_bspline(&mut released, false, true, &DEFAULT_SCHEDULE);
-    let out_f = run_bspline(&mut fixed, false, false, &DEFAULT_SCHEDULE);
+    let out_r = run_bspline(&mut released, false, true, &settings());
+    let out_f = run_bspline(&mut fixed, false, false, &settings());
     for (i, c) in ba_bspline(&out_f).iter().enumerate() {
         assert_eq!(c.to_bits(), 0.0f64.to_bits(), "unreleased c{i} moved");
     }
@@ -3334,31 +3477,31 @@ fn opt_bspline_is_gated_on_the_sfmtool_fisheye_model() {
     // the solve is bit for bit the one without it.
     let (mut released, _) = make_fisheye_scene_for(equidistant_native(f), 6, 90);
     let mut plain = released.clone();
-    let out_r = run_bspline(&mut released, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_bspline(&mut plain, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_bspline(&mut released, true, true, &settings());
+    let out_p = run_bspline(&mut plain, true, false, &settings());
     assert!(ba_bspline(&out_r).is_empty());
     assert_bitwise_equal(&released, &out_r, &plain, &out_p);
     // SIMPLE_RADIAL_FISHEYE carries a k1, not a spline: same degrade.
     let (mut srf_r, _) = make_fisheye_scene_for(radial_fisheye(f, 0.02), 6, 90);
     let mut srf_p = srf_r.clone();
-    let out_r = run_bspline(&mut srf_r, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_bspline(&mut srf_p, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_bspline(&mut srf_r, true, true, &settings());
+    let out_p = run_bspline(&mut srf_p, true, false, &settings());
     assert!(ba_bspline(&out_r).is_empty());
     assert_bitwise_equal(&srf_r, &out_r, &srf_p, &out_p);
     // The converse: SFMTOOL_FISHEYE carries no k1, so `opt_k1` degrades on
     // it the same way (the two releases are naturally exclusive).
     let (mut k1_r, _) = make_fisheye_scene_for(sfmtool_fisheye(f, &PLANTED_BSPLINE), 6, 90);
     let mut k1_p = k1_r.clone();
-    let out_r = run_k1(&mut k1_r, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_k1(&mut k1_p, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_k1(&mut k1_r, true, true, &settings());
+    let out_p = run_k1(&mut k1_p, true, false, &settings());
     assert_eq!(ba_k1(&out_r).to_bits(), 0.0f64.to_bits());
     assert_bitwise_equal(&k1_r, &out_r, &k1_p, &out_p);
     // A coefficient vector too short to define the spline (the identity map)
     // carries nothing to release: same silent degrade, and the input comes back.
     let (mut empty_r, _) = make_fisheye_scene_for(sfmtool_fisheye(f, &[]), 6, 90);
     let mut empty_p = empty_r.clone();
-    let out_r = run_bspline(&mut empty_r, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_bspline(&mut empty_p, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_bspline(&mut empty_r, true, true, &settings());
+    let out_p = run_bspline(&mut empty_p, true, false, &settings());
     assert!(ba_bspline(&out_r).is_empty());
     assert_bitwise_equal(&empty_r, &out_r, &empty_p, &out_p);
 }
@@ -3401,7 +3544,7 @@ fn released_bspline_stays_admissible() {
     let f = 130.0;
     let (mut s, _) = make_fisheye_scene_for(sfmtool_fisheye(f, &PLANTED_BSPLINE), 8, 140);
     s.cam = sfmtool_fisheye(f, &[0.0; 8]);
-    let out = run_bspline(&mut s, true, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline(&mut s, true, true, &settings());
     assert!(
         bspline_is_monotone(&ba_bspline(&out), THETA_MAX, THETA_MAX),
         "the solve returned a folded spline: {:?} at f = {}",
@@ -3456,7 +3599,7 @@ fn unsupported_bspline_tail_continues_the_supported_coefficients() {
     }
     assert!(s.uv.len() >= 100, "narrow scene too small: {}", s.uv.len());
     let start = s.clone();
-    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_trend(&mut s, false, true, &settings(), None);
     // The solve is not degenerate…
     let finite = out.residual_norms.iter().filter(|r| r.is_finite()).count();
     assert!(
@@ -3476,7 +3619,7 @@ fn unsupported_bspline_tail_continues_the_supported_coefficients() {
     assert!(off < 1e-6, "tail off the continuation by {off}: {c:?}");
     assert!((c[6] - sentinels[6]).abs() > 0.01, "{c:?}");
     let mut s = start;
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline(&mut s, false, true, &settings());
     let c = ba_bspline(&out);
     let inner_err = worst_map_err_px(f, &c, &PLANTED_BSPLINE, 0.05, 1.0);
     assert!(
@@ -3659,7 +3802,7 @@ fn directions_participate_in_the_bspline_release() {
 
     // With the directions in the solve, the release recovers the composite map.
     let mut with_dirs = scene.clone();
-    let out = run_bspline_masked_trend(&mut with_dirs, &mask, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_masked_trend(&mut with_dirs, &mask, false, true, &staged(), None);
     let err = worst_map_err_px(f, &ba_bspline(&out), &PLANTED_BSPLINE, 0.5, 1.7);
     assert!(
         err < 1.0,
@@ -3676,7 +3819,7 @@ fn directions_participate_in_the_bspline_release() {
     finite_only.uv = keep.iter().map(|&k| finite_only.uv[k]).collect();
     finite_only.obs_img = keep.iter().map(|&k| finite_only.obs_img[k]).collect();
     finite_only.obs_pt = keep.iter().map(|&k| finite_only.obs_pt[k]).collect();
-    let out_finite = run_bspline_trend(&mut finite_only, false, true, &DEFAULT_SCHEDULE, None);
+    let out_finite = run_bspline_trend(&mut finite_only, false, true, &staged(), None);
     let err_finite = worst_map_err_px(f, &ba_bspline(&out_finite), &PLANTED_BSPLINE, 0.5, 1.7);
     assert!(
         err_finite > 3.0 * err,
@@ -3979,7 +4122,7 @@ fn opt_bspline_recovers_a_planted_pinhole_spline() {
         make_pinhole_scene_for(sfmtool_pinhole(f, &PLANTED_PINHOLE_BSPLINE), 10, 500);
     assert!(n_wide >= 100, "scene is not wide enough: {n_wide}");
     s.cam = sfmtool_pinhole(f, &[0.0; 6]);
-    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_trend(&mut s, false, true, &settings(), None);
     assert_eq!(
         ba_focal(&out).to_bits(),
         f.to_bits(),
@@ -4050,7 +4193,7 @@ fn opt_f_and_opt_bspline_recover_together_on_a_pinhole() {
     for t in s.trans.iter_mut() {
         *t *= f_start / f_true;
     }
-    let out = run_bspline_trend(&mut s, true, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_trend(&mut s, true, true, &settings(), None);
     let f_err = (ba_focal(&out) - f_true).abs() / f_true;
     let map_err = pinhole_map_err_px(
         f_true,
@@ -4117,8 +4260,8 @@ fn opt_bspline_holds_at_zero_on_a_pinhole_scene() {
     };
     perturb(&mut released);
     perturb(&mut fixed);
-    let out_r = run_bspline(&mut released, false, true, &DEFAULT_SCHEDULE);
-    let out_f = run_bspline(&mut fixed, false, false, &DEFAULT_SCHEDULE);
+    let out_r = run_bspline(&mut released, false, true, &settings());
+    let out_f = run_bspline(&mut fixed, false, false, &settings());
     for (i, c) in ba_bspline(&out_f).iter().enumerate() {
         assert_eq!(c.to_bits(), 0.0f64.to_bits(), "unreleased c{i} moved");
     }
@@ -4157,7 +4300,7 @@ fn opt_f_is_admitted_on_the_spline_pinhole() {
     for t in s.trans.iter_mut() {
         *t *= f_start / f_true;
     }
-    let out = run_bspline(&mut s, true, false, &DEFAULT_SCHEDULE);
+    let out = run_bspline(&mut s, true, false, &settings());
     let err = (ba_focal(&out) - f_true).abs() / f_true;
     assert!(
         err < 0.005,
@@ -4184,22 +4327,22 @@ fn the_releases_are_gated_on_the_spline_pinhole_too() {
     let (mut k1_r, _) =
         make_pinhole_scene_for(sfmtool_pinhole(f, &PLANTED_PINHOLE_BSPLINE), 6, 250);
     let mut k1_p = k1_r.clone();
-    let out_r = run_k1(&mut k1_r, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_k1(&mut k1_p, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_k1(&mut k1_r, true, true, &settings());
+    let out_p = run_k1(&mut k1_p, true, false, &settings());
     assert_eq!(ba_k1(&out_r).to_bits(), 0.0f64.to_bits());
     assert_bitwise_equal(&k1_r, &out_r, &k1_p, &out_p);
 
     let (mut empty_r, _) = make_pinhole_scene_for(sfmtool_pinhole(f, &[]), 6, 250);
     let mut empty_p = empty_r.clone();
-    let out_r = run_bspline(&mut empty_r, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_bspline(&mut empty_p, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_bspline(&mut empty_r, true, true, &settings());
+    let out_p = run_bspline(&mut empty_p, true, false, &settings());
     assert!(ba_bspline(&out_r).is_empty());
     assert_bitwise_equal(&empty_r, &out_r, &empty_p, &out_p);
 
     let (mut plain_r, _) = make_pinhole_scene_for(simple_pinhole_at(f), 6, 250);
     let mut plain_p = plain_r.clone();
-    let out_r = run_bspline(&mut plain_r, true, true, &DEFAULT_SCHEDULE);
-    let out_p = run_bspline(&mut plain_p, true, false, &DEFAULT_SCHEDULE);
+    let out_r = run_bspline(&mut plain_r, true, true, &settings());
+    let out_p = run_bspline(&mut plain_p, true, false, &settings());
     assert!(ba_bspline(&out_r).is_empty());
     assert_bitwise_equal(&plain_r, &out_r, &plain_p, &out_p);
 }
@@ -4225,7 +4368,7 @@ fn pinhole_bspline_step_guard_rejects_a_folded_spline() {
     let f = 250.0;
     let (mut s, _) = make_pinhole_scene_for(sfmtool_pinhole(f, &PLANTED_PINHOLE_BSPLINE), 10, 500);
     s.cam = sfmtool_pinhole(f, &[0.0; 6]);
-    let out = run_bspline(&mut s, true, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline(&mut s, true, true, &settings());
     assert!(
         bspline_is_monotone(&ba_bspline(&out), RHO_MAX, RHO_MAX),
         "the solve returned a folded spline: {:?} at f = {}",
@@ -4270,7 +4413,7 @@ fn unsupported_pinhole_bspline_tail_continues_the_supported_coefficients() {
     }
     assert!(s.uv.len() >= 100, "narrow scene too small: {}", s.uv.len());
     let start = s.clone();
-    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_trend(&mut s, false, true, &settings(), None);
     // The solve is not degenerate…
     let finite = out.residual_norms.iter().filter(|r| r.is_finite()).count();
     assert!(
@@ -4290,7 +4433,7 @@ fn unsupported_pinhole_bspline_tail_continues_the_supported_coefficients() {
     assert!(off < 1e-6, "tail off the continuation by {off}: {c:?}");
     assert!((c[4] - sentinels[4]).abs() > 0.01, "{c:?}");
     let mut s = start;
-    let out = run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE);
+    let out = run_bspline(&mut s, false, true, &settings());
     let c = ba_bspline(&out);
     let inner_err = pinhole_map_err_px(f, &c, &PLANTED_PINHOLE_BSPLINE, 0.02, FIELD);
     assert!(
@@ -4355,7 +4498,7 @@ fn an_unsupported_interior_coefficient_interpolates_its_neighbours() {
     });
     s.cam = sfmtool_pinhole(f, &start);
     let scene = s.clone();
-    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_trend(&mut s, false, true, &staged(), None);
     let c = ba_bspline(&out);
     let cubic = (-c[2] + 4.0 * c[3] + 4.0 * c[5] - c[6]) / 6.0;
     assert!(
@@ -4365,7 +4508,7 @@ fn an_unsupported_interior_coefficient_interpolates_its_neighbours() {
     );
     assert!((c[4] - start[4]).abs() > 0.01, "{c:?}");
     let mut s = scene;
-    let on = ba_bspline(&run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE));
+    let on = ba_bspline(&run_bspline(&mut s, false, true, &staged()));
     assert!(
         (on[4] - truth[4]).abs() < 1e-3,
         "trend on: c4 {} (truth {}): {on:?}",
@@ -4393,12 +4536,12 @@ fn an_unsupported_tail_that_would_fold_is_held() {
     assert!(!bspline_is_monotone(&continued, RHO_MAX, RHO_MAX));
     let mut s = pinhole_scene_within(&sfmtool_pinhole(f, &truth), |rho| rho <= 0.45);
     let scene = s.clone();
-    let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_trend(&mut s, false, true, &settings(), None);
     let c = ba_bspline(&out);
     assert!(bspline_is_monotone(&c, RHO_MAX, RHO_MAX), "{c:?}");
     assert!(off_linear_continuation(&c, 4) > 0.01, "{c:?}");
     let mut s = scene;
-    let on = ba_bspline(&run_bspline(&mut s, false, true, &DEFAULT_SCHEDULE));
+    let on = ba_bspline(&run_bspline(&mut s, false, true, &settings()));
     assert!(
         bspline_is_monotone(&on, RHO_MAX, RHO_MAX),
         "trend on: {on:?}"
@@ -4500,7 +4643,7 @@ fn directions_participate_in_the_pinhole_bspline_release() {
 
     // With the directions in the solve, the release recovers the composite map.
     let mut with_dirs = scene.clone();
-    let out = run_bspline_masked_trend(&mut with_dirs, &mask, false, true, &DEFAULT_SCHEDULE, None);
+    let out = run_bspline_masked_trend(&mut with_dirs, &mask, false, true, &settings(), None);
     let err = pinhole_map_err_px(
         f,
         &ba_bspline(&out),
@@ -4524,7 +4667,7 @@ fn directions_participate_in_the_pinhole_bspline_release() {
     finite_only.uv = keep.iter().map(|&k| finite_only.uv[k]).collect();
     finite_only.obs_img = keep.iter().map(|&k| finite_only.obs_img[k]).collect();
     finite_only.obs_pt = keep.iter().map(|&k| finite_only.obs_pt[k]).collect();
-    let out_finite = run_bspline_trend(&mut finite_only, false, true, &DEFAULT_SCHEDULE, None);
+    let out_finite = run_bspline_trend(&mut finite_only, false, true, &settings(), None);
     let err_finite = pinhole_map_err_px(
         f,
         &ba_bspline(&out_finite),
@@ -4602,9 +4745,9 @@ fn run_constrained(
     free_points: FreePointPolicy,
     protected: Option<&[bool]>,
     opt_f: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -4626,10 +4769,7 @@ fn run_constrained(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -4699,7 +4839,7 @@ fn constraints_off_reproduce_the_unconstrained_kernel() {
         FreePointPolicy::NO_CROSS,
         Some(&prot_a),
         true,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let (mut b, mask_b, prot_b) = build();
     let cons = PointConstraints::all_free(b.points.len());
@@ -4710,7 +4850,7 @@ fn constraints_off_reproduce_the_unconstrained_kernel() {
         FreePointPolicy { cross: false },
         Some(&prot_b),
         true,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_eq!(pose_bits(&a.quats, &a.trans), pose_bits(&b.quats, &b.trans));
     assert_eq!(point_bits(&a.points), point_bits(&b.points));
@@ -4916,8 +5056,10 @@ fn add_noise(s: &mut Scene, amp: f64, salt: u64) {
 /// row carries.
 #[test]
 fn free_points_cross_in_both_directions() {
-    // A near cloud started at infinity: wide rays, so the re-estimation makes
-    // every one of them finite.
+    // A near cloud started at infinity, each at its direction from the world
+    // origin: wide rays, so the passes place every one of them finite again
+    // (one solve from that start moves them in inverse depth to wrong
+    // positions, the first 8.3 units off).
     let mut s = make_scene(6, 40);
     let truth = s.points.clone();
     let mut mask = vec![false; s.points.len()];
@@ -4926,15 +5068,7 @@ fn free_points_cross_in_both_directions() {
         let n = (truth[p][0].powi(2) + truth[p][1].powi(2) + truth[p][2].powi(2)).sqrt();
         s.points[p] = [truth[p][0] / n, truth[p][1] / n, truth[p][2] / n];
     }
-    let out = run_constrained(
-        &mut s,
-        Some(&mask),
-        None,
-        CROSS,
-        None,
-        false,
-        &DEFAULT_SCHEDULE,
-    );
+    let out = run_constrained(&mut s, Some(&mask), None, CROSS, None, false, &passes());
     for p in (0..truth.len()).step_by(5) {
         assert!(
             !out.point_at_infinity[p],
@@ -4954,7 +5088,7 @@ fn free_points_cross_in_both_directions() {
     let mut t = make_scene(6, 40);
     let far = add_far_track(&mut t, 20000.0, 0.0, 909);
     add_noise(&mut t, 0.5, 910);
-    let out = run_constrained(&mut t, None, None, CROSS, None, false, &DEFAULT_SCHEDULE);
+    let out = run_constrained(&mut t, None, None, CROSS, None, false, &settings());
     assert!(
         out.point_at_infinity[far],
         "the far track stayed finite inside the measured noise"
@@ -4996,16 +5130,6 @@ fn make_dense_scene() -> Scene {
 fn the_crossing_boundary_moves_with_the_measured_noise() {
     // A track 3000 units out across this arc scores about 350 at 0.09 px of
     // noise and about 14 at 0.76 px, either side of the threshold of 25.
-    let schedule = [
-        BaSchedule {
-            trim_px: 50.0,
-            loss_scale: 1.0,
-        },
-        BaSchedule {
-            trim_px: 12.0,
-            loss_scale: 1.0,
-        },
-    ];
     let ends_a_direction = |amp: f64, start_direction: bool| -> (bool, f64) {
         let mut s = make_dense_scene();
         let far = add_far_track(&mut s, 3000.0, 0.0, 313);
@@ -5015,7 +5139,7 @@ fn the_crossing_boundary_moves_with_the_measured_noise() {
             mask[far] = true;
             s.points[far] = [0.0, 0.0, -1.0];
         }
-        let out = run_constrained(&mut s, Some(&mask), None, CROSS, None, false, &schedule);
+        let out = run_constrained(&mut s, Some(&mask), None, CROSS, None, false, &settings());
         let sigma = out
             .free_point_decision
             .and_then(|d| d.sigma_px)
@@ -5078,14 +5202,11 @@ fn the_storage_decision_measures_its_noise_and_decides_on_the_test() {
     s.uv[bad][0] += 40.0;
     let start = s.clone();
     let cams = two_cameras();
-    // One round with no iterations and no trim: the round solves nothing, so
+    // One round with no iterations and no guard: the round solves nothing, so
     // the state the decision reads is the input state and every observation is
     // kept.
-    let schedule = [BaSchedule {
-        trim_px: 1e9,
-        loss_scale: 1.0,
-    }];
-    let out = bundle_adjust(
+    let options = settings_at(1.0, 1e9);
+    let out = solve_every(
         &BaCameras {
             cameras: &cams,
             image_camera: image_camera.as_slice().into(),
@@ -5114,10 +5235,10 @@ fn the_storage_decision_measures_its_noise_and_decides_on_the_test() {
         false,
         false,
         None,
-        &schedule,
-        0,
-        2,
-        12,
+        &BundleSolveOptions {
+            max_iters: 0,
+            ..options
+        },
         &Progress::none(),
     )
     .unwrap();
@@ -5234,15 +5355,7 @@ fn a_solve_with_no_finite_observation_decides_nothing() {
     let mut s = make_scene(6, 0);
     let ids = add_direction_tracks(&mut s, 12, 31, 0.0);
     let mask = dir_mask(&s, &ids);
-    let out = run_constrained(
-        &mut s,
-        Some(&mask),
-        None,
-        CROSS,
-        None,
-        false,
-        &DEFAULT_SCHEDULE,
-    );
+    let out = run_constrained(&mut s, Some(&mask), None, CROSS, None, false, &settings());
     let decision = out.free_point_decision.expect("a decision record");
     assert_eq!(decision.sigma_px, None);
     assert!(!decision.decided);
@@ -5252,13 +5365,14 @@ fn a_solve_with_no_finite_observation_decides_nothing() {
 }
 
 /// The storage decision reads only the observations the final round kept. A
-/// far track with one outlier, which the final round trims, is stored as the
+/// far track with one outlier, which the guard sets aside, is stored as the
 /// same bearing as the track with that observation left out. A 20 px shift
 /// across the baseline, which no depth explains, would pull the bearing fitted
 /// over every observation off by about 7e-3 rad, and a 100 px shift would flip
 /// the verdict to finite; read over the kept observations, neither does.
 #[test]
-fn a_trimmed_observation_changes_neither_the_verdict_nor_the_stored_bearing() {
+fn a_set_aside_observation_changes_neither_the_verdict_nor_the_stored_bearing() {
+    const GUARD_PX: f64 = 12.0;
     let mut base = make_scene(6, 40);
     add_noise(&mut base, 0.3, 91);
     let far = add_far_track(&mut base, 20000.0, 0.3, 92);
@@ -5276,7 +5390,7 @@ fn a_trimmed_observation_changes_neither_the_verdict_nor_the_stored_bearing() {
         CROSS,
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings_at(1.0, GUARD_PX),
     );
     assert!(
         out_clean.point_at_infinity[far],
@@ -5287,21 +5401,29 @@ fn a_trimmed_observation_changes_neither_the_verdict_nor_the_stored_bearing() {
         let mut s = base.clone();
         s.uv[bad][0] += shift[0];
         s.uv[bad][1] += shift[1];
-        let out = run_constrained(&mut s, None, None, CROSS, None, false, &DEFAULT_SCHEDULE);
+        let out = run_constrained(
+            &mut s,
+            None,
+            None,
+            CROSS,
+            None,
+            false,
+            &settings_at(1.0, GUARD_PX),
+        );
         assert!(
-            out.residual_norms[bad] > DEFAULT_SCHEDULE[2].trim_px,
-            "the outlier {shift:?} should be trimmed: {} px",
+            out.residual_norms[bad] > GUARD_PX,
+            "the outlier {shift:?} should be set aside: {} px",
             out.residual_norms[bad]
         );
         assert!(
             out.point_at_infinity[far],
-            "the trimmed outlier {shift:?} flipped the verdict"
+            "the set-aside outlier {shift:?} flipped the verdict"
         );
         let got = in_first_camera(&s, far, &out);
         let off = got.angle(&want);
         assert!(
             off < 1e-6,
-            "the trimmed outlier {shift:?} moved the stored bearing by {off} rad"
+            "the set-aside outlier {shift:?} moved the stored bearing by {off} rad"
         );
         let decision = out.free_point_decision.expect("a storage decision");
         assert_eq!(decision.to_direction, 1, "only the far track is a bearing");
@@ -5342,15 +5464,7 @@ fn a_borderline_verdict_does_not_depend_on_the_starting_representation() {
                 mask[far] = true;
                 s.points[far] = [0.0, 0.0, -1.0];
             }
-            let out = run_constrained(
-                &mut s,
-                Some(&mask),
-                None,
-                CROSS,
-                None,
-                false,
-                &DEFAULT_SCHEDULE,
-            );
+            let out = run_constrained(&mut s, Some(&mask), None, CROSS, None, false, &settings());
             (out.point_at_infinity[far], in_first_camera(&s, far, &out))
         };
         let (from_point, a) = run(false);
@@ -5378,7 +5492,7 @@ fn a_borderline_verdict_does_not_depend_on_the_starting_representation() {
 
 /// From rough poses the solve settles every near point finite and every far
 /// track a bearing, and decides at the level its final round measures. With
-/// two iterations a round no round converges: the decision is still taken, at
+/// two iterations the solve does not converge: the decision is still taken, at
 /// a level the unconverged poses inflate, the near points still end finite and
 /// nothing is left `NaN`, and the decision says the solve did not converge. (At
 /// that state a far track whose rays the poses do not yet bring to one bearing
@@ -5405,13 +5519,7 @@ fn a_rough_start_settles_and_reports_whether_it_converged() {
                 0.05 * jitter(i, 67),
             );
         }
-        let schedule = [
-            DEFAULT_SCHEDULE[0],
-            DEFAULT_SCHEDULE[1],
-            DEFAULT_SCHEDULE[2],
-            DEFAULT_SCHEDULE[2],
-        ];
-        let out = bundle_adjust(
+        let out = solve_every(
             &BaCameras::shared(&s.cam, s.quats.len()),
             &mut s.quats,
             &mut s.trans,
@@ -5433,10 +5541,10 @@ fn a_rough_start_settles_and_reports_whether_it_converged() {
             false,
             false,
             None,
-            &schedule,
-            max_iters,
-            2,
-            12,
+            &BundleSolveOptions {
+                max_iters,
+                ..settings()
+            },
             &Progress::none(),
         )
         .unwrap();
@@ -5482,15 +5590,7 @@ fn a_far_point_from_a_wrong_depth_reaches_the_verdict_a_direction_does() {
                 s.points[far] = [0.0, 0.0, -1.0];
             }
         }
-        let out = run_constrained(
-            &mut s,
-            Some(&mask),
-            None,
-            CROSS,
-            None,
-            false,
-            &DEFAULT_SCHEDULE,
-        );
+        let out = run_constrained(&mut s, Some(&mask), None, CROSS, None, false, &settings());
         (out.point_at_infinity[far], in_first_camera(&s, far, &out))
     };
     // A bearing: 20,000 units out in 0.76 px of noise, started 100 units out
@@ -5690,7 +5790,7 @@ fn an_inverse_depth_stops_at_zero() {
             &s.trans,
             &s.obs_img,
             &s.obs_pt,
-            None,
+            &vec![true; s.uv.len()],
             &cons,
             p + 1,
         );
@@ -5759,7 +5859,7 @@ fn held_points_keep_their_coordinates_and_their_residuals() {
         FreePointPolicy::default(),
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let after = point_bits(&s.points);
     for &p in &held {
@@ -5823,7 +5923,7 @@ fn one_held_finite_point_unfreezes_a_translation() {
         FreePointPolicy::default(),
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert!(
         held_scene.trans[1] != before,
@@ -5852,7 +5952,7 @@ fn one_held_finite_point_unfreezes_a_translation() {
         FreePointPolicy::default(),
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_eq!(
         pose_bits(&dir_scene.quats, &dir_scene.trans)[1][4..],
@@ -5888,7 +5988,7 @@ fn an_infinite_distance_reproduces_a_marked_direction() {
         FreePointPolicy::NO_CROSS,
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let (mut b, _, ids) = build();
     let mut cons = PointConstraints::all_free(b.points.len());
@@ -5902,7 +6002,7 @@ fn an_infinite_distance_reproduces_a_marked_direction() {
         FreePointPolicy::NO_CROSS,
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_eq!(pose_bits(&a.quats, &a.trans), pose_bits(&b.quats, &b.trans));
     assert_eq!(point_bits(&a.points), point_bits(&b.points));
@@ -5941,7 +6041,7 @@ fn a_ranged_point_sits_at_its_range_from_the_reference() {
         FreePointPolicy::default(),
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let got = (Vector3::new(s.points[p][0], s.points[p][1], s.points[p][2])
         - centre(&s.quats[0], &s.trans[0]))
@@ -5990,7 +6090,7 @@ fn a_true_distance_recovers_a_direction_a_free_point_cannot() {
         FreePointPolicy::default(),
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let x = Vector3::new(
         ranged.points[far][0],
@@ -6022,7 +6122,7 @@ fn a_true_distance_recovers_a_direction_a_free_point_cannot() {
         FreePointPolicy::default(),
         None,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let after = centre(&free.quats[0], &free.trans[0]);
     assert!(
@@ -6160,7 +6260,7 @@ fn run_cameras(
     opt_f: bool,
     opt_k1: bool,
     opt_bspline: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
     try_run_cameras(
         s,
@@ -6170,7 +6270,7 @@ fn run_cameras(
         opt_f,
         opt_k1,
         opt_bspline,
-        schedule,
+        options,
     )
     .unwrap()
 }
@@ -6185,9 +6285,9 @@ fn try_run_cameras(
     opt_f: bool,
     opt_k1: bool,
     opt_bspline: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> Result<BundleAdjustment, BaInputError> {
-    bundle_adjust(
+    solve_every(
         &BaCameras {
             cameras: cams,
             image_camera: image_camera.into(),
@@ -6216,10 +6316,7 @@ fn try_run_cameras(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
 }
@@ -6243,7 +6340,7 @@ fn same_camera_bits(a: &CameraIntrinsics, b: &CameraIntrinsics) -> bool {
 fn an_explicit_one_camera_list_is_the_shared_camera() {
     let mut a = make_perturbed_scene();
     let mut b = a.clone();
-    let oa = run(&mut a, true, &DEFAULT_SCHEDULE);
+    let oa = run(&mut a, true, &settings());
     let n_img = b.quats.len();
     let cams = [b.cam.clone()];
     let ob = run_cameras(
@@ -6254,7 +6351,7 @@ fn an_explicit_one_camera_list_is_the_shared_camera() {
         true,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_bitwise_equal(&a, &oa, &b, &ob);
     assert!(same_camera_bits(&oa.cameras[0], &ob.cameras[0]));
@@ -6282,7 +6379,7 @@ fn two_cameras_of_different_models_each_read_through_their_own_lens() {
         false,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert!(
         share_under(&out, 0.1) > 0.99,
@@ -6310,7 +6407,7 @@ fn two_cameras_of_different_models_each_read_through_their_own_lens() {
         false,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert!(
         share_under(&out_wrong, 0.5) < 0.9,
@@ -6344,7 +6441,7 @@ fn opt_f_releases_each_camera_its_own_focal() {
         true,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     for (j, want) in [500.0, 620.0].into_iter().enumerate() {
         let got = out.cameras[j].focal_lengths().0;
@@ -6367,7 +6464,7 @@ fn opt_f_releases_each_camera_its_own_focal() {
         true,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let moved = out.cameras[0].focal_lengths().0;
     assert!(
@@ -6401,7 +6498,7 @@ fn a_camera_with_no_observations_comes_back_bit_for_bit() {
         true,
         true,
         true,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert!(same_camera_bits(&out.cameras[1], &cams[1]));
     assert!(same_camera_bits(&out.cameras[2], &cams[2]));
@@ -6489,7 +6586,7 @@ fn a_k1_and_a_spline_are_released_on_two_cameras_in_one_solve() {
         false,
         true,
         true,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let k1 = match out.cameras[0].model {
         CameraModel::SimpleRadialFisheye {
@@ -6519,12 +6616,12 @@ fn a_k1_and_a_spline_are_released_on_two_cameras_in_one_solve() {
     );
 }
 
-/// A direction a wide fisheye sees at `θ = 100°` is in front: it survives the
-/// trim and pins the rotation of an image whose only observations are such
+/// A direction a wide fisheye sees at `θ = 100°` is in front: a round keeps
+/// it and it pins the rotation of an image whose only observations are such
 /// directions. On a perspective camera a direction behind the image plane is
-/// still trimmed.
+/// still left out.
 #[test]
-fn directions_past_ninety_degrees_survive_the_trim_on_a_wide_fisheye() {
+fn directions_past_ninety_degrees_are_kept_on_a_wide_fisheye() {
     let f = 130.0;
     let (mut s, _) = make_fisheye_scene_for(equidistant_native(f), 6, 90);
     let k = 2usize;
@@ -6577,7 +6674,7 @@ fn directions_past_ninety_degrees_survive_the_trim_on_a_wide_fisheye() {
     let mut mask = vec![false; n_finite];
     mask.resize(s.points.len(), true);
 
-    // At the truth the trim keeps every one of image k's observations.
+    // At the truth a round keeps every one of image k's observations.
     let (norms, depths) = residual_norms_depths(
         std::slice::from_ref(&s.cam),
         &vec![0; s.quats.len()],
@@ -6590,16 +6687,16 @@ fn directions_past_ninety_degrees_survive_the_trim_on_a_wide_fisheye() {
         &s.obs_pt,
     );
     for &row in &past_ninety {
-        assert!(depths[row] > 0.0 && norms[row] < 1e-6, "row {row} trimmed");
+        assert!(depths[row] > 0.0 && norms[row] < 1e-6, "row {row} left out");
     }
 
     // Image k's rotation, knocked off, comes back on the directions.
-    // Were they trimmed, image k would have no observation and its pose would
+    // Were they left out, image k would have no observation and its pose would
     // pass through untouched.
     let q_true = s.quats[k];
     s.quats[k] = UnitQuaternion::from_scaled_axis(Vector3::new(0.01, -0.02, 0.015)) * q_true;
     let start = s.quats[k].angle_to(&q_true);
-    let out = run_masked(&mut s, &mask, false, &DEFAULT_SCHEDULE, 12);
+    let out = run_masked(&mut s, &mask, false, &settings(), 12);
     let err = s.quats[k].angle_to(&q_true);
     assert!(
         err < 0.05 * start,
@@ -6614,7 +6711,7 @@ fn directions_past_ninety_degrees_survive_the_trim_on_a_wide_fisheye() {
     }
 
     // A perspective camera: a direction straight behind image 0 projects
-    // nowhere and has a non-positive in-front measure, so the trim drops it.
+    // nowhere and has a non-positive in-front measure, so the round leaves it out.
     let p = make_scene(6, 20);
     let behind = p.quats[0].inverse() * Vector3::new(0.0, 0.0, 1.0);
     let (norms, depths) = residual_norms_depths(
@@ -6648,7 +6745,7 @@ fn an_image_camera_index_past_the_list_is_refused() {
         false,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_eq!(
         out.unwrap_err(),
@@ -6673,7 +6770,7 @@ fn an_image_camera_column_of_the_wrong_length_is_refused() {
         false,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_eq!(
         out.unwrap_err(),
@@ -6697,7 +6794,7 @@ fn an_empty_camera_list_is_refused() {
         false,
         false,
         false,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_eq!(out.unwrap_err(), BaInputError::NoCamera);
 }
@@ -6714,7 +6811,7 @@ fn observation_and_point_arrays_out_of_shape_are_refused() {
                  mask: Option<&[bool]>,
                  constraints: Option<&PointConstraints>,
                  protected: Option<&[bool]>| {
-        bundle_adjust(
+        solve_every(
             &BaCameras::shared(&cams[0], s.quats.len()),
             &mut s.quats,
             &mut s.trans,
@@ -6736,10 +6833,7 @@ fn observation_and_point_arrays_out_of_shape_are_refused() {
             false,
             false,
             None,
-            &DEFAULT_SCHEDULE,
-            60,
-            2,
-            12,
+            &settings(),
             &Progress::none(),
         )
     };
@@ -6887,10 +6981,10 @@ fn add_mid_track(s: &mut Scene, distance: f64, j: usize) -> usize {
     p
 }
 
-/// A solve whose rounds stop on their iteration budget far from convergence
-/// does not make points with a depth directions: the solve carries them in
-/// inverse depth through every round, and only the end of the solve decides
-/// how they are stored. With the budget to converge the result is the same.
+/// A solve that stops on its iteration budget far from convergence does not
+/// make points with a depth directions: the solve carries them in inverse
+/// depth, and only its end decides how they are stored. With the budget to
+/// converge the result is the same.
 /// (Under the crossing between rounds that this replaced, the first
 /// re-estimation of the three-iteration solve made at least 25 of the thirty
 /// mid points directions at a level more than five times the converged one.)
@@ -6917,15 +7011,7 @@ fn an_unconverged_round_keeps_points_with_depth() {
                 0.2 * jitter(i, 67),
             );
         }
-        let schedule = [
-            DEFAULT_SCHEDULE[0],
-            DEFAULT_SCHEDULE[1],
-            DEFAULT_SCHEDULE[2],
-            DEFAULT_SCHEDULE[2],
-            DEFAULT_SCHEDULE[2],
-            DEFAULT_SCHEDULE[2],
-        ];
-        let out = bundle_adjust(
+        let out = solve_every(
             &BaCameras::shared(&s.cam, s.quats.len()),
             &mut s.quats,
             &mut s.trans,
@@ -6947,10 +7033,11 @@ fn an_unconverged_round_keeps_points_with_depth() {
             false,
             false,
             None,
-            &schedule,
-            max_iters,
-            2,
-            12,
+            &staged()
+                .into_iter()
+                .chain([settings_at(1.0, 4.0); 3])
+                .map(|o| BundleSolveOptions { max_iters, ..o })
+                .collect::<Vec<_>>(),
             &Progress::none(),
         )
         .unwrap();
@@ -7030,7 +7117,7 @@ fn crossing_off_matches_its_recorded_output() {
         FreePointPolicy::NO_CROSS,
         Some(&prot),
         true,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let points: f64 = s.points.iter().flatten().filter(|v| v.is_finite()).sum();
     let quats: f64 = s
@@ -7042,11 +7129,11 @@ fn crossing_off_matches_its_recorded_output() {
     let res: f64 = out.residual_norms.iter().filter(|r| r.is_finite()).sum();
     let got = [points, quats, trans, res, ba_focal(&out)];
     let want = [
-        -1.950_920_904_268_133_7e3,
-        5.906_731_099_411_885,
-        -1.440_915_308_952_721e2,
-        5.669_449_675_644_007e1,
-        4.999_239_097_721_946_3e2,
+        -1.954_851_053_705_078_6e3,
+        5.913_125_165_242_827,
+        -1.440_258_240_468_701_3e2,
+        5.669_449_675_149_055_4e1,
+        4.999_239_097_227_147_7e2,
     ];
     for (k, (g, w)) in got.iter().zip(&want).enumerate() {
         assert!(
@@ -7078,8 +7165,8 @@ fn scaled_scene(s: &Scene, mask: &[bool], k: f64) -> Scene {
 
 /// The fixture of [`the_adjustment_does_not_depend_on_the_world_scale`]: the
 /// arc scene with pixel noise, perturbed poses, a few directions and a far
-/// track, so the trim, the retriangulation and, under the crossing, the
-/// storage decision all have work to do.
+/// track, so the round's selection and, under the crossing, the storage
+/// decision both have work to do.
 fn scale_fixture() -> (Scene, Vec<bool>) {
     let mut s = make_scene(6, 40);
     let ids = add_direction_tracks(&mut s, 6, 91, 0.2);
@@ -7108,7 +7195,7 @@ fn scale_fixture() -> (Scene, Vec<bool>) {
 /// and poses and points that are the unscaled answer times the scale. At
 /// `×0.01` the scene's depths are about `0.08`, under the `0.5` that an
 /// in-front floor of `1e-3·f` at `f = 500` would put under them: that floor
-/// trimmed every finite observation and left the solve at its degenerate exit.
+/// left out every finite observation and left the solve at its degenerate exit.
 #[test]
 fn the_adjustment_does_not_depend_on_the_world_scale() {
     let (base, mask) = scale_fixture();
@@ -7121,7 +7208,7 @@ fn the_adjustment_does_not_depend_on_the_world_scale() {
             policy,
             None,
             true,
-            &DEFAULT_SCHEDULE,
+            &settings(),
         );
         assert!(
             want.residual_norms.iter().all(|r| r.is_finite()),
@@ -7129,15 +7216,7 @@ fn the_adjustment_does_not_depend_on_the_world_scale() {
         );
         for k in [0.01, 10.0, 1000.0] {
             let mut s = scaled_scene(&base, &mask, k);
-            let got = run_constrained(
-                &mut s,
-                Some(&mask),
-                None,
-                policy,
-                None,
-                true,
-                &DEFAULT_SCHEDULE,
-            );
+            let got = run_constrained(&mut s, Some(&mask), None, policy, None, true, &settings());
             let tag = format!("{policy:?} at x{k}");
             assert_eq!(got.point_at_infinity, want.point_at_infinity, "{tag}");
             match (&got.free_point_decision, &want.free_point_decision) {
@@ -7212,7 +7291,7 @@ fn the_adjustment_does_not_depend_on_the_world_scale() {
 }
 
 /// One camera-0 observation of each of `points`, at its exact projection,
-/// read through the trim's gate at the scene's own state: whether the gate
+/// read through a round's test at the scene's own state: whether the test
 /// keeps each. The scene's own observations set the scale.
 fn in_front_gate(s: &Scene, points: &[Vector3<f64>]) -> Vec<bool> {
     let mut all_points = s.points.clone();
@@ -7267,12 +7346,12 @@ fn the_in_front_floor_is_a_fraction_of_the_median_measure() {
 }
 
 /// The floor still does its job: a point on a camera's centre, a billionth of
-/// the scene's median depth in front of it, is trimmed, and so is one behind
+/// the scene's median depth in front of it, is left out, and so is one behind
 /// it; a point a thousandth of the median depth in front, which is a position
 /// and not a singularity, is kept. The verdicts are the same at every world
 /// scale.
 #[test]
-fn the_in_front_floor_trims_a_camera_centre_and_keeps_a_near_point() {
+fn the_in_front_floor_leaves_out_a_camera_centre_and_keeps_a_near_point() {
     let base = make_scene(6, 40);
     let mask = vec![false; base.points.len()];
     for k in [0.01, 1.0, 10.0, 1000.0] {
@@ -7297,17 +7376,17 @@ fn the_in_front_floor_trims_a_camera_centre_and_keeps_a_near_point() {
 
 /// The arc scene at its exact state plus one point at `range` along a ray of
 /// camera 0, observed by cameras 0 and 1 at its exact projections, camera 1's
-/// moved 2 px so that solving the point moves it. Run with the crossing off
-/// over one round (no re-estimation): the point as it went in and as it came
-/// back, and the result's residual for its camera-1 observation.
-fn solve_with_a_point_near_camera_0(range: f64) -> ([f64; 3], [f64; 3], f64) {
+/// moved 2 px so that solving the point moves it. Run with the crossing off:
+/// whether the solve kept the camera-0 observation, and the result's residual
+/// for the camera-1 one.
+fn solve_with_a_point_near_camera_0(range: f64) -> (bool, f64) {
     let mut s = make_scene(6, 40);
     let centre = camera_centre(&s.quats[0], &s.trans[0]);
     let ahead = s.quats[0].inverse() * Vector3::new(0.05, -0.03, -1.0).normalize();
     let x = centre + ahead * range;
     let p = s.points.len();
     s.points.push([x.x, x.y, x.z]);
-    let mut k1 = 0;
+    let (k0, mut k1) = (s.uv.len(), 0);
     for i in [0usize, 1] {
         let c = s.quats[i] * x + s.trans[i];
         let (u, v) = s
@@ -7327,30 +7406,22 @@ fn solve_with_a_point_near_camera_0(range: f64) -> ([f64; 3], [f64; 3], f64) {
         FreePointPolicy::NO_CROSS,
         None,
         false,
-        &[BaSchedule {
-            trim_px: 8.0,
-            loss_scale: 1.0,
-        }],
+        &settings_at(1.0, 8.0),
     );
-    (s.points[p], [x.x, x.y, x.z], out.residual_norms[k1])
+    let kept = &out.final_round.expect("a round ran").kept;
+    (kept.contains(&k0), out.residual_norms[k1])
 }
 
-/// Through the whole adjustment: a point a billionth of the scene's median
-/// depth (about 8) in front of camera 0's centre has that observation trimmed,
-/// which leaves it one survivor, under `min_track`, so it is not solved: it
-/// comes back exactly as it went in and its camera-1 residual keeps its 2 px.
-/// The same point a thousandth of the median depth out is solved, which takes
-/// that residual to nothing.
+/// Through the whole solve: a point a billionth of the scene's median depth
+/// (about 8) in front of camera 0's centre has that observation left out by
+/// the in-front floor. The same point a thousandth of the median depth out
+/// keeps it, and is solved, which takes its camera-1 residual to nothing.
 #[test]
-fn the_trim_drops_a_point_on_a_camera_centre_from_the_solve() {
-    let (came_back, went_in, residual) = solve_with_a_point_near_camera_0(1e-9 * 8.0);
-    assert_eq!(came_back, went_in, "the point on the centre was solved");
-    assert!(
-        residual > 1.5,
-        "the point on the centre was solved: camera-1 residual {residual}"
-    );
-    let (came_back, went_in, residual) = solve_with_a_point_near_camera_0(1e-3 * 8.0);
-    assert_ne!(came_back, went_in, "the near point was not solved");
+fn the_in_front_floor_leaves_out_an_observation_on_a_camera_centre() {
+    let (kept, _) = solve_with_a_point_near_camera_0(1e-9 * 8.0);
+    assert!(!kept, "the observation on the centre was solved over");
+    let (kept, residual) = solve_with_a_point_near_camera_0(1e-3 * 8.0);
+    assert!(kept, "the near observation was left out");
     assert!(
         residual < 0.1,
         "the near point was not solved: camera-1 residual {residual}"
@@ -7379,7 +7450,7 @@ fn one_track(n_img: usize, x: [f64; 3], dir: bool, offsets: &[[f64; 2]]) -> Scen
     s
 }
 
-/// [`retriangulate_round`] under the crossing on a [`Scene`]'s state, with the
+/// [`reestimate_points`] under the crossing on a [`Scene`]'s state, with the
 /// point handed in at `row` (a direction where `dir`); the row and the
 /// representation it starts the next round with.
 fn reestimate(
@@ -7391,7 +7462,7 @@ fn reestimate(
 ) -> ([f64; 3], bool) {
     let mut points = vec![row];
     let mut is_dir = vec![dir];
-    retriangulate_round(
+    reestimate_points(
         std::slice::from_ref(&s.cam),
         &vec![0; s.quats.len()],
         &s.quats,
@@ -7425,12 +7496,12 @@ fn track_residuals(s: &Scene, row: [f64; 3], dir: bool) -> Vec<f64> {
 }
 
 /// A rough start can leave a position whose every starting state puts most of
-/// its track past the next trim. The mean ray then costs least by reprojecting
-/// one observation under the trim, which is too few for the next round to keep
-/// the track, so taking it would hand the caller a direction the test never
-/// read. The position stands; with a `min_track` of one the same ray is taken.
+/// its track past the re-estimation's bound (the passes' mismatch bound). The
+/// mean ray then costs least by reprojecting one observation under the bound,
+/// which is too few for the track test to re-admit the point, so taking it
+/// would hand the caller a direction the test never read. The position stands; with a `min_track` of one the same ray is taken.
 #[test]
-fn a_change_of_representation_needs_min_track_observations_under_the_trim() {
+fn a_change_of_representation_needs_min_track_observations_under_the_bound() {
     // A far direction, its keypoints pushed 30 px apart in alternating
     // directions in every image but the first.
     let d = Vector3::new(0.05, -0.04, -1.0).normalize();
@@ -7443,7 +7514,7 @@ fn a_change_of_representation_needs_min_track_observations_under_the_trim() {
     ];
     let s = one_track(5, [d.x, d.y, d.z], true, &offsets);
     // The position the last round left, a little in front of the cameras,
-    // where every observation reprojects past the trim.
+    // where every observation reprojects past the bound.
     let here = [0.6, 0.5, 2.0];
     let trim = 12.0;
     let capped = |r: &[f64]| r.iter().map(|x| x.min(trim).powi(2)).sum::<f64>();
@@ -7478,13 +7549,13 @@ fn a_change_of_representation_needs_min_track_observations_under_the_trim() {
     assert!(dir, "with a min_track of one the mean ray is taken");
 }
 
-/// The between-round choice reads each residual capped at the next round's
-/// trim, not at a fraction of it: a state whose every observation sits a few
-/// pixels out beats one that fits all but one observation exactly and the last
-/// a trim's width out, though a cap a quarter of the trim, or of a pixel, would
-/// choose the other.
+/// The re-estimation's choice reads each residual capped at its bound, not at
+/// a fraction of it: a state whose every observation sits a few pixels out
+/// beats one that fits all but one observation exactly and the last a bound's
+/// width out, though a cap a quarter of the bound, or of a pixel, would choose
+/// the other.
 #[test]
-fn the_between_round_choice_caps_residuals_at_the_trim() {
+fn the_re_estimation_caps_residuals_at_its_bound() {
     // About 4 px a residual against a quarter-trim cap; about 1.3 px against
     // a 1 px cap.
     for (n, outlier, shift, trim) in [(6, 24.0, 0.0615, 12.0), (12, 15.0, 0.02, 12.0)] {
@@ -7570,7 +7641,7 @@ fn an_unscored_point_keeps_the_representation_it_was_handed_in() {
 
 /// The guard on a change of representation covers the midpoint as well as the
 /// mean ray: a direction whose midpoint, a position, costs least by bringing
-/// one of five observations under the trim stays a direction, and becomes the
+/// one of five observations under the bound stays a direction, and becomes the
 /// midpoint with a `min_track` of one.
 #[test]
 fn a_midpoint_in_the_other_representation_needs_min_track_observations_too() {
@@ -7616,7 +7687,7 @@ fn the_progress_line_counts_the_unscored_points() {
                 said.lock().unwrap().push(text.to_string());
             }
         };
-        bundle_adjust(
+        solve_every(
             &BaCameras::shared(&s.cam, s.quats.len()),
             &mut s.quats,
             &mut s.trans,
@@ -7638,13 +7709,7 @@ fn the_progress_line_counts_the_unscored_points() {
             false,
             false,
             None,
-            &[BaSchedule {
-                trim_px: 25.0,
-                loss_scale: 1.0,
-            }],
-            60,
-            2,
-            12,
+            &settings_at(1.0, 25.0),
             &Progress::to(&sink),
         )
         .unwrap();
@@ -7657,8 +7722,8 @@ fn the_progress_line_counts_the_unscored_points() {
         .find(|t| t.starts_with("free points decided at noise "))
         .expect("the decision line");
     assert!(!line.contains("not scored"), "{line}");
-    // One track trimmed to a single survivor, as in
-    // `min_track_drops_starved_points`.
+    // One track the guard leaves a single kept observation of, as in
+    // `a_track_the_guard_starves_is_not_scored`.
     let mut s = make_scene(4, 30);
     let victim = s.obs_pt[0] as usize;
     for k in 1..s.uv.len() {
@@ -7674,53 +7739,6 @@ fn the_progress_line_counts_the_unscored_points() {
     assert!(
         line.contains(" to directions, 1 not scored: too few kept observations"),
         "{line}"
-    );
-}
-
-/// A point handed in as a direction with no estimate is re-estimated from its
-/// rays between rounds, and where those rays are junk the next trim starves it:
-/// it comes back unscored in whatever representation the re-estimation gave it,
-/// since there is no row to restore, and the decision does not count it as
-/// moved to finite.
-#[test]
-fn an_unscored_point_is_not_counted_as_changed() {
-    let mut s = make_scene(6, 40);
-    let victim = s.points.len();
-    let x = Vector3::new(0.3, 0.2, -0.4);
-    s.points.push([f64::NAN; 3]);
-    let offsets = [[200.0, 0.0], [-200.0, 0.0], [0.0, 200.0], [0.0, -200.0]];
-    for i in 0..s.quats.len() {
-        let c = s.quats[i] * x + s.trans[i];
-        let (u, v) = s.cam.ray_to_pixel([c.x, c.y, c.z]).expect("in view");
-        let o = offsets[i % offsets.len()];
-        s.uv.push([u + o[0], v + o[1]]);
-        s.obs_img.push(i as u32);
-        s.obs_pt.push(victim as u32);
-    }
-    let mut mask = vec![false; s.points.len()];
-    mask[victim] = true;
-    let schedule = [
-        BaSchedule {
-            trim_px: 50.0,
-            loss_scale: 2.0,
-        },
-        BaSchedule {
-            trim_px: 4.0,
-            loss_scale: 1.0,
-        },
-    ];
-    let out = run_masked(&mut s, &mask, false, &schedule, 12);
-    assert!(s.points[victim].iter().all(|v| v.is_finite()));
-    assert!(
-        !out.point_at_infinity[victim],
-        "the re-estimate should be a position for this check"
-    );
-    let decision = out.free_point_decision.expect("a storage decision");
-    assert_eq!(decision.unscored, 1);
-    assert_eq!(
-        (decision.to_finite, decision.to_direction),
-        (0, 0),
-        "the unscored point was counted"
     );
 }
 
@@ -7762,7 +7780,7 @@ fn fold_the_rim(s: &mut Scene, imgs: impl Fn(u32) -> bool, r0: f64) {
     }
 }
 
-/// One plain least-squares round (no trim, a loss scale far above every
+/// One plain least-squares round (no guard, a loss scale far above every
 /// residual) over `cams`, with the focal and the distortion released, and the
 /// messages the solve said.
 fn run_at_the_guard(
@@ -7777,7 +7795,7 @@ fn run_at_the_guard(
             said.lock().unwrap().push(text.to_string());
         }
     };
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras {
             cameras: cams,
             image_camera: image_camera.into(),
@@ -7806,13 +7824,10 @@ fn run_at_the_guard(
         false,
         false,
         None,
-        &[BaSchedule {
-            trim_px: 1e6,
-            loss_scale: 1e4,
-        }],
-        max_iters,
-        2,
-        12,
+        &BundleSolveOptions {
+            max_iters: max_iters,
+            ..settings_at(1e4, 1e6)
+        },
         &Progress::to(&sink),
     )
     .unwrap();
@@ -8020,7 +8035,7 @@ fn tail_pinhole(f: f64, bspline: &[f64]) -> CameraIntrinsics {
 /// domain end, the last four knot spans holding at most 1, 3, 12 and 30 of
 /// them from the end, with ±0.3 px of noise drawn from `salt`. The scene's
 /// camera carries [`TAIL_WILD`] as its last three coefficients, and the poses
-/// and points are settled with that lens held under the default schedule.
+/// and points are settled with that lens held by one plain solve.
 fn tail_scene(n_pt: usize, salt: u64) -> Scene {
     let f = 250.0;
     let (mut s, _) = make_pinhole_scene_for(tail_pinhole(f, &[0.0; TAIL_N]), 10, n_pt);
@@ -8051,7 +8066,7 @@ fn tail_scene(n_pt: usize, salt: u64) -> Scene {
     wild[TAIL_N - 3..].copy_from_slice(&TAIL_WILD);
     assert!(bspline_is_monotone(&wild, TAIL_RHO_MAX, TAIL_RHO_MAX));
     s.cam = tail_pinhole(f, &wild);
-    run_bspline(&mut s, false, false, &DEFAULT_SCHEDULE);
+    run_bspline(&mut s, false, false, &settings());
     s
 }
 
@@ -8102,10 +8117,10 @@ fn a_coefficient_that_gains_support_within_a_round_stays_bounded() {
         start < TAIL_LAST_SPAN,
         "the last span has support: ρ {start}"
     );
-    // Two iterations of the default schedule's first round: the first step
+    // Two iterations at a 5 px loss scale under a 50 px guard: the first step
     // carries the observation into the last span, and the second is where
     // the last coefficient would move.
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras::shared(&s.cam, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -8127,10 +8142,10 @@ fn a_coefficient_that_gains_support_within_a_round_stays_bounded() {
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE[..1],
-        2,
-        2,
-        12,
+        &BundleSolveOptions {
+            max_iters: 2,
+            ..settings_at(5.0, 50.0)
+        },
         &Progress::none(),
     )
     .unwrap();
@@ -8150,8 +8165,8 @@ fn a_coefficient_that_gains_support_within_a_round_stays_bounded() {
 /// limit, across several noise draws and two scene sizes.
 ///
 /// The scene is the case found on a real reconstruction, scaled down
-/// ([`tail_scene`]). Each run releases the focal and the spline under the
-/// default schedule from the settled scene, and compares the median with a
+/// ([`tail_scene`]). Each run releases the focal and the spline in one solve
+/// from the settled scene, and compares the median with a
 /// held adjustment from the same scene. The code does not guarantee an end
 /// slope near 1 on this family, and the test asserts only that the wild start
 /// does not survive: the one observation in the last span pulls the end slope
@@ -8169,9 +8184,9 @@ fn a_released_spline_tail_with_little_support_stays_bounded() {
     // reported converged.
     for (n_pt, salt) in [(1000, 101), (1000, 199), (1500, 77), (1500, 509)] {
         let mut s = tail_scene(n_pt, salt);
-        let held = run_bspline(&mut s.clone(), false, false, &DEFAULT_SCHEDULE);
+        let held = run_bspline(&mut s.clone(), false, false, &settings());
         let before = median_residual(&held);
-        let released = run_bspline(&mut s, true, true, &DEFAULT_SCHEDULE);
+        let released = run_bspline(&mut s, true, true, &settings());
         let after = median_residual(&released);
         let spline = ba_bspline(&released);
         let end_slope = tail_end_slope(&spline);
@@ -8223,9 +8238,9 @@ fn run_pp(
     start: &CameraIntrinsics,
     opt_f: bool,
     opt_pp: bool,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras::shared(start, s.quats.len()),
         &mut s.quats,
         &mut s.trans,
@@ -8247,10 +8262,7 @@ fn run_pp(
         false,
         false,
         None,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -8431,7 +8443,7 @@ fn a_planted_principal_point_is_recovered_on_a_wide_field() {
     let truth = pinhole_with_field(60.0, 320.0 + 0.02 * 640.0, 240.0);
     let start = pinhole_with_field(60.0, 320.0, 240.0);
     let mut s = scene_filling_field(truth, 8, 120);
-    let out = run_pp(&mut s, &start, false, true, &DEFAULT_SCHEDULE);
+    let out = run_pp(&mut s, &start, false, true, &settings());
     let (cx, cy) = out.cameras[0].principal_point();
     assert!(
         (cx - 332.8).abs() < 0.05 && (cy - 240.0).abs() < 0.05,
@@ -8453,8 +8465,8 @@ fn a_narrow_field_keeps_the_principal_point_on_the_image() {
     let truth = pinhole_with_field(5.0, 320.0 + 0.02 * 640.0, 240.0);
     let start = pinhole_with_field(5.0, 320.0, 240.0);
     let scene = scene_filling_field(truth, 8, 120);
-    let held = run_pp(&mut scene.clone(), &start, false, false, &DEFAULT_SCHEDULE);
-    let released = run_pp(&mut scene.clone(), &start, false, true, &DEFAULT_SCHEDULE);
+    let held = run_pp(&mut scene.clone(), &start, false, false, &staged());
+    let released = run_pp(&mut scene.clone(), &start, false, true, &staged());
     let decision = released.free_point_decision.expect("crossing on");
     assert!(decision.converged, "the final round did not converge");
     let (cx, cy) = released.cameras[0].principal_point();
@@ -8491,7 +8503,7 @@ fn a_principal_point_step_off_the_sensor_is_rejected() {
     // field, and observed through the truth.
     let mut s = scene_filling_field(pinhole_with_field(60.0, 320.0, 240.0), 8, 120);
     reproject(&mut s, |_| &truth);
-    let out = run_pp(&mut s, &start, false, true, &DEFAULT_SCHEDULE);
+    let out = run_pp(&mut s, &start, false, true, &staged());
     let (cx, cy) = out.cameras[0].principal_point();
     assert!(
         (0.0..10.0).contains(&cx) && (0.0..=480.0).contains(&cy),
@@ -8518,7 +8530,7 @@ fn releasing_the_principal_point_needs_no_focal_and_narrows_per_camera() {
             ..CameraRelease::HELD
         },
     ];
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras {
             cameras: &cameras,
             image_camera: image_camera.as_slice().into(),
@@ -8547,10 +8559,7 @@ fn releasing_the_principal_point_needs_no_focal_and_narrows_per_camera() {
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        60,
-        2,
-        12,
+        &settings(),
         &Progress::none(),
     )
     .unwrap();
@@ -8600,7 +8609,7 @@ fn run_released_trend(
     opt_pp: bool,
     trend: Option<SplineTrendOptions>,
 ) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras {
             bspline_trend: trend,
             ..BaCameras::shared(start, s.quats.len())
@@ -8625,10 +8634,7 @@ fn run_released_trend(
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        60,
-        2,
-        12,
+        &staged(),
         &Progress::none(),
     )
     .unwrap()
@@ -9085,7 +9091,7 @@ fn held_image_adjustments_are_read_by_every_observation() {
     // 1.2 % and a principal-point offset of up to 0.8 % of the short side
     // (about 4 px) per image. The solve releases the shared principal point
     // from the centre and holds the adjustments, reading every observation,
-    // the trim, the re-estimation and the noise level through them: it
+    // a round's selection and the noise level through them: it
     // recovers the planted point and fits every observation. The same pixels
     // read through the shared camera leave residuals of pixels.
     let truth = pinhole_with_field(60.0, 320.0 + 0.02 * 640.0, 240.0);
@@ -9106,7 +9112,7 @@ fn held_image_adjustments_are_read_by_every_observation() {
         .collect();
     reproject(&mut s, |i| &images[i]);
     let run = |mut s: Scene, adjustments: Option<&[IntrinsicAdjustment]>| {
-        bundle_adjust(
+        solve_every(
             &BaCameras {
                 cameras: std::slice::from_ref(&start),
                 image_camera: Cow::Owned(vec![0; n_img]),
@@ -9135,10 +9141,7 @@ fn held_image_adjustments_are_read_by_every_observation() {
             false,
             false,
             None,
-            &DEFAULT_SCHEDULE,
-            60,
-            2,
-            12,
+            &settings(),
             &Progress::none(),
         )
         .unwrap()
@@ -9210,7 +9213,7 @@ fn a_spline_is_recovered_under_held_image_adjustments() {
         .collect();
     reproject(&mut s, |i| &images[i]);
     let start = sfmtool_pinhole(f, &[0.0; 6]);
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras {
             cameras: std::slice::from_ref(&start),
             image_camera: Cow::Owned(vec![0; n_img]),
@@ -9239,10 +9242,7 @@ fn a_spline_is_recovered_under_held_image_adjustments() {
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        60,
-        2,
-        12,
+        &staged(),
         &Progress::none(),
     )
     .unwrap();
@@ -9300,7 +9300,7 @@ fn solve_under_held_lens_corrections(
     // are read exactly, which noise-free data recover to 1e-3, and the trend's
     // pull on the thinly reached outer coefficients would move that.
     let run = |mut s: Scene, adjustments: &[IntrinsicAdjustment]| {
-        bundle_adjust(
+        solve_every(
             &BaCameras {
                 cameras: std::slice::from_ref(&start),
                 image_camera: Cow::Owned(vec![0; n_img]),
@@ -9329,10 +9329,7 @@ fn solve_under_held_lens_corrections(
             false,
             false,
             None,
-            &DEFAULT_SCHEDULE,
-            60,
-            2,
-            12,
+            &settings(),
             &Progress::none(),
         )
         .unwrap()
@@ -9440,7 +9437,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
         },
         CameraRelease::ALL,
     ];
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras {
             cameras: &started,
             image_camera: image_camera.as_slice().into(),
@@ -9469,10 +9466,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        60,
-        2,
-        12,
+        &staged(),
         &Progress::none(),
     )
     .unwrap();
@@ -9524,7 +9518,7 @@ fn rates_without_a_scanlines_setting_are_refused_before_the_solve() {
         };
         n_img
     ];
-    let out = bundle_adjust(
+    let out = solve_every(
         &BaCameras {
             cameras: std::slice::from_ref(&truth),
             image_camera: Cow::Owned(vec![0; n_img]),
@@ -9553,10 +9547,11 @@ fn rates_without_a_scanlines_setting_are_refused_before_the_solve() {
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        5,
-        2,
-        12,
+        &BundleSolveOptions {
+            max_iters: 5,
+            min_obs: 12,
+            ..settings()
+        },
         &Progress::none(),
     );
     match out {

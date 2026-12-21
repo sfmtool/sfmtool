@@ -15,8 +15,8 @@ use std::borrow::Cow;
 use nalgebra::{UnitQuaternion, Vector3};
 
 use super::super::{
-    camera_centre, check_inputs, check_length, residual_norms_depths, retriangulate_round,
-    BaCameras, BaInputError, BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions,
+    camera_centre, check_inputs, check_length, reestimate_points, residual_norms_depths, BaCameras,
+    BaInputError, BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions,
     PointConstraint, PointConstraints, RoundEnd, INVALID_RESIDUAL,
 };
 use super::resection::resect_stuck_images_except;
@@ -41,9 +41,9 @@ use crate::CameraIntrinsics;
 mod tests;
 
 /// The default loss scales of the passes' solves, in units of the noise level:
-/// the first pass's, the second's, and every later pass's. They are the
-/// default schedule's 5, 2 and 1 px at a noise level of 1/8 px. Measured: no
-/// other schedule tried moved the worst rotation error by more than about
+/// the first pass's, the second's, and every later pass's: 5, 2 and 1 px at a
+/// noise level of 1/8 px, the loss scales the adjustment ran at before the
+/// passes. Measured: no other sequence tried moved the worst rotation error by more than about
 /// 0.05° (`specs/core/geometry/bundle-adjustment-measurements.md` § "The passes'
 /// defaults").
 pub const DEFAULT_PASS_LOSS_SCALE_SIGMAS: [f64; 3] = [40.0, 16.0, 8.0];
@@ -1031,8 +1031,8 @@ fn residuals_through(
 
 /// Re-triangulates each point `inclusion` sets aside as
 /// [`PointInclusion::Inconsistent`] from its observations in the data in
-/// fitting images, by the operation the staged loop's rounds re-triangulate
-/// with, and returns the points whose row or representation changed.
+/// fitting images, by the kernel's re-estimation (`reestimate_points`), and
+/// returns the points whose row or representation changed.
 ///
 /// The observations read are those the caller has not excluded, the set-aside
 /// mismatches among them, of an image classed fitting: a stuck or
@@ -1078,7 +1078,7 @@ fn retriangulate_set_aside(
     let sub_pt: Vec<u32> = read.iter().map(|&o| obs_pt[o]).collect();
     let mut rows = points.to_vec();
     let mut dirs = is_dir.to_vec();
-    retriangulate_round(
+    reestimate_points(
         &intrinsics.intrinsics,
         &intrinsics.image_entry,
         quats,
@@ -1182,7 +1182,7 @@ fn consensus_bound_sigma(sigma: f64, quartile_sigma: Option<f64>) -> f64 {
 /// observations read are those included in images classed fitting, as the
 /// re-triangulation of set-aside points reads: a stuck or unconstrained
 /// image's pose is not one to place a point by. The fit runs under the rules
-/// the staged loop's rounds re-triangulate with, so under the crossing a
+/// the passes re-triangulate set-aside points with, so under the crossing a
 /// point the fit puts behind a camera becomes a direction, and without it
 /// every point keeps its representation. A point with fewer than two such
 /// observations is not placed and keeps its state.
@@ -1253,7 +1253,7 @@ fn run_consensus_start(
     let translations: Vec<f64> = trans.iter().flat_map(|t| [t.x, t.y, t.z]).collect();
     // A ranged point is placed at its distance from its reference origin, the
     // mean of its reference cameras' centres at the start's poses, as the
-    // staged loop's rounds place it.
+    // re-triangulation of set-aside points places it.
     let distances: Option<Vec<PointDistance>> = cons.any_ranged.then(|| {
         (0..n_pt)
             .map(|p| {

@@ -25,8 +25,8 @@ use crate::analysis::reprojection_noise::{
 use crate::camera::distortion::bspline::MIN_BSPLINE_COEFFS;
 use crate::camera::{CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines};
 use crate::geometry::bundle_adjust::{
-    bundle_adjust_in_passes, bundle_adjust_solve, median_noise, rho, rounds_run, AdjustmentPasses,
-    AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaSchedule, BundleAdjustment,
+    bundle_adjust_in_passes, bundle_adjust_solve, median_noise, residual_norms_at, rho, rounds_run,
+    AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BundleAdjustment,
     BundleSolveOptions, ConsensusStart, DistanceReference, FreePointDecision, FreePointPolicy,
     ImageClass, Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
     PointConstraints, PointConstraintsError, PointInclusion, RoundReport, SplineTrendOptions,
@@ -175,36 +175,6 @@ impl BundleAdjustOptions {
     }
 }
 
-/// Whether `schedule` is one the staged kernel
-/// [`crate::geometry::bundle_adjust()`] runs as a solve: at least one round,
-/// each with a trim that is a positive number of pixels or `f64::INFINITY` and
-/// a loss scale that is a positive finite number of pixels.
-///
-/// No adjustment of a reconstruction runs a schedule; the check stays with
-/// the schedule's types until they go. A NaN in either field is
-/// refused: it compares false against everything, so a NaN trim would trim
-/// every observation and a NaN loss scale would make every cost NaN.
-pub fn check_schedule(schedule: &[BaSchedule]) -> Result<(), BundleAdjustError> {
-    if schedule.is_empty() {
-        return Err(BundleAdjustError::EmptySchedule);
-    }
-    for (i, stage) in schedule.iter().enumerate() {
-        if stage.trim_px.is_nan() || stage.trim_px <= 0.0 {
-            return Err(BundleAdjustError::ScheduleTrim {
-                round: i + 1,
-                trim_px: stage.trim_px,
-            });
-        }
-        if !stage.loss_scale.is_finite() || stage.loss_scale <= 0.0 {
-            return Err(BundleAdjustError::ScheduleLossScale {
-                round: i + 1,
-                loss_scale: stage.loss_scale,
-            });
-        }
-    }
-    Ok(())
-}
-
 /// Why an adjustment produced nothing. Every variant names what did not hold,
 /// because the caller is a menu entry that has to say so in one sentence.
 #[derive(Debug, Clone, PartialEq)]
@@ -277,9 +247,6 @@ pub enum BundleAdjustError {
     NoPosedImages,
     /// No observation of a live point falls in a posed image.
     NoObservations,
-    /// [`check_schedule`]: the schedule has no rounds, so there is nothing
-    /// to run.
-    EmptySchedule,
     /// A setting of [`BundleAdjustOptions::passes`] is out of its range.
     Passes(AdjustmentPassesError),
     /// [`BundleAdjustOptions::bspline_trend`]'s support weight is not
@@ -287,22 +254,6 @@ pub enum BundleAdjustError {
     SplineTrendWeight {
         /// The weight given.
         support_weight: f64,
-    },
-    /// [`check_schedule`]: a round's trim is not a positive number of pixels
-    /// or `f64::INFINITY`.
-    ScheduleTrim {
-        /// The round, counted from 1.
-        round: usize,
-        /// Its trim.
-        trim_px: f64,
-    },
-    /// [`check_schedule`]: a round's loss scale is not a positive finite
-    /// number of pixels.
-    ScheduleLossScale {
-        /// The round, counted from 1.
-        round: usize,
-        /// Its loss scale.
-        loss_scale: f64,
     },
     /// The value's constraint columns state something the adjustment cannot
     /// honour.
@@ -399,23 +350,10 @@ impl std::fmt::Display for BundleAdjustError {
                 f,
                 "no observation of this reconstruction falls in a posed image"
             ),
-            BundleAdjustError::EmptySchedule => {
-                write!(f, "the schedule has no rounds to run")
-            }
             BundleAdjustError::Passes(e) => write!(f, "the passes' settings: {e}"),
             BundleAdjustError::SplineTrendWeight { support_weight } => write!(
                 f,
                 "the spline trend's support weight {support_weight} is not positive and finite"
-            ),
-            BundleAdjustError::ScheduleTrim { round, trim_px } => write!(
-                f,
-                "round {round} of the schedule has trim {trim_px}; a trim is a positive \
-                 number of pixels, or inf for an unbounded trim"
-            ),
-            BundleAdjustError::ScheduleLossScale { round, loss_scale } => write!(
-                f,
-                "round {round} of the schedule has loss scale {loss_scale}; a loss scale is \
-                 a positive finite number of pixels"
             ),
             BundleAdjustError::Cancelled => write!(
                 f,
@@ -1129,10 +1067,10 @@ pub fn bundle_adjust(
 
     // ── The solves ────────────────────────────────────────────────────────
     //
-    // The first is the kernel over an **empty** schedule, which runs no round
-    // and reports the residuals at the state it was handed: the "before" median
-    // is then measured by the same projection the "after" one is, rather than by
-    // a second spelling of it here. It reads every image as the value holds it.
+    // First the residuals at the state handed in, read by the kernel as a
+    // solve reads them at its start: the "before" median is then measured by
+    // the same projection the "after" one is, rather than by a second
+    // spelling of it here. It reads every image as the value holds it.
     let residuals = p_before.phase("residuals before");
     let original_adjustments: Vec<IntrinsicAdjustment> = posed
         .iter()
@@ -1145,9 +1083,8 @@ pub fn bundle_adjust(
         },
         &releases,
         &stored_scanlines,
-        &residuals,
     );
-    let (median_before, measured) = median_finite(&before.residual_norms);
+    let (median_before, measured) = median_finite(&before);
     progress_info!(
         residuals,
         "median {median_before:.3} px over {measured} observations"
@@ -1234,7 +1171,7 @@ pub fn bundle_adjust(
         // releases its camera's rates per image, so the prior is derived unless
         // it is fixed.
         let derived = options.image_prior.fixed.is_none();
-        let (race_max_iters, rounds) = (options.passes.max_iters, rounds_run(1, derived));
+        let (race_max_iters, rounds) = (options.passes.max_iters, rounds_run(derived));
         let sigma = passes
             .passes
             .last()
@@ -1645,7 +1582,7 @@ pub fn bundle_adjust(
         points: points_in_solve,
         observations: uv.len(),
         points_deleted,
-        median_residual_before: median_residual(&before.residual_norms, &obs_pt, &keep),
+        median_residual_before: median_residual(&before, &obs_pt, &keep),
         median_residual_after: median_residual(&solved.residual_norms, &obs_pt, &keep),
         cameras: camera_reports,
         // The last solve's decision with the whole adjustment's counts: a
@@ -1942,48 +1879,25 @@ impl Problem<'_> {
         (next, result)
     }
 
-    /// The residuals at `state`, with each camera's `releases` and the
-    /// `scanlines` its images' rates are read on: the kernel over an empty
-    /// schedule, which runs no round and moves nothing, with every release
-    /// flag off and the crossing off.
+    /// The residual norm of every observation at `state`, with each camera's
+    /// `releases` and the `scanlines` its images' rates are read on, `+∞`
+    /// where it is not valid ([`residual_norms_at`]). Moves nothing.
     fn measure(
         &self,
         state: &SolveState,
         releases: &[CameraRelease],
         scanlines: &[Option<RollingShutterScanlines>],
-        progress: &Progress<'_>,
-    ) -> BundleAdjustment {
-        let ba_cameras = self.cameras(state, releases, scanlines);
-        let mut next = state.clone();
-        crate::geometry::bundle_adjust::bundle_adjust(
-            &ba_cameras,
-            &mut next.quats,
-            &mut next.trans,
-            &mut next.points,
+    ) -> Vec<f64> {
+        residual_norms_at(
+            &self.cameras(state, releases, scanlines),
+            &state.quats,
+            &state.trans,
+            &state.points,
             self.uv,
             self.obs_img,
             self.obs_pt,
             Some(&state.is_dir),
             self.constraints,
-            FreePointPolicy::NO_CROSS,
-            None,
-            DEFAULT_PROTECTED_LOSS_SCALE,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            None,
-            &[],
-            // A round's iteration budget, track floor and degenerate floor:
-            // read by no round, since none runs.
-            0,
-            0,
-            0,
-            progress,
         )
         // Every array here is gathered from one reconstruction, whose image
         // set holds only adjustments its cameras can take, with a scanlines

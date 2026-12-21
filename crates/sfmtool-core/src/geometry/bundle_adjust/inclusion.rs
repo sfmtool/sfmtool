@@ -3,7 +3,7 @@
 
 //! Deciding what takes part in a bundle adjustment between solves rather than
 //! inside one. The plain solve is one robust Levenberg–Marquardt solve over
-//! the observations its caller gives it, with no schedule; the decision steps
+//! the observations its caller gives it; the decision steps
 //! read its residuals and choose what the next solve is given: the noise
 //! estimate, the image classes, the mismatch test and the track test. The
 //! resection of stuck images, in [`resection`], moves the poses those steps
@@ -15,8 +15,8 @@
 use nalgebra::{UnitQuaternion, Vector3};
 
 use super::{
-    bundle_adjust_staged, check_inputs, check_length, BaCameras, BaInputError, BaSchedule,
-    BundleAdjustment, FreePointPolicy, ImagePriorOptions, PointConstraints,
+    check_inputs, check_length, solve_rounds, BaCameras, BaInputError, BundleAdjustment,
+    FreePointPolicy, ImagePriorOptions, PointConstraints,
 };
 use crate::numeric::median_in_place;
 use crate::progress::Progress;
@@ -72,50 +72,160 @@ impl BundleSolveOptions {
 }
 
 /// One robust Levenberg–Marquardt solve over the observations `included`
-/// marks, at a soft-L1 loss scale of `options.loss_scale_sigmas · sigma_px`.
+/// marks, at a soft-L1 loss scale of `options.loss_scale_sigmas · sigma_px`,
+/// over images taken through one or more cameras.
 ///
-/// It runs no schedule: nothing is trimmed between rounds, no point is dropped
-/// for a short track and no point is re-triangulated. The one inclusion
-/// decision it makes is the guard, read once from the residuals at the start:
-/// an included observation at or over `options.guard_sigmas · sigma_px` is set
-/// aside, and with the default `f64::INFINITY` none is. An observation with no
-/// valid residual at the start, whose point is not finite, does not project or
-/// is not in front of its camera, cannot take part and is left out as
-/// [`bundle_adjust`](super::bundle_adjust)'s trim leaves it out. A protected
-/// observation passes the guard and the validity tests as it passes the
-/// kernel's trim, but only where it is included. An observation
-/// `guard_spared` marks passes the guard alone: it is still left out where
-/// it cannot take part, and it is solved at the loss scale every other
-/// observation is, so `guard_spared` keeps an included observation in a
-/// solve whose start puts it far off without weighting it otherwise. `None`,
-/// or a mask with no `true`, spares none. Points at infinity take part as
-/// they do in the kernel.
+/// `cameras` holds the camera list and, per image, the index of the camera
+/// that took it; [`BaCameras::shared`] is the single-camera case. Every
+/// observation is projected and differentiated through the camera of its own
+/// image, and each camera keeps its own lens block in the reduced system, so
+/// two cameras' lens parameters couple only through the poses and points they
+/// both observe. Where [`BaCameras::image_adjustments`] gives an image an
+/// intrinsic adjustment, its observations are read through its camera with
+/// that adjustment applied, and the adjustment is held unless a per-image
+/// release below moves it. Poses and points are refined in place.
 ///
-/// Every other argument is the kernel's and means what it means there.
-/// The result is the kernel's: [`super::FinalRound::kept`] is the set the solve
-/// ran over, the given set less the guard's and the invalid residuals, and
-/// [`BundleAdjustment::residual_norms`] covers every supplied observation,
-/// included or not, at the state the solve returned. Under a per-image release
-/// whose prior widths are derived, the solve runs twice over that set, the
-/// second time under widths derived from the first, as the kernel runs a
-/// one-round schedule; the second run reads the guard no more and leaves out
-/// only what is no longer valid.
+/// No point is dropped for a short track and no point is re-triangulated. The one inclusion decision the solve makes
+/// is the guard, read once from the residuals at the start: an included
+/// observation at or over `options.guard_sigmas · sigma_px` is set aside, and
+/// with the default `f64::INFINITY` none is. An observation with no valid
+/// residual at the start, whose point is not finite, does not project or is
+/// not in front of its camera, cannot take part and is left out. A protected
+/// observation passes the guard and the validity tests, but only where it is
+/// included. An observation `guard_spared` marks passes the guard alone: it is
+/// still left out where it cannot take part, and it is solved at the loss
+/// scale every other observation is, so `guard_spared` keeps an included
+/// observation in a solve whose start puts it far off without weighting it
+/// otherwise. `None`, or a mask with no `true`, spares none.
 ///
-/// With every observation included and no guard, the call is the kernel's
-/// one-round schedule `(∞, loss_scale_sigmas · sigma_px)` at a `min_track` of
-/// at most one, bit for bit, wherever the prior widths are not derived. Over
-/// the observations such a round kept at any `min_track`, it is that round,
-/// bit for bit.
+/// The result's [`FinalRound::kept`](super::FinalRound::kept) is the set the
+/// solve ran over, the given set less the guard's and the invalid residuals,
+/// and [`BundleAdjustment::residual_norms`] covers every supplied observation,
+/// included or not, at the state the solve returned: `+∞` where invalid, and
+/// everywhere, with the state passed through, when fewer than
+/// `options.min_obs` observations, finite and direction alike, are left to
+/// solve over. Under a per-image release whose prior widths are derived, the
+/// solve runs twice over that set, the second time under widths derived from
+/// the first ([`BundleAdjustment::rounds`] has an entry for each); the second
+/// run reads the guard no more and leaves out only what is no longer valid.
 ///
-/// `progress` is the kernel's: one round's phase, values and iteration count,
-/// polled for cancellation where the kernel polls it. A stopped solve returns
-/// the state it reached.
+/// `point_at_infinity` optionally marks per-point directions: a marked row of
+/// `points` is a world-frame direction (normalized on input and output) whose
+/// observations depend on rotation and camera model only — see "Points at
+/// infinity" in `specs/core/geometry/bundle-adjustment.md`. An absent mask is an
+/// all-`false` mask, which reduces the solve to the finite-only one.
+///
+/// `constraints` optionally states a constraint per point (free, ranged or
+/// held) and what the ranged ones are held at; an absent one is every point
+/// free. `free_points` says whether a free point is solved in inverse depth and
+/// its representation decided at the end of the solve, on the point-or-bearing
+/// test at the noise level the final round's residuals measure. See "Point
+/// constraints" in
+/// `specs/core/geometry/bundle-adjustment.md`. The default policy crosses;
+/// under [`FreePointPolicy::NO_CROSS`] every free point keeps the representation
+/// it is handed in. Absent constraints and all-free ones are the same solve to
+/// the bit.
+///
+/// `protected` optionally marks per-observation protection (parallel to the
+/// observation arrays): an included protected observation passes the guard
+/// whatever its residual and is solved at the wider loss scale
+/// `protected_loss_scale · loss_scale` (bounded pull, never set aside nor
+/// dominating). See "Protected observations" in
+/// `specs/core/geometry/bundle-adjustment.md`. An absent or all-`false` mask
+/// reproduces the unprotected behavior bit for bit.
+///
+/// `opt_f` releases each camera's focal (SIMPLE_PINHOLE, EQUIDISTANT_FISHEYE,
+/// SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE and SFMTOOL_PINHOLE — the models
+/// this kernel's analytic focal column `(u − cx)/f` is exact for), `opt_k1`
+/// each camera's radial coefficient (SIMPLE_RADIAL_FISHEYE only, the one model
+/// carrying it), and `opt_bspline` each camera's radial spline coefficients
+/// (SFMTOOL_FISHEYE and SFMTOOL_PINHOLE, the two carrying a spline). Each is a
+/// request to every camera, decided per camera: a camera whose model the
+/// release is not exact for keeps that parameter fixed, never a half-modeled
+/// DOF, while the others release theirs. The binding rejects such a model
+/// loudly instead. `opt_pp` releases each camera's principal point, on every
+/// model: every model projects as `u = fx·x_d + cx`, `v = fy·y_d + cy` with a
+/// distorted coordinate that does not read the principal point, so its columns
+/// are the identity, exact everywhere, and it needs no focal release beside it.
+/// A candidate step whose principal point is not finite or leaves the image
+/// (`cx` outside `[0, width]`, `cy` outside `[0, height]`) is rejected whole
+/// and re-damped. [`BaCameras::releases`] narrows the four flags camera by
+/// camera, so a solve can release one camera's lens and hold another's.
+/// `opt_k1` and `opt_bspline` are exclusive on any one camera
+/// (no model carries both parameters). Callers stage the releases — fixed →
+/// `opt_f` → `opt_f` plus the model's distortion release — so the distortion
+/// is released on a focal that has already settled.
+///
+/// `opt_image_f` and `opt_image_pp` release each image's intrinsic adjustment:
+/// its focal scale (on the models `opt_f` admits) and its principal-point
+/// offset (on every model), narrowed per camera by
+/// [`super::CameraRelease::image_focal`] and [`super::CameraRelease::image_principal_point`].
+/// A camera that releases a per-image parameter holds its shared value of the
+/// same kind during the solve, so asking for both is the per-image release
+/// alone. Each image is held toward the mean adjustment of its camera's images
+/// in the round by a Gaussian prior whose widths `image_prior` chooses (`None`
+/// for [`ImagePriorOptions::default`], which derives them from the solve), and
+/// after every round the camera takes that mean while each image keeps its
+/// difference from it, which leaves every image's intrinsics as they were. The
+/// focal scale `s` is solved, held and re-centred as its logarithm
+/// `t = ln(1 + s)`, since a focal scale is multiplicative: the mean it is held
+/// toward and re-centred by is the mean of `t`, the geometric mean of `1 + s`.
+/// It is stored and returned as `s`.
+/// The solved adjustments come back in [`BundleAdjustment::image_adjustments`]
+/// and each camera's widths in [`BundleAdjustment::image_priors`]. With
+/// neither flag on, or no camera releasing either, the solve is the one before
+/// these flags existed, bit for bit. See "The per-image release" in
+/// `specs/core/geometry/bundle-adjustment.md`.
+///
+/// `opt_image_radial_bspline` and `opt_image_rolling_shutter` release each
+/// image's radial correction and rolling-shutter rates, on an
+/// `SFMTOOL_PINHOLE` camera (the radial correction only where its spline domain
+/// end is positive and finite), narrowed per camera by
+/// [`super::CameraRelease::image_radial_bspline`] and
+/// [`super::CameraRelease::image_rolling_shutter`]. A camera that releases its rates
+/// needs its entry of [`BaCameras::rolling_shutter_scanlines`], which the solve
+/// reads them on, and the solve refuses one without. Each image's correction
+/// and rates are held toward their camera's mean by the same prior, with their
+/// own widths, and that mean is held, per component, at its value at the start
+/// of each round by a stiff prior: the camera's spline and the mean radial
+/// correction move the images' splines alike, and the mean rate is nearly
+/// indistinguishable from a stretch of the scene. After each round the mean
+/// radial correction is moved into the camera's spline, which changes no
+/// image's intrinsics. With neither flag on, or no camera releasing either, the
+/// solve is the one before these flags existed, bit for bit. See "The
+/// per-image corrections" in `specs/core/geometry/bundle-adjustment.md`.
+///
+/// `progress` is where the rounds and the LM iterations inside them are
+/// reported: a first message naming the count of given observations, the loss
+/// scale and a finite guard, then one phase per round with an iteration count
+/// under it. Each round also reports, as [`Progress::value`]s, the
+/// observations it kept ([`super::KEPT_VALUE`]), its noise level where a
+/// per-image release weighs a prior at one ([`super::NOISE_VALUE`]), and the
+/// cost its damping ladder compares before its first iteration and after each
+/// ([`super::COST_VALUE`]), for a caller comparing two solves as they run. It
+/// is also how this call is asked to stop, which it is between rounds, between
+/// iterations and inside each rung of an iteration's damping ladder, before
+/// the rung writes any state; a stopped solve returns the state it had reached
+/// rather than an error, and the caller asks `Progress::is_cancelled` again to
+/// find out. Pass `&Progress::none()` to report nothing and never stop: every
+/// method on it is a branch on a null sink, so the solve runs exactly as it
+/// does with a sink.
 ///
 /// # Errors
 ///
-/// The kernel's [`BaInputError`] for each of its own checks, and, before
-/// anything moves, [`BaInputError::Length`] when `included` or `guard_spared`
-/// is not as long as `obs_img`, [`BaInputError::SolveSetting`] when `sigma_px`,
+/// A [`BaInputError`], before anything is moved, when an array's length does
+/// not match what it is parallel to (`trans`, [`BaCameras::image_camera`] and
+/// [`BaCameras::image_adjustments`] to `quats`; `obs_pt`, `uv`, `included`,
+/// `protected` and `guard_spared` to `obs_img`; `point_at_infinity` and each
+/// array of `constraints` to `points`; [`BaCameras::releases`] and
+/// [`BaCameras::rolling_shutter_scanlines`] to [`BaCameras::cameras`]), when
+/// an index is out of range (an `image_camera` entry, an `obs_img` or `obs_pt`
+/// entry, an image a constraint's reference names), when the camera list is
+/// empty, a camera or image adjustment is one the projection cannot apply, a
+/// camera releases its rates with no scanlines setting, a ranged point's
+/// distance is not strictly positive or its finite distance names no image to
+/// measure from, or the trend's support weight is not positive and finite;
+/// and [`BaInputError::SolveSetting`] when `sigma_px`,
 /// `options.loss_scale_sigmas` or their product is not positive and finite,
 /// and [`BaInputError::GuardSigmas`] when `options.guard_sigmas` is not
 /// positive.
@@ -184,14 +294,7 @@ pub fn bundle_adjust_solve(
     // An all-`false` protection mask is exactly no mask, as in the kernel.
     let protected = protected.filter(|m| m.iter().any(|&b| b));
     let guard_spared = guard_spared.filter(|m| m.iter().any(|&b| b));
-    // One round whose trim is the guard. The staged loop caps a trim at the
-    // invalid residual, so an infinite guard, or one whose product overflows,
-    // leaves out only the residuals that are not valid.
-    let round = [BaSchedule {
-        trim_px: options.guard_sigmas * sigma_px,
-        loss_scale,
-    }];
-    Ok(bundle_adjust_staged(
+    Ok(solve_rounds(
         cameras.cameras,
         &cameras.image_camera,
         cameras.image_adjustments.as_deref(),
@@ -218,13 +321,14 @@ pub fn bundle_adjust_solve(
         opt_image_radial_bspline,
         opt_image_rolling_shutter,
         &image_prior.copied().unwrap_or_default(),
-        &round,
-        Some(included),
+        included,
         guard_spared,
+        // The guard in pixels. The rounds cap it at the invalid residual, so
+        // an infinite guard, or one whose product overflows, leaves out only
+        // the residuals that are not valid.
+        options.guard_sigmas * sigma_px,
+        loss_scale,
         options.max_iters,
-        // No track is dropped: with no survivor count to meet, every kept
-        // observation stays.
-        0,
         options.min_obs,
         progress,
     ))

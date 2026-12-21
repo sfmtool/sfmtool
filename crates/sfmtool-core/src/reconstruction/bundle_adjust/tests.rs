@@ -24,7 +24,6 @@ use crate::reconstruction::data::{
 
 use super::*;
 use crate::geometry::rotation_only::test_scenes::similarity_residuals;
-use crate::geometry::DEFAULT_SCHEDULE;
 
 mod corrections;
 
@@ -952,39 +951,6 @@ fn an_unposed_table_is_refused() {
         bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none()).err(),
         Some(BundleAdjustError::NoPosedImages)
     );
-}
-
-#[test]
-fn a_round_with_a_trim_or_a_loss_scale_out_of_range_is_refused() {
-    let round = |trim_px: f64, loss_scale: f64| BaSchedule {
-        trim_px,
-        loss_scale,
-    };
-    assert_eq!(check_schedule(&DEFAULT_SCHEDULE), Ok(()));
-    assert_eq!(check_schedule(&[round(f64::INFINITY, 1000.0)]), Ok(()));
-    for trim_px in [0.0, -4.0, f64::NEG_INFINITY] {
-        assert_eq!(
-            check_schedule(&[round(50.0, 5.0), round(trim_px, 1.0)]),
-            Err(BundleAdjustError::ScheduleTrim { round: 2, trim_px })
-        );
-    }
-    assert!(matches!(
-        check_schedule(&[round(f64::NAN, 1.0)]),
-        Err(BundleAdjustError::ScheduleTrim { round: 1, .. })
-    ));
-    for loss_scale in [0.0, -1.0, f64::INFINITY] {
-        assert_eq!(
-            check_schedule(&[round(4.0, loss_scale)]),
-            Err(BundleAdjustError::ScheduleLossScale {
-                round: 1,
-                loss_scale
-            })
-        );
-    }
-    assert!(matches!(
-        check_schedule(&[round(4.0, f64::NAN)]),
-        Err(BundleAdjustError::ScheduleLossScale { round: 1, .. })
-    ));
 }
 
 #[test]

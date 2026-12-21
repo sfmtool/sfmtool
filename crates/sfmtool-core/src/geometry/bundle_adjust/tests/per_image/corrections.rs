@@ -54,7 +54,7 @@ fn run_corrections(
     release: CameraRelease,
     scanlines: Option<RollingShutterScanlines>,
     prior: Option<&ImagePriorOptions>,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
     run_corrections_to(
         s,
@@ -63,7 +63,7 @@ fn run_corrections(
         release,
         scanlines,
         prior,
-        schedule,
+        options,
         Some(SplineTrendOptions::default()),
         &Progress::none(),
     )
@@ -79,7 +79,7 @@ fn run_corrections_to(
     release: CameraRelease,
     scanlines: Option<RollingShutterScanlines>,
     prior: Option<&ImagePriorOptions>,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
     trend: Option<SplineTrendOptions>,
     progress: &Progress<'_>,
 ) -> Result<BundleAdjustment, BaInputError> {
@@ -91,7 +91,7 @@ fn run_corrections_to(
     };
     let releases = [release];
     let scanlines = [scanlines];
-    bundle_adjust(
+    solve_every(
         &BaCameras {
             cameras: std::slice::from_ref(start),
             image_camera: Cow::Owned(vec![0; n_img]),
@@ -120,10 +120,7 @@ fn run_corrections_to(
         true,
         true,
         prior,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         progress,
     )
 }
@@ -305,7 +302,7 @@ fn planted_corrections_are_recovered_under_rows_and_under_columns() {
             CORRECTIONS,
             Some(scanlines),
             None,
-            &DEFAULT_SCHEDULE,
+            &settings(),
         );
         let (err_e, size_e) = rms_error(&out.image_adjustments, &planted, |a| {
             a.radial_bspline.to_vec()
@@ -392,7 +389,7 @@ fn the_camera_spline_takes_a_common_radial_correction() {
         release,
         None,
         None,
-        &DEFAULT_SCHEDULE,
+        &staged(),
         None,
         &Progress::none(),
     )
@@ -470,7 +467,7 @@ fn the_mean_rate_is_held_at_its_start() {
         release,
         Some(scanlines),
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let mean = mean_of(&out.image_adjustments, |a| a.rolling_shutter);
     for k in 0..3 {
@@ -514,7 +511,7 @@ fn the_derived_widths_recover_planted_spreads() {
         CORRECTIONS,
         Some(scanlines),
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let prior = out.image_priors[0].expect("a per-image release");
     assert!(prior.derived);
@@ -539,12 +536,15 @@ fn the_derived_widths_recover_planted_spreads() {
 
 #[test]
 fn corrections_that_do_not_vary_derive_the_floor() {
-    // Every image through the camera itself: the spreads round to nothing,
-    // and both widths are the floor.
+    // Every image through the camera itself, on nearly exact pixels: the
+    // spreads round to nothing, and both widths are the floor. (The solve
+    // derives its widths once, from its first round under the loose prior,
+    // where the corrections take up the pixel noise: at 0.3 px of noise they
+    // spread 3.7e-4, over the floor of 1e-4.)
     let truth = spline_pinhole();
     let scanlines = RollingShutterScanlines::Columns;
     let planted = vec![IntrinsicAdjustment::default(); 30];
-    let mut s = per_image_scene_on(&truth, Some(scanlines), 30, 400, &planted, 0.3, 21, |_| 60);
+    let mut s = per_image_scene_on(&truth, Some(scanlines), 30, 400, &planted, 0.02, 21, |_| 60);
     perturb_poses(&mut s);
     let out = run_corrections(
         &mut s,
@@ -553,7 +553,7 @@ fn corrections_that_do_not_vary_derive_the_floor() {
         CORRECTIONS,
         Some(scanlines),
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let floor = ImagePriorOptions::default().floor;
     let prior = out.image_priors[0].expect("a per-image release");
@@ -586,7 +586,7 @@ fn fixed_widths_cover_the_corrections() {
         CORRECTIONS,
         Some(scanlines),
         Some(&options),
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let prior = out.image_priors[0].unwrap();
     assert!(!prior.derived);
@@ -672,10 +672,7 @@ fn a_radial_correction_that_would_fold_its_spline_is_kept_monotone() {
         release,
         None,
         Some(&options),
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 10.0,
-        }],
+        &settings_at(10.0, f64::INFINITY),
     );
     let (c_out, _) = spline_of(&out.cameras[0]);
     for (i, a) in out.image_adjustments.iter().enumerate() {
@@ -756,10 +753,7 @@ fn rates_far_from_the_identity_are_refused() {
         release,
         Some(scanlines),
         Some(&options),
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 10.0,
-        }],
+        &settings_at(10.0, f64::INFINITY),
     );
     for (i, a) in out.image_adjustments.iter().enumerate() {
         let c = out.cameras[0]
@@ -795,9 +789,9 @@ fn correction_flags_with_nothing_released_per_image_change_nothing() {
         IMAGE_PP,
         Some(RollingShutterScanlines::Rows),
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
-    let out_b = run_image(&mut b, &truth, &[], IMAGE_PP, None, &DEFAULT_SCHEDULE);
+    let out_b = run_image(&mut b, &truth, &[], IMAGE_PP, None, &settings());
     assert_bitwise_equal(&a, &out_a, &b, &out_b);
     assert_eq!(out_a.cameras, out_b.cameras);
     assert_eq!(out_a.image_adjustments, out_b.image_adjustments);
@@ -824,15 +818,7 @@ fn corrections_on_another_model_are_held() {
     let mut a = scene.clone();
     let mut b = scene.clone();
     let rows = Some(RollingShutterScanlines::Rows);
-    let out_a = run_corrections(
-        &mut a,
-        &truth,
-        &[],
-        CORRECTIONS,
-        rows,
-        None,
-        &DEFAULT_SCHEDULE,
-    );
+    let out_a = run_corrections(&mut a, &truth, &[], CORRECTIONS, rows, None, &settings());
     let out_b = run_corrections(
         &mut b,
         &truth,
@@ -840,7 +826,7 @@ fn corrections_on_another_model_are_held() {
         CameraRelease::HELD,
         rows,
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     assert_bitwise_equal(&a, &out_a, &b, &out_b);
     assert_eq!(out_a.image_priors, vec![None]);
@@ -865,7 +851,7 @@ fn releasing_rates_without_a_scanlines_setting_is_refused() {
         CORRECTIONS,
         None,
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
         Some(SplineTrendOptions::default()),
         &Progress::none(),
     );
@@ -906,7 +892,7 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
             CORRECTIONS,
             Some(RollingShutterScanlines::Rows),
             None,
-            &DEFAULT_SCHEDULE,
+            &settings(),
             Some(SplineTrendOptions::default()),
             progress,
         )
@@ -949,7 +935,8 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
     }
 
     let rounds = rounds.into_inner().unwrap();
-    assert_eq!(rounds.len(), DEFAULT_SCHEDULE.len());
+    // The derived prior runs the solve's round twice.
+    assert_eq!(rounds.len(), 2);
     // The result keeps what each round said: its kept observations, its noise
     // level, and its first and last cost.
     assert_eq!(heard_out.rounds.len(), rounds.len());
