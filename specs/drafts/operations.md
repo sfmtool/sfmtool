@@ -1,0 +1,1441 @@
+# Operations: one definition per primitive, on every surface
+
+**Status:** Draft. New; would change
+[gui/edits/README.md](../gui/edits/README.md),
+[gui/mcp-server.md](../gui/mcp-server.md),
+[gui/background-tasks.md](../gui/background-tasks.md),
+[python-bindings.md](../python-bindings.md) and
+the `xform` step specs such as
+[cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
+Nothing in it is built. Decided by the maintainer: an
+**operation** (an *op*) is defined once, in Rust, and every surface (Rust
+callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
+is derived from that definition; an op's settings are described by a small
+crate low in the dependency graph, `sfmtool-params`, which also holds a
+**property sheet** model independent of egui; settings (*params*) are kept
+apart from the objects an op reads and writes (*ports*); an op family with an
+**op choice** parameter replaces closed enums such as `RefineNormalsStep`;
+ops can be assembled into **pipelines** stored as data; the work goes one op
+at a time, starting with the normal steps and Refine All Normals; and
+*params* is the name for the parameters provided to an op, beside the
+glossary's `*Options` suffix for settings structs; and the viewer's
+`background::Operation` is replaced by `Op`, so every task its background
+queues run is an op, which also settles the word *operation*, since no
+second type of that name is left; and an op outputs **values**, named and
+typed measurements of its run described in the same schema language as its
+params, from which the sentence a person reads is built. Also decided: an
+op says where each figure it used came from, read in its run or taken from
+its input's stored state; a pipeline step records every param's value and
+source; a value that a run can leave null binds to a required field only
+with a fallback, and is otherwise refused before the run; and a value the
+earlier step did not produce although its schema says it always does is an
+error before the step that binds it runs. Decided by the maintainer:
+**field type** names what the schema says a param or value field holds,
+and the **field type system** is the set of field types and the rules that
+check a value against its field. Following from that name rather than
+decided apart from it, the draft calls the enum of objects a port holds
+`ObjectType`, not `ObjectKind`, so that fields and ports use one word. Which
+field types there are, beyond that name, is proposed, not decided. How an op
+knows that object
+state derived from a measurement, such as the stored colour test, no longer
+describes its input is open, and so is how the command line spells a
+binding. Several names and details,
+listed under [Open questions](#open-questions), are not decided.
+
+## Purpose
+
+A primitive such as "turn every point's patch to its masked-plane normal" is
+written once in `sfmtool-core` and then written again, by hand, for each place
+a person or a program can ask for it: a Python binding, an `sfm xform` flag, a
+viewer menu entry, a background job, an MCP tool with its JSON schema, and an
+Action Log line. Each copy chooses its own subset of the settings, its own
+refusals and its own summary sentence, and the copies drift. This draft
+proposes that each primitive becomes an **op**: one Rust type that states its
+settings, its inputs and outputs, its preconditions and what it produces, and
+from which every surface takes what it needs. A reader who has seen only the
+`sfm` command line can think of an op as one `sfm xform` step that the viewer,
+MCP and Python also see, with the same settings and the same name.
+
+## What one operation costs today
+
+Refine All Normals is the worked example. It turns the patch of every finite
+point to the normal one of the bench's normal steps finds
+([core/bench/refine-normals.md](../core/bench/refine-normals.md),
+[gui/edits/refine-all-normals.md](../gui/edits/refine-all-normals.md)). It is
+stated in all these places:
+
+| Layer | Where | What it restates |
+|-------|-------|------------------|
+| Core | [`bench/refine_normals.rs`](../../crates/sfmtool-core/src/bench/refine_normals.rs) | `RefineNormalsOptions { step, point_indexes }`, the closed enum `RefineNormalsStep { GrownPlane, PairwiseFlow, MaskedPlane }` with its `fit()` and `check()`, `refine_normals(recon, images, pool, options, progress)`, and the summary sentence it reports as progress |
+| Python binding | [`sfmtool-py/src/bench/refine_normals.rs`](../../crates/sfmtool-py/src/bench/refine_normals.rs) | `method` as a string (`"masked_plane"`, `"grown_plane"`, `"pairwise_flow"`, exported as `REFINE_NORMALS_METHODS`), about sixty keyword settings flattened from the steps' options structs, and the refusal of a keyword the chosen step does not take |
+| `sfm xform` step | [`xform/_refine_normals.py`](../../src/sfmtool/xform/_refine_normals.py) | `RefineNormalsTransform(method, colour_reading)`, its `required_feature_source = "embedded_patches"` and `reads_photographs = True` attributes, its own patch-frame refusal, and `_summary`, a third summary sentence |
+| `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
+| `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared photograph cache to every step with `reads_photographs` |
+| Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`: its name, cancellable, kind, queue and lock |
+| Viewer edit | [`state/edits/refine_all_normals.rs`](../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs) | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain, the version label), and `refine_summary`, the Action Log's sentence |
+| MCP catalog | [`mcp/tools/catalog/edit.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/edit.rs) | the `refine_all_normals` entry: a hand-written description and JSON schema with `reconstruction_label` and `method`, and its examples |
+| MCP parse | [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs) | `"refine_all_normals" => Command::RefineAllNormals { .. }` and `refine_all_normals_step`, which maps `method` onto the viewer enum |
+| MCP dispatch | [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs), [`mcp/edit.rs`](../../crates/sfm-explorer/src/mcp/edit.rs) | the `Command::RefineAllNormals` variant, its dispatch arm, and `edit::refine_all_normals`, which resolves the label and answers with a version or a background handle |
+| MCP log | [`mcp/logged.rs`](../../crates/sfm-explorer/src/mcp/logged.rs) | three `match` arms: the wire name, the label the call targets, and the Action Log kind |
+| Scene tree | [`scene_graph/menus.rs`](../../crates/sfm-explorer/src/scene_graph/menus.rs) | `show_refine_normals_entry`: the greyed entry with the refusal as its hover text, or a submenu of the three steps with a hover sentence for each |
+
+Each surface exposes a different part of the settings:
+
+- **Core** takes the whole of each step's options struct and `point_indexes`.
+- **The Python binding** takes `method`, `point_indexes`, `colour_reading`
+  and the Grown Plane and Pairwise Flow options flattened into one keyword
+  list; the masked fit itself runs at its defaults.
+- **`sfm xform`** takes `method` and `colour_reading` and nothing else.
+- **MCP** takes `method` only.
+- **The viewer** offers each step at its defaults, one submenu entry per step.
+
+No viewer surface edits the settings of Refine All Normals or of the three
+steps it can run. The only normal-step settings the viewer edits at all are
+Track View's two boxes, *pieces per axis* and *piece overlap (%)*, which
+*Finite Diff Normal* and *Grid Plane Normal* read
+([`track_view/body/mod.rs`](../../crates/sfm-explorer/src/track_view/body/mod.rs)),
+and those were written by hand for those two buttons.
+
+The same pattern repeats for every whole-reconstruction viewer edit. Thirteen
+`AppState::*_job` methods in
+[`state/edits`](../../crates/sfm-explorer/src/state/edits.rs) and its submodules build a background
+edit's job, and each restates the target resolution, the refusal, the
+materialisation of pending point edits, the `PointMap` chain, the version
+label and the summary, and, where it reads photographs, their decode.
+
+There is a precedent for a fix. `Progress`, in
+[`sfmtool-progress`](../../crates/sfmtool-progress/src/lib.rs), is a small
+crate with no dependency but `std`, used by the format crates, core, the
+bindings and the viewer alike, so that phases, counts and cancellation are
+written once and every layer reads them the same way. This draft proposes the
+same for settings, and an op layer above core that uses it.
+
+## `sfmtool-params`: describing settings
+
+`sfmtool-params` is a crate placed as low as `sfmtool-progress`: it depends on
+`std` and `serde_json` and on no sfmtool crate, so the format crates, core and
+everything above can use it. A companion proc-macro crate holds the derive.
+
+The derive goes directly on core's existing `*Options` structs, so that a
+setting's default and its doc comment have one home.
+
+*Params* is the name for the parameters provided to an operation, decided by
+the maintainer: the crate `sfmtool-params`, the `Params` derive and trait,
+and `Op::Params`. This does not change the glossary's `*Options` and
+`*Params` rows ([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"), which
+govern the suffix of a struct's name. A core settings struct keeps the
+`*Options` suffix and derives `Params`, `Op::Params` is bound to such a
+struct, and no new settings struct is named `*Params`. Step 1 of the
+[migration plan](#migration-plan) adds a glossary row for **params (of an
+operation)** saying this, and reads the `*Options` row's "not `*Params`" as
+being about struct suffixes.
+
+```rust
+/// How the grown plane normal runs (abridged; the attributes are examples).
+#[derive(Debug, Clone, Params)]
+pub struct GrownPlaneNormalOptions {
+    /// Side of the first window, grid px, centred on the grid's centre
+    /// sample, from 1 to 2048. 7.
+    #[param(range = 1..=2048)]
+    pub spot_window: u32,
+    /// A weakest-direction `σ` above this, degrees, is reported as low
+    /// confidence. 3.67.
+    #[param(unit = "deg", range = 0.0..=90.0, advanced)]
+    pub low_confidence_sigma_deg: f64,
+    /// The reading the step ends with, and the reference-view rule's grazing
+    /// gate and sampler (`localize`).
+    #[param(group)]
+    pub fit: FitOptions,
+    // …
+}
+```
+
+Field attributes include a range, a unit, a log scale, `advanced` (shown in
+the sheet's collapsed section) and `skip` (not a setting, such as per-track
+state). Each field has a **field type**, listed in
+[Field types](#field-types).
+
+The crate converts a settings value to and from a dynamic JSON-like value, so
+a surface that speaks JSON (MCP, a pipeline file, Python dictionaries) needs no
+code per op, and checks a value against the schema with messages that name the
+field.
+
+It also holds the **property sheet model**: rows, groups, the advanced
+section, show-if conditions (a row shown only when another field has a given
+value) and validation messages, built from a schema and a value, with edits
+applied back to the value. The model knows nothing of egui. The first renderer
+is an egui one in `sfm-explorer`; another (a web page, a terminal) could read
+the same model later.
+
+### Field types
+
+A **field type** is what the schema says a param or value field holds. It is not the field's Rust type: a field whose Rust type is
+`[f64; 4]` can have field type `Rotation`, and two fields of one Rust type
+can have different field types. This draft says "Rust type" wherever the
+Rust type of a struct field is meant. The **field type system** is the set
+of field types and the rules that check them: a value bound from an earlier
+step fits a field only where its field type, unit, quantity and frame are
+the field's, and a literal or a bound value is checked against the field's
+range and form
+([A bound value that is missing](#a-bound-value-that-is-missing)).
+
+The field types are:
+
+- bool, integer, float, string, enum;
+- a struct, shown as a group;
+- an optional value and a list;
+- a **tagged variant**: an enum whose variants carry their own fields, written
+  as `{ "kind": …, …fields }`;
+- an **op choice**, an op from a family together with that op's own settings
+  ([Op families and op choice](#op-families-and-op-choice));
+- the **geometric** field types below;
+- an **element reference** and its set form, a param that names an image, a
+  camera or a point of an input
+  ([Params that name an element](#params-that-name-an-element));
+- a **path** ([Paths](#paths)).
+
+#### Geometric field types
+
+`sfmtool-params` keeps no dependency but `std` and `serde_json`, so it does
+not use nalgebra. A geometric field type is stored as fixed-size float
+arrays with a stated meaning, and core converts it to its nalgebra type where
+it computes. Quaternions are WXYZ,
+scalar first, as [formats/camrig-file-format.md § Coordinate and quaternion
+conventions](../formats/camrig-file-format.md#coordinate-and-quaternion-conventions)
+states for `.camrig` and `.sfmr`.
+
+| Field type | Stored form | Core type | A use today |
+|------------|-------------|-----------|-------------|
+| `Point3` | `[x, y, z]` | `nalgebra::Point3<f64>` | none as a setting today |
+| `Vector3` | `[x, y, z]` | `nalgebra::Vector3<f64>` | `sfm xform --translate X,Y,Z` (`TranslateTransform`) |
+| `Direction3` | a unit `[x, y, z]`, normalised on input; a zero vector is refused | `nalgebra::Vector3<f64>` | the axis of `sfm xform --rotate`: `RotateTransform` normalises it, and `Se3Transform::from_axis_angle` refuses a zero axis |
+| `Rotation` | a unit quaternion `[w, x, y, z]` | `RotQuaternion` | `sfm xform --rotate AXISX,AXISY,AXISZ,ANGLE`, the angle with a `deg` or `rad` suffix (`_parse_rotate` and `parse_angle` in [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py)) |
+| `Pose` | a rotation and a translation, `{ "rotation_wxyz": [w, x, y, z], "translation": [x, y, z] }` | `RigidTransform` | Move Camera: `move_camera(recon, image, world_from_camera)` in [`move_camera.rs`](../../crates/sfmtool-core/src/reconstruction/move_camera.rs) takes an `Se3Transform` and does not read its scale, and the wire's `move_camera_image` sends `world_from_camera` as `rotation_wxyz` and `translation`. As a `Pose` it carries no scale |
+| `Similarity` | a rotation, a translation and a scale, `{ "rotation_wxyz", "translation", "scale" }`, applied as `p' = scale · (R · p) + t` | `Se3Transform`, which despite its name holds a scale ([`se3_transform.rs`](../../crates/sfmtool-core/src/geometry/se3_transform.rs)) | the wire's `set_reconstruction_transform`, whose `transform` is this stored form exactly; as a value, the fitted transform of alignment, `RobustSimilarity::transform` from `fit_robust_similarity` ([`robust_similarity.rs`](../../crates/sfmtool-core/src/analysis/alignment/robust_similarity.rs)); `--rotate`, `--translate` and `--scale` each build an `Se3Transform` today |
+| `Matrix { rows, cols }` | `rows × cols` floats, row-major | `nalgebra::Matrix3<f64>` and the like | mostly values: `FundamentalEstimate::f_matrix`, `RayEssential::e_matrix` and `HomographyEstimate::h_matrix` in core's `geometry` module; none is an op's value today |
+| `Point2` | `[x, y]` in pixels, origin at the image's top-left, `x` right, `y` down, the centre of the pixel in column `x` and row `y` at `(x + 0.5, y + 0.5)` ([formats/sfmr-file-format.md § Pixel space](../formats/sfmr-file-format.md#pixel-space)) | `[f64; 2]` | the `pixel` of Create Track at Pixel (`build_track_at_pixel`) and Find Nearby Tracks (`find_nearby_tracks`), in the image their `image` names |
+
+**One stored form, several entry forms.** JSON, pipelines and Python always
+carry the stored form, Python as a numpy array of the declared shape. Each
+surface converts the entry forms it accepts into it: a `Rotation` can be
+entered as an axis and an angle, as `--rotate` takes it, as a quaternion, or
+as a 3×3 matrix, and the viewer shows Euler angles for entry and display only,
+never storing them. Input is checked: a quaternion is normalised where its
+norm is within a tolerance of 1 and refused otherwise, and a matrix entered as
+a rotation is checked to be one. Today the wire's `move_camera_image`
+normalises its `rotation_wxyz` on arrival whatever its length, so the
+tolerance is a change there, and core's `move_camera` refuses a rotation whose norm
+is more than `1e-6` from 1 (`MoveCameraError::InvalidPose`).
+
+**Frame.** A geometric field type carries the coordinate frame it is in
+(world, camera or image), as a field carries its unit. A `Pose` or a
+`Similarity` names the two frames it maps between, as `world_from_camera`
+does; the glossary's **`quaternion_wxyz`** and **`rotation_wxyz`** rows
+([GLOSSARY.md](../GLOSSARY.md) § "Camera poses on the wire") keep a
+world-to-camera rotation apart from a camera-to-world one by field name
+today. A length in the world frame is in the reconstruction's
+`world_space_unit`, or in **scene units** where the file names none
+([GLOSSARY.md](../GLOSSARY.md), **world-space unit** / **scene units**). The
+check before a run compares frames as it compares units and quantities, so a
+camera-frame direction does not bind to a world-frame field.
+
+#### Paths
+
+`Path { role, entry, extensions }`, where `role` is `Input` (a file the op
+reads), `Output` (a file it writes) or `Recorded` (a path it stores rather
+than opens), `entry` is a file or a directory, and `extensions` lists the
+extensions it takes. The uses:
+
+- the paths of the files Open reads, `Input` files, which are its param
+  ([Every constant as an op](#every-constant-as-an-op));
+- `report` of `--fill-surface-gaps`, an `Output` file, `.json`. Today it is
+  taken as written, as Python's `Path(report)`, so a relative path is against
+  the process's working directory, and its parent directories are made
+  ([`xform/_fill_surface_gaps.py`](../../src/sfmtool/xform/_fill_surface_gaps.py));
+- `wspath` of `--minimal`, `Recorded`: it is written into the output's
+  `workspace.relative_path` as given, relative to the output's directory, and
+  never resolved
+  ([cli/reconstruction/xform/xform-command.md](../cli/reconstruction/xform/xform-command.md)
+  § "`--minimal wspath=<path>`").
+
+A file that holds an object an op reads, such as the reference `.sfmr` of
+`sfm xform --align-to PATH`, is an input port chosen by its path
+([How each surface handles objects](#how-each-surface-handles-objects)), not
+a `Path` param.
+
+The viewer shows a file dialog for an `Input` or `Output` path. A pipeline
+file resolves a relative `Input` or `Output` path against the workspace,
+which is a change: `sfm xform` takes such paths against the working
+directory today, and a flag given on the command line still does, being
+resolved before it becomes a pipeline step. A `Recorded` path is never
+resolved. What a pipeline file run outside any workspace takes a relative
+path against is open ([Open questions](#open-questions)). The command line's
+binding shorthand refuses an `@` binding on a field whose field type is
+`Path`, so no path that works today stops working.
+
+#### Pickers in the sheet model
+
+The property sheet model can declare that a field is picked from somewhere,
+without naming a widget: a point from the 3D view, an image from the Image
+Browser, a rotation or a pose by a 3D gizmo, a file from a file dialog. The
+egui renderer maps each to a widget. An element reference is shown as a
+picker rather than a number box. Number boxes and pickers come first; gizmos
+come later.
+
+#### Not field types
+
+An array sized by the data, such as a weight per point or a mask per image,
+is never a param. It is an input port, or a value keyed to an object's
+elements ([Values keyed to an object's elements](#values-keyed-to-an-objects-elements)).
+
+## Params and ports
+
+An op has two sorts of argument, and they are kept apart.
+
+- **Params** are settings: small values that can be written down, edited in a
+  property sheet, serialised into a pipeline, and given defaults.
+- **Ports** are the data the op reads and writes: a reconstruction, a track,
+  a set of images. They are passed by reference and chosen (from the scene, by
+  label, as a Python object, as an earlier step's output), never edited in a
+  sheet.
+
+`sfmtool-params` knows an object's type but nothing of what it holds:
+
+```rust
+#[non_exhaustive]
+pub enum ObjectType {
+    Reconstruction,
+    Track,
+    ImageSet,
+    TriangleMesh,
+    CamRig,
+    PatchFile,
+    // …
+}
+
+pub struct Port {
+    pub name: &'static str,
+    pub object_type: ObjectType,
+    pub doc: &'static str,
+    pub arity: Arity,   // One, Optional or Many
+    pub role: PortRole, // outputs only; see below
+}
+
+pub struct ObjectValue {
+    pub object_type: ObjectType,
+    pub payload: Arc<dyn Any + Send + Sync>,
+}
+```
+
+`ObjectType` is a closed enum rather than a registry of strings because every
+object type lives in this workspace, and a closed enum lets each surface match
+on it exhaustively, so adding an object type shows every place that has to
+handle it. A
+derive over an op's `Inputs` and `Outputs` structs lists its ports. The op's
+typed wrapper downcasts the payloads, so a Rust caller passes and receives
+typed values and never sees `Any`.
+
+There is no triangle mesh type in the workspace today. `TriangleMesh` would
+be the first object type added through this design rather than before it.
+
+### Port roles
+
+The viewer's edits assume that an edit takes the selected reconstruction and
+returns its next version. An output port's **role** states what the output is,
+so that a surface knows what to do with it:
+
+- `Replaces(input)`: the output is the next version of the named input. The
+  viewer pushes it as a version of that node, with its index map.
+- `New`: a new object. The viewer adds a scene node for it.
+
+What a run found, as opposed to an object it made, is not a port: it is the
+op's values ([Values](#values)).
+
+### Params that name an element
+
+A param can name an element of an object on one of the op's input ports: an
+image, a camera or a point. Its field type is
+`ElementRef { port, element: Image | Camera | Point }`, and a set of them is
+`ElementSet { port, element }`. The uses today are Move Camera's `image:
+usize` (`move_camera`), the `image: u32` of Create Track at Pixel and Find
+Nearby Tracks, and, in set form, `RefineNormalsOptions::point_indexes:
+Option<Vec<u32>>`.
+
+- **Across versions**: it follows the index maps from version to version as
+  the selection does
+  ([Every object type is an edited object](#every-object-type-is-an-edited-object)).
+- **Checked**: it is checked in range against the object actually on the
+  port, as core checks it today (`MoveCameraError::ImageOutOfRange`, and
+  `refine_normals` refusing a point index the value does not hold).
+- **By name**: MCP and Python may accept a name that resolves to the index,
+  such as an image's name. The wire's `camera_image` already takes an index
+  or a name (`CameraImageSel` in
+  [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs)).
+- **In the viewer**: a picker rather than a number box
+  ([Pickers in the sheet model](#pickers-in-the-sheet-model)).
+
+A per-element value bound as a selection ([Pipelines](#pipelines)) gives an
+`ElementSet`: the points whose per-point value is above a bound fill a
+`point_indexes` field. The check before the run confirms that the value is
+keyed by the elements the field names, points by points, and that it
+belongs to the object on the field's port; where the value was keyed at an
+earlier version, the runner follows it through the index maps between.
+
+## How each surface handles objects
+
+Each surface implements one trait whose methods match on `ObjectType`:
+
+| Hook | Viewer | MCP | Python | Pipeline runner |
+|------|--------|-----|--------|-----------------|
+| choose an input | a scene picker, defaulting to the selection | a label argument | the Python object passed | a file path, or an earlier step's output |
+| take an output | push a version, or add a node | reply with a handle and a summary | return the object | bind it to the next step, or write it |
+| describe | the tree row and its tooltip | a JSON summary | `__repr__` | a log line |
+
+These implementations live in crates that already depend on core (the viewer,
+the bindings, the runner), so every dependency still points downward.
+
+## Values
+
+Decided by the maintainer: an op outputs **values** as well as objects. An
+op's outputs are of three sorts:
+
+- **Objects**, its output ports, each `Replaces` or `New`
+  ([Port roles](#port-roles)).
+- **Values**: named, typed measurements of the run, small enough to show and
+  to serialise. The tree already computes many and returns them in report
+  structs, for example:
+  - Calibrate Colour Model's held-out leftover,
+    `ColourCalibration::held_out_leftover_stops_rgb`, in stops per channel
+    ([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs));
+  - bundle adjustment's median reprojection residual before and after the
+    solve, `BundleAdjustReport::median_residual_before` and
+    `median_residual_after`, in pixels
+    ([`reconstruction/bundle_adjust.rs`](../../crates/sfmtool-core/src/reconstruction/bundle_adjust.rs));
+  - how well the measurements agree when a reconstruction is scaled to their
+    median, `ScaleFactorStatistics` (`median_absolute_deviation`,
+    `max_abs_deviation_percent`, `disagrees`) in
+    [`measurement_scale.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_scale.rs);
+  - Refine All Normals' median turn, `RefineNormalsReport::median_turn_deg()`,
+    which the report computes from its per-point records rather than
+    storing, so as a value it becomes a field the run fills.
+- **The narrative**: the sentence a person reads in the Action Log, built
+  from the values. It replaces the three summary sentences Refine All Normals
+  has today, core's `progress_info!`, the viewer's `refine_summary` and
+  Python's `_summary` ([What one operation costs today](#what-one-operation-costs-today)),
+  with one, written once beside the values it reads.
+
+Values are described in the same schema language as params: field types
+([Field types](#field-types)), units and doc comments. So `sfmtool-params` describes both the settings that go into
+an op and the values that come out, and the same derive, placed on the op's
+report struct, gives that struct's schema. The schema of a param and of a
+value carries its unit and, where two different quantities share a unit,
+the quantity it is, and it says which values are optional: a value that a
+run can leave null, such as a calibration's colour test where none was read
+([The colour steps' values](#the-colour-steps-values)). A pipeline's check
+reads both ([Pipelines](#pipelines)). The `Op` trait's `type Values` is
+bound to such a struct ([The `Op` trait](#the-op-trait)), and `DynOp::run`
+returns the values as the dynamic JSON-like value beside the output objects.
+
+**A report is values, not a port.** There is no port role for a report
+(such as a `Side` role) and no `Report` object type, because a report is not
+something a later op reads: by the rule in
+[Values versus object state](#values-versus-object-state) it is a value, and
+as a value it has a schema, so every surface can show it, serialise it and
+bind to it without a hook per object type. An op that makes no object, such as Find
+Points, has values only.
+
+### Values keyed to an object's elements
+
+A value can be keyed by the index of an object's elements: per image, per
+camera or per point, for example `residual: PerPoint<f32>` or
+`turn_deg: PerPoint<f64>`. Reports hold such arrays today without saying what
+they are keyed by: `ColourCalibration::image_record_standard_errors_stops_rgb`
+is one entry per image, `ReprojectionNoise::per_camera_sigma_px`
+([`analysis/reprojection_noise.rs`](../../crates/sfmtool-core/src/analysis/reprojection_noise.rs))
+one per camera, and `RefineNormalsReport::points` one record per point.
+
+What each surface does with a keyed value:
+
+- **The viewer** would show a per-image value as an Image Browser column and
+  a per-point value as a Track Table column, and scalars in a read-only
+  property sheet under the Action Log entry, built by the same sheet model as
+  the params. Today the Image Browser is a strip of thumbnails with no
+  columns ([gui/multi-panel-image-browser.md](../gui/multi-panel-image-browser.md)),
+  and the Track Table's columns are the stored and computed track table
+  columns ([gui/track-table.md](../gui/track-table.md)), so both would gain
+  columns from op values. A per-point value as a colour source in the 3D
+  view is also proposed, but
+  [gui/point-cloud-rendering.md](../gui/point-cloud-rendering.md) § "Non-goals"
+  rules out colouring the cloud by a track table column, so that part waits
+  on the maintainer ([Open questions](#open-questions)).
+- **MCP** gets a structured result with an output schema. A large per-point
+  array is summarised in the reply, with a handle to read the whole array,
+  as `get_fill_surface_gaps_report` reads back the report of a Fill Surface
+  Gaps run today.
+- **Python** gets a typed result object, with per-element values as numpy
+  arrays.
+- **A pipeline** can bind a later step to it ([Pipelines](#pipelines)).
+
+Because the key is an object's index, the index maps of the edited-object
+pattern apply ([Every object type is an edited object](#every-object-type-is-an-edited-object)):
+a per-point value measured at one version can be followed to the current
+version through the `PointMap`s between them, as the selection is followed
+today.
+
+### Values versus object state
+
+The rule: what a later op reads belongs in the object, as a `Replaces`
+output; what describes what the run found is a value. A calibrated colour
+model is object state, since the renders that follow read it; the held-out
+leftover measured while calibrating it is a value. Promoting a value into an
+object, so that it is stored in a file, is a file format change, made as
+[formats/format-versions.md](../formats/format-versions.md) says.
+
+Object state can come from a measurement rather than from an edit. The
+colour test is the case in the tree today: `calibrate_colour_model` reads it
+through the model it fitted and stores it in the calibration record's
+`colour_test` (`StoredColourTest` in
+[`sfmtool-sfmr-format/src/colour_model.rs`](../../crates/sfmtool-sfmr-format/src/colour_model.rs)),
+and Clear Inconsistent Colour and the masked-plane normal judge by that
+stored test rather than reading it again
+([core/reconstruction/colour-model.md § The colour test of a calibration](../core/reconstruction/colour-model.md#the-colour-test-of-a-calibration)).
+By the rule above the stored test is object state: an op that uses it reads
+it from the reconstruction on its input port, as it reads the
+reconstruction's points. It is not a level in resolving a setting. A param
+is a literal, a binding to an earlier step's value, or its default
+([Pipelines](#pipelines)), and nothing else.
+
+### Staleness of measured object state
+
+Object state can be derived from a measurement of the rest of the object,
+and a later op can change what it was measured from. Two things then need an
+answer: how an op that reads the state knows that it still describes its
+input, and what an op that changes the input does with it. Neither is
+decided. This section states the problem on the colour test, the one case in
+the tree today, and the approaches worth weighing.
+
+**The colour test today.**
+
+- **What it records**: the settings it was read at
+  (`StoredColourTestOptions`: the two quantiles, `min_null_pairs`, the two
+  pair limits, the sampler and the sampler rule's threshold) and the patch
+  resolution (`resolution`), beside what it found: the floors, whether they
+  were fitted, the bar, the minimum region, the null source and the counts
+  `null_pair_count` and `null_view_count`
+  (`StoredColourTest` in
+  [`colour_model.rs`](../../crates/sfmtool-sfmr-format/src/colour_model.rs)).
+- **How a reader checks it**: `ColourTest::from_stored`
+  ([`inconsistent_colour/colour_test.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/colour_test.rs))
+  returns the stored test only where its settings and its resolution equal
+  those of the call, and compares nothing else. The masked-plane normal
+  takes it through `EditedReconstruction::base_colour_test`, which makes the
+  same comparison at the default settings. The counts are a record of what
+  was read, not a check: nothing compares them with the reconstruction, and
+  none of the approaches below makes them one.
+- **What the operations do with it**: only a calibration writes it.
+  `calibrate_colour_model` always reads it again, and
+  `calibrate_uncalibrated_images` reads it again where it calibrated an
+  image. Every other operation carries it with the model
+  ([colour-model.md § The operations](../core/reconstruction/colour-model.md#the-operations)),
+  and for an edit of points or observations that is a choice the colour
+  model spec makes and gives the reason for: the bar is a far quantile over
+  the views of every point, which a few changed points do not move, and a
+  second run of Clear Inconsistent Colour judges by the bar the first did
+  ([colour-model.md § The colour test of a calibration](../core/reconstruction/colour-model.md#the-colour-test-of-a-calibration)).
+- **The open case**: a removal of images (`subset_by_image_indices`, which
+  also serves an image filter and `sort_images_by_name`) keeps the test,
+  although after a removal the views the null was read from are no longer
+  all in the reconstruction. Nothing in the test records which images they
+  were, so no reader can tell.
+- **Reading it again costs**: it renders every view of every point three
+  or four times and needs the photograph of every image a point observes, so
+  an op that measures it again on its own may read every photograph of the
+  reconstruction.
+
+**The approaches.**
+
+- **(a) Declared effects.** The stored state declares the dependencies it
+  was read from: for the colour test, the calibrated images' photographs and
+  records, and the poses, points and observations the views were rendered
+  from. Each op declares in its `OpMeta`, beside its requires and produces
+  facts ([The `Op` trait](#the-op-trait)), which of those dependencies it
+  changes and, for each, whether its output keeps the state, measures it
+  again or clears it; the declaration is metadata, not prose in the op's
+  spec. A registration test checks that every op covers every dependency it
+  changes. This puts the colour model spec's choices in one checked place,
+  and the pipeline check can say before a run which step will read
+  photographs to measure the state again. The test checks that a declaration
+  exists, not that it is true of what the run does. It also needs a default
+  for an op that declares nothing. "Measure again where the run holds what
+  that needs" can read every photograph without anyone having asked for it;
+  clearing is the safer default, since the next op that needs the state then
+  reads its own and says so
+  ([Where a figure came from](#where-a-figure-came-from)).
+- **(b) Checked where it is used.** The stored state records a fingerprint
+  of what it depends on, and the op that reads it compares the fingerprint
+  with its input, as `ColourTest::from_stored` already compares the settings
+  and the resolution, and reads its own where they differ. No op that edits
+  needs to know about the state. The cost is choosing a fingerprint that
+  holds the right things and leaves out, on purpose, what should not make
+  the state stale: for the colour test it would hold which images the null
+  was read from and leave out points and observations, so that point edits
+  keep the test as they do now. Stale state also stays in the object and is
+  saved with it until an op that reads it reads its own, so a surface that
+  only shows the stored state has to make the same comparison or say that
+  it did not.
+- **(c) Content hashes as the fingerprint.** A `.sfmr` file already holds
+  hashes at two granularities. `content_hash.json.zst` holds one XXH128 per
+  section (`metadata`, `cameras`, `rigs`, `frames`, `images`, `points3d`,
+  `tracks`, `measurements`, `colour_model`, `derived`) and `content_xxh128`
+  over them (`ContentHash` in
+  [`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs), computed by
+  the writer through `sfmtool-archive-io`). A section hash is too coarse for
+  the colour test: `points3d` covers every point's position, patch frame and
+  bitmap, and `images` every image's pose and per-image columns, so any
+  point edit or any pose change would make the test stale, the opposite of
+  the choice above; and the `colour_model` section, which holds the test,
+  cannot be recorded inside itself. Per image, an `embedded_patches` file
+  holds `images/image_file_hashes`, the XXH128 of each source image file;
+  a `sift_files` file holds `images/sift_content_hashes`, the hash of each
+  `.sift` file, instead, and the image file's hash is in the `.sift` as
+  `image_file_xxh128`. Recording the image file hashes of the images whose
+  views formed the null would settle the open case: a removed image's hash
+  is missing from the input, and a hash names an image whatever its index,
+  so a reordering keeps the test. In memory, the per-image hashes are
+  columns every edit carries, as `subset_by_image_indices` carries them
+  ([`edit.rs`](../../crates/sfmtool-core/src/reconstruction/edit.rs)), but
+  the section hashes are not: an edit gives its output an empty
+  `ContentHash`, and `EditedReconstruction::base_content_hash` computes one
+  on demand by serialising the whole value and hashing it, the patch
+  bitmaps dominating the cost. Either kind of hash says that something
+  changed, not whether the change matters.
+- **(d) Generation counters in the edited object.** Each part of an edited
+  object (its images, cameras, points, observations, colour records) carries
+  a counter that an edit of that part increments, and a measurement records
+  the counters it read. The edited-object pattern
+  ([Every object type is an edited object](#every-object-type-is-an-edited-object)) makes
+  this natural, and `EditedReconstruction` already holds the coarse form of
+  it: its `BaseMeasures` keep the reprojection noise, the minimum point depth
+  and the colour test measured once per base, shared by every version on
+  that base, and a new base starts with none
+  ([`edited.rs`](../../crates/sfmtool-core/src/reconstruction/edited.rs)).
+  Counters cost nothing to compare and work in memory, but not across a
+  save unless they are stored, which is a format change, and a file read
+  back has to start them from something. Every op that builds its output has
+  to increment the counters of the parts it changed, which is (a)'s
+  declaration in another form, and a counter, like a hash, says that a part
+  changed, not by how much.
+- **(e) Always clear on any change to a dependency.** The simplest rule and
+  the safest. It needs the dependencies, from (a), (c) or (d), but no choice
+  per op. It costs the reading the colour model spec avoids for point edits:
+  after a point edit the next op that needs the test reads it again, from
+  every photograph, and a second run of Clear Inconsistent Colour reads it
+  from a population without the views the first retired.
+
+The approaches combine: (b) with per-image hashes from (c) as the
+fingerprint, with counters from (d) for what changes in memory, or (a) with
+(e) as the default for an op that declares nothing. For the colour test's
+open case one is clearly better: recording the image file hashes of the
+null's images and comparing them where the test is used, (b) with (c),
+decides a removal and a reordering of images without a rule per op, and
+keeps point edits out as the colour model spec wants. In a `sift_files`
+reconstruction the hash would come from each image's `.sift`, which the
+reconstruction does not hold. Which approach holds
+in general, for measured state other than the colour test, is open
+([Open questions](#open-questions)).
+
+**The format change.** Recording anything more in the test, such as the
+image file hashes, adds keys to the `colour_test` object of
+`colour_model/metadata.json.zst`'s `calibration`, which is a new `.sfmr`
+version, as [formats/format-versions.md](../formats/format-versions.md)
+says. A file at the current version, which records the settings and the
+resolution only, reads with its test checked by those two, as now.
+
+### Where a figure came from
+
+An op says where each figure it used came from: read in this run, or taken
+from its input object's stored state. This is a feature of the values
+schema, not a field each op invents. A value, or a group of values read
+together, can be marked as having a source, and the run then fills, beside
+it, either `stored`, where the op took it from its input's stored state, or
+`read`, where the op read it in this run, with the reason a stored one was
+not used. The reasons are the op's own, listed in its values schema, so
+every surface shows them and the narrative names them the same way.
+
+Clear Inconsistent Colour's colour test is the example. The group is the
+figures it judges by (the floors, the bar, the minimum region, the null
+source and counts, whether the floors were fitted, and the settings and
+patch resolution of the test), and its source is `stored` where the op
+judged by the colour model's test, or `read` with one of the reasons
+`ColourTest::from_stored` can decline the stored test for: none stored,
+other settings, or another patch resolution. Whatever the open question of
+[Staleness of measured object state](#staleness-of-measured-object-state)
+settles adds its own reason, such as a stored test read over images the
+input no longer holds. The masked-plane normal, which takes the same test
+through `EditedReconstruction::base_colour_test`, marks it the same way.
+Today the `sfm xform` summary names what the bar was read from,
+`read from N null views of P near-identical pairs`
+([`xform/_inconsistent_colour.py`](../../src/sfmtool/xform/_inconsistent_colour.py)),
+and the line is word for word the same whether the test was stored or read
+in the run.
+
+A figure a step takes from an earlier step through a binding is a param, not
+a value, and its source is in the step's record of its params
+([What a step records about its params](#what-a-step-records-about-its-params)).
+
+### Live and final values share names
+
+`Progress::value(name, x)` already reports named numbers during a run
+([gui/operation-progress.md](../gui/operation-progress.md) § "A value is not
+a message"). Bundle adjustment reports `"cost"` (`COST_VALUE`) before each
+round's first iteration and after each iteration, and `"kept observations"`,
+with `"noise"` where a per-image release weighs a prior at it, before a
+round's first cost
+([`geometry/bundle_adjust.rs`](../../crates/sfmtool-core/src/geometry/bundle_adjust.rs)),
+but its report holds no final cost of the solve it returns, only the costs a
+scanlines race compares (`ScanlinesRace`). A value output can declare that it is
+also reported live under the same name, so a panel can plot a cost as it
+falls and then show the final one from the same schema.
+
+### The colour steps' values
+
+Clear Inconsistent Colour and Calibrate Colour Model are a second worked
+example beside Refine All Normals, because they already measure figures,
+store one of them in the reconstruction and reuse it.
+
+**Clear Inconsistent Colour.** Its report is
+`ClearInconsistentColourReport`
+([`inconsistent_colour.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs)).
+These fields are values: `bar`, `min_region_texels`, `null` (what the bar
+and the minimum region were read from), `null_pair_count`,
+`null_view_count`, `noise_floors_levels` (per plane, the two noise floors
+in stored levels), `noise_floors_fitted`, the counts `counts`, `flat`,
+`surface` and `images` (one per image), `points` (one per point of the
+input), `observations` (one decision per observation of the input, in its
+track order: a value keyed by the input's track rows, with the read and
+flagged texels and the direction of the flag), and `reference_changes` (one
+record for each point whose reference view had a flagged texel: the image
+before and after, that view's flagged share, and the outcome, keyed by the
+input's point index).
+
+Three fields describe the edit rather than measure it:
+
+- `dropped_points`, the points dropped in the input's numbering, is the
+  index map of the `Replaces` output: the viewer builds the map from it
+  with `RowMap::by_removal`
+  ([`state/edits/inconsistent_colour.rs`](../../crates/sfm-explorer/src/state/edits/inconsistent_colour.rs)).
+  Under the runner the map goes with the output object, and the narrative
+  counts the dropped points from it, as the `sfm xform` summary does now.
+- `changed`, whether the output differs from the input, decides whether
+  the output is a new version at all: the viewer pushes none where it is
+  false (`Finished::NoChange`). Under the runner it is how the op reports
+  an output that `Replaces` its input with an equal value.
+- `remade`, how the bitmaps and readings of the points whose reference
+  changed were left (`NothingToRemake`, `RenderedAgain` or `Cleared`),
+  describes what the output holds: with `Cleared` an image had no
+  photograph, the stored bitmap column was dropped, and the readings of
+  those points were cleared. The run decides it, from the photographs it
+  had, so it cannot be a produces fact declared in advance; it stays a
+  value, and the narrative says what it means, as the summary does now.
+
+These are proposed:
+
+- `held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops`:
+  the calibration leftovers the expected error was built with, read from the
+  input's calibration record, and `0` where it holds none, as
+  `ColourTest::from_stored` takes them now;
+- the per-image record standard errors the expected error's record term was
+  built from, as the input's colour model held them, a per-image value; the
+  calibration record holds them today as
+  `image_record_standard_errors_stops_rgb`, and the value takes whatever form
+  the record holds;
+- `colour_test_options` and `resolution`: the settings and the patch
+  resolution of the test it judged by, so that the values of a run that used
+  a stored test say what that test was read at;
+- the source of the test's figures, stored or read and why
+  ([Where a figure came from](#where-a-figure-came-from)).
+
+Its `sfm xform` summary prints the bar, the minimum region and what they
+were read from, and then only `noise floors fitted` or `noise floors not
+fitted, too few compared texels`: the floors are in the report and not
+printed. A narrative built from the values gives the floors and the test's
+source.
+
+**Calibrate Colour Model.** Its output `Replaces` the reconstruction, and
+the fitted model with its calibration record, the stored colour test
+included, is object state. Its report is `ColourCalibration`
+([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs)),
+and one of its fields is not a value: `model`, the fitted model, is the
+object state of the output. `StoredColourModel::from_calibration`
+([`colour_model/stored.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/stored.rs))
+stores it, or the identity model where `state` says no image was
+calibrated.
+
+Every other field is a value:
+
+- for the run: `state` (whether any image was calibrated), the counts
+  `point_count`, `observation_count`, `common_texel_count` and
+  `clipped_texel_count`, the held-out leftover per channel in stops,
+  `held_out_leftover_stops_rgb`, its parts `held_out_leftover_common_stops`
+  and `held_out_leftover_chromatic_stops`, the same leftover in stored
+  levels, `held_out_leftover_levels_rgb`, the spread with no model applied,
+  `uncorrected_spread_stops_rgb`, how the fit went (`keep_passes`,
+  `judged_fit_returned`, `rounds`, `converged`), and `options`, the
+  settings the calibration ran with;
+- per image: `image_connected_sets`, `image_observation_counts` and
+  `image_record_standard_errors_stops_rgb`;
+- per camera: the vignetting at the covered radius,
+  `camera_vignetting_log2_gains_at_covered_radii_rgb`, with
+  `camera_vignetting_standard_errors_stops_rgb`,
+  `camera_vignetting_f_values`, `camera_vignetting_p_values` and
+  `camera_vignetting_reasons`, and the response's
+  `camera_response_coefficient_standard_errors`, `camera_response_z_values`
+  and `camera_response_reasons`.
+
+`from_calibration` also copies some of these values into what it stores:
+per calibrated image its standard error beside the model, and in the
+calibration record the connected sets, the point and observation counts,
+the held-out leftovers and the options. Those copies are object state of
+the output, which later ops read, as Calibrate Images Not Calibrated reads
+the connected sets and the held-out leftover; the report's fields are the
+values of this run. No field describes the edit: whether the output
+differs from the input is found by comparing its model with the input's,
+as the viewer does before it pushes a version (`Finished::NoChange` in
+[`state/edits/colour_model.rs`](../../crates/sfm-explorer/src/state/edits/colour_model.rs)).
+
+One value is proposed:
+`colour_test`, the test the run read and stored, in the form Clear
+Inconsistent Colour's values give it (the floors in stored levels, the bar,
+the minimum region, the null source and counts, whether the floors were
+fitted, and the settings it was read at), or null with the reason none was
+read: a calibrated image whose photograph was not read, or a reconstruction
+the test cannot be read on (`can_clear_inconsistent_colour` refuses it).
+Its schema marks it optional. Today the test is in the
+output's model only, so no value describes the reading the run made.
+Calibrate Images Not Calibrated (`UncalibratedImageCalibration` in
+[`colour_model/calibrate_images.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate_images.rs))
+gains the same value, null also where it calibrated no image and so read no
+test.
+
+**The stored test as a first use of object state.** Clear Inconsistent
+Colour and the masked-plane normal already read the calibration's stored
+floors and bar from their input, where the stored settings and resolution
+match theirs. Under this draft they decide the same; what changes is that
+their values and narrative say so
+([Where a figure came from](#where-a-figure-came-from)). How they would know
+that the stored test no longer describes their input is open
+([Staleness of measured object state](#staleness-of-measured-object-state)).
+
+**Binding a later step to a calibration's value.** A binding joins a value
+to a param that is the same quantity. Calibrate Colour Model renders each
+view's tile with `ColourCalibrationOptions::sampler`, and Clear Inconsistent
+Colour renders the views it judges with
+`ClearInconsistentColourOptions::sampler`; both are a `SamplerChoice`
+([`camera/sampler.rs`](../../crates/sfmtool-core/src/camera/sampler.rs)),
+the sampler each view is rendered with. A later step can judge with the
+sampler the model was calibrated with by binding its `sampler` to the
+calibration's `options.sampler`, with `.` between the fields of a nested
+value:
+
+```json
+{
+  "steps": [
+    { "id": "calibrate", "op": "calibrate_colour_model", "params": {},
+      "enabled": true },
+    { "op": "clear_inconsistent_colour",
+      "params": { "sampler": { "from": "calibrate.options.sampler" } },
+      "enabled": true }
+  ]
+}
+```
+
+The calibration stores the test it reads at Clear Inconsistent Colour's
+default settings (`read_colour_test_to_store` in
+[`inconsistent_colour.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs)).
+So where the calibration ran with another sampler than the default, the
+second step's settings differ from those of the stored test, and it reads
+its own, which its values say, with the reason "other settings"
+([Where a figure came from](#where-a-figure-came-from)).
+
+Because the schemas carry the quantity ([Values](#values)), the check before
+the run refuses a binding between two different quantities. The colour
+test's `bar` is a bar on the statistic `q` (`StoredColourTest::bar` in
+[`colour_model.rs`](../../crates/sfmtool-sfmr-format/src/colour_model.rs)),
+while the limits of the masked-plane normal's `FlaggedViewPolicy`
+([`masked_plane/colour.rs`](../../crates/sfmtool-core/src/bench/normal/masked_plane/colour.rs))
+and Clear Inconsistent Colour's `max_flagged_share_surface` and
+`max_flagged_share_flat` are shares of flagged texels, so binding either to
+`calibrate.colour_test.bar` is refused before the run. A unit alone does not
+always tell two quantities apart: Fill Surface Gaps'
+`FillSurfaceGapsOptions::keypoint_sigma_px` and a reconstruction's
+reprojection noise are both in pixels, but its doc comment says the
+reconstruction's own residual is not that number
+([`fill_surface_gaps.rs`](../../crates/sfmtool-core/src/bench/fill_surface_gaps.rs)),
+which is why the schema names the quantity where a unit is shared.
+
+A chain that calibrates, masks through the model and calibrates again
+through the masks reads each round's figures from the values of the round
+before, and the run's record
+([The run's record as JSON](#the-runs-record-as-json)) shows each round's
+values side by side.
+
+## Every object type is an edited object
+
+A reconstruction already flows through the viewer as an edited value:
+`EditedReconstruction` holds an immutable base behind an `Arc`, an overlay of
+pending point edits, a materialisation that merges them into a new base, and a
+`PointMap` saying where each index went
+([core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md),
+[gui/document-model.md](../gui/document-model.md)). The draft proposes that
+every object type follows the same pattern. To join it an object type provides:
+
+- an immutable base, shared by `Arc`;
+- an overlay type for edits not yet merged, which may be empty for an object
+  type that is only ever replaced whole;
+- a materialisation that merges the overlay into a new base;
+- an index map between two versions, which the surfaces use to carry a
+  selection or a reference across an op.
+
+The `Reconstruction` object type carries `EditedReconstruction`. When an op asks for
+the base value, the runner materialises once and hands the same base to every
+op that asks. Today each viewer job does that itself:
+`refine_all_normals_job` calls `edited.materialize()` and chains the row map
+in front of its own, as do the other bulk edits, and core's `refine_normals`
+then wraps the value in a new `EditedReconstruction` of its own.
+
+Open: what an index map means for an object type other than a
+reconstruction. For a
+mesh it could map vertices and faces, or nothing; for an image set, image
+indexes; for a track, observation indexes.
+
+## Images as a port
+
+The normal steps read photographs through `ProjectedImage<'a>`, which borrows
+an image's camera, pose and `TiledPhotograph`. An `Arc<dyn Any>` payload cannot
+hold a borrow, so a set of images cannot be passed as `ProjectedImage`s. The
+approach to try is an `ImageSet` port whose object owns its decoded
+photographs behind an `Arc`, from which an op borrows `ProjectedImage`s inside
+`run`. The viewer's `DecodedViews::views` and Python's `ImagePyramidSet` are
+the two places that already build such a set today.
+
+This also makes it visible in a pipeline which steps read photographs, which
+`reads_photographs` says in Python today. It is to be tried and evaluated, not
+decided: an image set held for a whole pipeline costs memory that a step
+reading its own photographs through the shared photograph cache does not.
+
+## The `Op` trait
+
+A new crate, `sfmtool-ops`, sits above core and defines:
+
+```rust
+pub trait Op {
+    /// The op's name on the wire, in Python and on the command line.
+    const ID: &'static str;
+    type Params: Params;   // a core *Options struct
+    type Inputs: Ports;
+    type Outputs: Ports;
+    type Values: Params;   // the op's report struct; the same derive gives its schema
+
+    fn meta() -> OpMeta;
+
+    /// A cheap refusal, asked by menus every frame: no file reads.
+    fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), Refusal>;
+
+    fn run(
+        inputs: Self::Inputs,
+        params: &Self::Params,
+        ctx: &OpContext,
+        progress: &Progress<'_>,
+    ) -> Result<(Self::Outputs, Self::Values), OpError>;
+}
+```
+
+`OpMeta` holds a title, a description, a category, a cost class (which
+background queue it runs on), whether it can be cancelled, and the
+**requires** and **produces facts**: what an input must hold and what the
+output will hold, such as inline keypoints, patch frames, a posed image,
+embedded patches, or patch surfaces. `OpContext` carries what a run shares
+across ops, such as the photograph cache and a region pool. A registry lists
+every op.
+
+`Op` has a `const ID` and associated types, so it is not object-safe, and a
+registry cannot hold `dyn Op`. The registry holds a type-erased wrapper,
+`DynOp`, which a blanket impl provides for every `Op`. A `DynOp` gives the
+op's id and meta, the schemas of its params and its values, its lists of
+input and output ports, and `check` and `run` that take the ports as
+`ObjectValue`s and the params as the dynamic JSON-like value, `run`
+returning the values in that form too. It converts the params to and from
+the typed `Params` and downcasts the ports to the op's `Inputs`, so a port
+of the wrong object type or a bad setting is an error, not a panic. Every surface and the
+pipeline runner go through `DynOp`; a typed Rust caller calls the `Op`
+directly.
+
+The facts replace two hand-written checks: Python's `required_feature_source`
+in `apply_transforms`, and the viewer's refusal gates such as `refine_refusal`
+for the parts that are facts rather than state (a node being busy stays the
+viewer's). They also let a pipeline be checked before it runs: a step whose
+required fact no earlier step produces, and the input does not hold, is
+refused before any photograph is read.
+
+What each surface derives from the registry:
+
+- **MCP**: each op's input schema and its parse into arguments. Tool names do
+  not change. The examples in the catalog stay hand-written.
+- **Python**: a generic binding, `sfmtool.ops.run(id, inputs, params)`, and
+  generated stubs giving each op a typed function, so the logic stays in Rust
+  as [STANDARDS.md](../STANDARDS.md#logic-lives-in-rust-not-in-python-wrappers)
+  asks.
+- **`sfm xform`**: its steps and flags.
+- **The viewer**: one generic `start_op` in place of each `start_x` and
+  `x_job` pair. It writes once what each pair writes today: resolving the
+  target, locking the node, the version label, moving the selection through
+  the index map, and the Action Log entry.
+
+The cost is the `Command` enum's exhaustiveness: today the compiler finds
+every `match` that a new edit has to join (`mcp/mod.rs`, `mcp/logged.rs`).
+Registration tests take its place: each op has an MCP tool, a Python name,
+and a menu entry or an explicit `gui: hidden`, as the
+`test_*_registration.py` modules under `tests/rust_bindings/` check the
+binding submodules today.
+
+## Op families and op choice
+
+The bench has five normal steps with one signature. Four are in the submodules of
+[`bench/normal.rs`](../../crates/sfmtool-core/src/bench/normal.rs)
+(`grown_plane_normal`, `pairwise_flow_normal`, `masked_plane_normal`,
+`grid_plane_normal`) and the fifth, `finite_difference_normal`, is in
+`bench/normal.rs` itself. Each is
+
+```rust
+fn …_normal(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    options: &…Options,
+    progress: &Progress<'_>,
+) -> Result<(EditableTrack, NormalReport), NormalError>
+```
+
+Each becomes an op of its own, with its own sheet, MCP tool, Python function
+and Track View button, and all five belong to a **family**: an object-safe
+trait, `TrackNormal`, which a configured op (an op together with its settings)
+implements.
+
+A param of field type **op choice** names a family and a default member. Its
+value is `{ "op": "masked_plane_normal", "params": { … } }`. Refine All
+Normals' options would hold `normal: OpChoice<dyn TrackNormal>` in place of
+the closed `RefineNormalsStep`. The family's members are found in the
+registry: its `DynOp` entries registered as members of the family, since
+whether a type implements a trait cannot be asked at run time. The `op`
+field names one by id, and that `DynOp` converts the `params` field to the
+member's typed `Params` and builds the configured op, a `dyn TrackNormal`. The surfaces show the chosen op's own
+settings:
+
+- The property sheet shows a combo of the family's registered ops and the
+  chosen op's sheet nested below it, and keeps each member's edited values
+  when the person switches away and back.
+- MCP's schema gets a `oneOf` keyed on `op`.
+- Python takes a configured op object or a dictionary.
+
+A new member then appears on every surface with no other change. Today
+`RefineNormalsStep` has no `GridPlane` or `FiniteDifference` variant, so
+Refine All Normals cannot run those two steps on any surface; as family
+members they become available to it.
+
+What has to move out of `RefineNormalsStep`'s `match` arms in
+`refine_normals.rs`:
+
+- **`RefineNormalsStep::fit()`**, which reads each step's `fit:
+  FitOptions`. All five options structs have that field. It becomes a
+  required `fit` group in every member's settings and a method of
+  `TrackNormal`.
+- **`RefineNormalsStep::check()`** becomes the op's `check`.
+- **Masked Plane's `warm_start`**, which the run clears for each point where
+  it is set, because a per-cell state belongs to one patch. It is per-track
+  state, not a setting: it moves out of `MaskedPlaneNormalOptions` into the
+  op's input (an optional port), and the bulk edit passes none.
+- **The measured patch surface.** Only Masked Plane measures one, so
+  `refine_normals` matches on the step to decide whether to read the colour
+  test, whether the run measures surfaces, and whether its summary says "with
+  a measured patch surface". These become a produces fact the member declares
+  (measures patch surfaces) and a setting of its own (`colour_reading`).
+- **The report.** `NormalTurned` has one variant per step, filled from each
+  step's `NormalEstimate`. The family needs a member-neutral summary
+  (turned, unchanged with a reason, low confidence) and a per-member part
+  that the member describes itself.
+
+Refine All Normals is then "for each finite point, run a track op, then
+commit", as Refit All Points is "for each point, run the fit, then commit"
+([core/bench/refit-points.md](../core/bench/refit-points.md)). The mechanism
+is a **for-each-point(track op)** combinator; Refine All Normals stays the
+named op people see, with its own title and summary.
+
+## The viewer's background operations become ops
+
+Decided by the maintainer: the viewer's `background::Operation`
+([`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs),
+[gui/background-tasks.md](../gui/background-tasks.md)) is replaced by `Op`.
+Every task the background queues run is a `DynOp` run, and the struct and its
+constants are removed. That also resolves the question this draft had open
+about the word *operation* beside `background::Operation`: no second type of
+that name is left.
+
+### The struct's fields
+
+`Operation` has six fields. Each moves as follows:
+
+- **`name`** (what the panel, the refusals and the Action Log call it)
+  becomes `OpMeta`'s title.
+- **`cancellable`** moves into `OpMeta` and stays a declaration. The code
+  says why: a kernel that never polls the cancel flag cannot be told from one
+  that has not reached a poll yet, so nothing can infer it. The test that
+  holds it to the claim, `every_operation_that_says_it_is_cancellable_really_is`
+  in [`background/tests.rs`](../../crates/sfm-explorer/src/background/tests.rs),
+  walks the registry instead of `Operation::ALL`. Every constant says `true`
+  today.
+- **`queue`** (`Queue::Slow` or `Queue::Fast`) becomes `OpMeta`'s cost class,
+  which the viewer maps to a queue. It stays fixed per op rather than
+  estimated from the reconstruction's size, for the reason the spec gives:
+  the same op always waits behind the same work.
+- **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
+  `File`, `Display` or `Query(..)` among the constants), follows from the
+  output port roles of what the run produced: `Replaces` a reconstruction is
+  `Edit`, `Replaces` a track is `Bench`, `New` is `File`, and values with no
+  object are `Query` or `Display`. Where this does not hold today:
+  - Values alone do not choose between `Query` and `Display`. Find Points is
+    `Query("find_points")`, named after the tool whose read it serves; the
+    op declares that.
+  - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
+    new tracks on the bench and commit them into the reconstruction. Find
+    Nearby Tracks already writes its row as `Edit` when it committed points,
+    so its kind is decided by what the run produced, which is what the rule
+    does.
+  - Build SIFT Files and Build Index Files are `Bench`, the kind of the index
+    the files feed, though their output is files. Build SIFT Files writes its
+    row as `Edit` when it pushed a switch of the workspace definition.
+  - Live Evaluation is `Bench` and Camera Model Proposal is `Edit`, though
+    neither pushes a version. Both are quiet, and a quiet task writes no row,
+    so their kind is never read; the code says so for Track Table Columns,
+    Track Table Reference Picks and Build Mipmaps.
+- **`locks`** follows from the roles by default: a `Replaces` output locks
+  that input's node, and a `New` output or values alone lock none. An op
+  may declare it where that is wrong. Every constant that pushes a version
+  of its node locks it today, and Open and Load Demo Data, which make a new
+  node, lock none, so the default holds for all but Build SIFT Files and Build Index Files
+  ([Open questions](#open-questions)). A run whose `Replaces` output is kept
+  as a preview rather than installed locks none, as Camera Model Proposal
+  does today ([Every constant as an op](#every-constant-as-an-op)).
+- **`quiet`** is not a property of the op but of the run: who started it, the
+  viewer keeping a panel current or a person or an agent asking. It becomes
+  an argument of starting a run, so one op can run quietly or be asked for.
+  Find Points and Track Table Columns show the case today: both compute the
+  track table's columns with `TrackTable::compute` for the version at the
+  cursor, one asked for by the `find_points` tool and one started by the
+  Track Table panel.
+
+The per-task `Job` closure goes with it. Today each starter builds a `Job`
+(`Box<dyn FnOnce(&Progress) -> Finished + Send>`) that captures its inputs,
+and the job returns one of fifteen `Finished` variants. The common one is
+`Finished::Produced { value, map, version_label, text }`: the next value, its
+`PointMap`, the version's label and the Action Log sentence. The others
+carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
+report beside the value (`BundleAdjusted`, `FilledSurfaceGaps`,
+`SwitchedCamera`), and the like. Under the runner these are the run's
+output objects, each handled by its port role, the index map, and its values
+with the narrative built from them ([Values](#values)), so the fifteen
+`*_job` methods of the whole-reconstruction edits (the two calibrations
+share one), and the job builders of the other tasks, are removed.
+
+### Every constant as an op
+
+`Operation` has 37 constants, all listed in `Operation::ALL`:
+
+| Constants | As ops |
+|-----------|--------|
+| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Refit All Points, Refine All Normals, Fill Surface Gaps, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (16) | ops whose output `Replaces` the reconstruction; slow cost class |
+| Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
+| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal, Grid Plane Normal (5) | the same, and exactly the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
+| Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
+| Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
+| Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
+| Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
+| Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
+| Build SIFT Files, Build Index Files (2) | workspace ops, whose outputs are files: the `.sift` files of the node's images, and the `.kdf` index and cluster-patches file beside its `.sfmr` |
+| Track Table Columns, Track Table Reference Picks, Build Mipmaps (3) | **internal ops**: they implement `DynOp` and run through the same queues, but are registered as internal, hidden from MCP, Python and the menus. A registration test checks that every internal op is run only quietly |
+
+## Pipelines
+
+A pipeline is data:
+
+```json
+{
+  "steps": [
+    { "op": "to_embedded_patches", "params": {}, "enabled": true },
+    { "op": "refine_all_normals",
+      "params": { "normal": { "op": "masked_plane_normal", "params": {} } },
+      "enabled": true }
+  ]
+}
+```
+
+It is checked before it runs, against the requires and produces facts and the
+ports' object types, and run with a shared context, such as the photograph cache that
+`apply_transforms` already shares between `xform` steps. A linear `sfm xform`
+chain is the case where each step's `Replaces` output feeds the input of the
+same name in the next step.
+
+A step's param can be a reference to an earlier step's value instead of a
+literal, written `{ "from": "<step>.<value>" }`, where a step is named by an
+`id` of its own. The static check confirms that the value exists, that its
+field type, unit, quantity and frame fit the field, and that a value that can be null is
+bound only where the field accepts null or the binding gives a fallback
+([A bound value that is missing](#a-bound-value-that-is-missing)). A
+per-element value can bind as a selection: the points whose per-point value
+is above a bound, for example. In this example the
+second step refines the normals of the points the first step's bundle
+adjustment left with a residual over 2 pixels:
+
+```json
+{
+  "steps": [
+    { "id": "adjust", "op": "bundle_adjust", "params": {}, "enabled": true },
+    { "op": "refine_all_normals",
+      "params": {
+        "point_indexes": { "from": "adjust.residual", "above": 2.0 },
+        "normal": { "op": "masked_plane_normal", "params": {} }
+      },
+      "enabled": true }
+  ]
+}
+```
+
+Bundle adjustment has no per-point residual value today; it is named here as
+the value the example needs.
+
+The pipeline runner resolves a binding to a plain value just before the step
+runs, for every surface that runs a pipeline. An op's `*Options` struct holds
+plain values only, never a reference to another step, so an op is a function
+of its inputs and its params, is tested by calling it with values, and is
+called the same way whether or not its params came from a pipeline.
+
+Pipelines would be used by `sfm xform`, by a possible MCP `run_pipeline` tool,
+and by a viewer *Copy as pipeline* on the Action Log, which writes the edits
+of a run of versions as a pipeline, in the shape of a run's record
+([The run's record as JSON](#the-runs-record-as-json)). That last overlaps with
+[session-recording.md](session-recording.md), whose records store the
+operation each edit resolved to and its parameters; an op id and its params
+value are that record's natural form.
+
+### What a step records about its params
+
+Each step's resolved params record, for every key, its value and its source:
+
+- **literal**: given in the pipeline, by a flag or in a property sheet;
+- **from**: bound to an earlier step's value, with that step's `id`, the
+  value's name and the value it had in this run;
+- **default**: left out, so the op's default.
+
+A step's narrative names the source of a bound value, as
+`(from calibrate, options.sampler)`. A binding with a fallback records which
+of the two the step took. Object state an op reads from its input
+is not a param and has no entry here: the op's values and narrative say where
+it came from ([Where a figure came from](#where-a-figure-came-from)).
+
+### A bound value that is missing
+
+The static check confirms that a bound value is one the earlier op declares,
+that its field type, unit, quantity and frame fit the field
+([Field types](#field-types)), and that
+it can be null only where the field accepts null. A value the values schema
+marks optional, such as the calibration's `colour_test`, which is null where
+the calibration read no test, and any value reached through it, binds to a
+field that is itself optional, or to a required field only where the binding
+gives a fallback:
+
+```json
+{ "from": "calibrate.colour_test.options.texel_quantile", "default": 0.9973 }
+```
+
+Without the fallback, a binding of that value to Clear Inconsistent Colour's
+`texel_quantile`, a required field, is refused before the run, and no
+photograph is read:
+
+```
+Error: step 2 (clear_inconsistent_colour): 'texel_quantile' is bound to calibrate.colour_test.options.texel_quantile, which is null where the calibration reads no colour test; give the binding a "default", or bind it to an optional field
+```
+
+The run checks the values each step produced against its values schema
+before a later step reads them. That keeps an error at run time for what the
+static check cannot see: an earlier step that took another path than its
+schema states, and left out a value the schema says it always produces. A
+binding to such a value is an error when the step that binds it is about to
+run, and nothing is written. It is a fault in the earlier op, reported as an
+error rather than a panic.
+
+A value that is present is checked against the field's schema as a literal
+is, so a value of the wrong field type or out of the field's range is refused as a
+literal would be.
+
+### The run's record as JSON
+
+A run's record and a pipeline have one shape. The record is the pipeline that
+ran, with each step's op id, its `id` where it has one, its `params` as the
+pipeline gave them (literals and bindings, with a key left out still left
+out) and `enabled`, and beside them, for each step that ran:
+
+- `resolved_params`: each key's value in this run and its source
+  ([What a step records about its params](#what-a-step-records-about-its-params));
+- `values`: the step's values as the dynamic value, with per-element values
+  as lists.
+
+A runner reads only the pipeline's own fields, so a run's record can be run
+again as a pipeline. Each param is then taken as its source says: a literal
+as written, a binding resolved again from the new run's earlier step, a key
+left out at the op's default. The recorded values are what the first run
+found, to compare with the new run's. The viewer's *Copy as pipeline* writes
+the same shape for a run of versions, with each version's values from its
+Action Log entry.
+
+`sfm xform --json PATH`, given once outside the chain of steps, is the
+command line's way to write it: one JSON object holding the record, with
+`input`, the input path as given, and `output`, the output path written,
+beside `steps`, one entry per step in order. The steps are a list rather
+than an object keyed by op because a chain can run one op twice. The file is
+written after the output `.sfmr` is saved, so it describes a file that
+exists; a run that fails or is interrupted writes none. The console output
+does not change.
+
+## Scope
+
+- **First**: transforms from a reconstruction to a reconstruction, with their
+  reports. These are the viewer edits in [gui/edits/](../gui/edits/README.md)
+  and the `sfm xform` steps, which overlap.
+- **Then**: analyses, whose outputs are values ([Values](#values)).
+- **With the background queue's refactor**: every task the viewer's
+  background queues run
+  ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
+  That brings two workspace steps in, Build SIFT Files and Build Index
+  Files, and the viewer's internal tasks as internal ops.
+- **Not ops**: the MCP tools that control the viewer itself (the camera, the
+  selection, screenshots, the layout).
+- **Later**: the other workspace steps (`sfm match`, `sfm solve`, and the
+  `sfm sift` command), whose inputs and outputs are files in a workspace.
+
+## Open questions
+
+- **Wire names.** Today `method: "masked_plane"`; as op ids the names would
+  be `masked_plane_normal` and so on. Either keep the old names as aliases
+  for one release or switch at once, and record the choice in
+  [GLOSSARY.md](../GLOSSARY.md).
+- **The locks of Build SIFT Files and Build Index Files.** Both lock their
+  node though their output is files. Neither
+  [gui/background-tasks.md](../gui/background-tasks.md) nor
+  [gui/index-files.md](../gui/index-files.md) nor
+  [gui/sift-index.md](../gui/sift-index.md) states why for these two; the
+  code shows it:
+  - Build SIFT Files can push a version: when the node's workspace
+    definition names another feature tool, a build that wrote every file
+    pushes a switch of the definition to the `sfmtool` tool
+    ([`sift_files.rs`](../../crates/sfm-explorer/src/sift_files.rs)). A task
+    that pushes a version locks its node.
+  - Build Index Files pushes no version ("Neither building nor opening nor
+    closing is a version", [gui/sift-index.md](../gui/sift-index.md)). Its
+    job reads the node's image names and `.sift` files from the version at
+    the cursor when it is queued (`BuildPlan::of` in
+    [`sift_index.rs`](../../crates/sfm-explorer/src/sift_index.rs)), and the
+    files it writes are installed on that node and classified against it.
+    The lock keeps that version at the cursor, and the node open, until the
+    files land, which is the general rule
+    [gui/background-tasks.md](../gui/background-tasks.md) states for a job
+    that captures the value at the cursor.
+
+  The two ways to keep this under `Op`: declare `locks` explicitly on these
+  two ops, or give each a `Replaces` port of a new object type for the
+  node's attached file set (its `.sift` files, its index and its
+  cluster-patches file), which states the reason in the type. Not decided.
+- **How the CLI spells an op choice.** Nested flags with `--param`, a call
+  syntax such as `--refine-normals normal=masked_plane_normal(...)`, or
+  settings only through a pipeline file. The maintainer leans to a pipeline
+  file for settings and flags that name an op only. A binding has the same
+  question: one option is `KEY=@STEP.FIELD` in a step's `key=value` list, a
+  shorthand that compiles to `{ "from": "STEP.FIELD" }`, with `STEP` the
+  earlier step's `id`. A field whose field type is `Path` takes no `@`
+  value ([Paths](#paths)), so that no path that works today stops working.
+- **Staleness of measured object state.** How an op knows that object state
+  derived from a measurement, such as the stored colour test, still
+  describes its input, and what an op that changes the input does with it:
+  declared effects, a fingerprint checked where the state is used (with
+  content hashes or generation counters as the fingerprint), always
+  clearing, or a combination
+  ([Staleness of measured object state](#staleness-of-measured-object-state)).
+  For the colour test the draft leans to recording the image file hashes of
+  the images the null was read from and comparing them where the test is
+  used, which settles a removal of images (`subset_by_image_indices`); the
+  general rule is not decided.
+- **Versions in the viewer.** Whether a pipeline pushes one version per step
+  (leaning yes, with one Action Log entry grouping them) or one version for
+  the whole run.
+- **The pipeline file.** Whether a saved pipeline is a file format under
+  [formats/format-versions.md](../formats/format-versions.md), or plain JSON
+  until its shape settles.
+- **Index maps** for object types other than a reconstruction.
+- **How far binding goes.** Whether a param bound to an earlier step's value
+  stays limited to settings and selections, as proposed for now, or any input,
+  an object port included, can be bound that way.
+- **Colouring the 3D view by a per-point value.** It would reverse the
+  non-goal in [gui/point-cloud-rendering.md](../gui/point-cloud-rendering.md)
+  § "Non-goals", which keeps the cloud's own colours and filters it through
+  the Track Table's query instead. Whether op values change that is the
+  maintainer's call.
+- **Images as a port**: whether an owned `ImageSet` is worth its memory
+  against each op reading through the photograph cache.
+- **The frame of a geometric field type.** Whether every geometric field
+  type carries a frame, or the frame is optional and a field without one
+  binds to any frame ([Geometric field types](#geometric-field-types)).
+- **Euler angles in the viewer.** Whether the viewer shows a rotation as
+  Euler angles for entry and display only, never storing them or sending
+  them on the wire, as proposed, and in which axis order.
+- **A similarity's scale.** Whether the `Similarity` field type refuses a
+  scale that is zero or negative. Today `Se3Transform::new` takes any scale
+  and `Se3Transform::inverse` refuses only a zero one, while `sfm xform
+  --scale` refuses a factor that is not positive (`ScaleTransform` in
+  [`xform/_scale.py`](../../src/sfmtool/xform/_scale.py)) and the wire's
+  `set_reconstruction_transform` refuses a scale that is not positive and
+  finite.
+- **Relative paths outside a workspace.** What a pipeline file run outside
+  any workspace takes a relative `Input` or `Output` path against
+  ([Paths](#paths)).
+
+## Migration plan
+
+One op at a time, each step leaving every surface working:
+
+1. `sfmtool-params` with its derive and the property sheet model, the
+   derive placed on the normal steps' `*Options` structs, and the glossary
+   rows for **params (of an operation)** (see
+   [`sfmtool-params`](#sfmtool-params-describing-settings)), for **field
+   type** and **field type system**, what the schema says a param or value
+   field holds and the rules that check a value against its field, with
+   "Rust type" kept for the Rust type of a struct field
+   ([Field types](#field-types)), and for **object type**, what an object on
+   a port is (`ObjectType`). The rows record *kind* as the word not to use
+   for either, since the Action Log `Kind`, a tagged variant's `"kind"` tag
+   and the glossary's measurement **kind** already use it.
+2. The normal family and Refine All Normals end to end through every surface:
+   the five normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
+   registry, the generic MCP schema and parse for these ops, the Python
+   binding, the `xform` step, and the viewer's first egui property sheet, in
+   Track View for the normal buttons and in a Refine All Normals dialog.
+   These are also the first values: the derive on `NormalReport` and
+   `RefineNormalsReport`, the per-point turn as a `PerPoint` value, and one
+   narrative in place of the three summary sentences.
+3. Evaluate the schema, the sheet and the registration tests on that one
+   family before moving any further op.
+4. Move the viewer's background queues onto `DynOp`
+   ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
+   This need not wait for every op: an adapter, a `DynOp` that wraps an
+   existing `Operation` constant and its `Job`, lets the queues, the
+   Background Tasks panel, the lock and the cancel test run on `DynOp` while
+   the constants are converted one at a time, and the adapter and
+   `background::Operation` are removed with the last of them.
