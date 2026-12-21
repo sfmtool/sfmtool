@@ -7,9 +7,9 @@
 use serde_json::{Map, Value};
 
 use crate::error::{quoted_list, ParamPath, ParamsError, ParamsErrorKind, PathSegment};
-use crate::field::{check_float, float_of, float_value, integer_of, wrong_type};
+use crate::field::{integer_of, wrong_type, ParamField};
 use crate::json::integer_value;
-use crate::schema::{Constraints, Field, FieldType, Range, Schema, Variant};
+use crate::schema::{Constraints, Field, FieldType, FloatWidth, Range, Schema, Variant};
 
 /// One change a property sheet makes to a settings value, at a row's path.
 #[derive(Clone, Debug, PartialEq)]
@@ -317,7 +317,7 @@ pub(super) fn selected_variant(
 }
 
 /// `new` checked against a field of type `field_type`, in the form
-/// [`ParamField::to_field_value`](crate::ParamField::to_field_value) writes:
+/// [`ParamField::to_field_value`] writes:
 /// an integer given as `3.0` is `3`, a float given as `3` is `3.0`. A
 /// struct's keys are merged into `current`, or into the struct's defaults
 /// where `current` is not an object; a tagged variant's object is taken
@@ -341,10 +341,21 @@ pub(super) fn checked(
                 _ => Ok(integer_value(i)),
             }
         }
-        FieldType::Float => {
-            let x = float_of(new, path)?;
-            check_float(x, constraints, path)?;
-            Ok(float_value(x))
+        // Read as the Rust type reads it, so an `f32` field stores the value
+        // its `f32` holds, written as `to_field_value` writes it.
+        FieldType::Float {
+            width: FloatWidth::F32,
+        } => {
+            let x = f32::from_field_value(new, path)?;
+            x.check_field(constraints, path)?;
+            Ok(x.to_field_value())
+        }
+        FieldType::Float {
+            width: FloatWidth::F64,
+        } => {
+            let x = f64::from_field_value(new, path)?;
+            x.check_field(constraints, path)?;
+            Ok(x.to_field_value())
         }
         FieldType::String => new
             .as_str()

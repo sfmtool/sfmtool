@@ -7,7 +7,8 @@
 use serde_json::{json, Value};
 
 use crate::{
-    apply_edit, Edit, Field, FieldType, ParamPath, RowContent, Schema, Sheet, ShowIf, Variant,
+    apply_edit, Edit, Field, FieldType, FloatWidth, ParamPath, RowContent, Schema, Sheet, ShowIf,
+    Variant,
 };
 
 fn field(name: &'static str, field_type: FieldType, default: Value) -> Field {
@@ -69,7 +70,13 @@ fn check_conditions_refuses_a_missing_sibling() {
 
 #[test]
 fn a_condition_inside_a_variant_reads_the_variant_s_fields() {
-    let mut shown = field("x", FieldType::Float, json!(0.0));
+    let mut shown = field(
+        "x",
+        FieldType::Float {
+            width: FloatWidth::F64,
+        },
+        json!(0.0),
+    );
     shown.show_if = Some(ShowIf {
         field: &["on"],
         equals: None,
@@ -111,22 +118,49 @@ fn each_field_type_has_a_default_value() {
         (FieldType::Bool, json!(false)),
         (FieldType::Integer { min: 0, max: 255 }, json!(0)),
         (FieldType::Integer { min: 5, max: 9 }, json!(5)),
-        (FieldType::Float, json!(0.0)),
+        (
+            FieldType::Float {
+                width: FloatWidth::F64,
+            },
+            json!(0.0),
+        ),
         (FieldType::String, json!("")),
         (enum_type, json!("first")),
         (
             FieldType::Struct(Schema {
-                fields: vec![field("a", FieldType::Float, json!(2.5))],
+                fields: vec![field(
+                    "a",
+                    FieldType::Float {
+                        width: FloatWidth::F64,
+                    },
+                    json!(2.5),
+                )],
             }),
             json!({ "a": 2.5 }),
         ),
-        (FieldType::Optional(Box::new(FieldType::Float)), Value::Null),
-        (FieldType::List(Box::new(FieldType::Float)), json!([])),
+        (
+            FieldType::Optional(Box::new(FieldType::Float {
+                width: FloatWidth::F64,
+            })),
+            Value::Null,
+        ),
+        (
+            FieldType::List(Box::new(FieldType::Float {
+                width: FloatWidth::F64,
+            })),
+            json!([]),
+        ),
         (
             FieldType::TaggedVariant {
                 variants: vec![variant(
                     "at",
-                    vec![field("x", FieldType::Float, json!(1.0))],
+                    vec![field(
+                        "x",
+                        FieldType::Float {
+                            width: FloatWidth::F64,
+                        },
+                        json!(1.0),
+                    )],
                 )],
             },
             json!({ "kind": "at", "x": 1.0 }),
@@ -141,7 +175,13 @@ fn each_field_type_has_a_default_value() {
 #[test]
 fn an_edit_through_an_unset_optional_is_refused() {
     let inner = Schema {
-        fields: vec![field("a", FieldType::Float, json!(0.0))],
+        fields: vec![field(
+            "a",
+            FieldType::Float {
+                width: FloatWidth::F64,
+            },
+            json!(0.0),
+        )],
     };
     let schema = Schema {
         fields: vec![field(

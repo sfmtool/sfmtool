@@ -5,7 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::schema::{Constraints, Field, FieldType, Limit, Range, Schema, Variant};
+use crate::schema::{Constraints, Field, FieldType, FloatWidth, Limit, Range, Schema, Variant};
 
 /// The strings a non-finite float is written as.
 const NON_FINITE: [&str; 3] = ["inf", "-inf", "nan"];
@@ -79,7 +79,13 @@ impl FieldType {
                 "min": integer_value(*min),
                 "max": integer_value(*max),
             }),
-            FieldType::Float => json!({ "type": "float" }),
+            FieldType::Float { width } => json!({
+                "type": "float",
+                "width": match width {
+                    FloatWidth::F32 => "f32",
+                    FloatWidth::F64 => "f64",
+                },
+            }),
             FieldType::String => json!({ "type": "string" }),
             FieldType::Enum { variants } => json!({
                 "type": "enum",
@@ -163,7 +169,7 @@ fn type_schema(field_type: &FieldType, constraints: &Constraints) -> Map<String,
             out.insert("minimum".into(), integer_value(lo));
             out.insert("maximum".into(), integer_value(hi));
         }
-        FieldType::Float => {
+        FieldType::Float { .. } => {
             let mut number = Map::new();
             number.insert("type".into(), json!("number"));
             if let Some(range) = constraints.range {

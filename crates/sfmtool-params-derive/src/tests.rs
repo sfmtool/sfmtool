@@ -49,7 +49,7 @@ fn a_well_formed_struct_expands() {
             A,
             B {
                 on: bool,
-                #[param(show_if = "on")]
+                #[param(show_if = "on", default = 1.5)]
                 x: f64,
             },
         }
@@ -375,6 +375,26 @@ fn bad_attributes_are_compile_errors() {
                 }
             ),
             "`label` is given twice",
+        ),
+        (
+            parse_quote!(
+                struct S {
+                    #[param(default = 3)]
+                    b: u32,
+                }
+            ),
+            "a struct's field takes its default from the struct's `Default`",
+        ),
+        (
+            parse_quote!(
+                enum E {
+                    A {
+                        #[param(default = 1, default = 2)]
+                        b: u32,
+                    },
+                }
+            ),
+            "`default` is given twice",
         ),
     ];
     for (input, expected) in cases.into_iter().chain(show_if_cases) {

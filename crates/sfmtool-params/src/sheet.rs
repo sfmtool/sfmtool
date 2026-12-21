@@ -14,6 +14,7 @@ use crate::error::{ParamPath, ParamsError, ParamsErrorKind};
 use crate::schema::{Constraints, Field, FieldType, Range, Schema, Variant};
 
 mod condition;
+mod defaults;
 mod edit;
 mod text;
 
@@ -59,6 +60,7 @@ pub use edit::{apply_edit, Edit};
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let schema = LocalizeOptions::schema();
 /// schema.check_conditions()?;
+/// schema.check_defaults()?;
 /// let mut value = LocalizeOptions::default().to_value();
 /// apply_edit(&schema, &mut value, &ParamPath::root().key("window"), Edit::Set(json!(9)))?;
 /// assert_eq!(
@@ -348,7 +350,7 @@ fn build_row(
                 max: *max,
             }
         }
-        FieldType::Float => {
+        FieldType::Float { .. } => {
             problem = check();
             RowContent::Float
         }

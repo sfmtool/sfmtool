@@ -59,7 +59,9 @@ mod tests;
 
 pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 pub use field::{FloatField, NumericField, ParamField, Params};
-pub use schema::{Constraints, Field, FieldType, Limit, Range, Schema, ShowIf, Variant};
+pub use schema::{
+    Constraints, Field, FieldType, FloatWidth, Limit, Range, Schema, ShowIf, Variant,
+};
 /// The JSON crate whose `Value` this crate converts to and from, so that a
 /// caller and the derive's expansion name the same version of it.
 pub use serde_json;
@@ -77,9 +79,10 @@ pub use serde_json;
 /// A field takes `#[param(…)]` with any of `range = a..=b` (or `a..b`, `a..`,
 /// `..b`, `..=b`), `unit = "…"`, `quantity = "…"`, `log_scale`, `advanced`,
 /// `allow_non_finite`, `rename = "…"`, `label = "…"`, `show_if = "field"` or
-/// `show_if = "field == value"`, and `skip`; a variant takes `rename` and
-/// `label`. A tagged variant's field types implement `Default`, which gives
-/// each field its default. See `specs/params.md` § "Attributes".
+/// `show_if = "field == value"`, and `skip`; a tagged variant's field also
+/// takes `default = <expr>`, and a variant takes `rename` and `label`. A
+/// tagged variant's field without `default` has a type that implements
+/// `Default`, which gives the field its default. See `specs/params.md` § "Attributes".
 pub use sfmtool_params_derive::Params;
 pub use sheet::{apply_edit, Choice, ConditionError, Edit, Group, Row, RowContent, Sheet};
 

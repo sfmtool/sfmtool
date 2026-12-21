@@ -7,7 +7,7 @@
 use serde_json::Value;
 
 use crate::error::{describe, ParamPath, ParamsError, ParamsErrorKind};
-use crate::schema::{Constraints, FieldType, Limit, Range, Schema};
+use crate::schema::{Constraints, FieldType, FloatWidth, Limit, Range, Schema};
 
 /// A Rust type that can be the type of a settings field: it has a
 /// [`FieldType`], converts to and from a JSON value, and checks itself
@@ -255,7 +255,7 @@ integer_field!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
 
 /// The float a JSON value holds: a number, or one of the strings `"inf"`,
 /// `"-inf"` and `"nan"`.
-pub(crate) fn float_of(value: &Value, path: &ParamPath) -> Result<f64, ParamsError> {
+fn float_of(value: &Value, path: &ParamPath) -> Result<f64, ParamsError> {
     match value {
         Value::Number(n) => n
             .as_f64()
@@ -271,7 +271,7 @@ pub(crate) fn float_of(value: &Value, path: &ParamPath) -> Result<f64, ParamsErr
 }
 
 /// A float as JSON: a number, or a string for a non-finite one.
-pub(crate) fn float_value(x: f64) -> Value {
+fn float_value(x: f64) -> Value {
     if x.is_nan() {
         Value::String("nan".to_owned())
     } else if x == f64::INFINITY {
@@ -283,11 +283,7 @@ pub(crate) fn float_value(x: f64) -> Value {
     }
 }
 
-pub(crate) fn check_float(
-    x: f64,
-    constraints: &Constraints,
-    path: &ParamPath,
-) -> Result<(), ParamsError> {
+fn check_float(x: f64, constraints: &Constraints, path: &ParamPath) -> Result<(), ParamsError> {
     if !x.is_finite() {
         return if constraints.allow_non_finite {
             Ok(())
@@ -306,7 +302,9 @@ pub(crate) fn check_float(
 
 impl ParamField for f64 {
     fn field_type() -> FieldType {
-        FieldType::Float
+        FieldType::Float {
+            width: FloatWidth::F64,
+        }
     }
 
     fn to_field_value(&self) -> Value {
@@ -324,7 +322,9 @@ impl ParamField for f64 {
 
 impl ParamField for f32 {
     fn field_type() -> FieldType {
-        FieldType::Float
+        FieldType::Float {
+            width: FloatWidth::F32,
+        }
     }
 
     /// Through the shortest decimal that reads back as this `f32`, so `0.1`

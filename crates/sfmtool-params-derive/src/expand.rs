@@ -86,6 +86,13 @@ fn read_fields<'a>(
                     format!("two fields have the wire name `{name}`"),
                 ));
             }
+            if let (Some(default), None) = (&attrs.default, reserved) {
+                return Err(syn::Error::new(
+                    default.span(),
+                    "a struct's field takes its default from the struct's `Default`; \
+                     `default` is for a tagged variant's field",
+                ));
+            }
         }
         let label = attrs.label.clone().unwrap_or_else(|| sentence_case(&name));
         out.push(FieldInfo {
@@ -476,6 +483,24 @@ fn expand_unit_enum(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     }
 }
 
+/// The default of a tagged variant's field, a value of its Rust type: its
+/// `default = <expr>`, or else its Rust type's `Default`, since Rust gives a
+/// variant no default of its own. `variant_field_default` states that bound
+/// with a message that says why.
+fn variant_field_default(field: &FieldInfo) -> TokenStream {
+    let ty = &field.ty;
+    match &field.attrs.default {
+        Some(expr) => {
+            let span = expr.span();
+            quote_spanned!(span=> { let default: #ty = #expr; default })
+        }
+        None => {
+            let span = ty.span();
+            quote_spanned!(span=> ::sfmtool_params::__private::variant_field_default::<#ty>())
+        }
+    }
+}
+
 fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     let names: Vec<&String> = variants.iter().map(|v| &v.name).collect();
     let mut schema_variants = Vec::new();
@@ -509,20 +534,13 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
         };
         let settings: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
         let keys: Vec<&String> = settings.iter().map(|f| &f.name).collect();
-        // A variant's field defaults to its Rust type's `Default`, since Rust
-        // gives a variant no default of its own; `variant_field_default`
-        // states that bound with a message that says why.
         let schema_fields = settings.iter().map(|f| {
             let ty = &f.ty;
-            let span = ty.span();
+            let default = variant_field_default(f);
             field_tokens(
                 f,
                 quote!(<#ty as ::sfmtool_params::ParamField>::field_type()),
-                quote_spanned! {span=>
-                    ::sfmtool_params::ParamField::to_field_value(
-                        &::sfmtool_params::__private::variant_field_default::<#ty>(),
-                    )
-                },
+                quote!(::sfmtool_params::ParamField::to_field_value(&#default)),
             )
         });
         schema_variants.push(quote! {
@@ -566,6 +584,7 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
 
         let inits = fields.iter().map(|f| {
             let (member, name, ty) = (&f.ident, &f.name, &f.ty);
+            let default = variant_field_default(f);
             if f.attrs.skip {
                 quote!(#member: ::core::default::Default::default(),)
             } else {
@@ -577,9 +596,7 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                                 &path.key(#name),
                             )?
                         }
-                        ::core::option::Option::None => {
-                            ::sfmtool_params::__private::variant_field_default::<#ty>()
-                        }
+                        ::core::option::Option::None => #default,
                     },
                 }
             }

@@ -20,6 +20,8 @@ pub(crate) struct FieldAttrs {
     pub(crate) skip: bool,
     pub(crate) label: Option<String>,
     pub(crate) show_if: Option<ShowIfAttr>,
+    /// `default = <expr>`, which only a tagged variant's field takes.
+    pub(crate) default: Option<Expr>,
 }
 
 /// `show_if = "field"` or `show_if = "field == value"`, parsed.
@@ -66,7 +68,7 @@ pub(crate) struct RangeAttr {
 }
 
 const FIELD_KEYS: &str = "`range`, `unit`, `quantity`, `log_scale`, `advanced`, \
-     `allow_non_finite`, `rename`, `label`, `show_if` or `skip`";
+     `allow_non_finite`, `rename`, `label`, `show_if`, `default` or `skip`";
 
 fn duplicate(span: Span, key: &str) -> syn::Error {
     syn::Error::new(span, format!("`{key}` is given twice"))
@@ -120,6 +122,12 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> syn::Result<FieldAttrs> {
                     }
                     let expr = meta.value()?.parse::<Expr>()?;
                     out.range = Some(range_attr(&expr)?);
+                }
+                "default" => {
+                    if out.default.is_some() {
+                        return Err(duplicate(span, "default"));
+                    }
+                    out.default = Some(meta.value()?.parse::<Expr>()?);
                 }
                 "show_if" => {
                     if out.show_if.is_some() {

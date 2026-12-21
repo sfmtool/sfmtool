@@ -59,6 +59,7 @@ impl Schema {
     pub fn field(&self, name: &str) -> Option<&Field>;
     pub fn default_value(&self) -> Value;
     pub fn check_conditions(&self) -> Result<(), ConditionError>;
+    pub fn check_defaults(&self) -> Result<(), ParamsError>;
     pub fn to_json(&self) -> Value;
     pub fn to_json_schema(&self) -> Value;
 }
@@ -84,7 +85,7 @@ pub struct ShowIf { pub field: &'static [&'static str], pub equals: Option<&'sta
 pub enum FieldType {
     Bool,
     Integer { min: i128, max: i128 },
-    Float,
+    Float { width: FloatWidth },
     String,
     Enum { variants: Vec<Variant> },
     Struct(Schema),
@@ -212,14 +213,15 @@ let input_schema = SearchOptions::schema().to_json_schema();
 
 A **field type** is what the schema says a field holds; it is not the field's
 Rust type. `u8` and `u64` are both `Integer`, with the bounds of the Rust type
-as `min` and `max`; `f32` and `f64` are both `Float`. The field types and
-their JSON form:
+as `min` and `max`; `f32` and `f64` are both `Float`, with `width` (`F32` or
+`F64`) the precision of the Rust type, so that a value set from outside Rust
+is stored as the Rust type holds it. The field types and their JSON form:
 
 | Field type | Rust types | JSON |
 |------------|-----------|------|
 | `Bool` | `bool` | `true`, `false` |
 | `Integer { min, max }` | the integer types | a number with no fraction; `3.0` is taken as 3, as JSON Schema's `integer` takes it, and `2.5` or a number outside the Rust type is refused |
-| `Float` | `f32`, `f64` | a number, or one of the strings `"inf"`, `"-inf"`, `"nan"`, since a JSON number cannot be infinite or NaN; an `f32` is written through its shortest decimal, so `0.1` stays `0.1` |
+| `Float { width }` | `f32`, `f64` | a number, or one of the strings `"inf"`, `"-inf"`, `"nan"`, since a JSON number cannot be infinite or NaN; an `f32` is written through its shortest decimal, so `0.1` stays `0.1` |
 | `String` | `String` | a string |
 | `Enum { variants }` | an enum deriving `Params` whose variants carry no data | the variant's wire name, a string |
 | `Struct(schema)` | a struct deriving `Params` | an object, one key per field |
@@ -227,15 +229,27 @@ their JSON form:
 | `List(item)` | `Vec<T>` | a list |
 | `TaggedVariant { variants }` | an enum deriving `Params` with a variant that carries named fields | `{ "kind": <variant wire name>, …fields }` |
 
-A tagged variant's field defaults to its Rust type's `Default`, since Rust
-gives a variant no default of its own: a value that leaves the field out
-takes that default, as a struct's missing key does, and the field's
-`Field::default` states it. A property sheet needs the defaults too, to fill
-a variant's fields when the variant is switched. So each field type of a
-variant implements `Default`; the derive states that bound with the message
-"`Mode` has no `Default`, which a tagged variant's field needs", and a unit
-enum deriving `Params` gets one by also deriving `Default` with `#[default]`
-on a variant. A variant with no fields in such an enum is written `{ "kind":
+A tagged variant's field has a default, since a property sheet needs one to
+fill a variant's fields when the variant is switched: a value that leaves the
+field out takes it, as a struct's missing key does, and the field's
+`Field::default` states it. Rust gives a variant no default of its own, so the
+field's `#[param(default = <expr>)]` gives it, an expression of the field's
+Rust type, and without that attribute its Rust type's `Default` does. The
+attribute is how a field whose range leaves out the type's `Default` gets a
+default inside it, as `#[param(range = 1..=16, default = 1)] count: u8`
+does. A field without it needs `Default` on its type; the derive states that
+bound with the message "`Mode` has no `Default`, which a tagged variant's
+field needs", and a unit enum deriving `Params` gets one by also deriving
+`Default` with `#[default]` on a variant.
+
+**Every default fits its own field.** A default is written in Rust, as
+`impl Default` or `default = <expr>`, so the compiler does not see it break
+the field's `range`. `Schema::check_defaults` checks every default the
+schema states against its field, by the rules an edit is checked by: the
+struct's fields, those of the structs nested in it, each tagged variant's
+fields, and those of a list's or an optional value's struct or tagged
+variant, refusing with the field's path (`starts.count`, a list adding no
+step). A test of each settings struct calls it, with `check_conditions`. A variant with no fields in such an enum is written `{ "kind":
 "…" }`. A field named `kind` in a variant is a compile error. An `Option` or
 tagged variant is replaced whole by `from_value`, unlike a struct.
 
@@ -269,6 +283,7 @@ field takes:
 | `rename = "…"` | The wire name, in place of the Rust field name. |
 | `label = "…"` | The name a property sheet shows. Without it the label is the wire name in sentence case, `_` read as a space and the first letter a capital: `spot_window` is "Spot window". |
 | `show_if = "field"`, `show_if = "field == value"` | Show the field in a property sheet only when another field of the same struct has a value: the first form when that field, a bool, is `true`; the second when that field's wire value is `value`, an enum's variant name, a tagged variant's `kind` or a string. The field is a sibling's wire name, or a dotted path from a sibling struct field into it (`localize.sampler`). See [Show-if conditions](#show-if-conditions). |
+| `default = <expr>` | A tagged variant's field only: its default, an expression of the field's Rust type, in place of that type's `Default` (see [Field types](#field-types)). A struct's field takes its default from the struct's `Default`, so `default` on one is a compile error. |
 | `skip` | Not a setting: absent from the schema and from `to_value`, and in `from_value` it keeps its value from `Default`. It takes no other attribute. |
 
 A variant takes `rename` and `label`; its wire name is otherwise the snake
@@ -279,7 +294,7 @@ newlines, each without the space after `///`, and the whole trimmed.
 
 An unknown attribute, an attribute given twice, a range that is not literal
 or is empty, an empty `label`, a malformed `show_if` or one whose first name
-is not another field of the struct, two fields or variants with one wire
+is not another field of the struct, `default` on a struct's field, two fields or variants with one wire
 name, a generic type, a tuple struct, a tuple variant and `#[param]` on the
 type itself are compile errors at the attribute's span. The derive needs `Default` on a struct;
 without it the expansion does not compile.
@@ -338,8 +353,8 @@ fields: `{ "name", "label", "doc", "type", "default", "unit", "quantity",
 "localize.sampler", "equals": "nearest" }` or `"equals": null` for the bool
 form, and a variant is `{ "name", "label", "doc" }` (with `"fields"` in a
 tagged variant); `type` is the field type as
-`{ "type": "integer", "min": …, "max": … }`, `{ "type": "list", "item": … }`
-and so on. Both keep the order the struct declares its fields in.
+`{ "type": "integer", "min": …, "max": … }`, `{ "type": "float", "width":
+"f32" }`, `{ "type": "list", "item": … }` and so on. Both keep the order the struct declares its fields in.
 
 ## The property sheet model
 
@@ -447,7 +462,9 @@ lacks shows its field's default, as `from_value` takes it.
 `apply_edit` takes the row's `path` and an `Edit`. `Set` checks the new value
 against the field there, its type, range, finiteness and variant names, by
 the rules `from_value` uses, and stores it in the form `to_value` writes, so
-`30` in a float field is stored as `30.0` and compares equal to its default;
+`30` in a float field is stored as `30.0` and compares equal to its default,
+and an `f32` field stores the `f32` the number reads as, `0.12345679` for
+`0.1234567891`, which is the value `from_value` then holds;
 a struct's object changes only the keys it names, and a tagged variant's
 object takes its missing fields' defaults. `Reset` sets the field, or a whole
 group, to its default. `SelectVariant` replaces a tagged variant's fields
@@ -463,10 +480,9 @@ is refused with a `ParamsError` that names the path, and the value is left as
 it was. The root path names the whole value: `Reset` there restores every
 default.
 
-A variant switch can give a field a default outside its own range, since the
-default is the Rust type's: a `u8` field with `range = 1..=16` starts at 0.
-The row then shows the problem, and the value fails `from_value` until it is
-edited.
+A variant switch gives the new variant's fields their defaults, which
+`check_defaults` has checked against their ranges, so the switched value
+fits unless a test of the struct is missing that call.
 
 **Pickers arrive with the field types that need them.** The draft's sheet
 model also declares that a field is picked from somewhere, a point from the
@@ -533,6 +549,7 @@ impl Default for LocalizeOptions {
 
 let schema = LocalizeOptions::schema();
 schema.check_conditions()?;
+schema.check_defaults()?;
 let mut value = LocalizeOptions::default().to_value();
 apply_edit(&schema, &mut value, &ParamPath::root().key("window"), Edit::Set(json!(9)))?;
 assert_eq!(
@@ -563,8 +580,10 @@ both forms, an optional value, a list and a tagged variant, and compares its
 text with an expected string before and after edits; it checks labels with
 and without `label`, `is_default` after an edit and a reset, each edit, each
 kind of refused edit with the value unchanged, a variant switch, the
-problems of a value that does not fit, and `check_conditions` on conditions
-it refuses. The library's unit tests cover the `ParamField` implementations
+problems of a value that does not fit, an `f32` field's value rounded as its
+Rust type holds it, `check_conditions` on conditions it refuses, and
+`check_defaults` on every test struct and on defaults outside their range,
+a variant field's and a nested struct field's among them. The library's unit tests cover the `ParamField` implementations
 of the Rust types directly, and the sheet on schemas built by hand, for a
 condition naming a missing sibling that the derive would refuse. The derive
 crate's unit tests call its expansion on bad attributes, malformed `show_if`

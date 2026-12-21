@@ -36,7 +36,7 @@ enum Start {
     },
     /// On a ring around the point.
     Ring {
-        #[param(range = 1..=16)]
+        #[param(range = 1..=16, default = 1)]
         count: u8,
         radii: Vec<f32>,
     },
@@ -204,7 +204,7 @@ fn a_missing_key_keeps_the_default() {
 }
 
 #[test]
-fn a_missing_variant_field_takes_its_type_s_default() {
+fn a_missing_variant_field_takes_its_default() {
     let options =
         NormalOptions::from_value(&json!({ "start": { "kind": "at_pixel", "x": 1.0 } })).unwrap();
     assert_eq!(
@@ -225,7 +225,27 @@ fn a_missing_variant_field_takes_its_type_s_default() {
         .iter()
         .map(|f| (f.name, f.default.clone()))
         .collect();
-    assert_eq!(defaults, [("count", json!(0)), ("radii", json!([]))]);
+    // `count` takes its `default = 1`, `radii` its type's `Default`.
+    assert_eq!(defaults, [("count", json!(1)), ("radii", json!([]))]);
+    let options = NormalOptions::from_value(&json!({ "start": { "kind": "ring" } })).unwrap();
+    assert_eq!(
+        options.start,
+        Some(Start::Ring {
+            count: 1,
+            radii: vec![]
+        })
+    );
+}
+
+#[test]
+fn every_test_struct_s_defaults_fit_their_fields() {
+    assert_eq!(NormalOptions::schema().check_defaults(), Ok(()));
+    assert_eq!(FitOptions::schema().check_defaults(), Ok(()));
+    assert_eq!(LocalizeOptions::schema().check_defaults(), Ok(()));
+    assert_eq!(SmallOptions::schema().check_defaults(), Ok(()));
+    assert_eq!(Inner::schema().check_defaults(), Ok(()));
+    assert_eq!(Middle::schema().check_defaults(), Ok(()));
+    assert_eq!(Outer::schema().check_defaults(), Ok(()));
 }
 
 #[test]
@@ -509,7 +529,7 @@ fn the_json_schema_of_a_small_struct() {
                         "type": "object",
                         "properties": {
                             "kind": { "const": "ring" },
-                            "count": { "type": "integer", "minimum": 1, "maximum": 16, "default": 0 },
+                            "count": { "type": "integer", "minimum": 1, "maximum": 16, "default": 1 },
                             "radii": { "type": "array", "items": { "type": "number" }, "default": [] },
                         },
                         "additionalProperties": false,
@@ -538,7 +558,7 @@ fn the_full_json_lists_every_attribute() {
             "name": "max_turn",
             "label": "Max turn",
             "doc": "",
-            "type": { "type": "float" },
+            "type": { "type": "float", "width": "f64" },
             "default": 30.0,
             "unit": "deg",
             "quantity": "turn",

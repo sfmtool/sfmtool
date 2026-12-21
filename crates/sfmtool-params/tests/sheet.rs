@@ -38,7 +38,7 @@ enum Start {
     },
     /// On a ring around the point.
     Ring {
-        #[param(range = 1..=16)]
+        #[param(range = 1..=16, default = 1)]
         count: u8,
         sampler: Sampler,
     },
@@ -203,18 +203,23 @@ Weights: 2 elements [changed]
   [0]: 0.5 [changed]
   [1]: 0.0
 Start: ring [changed]
-  Count: 0 [! `start.count`: 0 is outside the range 1..=16]
+  Count: 1
   Sampler: bilinear
 Advanced
   Max turn: 12.0 deg [changed]
   Note: \"\"
 "
     );
-    // The switch gave the ring its fields' defaults, and one of them is
-    // outside its range, which the sheet and `from_value` both report.
-    let problems: Vec<String> = sheet.problems().iter().map(|p| p.to_string()).collect();
-    assert_eq!(problems, ["`start.count`: 0 is outside the range 1..=16"]);
-    assert!(SheetOptions::from_value(&value).is_err());
+    // The switch gave the ring its fields' defaults, `count` its
+    // `default = 1`, so the value fits.
+    assert!(sheet.problems().is_empty());
+    assert_eq!(
+        SheetOptions::from_value(&value).unwrap().start,
+        Start::Ring {
+            count: 1,
+            sampler: Sampler::Bilinear
+        }
+    );
     edit(&mut value, "start.count", Edit::Set(json!(6)));
     let options = SheetOptions::from_value(&value).unwrap();
     assert_eq!(
@@ -504,7 +509,7 @@ fn select_variant_switches_to_the_new_variant_s_defaults() {
     edit(&mut value, "start", Edit::SelectVariant("ring".to_owned()));
     assert_eq!(
         value["start"],
-        json!({ "kind": "ring", "count": 0, "sampler": "bilinear" })
+        json!({ "kind": "ring", "count": 1, "sampler": "bilinear" })
     );
     edit(&mut value, "start", Edit::SelectVariant("here".to_owned()));
     assert_eq!(value["start"], json!({ "kind": "here" }));
@@ -626,6 +631,107 @@ fn a_variant_field_is_optional_on_the_wire() {
     let ring = &schema["properties"]["start"]["oneOf"][2];
     assert_eq!(ring["required"], json!(["kind"]));
     assert_eq!(ring["properties"]["sampler"]["default"], json!("bilinear"));
-    let error = SheetOptions::from_value(&json!({ "start": { "kind": "ring" } })).unwrap_err();
+    let options = SheetOptions::from_value(&json!({ "start": { "kind": "ring" } })).unwrap();
+    assert_eq!(
+        options.start,
+        Start::Ring {
+            count: 1,
+            sampler: Sampler::Bilinear
+        }
+    );
+    assert_eq!(ring["properties"]["count"]["default"], json!(1));
+}
+
+#[test]
+fn every_test_struct_s_defaults_fit_their_fields() {
+    assert_eq!(SheetOptions::schema().check_defaults(), Ok(()));
+    assert_eq!(LocalizeOptions::schema().check_defaults(), Ok(()));
+    assert_eq!(BadCondition::schema().check_defaults(), Ok(()));
+    assert_eq!(BadVariantCondition::schema().check_defaults(), Ok(()));
+    assert_eq!(NotBoolCondition::schema().check_defaults(), Ok(()));
+    assert_eq!(F32Options::schema().check_defaults(), Ok(()));
+    assert_eq!(SheetOptions::schema().check_conditions(), Ok(()));
+    assert_eq!(F32Options::schema().check_conditions(), Ok(()));
+}
+
+/// A tagged variant whose field's `Default`, 0, is outside its range.
+#[derive(Debug, Clone, PartialEq, Params)]
+enum Spread {
+    Point,
+    Ring {
+        #[param(range = 1..=16)]
+        count: u8,
+    },
+}
+
+/// A struct whose `Default` breaks a range, and that holds `Spread` in a
+/// list.
+#[derive(Debug, Clone, Default, PartialEq, Params)]
+struct BadDefaults {
+    spreads: Vec<Spread>,
+    #[param(range = 1..)]
+    n: u32,
+}
+
+#[test]
+fn check_defaults_refuses_a_default_outside_its_range() {
+    let error = BadDefaults::schema().check_defaults().unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "`spreads.count`: 0 is outside the range 1..=16"
+    );
+    // A struct field's default is checked too.
+    #[derive(Debug, Clone, Default, PartialEq, Params)]
+    struct StructDefault {
+        #[param(range = 1..)]
+        n: u32,
+    }
+    assert_eq!(
+        StructDefault::schema()
+            .check_defaults()
+            .unwrap_err()
+            .to_string(),
+        "`n`: 0 is outside the range 1.."
+    );
+    // And a nested struct's, at its path.
+    #[derive(Debug, Clone, Default, PartialEq, Params)]
+    struct Outer {
+        inner: StructDefault,
+    }
+    assert_eq!(
+        Outer::schema()
+            .check_defaults()
+            .unwrap_err()
+            .path()
+            .to_string(),
+        "inner.n"
+    );
+}
+
+#[derive(Debug, Clone, PartialEq, Params)]
+struct F32Options {
+    gain: f32,
+}
+
+impl Default for F32Options {
+    fn default() -> Self {
+        Self { gain: 0.1 }
+    }
+}
+
+#[test]
+fn a_set_f32_is_stored_as_the_f32_it_reads_as() {
+    let schema = F32Options::schema();
+    let mut value = F32Options::default().to_value();
+    let gain = path("gain");
+    apply_edit(&schema, &mut value, &gain, Edit::Set(json!(0.1))).unwrap();
+    assert!(row(&Sheet::build(&schema, &value), "gain").is_default);
+    apply_edit(&schema, &mut value, &gain, Edit::Set(json!(0.1234567891))).unwrap();
+    assert_eq!(value["gain"], json!(0.12345679));
+    // What the sheet stored is what the struct holds.
+    let read_back = F32Options::from_value(&value).unwrap().to_value();
+    assert_eq!(read_back, value);
+    // A finite number past `f32`'s range is refused.
+    let error = apply_edit(&schema, &mut value, &gain, Edit::Set(json!(1e39))).unwrap_err();
     assert!(matches!(error.kind(), ParamsErrorKind::OutOfRange { .. }));
 }

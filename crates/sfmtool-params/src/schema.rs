@@ -105,7 +105,11 @@ pub enum FieldType {
     },
     /// A floating-point number. On the wire a non-finite one is one of the
     /// strings `"inf"`, `"-inf"` and `"nan"`, which JSON numbers cannot hold.
-    Float,
+    Float {
+        /// The precision of its Rust type, which a value set from outside
+        /// Rust is rounded to.
+        width: FloatWidth,
+    },
     /// A string.
     String,
     /// One of a list of names, written as the name.
@@ -144,7 +148,7 @@ impl FieldType {
             FieldType::Integer { min, max } => {
                 crate::json::integer_value(0i128.max(*min).min(*max))
             }
-            FieldType::Float => Value::from(0.0),
+            FieldType::Float { .. } => Value::from(0.0),
             FieldType::String => Value::String(String::new()),
             FieldType::Enum { variants } => variants
                 .first()
@@ -181,6 +185,15 @@ impl Variant {
         }
         Value::Object(out)
     }
+}
+
+/// The precision of a [`FieldType::Float`]: its Rust type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatWidth {
+    /// `f32`.
+    F32,
+    /// `f64`.
+    F64,
 }
 
 /// A variant of an [`FieldType::Enum`] or a [`FieldType::TaggedVariant`].
