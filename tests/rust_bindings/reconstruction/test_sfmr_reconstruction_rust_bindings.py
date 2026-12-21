@@ -710,6 +710,31 @@ class TestEmbeddedPatches:
         with pytest.raises(ValueError, match="out of range for"):
             recon.clone_with_changes(image_names=names[:-1])
 
+    def test_clone_and_from_data_refuse_a_repeated_image_name(
+        self, seoul_bull_sfmr_only
+    ):
+        # An image appears in a reconstruction once, as in a `.sfmr` file.
+        from sfmtool.fileio import read_sfmr
+
+        recon = SfmrReconstruction.load(seoul_bull_sfmr_only)
+        names = list(recon.image_names)
+        names[2] = names[0]
+        repeat = f'image name 2 "{names[0]}" repeats image name 0'
+        with pytest.raises(ValueError, match=repeat):
+            recon.clone_with_changes(image_names=names)
+        # Growing the image list by poses alone leaves the new images without
+        # names, which would be one name repeated.
+        quaternions = np.asarray(recon.quaternions_wxyz)
+        with pytest.raises(ValueError, match="repeats image name"):
+            recon.clone_with_changes(
+                quaternions_wxyz=np.concatenate([quaternions, quaternions[:2]])
+            )
+
+        data = read_sfmr(seoul_bull_sfmr_only)
+        data["image_names"] = names
+        with pytest.raises(ValueError, match=repeat):
+            SfmrReconstruction.from_data(seoul_bull_sfmr_only.parent, data)
+
     def test_clone_multipoint_track_replacement_survives_round_trip(
         self, seoul_bull_sfmr_only, tmp_path
     ):

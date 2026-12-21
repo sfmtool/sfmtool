@@ -837,7 +837,8 @@ fn apply_observation_field(
 ///
 /// 1. `image_names`, then `camera_indexes`: the names can change the image
 ///    count, and the camera indexes are checked against the result; then the
-///    intrinsic adjustments, checked against the image and camera counts.
+///    check that no two images share a name; then the intrinsic adjustments,
+///    checked against the image and camera counts.
 /// 2. The observation source, whose per-image hash columns are checked against
 ///    the settled image count.
 /// 3. The depth histogram, reset when the image count changed.
@@ -898,6 +899,11 @@ fn finalize(
     } = deferred;
 
     apply_image_count_changes(&mut recon, image_names, camera_indexes)?;
+    // The readings and the colour model follow each image by its name, so a
+    // repeated name is refused before either is settled.
+    recon.image_set.check_unique_image_names().map_err(|e| {
+        pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
+    })?;
     settle_image_readings(
         inner,
         &mut recon,
@@ -1064,7 +1070,7 @@ fn finalize(
 /// keeps each image with those curves or resets it:
 ///
 /// - An image is **carried by name** where `inner` holds an image of its
-///   name: the first image of that name, given to one image of `recon`.
+///   name, the one image of that name, since neither holds a name twice.
 /// - A camera of `recon` takes the vignetting curve, covered radius and
 ///   response of a camera of `inner` where at least one image carried by
 ///   name uses it, every such image used that one camera of `inner`, and
@@ -1541,9 +1547,9 @@ fn check_patch_rows(recon: &SfmrReconstruction) -> PyResult<()> {
 /// input names any reference (a row `>= 0`) and the result has patch frames
 /// without a `reference_observations` value: a changed point count, since
 /// there is no mapping from the old points to the new, and replaced tracks,
-/// with a changed image set, where an image a reference is in no longer has
-/// its name on exactly one image of the result, since a reference is then
-/// carried by its image's name. Resetting every row to `-1` there would cut
+/// with a changed image set, where no image of the result has the name of an
+/// image a reference is in, since a reference is then carried by its image's
+/// name (each name is on one image, which `finalize` has checked). Resetting every row to `-1` there would cut
 /// each stored bitmap from its observation without a word, so the caller
 /// passes the remapped column (or `-1` rows) instead.
 fn settle_reference_observations(
@@ -1588,8 +1594,8 @@ fn settle_reference_observations(
     // set is unchanged (the same names in the same order) that is the same
     // index, whatever the names are. Otherwise it follows its image by name,
     // so images appended, reordered or renamed around it carry it; an image
-    // name the result no longer holds once (gone, or now on two images)
-    // carries nothing.
+    // name the result no longer holds carries nothing. `finalize` has
+    // refused a repeated name, so each name is one image.
     let same_images = inner.image_set.images.len() == recon.image_set.images.len()
         && inner
             .image_set
@@ -1597,15 +1603,13 @@ fn settle_reference_observations(
             .iter()
             .zip(&recon.image_set.images)
             .all(|(a, b)| a.name == b.name);
-    let mut new_index: HashMap<&str, Option<u32>> = HashMap::new();
-    if !same_images {
-        for (i, image) in recon.image_set.images.iter().enumerate() {
-            new_index
-                .entry(image.name.as_str())
-                .and_modify(|e| *e = None)
-                .or_insert(Some(i as u32));
-        }
-    }
+    let new_index: HashMap<&str, u32> = if same_images {
+        HashMap::new()
+    } else {
+        (recon.image_set.images.iter().enumerate())
+            .map(|(i, image)| (image.name.as_str(), i as u32))
+            .collect()
+    };
     let referenced_image = |p: usize| -> Option<Option<u32>> {
         let row = inner.point_set.reference_observation_row(p)?;
         let image = inner.point_set.tracks[row].image_index;
@@ -1613,14 +1617,14 @@ fn settle_reference_observations(
             return Some(Some(image));
         }
         let name = &inner.image_set.images[image as usize].name;
-        Some(new_index.get(name.as_str()).copied().flatten())
+        Some(new_index.get(name.as_str()).copied())
     };
     if names_any && replacing_tracks && (0..point_count).any(|p| referenced_image(p) == Some(None))
     {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "clone_with_changes(): the tracks were replaced and the result has patch \
              frames, but reference_observations was not passed, and an image a reference \
-             observation is in is no longer one image of image_names; the input's \
+             observation is in is no longer in image_names; the input's \
              references are carried across new tracks by image name, so pass the remapped \
              column (-1 for a point with no reference observation)",
         ));

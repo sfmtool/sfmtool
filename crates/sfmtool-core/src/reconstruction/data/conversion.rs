@@ -333,6 +333,19 @@ impl SfmrReconstruction {
         let observation_count = data.metadata.observation_count as usize;
         let num_buckets = data.depth_statistics.num_histogram_buckets as usize;
 
+        // One name per image, none repeated, as the format reader checks
+        // them: the raw PyO3 `from_data` builder reaches here unchecked, and
+        // everything that finds an image by its name relies on there being
+        // one.
+        if data.image_names.len() != image_count {
+            return Err(SfmrError::ShapeMismatch(format!(
+                "image names count {} != image_count {image_count}",
+                data.image_names.len()
+            )));
+        }
+        sfmtool_archive_io::validate_unique_image_names(&data.image_names)
+            .map_err(SfmrError::InvalidFormat)?;
+
         // The per-image intrinsic adjustments, checked against the cameras that
         // list them before any row is read: the format reader has done so for
         // a file, and the raw PyO3 `from_data` builder reaches here unchecked.

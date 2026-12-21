@@ -22,3 +22,5 @@ camera follow their photograph across a renumbering, on branch
   map instead of the name.
 - **Effort:** Small to medium (the first is a format rule change).
 - **Risk:** Low.
+
+> _Status (2026-12-20): **Done** — an image appears in a reconstruction once: the `.sfmr` writer, reader (`read_sfmr` and `read_sfmr_image_names`) and verifier refuse a repeated image name through the new `sfmtool_archive_io::validate_unique_image_names`, as do `SfmrReconstruction::from_sfmr_data` (the Python `from_data`) and `clone_with_changes` through `ImageSet::check_unique_image_names`, with no `.sfmr` version change; `camera_lock::followed_image` relies on that, and the format, archive-io, Python-bindings, edit-history and glossary specs state the rule, branch `fix-1220-01-sfmr-unique-image-names`._

@@ -66,9 +66,11 @@ pub fn resolve_workspace_dir(file: &Path, relative_path: &str, absolute_path: &s
 pub fn find_workspace_for_path(path: &Path) -> Option<PathBuf>;  // the upward search
 
 // The rule an image name obeys (src/image_name.rs): the reason one is refused,
-// and the first refused name of a list with its index.
+// and the first refused name of a list with its index; and the first name of
+// a list that repeats an earlier one, for a format that holds each image once.
 pub fn validate_image_name(name: &str) -> Result<(), String>;
 pub fn validate_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String>;
+pub fn validate_unique_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String>;
 
 // The image name order (src/image_name.rs): the byte range of a file name's
 // number, a name split at it, two names compared, and the indexes of a list
@@ -606,7 +608,9 @@ gives the image-name rule names it must accept (spaces, non-ASCII characters, a
 deep path, colons after the start, components such as `...` and `x.`) and each
 form it must refuse, with a fragment of the reason each refusal must give, and
 pins the whole error `validate_image_names` gives for the first refused name of
-a list. The same file gives `file_number_span` each kind of name the file
+a list, and the whole error `validate_unique_image_names` gives for the first
+repeat, with names that differ only in case or in a file number's padding
+accepted as different. The same file gives `file_number_span` each kind of name the file
 number rule reads a number from or refuses one for, splits names at their file
 number with `image_name_parts`, sorts frames past their
 zero padding, names in several directories and names without numbers with

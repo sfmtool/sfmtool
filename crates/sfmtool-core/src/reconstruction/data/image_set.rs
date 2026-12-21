@@ -324,6 +324,23 @@ impl ImageSet {
         Ok(())
     }
 
+    /// Check that no two images have the same name, or return a message
+    /// naming the first repeat and the image it repeats
+    /// ([`sfmtool_archive_io::validate_unique_image_names`]).
+    ///
+    /// An image appears in a reconstruction once, as in a `.sfmr` file, whose
+    /// writer and reader refuse a repeated name, so code that finds an image
+    /// by its name finds that one image. An edit that sets the names, or adds
+    /// images, calls this before anything looks an image up by name.
+    pub fn check_unique_image_names(&self) -> Result<(), String> {
+        let names: Vec<&str> = self
+            .images
+            .iter()
+            .map(|image| image.name.as_str())
+            .collect();
+        sfmtool_archive_io::validate_unique_image_names(&names)
+    }
+
     /// Check that the thumbnail column, when there is one, is shaped
     /// `(N, THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3)` for `N` images: one square RGB
     /// row per image ([`crate::THUMBNAIL_SIZE`]). Returns a message naming the

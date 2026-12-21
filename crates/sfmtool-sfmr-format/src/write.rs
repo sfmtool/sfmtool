@@ -356,6 +356,8 @@ fn write_sfmr_into<S: EntrySink>(
         .map_err(SfmrError::InvalidFormat)?;
     sfmtool_archive_io::validate_image_names(&data.image_names)
         .map_err(SfmrError::InvalidFormat)?;
+    sfmtool_archive_io::validate_unique_image_names(&data.image_names)
+        .map_err(SfmrError::InvalidFormat)?;
     if let Some(readings) = &data.image_readings {
         validate_image_readings(readings, data.metadata.image_count as usize)
             .map_err(SfmrError::InvalidFormat)?;

@@ -226,7 +226,8 @@ pub fn read_sfmr_metadata(path: &Path) -> Result<SfmrMetadata, SfmrError> {
 /// For a caller that needs only which images a file records, and in which
 /// workspace, without decompressing its points and tracks: two JSON entries
 /// rather than the whole archive. The version is checked, and the names
-/// against the metadata's `image_count`, as [`read_sfmr`] checks them.
+/// against the metadata's `image_count`, the image name rule and each other,
+/// as [`read_sfmr`] checks them.
 pub fn read_sfmr_image_names(path: &Path) -> Result<(SfmrMetadata, Vec<String>), SfmrError> {
     let mut archive = open_archive(path)?;
     let metadata = read_metadata(&mut archive, path)?;
@@ -238,6 +239,8 @@ pub fn read_sfmr_image_names(path: &Path) -> Result<(SfmrMetadata, Vec<String>),
             metadata.image_count
         )));
     }
+    sfmtool_archive_io::validate_image_names(&names).map_err(SfmrError::InvalidFormat)?;
+    sfmtool_archive_io::validate_unique_image_names(&names).map_err(SfmrError::InvalidFormat)?;
     Ok((metadata, names))
 }
 
@@ -668,6 +671,8 @@ fn read_images_section(
         )));
     }
     sfmtool_archive_io::validate_image_names(&image_names).map_err(SfmrError::InvalidFormat)?;
+    sfmtool_archive_io::validate_unique_image_names(&image_names)
+        .map_err(SfmrError::InvalidFormat)?;
 
     let camera_indexes_vec: Vec<u32> = read_binary_array(
         archive,

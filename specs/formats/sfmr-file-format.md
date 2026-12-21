@@ -1112,7 +1112,8 @@ must be consistent (i.e., `camera_indexes[j]` = `sensor_camera_indexes[image_sen
 #### `images/names.json.zst`
 
 Array of image names, one per image: each image's path **relative to the
-workspace directory**, with `/` between its components:
+workspace directory**, with `/` between its components. An image appears in
+a file once, so no two entries are the same name:
 
 ```json
 [
@@ -1153,6 +1154,18 @@ handling drops the trailing dots and spaces of a component, so `a./x.jpg` and
 `.. ` or `...` into a parent reference, so such names are not refused either.
 The rule checks a name and does not change it; a writer that builds names from
 platform paths writes them with `/` itself.
+
+**No entry repeats another.** The writer refuses a value, and the reader and
+the verifier a file, in which two entries are the same name, with an error
+naming the later entry's index, the name, and the index of the earlier one.
+Names compare as they are stored, so `A.jpg` and `a.jpg`, or `f_1.jpg` and
+`f_01.jpg`, are different names. Each image is one photograph, and a reader
+finds an image by its name, as the viewer follows a photograph across a
+renumbering by it and a merge or an alignment pairs the images of two
+reconstructions by it; two images of one name would leave that lookup two
+answers. The rule took no version change, as the image name rule above took
+none: a reader of an earlier version reads a file that follows it unchanged
+([format-versions.md § When a format's version changes](format-versions.md#when-a-formats-version-changes)).
 
 The [`.matches`](matches-file-format.md#imagesnamesjsonzst) and
 [`.kdf`](kdf-file-format.md#sift-references-and-descriptor-origins) formats
@@ -4740,7 +4753,11 @@ describes. Other parts of this spec are implemented by:
 - The image name rule of [`images/names.json.zst`](#imagesnamesjsonzst):
   [`sfmtool_archive_io::validate_image_name`](../../crates/sfmtool-archive-io/src/image_name.rs),
   applied to a whole list by `validate_image_names`, which the `.matches` and
-  `.kdf` format crates call too.
+  `.kdf` format crates call too. The rule that no name repeats is
+  `sfmtool_archive_io::validate_unique_image_names`; in memory,
+  `SfmrReconstruction::from_sfmr_data` and `ImageSet::check_unique_image_names`
+  apply it to a value the reader did not check, and `add_images` refuses a
+  name the reconstruction already holds.
 - The image readings' coherence: `ImageReadings::coherence`, which
   `sfm pick-images` reports beside the sharpness.
 - Minimal files: `sfm xform --minimal` writes one.

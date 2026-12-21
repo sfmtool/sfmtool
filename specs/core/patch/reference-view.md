@@ -1604,9 +1604,9 @@ true as follows, and the pick it makes is this rule's.
   set is unchanged, the same names in the same order, and otherwise the
   image matched by name), and gives every row `-1` where the frame is new. A
   call that has patch frames and changes the point count, or replaces the
-  tracks and changes the image set while an image a reference is in no
-  longer has its name on exactly one image, has no way to carry the
-  references and is refused unless it passes the column, where the input
+  tracks and changes the image set while no image has the name of an image
+  a reference is in, has no way to carry the references and is refused
+  unless it passes the column, where the input
   names any reference. A call that changes the point count and keeps the
   input's patch frames is refused for the frames first.
 

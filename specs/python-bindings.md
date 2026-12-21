@@ -658,8 +658,9 @@ and its camera's curve together, so the rule keeps each image with the
 curve its record was fitted with, or resets it:
 
 - an image is **carried by name** where the source holds an image of its
-  name. Where a name occurs twice in the source, the first image of that
-  name is carried, to one image;
+  name. A reconstruction holds each name once, as a `.sfmr` file does, and
+  `clone_with_changes` and `from_data` raise `ValueError` for a value that
+  would repeat one, so this is one image on each side;
 - a camera takes the vignetting curve and covered radius, and the response
   with its covered level and status, of a source camera where at least one
   image carried by name uses it, every such image used that one source

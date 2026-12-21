@@ -499,6 +499,9 @@ fn verify_images_section<R: Read + Seek>(
     if let Err(error) = sfmtool_archive_io::validate_image_names(&image_names) {
         errors.push(error);
     }
+    if let Err(error) = sfmtool_archive_io::validate_unique_image_names(&image_names) {
+        errors.push(error);
+    }
     // images/principal_point_adjustments_xy (after names.json, before
     // quaternions_wxyz)
     let principal_point_raw = read_optional(archive, &principal_point_name, listed[1])?;
