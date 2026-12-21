@@ -134,7 +134,7 @@ for the camera the rule chooses for every image, or a list as long as
 `ImageToAdd::camera` is. It returns a new `SfmrReconstruction` and leaves this
 one as it was. A refusal raises `ValueError` with the error's message, a
 photograph that is missing or cannot be read or decoded (`Photograph`)
-`RuntimeError`, and a cancel through `progress` `InterruptedError`.
+`OSError`, and a cancel through `progress` `InterruptedError`.
 `choose_camera` is not bound.
 
 ## The camera rule
@@ -274,4 +274,6 @@ call returning the input, each refusal, and a cancelled call.
 [`test_add_and_sort_images_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_add_and_sort_images_rust_bindings.py)
 checks the binding the same way: an image of the seoul_bull v02 ground truth
 taken out in memory and added back, with and without a named camera, an empty
-call, and the exception each kind of refusal raises.
+call, and the exception that the refusals `AlreadyPresent`, `Repeated`,
+`InvalidName`, `UnknownCamera`, `Rig`, `Photograph` and `Cancelled` raise,
+with the binding's own check that `cameras` is as long as `image_names`.

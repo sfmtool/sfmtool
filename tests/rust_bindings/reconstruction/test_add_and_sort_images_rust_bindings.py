@@ -83,7 +83,9 @@ def test_add_images_refusals_raise(recon, without_one, kerry_park):
         without_one.add_images([name], [None, None])
     with pytest.raises(ValueError, match="rig frames"):
         kerry_park.add_images(["no_such_image.jpg"])
-    with pytest.raises(RuntimeError, match="no_such_image.jpg"):
+    with pytest.raises(ValueError, match="not a path relative"):
+        without_one.add_images(["../" + name])
+    with pytest.raises(OSError, match="no_such_image.jpg"):
         without_one.add_images(["no_such_image.jpg"])
     cancelled = Progress()
     cancelled.cancel()

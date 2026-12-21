@@ -5,7 +5,7 @@
 //! a reconstruction as images without poses (see
 //! ``specs/core/reconstruction/add-images.md``).
 
-use pyo3::exceptions::{PyInterruptedError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyInterruptedError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 
 use sfmtool_core::reconstruction::add_images::{
@@ -16,13 +16,14 @@ use super::sfmr_reconstruction::PySfmrReconstruction;
 use crate::progress::{run, PyProgress, Watch};
 
 /// `e` as Python raises it: a cancelled call is an `InterruptedError`, a
-/// photograph that could not be read or decoded a `RuntimeError`, and every
+/// photograph that is missing or could not be read or decoded an `OSError`,
+/// as `DemoScene` and the patch-surface drop raise one, and every
 /// other refusal, a property of the reconstruction or of the names and
 /// cameras given, a `ValueError`; each carries `e`'s message.
 fn add_images_err(e: AddImagesError) -> PyErr {
     match e {
         AddImagesError::Cancelled => PyInterruptedError::new_err(e.to_string()),
-        AddImagesError::Photograph { .. } => PyRuntimeError::new_err(e.to_string()),
+        AddImagesError::Photograph { .. } => PyOSError::new_err(e.to_string()),
         _ => PyValueError::new_err(e.to_string()),
     }
 }
@@ -68,8 +69,7 @@ impl PySfmrReconstruction {
     ///         exist or is not the photograph's size, or no camera was given
     ///         and none or several have the photograph's size. The first
     ///         refusal refuses the whole call and names its image.
-    ///     RuntimeError: A photograph is missing or could not be read or
-    ///         decoded.
+    ///     OSError: A photograph is missing or could not be read or decoded.
     ///     InterruptedError: ``progress`` was cancelled.
     // A Python docstring, not Rust prose: its indented continuation
     // paragraphs read as Markdown code blocks, which rustdoc tries to parse.
