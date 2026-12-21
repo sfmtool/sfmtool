@@ -15,13 +15,12 @@ JSON params and returns its objects and JSON values. A registry lists every
 op, and an op **family** lets a param choose any member of the family with
 that member's own params.
 
-The ops so far are the bench's five normal steps (Grown Plane, Pairwise
+The ops are the bench's five normal steps (Grown Plane, Pairwise
 Flow, Masked Plane, Grid Plane and Finite Difference Normal), which make up
 the `track_normal` family, and Refine All Normals, whose params choose one of
-them. No surface is derived from the crate yet: the viewer, MCP, Python and
-`sfm xform` still call core directly. The crate is the second built part of
-the design in [drafts/operations.md](drafts/operations.md), which proposes
-the rest.
+them. No surface is derived from the crate: the viewer, MCP, Python and
+`sfm xform` call core directly. The design in
+[drafts/operations.md](drafts/operations.md) proposes deriving them from it.
 
 ## Rust API
 
@@ -165,8 +164,8 @@ pub struct RefineAllNormalsOptions {
 - **The photographs and the region pool come in `OpContext`.** The normal
   steps borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the images
-  are not yet a port: the caller decodes them and passes them with the run.
-  The draft's `ImageSet` port is the alternative to try.
+  are not a port: the caller decodes them and passes them with the run.
+  The draft proposes an `ImageSet` port in their place.
 - **A family is registered by hand.** Whether a type implements a trait
   cannot be asked at run time, so `registry::TRACK_NORMAL` lists the members
   of the `track_normal` family beside `registry::OPS`. A member is an op

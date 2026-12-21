@@ -268,8 +268,8 @@ pub enum RefineNormalsOutcome {
     /// unmeasured, in the patch frame it had, with the bitmap and readings of
     /// its flat square. Where no view joined there is no plane and no
     /// agreement; a large turn on weak evidence carries the agreement at the
-    /// plane it found; the pairwise-flow normal's undetermined and unstable
-    /// outcomes carry nothing.
+    /// plane it found; the pairwise-flow and grid-plane normals' undetermined
+    /// and unstable outcomes carry nothing.
     LeftUnchanged(NormalLeftUnchanged),
     /// The step refused the point, and it keeps every column it had.
     NotRefined(NormalError),
@@ -430,8 +430,8 @@ impl RefineNormalsReport {
         })
     }
 
-    /// Points the pairwise-flow normal left as they were because the
-    /// photographs carry too little evidence about the tilt.
+    /// Points the pairwise-flow or grid-plane normal left as they were
+    /// because the photographs carry too little evidence about the tilt.
     pub fn undetermined(&self) -> usize {
         self.count(|o| {
             matches!(
@@ -443,7 +443,8 @@ impl RefineNormalsReport {
 
     /// Points the pairwise-flow normal left as they were because its pairs
     /// disagree at every radius or its answer is too far from the mean
-    /// viewing direction.
+    /// viewing direction, or the grid-plane normal because its plane did not
+    /// hold from one render to the next.
     pub fn unstable(&self) -> usize {
         self.count(|o| {
             matches!(
@@ -587,12 +588,9 @@ pub enum RefineNormalsError {
         /// How many images the value holds.
         image_count: usize,
     },
-    /// A setting of [`RefineNormalsOptions::step`] is outside what the step
-    /// takes: the step's own check's refusal
-    /// ([`NormalError::BadGrownPlaneOption`],
-    /// [`NormalError::BadPairwiseFlowOption`],
-    /// [`NormalError::BadMaskedPlaneOption`] or, for the pairwise-flow
-    /// normal's flow settings, [`NormalError::Flow`]).
+    /// A setting of the step is outside what the step takes: the refusal of
+    /// the step's own check ([`TrackNormal::check`]), such as
+    /// [`NormalError::BadGrownPlaneOption`].
     BadOption(NormalError),
     /// [`RefineNormalsOptions::point_indexes`] names a point the value does
     /// not hold.

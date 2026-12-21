@@ -14,8 +14,8 @@ use crate::object::ObjectType;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum OpError {
-    /// A param is missing its type, out of its range or unknown; the error
-    /// names its path.
+    /// A param is of the wrong type, out of its range or unknown; the
+    /// error names its path.
     Params(ParamsError),
     /// The op was given a different count of objects than it has ports.
     PortCount {

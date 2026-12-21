@@ -129,8 +129,8 @@ The standard covers three kinds of code:
 - **Code Python can reach.** No input that reaches a function through a
   binding in `sfmtool-py` may panic, whichever crate the function is in.
 - **The public Rust API of the library crates**: `sfmtool-core`,
-  `sfmtool-progress`, `sfmtool-params`, `sfmtool-archive-io`, `sfmtool-colmap`
-  and the six format crates (`sfmtool-sift-format`, `sfmtool-matches-format`,
+  `sfmtool-ops`, `sfmtool-progress`, `sfmtool-params`, `sfmtool-archive-io`,
+  `sfmtool-colmap` and the six format crates (`sfmtool-sift-format`, `sfmtool-matches-format`,
   `sfmtool-sfmr-format`, `sfmtool-camrig-format`, `sfmtool-kdf-format`,
   `sfmtool-sfmr-patch-format`). A public function returns an error for bad
   caller input.
