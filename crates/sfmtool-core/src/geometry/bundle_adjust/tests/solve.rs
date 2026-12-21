@@ -613,6 +613,67 @@ fn the_guard_spares_what_it_is_told_to_and_nothing_else() {
     assert_same_answer(&none_spared, &out_none_spared, &guarded, &out_guarded);
 }
 
+/// The guard spares nothing else: an observation `guard_spared` marks whose
+/// point is in front of its camera but under the in-front floor, with a
+/// residual that is valid, is left out as any other.
+#[test]
+fn a_spared_observation_under_the_in_front_floor_is_left_out() {
+    let mut s = make_perturbed_scene();
+    let k0 = 23;
+    let (i, p) = (s.obs_img[k0] as usize, s.obs_pt[k0] as usize);
+    // The point moved along its ray in image i to 1e-7 of its distance from
+    // the centre: the same pixel, at a depth under the floor's 1e-6 of the
+    // scene's median depth.
+    let centre = -(s.quats[i].inverse() * s.trans[i]);
+    let x = Vector3::from(s.points[p]);
+    let near = centre + 1e-7 * (x - centre);
+    s.points[p] = [near.x, near.y, near.z];
+    let n_obs = s.uv.len();
+    let is_dir = vec![false; s.points.len()];
+    let (norms, depths) = residual_norms_depths(
+        &[s.cam.clone()],
+        &vec![0; s.quats.len()],
+        &s.quats,
+        &s.trans,
+        &s.points,
+        &is_dir,
+        &s.uv,
+        &s.obs_img,
+        &s.obs_pt,
+    );
+    let floor = in_front_floor(&depths, &is_dir, &s.obs_pt);
+    // The case this test is about: a valid residual, in front of the camera
+    // and under the floor.
+    assert!(norms[k0] < 10.0, "residual {}", norms[k0]);
+    assert!(
+        depths[k0] > 0.0 && depths[k0] < floor,
+        "depth {} against {floor}",
+        depths[k0]
+    );
+
+    // Every observation of the point spared, under a guard that would set
+    // aside its others, now far off.
+    let spared: Vec<bool> = s.obs_pt.iter().map(|&q| q as usize == p).collect();
+    let out = plain_solve_with(
+        &mut s,
+        None,
+        Releases::default(),
+        &vec![true; n_obs],
+        SIGMA_PX,
+        Some(&spared),
+        &BundleSolveOptions {
+            guard_sigmas: 100.0,
+            ..BundleSolveOptions::new(LOSS_SCALE_SIGMAS)
+        },
+        &Progress::none(),
+    )
+    .unwrap();
+    let kept = &out.final_round.as_ref().unwrap().kept;
+    assert!(!kept.contains(&k0));
+    // The point's spared observations in front of their cameras are kept.
+    assert!((0..n_obs).any(|k| k != k0 && spared[k] && depths[k] > floor && kept.contains(&k)));
+}
+
 /// Under a derived per-image prior the solve runs twice over one set, and
 /// re-triangulates nothing between the two: a point none of whose
 /// observations is given comes back as it went in. The kernel's one round
