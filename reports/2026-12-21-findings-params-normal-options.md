@@ -61,7 +61,8 @@ outside that change.
     `correlation_length_px` and `noise_false_alarm` (Pairwise Flow);
     `max_chi2`, `max_height_sigma`, `huber`, `converged_deg` and the low
     ends of `max_view_angle_deg`, `damping` and `max_step_deg` (Masked
-    Plane); `rung_ratio` (above 1) has no range at all;
+    Plane); and `rung_ratio`, above 1 (Grown Plane), is written
+    `range = 1.0..`, which takes 1;
   - a field with `allow_non_finite` takes NaN and minus infinity, which the
     checks of `weak_turn_deg`, `stage_turn_cap_deg`, `max_sigma_deg` and
     `max_mean_chi2` refuse;

@@ -222,13 +222,15 @@ fn assert_ranges_agree<T>(
 }
 
 /// The Grown Plane fields whose limit the step refuses: each `range = 0.0..`
-/// whose check is "above 0", `stage_turn_cap_deg` at 0, and
-/// `first_rung_max_deg` at 0, under the default `first_rung_min_deg`.
-const GROWN_PLANE_REFUSED_AT_LIMIT: [&str; 6] = [
+/// whose check is "above 0", `rung_ratio` at 1, which must be above it,
+/// `stage_turn_cap_deg` at 0, and `first_rung_max_deg` at 0, under the
+/// default `first_rung_min_deg`.
+const GROWN_PLANE_REFUSED_AT_LIMIT: [&str; 7] = [
     "window_fractions",
     "zncc_tolerance",
     "target_sigma_deg",
     "first_rung_max_deg",
+    "rung_ratio",
     "stage_turn_cap_deg",
     "min_stage_turn_cap_deg",
 ];

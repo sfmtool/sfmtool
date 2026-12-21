@@ -186,6 +186,7 @@ pub struct GrownPlaneNormalOptions {
     /// Each later rung of the selection aims at this many times the widest
     /// angle kept so far, and takes views within a factor of its square root
     /// of that aim. 1.6.
+    #[param(range = 1.0..)]
     pub rung_ratio: f64,
     /// A ZNCC is read only when at least this share of its samples lands on
     /// the photograph. 0.6.

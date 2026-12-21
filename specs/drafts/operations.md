@@ -9,8 +9,8 @@ the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
 field types from bool to tagged variant and the property sheet model,
-described in the standing spec [params.md](../params.md); nothing else in it
-is built. Decided by the
+described in the standing spec [params.md](../params.md), and the derive on
+the five normal steps' settings structs in core; nothing else in it is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
 callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
