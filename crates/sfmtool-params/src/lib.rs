@@ -52,15 +52,19 @@ extern crate self as sfmtool_params;
 mod error;
 mod field;
 mod json;
+mod op_choice;
 mod schema;
 mod sheet;
 #[cfg(test)]
 mod tests;
+mod values;
 
 pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
-pub use field::{FloatField, NumericField, ParamField, Params};
+pub use field::{FloatField, NumericField, ParamField, Params, ValueField, Values};
+pub use op_choice::{OpChoice, OpFamily};
 pub use schema::{
-    Constraints, Field, FieldType, FloatWidth, Limit, Range, Schema, ShowIf, Variant,
+    Constraints, Field, FieldType, FloatWidth, Limit, OpChoiceMember, OpChoiceType, Range, Schema,
+    ShowIf, Variant,
 };
 /// The JSON crate whose `Value` this crate converts to and from, so that a
 /// caller and the derive's expansion name the same version of it.
@@ -84,6 +88,25 @@ pub use serde_json;
 /// tagged variant's field without `default` has a type that implements
 /// `Default`, which gives the field its default. See `specs/params.md` § "Attributes".
 pub use sfmtool_params_derive::Params;
+/// `#[derive(Values)]`: implements [`Values`] and [`ValueField`] for a struct
+/// with named fields, and [`ValueField`] for an enum, for a type a run
+/// reports.
+///
+/// Unlike [`Params`] it needs no `Default` and writes no default: each
+/// field's schema `default` is `null`, it has no range, and its floats may be
+/// non-finite. An enum whose variants carry no data is an
+/// [`FieldType::Enum`]; an enum with a variant that carries named fields or
+/// one unnamed field is a [`FieldType::TaggedVariant`], a variant with one
+/// unnamed field taking that field's struct fields as its own, or a single
+/// field `value` where that field is not a struct.
+///
+/// A field takes `#[value(…)]` with any of `rename = "…"`, `label = "…"`,
+/// `unit = "…"`, `quantity = "…"`, `advanced`, `skip` and `with = path`,
+/// where `path` names a function from a reference to the field's Rust type
+/// to a type that implements [`ValueField`], for a field whose Rust type does
+/// not (an `nalgebra` vector written as `[f64; 3]`); a variant takes `rename`
+/// and `label`. See `specs/params.md` § "Values".
+pub use sfmtool_params_derive::Values;
 pub use sheet::{apply_edit, Choice, ConditionError, Edit, Group, Row, RowContent, Sheet};
 
 /// Helpers the derive's expansion calls. Not part of the interface.
@@ -92,8 +115,56 @@ pub mod __private {
     use serde_json::{Map, Value};
 
     use crate::error::{describe, ParamPath, ParamsError, ParamsErrorKind};
-    use crate::field::{FloatField, NumericField};
-    use crate::schema::Limit;
+    use crate::field::{FloatField, NumericField, ValueField};
+    use crate::schema::{Field, FieldType, Limit, Schema};
+
+    /// The field type of the value `with` gives: a value field's
+    /// `#[value(with = path)]`, whose function names the type it writes.
+    pub fn field_type_of_return<A: ?Sized, R: ValueField>(_: fn(&A) -> R) -> FieldType {
+        R::field_type()
+    }
+
+    /// The fields of a values variant with one unnamed field: that field's
+    /// struct fields, or a single field `value` where it is not a struct.
+    pub fn newtype_fields<T: ValueField + ?Sized>() -> Schema {
+        match T::field_type() {
+            FieldType::Struct(schema) => schema,
+            other => Schema {
+                fields: vec![Field {
+                    name: "value",
+                    label: "Value",
+                    doc: "",
+                    field_type: other,
+                    default: Value::Null,
+                    unit: None,
+                    quantity: None,
+                    range: None,
+                    allow_non_finite: true,
+                    log_scale: false,
+                    advanced: false,
+                    show_if: None,
+                }],
+            },
+        }
+    }
+
+    /// Writes into `map` the value of a values variant with one unnamed
+    /// field: `kind`, then
+    /// the field's own keys where it is a struct, as [`newtype_fields`]
+    /// describes it, or else `value`.
+    pub fn newtype_value<T: ValueField + ?Sized>(
+        map: &mut Map<String, Value>,
+        kind: &str,
+        inner: &T,
+    ) {
+        map.insert("kind".to_owned(), Value::String(kind.to_owned()));
+        match inner.to_field_value() {
+            Value::Object(fields) if T::IS_STRUCT => map.extend(fields),
+            other => {
+                map.insert("value".to_owned(), other);
+            }
+        }
+    }
 
     pub use serde_json::Map as JsonMap;
     pub use serde_json::Value as JsonValue;

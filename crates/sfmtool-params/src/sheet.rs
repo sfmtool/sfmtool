@@ -23,6 +23,7 @@ mod tests;
 
 pub use condition::ConditionError;
 pub use edit::{apply_edit, Edit};
+pub(crate) use edit::{checked, selected_variant};
 
 /// A settings value shown as rows: a [`Group`] of the struct's fields, and
 /// what is wrong with the value.
@@ -183,9 +184,21 @@ pub enum RowContent {
         /// The selected variant's fields.
         fields: Group,
     },
+    /// An op of a family with its own params.
+    OpChoice {
+        /// The family's members, in order: each one's id, title and doc.
+        choices: Vec<Choice>,
+        /// The index in `choices` of the member the value names; `None` when
+        /// it names none of them, which the row's problem says.
+        selected: Option<usize>,
+        /// The selected member's params, at paths under the row's own path
+        /// followed by `params`.
+        params: Group,
+    },
 }
 
-/// One variant an enum or tagged variant row offers.
+/// One variant an enum or tagged variant row offers, or one member an op
+/// choice row offers, its id as the name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
     /// The variant's wire name, the value an edit sets.
@@ -247,9 +260,9 @@ fn collect_group<'a>(group: &'a Group, out: &mut Vec<&'a ParamsError>) {
 fn collect_row<'a>(row: &'a Row, out: &mut Vec<&'a ParamsError>) {
     out.extend(&row.problem);
     match &row.content {
-        RowContent::Group(group) | RowContent::Variant { fields: group, .. } => {
-            collect_group(group, out)
-        }
+        RowContent::Group(group)
+        | RowContent::Variant { fields: group, .. }
+        | RowContent::OpChoice { params: group, .. } => collect_group(group, out),
         RowContent::Optional { inner: Some(inner) } => collect_row(inner, out),
         RowContent::List { elements } => elements.iter().for_each(|row| collect_row(row, out)),
         _ => {}
@@ -435,6 +448,62 @@ fn build_row(
                 choices,
                 selected,
                 fields,
+            }
+        }
+        FieldType::OpChoice(choice) => {
+            let choices: Vec<Choice> = choice
+                .members
+                .iter()
+                .map(|member| Choice {
+                    name: member.id,
+                    label: member.label,
+                    doc: member.doc,
+                })
+                .collect();
+            let selected = match edit::selected_member(choice, value, &path) {
+                Ok(i) => Some(i),
+                Err(error) => {
+                    problem = Some(error);
+                    None
+                }
+            };
+            if let Some(map) = value.as_object() {
+                for key in map.keys().filter(|key| *key != "op" && *key != "params") {
+                    unplaced.push(ParamsError::new(
+                        path.key(key),
+                        ParamsErrorKind::UnknownKey {
+                            known: vec!["op", "params"],
+                        },
+                    ));
+                }
+            }
+            let params = match selected {
+                Some(i) => {
+                    let member = &choice.members[i];
+                    let defaults = member.params.default_value();
+                    let params = value.get("params").unwrap_or(&defaults);
+                    if !params.is_object() {
+                        problem = Some(crate::field::wrong_type(
+                            &path.key("params"),
+                            "an object",
+                            params,
+                        ));
+                    }
+                    build_group(
+                        &member.params,
+                        params,
+                        &path.key("params"),
+                        false,
+                        in_element,
+                        unplaced,
+                    )
+                }
+                None => Group::default(),
+            };
+            RowContent::OpChoice {
+                choices,
+                selected,
+                params,
             }
         }
     };

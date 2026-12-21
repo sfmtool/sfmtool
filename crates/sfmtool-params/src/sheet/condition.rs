@@ -74,6 +74,10 @@ fn check_type(field_type: &FieldType, at: &ParamPath) -> Result<(), ConditionErr
         FieldType::TaggedVariant { variants } => variants
             .iter()
             .try_for_each(|variant| check_schema(&variant.fields, at)),
+        FieldType::OpChoice(choice) => choice
+            .members
+            .iter()
+            .try_for_each(|member| check_schema(&member.params, &at.key("params"))),
         _ => Ok(()),
     }
 }
@@ -118,8 +122,19 @@ fn check_condition(schema: &Schema, own: &str, show_if: ShowIf) -> Result<(), St
                 ))
             }
         }
+        (Some(value), FieldType::OpChoice(choice)) => {
+            if choice.member(value).is_some() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "`{name}` has no member `{value}`; its members are {}",
+                    choice.ids().join(", ")
+                ))
+            }
+        }
         (Some(_), _) => Err(format!(
-            "`{name}` is not an enum, a tagged variant or a string, so `==` cannot test it"
+            "`{name}` is not an enum, a tagged variant, an op choice or a string, so `==` \
+             cannot test it"
         )),
     }
 }
@@ -156,7 +171,8 @@ pub(super) fn holds(schema: &Schema, object: &Map<String, Value>, show_if: ShowI
         Some(expected) => {
             let name = read
                 .as_str()
-                .or_else(|| read.get("kind").and_then(Value::as_str));
+                .or_else(|| read.get("kind").and_then(Value::as_str))
+                .or_else(|| read.get("op").and_then(Value::as_str));
             name == Some(expected)
         }
     }

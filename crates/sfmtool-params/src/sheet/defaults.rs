@@ -13,7 +13,8 @@ impl Schema {
     /// type, range, finiteness and variant names, by the rules an edit is
     /// checked by. It covers the struct's fields, the fields of the structs
     /// inside it, the fields of each tagged variant's variants, and those of
-    /// a list's or an optional value's struct or tagged variant. A default is
+    /// a list's or an optional value's struct or tagged variant, and the
+    /// params of every member of an op choice. A default is
     /// written in Rust, as `impl Default` or `#[param(default = …)]`, so the
     /// compiler cannot see it break its field's `range`; a test of each
     /// settings struct calls this, as it calls
@@ -46,6 +47,10 @@ fn check_type(field_type: &FieldType, at: &ParamPath) -> Result<(), ParamsError>
         FieldType::TaggedVariant { variants } => variants
             .iter()
             .try_for_each(|variant| check_schema(&variant.fields, at)),
+        FieldType::OpChoice(choice) => choice
+            .members
+            .iter()
+            .try_for_each(|member| check_schema(&member.params, &at.key("params"))),
         _ => Ok(()),
     }
 }

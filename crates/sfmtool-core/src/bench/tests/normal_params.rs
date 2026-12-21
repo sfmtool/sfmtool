@@ -9,7 +9,9 @@
 use std::collections::BTreeSet;
 
 use sfmtool_params::serde_json::{json, Map, Value};
-use sfmtool_params::{FieldType, FloatWidth, Limit, ParamField, ParamPath, Params, Schema};
+use sfmtool_params::{
+    FieldType, FloatWidth, Limit, ParamField, ParamPath, Params, Schema, ValueField,
+};
 
 use crate::bench::normal::{
     FiniteDifferenceOptions, GridPlaneNormalOptions, GrownPlaneNormalOptions,

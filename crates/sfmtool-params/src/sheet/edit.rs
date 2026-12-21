@@ -7,9 +7,11 @@
 use serde_json::{Map, Value};
 
 use crate::error::{quoted_list, ParamPath, ParamsError, ParamsErrorKind, PathSegment};
-use crate::field::{integer_of, wrong_type, ParamField};
+use crate::field::{integer_of, wrong_type, ParamField, ValueField};
 use crate::json::{integer_bounds, integer_value};
-use crate::schema::{Constraints, Field, FieldType, FloatWidth, Range, Schema, Variant};
+use crate::schema::{
+    Constraints, Field, FieldType, FloatWidth, OpChoiceType, Range, Schema, Variant,
+};
 
 /// One change a property sheet makes to a settings value, at a row's path.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +29,10 @@ pub enum Edit {
     /// at their defaults. Choosing the variant the value already has changes
     /// nothing.
     SelectVariant(String),
+    /// Switch an op choice to the member of this id, its params at the
+    /// member's defaults. Choosing the member the value already names changes
+    /// nothing.
+    SelectOp(String),
     /// Set an optional value, when it was unset to its item type's
     /// [`default_value`](FieldType::default_value) brought into the field's
     /// range, or clear it to `null`.
@@ -58,7 +64,7 @@ pub fn apply_edit(
     let target = resolve(&root, value, path)?;
     let current = lookup(value, path);
     let new = match edit {
-        Edit::Set(new) => checked(target.field_type, &target.constraints, &new, current, path)?,
+        Edit::Set(new) => checked(&target.field_type, &target.constraints, &new, current, path)?,
         Edit::Reset => target.default.ok_or_else(|| {
             cannot_edit(
                 path,
@@ -86,8 +92,27 @@ pub fn apply_edit(
                 _ => variant.default_value(),
             }
         }
+        Edit::SelectOp(id) => {
+            let FieldType::OpChoice(choice) = through_set_optional(&target, current) else {
+                return Err(cannot_edit(path, "this field is not an op choice"));
+            };
+            let Some(member) = choice.member(&id) else {
+                return Err(ParamsError::new(
+                    path.key("op"),
+                    ParamsErrorKind::UnknownOp {
+                        got: id,
+                        valid: choice.ids(),
+                    },
+                ));
+            };
+            let current_op = current.and_then(|v| v.get("op")).and_then(Value::as_str);
+            match current {
+                Some(current) if current_op == Some(member.id) => current.clone(),
+                _ => member.default_value(),
+            }
+        }
         Edit::SetPresent(present) => {
-            let FieldType::Optional(item) = target.field_type else {
+            let FieldType::Optional(item) = &target.field_type else {
                 return Err(cannot_edit(path, "this field is not an optional value"));
             };
             match current {
@@ -123,8 +148,8 @@ pub fn apply_edit(
 
 /// The field at a path: its field type, the checks its attributes add, and
 /// the value [`Edit::Reset`] gives it.
-pub(super) struct Target<'s> {
-    field_type: &'s FieldType,
+pub(super) struct Target {
+    field_type: FieldType,
     constraints: Constraints,
     /// `None` inside a list element, which has no default of its own.
     default: Option<Value>,
@@ -228,8 +253,8 @@ fn no_element(path: &ParamPath, len: usize, index: usize) -> ParamsError {
 
 /// The target's field type, or the item type of a set optional, which a
 /// variant or list edit at the same path acts on.
-fn through_set_optional<'s>(target: &Target<'s>, current: Option<&Value>) -> &'s FieldType {
-    match target.field_type {
+fn through_set_optional<'t>(target: &'t Target, current: Option<&Value>) -> &'t FieldType {
+    match &target.field_type {
         FieldType::Optional(item) if current.is_some_and(|v| !v.is_null()) => item,
         field_type => field_type,
     }
@@ -270,57 +295,79 @@ fn slot<'v>(value: &'v mut Value, path: &ParamPath) -> &'v mut Value {
 }
 
 /// The field `path` names in a value of `root`, the struct's own field type.
-fn resolve<'s>(
-    root: &'s FieldType,
-    value: &Value,
-    path: &ParamPath,
-) -> Result<Target<'s>, ParamsError> {
+/// The field type is cloned at each step, since the params of an op choice
+/// are a [`Schema`] that no [`FieldType`] in `root` holds as a struct.
+fn resolve(root: &FieldType, value: &Value, path: &ParamPath) -> Result<Target, ParamsError> {
     let mut target = Target {
-        field_type: root,
+        field_type: root.clone(),
         constraints: Constraints::default(),
         default: Some(root.default_value()),
     };
     let mut current = Some(value);
     let mut at = ParamPath::root();
     for segment in path.segments() {
-        if let FieldType::Optional(item) = target.field_type {
+        if let FieldType::Optional(item) = &target.field_type {
             if current.is_none_or(Value::is_null) {
                 return Err(cannot_edit(&at, "the optional value is not set"));
             }
-            target.field_type = item;
+            target.field_type = (**item).clone();
         }
-        match (segment, target.field_type) {
+        let next = match (segment, &target.field_type) {
             (PathSegment::Key(key), FieldType::Struct(schema)) => {
                 let field = field_of(schema, key, &at, false)?;
-                target = Target {
-                    field_type: &field.field_type,
+                Target {
+                    field_type: field.field_type.clone(),
                     constraints: field.constraints(),
                     default: target.default.as_ref().map(|_| field.default.clone()),
-                };
-                at = at.key(key);
+                }
             }
             (PathSegment::Key(key), FieldType::TaggedVariant { variants }) => {
                 let current = current.unwrap_or(&Value::Null);
                 let variant = &variants[selected_variant(variants, current, &at)?];
                 let field = field_of(&variant.fields, key, &at, true)?;
-                target = Target {
-                    field_type: &field.field_type,
+                Target {
+                    field_type: field.field_type.clone(),
                     constraints: field.constraints(),
                     default: target.default.as_ref().map(|_| field.default.clone()),
-                };
-                at = at.key(key);
+                }
+            }
+            (PathSegment::Key(key), FieldType::OpChoice(choice)) if key == "params" => {
+                let current = current.unwrap_or(&Value::Null);
+                let member = &choice.members[selected_member(choice, current, &at)?];
+                // A reset of the params gives those of the field's default
+                // where it names the same member, and else the member's own.
+                let default = target.default.as_ref().map(|default| {
+                    match default.get("op").and_then(Value::as_str) {
+                        Some(op) if op == member.id => default
+                            .get("params")
+                            .cloned()
+                            .unwrap_or_else(|| member.params.default_value()),
+                        _ => member.params.default_value(),
+                    }
+                });
+                Target {
+                    field_type: FieldType::Struct(member.params.clone()),
+                    constraints: Constraints::default(),
+                    default,
+                }
+            }
+            (PathSegment::Key(key), FieldType::OpChoice(_)) => {
+                return Err(cannot_edit(
+                    &at.key(key),
+                    "an op choice is edited at its `params`, and its op is chosen with \
+                     `SelectOp`",
+                ));
             }
             (PathSegment::Index(index), FieldType::List(item)) => {
                 let len = current.and_then(Value::as_array).map_or(0, Vec::len);
                 if *index >= len {
                     return Err(no_element(&at, len, *index));
                 }
-                target = Target {
-                    field_type: item,
+                Target {
+                    field_type: (**item).clone(),
                     constraints: target.constraints,
                     default: None,
-                };
-                at = at.index(*index);
+                }
             }
             (PathSegment::Key(key), _) => {
                 return Err(cannot_edit(
@@ -334,7 +381,12 @@ fn resolve<'s>(
                     "the value here is not a list, so it has no elements",
                 ));
             }
-        }
+        };
+        target = next;
+        at = match segment {
+            PathSegment::Key(key) => at.key(key),
+            PathSegment::Index(index) => at.index(*index),
+        };
         current = current.and_then(|v| match segment {
             PathSegment::Key(key) => v.get(key),
             PathSegment::Index(index) => v.get(index),
@@ -367,7 +419,7 @@ fn unknown_key(schema: &Schema, key: &str, at: &ParamPath, variant: bool) -> Par
 
 /// The index of the variant a tagged variant's value names, or why it names
 /// none.
-pub(super) fn selected_variant(
+pub(crate) fn selected_variant(
     variants: &[Variant],
     value: &Value,
     path: &ParamPath,
@@ -400,13 +452,53 @@ pub(super) fn selected_variant(
     })
 }
 
+/// The index of the member an op choice's value names, or why it names none.
+pub(super) fn selected_member(
+    choice: &OpChoiceType,
+    value: &Value,
+    path: &ParamPath,
+) -> Result<usize, ParamsError> {
+    let Some(map) = value.as_object() else {
+        return Err(wrong_type(path, "an object", value));
+    };
+    let Some(op) = map.get("op") else {
+        return Err(ParamsError::new(
+            path.clone(),
+            ParamsErrorKind::MissingOp {
+                valid: choice.ids(),
+            },
+        ));
+    };
+    let Some(op) = op.as_str() else {
+        return Err(wrong_type(
+            &path.key("op"),
+            &format!("a string, one of {}", quoted_list(&choice.ids())),
+            op,
+        ));
+    };
+    choice
+        .members
+        .iter()
+        .position(|member| member.id == op)
+        .ok_or_else(|| {
+            ParamsError::new(
+                path.key("op"),
+                ParamsErrorKind::UnknownOp {
+                    got: op.to_owned(),
+                    valid: choice.ids(),
+                },
+            )
+        })
+}
+
 /// `new` checked against a field of type `field_type`, in the form
-/// [`ParamField::to_field_value`] writes:
+/// [`ValueField::to_field_value`] writes:
 /// an integer given as `3.0` is `3`, a float given as `3` is `3.0`. A
 /// struct's keys are merged into `current`, or into the struct's defaults
 /// where `current` is not an object; a tagged variant's object is taken
-/// whole, with its missing fields at their defaults.
-pub(super) fn checked(
+/// whole, with its missing fields at their defaults, and so is an op
+/// choice's, its missing params at the member's defaults.
+pub(crate) fn checked(
     field_type: &FieldType,
     constraints: &Constraints,
     new: &Value,
@@ -532,6 +624,34 @@ pub(super) fn checked(
                 };
                 out.insert(field.name.to_owned(), value);
             }
+            Ok(Value::Object(out))
+        }
+        FieldType::OpChoice(choice) => {
+            let member = &choice.members[selected_member(choice, new, path)?];
+            let map = new
+                .as_object()
+                .ok_or_else(|| wrong_type(path, "an object", new))?;
+            if let Some(key) = map.keys().find(|key| *key != "op" && *key != "params") {
+                return Err(ParamsError::new(
+                    path.key(key),
+                    ParamsErrorKind::UnknownKey {
+                        known: vec!["op", "params"],
+                    },
+                ));
+            }
+            let params = match map.get("params") {
+                Some(params) => checked(
+                    &FieldType::Struct(member.params.clone()),
+                    &Constraints::default(),
+                    params,
+                    None,
+                    &path.key("params"),
+                )?,
+                None => member.params.default_value(),
+            };
+            let mut out = Map::new();
+            out.insert("op".to_owned(), Value::String(member.id.to_owned()));
+            out.insert("params".to_owned(), params);
             Ok(Value::Object(out))
         }
     }

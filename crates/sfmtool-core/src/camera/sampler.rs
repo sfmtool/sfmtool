@@ -47,7 +47,7 @@
 
 use std::f64::consts::SQRT_2;
 
-use sfmtool_params::ParamField;
+use sfmtool_params::{ParamField, ValueField};
 
 use crate::camera::image::{ImageF32WithGrad, ImageU8, ImageU8Pyramid};
 use crate::camera::remap::{
@@ -275,17 +275,19 @@ impl From<SamplerChoiceWire> for SamplerChoice {
     }
 }
 
-impl ParamField for SamplerChoice {
+impl ValueField for SamplerChoice {
     fn field_type() -> sfmtool_params::FieldType {
         SamplerChoiceWire::field_type()
     }
 
-    fn field_type_from(defaults: &Self) -> sfmtool_params::FieldType {
-        SamplerChoiceWire::field_type_from(&(*defaults).into())
-    }
-
     fn to_field_value(&self) -> sfmtool_params::serde_json::Value {
         SamplerChoiceWire::from(*self).to_field_value()
+    }
+}
+
+impl ParamField for SamplerChoice {
+    fn field_type_from(defaults: &Self) -> sfmtool_params::FieldType {
+        SamplerChoiceWire::field_type_from(&(*defaults).into())
     }
 
     fn from_field_value(

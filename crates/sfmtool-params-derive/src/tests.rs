@@ -9,7 +9,7 @@
 use syn::{parse_quote, DeriveInput};
 
 use crate::attrs::{sentence_case, snake_case};
-use crate::expand::expand;
+use crate::expand::{expand, expand_values};
 
 fn error_of(input: DeriveInput) -> String {
     match expand(&input) {
@@ -447,4 +447,130 @@ fn a_range_limit_its_type_cannot_hold_is_a_const_assertion() {
             "no {expected:?} in {expansion}"
         );
     }
+}
+
+fn values_error_of(input: DeriveInput) -> String {
+    match expand_values(&input) {
+        Ok(_) => panic!("expected a compile error"),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn a_well_formed_values_struct_and_enum_expand() {
+    let input: DeriveInput = parse_quote! {
+        struct R {
+            /// Doc.
+            #[value(unit = "deg", quantity = "turn", label = "Turn", rename = "turn", advanced)]
+            a: f64,
+            #[value(with = crate::to_array)]
+            b: Vector3<f64>,
+            #[value(skip)]
+            c: Vec<u8>,
+        }
+    };
+    let expansion = expand_values(&input).unwrap().to_string();
+    for expected in [
+        "impl :: sfmtool_params :: ValueField for R",
+        "impl :: sfmtool_params :: Values for R",
+        "field_type_of_return :: < Vector3 < f64 > , _ > (crate :: to_array)",
+    ] {
+        assert!(
+            expansion.contains(expected),
+            "no {expected:?} in {expansion}"
+        );
+    }
+    // A values type implements no `ParamField`: it is never read back.
+    assert!(!expansion.contains("ParamField for R"));
+    let input: DeriveInput = parse_quote! {
+        enum E {
+            Unit,
+            Named { x: Option<f64> },
+            Boxed(Box<Inner>),
+        }
+    };
+    let expansion = expand_values(&input).unwrap().to_string();
+    assert!(expansion.contains("newtype_fields :: < Box < Inner > >"));
+}
+
+#[test]
+fn bad_values_attributes_are_compile_errors() {
+    let cases: Vec<(DeriveInput, &str)> = vec![
+        (
+            parse_quote!(
+                struct R {
+                    #[value(range = 0.0..=1.0)]
+                    a: f64,
+                }
+            ),
+            "unknown `value` attribute; a value field takes",
+        ),
+        (
+            parse_quote!(
+                struct R {
+                    #[value(default = 1.0)]
+                    a: f64,
+                }
+            ),
+            "unknown `value` attribute",
+        ),
+        (
+            parse_quote!(
+                struct R {
+                    #[value(skip, unit = "px")]
+                    a: f64,
+                }
+            ),
+            "a `skip` field is not a value",
+        ),
+        (
+            parse_quote!(
+                struct R {
+                    #[value(with = a, with = b)]
+                    a: f64,
+                }
+            ),
+            "`with` is given twice",
+        ),
+        (
+            parse_quote!(
+                #[value(rename = "r")]
+                struct R {
+                    a: f64,
+                }
+            ),
+            "`#[value]` goes on a field or a variant, not on the type",
+        ),
+        (
+            parse_quote!(
+                enum E {
+                    Pair(f64, f64),
+                }
+            ),
+            "variants with one unnamed field",
+        ),
+        (
+            parse_quote!(
+                struct R<T> {
+                    a: T,
+                }
+            ),
+            "`Values` does not support generic types",
+        ),
+    ];
+    for (input, expected) in cases {
+        let message = values_error_of(input);
+        assert!(
+            message.contains(expected),
+            "expected an error containing {expected:?}, got {message:?}"
+        );
+    }
+    // `with` is a value field's attribute only.
+    let message = error_of(parse_quote!(
+        struct S {
+            #[param(with = f)]
+            a: f64,
+        }
+    ));
+    assert!(message.contains("unknown `param` attribute"), "{message}");
 }
