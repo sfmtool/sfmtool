@@ -76,6 +76,8 @@ pixi run test
 ```
 crates/
   sfmtool-progress/           Progress reporting and cancellation for long calls
+  sfmtool-params/             Schemas, JSON conversion and checks of settings structs
+  sfmtool-params-derive/      The Params derive of sfmtool-params
   sfmtool-archive-io/         Shared ZIP + zstd container primitives
   sfmtool-sfmr-format/        .sfmr reconstruction file I/O
   sfmtool-sift-format/        SIFT feature file I/O
