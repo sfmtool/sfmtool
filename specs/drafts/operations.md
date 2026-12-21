@@ -462,8 +462,10 @@ writer (the `ValueField` half of `ParamField`) but asks for no `Default`,
 states no default and no range in its schema, and refuses no value for
 leaving a range: a run reports what it measured. `Schema::check_values`
 checks a report's value against its schema, as `check_defaults` checks
-settings ([params.md](../params.md)). Whether values keep this sibling
-trait or derive `Params` is open ([Open questions](#open-questions)). The schema of a param and of a
+settings ([params.md](../params.md)). Decided by the maintainer: values have
+this trait of their own and do not derive `Params`, because a report has no
+meaningful default, which `Params` requires, and a measured value must not be
+refused for leaving a range, which `Params::check` does. The schema of a param and of a
 value carries its unit and, where two different quantities share a unit,
 the quantity it is, and it says which values are optional: a value that a
 run can leave null, such as a calibration's colour test where none was read
@@ -1452,12 +1454,6 @@ does not change.
 - **Relative paths outside a workspace.** What a pipeline file run outside
   any workspace takes a relative `Input` or `Output` path against
   ([Paths](#paths)).
-- **`type Values: Values` in place of `type Values: Params`.** The draft
-  bound an op's values to `Params`, the same derive as its settings. As
-  built, values derive a sibling trait, `Values`, because a report has no
-  meaningful default, which `Params` requires, and a measured value must not
-  be refused for leaving a range, which `Params::check` does. The maintainer
-  has not yet chosen between the two.
 
 ## Migration plan
 
