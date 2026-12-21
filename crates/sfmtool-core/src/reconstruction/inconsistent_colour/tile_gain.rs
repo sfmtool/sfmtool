@@ -17,7 +17,7 @@
 //! it, shrunk by the share of that deviation its image's spread says is the
 //! tile's own.
 
-use super::statistic::View;
+use super::statistic::{median_variance, View};
 use crate::numeric::median;
 
 /// The side, in texels, of the square blocks the two interleaved halves of
@@ -67,17 +67,11 @@ pub(super) struct GainReading {
 
 /// The variance of a view's own deviation less the median of `views`
 /// deviations, itself among them, over the variance of one, less one: the
-/// median's variance over one's (1, ½, then `(π/2)/n`) less twice its
+/// median's variance over one's ([`median_variance`]) less twice its
 /// covariance with each of the values it is the median of (`1/n` of the
 /// variance, for normal values).
 fn reference_factor(views: usize) -> f32 {
-    let n = views.max(1) as f32;
-    let median = match views {
-        0 | 1 => 1.0,
-        2 => 0.5,
-        _ => std::f32::consts::FRAC_PI_2 / n,
-    };
-    median - 2.0 / n
+    median_variance(views) - 2.0 / views.max(1) as f32
 }
 
 /// The linear light of an encoded colour, summed over its channels.

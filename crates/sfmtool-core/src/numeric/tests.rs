@@ -458,6 +458,13 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
         "the shared median of each value's others, read from one sort of them all",
     ),
     (
+        "sfmtool-core/src/reconstruction/inconsistent_colour/statistic.rs",
+        "median_variance",
+        "a different operation: the variance of the median of `m` normal values \
+         over one value's, a constant of the colour test's expected error, not a \
+         median of data",
+    ),
+    (
         "sfm-explorer/src/display_transform.rs",
         "scale_node_to_median_measurement",
         "delegates: the edit that applies the median `distance_measurement_scale` takes with the shared median",

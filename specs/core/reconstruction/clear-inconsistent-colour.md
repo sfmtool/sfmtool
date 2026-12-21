@@ -232,9 +232,16 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    ```
 
    `f(m)`, for `m` other views read at the texel, is the variance of a view
-   less a median of `m` others over the variance of one view: 2, 1.5, then
-   `1 + (π/2)/m`. It is what carries a point with two or three views: its
-   differences are judged against a wider error, not by another rule.
+   less a median of `m` others over the variance of one view: `1 + v(m)`,
+   with `v(m)` the variance of the median of `m` independent normal values
+   over one's, the median of an even count being the mean of the two middle
+   values. `v(m)` is 1, ½, `1 − √3/π ≈ 0.449`, 0.298, 0.287, 0.215, …,
+   read by numerical integration up to `m = 32` and past it
+   `(π/2 − c/m)/m`, with `c` 0.677 for an odd `m` and 2.12 for an even one.
+   An even `m` has the smaller `m · v(m)`, its median being the mean of two
+   values, and both approach `π/(2m)`. `f(m)` is what carries a point with
+   two or three views: its differences are judged against a wider error, not
+   by another rule.
    `κ_c` and `κ_x` are the calibration's held-out leftover, common and
    chromatic, in stops, and `A_p` and `B_p` turn them into levels² of plane
    `p` at the consensus colour. An error of `e_c` stops in channel `c` moves
@@ -268,8 +275,24 @@ squared plain difference (no blur matching, no tolerance), less the terms
 that are not fitted, on five regressors: the two floors' and three that take
 up what registration error and blur add (the consensus's squared gradient,
 the same over `s²`, and its squared Laplacian). The tolerant statistic then
-leaves those three out. Each of eight rounds drops the texels whose squared
-difference is over 6.635 times the round's prediction. The fit reads at
+leaves those three out. The Laplacian is read from the texel's eight
+neighbours, as the sum of the four diagonal ones less the sum of the four
+side ones, which is the five-point Laplacian on any quadratic but leaves out
+the texel's own consensus value. That value's deviation is part of the
+difference the row holds, so a Laplacian that held it would grow with that
+difference on noise alone and take up part of the noise, fitting the floors
+low. Each of eight rounds drops the texels whose squared
+difference is over 6.635 times the round's prediction, the 0.99 quantile of
+a χ² of one degree of freedom, and divides each kept squared difference by
+0.9247, the mean of the squared values a unit normal takes under that bound,
+so that it again estimates the prediction. Each row is scaled by one over
+the prediction, so the least squares weigh it by one over the prediction
+squared, which is the variance of its squared difference up to a constant
+factor. A row's target, its squared difference less the terms that are
+not fitted, is not clipped at zero: where those terms are near or above the
+floors, a row whose noise came out low has a negative target, and raising it
+to zero while keeping the high ones would fit the floors high. Only the
+fitted coefficients are held non-negative. The fit reads at
 most 500,000 texel rows, sampled evenly by a hash of the point, the view
 and the texel. With fewer than 200 rows the floors are one stored level and
 zero, and the report says they were not fitted.
@@ -302,10 +325,10 @@ differences are taken for the fit, in
 - **An image's spread** `σ_i²` is the variance of its views' own deviations
   from its trend. A view's `x − t_i` holds its own deviation and the noise
   of its gain, less the deviation of the median of the `n` views it was read
-  against, which changes its variance by `b(n) σ̄²`: the median's variance (1,
-  ½, then `(π/2)/n` times one view's) less twice its covariance with the
-  view (`1/n` of one view's variance for normal values), with `σ̄²` the
-  pooled spread. Each spread is read by moments: the variance of the
+  against, which changes its variance by `b(n) σ̄²`: the median's variance
+  (`v(n)` times one view's, as in `f(m)` above) less twice its covariance
+  with the view (`1/n` of one view's variance for normal values), with
+  `σ̄²` the pooled spread. Each spread is read by moments: the variance of the
   image's `x − t_i`, taken as the square of 1.4826 times their median
   absolute value so that glare or an occluder over a few tiles does not
   widen it, less the median over its views of the other two terms. The
