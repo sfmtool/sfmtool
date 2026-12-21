@@ -293,11 +293,67 @@ fn leave_one_out_consensus(
     }
 }
 
+/// Per view of `views` and per texel, the mean over the other views that
+/// `members` marks there of the squared standard errors of their images'
+/// colour records, per channel: the record error the view's consensus
+/// carries, before the median's factor. Zero where no other view is a
+/// member.
+///
+/// The consensus is a median of values with unequal variances, whose
+/// variance turns on the density of the values near their centre: for many
+/// normal values of variances `σ_k²`, it is `v(m)` ([`median_variance`])
+/// times `(mean_k 1/σ_k)⁻²`. With `σ_k² = N + R_k`, the noise `N`, the same
+/// for each view, and each one's record variance `R_k`, that is
+/// `v(m) (N + mean_k R_k)` to first order in `R_k / N`, and at most that, by
+/// the inequality of the power means. So the record variances are averaged, which is exact to
+/// first order where the noise is the larger part and errs wide where it is
+/// not. For one or two other views, whose median is their mean, it is exact.
+fn consensus_record_variances(
+    views: &[&View],
+    members: &[&[bool]],
+    texels: usize,
+) -> Vec<Vec<[f32; 3]>> {
+    let n = views.len();
+    let mut means = vec![vec![[0.0_f32; 3]; texels]; n];
+    for t in 0..texels {
+        let mut sum = [0.0_f64; 3];
+        let mut count = 0_usize;
+        for (view, member) in views.iter().zip(members) {
+            if member[t] {
+                count += 1;
+                for (sum, &variance) in sum.iter_mut().zip(&view.record_variance) {
+                    *sum += f64::from(variance);
+                }
+            }
+        }
+        for j in 0..n {
+            let own = members[j][t];
+            let others = count - usize::from(own);
+            if others == 0 {
+                continue;
+            }
+            means[j][t] = [0, 1, 2].map(|c| {
+                let rest = sum[c]
+                    - if own {
+                        f64::from(views[j].record_variance[c])
+                    } else {
+                        0.0
+                    };
+                (rest.max(0.0) / others as f64) as f32
+            });
+        }
+    }
+    means
+}
+
 /// The expected variance of a view's difference from its consensus at one
 /// texel, per plane, without the noise floors: the calibration's leftover
 /// carried through the encoding at the consensus colour, times the
-/// consensus factor, plus the image's record error. Returns it with the
-/// consensus factor.
+/// consensus factor, plus the record error of the view's image and that of
+/// the consensus: the mean `consensus_record_variance` of the other views'
+/// record variances ([`consensus_record_variances`]) times the median's
+/// variance factor ([`median_variance`]). Returns it with the consensus
+/// factor.
 ///
 /// With `gain_divided`, for a view with a gain common to its channels
 /// divided out of its light, the terms are those the division leaves: no
@@ -307,17 +363,21 @@ fn leave_one_out_consensus(
 /// `Σ_c ℓ_c e_c`, `ℓ_c` the channel's share of the linear light at the
 /// consensus colour; the gain divides that out, and `e_c − Σ_d ℓ_d e_d` is
 /// left in each channel. For the record error, which every view of the
-/// image shares, the image's trend is what divides it out.
+/// image shares, the image's trend is what divides it out, for the view and
+/// for each view of its consensus alike.
 fn model_variance(
     consensus: [f32; 3],
     others: usize,
     record_variance: [f32; 3],
+    consensus_record_variance: [f32; 3],
     model: &ErrorModel,
     gain_divided: bool,
 ) -> ([f32; 3], f32) {
     let a = consensus.map(levels_per_stop);
+    let record = [0, 1, 2]
+        .map(|c| record_variance[c] + median_variance(others) * consensus_record_variance[c]);
     if !gain_divided {
-        return model_variance_at(a, others, record_variance, [0.0; 3], model);
+        return model_variance_at(a, others, record, [0.0; 3], model);
     }
     let light = consensus.map(|e| sfmtool_sfmr_format::colour_srgb_decode(e.max(0.0)));
     let total: f32 = light.iter().sum();
@@ -330,14 +390,15 @@ fn model_variance(
         common_stops: 0.0,
         ..*model
     };
-    model_variance_at(a, others, record_variance, shares, &divided)
+    model_variance_at(a, others, record, shares, &divided)
 }
 
 /// [`model_variance`] given the stored levels per stop of gain `a` at the
-/// consensus colour ([`levels_per_stop`] of each channel) and each
-/// channel's share `shares` of the gain divided out of the view, all zero
-/// where none is. The record errors of the three channels are taken as
-/// independent.
+/// consensus colour ([`levels_per_stop`] of each channel), the record
+/// variance `record_variance` of the view's difference from its consensus,
+/// the view's own and the consensus's together, and each channel's share
+/// `shares` of the gain divided out of the view, all zero where none is.
+/// The record errors of the three channels are taken as independent.
 ///
 /// The chromatic leftover `κ_x` is the spread of each channel's error, in
 /// stops, less the mean of the three ([`ErrorModel::chromatic_stops`]), so
@@ -379,14 +440,17 @@ fn model_variance_at(
 /// squared slope `slope2` of the view's encoding, the scale-dependent one at
 /// the share `keep` the view's scale leaves of it ([`averaging`]), times the
 /// consensus factor of `others` other views, plus the calibration's leftover
-/// at the colour `consensus` and the record error `record_variance` of the
-/// view's image ([`model_variance`]).
+/// at the colour `consensus`, the record error `record_variance` of the
+/// view's image and that of its consensus, from the mean
+/// `consensus_record_variance` of the other views' record variances
+/// ([`model_variance`]).
 pub(super) fn expected_variance(
     consensus: [f32; 3],
     others: usize,
     slope2: f32,
     keep: f32,
     record_variance: [f32; 3],
+    consensus_record_variance: [f32; 3],
     model: &ErrorModel,
 ) -> [f32; 3] {
     expected_variance_at(
@@ -395,6 +459,7 @@ pub(super) fn expected_variance(
         slope2,
         keep,
         record_variance,
+        consensus_record_variance,
         model,
     )
 }
@@ -408,9 +473,12 @@ pub(super) fn expected_variance_at(
     slope2: f32,
     keep: f32,
     record_variance: [f32; 3],
+    consensus_record_variance: [f32; 3],
     model: &ErrorModel,
 ) -> [f32; 3] {
-    let (variance, _) = model_variance_at(a, others, record_variance, [0.0; 3], model);
+    let record = [0, 1, 2]
+        .map(|c| record_variance[c] + median_variance(others) * consensus_record_variance[c]);
+    let (variance, _) = model_variance_at(a, others, record, [0.0; 3], model);
     let noise = noise_variance(others, slope2, keep, model);
     [0, 1, 2].map(|p| noise[p] + variance[p])
 }
@@ -509,6 +577,7 @@ pub(super) fn compare(
     for j in 0..n {
         own.push(blur_to(&views[j].encoded, read[j], r, blur[j], level_of[j]));
     }
+    let consensus_records = consensus_record_variances(views, members, texels);
     for j in 0..n {
         let planes: Vec<[f32; 3]> = (0..texels)
             .map(|t| {
@@ -547,6 +616,7 @@ pub(super) fn compare(
                 views[j].slope2[t],
                 keep,
                 views[j].record_variance,
+                consensus_records[j][t],
                 model,
             );
             let mut q = 0.0;
@@ -713,6 +783,7 @@ pub(super) fn fit_rows(
         &mut consensus,
         &mut others,
     );
+    let consensus_records = consensus_record_variances(views, &members, texels);
     let threshold = (share.clamp(0.0, 1.0) * u64::MAX as f64) as u64;
     for j in 0..n {
         let planes: Vec<[f32; 3]> = (0..texels)
@@ -743,6 +814,7 @@ pub(super) fn fit_rows(
                 consensus[j][t],
                 usize::from(others[j][t]),
                 views[j].record_variance,
+                consensus_records[j][t],
                 model,
                 gain_divided,
             );

@@ -491,6 +491,67 @@ fn the_record_error_s_part_common_to_the_channels_is_not_taken_off_the_gain_divi
 }
 
 #[test]
+fn the_record_errors_of_the_consensus_views_are_taken_off_the_differences() {
+    // Points of three views of a grey of 100 stored levels, each view's
+    // record off by its own error in each channel, independently, with a
+    // standard error of 0.05, 0.1 or 0.2 stops, and noise of 3 levels at
+    // each texel and channel. A view's consensus is the mean of the other
+    // two, so it carries half the mean of their record variances: some 9
+    // levels² in each plane against the view's own 19 and the noise's 13
+    // (9 times the consensus factor of 1.5). Taking off the view's own
+    // record error alone would leave the consensus's in the floors, which
+    // then read some 4.1 levels rather than the noise's 3.
+    let sds = [0.05_f32, 0.1, 0.2];
+    let linear = sfmtool_sfmr_format::colour_srgb_decode(100.0);
+    let mut state = 67;
+    let points: Vec<Vec<View>> = (0..500)
+        .map(|p| {
+            (0..3)
+                .map(|row| {
+                    let sd = sds[(p + row) % 3];
+                    let colour =
+                        [0; 3].map(|_| srgb_encode(linear * (sd * normal(&mut state)).exp2()));
+                    let texels: Vec<[f32; 3]> = (0..R * R)
+                        .map(|_| colour.map(|c| c + 3.0 * normal(&mut state)))
+                        .collect();
+                    View {
+                        record_variance: [sd * sd; 3],
+                        ..tile(row, |y, x| texels[y * R + x])
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let model = ErrorModel {
+        floors: [[0.0; 2]; 3],
+        ..UNIT_MODEL
+    };
+    let mut rows = super::statistic::FitRows::default();
+    for (p, views) in points.iter().enumerate() {
+        let refs: Vec<&View> = views.iter().collect();
+        rows.append(fit_rows(p as u32, &refs, &[], R, &model, 0.25));
+    }
+    let floors = fit_noise_floors(&rows).unwrap();
+    for (p, floor) in floors.iter().enumerate() {
+        let levels = (floor[0] + floor[1]).sqrt();
+        assert!((2.7..3.3).contains(&levels), "plane {p}: {levels}");
+    }
+    // The statistic's expected error holds the same term. On a grey each
+    // plane takes `a² R` of a record variance of `R` stops² in each channel,
+    // so a consensus of two views whose record variances are 0.01 stops²
+    // adds `v(2) a² 0.01`, half of the view's own.
+    let a = super::statistic::levels_per_stop(100.0);
+    let own =
+        super::statistic::expected_variance([100.0; 3], 2, 1.0, 1.0, [0.01; 3], [0.0; 3], &model);
+    let both =
+        super::statistic::expected_variance([100.0; 3], 2, 1.0, 1.0, [0.01; 3], [0.01; 3], &model);
+    for p in 0..3 {
+        assert!((own[p] / (a * a * 0.01) - 1.0).abs() < 1e-3, "{own:?}");
+        assert!((both[p] / (a * a * 0.015) - 1.0).abs() < 1e-3, "{both:?}");
+    }
+}
+
+#[test]
 fn the_chromatic_leftover_sums_to_zero_over_the_channels() {
     // Five views of a grey of 100 stored levels with a chromatic error at
     // each texel: per channel `s · n_c` stops less the mean of the three,
@@ -529,7 +590,8 @@ fn the_chromatic_leftover_sums_to_zero_over_the_channels() {
     // plane holds none of it, and each chroma plane holds `(3/2) κ_x² a²`,
     // here times 2 for a consensus of one other view.
     let a = super::statistic::levels_per_stop(100.0);
-    let expected = super::statistic::expected_variance([100.0; 3], 1, 1.0, 1.0, [0.0; 3], &model);
+    let expected =
+        super::statistic::expected_variance([100.0; 3], 1, 1.0, 1.0, [0.0; 3], [0.0; 3], &model);
     assert!(expected[0].abs() < 1e-3, "{expected:?}");
     for p in [1, 2] {
         let want = 2.0 * 1.5 * kx * kx * a * a;

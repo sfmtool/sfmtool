@@ -157,8 +157,9 @@ impl ColourTest {
     /// a view read against one other view.
     ///
     /// The variance is taken at the reference's colour before the blur and
-    /// its encoding slope, with the view's scale and record error, so it
-    /// does not change with the displacement a caller compares the two at.
+    /// its encoding slope, with the view's scale and the record errors of
+    /// both crops' images, so it does not change with the displacement a
+    /// caller compares the two at.
     /// A `reference` that [`Self::crop`] did not make to stand as one gives
     /// no weight anywhere.
     pub(crate) fn pair(&self, reference: &ColourCrop, view: &ColourCrop) -> ColourPair {
@@ -183,6 +184,7 @@ impl ColourTest {
                 reference.slope2[k],
                 view.keep,
                 view.record_variance,
+                reference.record_variance,
                 &self.model,
             );
             let noise = noise_variance(1, reference.slope2[k], view.keep, &self.model);
