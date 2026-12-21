@@ -16,7 +16,6 @@ import pytest
 from sfmtool.geometry import (
     Inclusion,
     RotQuaternion,
-    bundle_adjust,
     bundle_adjust_in_passes,
     bundle_adjust_solve,
     median_noise,
@@ -360,10 +359,8 @@ def _relative_rotation_errors_deg(quats, reference):
 
 def test_passes_bring_back_displaced_images_of_a_ground_truth():
     """The seoul bull ground truth with every image but the first turned
-    0.2° and three of them turned 20° and moved: the passes settle with every
-    image near the reference, where the default schedule leaves one of the
-    three where it found it (``bundle-adjustment-measurements.md`` § "The
-    passes' defaults")."""
+    0.2° and three of them turned 20° and moved: the passes resect at least
+    one of the three and settle with every image near the reference."""
     positional, keywords = _seoul_bull_v02()
     reference = positional[2]
     quats = reference.copy()
@@ -383,10 +380,6 @@ def test_passes_bring_back_displaced_images_of_a_ground_truth():
     assert any(r["end"] == "kept" for p in out["passes"] for r in p["resected"])
     errors = _relative_rotation_errors_deg(out["solve"]["quaternions_wxyz"], reference)
     assert errors.max() < 0.15, errors
-
-    schedule = bundle_adjust(*start, **keywords)
-    left = _relative_rotation_errors_deg(schedule["quaternions_wxyz"], reference)
-    assert left[displaced].max() > 10.0, left[displaced]
 
 
 def test_the_consensus_start_sets_aside_moved_keypoints_before_the_first_solve():

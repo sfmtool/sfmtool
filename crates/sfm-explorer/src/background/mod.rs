@@ -1332,7 +1332,7 @@ pub(crate) struct BundleAdjusted {
     /// The adjustment's report for each camera of the solve.
     pub(crate) cameras: Vec<sfmtool_core::CameraAdjustment>,
     /// What the passes did and set aside, in the viewer's indexes.
-    pub(crate) passes: Option<crate::state::edits::AdjustedPasses>,
+    pub(crate) passes: crate::state::edits::AdjustedPasses,
 }
 
 /// What a retriangulation by the consensus fit produced: the value, installed
@@ -2393,7 +2393,7 @@ impl AppState {
                     passes,
                 } = *run;
                 adjusted_cameras = Some(cameras);
-                adjusted_passes = passes.map(Box::new);
+                adjusted_passes = Some(Box::new(passes));
                 Finished::Produced {
                     value,
                     map,

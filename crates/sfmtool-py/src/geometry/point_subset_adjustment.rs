@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::geometry::bundle_adjust::{
-    AdjustmentPassesOptions, BaSchedule, CameraRelease, FreePointPolicy,
+    AdjustmentPassesOptions, CameraRelease, FreePointPolicy,
 };
 use sfmtool_core::geometry::reconstruction_growth::{
     bundle_adjust_point_subset as core_bundle_adjust_point_subset, PointSubsetAdjustment,
@@ -40,64 +40,28 @@ pub(crate) fn adjustment_err(e: PointSubsetAdjustmentError) -> PyErr {
 }
 
 /// The adjustment's settings as both bindings take them: the releases, the
-/// crossing, and either a schedule with its own settings or the passes'.
+/// crossing, the passes' settings and what their guard spares.
 pub(crate) struct AdjustmentArgs {
     release: CameraRelease,
     free_points: FreePointPolicy,
-    schedule: Option<Vec<BaSchedule>>,
     passes: AdjustmentPassesOptions,
     guard_spared: Option<Vec<bool>>,
-    max_iters: usize,
-    min_track: usize,
-    min_obs: usize,
-    inlier_px: f64,
 }
 
 impl AdjustmentArgs {
-    /// The settings from the bindings' keyword arguments. `passes` and
-    /// `guard_spared`, which only the passes read, are refused with
-    /// `schedule`, and `min_track` and `inlier_px`, which only a schedule
-    /// reads, without one; `max_iters` and `min_obs`
-    /// go to whichever runs.
+    /// The settings from the bindings' keyword arguments; `max_iters` and
+    /// `min_obs` are the passes'.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_py(
         opt_f: bool,
         opt_distortion: bool,
         opt_pp: bool,
         free_points_cross: bool,
-        schedule: Option<Vec<(f64, f64)>>,
         passes: Option<&Bound<'_, PyDict>>,
         guard_spared: Option<Vec<bool>>,
         max_iters: usize,
-        min_track: Option<usize>,
         min_obs: usize,
-        inlier_px: Option<f64>,
     ) -> PyResult<Self> {
-        if schedule.is_some() && passes.is_some() {
-            return Err(PyValueError::new_err(
-                "passes are the settings of the adjustment in passes, which a schedule \
-                 replaces; give one or the other",
-            ));
-        }
-        if schedule.is_some() && guard_spared.is_some() {
-            return Err(PyValueError::new_err(
-                "guard_spared marks what the passes' guard spares, and a schedule has no \
-                 guard; give one or the other",
-            ));
-        }
-        if schedule.is_none() && min_track.is_some() {
-            return Err(PyValueError::new_err(
-                "min_track is the schedule's; the passes' track test takes \
-                 passes={'tracks': {'min_track': n}}",
-            ));
-        }
-        if schedule.is_none() && inlier_px.is_some() {
-            return Err(PyValueError::new_err(
-                "inlier_px is the schedule's; the passes count inliers within their inlier \
-                 test, passes={'classes': {'inlier_sigmas': k}} noise levels",
-            ));
-        }
-        let defaults = PointSubsetAdjustmentOptions::default();
         Ok(Self {
             release: CameraRelease {
                 focal: opt_f,
@@ -108,21 +72,8 @@ impl AdjustmentArgs {
             free_points: FreePointPolicy {
                 cross: free_points_cross,
             },
-            schedule: schedule.map(|rounds| {
-                rounds
-                    .into_iter()
-                    .map(|(trim_px, loss_scale)| BaSchedule {
-                        trim_px,
-                        loss_scale,
-                    })
-                    .collect()
-            }),
             passes: passes_options_from_py(passes, max_iters, min_obs)?,
             guard_spared,
-            max_iters,
-            min_track: min_track.unwrap_or(defaults.min_track),
-            min_obs,
-            inlier_px: inlier_px.unwrap_or(defaults.inlier_px),
         })
     }
 
@@ -131,13 +82,8 @@ impl AdjustmentArgs {
         PointSubsetAdjustmentOptions {
             release: self.release,
             free_points: self.free_points,
-            schedule: self.schedule.as_deref(),
             passes: self.passes.clone(),
             guard_spared: self.guard_spared.as_deref(),
-            max_iters: self.max_iters,
-            min_track: self.min_track,
-            min_obs: self.min_obs,
-            inlier_px: self.inlier_px,
         }
     }
 }
@@ -149,26 +95,21 @@ impl AdjustmentArgs {
 /// The adjustment is given the point subset
 /// (``sfmtool.reconstruction.select_point_subset_of_tracks``) of the
 /// candidate observations whose point is placed: a ``points`` row whose first
-/// coordinate is finite. By default the adjustment in passes
+/// coordinate is finite. The adjustment in passes
 /// (``bundle_adjust_in_passes``) refines the poses of the images and the rows
 /// of the points those observations name, deciding between its solves which
 /// observations and points to set aside. Every other pose comes back as it
 /// was. Every other point row comes back unplaced (NaN), for
 /// ``triangulate_unplaced_points`` to fill, and so does every point still set
-/// aside when the passes end. Under a ``schedule`` the staged kernel adjusts
-/// instead, and every other point row comes back unplaced once a second round
-/// has run, and as it went in after a one-round schedule or a first round
-/// that exits degenerate.
+/// aside when the passes end.
 ///
 /// The inlier fraction is the inlier count over ``inlier_denominator``: how
 /// many observations the same selection keeps with every candidate's point
 /// counted as placed and ``min_track_length=1``. That count reads no point
-/// and no pose. Under the passes an inlier is an adjusted observation still in
-/// the solve when they end whose residual norm is within their inlier test,
+/// and no pose. An inlier is an adjusted observation still in the solve when
+/// the passes end whose residual norm is within their inlier test,
 /// ``inlier_sigmas`` (5 by default) times the noise level ``sigma_px`` the
-/// adjusted state measures; under a ``schedule`` it is an adjusted
-/// observation whose residual norm is below ``inlier_px``. ``inlier_bound_px``
-/// is the bound. Fractions counted under one bound compare between
+/// adjusted state measures. ``inlier_bound_px`` is the bound. Fractions counted under one bound compare between
 /// adjustments at different focals, or from different triangulations, of the
 /// same observations.
 ///
@@ -179,7 +120,7 @@ impl AdjustmentArgs {
 ///     image_indexes: (n_obs,) uint32 image index per observation.
 ///     uv: (n_obs, 2) float64 observed pixels.
 ///     quaternions_wxyz: (n_img, 4) float64 world-to-camera rotations (WXYZ),
-///         each normalised before use, as ``bundle_adjust`` normalises it.
+///         each normalised before use.
 ///     translations: (n_img, 3) float64 world-to-camera translations.
 ///     points: (n_points, 3) float64 world points; a row whose first
 ///         coordinate is not finite (NaN or infinite) is unplaced.
@@ -203,30 +144,17 @@ impl AdjustmentArgs {
 ///         point as a direction, and a direction as a position (default
 ///         True). ``False`` keeps every point in the representation it is
 ///         handed in.
-///     schedule: ``None``, the default, for the adjustment in passes, or
-///         [(trim_px, loss_scale), ...] staged rounds for the kernel under
-///         that schedule.
 ///     passes: The passes' settings, a dict of
 ///         ``bundle_adjust_in_passes``' keyword arguments other than
 ///         ``max_iters`` and ``min_obs`` (``loss_scale_sigmas``,
 ///         ``guard_sigmas``, ``noise``, ``classes``, ``resection``,
 ///         ``mismatch``, ``tracks``, ``max_passes``, ``settled_fraction`` and
 ///         ``settled_sigma_fall``), each at its default where it is missing.
-///         Refused with a ``schedule``.
 ///     guard_spared: Optional (n_obs,) bool, the observations each solve's
-///         guard spares, as ``bundle_adjust_in_passes`` takes it. Refused
-///         with a ``schedule``, which has no guard.
-///     max_iters: LM iteration budget per solve of the passes, or per round
-///         of the schedule (default 60).
-///     min_track: Trim survivors a point needs to stay in a round of the
-///         schedule (default 2); refused without one, where the passes' track
-///         test takes ``passes={"tracks": {"min_track": n}}``.
-///     min_obs: Below this many observations a solve, or a round of the
-///         schedule, exits degenerate: the state passes through and every
-///         residual norm is +inf (default 12).
-///     inlier_px: The inlier bound in pixels under a schedule; a residual
-///         norm equal to it is not an inlier (default 3.0). Refused without
-///         a schedule.
+///         guard spares, as ``bundle_adjust_in_passes`` takes it.
+///     max_iters: LM iteration budget per solve of the passes (default 60).
+///     min_obs: Below this many observations a solve exits degenerate: the
+///         state passes through and every residual norm is +inf (default 12).
 ///     progress: A ``sfmtool.progress.Progress`` that receives the phases
 ///         ``Select reference observations``, ``Select observations`` and
 ///         ``Adjust poses and points``, with the selection's and the
@@ -247,9 +175,8 @@ impl AdjustmentArgs {
 ///     adjustment was not given, and for one whose point is unplaced, behind
 ///     the camera or outside the camera model's domain. ``inlier_bound_px``
 ///     is ``None`` where the passes measured no noise level.
-///     ``free_point_decision`` is as ``bundle_adjust`` returns it, the last
-///     solve's. ``passes`` is ``None`` under a ``schedule``, and otherwise a
-///     dict of ``sigma_px`` (the noise level at the adjusted state, or
+///     ``free_point_decision`` is as ``bundle_adjust_solve`` returns it, the
+///     last solve's. ``passes`` is a dict of ``sigma_px`` (the noise level at the adjusted state, or
 ///     ``None``), ``end`` (``"settled"``, ``"pass_limit"`` or
 ///     ``"degenerate"``), ``consensus_start`` (as
 ///     ``bundle_adjust_in_passes`` reports it, its ``set_aside`` in this
@@ -266,11 +193,7 @@ impl AdjustmentArgs {
 ///         index is not below its count, the candidates' ``point_indexes``
 ///         decrease, the selection's arguments are ones
 ///         ``select_point_subset_of_tracks`` refuses, a setting of the passes
-///         is out of its range or not one of theirs, ``passes`` or
-///         ``guard_spared`` comes with a ``schedule`` or ``min_track`` or
-///         ``inlier_px`` without one,
-///         ``schedule`` is empty or holds a trim or loss scale that is not
-///         usable, ``inlier_px`` is not positive, a release is one the
+///         is out of its range or not one of theirs, a release is one the
 ///         camera's model cannot take, or the camera carries a rolling
 ///         shutter the projection cannot apply.
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
@@ -305,13 +228,10 @@ impl AdjustmentArgs {
     opt_distortion = false,
     opt_pp = false,
     free_points_cross = true,
-    schedule = None,
     passes = None,
     guard_spared = None,
     max_iters = 60,
-    min_track = None,
     min_obs = 12,
-    inlier_px = None,
     progress = None,
 ))]
 pub fn bundle_adjust_point_subset<'py>(
@@ -337,13 +257,10 @@ pub fn bundle_adjust_point_subset<'py>(
     opt_distortion: bool,
     opt_pp: bool,
     free_points_cross: bool,
-    schedule: Option<Vec<(f64, f64)>>,
     passes: Option<Bound<'py, PyDict>>,
     guard_spared: Option<PyReadonlyArray1<'py, bool>>,
     max_iters: usize,
-    min_track: Option<usize>,
     min_obs: usize,
-    inlier_px: Option<f64>,
     progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let args = AdjustmentArgs::from_py(
@@ -351,15 +268,12 @@ pub fn bundle_adjust_point_subset<'py>(
         opt_distortion,
         opt_pp,
         free_points_cross,
-        schedule,
         passes.as_ref(),
         guard_spared
             .as_ref()
             .map(|mask| to_contiguous!(mask).into_owned()),
         max_iters,
-        min_track,
         min_obs,
-        inlier_px,
     )?;
     let (order, subset) = order_and_options(
         max_points,
@@ -374,8 +288,7 @@ pub fn bundle_adjust_point_subset<'py>(
     let point_idx = to_contiguous!(point_indexes).into_owned();
     let image_idx = to_contiguous!(image_indexes).into_owned();
     let uv_rows = read_rows::<2>(&uv, "uv")?;
-    // Normalised, as `bundle_adjust` normalises its rotations, so that the
-    // two bindings solve from the same bits.
+    // Normalised: the adjustment starts from `q / |q|`.
     let mut quats: Vec<UnitQuaternion<f64>> =
         read_rows::<4>(&quaternions_wxyz, "quaternions_wxyz")?
             .iter()
@@ -456,19 +369,12 @@ pub(crate) fn adjustment_to_py<'py>(
         "free_point_decision",
         free_point_decision_to_py(py, out.free_point_decision.as_ref())?,
     )?;
-    d.set_item("passes", passes_to_py(py, out.passes.as_ref())?)?;
+    d.set_item("passes", passes_to_py(py, &out.passes)?)?;
     Ok(d)
 }
 
-/// What the passes did, as the dict the result carries, or ``None`` under a
-/// schedule.
-fn passes_to_py<'py>(
-    py: Python<'py>,
-    passes: Option<&PointSubsetPasses>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let Some(passes) = passes else {
-        return Ok(py.None().into_bound(py));
-    };
+/// What the passes did, as the dict the result carries.
+fn passes_to_py<'py>(py: Python<'py>, passes: &PointSubsetPasses) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("sigma_px", passes.sigma_px)?;
     d.set_item("end", passes_end_name(passes.end))?;
@@ -492,7 +398,7 @@ fn passes_to_py<'py>(
     )?;
     d.set_item("stuck", indexes_to_py(py, &passes.stuck))?;
     d.set_item("unconstrained", indexes_to_py(py, &passes.unconstrained))?;
-    Ok(d.into_any())
+    Ok(d)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

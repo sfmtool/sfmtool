@@ -42,16 +42,15 @@ use crate::reconstruction::point_subset::order_and_options;
 /// A result is, bit for bit, what those calls give when made one after the
 /// other for that camera alone: ``translations * (f / f_reference)``,
 /// ``triangulate_points`` on the rows of the posed images, and
-/// ``bundle_adjust_point_subset``, but for its inlier count under the
-/// passes. The cameras are evaluated in parallel, and a camera's result does
+/// ``bundle_adjust_point_subset``, but for its inlier count. The cameras are evaluated in parallel, and a camera's result does
 /// not depend on the other cameras or on the number of threads, but for that
-/// count. ``inlier_denominator`` is the same in every result. Under the
-/// passes every camera's inliers are counted at one bound,
+/// count. ``inlier_denominator`` is the same in every result. Every camera's
+/// inliers are counted at one bound,
 /// ``inlier_bound_px``: five noise levels (the passes' ``inlier_sigmas``) at
 /// the smallest ``sigma_px`` any camera's adjustment ended at, since a focal
 /// that fits worse measures a larger noise level and would be counted under
-/// a looser bound of its own. Under a ``schedule`` each count is under
-/// ``inlier_px``. Either way the ``inlier_fraction`` values compare.
+/// a looser bound of its own. The ``inlier_fraction`` values therefore
+/// compare.
 ///
 /// The function takes no points. Each point is estimated again at each
 /// focal, as a position; one ends as a direction only where the adjustment's
@@ -88,9 +87,8 @@ use crate::reconstruction::point_subset::order_and_options;
 ///     max_points, max_observations_per_image, min_observations_per_image,
 ///         min_track_length, order, seed, rank, images: the selection, as in
 ///         ``bundle_adjust_point_subset``. ``images`` marks the posed images.
-///     opt_f, opt_distortion, opt_pp, free_points_cross, schedule, passes,
-///         guard_spared, max_iters, min_track, min_obs, inlier_px: the
-///         adjustment, as in
+///     opt_f, opt_distortion, opt_pp, free_points_cross, passes,
+///         guard_spared, max_iters, min_obs: the adjustment, as in
 ///         ``bundle_adjust_point_subset``, with the same defaults.
 ///     progress: A ``sfmtool.progress.Progress`` that receives the phases
 ///         ``Select reference observations`` and ``Adjust at each focal``,
@@ -144,13 +142,10 @@ use crate::reconstruction::point_subset::order_and_options;
     opt_distortion = false,
     opt_pp = false,
     free_points_cross = true,
-    schedule = None,
     passes = None,
     guard_spared = None,
     max_iters = 60,
-    min_track = None,
     min_obs = 12,
-    inlier_px = None,
     progress = None,
 ))]
 pub fn bundle_adjust_point_subset_at_focals<'py>(
@@ -175,13 +170,10 @@ pub fn bundle_adjust_point_subset_at_focals<'py>(
     opt_distortion: bool,
     opt_pp: bool,
     free_points_cross: bool,
-    schedule: Option<Vec<(f64, f64)>>,
     passes: Option<Bound<'py, PyDict>>,
     guard_spared: Option<PyReadonlyArray1<'py, bool>>,
     max_iters: usize,
-    min_track: Option<usize>,
     min_obs: usize,
-    inlier_px: Option<f64>,
     progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyList>> {
     let args = AdjustmentArgs::from_py(
@@ -189,15 +181,12 @@ pub fn bundle_adjust_point_subset_at_focals<'py>(
         opt_distortion,
         opt_pp,
         free_points_cross,
-        schedule,
         passes.as_ref(),
         guard_spared
             .as_ref()
             .map(|mask| to_contiguous!(mask).into_owned()),
         max_iters,
-        min_track,
         min_obs,
-        inlier_px,
     )?;
     let (order, subset) = order_and_options(
         max_points,

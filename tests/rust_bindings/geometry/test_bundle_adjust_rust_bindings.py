@@ -1,8 +1,10 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the staged robust bundle adjustment Rust binding
-(``sfmtool.geometry.bundle_adjust``).
+"""Tests of what a bundle adjustment binding takes and returns, through the
+plain solve (``sfmtool.geometry.bundle_adjust_solve``) over every
+observation: the cameras and their releases, points at infinity, held and
+ranged points, protected observations and per-image corrections.
 
 Canonical camera convention throughout: the camera looks along −Z, so an
 in-front point has ``z < 0`` in camera frame. Rotations are built with numpy
@@ -15,7 +17,7 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from sfmtool.geometry import CameraIntrinsics, bundle_adjust
+from sfmtool.geometry import CameraIntrinsics, bundle_adjust_solve
 
 
 def _cam(f=500.0, w=640, h=480):
@@ -122,17 +124,29 @@ def _bspline(out, j=0):
     return np.array([p[f"bspline_c{i}"] for i in range(n)], dtype=np.float64)
 
 
-def _run(s, **kw):
-    return bundle_adjust(
-        [s["cam"]],
-        np.zeros(len(s["quats"]), dtype=np.uint32),
+def _solve(cameras, image_camera, s, loss_scale, **kw):
+    """One plain solve over every observation of ``s`` at a soft-L1 loss scale
+    of ``loss_scale`` px: the noise level is 1 px, so a ``guard_sigmas`` is in
+    pixels too."""
+    return bundle_adjust_solve(
+        list(cameras),
+        image_camera,
         s["quats"],
         s["trans"],
         s["points"],
         s["uv"],
         s["obs_image"],
         s["obs_point"],
+        np.ones(len(s["obs_point"]), dtype=bool),
+        1.0,
+        loss_scale,
         **kw,
+    )
+
+
+def _run(s, loss_scale=1.0, **kw):
+    return _solve(
+        [s["cam"]], np.zeros(len(s["quats"]), dtype=np.uint32), s, loss_scale, **kw
     )
 
 
@@ -209,17 +223,9 @@ def test_opt_pp_moves_the_principal_point_and_holds_the_focal():
     assert _focal(out) == 500.0
 
 
-def test_nan_points_readmitted_by_retriangulation():
-    s = _scene()
-    s["points"][::2] = np.nan
-    out = _run(s, schedule=[(50.0, 2.0), (4.0, 1.0)])
-    assert np.all(np.isfinite(out["points"][::2]))
-    assert np.max(out["residual_norms"]) < 0.1
-
-
 def test_degenerate_exit_passes_state_through():
     s = _scene(n_img=3, n_pt=6)
-    out = _run(s, schedule=[(0.0, 1.0)])
+    out = _run(s, min_obs=len(s["uv"]) + 1)
     assert np.all(np.isinf(out["residual_norms"]))
     npt.assert_allclose(out["quaternions_wxyz"], s["quats"], atol=1e-12)
     npt.assert_allclose(out["translations"], s["trans"], atol=1e-12)
@@ -497,7 +503,7 @@ def test_directions_recover_focal_on_low_parallax_scene():
     # near-planar scene; far-field direction tracks recover it.
     plain = _lowpar_scene()
     plain["cam"] = _cam(650.0)
-    out_plain = _run(plain, opt_f=True, schedule=[(300.0, 2.0)], max_iters=150)
+    out_plain = _run(plain, opt_f=True, loss_scale=2.0, max_iters=150)
     assert abs(_focal(out_plain) - 500.0) > 25.0, _focal(out_plain)
 
     # Marked directions held as directions for the whole solve.
@@ -509,7 +515,7 @@ def test_directions_recover_focal_on_low_parallax_scene():
         point_at_infinity=mask,
         free_points_cross=False,
         opt_f=True,
-        schedule=[(300.0, 2.0)],
+        loss_scale=2.0,
         max_iters=150,
     )
     assert abs(_focal(out) - 500.0) < 5.0, (_focal(out), _focal(out_plain))
@@ -524,7 +530,7 @@ def test_directions_recover_focal_on_low_parallax_scene():
         s,
         point_at_infinity=mask,
         opt_f=True,
-        schedule=[(300.0, 2.0)],
+        loss_scale=2.0,
         max_iters=150,
     )
     assert abs(_focal(crossed) - 500.0) < 0.5 * abs(_focal(out_plain) - 500.0), (
@@ -553,9 +559,7 @@ def test_translation_frozen_for_direction_only_image():
     r0_true = _quat_to_matrix(s["quats"][0])
     # The frozen translation is a property of marked directions held as
     # directions; under the default crossing they are solved in inverse depth.
-    out = _run(
-        s, point_at_infinity=mask, free_points_cross=False, schedule=[(50.0, 1.0)]
-    )
+    out = _run(s, point_at_infinity=mask, free_points_cross=False)
     npt.assert_array_equal(out["translations"][extra], t_frozen)
     # The global rotation gauge is free (translations are invariant under a
     # world rotation about the origin), so compare the relative rotation
@@ -567,23 +571,6 @@ def test_translation_frozen_for_direction_only_image():
     rel = rel_est @ (r @ r0_true.T).T
     ang = np.arccos(min(1.0, (np.trace(rel) - 1) / 2))
     assert ang < 1e-5, f"extra relative rotation err {ang}"
-
-
-def test_nan_direction_reborn_by_reestimation():
-    s = _scene(n_img=5, n_pt=40)
-    mask = _add_direction_tracks(s, 8, np.random.default_rng(13))
-    victim = np.nonzero(mask)[0][3]
-    d_true = s["points"][victim].copy()
-    s["points"] = s["points"].copy()
-    s["points"][victim] = np.nan
-    out = _run(s, point_at_infinity=mask, schedule=[(50.0, 2.0), (4.0, 1.0)])
-    d = out["points"][victim]
-    assert np.all(np.isfinite(d))
-    npt.assert_allclose(np.linalg.norm(d), 1.0, atol=1e-9)
-    ang = np.arccos(min(1.0, float(np.dot(d, d_true))))
-    assert ang < 1e-6, f"reborn direction off truth by {ang}"
-    rows = s["obs_point"] == victim
-    assert np.max(out["residual_norms"][rows]) < 0.1
 
 
 def test_fortran_order_with_mask_matches_c_order():
@@ -634,7 +621,7 @@ def test_protected_absent_none_and_all_false_match_bitwise():
 
 
 def _corrupt_track(s, victim, rng):
-    """Mutually inconsistent beyond-trim offsets on one track. The signs
+    """Mutually inconsistent beyond-guard offsets on one track. The signs
     alternate deterministically per observation so no common component exists
     for the track's free point to absorb (random signs can come out
     near-consistent and be fitted away); the magnitude stays moderate so the
@@ -649,28 +636,29 @@ def _corrupt_track(s, victim, rng):
     return rows
 
 
-def test_protected_track_survives_trim_unprotected_is_dropped():
+def test_protected_track_passes_the_guard_unprotected_is_left_out():
     def build():
         s = _scene(n_img=6, n_pt=40)
         victim = int(s["obs_point"][0])
         _corrupt_track(s, victim, np.random.default_rng(29))
         return s, victim
 
-    schedule = [(25.0, 1.0)]
-    # Unprotected: the corrupted track is fully trimmed; under a single-round
-    # schedule its point passes through bit-identical.
+    guard = 25.0
+    # Unprotected: the guard leaves the corrupted track out of the solve, and
+    # its point passes through bit-identical.
     s, victim = build()
     before = s["points"][victim].copy()
-    out_plain = _run(s, schedule=schedule)
+    out_plain = _run(s, guard_sigmas=guard)
+    assert not np.isin(np.nonzero(s["obs_point"] == victim)[0], out_plain["kept"]).any()
     npt.assert_array_equal(out_plain["points"][victim], before)
     # Protected: the corrupted observations stay in the solve and the point
     # moves; the junk is pulled toward, never fitted.
     s, victim = build()
     protected = s["obs_point"] == victim
-    out = _run(s, protected=protected, schedule=schedule)
+    out = _run(s, protected=protected, guard_sigmas=guard)
     assert np.any(out["points"][victim] != before)
-    # The junk stays an outlier beyond the trim gate (pulled toward, not
-    # fitted) and the clean majority still fits.
+    # The junk stays an outlier beyond the guard (pulled toward, not fitted)
+    # and the clean majority still fits.
     assert np.max(out["residual_norms"][protected]) > 25.0
     assert np.median(out["residual_norms"][~protected]) < 1.0
 
@@ -690,12 +678,12 @@ def test_protected_composes_with_point_at_infinity():
 
     # Both runs hold the marked directions as directions: under the default
     # crossing the storage decision re-fits a bearing over every observation
-    # of its track, the trimmed one included.
-    schedule = [(25.0, 1.0)]
+    # of its track, the guarded one included.
+    guard = 25.0
     s, mask, victim, _k = build()
     d_true = s["points"][victim].copy()
     out_plain = _run(
-        s, point_at_infinity=mask, free_points_cross=False, schedule=schedule
+        s, point_at_infinity=mask, free_points_cross=False, guard_sigmas=guard
     )
     npt.assert_allclose(out_plain["points"][victim], d_true, atol=1e-9)
 
@@ -707,7 +695,7 @@ def test_protected_composes_with_point_at_infinity():
         point_at_infinity=mask,
         protected=protected,
         free_points_cross=False,
-        schedule=schedule,
+        guard_sigmas=guard,
     )
     d = out["points"][victim]
     npt.assert_allclose(np.linalg.norm(d), 1.0, atol=1e-9)
@@ -731,27 +719,9 @@ def test_protected_loss_scale_validation(bad_scale):
 def test_shape_validation():
     s = _scene()
     with pytest.raises(ValueError, match="uv"):
-        bundle_adjust(
-            [s["cam"]],
-            np.zeros(len(s["quats"]), dtype=np.uint32),
-            s["quats"],
-            s["trans"],
-            s["points"],
-            s["uv"][:, :1],
-            s["obs_image"],
-            s["obs_point"],
-        )
+        _run(dict(s, uv=s["uv"][:, :1]))
     with pytest.raises(ValueError, match="out of range"):
-        bundle_adjust(
-            [s["cam"]],
-            np.zeros(len(s["quats"]), dtype=np.uint32),
-            s["quats"],
-            s["trans"],
-            s["points"],
-            s["uv"],
-            s["obs_image"],
-            np.full_like(s["obs_point"], 10_000),
-        )
+        _run(dict(s, obs_point=np.full_like(s["obs_point"], 10_000)))
 
 
 # ── The curvature rung: opt_k1 under SIMPLE_RADIAL_FISHEYE ────────────────
@@ -894,14 +864,14 @@ def test_opt_f_and_opt_bspline_release_together():
 
 
 def test_rounds_and_the_trend_regularization():
-    # One record per round that ran, the trend on by default at 0.01, None
-    # turning it off, and a support weight that is not positive and finite
-    # refused by the kernel.
+    # One record for the solve's one round, the trend on by default at 0.01,
+    # None turning it off, and a support weight that is not positive and
+    # finite refused by the kernel.
     f = 130.0
     s = _wide_scene(f=f, cam=_sfmtool_fisheye_cam(f, _PLANTED_BSPLINE))
     s["cam"] = _sfmtool_fisheye_cam(f, [0.0] * 8)
     default = _run(s, opt_bspline=True)
-    assert len(default["rounds"]) == 3
+    assert len(default["rounds"]) == 1
     for r in default["rounds"]:
         assert set(r) == {"end", "kept_observations", "sigma_px", "start_cost", "cost"}
         assert r["end"] in {"converged", "settled_at_guard", "stopped"}
@@ -1425,18 +1395,8 @@ def _two_camera_scene(n_img=10, n_pt=80):
     return s
 
 
-def _run_cameras(s, cameras, **kw):
-    return bundle_adjust(
-        list(cameras),
-        s["image_camera"],
-        s["quats"],
-        s["trans"],
-        s["points"],
-        s["uv"],
-        s["obs_image"],
-        s["obs_point"],
-        **kw,
-    )
+def _run_cameras(s, cameras, loss_scale=1.0, **kw):
+    return _solve(cameras, s["image_camera"], s, loss_scale, **kw)
 
 
 def test_two_cameras_each_come_back_as_they_went_in_without_a_release():

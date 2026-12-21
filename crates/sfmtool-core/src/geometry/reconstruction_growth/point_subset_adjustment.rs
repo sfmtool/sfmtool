@@ -16,13 +16,13 @@ use nalgebra::{UnitQuaternion, Vector3};
 
 use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::geometry::bundle_adjust::{
-    bundle_adjust, bundle_adjust_in_passes, focal_is_releasable, median_noise,
-    AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaInputError, BaSchedule,
-    CameraRelease, ConsensusStart, FreePointDecision, FreePointPolicy, ImageClass, Inclusion,
-    ObservationInclusion, PassReport, PassesEnd, PointInclusion, DEFAULT_PROTECTED_LOSS_SCALE,
+    bundle_adjust_in_passes, focal_is_releasable, median_noise, AdjustmentPassesError,
+    AdjustmentPassesOptions, BaCameras, BaInputError, CameraRelease, ConsensusStart,
+    FreePointDecision, FreePointPolicy, ImageClass, Inclusion, ObservationInclusion, PassReport,
+    PassesEnd, PointInclusion, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 use crate::progress::{Cancelled, Progress};
-use crate::reconstruction::bundle_adjust::{check_schedule, distortion_is_releasable};
+use crate::reconstruction::bundle_adjust::distortion_is_releasable;
 use crate::reconstruction::point_subset::{
     select_point_subset_of_tracks, PointOrder, PointSubsetError, PointSubsetOptions,
     PointSubsetTracks,
@@ -41,59 +41,28 @@ pub struct PointSubsetAdjustmentOptions<'a> {
     /// Whether a free point may change between a position and a direction
     /// (the storage decision).
     pub free_points: FreePointPolicy,
-    /// `None`, the default: the adjustment in passes, under [`Self::passes`].
-    /// `Some`: the staged kernel under this trim schedule, as every
-    /// adjustment step ran before the passes; it stays while the schedule's
-    /// types do, and goes with them. At least one round,
-    /// each with a trim that is a positive number of pixels or infinity and a
-    /// positive finite loss scale.
-    pub schedule: Option<&'a [BaSchedule]>,
-    /// The settings of the passes, read where [`Self::schedule`] is `None`:
-    /// each solve's loss scale, guard, iteration budget and degenerate exit,
-    /// the decision steps' settings, and when the passes stop. The inlier
-    /// count reads their inlier test, `passes.classes.inlier_sigmas`.
+    /// The settings of the passes: each solve's loss scale, guard, iteration
+    /// budget and degenerate exit, the decision steps' settings, and when the
+    /// passes stop. The inlier count reads their inlier test,
+    /// `passes.classes.inlier_sigmas`.
     pub passes: AdjustmentPassesOptions,
     /// The observations each solve's guard spares, parallel to
-    /// `point_indexes`, read where [`Self::schedule`] is `None`
-    /// ([`bundle_adjust_in_passes`]'s `guard_spared`): one the adjustment is
-    /// given passes the guard however far off its start puts it, and every
-    /// step tests it as any other. `None`, the default, spares none.
+    /// `point_indexes` ([`bundle_adjust_in_passes`]'s `guard_spared`): one
+    /// the adjustment is given passes the guard however far off its start
+    /// puts it, and every step tests it as any other. `None`, the default,
+    /// spares none.
     pub guard_spared: Option<&'a [bool]>,
-    /// The Levenberg-Marquardt iteration budget of each round of
-    /// [`Self::schedule`]; the passes take theirs from
-    /// [`AdjustmentPassesOptions::max_iters`].
-    pub max_iters: usize,
-    /// The trim survivors a point needs to stay in a round of
-    /// [`Self::schedule`]. The passes' track test has its own,
-    /// [`AdjustmentPassesOptions::tracks`].
-    pub min_track: usize,
-    /// Below this many trim survivors a round of [`Self::schedule`] exits
-    /// degenerate: the state passes through and every residual norm is `+∞`.
-    /// The passes take theirs from [`AdjustmentPassesOptions::min_obs`].
-    pub min_obs: usize,
-    /// The inlier bound in pixels under [`Self::schedule`], positive: an
-    /// adjusted observation whose residual norm is strictly below it is an
-    /// inlier. The passes count in units of the noise level instead.
-    pub inlier_px: f64,
 }
 
 impl Default for PointSubsetAdjustmentOptions<'_> {
     /// The camera held, the default free-point policy, and the adjustment in
-    /// passes at the passes' own defaults. The schedule's settings, read only
-    /// under an explicit schedule, are 60 iterations a round, a minimum track
-    /// of 2, a degenerate floor of 12 observations and the 3 px inlier bound
-    /// a resection is scored at.
+    /// passes at the passes' own defaults, sparing no observation.
     fn default() -> Self {
         Self {
             release: CameraRelease::HELD,
             free_points: FreePointPolicy::default(),
-            schedule: None,
             passes: AdjustmentPassesOptions::default(),
             guard_spared: None,
-            max_iters: 60,
-            min_track: 2,
-            min_obs: 12,
-            inlier_px: 3.0,
         }
     }
 }
@@ -116,17 +85,14 @@ pub struct PointSubsetAdjustment {
     /// camera model's domain, and every observation when a solve exited
     /// degenerate.
     pub residual_norms: Vec<f64>,
-    /// The bound the inliers are counted under, px:
-    /// [`PointSubsetAdjustmentOptions::inlier_px`] under a schedule, and
-    /// under the passes their inlier test, `passes.classes.inlier_sigmas`
-    /// times [`PointSubsetPasses::sigma_px`]. `None` where the passes
-    /// measured no noise level, and no observation is then an inlier.
+    /// The bound the inliers are counted under, px: the passes' inlier test,
+    /// `passes.classes.inlier_sigmas` times [`PointSubsetPasses::sigma_px`].
+    /// `None` where the passes measured no noise level, and no observation is
+    /// then an inlier.
     pub inlier_bound_px: Option<f64>,
-    /// How many observations are inliers: under a schedule, the adjusted
-    /// ones whose residual norm is strictly below the bound; under the
-    /// passes, the adjusted ones still in the solve when the passes end,
-    /// neither set aside nor of a point set aside, whose residual norm is
-    /// strictly below the bound.
+    /// How many observations are inliers: the adjusted ones still in the
+    /// solve when the passes end, neither set aside nor of a point set aside,
+    /// whose residual norm is strictly below the bound.
     pub inlier_count: usize,
     /// The denominator of [`Self::inlier_fraction`]: how many observations the
     /// reference selection keeps. The reference selection is the point subset
@@ -137,16 +103,14 @@ pub struct PointSubsetAdjustment {
     pub inlier_denominator: usize,
     /// `inlier_count / max(inlier_denominator, 1)`.
     pub inlier_fraction: f64,
-    /// The storage decision at the end of the last solve: the kernel's under
-    /// a schedule, and under the passes the last pass's, with `to_finite`
-    /// and `to_direction` counting the points still in the solve that the
-    /// rows returned hold in the other representation from the input's, over
-    /// the whole adjustment. `None` under [`FreePointPolicy::NO_CROSS`] and
-    /// when a solve exited degenerate.
+    /// The storage decision at the end of the last solve: the last pass's,
+    /// with `to_finite` and `to_direction` counting the points still in the
+    /// solve that the rows returned hold in the other representation from the
+    /// input's, over the whole adjustment. `None` under
+    /// [`FreePointPolicy::NO_CROSS`] and when a solve exited degenerate.
     pub free_point_decision: Option<FreePointDecision>,
-    /// What the passes did and decided; `None` under an explicit
-    /// [`PointSubsetAdjustmentOptions::schedule`].
-    pub passes: Option<PointSubsetPasses>,
+    /// What the passes did and decided.
+    pub passes: PointSubsetPasses,
 }
 
 /// What the passes of [`bundle_adjust_point_subset`] did and decided. An
@@ -197,17 +161,9 @@ pub enum PointSubsetAdjustmentError {
         /// That array's length.
         expected: usize,
     },
-    /// The schedule is not one the adjustment runs, with the reason
-    /// (`reconstruction::bundle_adjust::check_schedule`'s).
-    Schedule(String),
     /// A setting of [`PointSubsetAdjustmentOptions::passes`] is out of its
     /// range ([`AdjustmentPassesOptions::check`]).
     Passes(AdjustmentPassesError),
-    /// [`PointSubsetAdjustmentOptions::inlier_px`] is NaN, zero or negative.
-    InlierBound {
-        /// The bound given.
-        inlier_px: f64,
-    },
     /// The focal is released on a camera whose model the kernel's focal
     /// column is not exact for.
     FocalNotReleasable {
@@ -244,12 +200,7 @@ impl std::fmt::Display for PointSubsetAdjustmentError {
                 f,
                 "{array} has {len} entries but {reference} has {expected}"
             ),
-            Self::Schedule(reason) => write!(f, "{reason}"),
             Self::Passes(e) => write!(f, "the passes' settings: {e}"),
-            Self::InlierBound { inlier_px } => write!(
-                f,
-                "the inlier bound is {inlier_px} px, and it must be a positive number of pixels"
-            ),
             Self::FocalNotReleasable { camera_model } => {
                 write!(f, "the focal cannot be released on a {camera_model} camera")
             }
@@ -295,28 +246,16 @@ pub(super) fn check_length(
     }
 }
 
-/// `Err` unless `options` are ones the adjustment runs on `camera`: under a
-/// schedule a usable schedule and a positive inlier bound, under the passes
-/// settings in their ranges, and a release the camera's model takes.
+/// `Err` unless `options` are ones the adjustment runs on `camera`: the
+/// passes' settings in their ranges, and a release the camera's model takes.
 pub(super) fn check_options(
     camera: &CameraIntrinsics,
     options: &PointSubsetAdjustmentOptions<'_>,
 ) -> Result<(), PointSubsetAdjustmentError> {
-    match options.schedule {
-        Some(schedule) => {
-            check_schedule(schedule)
-                .map_err(|e| PointSubsetAdjustmentError::Schedule(e.to_string()))?;
-            if options.inlier_px.is_nan() || options.inlier_px <= 0.0 {
-                return Err(PointSubsetAdjustmentError::InlierBound {
-                    inlier_px: options.inlier_px,
-                });
-            }
-        }
-        None => options
-            .passes
-            .check()
-            .map_err(PointSubsetAdjustmentError::Passes)?,
-    }
+    options
+        .passes
+        .check()
+        .map_err(PointSubsetAdjustmentError::Passes)?;
     let release = options.release;
     if release.image_focal
         || release.image_principal_point
@@ -403,20 +342,14 @@ pub(super) fn select_rows(
 /// under `subset`, whose [`PointSubsetOptions::images`] names the images to
 /// adjust: pass the posed ones.
 ///
-/// By default the adjustment in passes ([`bundle_adjust_in_passes`]) then
-/// refines, in place, the poses of the images and the rows of the points
+/// The adjustment in passes ([`bundle_adjust_in_passes`]) then refines, in place, the poses of the images and the rows of the points
 /// those observations name, deciding between its solves which observations
 /// and points to set aside. Every other pose is left as it is. Every other
 /// point row comes back unplaced, and so does every point still set aside
 /// when the passes end: its row was estimated at poses the adjustment moved,
 /// or fewer than the track test's minimum of its observations agreed with it.
 /// An observation still set aside as a mismatch stays given, with its
-/// residual norm, and is not an inlier. Under an explicit
-/// [`PointSubsetAdjustmentOptions::schedule`] the kernel ([`bundle_adjust`])
-/// adjusts instead, and every point row it was given no observation of comes
-/// back as the kernel leaves it: unplaced once a second round has run, and as
-/// it went in after a one-round schedule or a first round that exits
-/// degenerate. A loop refills the unplaced rows with
+/// residual norm, and is not an inlier. A loop refills the unplaced rows with
 /// [`triangulate_unplaced_points`](super::triangulate_unplaced_points).
 ///
 /// `point_at_infinity` marks the rows that are unit directions, and `None` is
@@ -426,11 +359,10 @@ pub(super) fn select_rows(
 /// The result carries the residual norm of every observation at the adjusted
 /// state, how many are inliers, and that count as a fraction of
 /// [`PointSubsetAdjustment::inlier_denominator`], a count that does not depend
-/// on the points or the poses. Under the passes an inlier is within their
-/// inlier test, `passes.classes.inlier_sigmas` times the noise level the
-/// adjusted state measures ([`PointSubsetPasses::sigma_px`]), so the bound
-/// means the same on every capture; under a schedule it is within
-/// [`PointSubsetAdjustmentOptions::inlier_px`]. Fractions counted under one
+/// on the points or the poses. An inlier is within the passes' inlier test,
+/// `passes.classes.inlier_sigmas` times the noise level the adjusted state
+/// measures ([`PointSubsetPasses::sigma_px`]), so the bound means the same on
+/// every capture. Fractions counted under one
 /// bound compare between adjustments at different focals or from different
 /// triangulations of the same observations;
 /// [`PointSubsetAdjustment::inlier_bound_px`] is the bound, and a caller
@@ -439,7 +371,7 @@ pub(super) fn select_rows(
 ///
 /// `progress` reports three phases, `Select reference observations`,
 /// `Select observations` and `Adjust poses and points`, the selection's
-/// phases and the passes' (or the kernel's rounds) under them, and is how the
+/// phases and the passes' under them, and is how the
 /// call is asked to stop.
 ///
 /// # Example
@@ -505,9 +437,7 @@ pub(super) fn select_rows(
 /// length does not match what it is parallel to (`image_indexes`, `uv`,
 /// `candidates` and `options.guard_spared` to `point_indexes`; `translations` to `quaternions`;
 /// `point_at_infinity` to `points`), a setting of the passes is out of its
-/// range, an explicit schedule is empty or holds a round with a trim or loss
-/// scale that is not usable or comes with an inlier bound that is not a
-/// positive number, the release names a parameter the camera's model cannot
+/// range, the release names a parameter the camera's model cannot
 /// release or a per-image one, the selection refuses the candidates, the
 /// order or the subset options (an index not below its count, point indexes
 /// that decrease, a rank of the wrong length or holding a NaN, image flags of
@@ -548,7 +478,6 @@ pub fn bundle_adjust_point_subset(
         check_length("point_at_infinity", mask.len(), "points", n_pt)?;
     }
     check_options(camera, options)?;
-    let release = options.release;
     progress.check_cancel()?;
 
     let [select_progress, adjust_progress] = progress.split([0.05, 0.95]);
@@ -600,64 +529,20 @@ pub fn bundle_adjust_point_subset(
     let obs_uv: Vec<[f64; 2]> = adjusted_rows.iter().map(|&k| uv[k]).collect();
     let cameras = BaCameras::shared(camera, n_img);
     let phase = adjust_progress.phase("Adjust poses and points");
-    let adjusted = match options.schedule {
-        Some(schedule) => {
-            // The distortion is `k1` on one model and the spline on two
-            // others, and the kernel decides each flag by the camera's model.
-            let ba = bundle_adjust(
-                &cameras,
-                quaternions,
-                translations,
-                points,
-                &obs_uv,
-                &obs_img,
-                &obs_pt,
-                point_at_infinity,
-                None,
-                options.free_points,
-                None,
-                DEFAULT_PROTECTED_LOSS_SCALE,
-                release.focal,
-                release.distortion,
-                release.distortion,
-                release.principal_point,
-                false,
-                false,
-                false,
-                false,
-                None,
-                schedule,
-                options.max_iters,
-                options.min_track,
-                options.min_obs,
-                &phase,
-            )
-            .map_err(PointSubsetAdjustmentError::Adjustment)?;
-            progress.check_cancel()?;
-            Adjusted {
-                camera: first_camera(ba.cameras),
-                point_at_infinity: ba.point_at_infinity,
-                residual_norms: ba.residual_norms,
-                inlier_bound_px: Some(options.inlier_px),
-                free_point_decision: ba.free_point_decision,
-                passes: None,
-            }
-        }
-        None => adjust_in_passes(
-            &cameras,
-            quaternions,
-            translations,
-            points,
-            &obs_uv,
-            &obs_img,
-            &obs_pt,
-            &adjusted_rows,
-            point_at_infinity,
-            options,
-            progress,
-            &phase,
-        )?,
-    };
+    let adjusted = adjust_in_passes(
+        &cameras,
+        quaternions,
+        translations,
+        points,
+        &obs_uv,
+        &obs_img,
+        &obs_pt,
+        &adjusted_rows,
+        point_at_infinity,
+        options,
+        progress,
+        &phase,
+    )?;
     drop(phase);
 
     let mut observation_in_adjustment = vec![false; n_obs];
@@ -697,10 +582,8 @@ pub fn bundle_adjust_point_subset(
 /// no observation is an inlier.
 pub(super) fn count_inliers(adjustment: &mut PointSubsetAdjustment, bound: Option<f64>) {
     let mut counted = adjustment.observation_in_adjustment.clone();
-    if let Some(passes) = &adjustment.passes {
-        for &k in &passes.set_aside {
-            counted[k] = false;
-        }
+    for &k in &adjustment.passes.set_aside {
+        counted[k] = false;
     }
     let count = bound.map_or(0, |bound| {
         counted
@@ -722,7 +605,7 @@ struct Adjusted {
     residual_norms: Vec<f64>,
     inlier_bound_px: Option<f64>,
     free_point_decision: Option<FreePointDecision>,
-    passes: Option<PointSubsetPasses>,
+    passes: PointSubsetPasses,
 }
 
 /// The one camera of a shared-camera solve.
@@ -796,7 +679,7 @@ fn adjust_in_passes(
         phase,
     )
     .map_err(|e| match e {
-        // The camera's refusals are the kernel's, as under a schedule.
+        // The camera's refusals are the kernel's.
         AdjustmentPassesError::Solve(e) => PointSubsetAdjustmentError::Adjustment(e),
         other => PointSubsetAdjustmentError::Passes(other),
     })?;
@@ -904,7 +787,7 @@ fn adjust_in_passes(
         residual_norms: norms,
         inlier_bound_px,
         free_point_decision,
-        passes: Some(passes),
+        passes,
     })
 }
 

@@ -60,7 +60,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     resect_translation::register(m)?;
     rotation_init::register(m)?;
     rotation_only::register(m)?;
-    bundle_adjust::register(m)?;
     bundle_adjust_inclusion::register(m)?;
     bundle_adjust_in_passes::register(m)?;
     baseline_direction::register(m)?;

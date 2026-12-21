@@ -2060,9 +2060,13 @@ impl AppState {
             // the one this pushes; each list also goes into the entry's
             // breakdown as a row, where the entry's own text names only the
             // first few images.
-            let passes = report.passes.as_ref().map(|passes| {
-                AdjustedPasses::of(passes, decision_steps, source, mat_map.as_ref(), &scan)
-            });
+            let passes = AdjustedPasses::of(
+                &report.passes,
+                decision_steps,
+                source,
+                mat_map.as_ref(),
+                &scan,
+            );
             let image_name = |i: usize| {
                 source
                     .image_set
@@ -2070,14 +2074,8 @@ impl AppState {
                     .get(i)
                     .map_or_else(|| format!("image {i}"), |image| image.name.clone())
             };
-            let passes_text = passes
-                .as_ref()
-                .map_or(String::new(), |passes| passes.clause(image_name));
-            for row in passes
-                .as_ref()
-                .map(|passes| passes.rows(image_name))
-                .unwrap_or_default()
-            {
+            let passes_text = passes.clause(image_name);
+            for row in passes.rows(image_name) {
                 sfmtool_core::progress_info!(progress, "{row}");
             }
 

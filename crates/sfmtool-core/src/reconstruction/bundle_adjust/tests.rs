@@ -298,11 +298,7 @@ fn the_poses_and_the_points_converge_on_the_truth() {
     );
     // The rounds are the last pass's solve's: one round with no per-image
     // release, whose costs are the ones that pass reports.
-    let last_pass = report
-        .passes
-        .as_ref()
-        .and_then(|passes| passes.passes.last())
-        .expect("the default runs the passes");
+    let last_pass = report.passes.passes.last().expect("at least one pass");
     assert_eq!(report.rounds.len(), 1);
     let round = report.rounds[0];
     assert_eq!(Some(round.start_cost), last_pass.start_cost);
@@ -425,7 +421,7 @@ fn a_point_at_infinity_comes_back_a_direction_with_the_crossing_off() {
         ..BundleAdjustOptions::default()
     };
     let (out, report) = bundle_adjust(&source, &options, &Progress::none()).expect("well posed");
-    let passes = report.passes.as_ref().expect("the default runs the passes");
+    let passes = &report.passes;
     assert_eq!(passes.points_set_aside, [0], "{passes:?}");
     assert_eq!(report.points_deleted, 1);
     assert_eq!(out.point_set.infinity_point_count, 0);
@@ -446,7 +442,7 @@ fn a_bearing_whose_rays_have_a_depth_crosses_to_finite() {
     let decision = report.free_point_decision.expect("the default crosses");
     assert!(decision.decided && decision.converged, "{decision:?}");
     assert_eq!((decision.to_finite, decision.to_direction), (1, 0));
-    let passes = report.passes.as_ref().expect("the default runs the passes");
+    let passes = &report.passes;
     assert!(passes.points_set_aside.is_empty(), "{passes:?}");
     assert_eq!(report.points_deleted, 0);
     assert_eq!(out.point_set.infinity_point_count, 0);
@@ -528,7 +524,7 @@ fn a_held_point_off_its_rays_is_kept_and_not_set_aside() {
 
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
         .expect("well posed");
-    let passes = report.passes.as_ref().expect("the default runs the passes");
+    let passes = &report.passes;
     assert!(passes.points_set_aside.is_empty(), "{passes:?}");
     assert_eq!(report.points_deleted, 0);
     assert_eq!(out.point_set.points.len(), source.point_set.points.len());
@@ -578,7 +574,7 @@ fn a_ranged_point_whose_track_does_not_fit_is_kept_and_not_set_aside() {
 
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
         .expect("well posed");
-    let passes = report.passes.as_ref().expect("the default runs the passes");
+    let passes = &report.passes;
     assert!(passes.points_set_aside.is_empty(), "{passes:?}");
     assert_eq!(report.points_deleted, 0);
     assert_eq!(out.point_set.points.len(), source.point_set.points.len());
@@ -635,7 +631,7 @@ fn a_ranged_point_whose_every_sighting_is_set_aside_comes_back_at_its_distance()
 
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
         .expect("well posed");
-    let passes = report.passes.as_ref().expect("the default runs the passes");
+    let passes = &report.passes;
     assert!(
         rows.iter().all(|row| passes.set_aside.contains(row)),
         "{passes:?}"
@@ -650,10 +646,10 @@ fn a_ranged_point_whose_every_sighting_is_set_aside_comes_back_at_its_distance()
 }
 
 #[test]
-fn a_point_the_trim_wears_out_is_deleted_and_the_scan_says_so() {
-    // Point 5 keeps one sighting, which is below `min_track`: the round's trim
-    // drops it, the re-estimation has fewer than two rays to rebuild it from,
-    // and it comes back non-finite.
+fn a_point_below_the_track_minimum_is_deleted_and_the_scan_says_so() {
+    // Point 5 keeps one sighting, which is below the track test's
+    // `min_track`: the passes set it aside, and a point still set aside when
+    // they end is deleted.
     let source = with_one_sighting(perturbed(), 5);
 
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
@@ -947,7 +943,7 @@ fn a_focal_release_on_a_model_that_cannot_take_one_is_refused() {
 }
 
 #[test]
-fn an_unposed_table_and_an_empty_schedule_are_refused() {
+fn an_unposed_table_is_refused() {
     let mut source = perturbed();
     for image in source.image_set.images.iter_mut() {
         image.translation_xyz = Vector3::new(f64::NAN, 0.0, 0.0);
@@ -955,15 +951,6 @@ fn an_unposed_table_and_an_empty_schedule_are_refused() {
     assert_eq!(
         bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none()).err(),
         Some(BundleAdjustError::NoPosedImages)
-    );
-
-    let options = BundleAdjustOptions {
-        schedule: Some(Vec::new()),
-        ..BundleAdjustOptions::default()
-    };
-    assert_eq!(
-        bundle_adjust(&perturbed(), &options, &Progress::none()).err(),
-        Some(BundleAdjustError::EmptySchedule)
     );
 }
 
@@ -998,84 +985,13 @@ fn a_round_with_a_trim_or_a_loss_scale_out_of_range_is_refused() {
         check_schedule(&[round(4.0, f64::NAN)]),
         Err(BundleAdjustError::ScheduleLossScale { round: 1, .. })
     ));
-
-    // The adjustment asks the same question before anything else.
-    let options = BundleAdjustOptions {
-        schedule: Some(vec![round(4.0, 0.0)]),
-        ..BundleAdjustOptions::default()
-    };
-    assert_eq!(
-        bundle_adjust(&perturbed(), &options, &Progress::none()).err(),
-        Some(BundleAdjustError::ScheduleLossScale {
-            round: 1,
-            loss_scale: 0.0
-        })
-    );
-}
-
-#[test]
-fn an_unbounded_trim_keeps_an_observation_the_default_trims() {
-    // One sighting of point 7 pushed 30 px off: the default schedule's final
-    // 4 px trim drops it and the point settles on the rest of its track, while
-    // `(inf, 1000)` keeps it, a near least-squares solve that the sighting
-    // pulls the point towards.
-    let truth = truth();
-    let mut source = perturbed();
-    let row = source
-        .point_set
-        .tracks
-        .iter()
-        .position(|o| o.point_index == 7)
-        .expect("point 7 has a track");
-    let Some(keypoints_xy) = source.point_set.keypoints_xy.as_mut() else {
-        panic!("the fixture is embedded_patches");
-    };
-    keypoints_xy[[row, 0]] += 30.0;
-
-    let error = |options: &BundleAdjustOptions| {
-        let (out, report) = bundle_adjust(&source, options, &Progress::none()).expect("well posed");
-        let error = (out.point_set.points[7].position - truth.point_set.points[7].position).norm();
-        (error, report)
-    };
-    let (trimmed, trimmed_report) = error(&BundleAdjustOptions {
-        schedule: Some(DEFAULT_SCHEDULE.to_vec()),
-        ..BundleAdjustOptions::default()
-    });
-    let (kept, kept_report) = error(&BundleAdjustOptions {
-        schedule: Some(vec![BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 1000.0,
-        }]),
-        ..BundleAdjustOptions::default()
-    });
-    // The report holds one record per round of the schedule: the unbounded
-    // trim kept every observation and the default schedule's last round
-    // trimmed the sighting, each round lowered its cost, and no round weighed a
-    // per-image prior.
-    let observations = source.point_set.tracks.len();
-    assert_eq!(trimmed_report.rounds.len(), DEFAULT_SCHEDULE.len());
-    assert_eq!(kept_report.rounds.len(), 1);
-    assert_eq!(kept_report.rounds[0].kept_observations, observations);
-    let last = trimmed_report.rounds.last().unwrap();
-    assert!(last.kept_observations < observations, "{last:?}");
-    for round in trimmed_report.rounds.iter().chain(&kept_report.rounds) {
-        assert!(
-            round.cost.is_finite() && round.cost < round.start_cost,
-            "{round:?}"
-        );
-        assert_eq!(round.sigma_px, None);
-    }
-    assert!(
-        kept > 3.0 * trimmed,
-        "point 7 is {kept} from the truth with the sighting kept and {trimmed} with it trimmed"
-    );
 }
 
 #[test]
 fn the_passes_set_aside_a_mismatched_sighting_and_list_it() {
     // The sighting of point 7 pushed 30 px off, as above: the passes set it
     // aside as a mismatch, list its track row, keep it in its track, and the
-    // point settles on the rest of its track as under the schedule's trim.
+    // point settles on the rest of its track.
     let truth = truth();
     let mut source = perturbed();
     let row = source
@@ -1091,7 +1007,7 @@ fn the_passes_set_aside_a_mismatched_sighting_and_list_it() {
 
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
         .expect("well posed");
-    let passes = report.passes.as_ref().expect("the default runs the passes");
+    let passes = &report.passes;
     assert_eq!(passes.set_aside, [row], "{passes:?}");
     assert!(passes.points_set_aside.is_empty());
     assert!(passes.stuck.is_empty() && passes.unconstrained.is_empty());
@@ -1121,15 +1037,10 @@ fn the_passes_set_aside_a_mismatched_sighting_and_list_it() {
     assert!(passes.passes.iter().all(|pass| pass.set_aside.is_empty()));
     // The set-aside sighting stays in the point's track.
     assert_eq!(out.point_set.tracks.len(), source.point_set.tracks.len());
-    let trimmed = BundleAdjustOptions {
-        schedule: Some(DEFAULT_SCHEDULE.to_vec()),
-        ..BundleAdjustOptions::default()
-    };
-    let (by_schedule, _) = bundle_adjust(&source, &trimmed, &Progress::none()).expect("well posed");
     // Point 7's distance from the truth after a similarity fitted to every
-    // point: the fixture's pixels carry no noise, so any two answers that
-    // fit them differ only in the gauge, which a start the consensus start
-    // places again moves.
+    // point: the fixture's pixels carry no noise, so an answer that fits them
+    // differs from the truth only in the gauge, which a start the consensus
+    // start places again moves.
     let error = |set: &SfmrReconstruction| {
         let coords = |s: &SfmrReconstruction| -> Vec<Vector3<f64>> {
             s.point_set
@@ -1141,10 +1052,22 @@ fn the_passes_set_aside_a_mismatched_sighting_and_list_it() {
         similarity_residuals(&coords(set), &coords(&truth)).0[7]
     };
     assert!(
-        error(&out) < 2.0 * error(&by_schedule) + 1e-6,
-        "point 7 is {} from the truth under the passes and {} under the schedule",
-        error(&out),
-        error(&by_schedule)
+        error(&out) < 1e-4,
+        "point 7 is {} from the truth",
+        error(&out)
+    );
+    // With the sighting kept in the solve, one pass of the plain solve whose
+    // steps decide nothing and no consensus start, it pulls the point away.
+    let mut kept = BundleAdjustOptions::default();
+    kept.passes.max_passes = 1;
+    kept.passes.consensus_start = false;
+    kept.passes.guard_sigmas = f64::INFINITY;
+    kept.passes.mismatch.set_aside_sigmas = f64::INFINITY;
+    let (with_sighting, _) = bundle_adjust(&source, &kept, &Progress::none()).expect("well posed");
+    assert!(
+        error(&with_sighting) > 0.1,
+        "point 7 is {} from the truth with the sighting kept",
+        error(&with_sighting)
     );
 }
 
@@ -1168,7 +1091,7 @@ fn a_point_the_passes_leave_set_aside_is_deleted_and_listed() {
     }
     let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
         .expect("well posed");
-    let passes = report.passes.as_ref().expect("the default runs the passes");
+    let passes = &report.passes;
     assert_eq!(passes.points_set_aside, [7], "{passes:?}");
     assert_eq!(report.points_deleted, 1);
     assert_eq!(out.point_set.points.len(), POINTS - 1);
@@ -1185,7 +1108,7 @@ fn a_recorded_run_in_passes_names_its_passes() {
         &Progress::to(&sink),
     )
     .expect("well posed");
-    let passes = report.passes.expect("the default runs the passes");
+    let passes = report.passes;
     // One "pass" phase per pass under the solve, each with its round.
     let entered = collector.entered();
     assert_eq!(
@@ -1229,32 +1152,9 @@ fn a_setting_of_the_passes_out_of_range_is_refused_before_anything_runs() {
 
 #[test]
 fn a_solve_that_exits_degenerate_is_refused_rather_than_emptying_the_value() {
-    let mut source = perturbed();
-    // Nothing agrees with anything: every observation is trimmed, the round
-    // exits under `min_obs`, and the state passes through with every residual
-    // infinite.
-    let Some(keypoints_xy) = source.point_set.keypoints_xy.as_mut() else {
-        panic!("the fixture is embedded_patches");
-    };
-    for row in 0..keypoints_xy.nrows() {
-        keypoints_xy[[row, 0]] = (row % 600) as f32;
-        keypoints_xy[[row, 1]] = ((row * 7) % 440) as f32;
-    }
-
-    let schedule = BundleAdjustOptions {
-        schedule: Some(DEFAULT_SCHEDULE.to_vec()),
-        ..BundleAdjustOptions::default()
-    };
-    let error = bundle_adjust(&source, &schedule, &Progress::none())
-        .err()
-        .expect("nothing survives the trim");
-    assert!(
-        matches!(error, BundleAdjustError::Degenerate { .. }),
-        "{error:?}"
-    );
-
-    // Under the passes, a first solve given fewer observations than its floor
-    // exits degenerate the same way, and is refused the same way.
+    // A first solve given fewer observations than its floor exits
+    // degenerate, the state passing through with every residual infinite, and
+    // the call refuses rather than deleting every point.
     let source = perturbed();
     let mut options = BundleAdjustOptions::default();
     options.passes.min_obs = source.point_set.tracks.len() + 1;
@@ -1313,6 +1213,11 @@ struct Collector {
     cancel: AtomicBool,
     /// Set the flag the first time a round is counted.
     stop_after_a_round: bool,
+    /// Set the flag the first time a round is counted inside a scanlines
+    /// race's solve.
+    stop_in_a_race: bool,
+    /// Whether a race's solve has been entered.
+    in_a_race: AtomicBool,
 }
 
 impl Collector {
@@ -1327,15 +1232,29 @@ impl Collector {
         }
     }
 
+    fn cancelling_in_a_race() -> Self {
+        Self {
+            stop_in_a_race: true,
+            ..Self::default()
+        }
+    }
+
     fn push(&self, event: Event<'_>) {
         let owned = match event {
-            Event::Enter { phase, depth } => Owned::Enter(phase.to_string(), depth),
+            Event::Enter { phase, depth } => {
+                if phase.starts_with("solve with") {
+                    self.in_a_race.store(true, Ordering::Relaxed);
+                }
+                Owned::Enter(phase.to_string(), depth)
+            }
             Event::Leave {
                 phase, depth, note, ..
             } => Owned::Leave(phase.to_string(), depth, note.map(str::to_string)),
             Event::Message { level, depth, text } => Owned::Message(level, depth, text.to_string()),
             Event::Count { done, total, unit } => {
-                if self.stop_after_a_round && unit == "round" {
+                let in_a_race = self.in_a_race.load(Ordering::Relaxed);
+                if unit == "round" && (self.stop_after_a_round || self.stop_in_a_race && in_a_race)
+                {
                     self.cancel.store(true, Ordering::Relaxed);
                 }
                 Owned::Count(done, total, unit.to_string())
@@ -1514,17 +1433,13 @@ fn reporting_moves_not_one_bit_of_the_answer() {
 
 #[test]
 fn a_recorded_run_names_its_stages() {
-    // Under the default schedule, whose rounds and trims the solve names.
     let source = perturbed();
     let collector = Collector::recording();
     let sink = |event: Event<'_>| collector.push(event);
 
     bundle_adjust(
         &source,
-        &BundleAdjustOptions {
-            schedule: Some(DEFAULT_SCHEDULE.to_vec()),
-            ..BundleAdjustOptions::default()
-        },
+        &BundleAdjustOptions::default(),
         &Progress::to(&sink),
     )
     .expect("well posed");
@@ -1544,28 +1459,6 @@ fn a_recorded_run_names_its_stages() {
         ]
     );
 
-    // The kernel's rounds sit under the solve, one per schedule round.
-    let rounds: Vec<_> = collector
-        .left()
-        .into_iter()
-        .filter(|(name, ..)| *name == "round")
-        .collect();
-    assert_eq!(rounds.len(), DEFAULT_SCHEDULE.len());
-    assert!(rounds.iter().all(|(_, depth, _)| *depth == 1), "{rounds:?}");
-
-    // The schedule is the solve's, not any one round's: the rounds fold into a
-    // single row for a reader, and a trim true only of whichever ran last would
-    // be worse than no trim at all.
-    let trims = format!(
-        "{} rounds, trim {} px",
-        DEFAULT_SCHEDULE.len(),
-        DEFAULT_SCHEDULE
-            .iter()
-            .map(|stage| format!("{}", stage.trim_px))
-            .collect::<Vec<_>>()
-            .join("/")
-    );
-
     // Detail is off, so the stages inside an LM iteration are not recorded.
     assert!(
         collector
@@ -1576,26 +1469,24 @@ fn a_recorded_run_names_its_stages() {
     );
 
     // The size of the problem is stated once, beside the stages rather than
-    // inside one of them; the schedule under the solve that runs it and not
-    // under the empty-schedule call that runs no round; and a median under
-    // each of the two stages that measured one, so the pair reads as a before
-    // and an after over the same population. The solve also says what its
-    // storage decision did, after its rounds and before the after median.
+    // inside one of them, and how the passes ended last, beside them too. A
+    // median is said under each of the two stages that measured one, the
+    // residuals before and the solve once its passes end, so the pair reads
+    // as a before and an after over the same population.
     let obs = source.point_set.tracks.len();
     let said = collector.messages();
-    assert_eq!(
-        said.iter().map(|(_, depth, _)| *depth).collect::<Vec<_>>(),
-        [0, 1, 1, 1, 1],
-        "{said:?}"
-    );
+    let at_top: Vec<&str> = said
+        .iter()
+        .filter(|(_, depth, _)| *depth == 0)
+        .map(|(_, _, text)| text.as_str())
+        .collect();
+    assert_eq!(at_top.len(), 2, "{said:?}");
     assert_eq!(
         said[0].2,
         format!("{IMAGES} images, {POINTS} points, {obs} observations")
     );
-    assert_eq!(said[2].2, trims);
     assert!(
-        said[3].2.starts_with("free points decided at noise ")
-            && said[3].2.ends_with(": 0 to finite, 0 to directions"),
+        said[said.len() - 1].2.starts_with("the passes ended "),
         "{said:?}"
     );
     let median = |said: &str| {
@@ -1605,7 +1496,9 @@ fn a_recorded_run_names_its_stages() {
             .parse::<f64>()
             .expect("a median in px")
     };
-    let (before, after) = (median(&said[1].2), median(&said[4].2));
+    assert_eq!(said[1].1, 1, "{said:?}");
+    assert_eq!(said[said.len() - 2].1, 1, "{said:?}");
+    let (before, after) = (median(&said[1].2), median(&said[said.len() - 2].2));
     assert!(
         before > after,
         "the adjustment reported no improvement: {before} then {after}"
@@ -1635,10 +1528,10 @@ fn detail_adds_the_stages_inside_an_iteration() {
     // Every iteration is counted against the budget it was given.
     let iterations = collector.counts("iteration");
     assert!(!iterations.is_empty());
-    assert!(iterations
-        .iter()
-        .all(|&(done, total)| total == Some(DEFAULT_MAX_ITERS as u64)
-            && done < DEFAULT_MAX_ITERS as u64));
+    assert!(iterations.iter().all(|&(done, total)| {
+        let budget = AdjustmentPassesOptions::default().max_iters as u64;
+        total == Some(budget) && done < budget
+    }));
 }
 
 #[test]

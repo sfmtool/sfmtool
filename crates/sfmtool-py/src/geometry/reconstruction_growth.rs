@@ -215,9 +215,6 @@ pub fn grow_reconstruction<'py>(
         free_points: FreePointPolicy {
             cross: free_points_cross,
         },
-        // The adjustments in passes; the binding does not reach the
-        // schedule, which goes with its types.
-        ..GrowOptions::default()
     };
     let out = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
         core_grow(

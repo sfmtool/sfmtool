@@ -751,18 +751,6 @@ class TestSwitchCameraModel:
         assert stop["stopped"] != chosen
         assert camera["rolling_shutter_scanlines"] == chosen
         assert report["passes"]["end"] in ("settled", "pass_limit")
-        # Under the default schedule the two solves end nearly level, so the
-        # early stop does not fire: both ran to the end and the final costs
-        # decided.
-        _, scheduled = spline.bundle_adjust(
-            opt_image_radial_bspline=True,
-            opt_image_rolling_shutter=True,
-            schedule=[(50.0, 5.0), (12.0, 2.0), (4.0, 1.0)],
-        )
-        assert scheduled["passes"] is None
-        scheduled_race = scheduled["cameras"][0]["scanlines_race"]
-        assert scheduled_race["stop"] is None
-        assert scheduled_race["stopped_early"] is False
         value = adjusted.materialize()[0]
         assert value.rolling_shutter_scanlines == [chosen]
         assert value.per_image_adjustments == [["radial_bspline", "rolling_shutter"]]
@@ -877,9 +865,8 @@ class TestSwitchCameraModel:
             switched.bundle_adjust(releases=[{"distortion": True}])
 
     def test_the_passes_report_their_decisions_in_the_values_indexes(self, embedded):
-        """The default runs the passes and reports what they decided, its
-        lists in the value's own indexes; a schedule runs the kernel and
-        reports no passes."""
+        """The adjustment runs the passes and reports what they decided, its
+        lists in the value's own indexes."""
         from sfmtool.geometry import Inclusion
 
         value = embedded.materialize()[0]
@@ -914,10 +901,7 @@ class TestSwitchCameraModel:
         for pass_ in passes["passes"]:
             assert pass_["loss_scale_sigmas"] in (40.0, 16.0, 8.0)
 
-        _, scheduled = embedded.bundle_adjust(schedule=[(50.0, 5.0), (12.0, 2.0)])
-        assert scheduled["passes"] is None
-
-    def test_the_passes_settings_and_the_schedule_s_are_kept_apart(self, embedded):
+    def test_the_passes_settings_are_checked(self, embedded):
         with pytest.raises(ValueError, match="passes has no key 'max_iters'"):
             embedded.bundle_adjust(passes={"max_iters": 5})
         with pytest.raises(
@@ -934,24 +918,14 @@ class TestSwitchCameraModel:
         assert start["set_aside"].dtype == np.int64
         n_obs = len(embedded.materialize()[0].track_point_indexes)
         assert np.all((start["set_aside"] >= 0) & (start["set_aside"] < n_obs))
-        with pytest.raises(ValueError, match="give one or the other"):
-            embedded.bundle_adjust(schedule=[(4.0, 1.0)], passes={})
-        with pytest.raises(ValueError, match="min_track is the schedule's"):
-            embedded.bundle_adjust(min_track=3)
         with pytest.raises(ValueError, match="max_passes is 0; it must be at least 1"):
             embedded.bundle_adjust(passes={"max_passes": 0})
-        _, report = embedded.bundle_adjust(schedule=[(4.0, 1.0)], min_track=3)
-        assert report["passes"] is None
-
-    def test_a_schedule_out_of_range_is_refused(self, embedded):
-        with pytest.raises(ValueError, match="no rounds"):
-            embedded.bundle_adjust(schedule=[])
-        with pytest.raises(ValueError, match="round 2 of the schedule has trim 0"):
-            embedded.bundle_adjust(schedule=[(50.0, 5.0), (0.0, 1.0)])
-        with pytest.raises(ValueError, match="round 1 .* loss scale inf"):
-            embedded.bundle_adjust(schedule=[(4.0, float("inf"))])
-        with pytest.raises(ValueError, match="round 1 .* trim NaN"):
-            embedded.bundle_adjust(schedule=[(float("nan"), 1.0)])
+        # The adjustment takes no schedule, and the track test's setting is
+        # the passes'.
+        with pytest.raises(TypeError, match="schedule"):
+            embedded.bundle_adjust(schedule=[(4.0, 1.0)])
+        with pytest.raises(TypeError, match="min_track"):
+            embedded.bundle_adjust(min_track=3)
 
     def test_the_release_capabilities_are_checked_per_camera(self, embedded):
         switched, _ = embedded.switch_camera_model("SFMTOOL_FISHEYE", coeff_count=6)

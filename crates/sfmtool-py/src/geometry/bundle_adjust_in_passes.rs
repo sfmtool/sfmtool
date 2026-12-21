@@ -304,13 +304,13 @@ pub(crate) fn passes_options_from_py(
 ///
 /// Args:
 ///     cameras, image_camera, quaternions_wxyz, translations, points, uv,
-///         obs_image, obs_point: As ``bundle_adjust``.
+///         obs_image, obs_point: As ``bundle_adjust_solve``.
 ///     inclusion: The ``Inclusion`` whose stuck images are resected, as
 ///         ``classify_images`` wrote it; not changed.
 ///     noise: The ``MedianNoise`` the keep test reads the capture's σ of.
 ///     point_at_infinity, image_adjustments,
 ///         image_radial_bspline_adjustments, image_rolling_shutter_rates,
-///         rolling_shutter_scanlines: As ``bundle_adjust``. Each image is
+///         rolling_shutter_scanlines: As ``bundle_adjust_solve``. Each image is
 ///         read through its camera with its own adjustment applied.
 ///     min_consensus: The RANSAC's consensus floor; an image with fewer
 ///         correspondences, or fewer than 6, is not attempted (default 12).
@@ -339,7 +339,7 @@ pub(crate) fn passes_options_from_py(
 ///
 /// Raises:
 ///     ValueError: For an array not as long as what it is parallel to, an
-///         index out of range, cameras ``bundle_adjust`` would refuse, a
+///         index out of range, cameras ``bundle_adjust_solve`` would refuse, a
 ///         noise level that is not positive and finite, an ``inlier_sigmas``
 ///         that is not positive, and a ``keep_fraction`` outside [0, 1].
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
@@ -493,7 +493,7 @@ pub fn resect_stuck_images<'py>(
 ///
 /// Args:
 ///     cameras, image_camera, quaternions_wxyz, translations, points, uv,
-///         obs_image, obs_point: As ``bundle_adjust``.
+///         obs_image, obs_point: As ``bundle_adjust_solve``.
 ///     inclusion: The start, an ``Inclusion``; ``None`` (the default) is
 ///         ``Inclusion.everything``. Not changed.
 ///     point_at_infinity, held, distance, distance_from, free_points_cross,
@@ -502,7 +502,7 @@ pub fn resect_stuck_images<'py>(
 ///         opt_image_rolling_shutter, image_adjustments,
 ///         image_radial_bspline_adjustments, image_rolling_shutter_rates,
 ///         rolling_shutter_scanlines, image_prior, bspline_trend,
-///         bspline_trend_cubic: As ``bundle_adjust``, passed to every solve.
+///         bspline_trend_cubic: As ``bundle_adjust_solve``, passed to every solve.
 ///     guard_spared: Optional (n_obs,) bool, the observations every solve's
 ///         guard spares, as ``bundle_adjust_solve`` takes it. No decision
 ///         step reads it: a spared observation is tested, set aside and
