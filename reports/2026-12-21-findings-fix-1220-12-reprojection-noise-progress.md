@@ -22,10 +22,34 @@ Findings made while giving the reprojection noise a `Progress`, on the branch
   of whole `.sift` files are above the threshold
   [STANDARDS.md § "Long-running functions take a Progress"](../specs/STANDARDS.md#long-running-functions-take-a-progress)
   names.
+  Their callers then cannot report or stop the work either:
+  `SfmrReconstruction::inspect_point`
+  ([`analysis/point_inspect.rs:178`](../crates/sfmtool-core/src/analysis/point_inspect.rs)),
+  which scores one point with no `sigma_px` and so measures the noise over
+  the whole reconstruction, and the COLMAP import's reclassification
+  ([`src/sfmtool/colmap/io.py:479`](../src/sfmtool/colmap/io.py)), which
+  calls `classify_points_at_infinity()` on every imported reconstruction.
 - **Proposed fix:** Take a `&Progress` in both, report the pixel read and the
-  points scored, check for cancellation, pass it to
+  points scored, check for cancellation, pass it to `observation_pixels` and
   `reprojection_noise_from_pixels`, and give the bindings `progress=None`
   through `progress::run`.
-- **Effort:** Small to medium (the Python `xform` step and the analysis
-  helper that call them pass one).
+- **Effort:** Small to medium (the Python `xform` step, the analysis helper,
+  `inspect_point` and the COLMAP import that call them pass one).
 - **Risk:** Low.
+
+## Spec
+
+**The bundle-adjustment spec's account of `median_noise_px` omits the `.sift` read count**
+
+- **Location:** [`specs/core/geometry/bundle-adjustment.md`](../specs/core/geometry/bundle-adjustment.md)
+  § on the median noise (the paragraph citing `reprojection_noise.rs`, near line 744).
+- **Problem:** It says `median_noise_px` reports a `read pixels` phase and a
+  `residuals` phase and reads the cancel flag before each and between blocks
+  of observations. Since this branch the `read pixels` phase also counts the
+  `images` whose `.sift` file is read and reads the cancel flag before each
+  read, and the two phases take 0.8 and 0.2 of the range. The spec was out of
+  bounds for this branch, which another branch was changing at the time.
+- **Proposed fix:** Add the `images` count, the cancel before each `.sift`
+  read and the two shares to that sentence.
+- **Effort:** Small.
+- **Risk:** None.

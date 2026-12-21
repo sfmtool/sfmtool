@@ -938,6 +938,12 @@ impl EditedReconstruction {
         Ok(kept.get_or_init(|| level).clone())
     }
 
+    /// Whether [`Self::base_reprojection_noise_px`] would measure: no level,
+    /// or reason for none, is kept for the base yet.
+    pub(crate) fn base_reprojection_noise_is_unmeasured(&self) -> bool {
+        self.base_measures.noise_px.get().is_none()
+    }
+
     /// The base's median noise, in px: its
     /// [`median_noise_px`](SfmrReconstruction::median_noise_px), the capture's
     /// σ the adjustment in passes reads, `None` where no observation has a

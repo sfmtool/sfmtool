@@ -440,7 +440,7 @@ impl SfmrReconstruction {
                 wanted[obs.image_index as usize] = true;
             }
         }
-        let pixels: Cow<'_, Array2<f32>> = self.observation_pixels(&wanted)?;
+        let pixels: Cow<'_, Array2<f32>> = self.observation_pixels(&wanted, &Progress::none())?;
         let sigma_px = match sigma_px {
             Some(s) => s,
             None => self

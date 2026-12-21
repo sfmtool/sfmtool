@@ -1399,10 +1399,14 @@ more than the noise could explain?
   every version cloned from it (`base_reprojection_noise_px`): a version
   differs from its base by a handful of edited points against a measure over
   every observation of every finite point, and a run of edits shares the base,
-  so a fit does not re-read a `sift_files` base's `.sift` files. The first
-  measurement reports through the fit's `Progress`, and a fit cancelled during
-  it is `FitError::Cancelled` and keeps no level, so the next fit measures
-  again. A base with no
+  so a fit does not re-read a `sift_files` base's `.sift` files. The
+  measurement comes first in a fit or an upgrade that takes it, in a `measure
+  noise` phase in the first tenth of the step's `Progress` range (with `read
+  pixels`, counting the `images` whose `.sift` file is read, and `residuals`,
+  counting `observations`, inside it), and the step's own work reports in the
+  rest; a step that finds the level given or kept takes no share for it. A
+  step cancelled during the measurement is `FitError::Cancelled` and keeps no
+  level, so the next step measures again. A base with no
   observation of a finite point has no level, and a fit there without
   `sigma_px` is refused (`FitError::NoNoiseLevel`) rather than run at a guessed
   one. In the viewer that is the Fit button's refusal; an agent passes

@@ -328,7 +328,8 @@ impl SfmrReconstruction {
         }
         let mut summary = InfinityReclassification::default();
 
-        let pixels = self.observation_pixels(&vec![true; self.image_set.images.len()])?;
+        let pixels =
+            self.observation_pixels(&vec![true; self.image_set.images.len()], &Progress::none())?;
         let sigma = match sigma_px {
             Some(s) => s,
             None => {

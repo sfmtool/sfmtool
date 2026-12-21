@@ -672,8 +672,10 @@ pub struct ReprojectionNoise {
 }
 
 impl SfmrReconstruction {
-    /// Phases `read pixels`, then `residuals` with a count of `observations`;
-    /// ReconstructionError::Cancelled where `progress` was cancelled.
+    /// Phases `read pixels`, with a count of the `images` whose .sift file is
+    /// read, then `residuals` with a count of `observations`, in 0.8 and 0.2
+    /// of the range; ReconstructionError::Cancelled where `progress` was
+    /// cancelled, read before each .sift read and between blocks of residuals.
     pub fn reprojection_noise(
         &self,
         progress: &Progress<'_>,

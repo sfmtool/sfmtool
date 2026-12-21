@@ -2448,8 +2448,10 @@ impl PySfmrReconstruction {
     ///
     /// Args:
     ///     progress: A :class:`sfmtool.progress.Progress` that receives the
-    ///         phases ``read pixels`` and ``residuals``, the latter with a
-    ///         count of ``observations``; cancelling it stops the call. The
+    ///         phases ``read pixels``, with a count of the ``images`` whose
+    ///         ``.sift`` file is read, and ``residuals``, with a count of
+    ///         ``observations``; cancelling it stops the call, between
+    ///         ``.sift`` reads too. The
     ///         call runs with the GIL released, and Ctrl+C, or an exception
     ///         ``on_event`` raises, stops it and is raised from it.
     ///
@@ -2743,8 +2745,9 @@ impl PySfmrReconstruction {
     ///         the reconstruction's finite points when None.
     ///     progress: A :class:`sfmtool.progress.Progress` that receives the
     ///         phases ``measuring noise``, when ``sigma_px`` is None, with
-    ///         ``read pixels`` and ``residuals`` (a count of
-    ///         ``observations``) inside it, then ``reading keypoints``, with a
+    ///         ``read pixels`` and ``residuals`` (counts of ``images`` and
+    ///         ``observations``) inside it, in the first tenth of the
+    ///         range, then ``reading keypoints``, with a
     ///         count of ``images`` read, ``clustering directions`` and
     ///         ``deciding tracks``; cancelling
     ///         it stops the call. The call runs with the GIL released, and

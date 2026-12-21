@@ -527,8 +527,8 @@ fn the_median_noise_reports_a_cancel() {
 // ── Progress and cancellation of the reprojection noise ─────────────────
 
 /// The reprojection noise reads its pixels in a `read pixels` phase, here
-/// from `.sift` files, then counts the observations in a `residuals` phase,
-/// from none up to every observation.
+/// from `.sift` files, counting the images read, then counts the observations
+/// in a `residuals` phase, each from none up to all of them.
 #[test]
 fn the_reprojection_noise_reports_its_phases_and_counts() {
     use crate::progress::Event;
@@ -548,14 +548,25 @@ fn the_reprojection_noise_reports_its_phases_and_counts() {
     let noise = sift_only.reprojection_noise(&Progress::to(&sink)).unwrap();
     assert_eq!(noise, recon.reprojection_noise(&Progress::none()).unwrap());
     assert_eq!(entered.into_inner().unwrap(), ["read pixels", "residuals"]);
+    let counts = counts.into_inner().unwrap();
+    let n_images = recon.image_set.images.len() as u64;
+    let images: Vec<_> = counts.iter().filter(|c| c.2 == "images").collect();
+    assert_eq!(images.len() as u64, n_images + 1);
+    for (k, &&(done, total, _)) in images.iter().enumerate() {
+        assert_eq!((done, total), (k as u64, Some(n_images)));
+    }
     let total = recon.point_set.tracks.len() as u64;
+    let observations: Vec<_> = counts.iter().filter(|c| c.2 == "observations").collect();
     assert_eq!(
-        counts.into_inner().unwrap(),
+        observations,
         [
-            (0, Some(total), "observations".to_string()),
-            (total, Some(total), "observations".to_string()),
+            &(0, Some(total), "observations".to_string()),
+            &(total, Some(total), "observations".to_string()),
         ]
     );
+    // The images are counted before the observations.
+    assert_eq!(counts.last().unwrap().2, "observations");
+    assert_eq!(counts[n_images as usize].2, "images");
 }
 
 /// A reprojection noise measurement cancelled at the start of either phase
@@ -598,4 +609,37 @@ fn the_reprojection_noise_reports_a_cancel() {
         recon.reprojection_noise_px(&Progress::none().cancelled_by(&flag)),
         Err(ReconstructionError::Cancelled)
     ));
+}
+
+/// A measurement cancelled partway through its `.sift` reads stops before
+/// the next read and says so.
+#[test]
+fn the_reprojection_noise_is_cancelled_between_sift_reads() {
+    use crate::progress::Event;
+    use crate::reconstruction::ReconstructionError;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    let recon = noisy_demo(20, [0.5, 0.5], 17);
+    let dir = tempfile::tempdir().unwrap();
+    let sift_only = as_sift_only(&recon, &dir);
+    let n_images = sift_only.image_set.images.len() as u64;
+    assert!(n_images > 2);
+    let flag = AtomicBool::new(false);
+    let read = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, unit, .. } = event {
+            if unit == "images" {
+                read.lock().unwrap().push(done);
+                if done == 1 {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    };
+    let progress = Progress::to(&sink).cancelled_by(&flag);
+    assert!(matches!(
+        sift_only.reprojection_noise(&progress),
+        Err(ReconstructionError::Cancelled)
+    ));
+    assert_eq!(read.into_inner().unwrap(), [0, 1]);
 }
