@@ -204,6 +204,41 @@ fn test_observation_affine_shape_rotated_camera() {
     assert!(recon.observation_affine_shape(1, 0, [0.0, 0.0]).is_none());
 }
 
+/// The raw builder refuses a value whose image names repeat one or do not
+/// match the image count, as the `.sfmr` reader refuses such a file, and
+/// `ImageSet::check_unique_image_names` names the first repeat.
+#[test]
+fn from_sfmr_data_refuses_repeated_or_miscounted_image_names() {
+    let base = SfmrReconstruction::demo(8);
+    assert_eq!(base.image_set.check_unique_image_names(), Ok(()));
+
+    let mut data = base.to_sfmr_data();
+    data.image_names[2] = data.image_names[0].clone();
+    let error = SfmrReconstruction::from_sfmr_data(data)
+        .err()
+        .unwrap()
+        .to_string();
+    let repeat = format!(
+        "image name 2 {:?} repeats image name 0",
+        base.image_set.images[0].name
+    );
+    assert!(error.contains(&repeat), "{error}");
+
+    let mut data = base.to_sfmr_data();
+    data.image_names.pop();
+    let error = SfmrReconstruction::from_sfmr_data(data)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("image names count"), "{error}");
+
+    let mut repeated = base.clone();
+    repeated.image_set.images[3].name = repeated.image_set.images[1].name.clone();
+    let error = repeated.image_set.check_unique_image_names().unwrap_err();
+    assert!(error.starts_with("image name 3 "), "{error}");
+    assert!(error.contains("repeats image name 1"), "{error}");
+}
+
 #[test]
 fn test_subset_keep_all_images_is_identity() {
     let recon = SfmrReconstruction::demo(1000);

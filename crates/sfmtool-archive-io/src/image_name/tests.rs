@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 
 use super::{
     compare_image_names, file_number_span, image_name_order, image_name_parts, validate_image_name,
-    validate_image_names, ImageNameParts,
+    validate_image_names, validate_unique_image_names, ImageNameParts,
 };
 
 #[test]
@@ -78,6 +78,23 @@ fn names_the_first_refused_name_and_its_index() {
         error,
         "image name 2 \"../d.jpg\" is not a path relative to the workspace directory: it has a \
          '..' component"
+    );
+}
+
+/// A repeated name is refused at its second appearance, naming both indexes;
+/// names that differ only in case or file number padding are different names.
+#[test]
+fn unique_names_refuse_the_first_repeat_with_both_indexes() {
+    assert_eq!(validate_unique_image_names::<&str>(&[]), Ok(()));
+    assert_eq!(
+        validate_unique_image_names(&["a.jpg", "A.jpg", "f_1.jpg", "f_01.jpg", "d/a.jpg"]),
+        Ok(())
+    );
+    let error =
+        validate_unique_image_names(&["a.jpg", "b.jpg", "c.jpg", "b.jpg", "a.jpg"]).unwrap_err();
+    assert_eq!(
+        error,
+        "image name 3 \"b.jpg\" repeats image name 1; an image appears in the list only once"
     );
 }
 

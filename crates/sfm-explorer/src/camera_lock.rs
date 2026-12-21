@@ -607,6 +607,13 @@ pub(crate) fn follow_camera_view_image(viewer: &mut Viewer3D, state: &AppState) 
 /// its own index while the image there still has its name, the index of the
 /// image of that name otherwise, and `None` where the version holds no image
 /// of that name. A node no longer loaded leaves the index as it is.
+///
+/// A reconstruction holds each name once: the `.sfmr` reader refuses a
+/// repeated name, and so does every edit that sets names or adds images
+/// ([`ImageSet::check_unique_image_names`]). So the image of that name is the
+/// photograph itself, wherever a renumbering moved it.
+///
+/// [`ImageSet::check_unique_image_names`]: sfmtool_core::reconstruction::ImageSet::check_unique_image_names
 fn followed_image(view: &crate::viewer_3d::CameraViewMode, state: &AppState) -> Option<ImageRef> {
     let Some(node) = state.node(view.image.recon) else {
         return Some(view.image);

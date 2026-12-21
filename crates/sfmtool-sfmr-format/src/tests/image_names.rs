@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `images/names.json.zst` holds image names: the writer refuses a name that
-//! is not one, and so do the reader and the verifier of a file some other
-//! writer produced.
+//! `images/names.json.zst` holds image names, each once: the writer refuses a
+//! name that is not one or that repeats another, and so do the readers and the
+//! verifier of a file some other writer produced.
 
 use super::*;
 
@@ -67,10 +67,48 @@ fn read_and_verify_refuse_each_form() {
         });
         let error = read_sfmr(&path).err().unwrap().to_string();
         assert!(names_image_1(&error, name), "{name:?}: {error}");
+        let error = read_sfmr_image_names(&path).err().unwrap().to_string();
+        assert!(names_image_1(&error, name), "{name:?}: {error}");
         let (valid, errors) = verify_sfmr(&path).unwrap();
         assert!(
             !valid && errors.iter().any(|e| names_image_1(e, name)),
             "{name:?}: {errors:?}"
         );
     }
+}
+
+/// An image appears in a file once: the writer refuses a value, and the
+/// reader, the names-only reader and the verifier a file, whose image 2
+/// repeats image 0's name, naming both indexes.
+#[test]
+fn write_read_and_verify_refuse_a_repeated_name() {
+    let repeat = "image name 2 \"frame_001.jpg\" repeats image name 0";
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+
+    let path = dir.join("repeat_write.sfmr");
+    let mut data = make_test_data();
+    data.image_names = ["frame_001.jpg", "frame_002.jpg", "frame_001.jpg"]
+        .map(String::from)
+        .to_vec();
+    let error = write_sfmr(&path, &mut data).unwrap_err().to_string();
+    assert!(error.contains(repeat), "{error}");
+    assert!(!path.exists(), "the refused write left a file behind");
+
+    let src = dir.join("valid.sfmr");
+    write_sfmr(&src, &mut make_test_data()).unwrap();
+    let path = dir.join("repeat_read.sfmr");
+    let names = ["frame_001.jpg", "frame_002.jpg", "frame_001.jpg"];
+    rewrite_entries(&src, &path, |entry, _| {
+        (entry == "images/names.json.zst").then(|| serde_json::to_vec(&names).unwrap())
+    });
+    let error = read_sfmr(&path).err().unwrap().to_string();
+    assert!(error.contains(repeat), "{error}");
+    let error = read_sfmr_image_names(&path).err().unwrap().to_string();
+    assert!(error.contains(repeat), "{error}");
+    let (valid, errors) = verify_sfmr(&path).unwrap();
+    assert!(
+        !valid && errors.iter().any(|e| e.contains(repeat)),
+        "{errors:?}"
+    );
 }

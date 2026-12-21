@@ -20,6 +20,7 @@
 //! reads them through.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// Check that `name` is an image name: a path relative to the workspace
@@ -110,6 +111,37 @@ pub fn validate_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String> {
                  directory: {reason}"
             )
         })?;
+    }
+    Ok(())
+}
+
+/// Check that no name in `names` repeats an earlier one, stopping at the first
+/// that does, with an error that names its index, the name and the index of
+/// the earlier image of that name.
+///
+/// This is not part of [`validate_image_name`], which checks one name alone: a
+/// format whose list holds each image once, as `.sfmr` and `.kdf` do, calls
+/// both.
+///
+/// # Example
+///
+/// ```
+/// use sfmtool_archive_io::validate_unique_image_names;
+/// assert!(validate_unique_image_names(&["a.jpg", "b.jpg"]).is_ok());
+/// let error = validate_unique_image_names(&["a.jpg", "b.jpg", "a.jpg"]).unwrap_err();
+/// assert!(error.starts_with("image name 2 \"a.jpg\" repeats image name 0"));
+/// ```
+pub fn validate_unique_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String> {
+    let mut first_index: HashMap<&str, usize> = HashMap::with_capacity(names.len());
+    for (index, name) in names.iter().enumerate() {
+        let name = name.as_ref();
+        if let Some(&first) = first_index.get(name) {
+            return Err(format!(
+                "image name {index} {name:?} repeats image name {first}; an image appears \
+                 in the list only once"
+            ));
+        }
+        first_index.insert(name, index);
     }
     Ok(())
 }

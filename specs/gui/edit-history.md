@@ -206,7 +206,9 @@ viewer").
 looks through by index and by name, and an undo, a redo or a jump, a sort of
 the images and a `delete_camera_image` (the image menu's `Delete Image` as
 well) put it back on the image of that name in the version at the cursor
-(`camera_lock::follow_camera_view_image`). Where that version has no image of
+(`camera_lock::follow_camera_view_image`). A reconstruction holds each image
+name once ([sfmr-file-format.md § `images/names.json.zst`](../formats/sfmr-file-format.md#imagesnamesjsonzst)),
+so the image of that name is the photograph itself. Where that version has no image of
 the name, because the photograph looked through is the one deleted or the
 cursor has moved back past the Add Images that brought it in, camera view ends
 with the viewport where it stands, as the selection clears; an undo that

@@ -395,24 +395,12 @@ class TestReferenceObservations:
             here = [k for k, i in enumerate(track) if swapped[i] == name]
             assert new_refs[p] == (here[0] if here else -1)
 
-        # Where the image set is unchanged, a reference is carried by image
-        # index, so a name on two images still carries; once the table
-        # changes, it is carried by name, and a duplicated name cannot be.
+        # A reference is carried by its image's name, which is on one image:
+        # a name on two images is refused before any reference is carried.
         dup_names = list(old_names)
         dup_names[1] = dup_names[0]
-        dup = recon.clone_with_changes(image_names=dup_names)
-        np.testing.assert_array_equal(dup.reference_observations, refs)
-        np.testing.assert_array_equal(
-            dup.clone_with_changes(**tracks).reference_observations, refs
-        )
-        referenced = imgs[offsets[refs >= 0] + refs[refs >= 0]]
-        assert np.isin(referenced, [0, 1]).any()
-        with pytest.raises(ValueError, match="image_names"):
-            dup.clone_with_changes(
-                **tracks,
-                image_names=dup_names + ["extra.jpg"],
-                image_file_hashes=list(recon.image_file_hashes) + [bytes(16)],
-            )
+        with pytest.raises(ValueError, match="repeats image name 0"):
+            recon.clone_with_changes(**tracks, image_names=dup_names)
 
     def test_patches_passed_before_positions_frame_the_new_points(
         self, embedded_patches_sfmr
