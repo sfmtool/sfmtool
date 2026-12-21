@@ -314,6 +314,12 @@ following the geometry submodule's conventions.
   relative to the first image and with nine tenths
   of its observations within a pixel when the guard spares its observations,
   and stays more than 1.4° off with none within a pixel when it does not.
+- The force-accept passes the sparing to that adjustment: on the synthetic
+  orbit, an image at a neighbour's centre, turned 8° from it, with 10 good
+  observations and 12 mismatches 50 to 120 px off, has no P3P consensus and
+  is deferred, and growth brings it in by the force-accept, within 0.1° of its
+  pose relative to the first image and with every good observation within a
+  pixel; without the sparing growth leaves it out.
 - `schedule`: the synthetic orbit grows under the staged kernel's schedules
   to every image within the default run's bounds, with a focal other than
   the passes', so the option reaches the adjustments.

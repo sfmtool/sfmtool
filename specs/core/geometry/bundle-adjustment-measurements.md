@@ -2168,7 +2168,12 @@ within 3 px, under the acceptance bar; the schedule's 30 px trim brought the
 same image to 33% and kept it. Sparing its observations from the guard alone
 gives the solve the image to move, while the loss scale, the in-front floor
 and the decision steps treat them as any other, so an image whose pose is wrong
-is not held in by its own observations. Protecting them instead, the
+is not held in by its own observations. The sparing also spares the image's
+mismatches: on a synthetic sweep with mismatches 20 to 60 px off, it rejects
+about as many force-accepted images that the unspared adjustment keeps as it
+keeps images that the unspared adjustment rejects
+([../../../reports/2026-12-21-findings-growth-on-passes.md](../../../reports/2026-12-21-findings-growth-on-passes.md)).
+Protecting them instead, the
 kernel's `protected` mask, let the image fit by moving its own points, which
 no step could then set aside, and accepted wrong poses: 1484 images within 5°
 on the 50 runs below against 1560 under the schedule
