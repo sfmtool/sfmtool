@@ -4,13 +4,14 @@ This file records measurements behind clearing inconsistent colour
 ([clear-inconsistent-colour.md](clear-inconsistent-colour.md)), the step that
 flags a view where its colour differs from what its point's other views
 agree on and retires the view when too much of its patch is flagged. They
-bear on three things: whether the step in `sfmtool-core` is the rule its
+bear on four things: whether the step in `sfmtool-core` is the rule its
 design study measured, how the texels its colour test flags compare with the
-visibility bits the masked-plane normal's cell-shift test cleared, and what
-a second run does.
+visibility bits the masked-plane normal's cell-shift test cleared, what
+a second run does, and whether a run on the same input repeats.
 
-All of them are of 2026-12-17, on the branch that added the step, cut from
-`main` at `2c666d065`, on copies of the checked-in files under
+All of them but those of § "Repeated runs and thread counts", which says
+when they were measured, are of 2026-12-17, on the branch that added the
+step, cut from `main` at `2c666d065`, on copies of the checked-in files under
 `test-data/images/` in a scratch directory. Each file was calibrated first
 by `calibrate_colour_model` with default options, then given to
 `clear_inconsistent_colour` with default options. No file was passed
@@ -168,6 +169,51 @@ two calibrations. These runs read the test each time; a model calibrated
 since `.sfmr` version 21 stores the test its calibration read, and a second
 run at the default options judges by that stored bar, the first run's, so
 only its consensus of fewer views changes what it flags.
+
+## Repeated runs and thread counts
+
+*Question:* does a run on the same input give the same result in another
+process and at another thread count, as § "Determinism and precision" of
+the step's spec says? One run of the step from Python on the dino file with
+surfaces, calibrated, read a bar of 11.562 with 6,147 points kept, where
+other runs read 11.530 with 6,146; what its input was is not known.
+
+These runs are of 2026-12-21, at `5632b37d2`, on copies in a scratch
+directory of the `dino_dog_toy` and `seattle_backyard` ground truths v01,
+the `seoul_bull_sculpture` ground truth v02, and that v02 calibrated and
+then given patch surfaces by `sfm xform --to-patch-surfaces
+--refine-normals` (245 of its 275 points measured). Each file was
+calibrated by `calibrate_colour_model` at its defaults in two fresh
+processes and in a third with `RAYON_NUM_THREADS=1`. The first
+calibration's result was given to `clear_inconsistent_colour` at its
+defaults in two fresh processes and in one with one thread, runs that judge
+by the test the calibration stored, and with `min_null_pairs=99`, a setting
+the stored test was not read at, so that the step read the test itself, in
+one process at the default thread count and in one with one thread.
+
+| File | Bar / region | Near-identical pairs | Flagged / retired |
+|---|---|---|---|
+| `dino_dog_toy` ground truth v01 | 6.254 / 17 | 5,006 | 1,931 / 421 |
+| `seattle_backyard` ground truth v01 | 11.271 / 8 | 1,445 | 341 / 1 |
+| `seoul_bull_sculpture` ground truth v02 | 60.918 / 14 | 303 | 47 / 0 |
+| the same with surfaces | 54.769 / 14 | 293 | 34 / 0 |
+
+*Result:* on each file the three calibration reports and colour models
+are equal value for value, and the saved files differ only in the entry
+that records when they were written. The five step reports are equal in
+every field, the per-observation, per-image and per-point columns
+included, whether the test was read or stored, and at either thread
+count. The dino ground truth has enough views that the noise-floor fit
+reads a sample of its texel rows, chosen by a hash, and the floors it
+fitted were the same at every thread count. At this commit a run's result depends only
+on its input; the different bar came from a difference in that run's input
+or build, not from the run. The bars are not those of the
+tables above, which are of the step of 2026-12-17: the colour test has
+changed since. The test
+`the_step_gives_the_same_result_on_one_thread_as_on_four` in
+[inconsistent_colour/tests.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/tests.rs)
+runs the step on the demo scene, reading its own test, on one thread and
+on four, and checks that the two reports are equal.
 
 ## Wall time
 
