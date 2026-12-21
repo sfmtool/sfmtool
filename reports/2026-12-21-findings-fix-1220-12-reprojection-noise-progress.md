@@ -37,6 +37,24 @@ Findings made while giving the reprojection noise a `Progress`, on the branch
   `inspect_point` and the COLMAP import that call them pass one).
 - **Risk:** Low.
 
+**`filter_observations_by_mask` cannot be cancelled while it reads `.sift` files**
+
+- **Location:** `SfmrReconstruction::filter_observations_by_mask` in
+  [`crates/sfmtool-core/src/reconstruction/point_subset.rs`](../crates/sfmtool-core/src/reconstruction/point_subset.rs)
+  and `SfmrReconstruction::rescore_points` in
+  [`crates/sfmtool-core/src/reconstruction/data/recompute.rs`](../crates/sfmtool-core/src/reconstruction/data/recompute.rs).
+- **Problem:** `filter_observations_by_mask` takes a `&Progress`, but its
+  `Score points again` phase calls `rescore_points`, which takes none. Where
+  there is no inline column, `rescore_points` reads the `.sift` file of every
+  image that sees a rescored point, through `observation_pixels` with
+  `&Progress::none()`, so these reads report no count and a cancel waits for
+  the last of them.
+- **Proposed fix:** Take a `&Progress` in `rescore_points`, pass it to
+  `observation_pixels`, pass it the `Score points again` phase, and check that
+  a cancelled read reaches the caller as its own cancellation.
+- **Effort:** Small (`rescore_points` is `pub(crate)` and has one caller).
+- **Risk:** Low.
+
 ## Spec
 
 **The bundle-adjustment spec's account of `median_noise_px` omits the `.sift` read count**
